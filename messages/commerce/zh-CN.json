@@ -2312,7 +2312,8 @@
           "keepCard": "保留卡片",
           "confirmCancel": "确认取消",
           "undo": "撤销",
-          "askAgain": "重新请求"
+          "askAgain": "重新请求",
+          "redo": "重做"
         },
         "someoneElse": "另一位所有者",
         "running": "即使离开此页面也会继续进行。"
@@ -2339,7 +2340,8 @@
         "untilFirst": "可撤销至 {date} · 开始后无法撤销",
         "until": "可撤销至 {date}",
         "checkRecent": "重试前请先查看“最近更改”。",
-        "afterRun": "完成后即可撤销"
+        "afterRun": "完成后即可撤销",
+        "redo": "在此后没有任何更改的情况下，重新应用该更改"
       },
       "irreversible": {
         "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
@@ -2366,7 +2368,8 @@
         "not_done": "此更改未执行，没有可撤销的内容。",
         "unknown_task": "此任务不可用。",
         "not_offered_to_ai": "AI 无法准备此任务。",
-        "invalid_reason": "原因不能超过 500 个字符。"
+        "invalid_reason": "原因不能超过 500 个字符。",
+        "not_authenticated": "会话已结束，请重新登录。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -2389,7 +2392,8 @@
           "stale": "已变更",
           "failed": "失败",
           "working": "进行中…",
-          "waiting": "等你确认"
+          "waiting": "等你确认",
+          "waitingOther": "等待中"
         },
         "showUndo": "查看撤销记录"
       },

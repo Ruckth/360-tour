@@ -2312,7 +2312,8 @@
           "keepCard": "カードを残す",
           "confirmCancel": "キャンセルを確認",
           "undo": "元に戻す",
-          "askAgain": "もう一度依頼"
+          "askAgain": "もう一度依頼",
+          "redo": "やり直す"
         },
         "someoneElse": "別のオーナー",
         "running": "このページを離れても処理は続きます。"
@@ -2339,7 +2340,8 @@
         "untilFirst": "{date}まで元に戻せます · 開始後は元に戻せません",
         "until": "{date}まで元に戻せます",
         "checkRecent": "やり直す前に「最近の変更」を確認してください。",
-        "afterRun": "完了後に元に戻せます"
+        "afterRun": "完了後に元に戻せます",
+        "redo": "その後に何も変更されていない間は、変更をもう一度適用します"
       },
       "irreversible": {
         "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
@@ -2366,7 +2368,8 @@
         "not_done": "この変更は実行されていないため、元に戻すものはありません。",
         "unknown_task": "このタスクは利用できません。",
         "not_offered_to_ai": "AIはこのタスクを準備できません。",
-        "invalid_reason": "理由は500文字以内にしてください。"
+        "invalid_reason": "理由は500文字以内にしてください。",
+        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -2389,7 +2392,8 @@
           "stale": "変更あり",
           "failed": "失敗",
           "working": "実行中…",
-          "waiting": "確認待ち"
+          "waiting": "確認待ち",
+          "waitingOther": "待機中"
         },
         "showUndo": "元に戻した内容を表示"
       },

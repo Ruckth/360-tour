@@ -1,5 +1,5 @@
 import { ArrowLeft, ListChecks, Lock, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
@@ -24,19 +24,27 @@ const FAST_TICK_MS = 5_000;
 const EXPIRY_WATCH_MS = 120_000;
 
 /**
- * A clock for countdowns, "expired" states and Undo's time limits, ticking while the page is open. It ticks every 30 s,
- * every 5 s once a pending card is within 2 minutes of expiring, and once at the moment it expires, so a card flips to
- * Expired on time here instead of staying live until the next tick. `deadlines` holds the pending cards' expiry times.
+ * Keeps `now` current for countdowns, "expired" states and Undo's time limits while the page is open. It ticks every
+ * 30 s, every 5 s once a pending card is within 2 minutes of expiring, and once at the moment it expires, so a card
+ * flips to Expired on time here instead of staying live until the next tick. `nextExpiry` is the soonest expiry of a
+ * pending card (null when none); a new value reschedules the timer, so cards arriving late are watched at once.
  */
-function useClock(deadlines: RefObject<readonly number[]>) {
-  const [now, setNow] = useState(() => Date.now());
+function useTick(now: number, setNow: (now: number) => void, nextExpiry: number | null) {
   useEffect(() => {
-    const soonest = Math.min(Infinity, ...deadlines.current.filter((at) => at > now).map((at) => at - now));
+    const soonest = nextExpiry === null ? Infinity : Math.max(0, nextExpiry - now);
     const delay = Math.min(soonest <= EXPIRY_WATCH_MS ? FAST_TICK_MS : SLOW_TICK_MS, soonest + 50);
     const timer = window.setTimeout(() => setNow(Date.now()), delay);
     return () => window.clearTimeout(timer);
-  }, [now, deadlines]);
-  return now;
+  }, [now, nextExpiry, setNow]);
+}
+
+/** The soonest expiry among cards that are still waiting at `now`. */
+function soonestExpiry(changes: readonly AskAiChange[] | undefined, now: number): number | null {
+  let soonest: number | null = null;
+  for (const change of changes ?? []) {
+    if (change.status === "pending" && change.expiresAt > now && (soonest === null || change.expiresAt < soonest)) soonest = change.expiresAt;
+  }
+  return soonest;
 }
 
 /**
@@ -76,12 +84,9 @@ function OwnersOnly() {
 
 function AskAiPage() {
   const { t } = useCardFormat();
-  const deadlines = useRef<readonly number[]>([]);
-  const now = useClock(deadlines);
+  const [now, setNow] = useState(() => Date.now());
   const { changes, canLoadMore, loadingMore, loadMore } = useAskAiChanges(now);
-  useEffect(() => {
-    deadlines.current = (changes ?? []).filter((change) => change.status === "pending").map((change) => change.expiresAt);
-  }, [changes]);
+  useTick(now, setNow, soonestExpiry(changes, now));
   const tasks = useAskAiTasks();
   const actions = useAskAiActions();
   const [pane, setPane] = useState<Pane>("cards");
@@ -134,10 +139,16 @@ function AskAiPage() {
   }, [viewingId, pane]);
 
   async function prepare(kind: string, args: unknown, editedFrom?: string) {
+    showCard(await actions.prepare(kind, args, editedFrom));
+  }
+  /**
+   * A card prepared from the Tasks menu. The menu shows a refusal itself while it is open; if it was closed while the
+   * call was out, the page says it. (Ask again and Undo fail on their own card, so they never come through here.)
+   */
+  async function prepareFromMenu(kind: string, args: unknown, editedFrom?: string) {
     try {
-      showCard(await actions.prepare(kind, args, editedFrom));
+      await prepare(kind, args, editedFrom);
     } catch (failure) {
-      // The Tasks menu shows a refusal itself while it is open; if it was closed while the call was out, the page says it.
       if (!menuOpen.current) {
         const refusal = refusalOf(failure);
         setPageError(refusal ? reasonText(format, refusal.reasonKey) : format.t("errors.generic"));
@@ -222,7 +233,7 @@ function AskAiPage() {
             <ol className="grid gap-5">
               {viewingId ? (
                 <li className="grid gap-1.5">
-                  <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={closeChange}>
+                  <Button type="button" variant="ghost" size="sm" className="justify-self-start max-sm:h-10" onClick={closeChange}>
                     <ArrowLeft aria-hidden className="size-4 rtl:rotate-180" />
                     {t("tasks.back")}
                   </Button>
@@ -251,7 +262,7 @@ function AskAiPage() {
         editing={menu.editing}
         tasks={tasks}
         onOpenChange={(open) => setMenu((current) => ({ open, editing: open ? current.editing : null }))}
-        onPrepare={prepare}
+        onPrepare={prepareFromMenu}
       />
     </div>
   );

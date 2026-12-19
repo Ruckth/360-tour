@@ -145,6 +145,17 @@ describe("the page", () => {
     expect(button("Confirm")).toBeTruthy();
   });
 
+  it("a refused Ask again shows exactly one alert, on its own card", async () => {
+    mocks.changes = [change({ status: "stale", refusal: { reasonKey: "changed_since" } })];
+    mocks.prepare.mockRejectedValueOnce(Object.assign(new Error("x"), { data: { code: "rate_limited" } }));
+    await show();
+    await click("Ask again");
+    const alerts = [...document.querySelectorAll('[role="alert"]')];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].closest("[data-change]")).toBeTruthy();
+    expect(alerts[0].textContent).toContain("Too many cards just now");
+  });
+
   it("Cancel with no reason sends only the change id", async () => {
     mocks.changes = [change()];
     await show();
@@ -182,6 +193,53 @@ describe("the page", () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Edit · Resume waiting email");
     await click("Prepare card");
     expect(mocks.prepare).toHaveBeenCalledWith({ request: { kind: "resume_waiting_email", args: {} }, editOf: "c1" });
+  });
+});
+
+describe("the clock", () => {
+  const minutes = () => document.querySelector("[data-change] [class*='rounded-full'], [data-change]")?.textContent ?? "";
+  /** In small steps, each flushed, so the clock's next timer is scheduled between them as it would be in a browser. */
+  const advance = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 100) await act(async () => { vi.advanceTimersByTime(Math.min(100, left)); });
+  };
+
+  it("flips a card to Expired at the moment it expires, even when it loaded with 20 s left on a slow clock", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      // The page is open with nothing on it, so its first timer is the slow 30 s one; the card arrives afterwards.
+      await show();
+      await advance(1_000);
+      mocks.changes = [change({ expiresAt: start + 21_000 })];
+      await show();
+      expect(document.querySelector("[data-change]")?.getAttribute("data-state")).toBe("approval-requested");
+      await advance(19_000);
+      expect(document.querySelector("[data-change]")?.getAttribute("data-state")).toBe("approval-requested");
+      await advance(1_200);
+      expect(document.querySelector("[data-change]")?.getAttribute("data-state")).toBe("expired");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ticks every 5 s within two minutes of expiry, and once more at the expiry itself", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      mocks.changes = [change({ expiresAt: start + 62_000 })];
+      await show();
+      expect(minutes()).toContain("Expires in 2 min");
+      await advance(5_100);
+      expect(minutes()).toContain("Expires in 1 min");
+      mocks.changes = [change({ id: "c2", expiresAt: Date.now() + 7_000 })];
+      await show();
+      await advance(5_100);
+      expect(document.querySelector("[data-change]")?.getAttribute("data-state")).toBe("approval-requested");
+      await advance(2_000);
+      expect(document.querySelector("[data-change]")?.getAttribute("data-state")).toBe("expired");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -250,6 +308,17 @@ describe("Recent changes", () => {
     await click("Back");
     expect(document.querySelector("[data-change='u1']")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("someone else's waiting card reads plain Waiting, not Waiting for you", async () => {
+    expect(recentStatus(change({ mine: false }), NOW)).toBe("waitingOther");
+    mocks.changes = [change({ id: "theirs", mine: false, requesterName: "Dao" }), change({ id: "mine" })];
+    await show();
+    const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
+    expect(recent.textContent).toContain("by Dao");
+    expect(recent.textContent).toContain("Waiting for you");
+    expect(recent.querySelectorAll("li")).toHaveLength(2);
+    expect([...recent.querySelectorAll("li")].find((li) => (li as HTMLElement).dataset.change === "theirs")?.textContent).not.toContain("Waiting for you");
   });
 
   it("leaves undo cards and replaced cards out of the list", () => {

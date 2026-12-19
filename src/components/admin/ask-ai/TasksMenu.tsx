@@ -72,7 +72,7 @@ function TasksMenuContent({ tasks, editing, onPrepare, onClose }: {
           <DialogHeader>
             <div className="flex items-start gap-1">
               {editing ? null : (
-                <Button type="button" variant="ghost" size="icon" className="-ms-2 -mt-1 size-9 shrink-0" aria-label={t("tasks.back")} onClick={() => { setKind(null); setArgs(null); setError(null); }}>
+                <Button type="button" variant="ghost" size="icon" className="-ms-2 -mt-1 size-9 shrink-0 max-sm:size-10" aria-label={t("tasks.back")} onClick={() => { setKind(null); setArgs(null); setError(null); }}>
                   <ChevronLeft aria-hidden className="size-4 rtl:rotate-180" />
                 </Button>
               )}

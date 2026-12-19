@@ -2312,7 +2312,8 @@
           "keepCard": "Tieni la scheda",
           "confirmCancel": "Conferma annullamento scheda",
           "undo": "Annulla modifica",
-          "askAgain": "Chiedi di nuovo"
+          "askAgain": "Chiedi di nuovo",
+          "redo": "Ripeti"
         },
         "someoneElse": "un altro proprietario",
         "running": "Prosegue anche se esci da questa pagina."
@@ -2339,7 +2340,8 @@
         "untilFirst": "Annullabile fino al {date} · Non annullabile dopo l’inizio",
         "until": "Annullabile fino al {date}",
         "checkRecent": "Controlla «Modifiche recenti» prima di riprovare.",
-        "afterRun": "Si può annullare quando ha finito"
+        "afterRun": "Si può annullare quando ha finito",
+        "redo": "Ripristina la modifica finché nulla è cambiato da allora"
       },
       "irreversible": {
         "resume_waiting_email": "Nessun annullamento necessario: riavvia solo le email in attesa."
@@ -2366,7 +2368,8 @@
         "not_done": "Questa modifica non è stata eseguita, quindi non c’è nulla da annullare.",
         "unknown_task": "Questa attività non è disponibile.",
         "not_offered_to_ai": "L’IA non può preparare questa attività.",
-        "invalid_reason": "Il motivo deve avere al massimo 500 caratteri."
+        "invalid_reason": "Il motivo deve avere al massimo 500 caratteri.",
+        "not_authenticated": "La sessione è terminata. Accedi di nuovo."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
@@ -2389,7 +2392,8 @@
           "stale": "Modificato",
           "failed": "Non riuscito",
           "working": "In corso…",
-          "waiting": "In attesa di te"
+          "waiting": "In attesa di te",
+          "waitingOther": "In attesa"
         },
         "showUndo": "Mostra l’annullamento"
       },

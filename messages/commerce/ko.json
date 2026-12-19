@@ -2312,7 +2312,8 @@
           "keepCard": "카드 유지",
           "confirmCancel": "취소 확인",
           "undo": "되돌리기",
-          "askAgain": "다시 요청"
+          "askAgain": "다시 요청",
+          "redo": "다시 실행"
         },
         "someoneElse": "다른 소유자",
         "running": "이 페이지를 떠나도 계속 진행됩니다."
@@ -2339,7 +2340,8 @@
         "untilFirst": "{date}까지 되돌릴 수 있음 · 시작 후에는 되돌릴 수 없음",
         "until": "{date}까지 되돌릴 수 있음",
         "checkRecent": "다시 시도하기 전에 “최근 변경”을 확인하세요.",
-        "afterRun": "끝나면 되돌릴 수 있습니다"
+        "afterRun": "끝나면 되돌릴 수 있습니다",
+        "redo": "그 뒤로 바뀐 것이 없는 동안 변경을 다시 적용합니다"
       },
       "irreversible": {
         "resume_waiting_email": "되돌릴 필요 없음: 대기 중인 이메일을 다시 시작할 뿐입니다."
@@ -2366,7 +2368,8 @@
         "not_done": "이 변경은 실행되지 않아 되돌릴 것이 없습니다.",
         "unknown_task": "이 작업은 사용할 수 없습니다.",
         "not_offered_to_ai": "AI는 이 작업을 준비할 수 없습니다.",
-        "invalid_reason": "사유는 500자 이내로 입력하세요."
+        "invalid_reason": "사유는 500자 이내로 입력하세요.",
+        "not_authenticated": "세션이 끝났습니다. 다시 로그인하세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."
@@ -2389,7 +2392,8 @@
           "stale": "변경됨",
           "failed": "실패",
           "working": "진행 중…",
-          "waiting": "확인 대기 중"
+          "waiting": "확인 대기 중",
+          "waitingOther": "대기 중"
         },
         "showUndo": "되돌린 내용 보기"
       },

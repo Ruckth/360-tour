@@ -2312,7 +2312,8 @@
           "keepCard": "Mantener tarjeta",
           "confirmCancel": "Confirmar cancelación",
           "undo": "Deshacer",
-          "askAgain": "Pedir de nuevo"
+          "askAgain": "Pedir de nuevo",
+          "redo": "Rehacer"
         },
         "someoneElse": "otro propietario",
         "running": "Sigue en marcha aunque salgas de esta página."
@@ -2339,7 +2340,8 @@
         "untilFirst": "Se puede deshacer hasta el {date} · No se puede deshacer cuando empiece",
         "until": "Se puede deshacer hasta el {date}",
         "checkRecent": "Revisa «Cambios recientes» antes de intentarlo de nuevo.",
-        "afterRun": "Se puede deshacer cuando termine"
+        "afterRun": "Se puede deshacer cuando termine",
+        "redo": "Vuelve a aplicar el cambio mientras nada haya cambiado desde entonces"
       },
       "irreversible": {
         "resume_waiting_email": "No hace falta deshacer: solo reinicia correos en espera."
@@ -2366,7 +2368,8 @@
         "not_done": "Este cambio no se ejecutó, así que no hay nada que deshacer.",
         "unknown_task": "Esta tarea no está disponible.",
         "not_offered_to_ai": "La IA no puede preparar esta tarea.",
-        "invalid_reason": "El motivo debe tener 500 caracteres o menos."
+        "invalid_reason": "El motivo debe tener 500 caracteres o menos.",
+        "not_authenticated": "Tu sesión terminó. Inicia sesión de nuevo."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -2389,7 +2392,8 @@
           "stale": "Cambió",
           "failed": "Falló",
           "working": "En curso…",
-          "waiting": "Esperando tu confirmación"
+          "waiting": "Esperando tu confirmación",
+          "waitingOther": "En espera"
         },
         "showUndo": "Ver la reversión"
       },

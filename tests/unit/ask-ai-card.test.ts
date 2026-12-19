@@ -175,7 +175,7 @@ describe("card states", () => {
   });
 
   it("every code the engine stores or throws has its own words, not the generic line", async () => {
-    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized"]) {
+    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized"]) {
       expect(en.Commerce.assistant.reasons[code as keyof typeof en.Commerce.assistant.reasons], code).toBeTruthy();
     }
     await card({ change: change({ status: "failed", refusal: { reasonKey: "digest_mismatch" } }) });
@@ -194,6 +194,14 @@ describe("card states", () => {
     expect(text()).not.toContain("Nothing was changed");
     expect(text()).not.toContain("30-day");
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Confirmed 14:03 by you");
+  });
+
+  it("a finished undo card's action is a Redo, with a line saying what it does", async () => {
+    await card({ change: reversible({ undoOf: "c0", status: "confirmed", resolvedAt: AT, undoable: true }), onUndo: async () => {} });
+    expect(labels()).toEqual(["Redo"]);
+    expect(text()).toContain("Puts the change back while nothing has changed since");
+    await card({ change: reversible({ status: "confirmed", resolvedAt: AT, undoable: true }), onUndo: async () => {} });
+    expect(labels()).toEqual(["Undo"]);
   });
 
   it("another owner's finished card offers Undo but never Confirm or Cancel", async () => {
@@ -408,6 +416,20 @@ describe("calls in flight", () => {
     }
   });
 
+  it("a card that goes away takes its release timer with it", async () => {
+    vi.useFakeTimers();
+    try {
+      await card({ change: change(), ...calls(), onConfirm: async () => {} });
+      await click("Confirm");
+      expect(vi.getTimerCount()).toBe(1);
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("an unexplained failure says to retry, in words", async () => {
     await card({ change: change(), ...calls(), onConfirm: async () => { throw new Error("[CONVEX] Server Error"); } });
     await click("Confirm");
@@ -474,6 +496,22 @@ describe("receipt focus", () => {
     const before = document.activeElement;
     await card({ change: change({ status: "confirmed", resolvedAt: AT }), ...calls() });
     expect(document.activeElement).toBe(before);
+  });
+
+  it("a late answer never takes focus from a field the person is typing in", async () => {
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    const onFocused = vi.fn();
+    await card({ change: change(), autoFocus: true, onFocused });
+    expect(document.activeElement).toBe(field);
+    expect(onFocused).toHaveBeenCalledTimes(1);
+    // The same for the receipt after Confirm.
+    const handlers = calls();
+    await card({ change: change(), ...handlers });
+    await click("Confirm");
+    field.focus();
+    await card({ change: change({ status: "confirmed", resolvedAt: AT }), ...handlers });
+    expect(document.activeElement).toBe(field);
   });
 
   it("autoFocus puts focus on a new card once", async () => {

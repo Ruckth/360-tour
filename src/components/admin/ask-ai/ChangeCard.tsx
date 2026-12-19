@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
 import { cardStateOf, type CardState } from "./card-state";
+import { canTakeFocus } from "./focus";
 import { ChangeRows } from "./ChangeRows";
 import {
   CardBanner, CardCancelReason, CardHeader, CardReceipt, CardTypedField, CardUndoLine, hasReceipt, undoLineFor,
@@ -66,12 +67,13 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   const banner = useRef<HTMLDivElement>(null);
   const reasonInput = useRef<HTMLInputElement>(null);
   const decided = useRef(false);
+  const releaseTimer = useRef<number | undefined>(undefined);
   const open = state === "approval-requested";
   const cancelOpen = cancelling && open;
 
   useEffect(() => {
     if (!autoFocus) return;
-    root.current?.focus();
+    if (canTakeFocus()) root.current?.focus();
     onFocused?.();
   }, [autoFocus, onFocused]);
 
@@ -83,15 +85,18 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
     // for a receipt (it must not take focus later, when the task finishes).
     if (state === "running" && decided.current) {
       decided.current = false;
-      working.current?.focus();
+      if (canTakeFocus()) working.current?.focus();
       return;
     }
     if (OPEN.has(state)) return;
     if (decided.current) {
       decided.current = false;
-      (receipt.current ?? banner.current)?.focus();
+      if (canTakeFocus()) (receipt.current ?? banner.current)?.focus();
     }
   }, [state]);
+
+  // A card that goes away (or is replaced) must not leave its release timer behind.
+  useEffect(() => () => window.clearTimeout(releaseTimer.current), []);
 
   useEffect(() => {
     if (cancelOpen) reasonInput.current?.focus();
@@ -113,7 +118,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       // Undo and Ask again make another card; this one only needs its buttons back.
       if (next === "undo" || next === "again") setLock(null);
       // Confirm and Cancel wait for the server's new status; if it never shows, give the buttons back.
-      else window.setTimeout(() => setLock((current) => (current === next ? null : current)), RELEASE_MS);
+      else releaseTimer.current = window.setTimeout(() => setLock((current) => (current === next ? null : current)), RELEASE_MS);
     } catch (error) {
       decided.current = false;
       setLock(null);
@@ -230,7 +235,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
               }}
             >
               {activeLock === "undo" ? <Spinner aria-hidden className="size-3.5 text-current" /> : <Undo2 aria-hidden className="size-3.5" />}
-              {t("card.actions.undo")}
+              {t(change.undoOf ? "card.actions.redo" : "card.actions.undo")}
             </Button>
           ) : null}
           {(state === "stale" || state === "expired") && asker && onAskAgain ? (
