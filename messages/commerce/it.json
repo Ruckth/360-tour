@@ -2216,7 +2216,8 @@
           "title": "Cosa devi fare?",
           "body": "Per attività rare che non hanno una schermata. Scegline una da Attività: una scheda mostra esattamente cosa cambierà e nulla parte finché non confermi.",
           "cta": "Apri Attività"
-        }
+        },
+        "dismiss": "Chiudi"
       },
       "tasks": {
         "title": "Attività",
@@ -2227,7 +2228,6 @@
         "prepare": "Prepara scheda",
         "editing": "Modifica · {title}",
         "tagCan": "Annullabile",
-        "tagNone": "Nessun annullamento necessario",
         "tagOwner": "Titolare"
       },
       "taskInfo": {
@@ -2269,10 +2269,13 @@
         "state": {
           "on": "Attivo",
           "off": "Disattivato"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "In corso",
+            "off": "Non in corso"
+          }
         }
-      },
-      "typedFields": {
-        "default": "valore della scheda"
       },
       "badges": {
         "high": "Impatto alto",
@@ -2311,7 +2314,8 @@
           "undo": "Annulla modifica",
           "askAgain": "Chiedi di nuovo"
         },
-        "someoneElse": "un altro proprietario"
+        "someoneElse": "un altro proprietario",
+        "running": "Prosegue anche se esci da questa pagina."
       },
       "receipt": {
         "confirmed": "Confermato alle {time} da {by}",
@@ -2324,7 +2328,7 @@
         "replaced": "Sostituita da una scheda più recente. Non è stato eseguito nulla.",
         "cancelReason": "Motivo: {reason}",
         "failed": "Qualcosa è andato storto. Non è stato eseguito nulla.",
-        "failedPartial": "Si è interrotto prima della fine. Una parte potrebbe essere stata eseguita. Controlla prima di riprovare."
+        "failedPartial": "Si è interrotto prima della fine. Una parte potrebbe essere stata eseguita."
       },
       "undoLine": {
         "nothingRun": "Non è stato eseguito nulla",
@@ -2334,18 +2338,18 @@
         "reverseDone": "L’annullamento funziona finché nessun altro ha modificato questo elemento",
         "untilFirst": "Annullabile fino al {date} · Non annullabile dopo l’inizio",
         "until": "Annullabile fino al {date}",
-        "none": "Nessun annullamento necessario"
+        "checkRecent": "Controlla «Modifiche recenti» prima di riprovare.",
+        "afterRun": "Si può annullare quando ha finito"
       },
       "irreversible": {
-        "default": "Non si può annullare.",
         "resume_waiting_email": "Nessun annullamento necessario: riavvia solo le email in attesa."
       },
       "reasons": {
         "default": "Non è stato modificato nulla. Riprova.",
         "not_authorized": "Solo i titolari possono farlo.",
-        "inbound_off": "La posta in entrata è disattivata, quindi non c’è nulla da riprendere.",
+        "inbound_off": "Le email in entrata sono disattivate.",
         "maintenance_on": "La manutenzione è attiva. Disattivala prima.",
-        "changed_since": "Qualcuno ha modificato questo elemento dopo la creazione della scheda. Apri il record e correggilo a mano.",
+        "changed_since": "Questo è cambiato dopo la modifica. Controllalo a mano prima di riprovare.",
         "window_passed": "Sono passati i 30 giorni per annullare.",
         "already_undone": "È già stato annullato.",
         "rate_limited": "Troppe schede in questo momento. Attendi un po’ e riprova.",
@@ -2353,7 +2357,16 @@
         "typed_mismatch": "Non corrisponde. Digitalo esattamente come appare sulla scheda.",
         "not_pending": "Questa scheda è già stata decisa, quindi non si può modificare.",
         "invalid_args": "Questi dati non sono validi. Controllali e riprova.",
-        "invalid_cursor": "Ricarica l’elenco e riprova."
+        "stalled": "Non procede più.",
+        "progress_lost": "Si è perso il registro dei suoi progressi.",
+        "digest_mismatch": "La scheda non corrisponde più a quanto preparato.",
+        "not_found": "Questa modifica non è stata trovata.",
+        "irreversible": "Questa modifica non si può annullare.",
+        "not_allowed": "Solo chi ha fatto questa modifica, o un proprietario, può annullarla.",
+        "not_done": "Questa modifica non è stata eseguita, quindi non c’è nulla da annullare.",
+        "unknown_task": "Questa attività non è disponibile.",
+        "not_offered_to_ai": "L’IA non può preparare questa attività.",
+        "invalid_reason": "Il motivo deve avere al massimo 500 caratteri."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
@@ -2379,6 +2392,13 @@
           "waiting": "In attesa di te"
         },
         "showUndo": "Mostra l’annullamento"
+      },
+      "noUndo": {
+        "default": "Non si può annullare",
+        "resume_waiting_email": "Nessun annullamento necessario"
+      },
+      "when": {
+        "yesterday": "Ieri {time}"
       }
     }
   }

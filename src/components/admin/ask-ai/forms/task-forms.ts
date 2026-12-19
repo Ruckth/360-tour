@@ -14,6 +14,6 @@ export type TaskFormProps = {
  * The forms this build knows, by task kind. The server lists which tasks the person may use; a task with no form
  * here (a newer server) is not offered rather than offered broken.
  */
-export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps>; empty: unknown }> = {
-  resume_waiting_email: { Form: ResumeEmailForm, empty: {} },
+export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps> }> = {
+  resume_waiting_email: { Form: ResumeEmailForm },
 };

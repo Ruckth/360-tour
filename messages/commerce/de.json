@@ -2216,7 +2216,8 @@
           "title": "Was soll erledigt werden?",
           "body": "Für seltene Aufgaben ohne eigene Seite. Wählen Sie eine unter „Aufgaben“: Eine Karte zeigt genau, was sich ändert, und nichts läuft, bevor Sie bestätigen.",
           "cta": "Aufgaben öffnen"
-        }
+        },
+        "dismiss": "Schließen"
       },
       "tasks": {
         "title": "Aufgaben",
@@ -2227,7 +2228,6 @@
         "prepare": "Karte erstellen",
         "editing": "Bearbeiten · {title}",
         "tagCan": "Rückgängig möglich",
-        "tagNone": "Kein Rückgängig nötig",
         "tagOwner": "Inhaber"
       },
       "taskInfo": {
@@ -2269,10 +2269,13 @@
         "state": {
           "on": "An",
           "off": "Aus"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "Läuft",
+            "off": "Läuft nicht"
+          }
         }
-      },
-      "typedFields": {
-        "default": "Wert auf der Karte"
       },
       "badges": {
         "high": "Große Auswirkung",
@@ -2311,7 +2314,8 @@
           "undo": "Rückgängig",
           "askAgain": "Neu anfragen"
         },
-        "someoneElse": "ein anderer Inhaber"
+        "someoneElse": "ein anderer Inhaber",
+        "running": "Es läuft auch weiter, wenn diese Seite geschlossen wird."
       },
       "receipt": {
         "confirmed": "Bestätigt {time} von {by}",
@@ -2324,7 +2328,7 @@
         "replaced": "Durch eine neuere Karte ersetzt. Es wurde nichts ausgeführt.",
         "cancelReason": "Grund: {reason}",
         "failed": "Etwas ist schiefgegangen. Es wurde nichts ausgeführt.",
-        "failedPartial": "Das wurde vor dem Abschluss gestoppt. Ein Teil wurde möglicherweise ausgeführt. Vor einem neuen Versuch bitte prüfen."
+        "failedPartial": "Das wurde vor dem Abschluss gestoppt. Ein Teil wurde möglicherweise ausgeführt."
       },
       "undoLine": {
         "nothingRun": "Es wurde nichts ausgeführt",
@@ -2334,18 +2338,18 @@
         "reverseDone": "Rückgängig geht, solange niemand sonst dies geändert hat",
         "untilFirst": "Rückgängig bis {date} · Nach dem Start nicht mehr möglich",
         "until": "Rückgängig bis {date}",
-        "none": "Kein Rückgängig nötig"
+        "checkRecent": "Vor einem neuen Versuch bitte „Letzte Änderungen“ ansehen.",
+        "afterRun": "Rückgängig ist möglich, sobald es fertig ist"
       },
       "irreversible": {
-        "default": "Das lässt sich nicht rückgängig machen.",
         "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
       },
       "reasons": {
         "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
         "not_authorized": "Das können nur Inhaber.",
-        "inbound_off": "Der E-Mail-Eingang ist aus, also gibt es nichts fortzusetzen.",
+        "inbound_off": "Der E-Mail-Eingang ist ausgeschaltet.",
         "maintenance_on": "Die Wartung ist an. Schalten Sie sie zuerst aus.",
-        "changed_since": "Jemand hat dies nach dem Erstellen der Karte geändert. Öffnen Sie den Eintrag und korrigieren Sie ihn von Hand.",
+        "changed_since": "Das hat sich nach der Änderung geändert. Bitte von Hand prüfen, bevor es erneut versucht wird.",
         "window_passed": "Die 30 Tage zum Rückgängigmachen sind vorbei.",
         "already_undone": "Das wurde schon rückgängig gemacht.",
         "rate_limited": "Gerade zu viele Karten. Warten Sie kurz und versuchen Sie es erneut.",
@@ -2353,7 +2357,16 @@
         "typed_mismatch": "Das stimmt nicht überein. Bitte genau so eingeben, wie es auf der Karte steht.",
         "not_pending": "Über diese Karte wurde schon entschieden, daher lässt sie sich nicht mehr bearbeiten.",
         "invalid_args": "Diese Angaben sind ungültig. Bitte prüfen und erneut versuchen.",
-        "invalid_cursor": "Liste neu laden und erneut versuchen."
+        "stalled": "Es kommt nicht mehr voran.",
+        "progress_lost": "Der Fortschrittsstand ging verloren.",
+        "digest_mismatch": "Die Karte stimmt nicht mehr mit der Vorbereitung überein.",
+        "not_found": "Diese Änderung wurde nicht gefunden.",
+        "irreversible": "Diese Änderung lässt sich nicht rückgängig machen.",
+        "not_allowed": "Nur wer diese Änderung vorgenommen hat, oder ein Inhaber kann sie rückgängig machen.",
+        "not_done": "Diese Änderung wurde nicht ausgeführt, daher gibt es nichts rückgängig zu machen.",
+        "unknown_task": "Diese Aufgabe ist nicht verfügbar.",
+        "not_offered_to_ai": "Die KI kann diese Aufgabe nicht vorbereiten.",
+        "invalid_reason": "Der Grund darf höchstens 500 Zeichen lang sein."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -2379,6 +2392,13 @@
           "waiting": "Wartet auf Sie"
         },
         "showUndo": "Rückgängig-Karte anzeigen"
+      },
+      "noUndo": {
+        "default": "Nicht rückgängig zu machen",
+        "resume_waiting_email": "Kein Rückgängig nötig"
+      },
+      "when": {
+        "yesterday": "Gestern {time}"
       }
     }
   }

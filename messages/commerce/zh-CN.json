@@ -2216,7 +2216,8 @@
           "title": "需要做什么？",
           "body": "适用于没有专属页面的少见任务。在“任务”中选一项，卡片会准确显示将要更改的内容，在你确认之前不会执行任何操作。",
           "cta": "打开任务"
-        }
+        },
+        "dismiss": "关闭"
       },
       "tasks": {
         "title": "任务",
@@ -2227,7 +2228,6 @@
         "prepare": "生成卡片",
         "editing": "编辑 · {title}",
         "tagCan": "可撤销",
-        "tagNone": "无需撤销",
         "tagOwner": "所有者"
       },
       "taskInfo": {
@@ -2269,10 +2269,13 @@
         "state": {
           "on": "开",
           "off": "关"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "进行中",
+            "off": "未进行"
+          }
         }
-      },
-      "typedFields": {
-        "default": "卡片上显示的值"
       },
       "badges": {
         "high": "影响大",
@@ -2311,7 +2314,8 @@
           "undo": "撤销",
           "askAgain": "重新请求"
         },
-        "someoneElse": "另一位所有者"
+        "someoneElse": "另一位所有者",
+        "running": "即使离开此页面也会继续进行。"
       },
       "receipt": {
         "confirmed": "{by}于 {time} 确认",
@@ -2324,7 +2328,7 @@
         "replaced": "已被更新的卡片替换。未执行任何操作。",
         "cancelReason": "原因：{reason}",
         "failed": "出了点问题。未执行任何操作。",
-        "failedPartial": "在完成前已停止，可能已执行了一部分。请先检查再重试。"
+        "failedPartial": "在完成前已停止，可能已执行了一部分。"
       },
       "undoLine": {
         "nothingRun": "未执行任何操作",
@@ -2334,18 +2338,18 @@
         "reverseDone": "只要没有其他人改动过，就可以撤销",
         "untilFirst": "可撤销至 {date} · 开始后无法撤销",
         "until": "可撤销至 {date}",
-        "none": "无需撤销"
+        "checkRecent": "重试前请先查看“最近更改”。",
+        "afterRun": "完成后即可撤销"
       },
       "irreversible": {
-        "default": "此操作无法撤销。",
         "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
       },
       "reasons": {
         "default": "未做任何更改。请重试。",
         "not_authorized": "只有所有者可以执行。",
-        "inbound_off": "收件邮件已关闭，没有可恢复的内容。",
+        "inbound_off": "收件邮件已关闭。",
         "maintenance_on": "维护已开启。请先将其关闭。",
-        "changed_since": "卡片生成后有人改动了此内容。请打开记录手动修正。",
+        "changed_since": "更改后此内容又发生了变化。请先手动检查再重试。",
         "window_passed": "已超过 30 天的撤销期限。",
         "already_undone": "此更改已被撤销。",
         "rate_limited": "当前卡片过多。请稍等片刻后重试。",
@@ -2353,7 +2357,16 @@
         "typed_mismatch": "内容不一致。请按卡片上显示的内容原样输入。",
         "not_pending": "此卡片已处理，无法再编辑。",
         "invalid_args": "这些信息无效。请检查后重试。",
-        "invalid_cursor": "请重新加载列表后重试。"
+        "stalled": "已停止推进。",
+        "progress_lost": "进度记录已丢失。",
+        "digest_mismatch": "卡片与所准备的内容不再一致。",
+        "not_found": "找不到此更改。",
+        "irreversible": "此更改无法撤销。",
+        "not_allowed": "只有做出此更改的人或所有者才能撤销。",
+        "not_done": "此更改未执行，没有可撤销的内容。",
+        "unknown_task": "此任务不可用。",
+        "not_offered_to_ai": "AI 无法准备此任务。",
+        "invalid_reason": "原因不能超过 500 个字符。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -2379,6 +2392,13 @@
           "waiting": "等你确认"
         },
         "showUndo": "查看撤销记录"
+      },
+      "noUndo": {
+        "default": "无法撤销",
+        "resume_waiting_email": "无需撤销"
+      },
+      "when": {
+        "yesterday": "昨天 {time}"
       }
     }
   }

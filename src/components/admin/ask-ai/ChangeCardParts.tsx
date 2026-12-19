@@ -1,11 +1,11 @@
-import { Check, CircleCheck, Clock, Undo2, X, type LucideIcon } from "lucide-react";
+import { Check, CircleCheck, Clock, History, Undo2, X, type LucideIcon } from "lucide-react";
 import { forwardRef, type ReactNode } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { askerName, formatInstant, formatWhen, reasonText, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
+import { askerName, formatInstant, formatWhen, noUndoText, reasonText, rowLabel, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
 import { minutesLeft, neverRan, type CardState } from "./card-state";
@@ -15,6 +15,9 @@ import { TaskIcon } from "./task-meta";
  * The card's compound parts (Header, Request, Receipt, Banner, Footer), each shown by the card's state, as in Vercel AI
  * Elements' Confirmation. ChangeCard.tsx owns the state and the calls; these only draw.
  */
+
+/** How long a failure counts as having just happened. */
+const JUST_NOW_MS = 60_000;
 
 const BADGES: Record<CardState, { tone: Tone; label: string }> = {
   "approval-requested": { tone: "neutral", label: "expires" },
@@ -65,7 +68,7 @@ export function CardTypedField({ id, change, value, onChange, disabled, matches,
 }) {
   const typed = change.typed;
   if (!typed) return null;
-  const field = format.has(`typedFields.${typed.fieldKey}`) ? format.t(`typedFields.${typed.fieldKey}`) : format.t("typedFields.default");
+  const field = rowLabel(format, typed.fieldKey);
   return (
     <div className="grid gap-1.5 border-t border-border px-3 py-2.5">
       <Label htmlFor={id} className="text-xs font-semibold">{format.t("card.typedLabel", { field })}</Label>
@@ -121,7 +124,8 @@ export const CardBanner = forwardRef<HTMLDivElement, {
   switch (state) {
     case "stale":
       tone = "warning";
-      text = <>{t("banners.stale")}{change.refusal ? <span className="block opacity-80">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
+      // "Changed since" is what the banner already says; any other reason adds its line.
+      text = <>{t("banners.stale")}{change.refusal && change.refusal.reasonKey !== "changed_since" ? <span className="block opacity-80">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
       break;
     case "expired":
       text = t("banners.expired", { time: formatWhen(change.expiresAt, format, now) });
@@ -132,10 +136,15 @@ export const CardBanner = forwardRef<HTMLDivElement, {
     case "output-denied":
       if (change.cancelReason) text = t("banners.cancelReason", { reason: change.cancelReason });
       break;
-    case "output-error":
-      tone = "danger"; alert = true;
-      text = <>{t(change.claimedAt === null ? "banners.failed" : "banners.failedPartial")}{change.refusal ? <span className="block opacity-80">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
+    case "output-error": {
+      tone = "danger";
+      // Announced only when it happened while this page was open, not for every old failure on load.
+      alert = change.resolvedAt !== null && now - change.resolvedAt < JUST_NOW_MS;
+      // A change that never started says why. One that started may have run in part, so no "nothing was changed" line follows.
+      const reason = change.claimedAt === null && change.refusal ? reasonText(format, change.refusal.reasonKey) : null;
+      text = <>{t(change.claimedAt === null ? "banners.failed" : "banners.failedPartial")}{reason ? <span className="block opacity-80">{reason}</span> : null}</>;
       break;
+    }
     default:
       break;
   }
@@ -178,39 +187,36 @@ export const CardReceipt = forwardRef<HTMLParagraphElement, { change: AskAiChang
   },
 );
 
-/** The one line about Undo, or "Nothing was run" for a card that never ran. */
-export function CardUndoLine({ change, state, format, refused }: { change: AskAiChange; state: CardState; format: CardFormat; refused: boolean }) {
+/** The one line about Undo (or about what to do next after a part-run failure), or null when there is nothing to add. */
+export function undoLineFor(change: AskAiChange, state: CardState, format: CardFormat, refused: boolean): { Icon: LucideIcon; text: string } | null {
   const { t } = format;
-  let Icon: LucideIcon = Undo2;
-  let text: string | null;
   const done = state === "output-available";
-  if (neverRan(change, state)) {
-    Icon = X;
-    text = t("undoLine.nothingRun");
-  } else if (state === "output-error") {
-    return null;
-  } else if (state === "undone") {
-    text = t("undoLine.undone");
-  } else if (refused) {
-    return null;
-  } else if (change.undoOf) {
-    text = done ? null : t("undoLine.undoRecorded");
-  } else if (change.undo.kind === "reverse") {
-    text = t(done ? "undoLine.reverseDone" : "undoLine.reverse");
-  } else if (change.undo.kind === "until") {
-    Icon = Clock;
-    text = t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatInstant(change.undo.until, format) });
-  } else {
-    Icon = Check;
-    text = done
-      ? (format.has(`irreversible.${change.kind}`) ? t(`irreversible.${change.kind}`) : t("irreversible.default"))
-      : t("undoLine.none");
+  if (neverRan(change, state)) return { Icon: X, text: t("undoLine.nothingRun") };
+  if (state === "output-error") return { Icon: History, text: t("undoLine.checkRecent") };
+  if (state === "undone") return { Icon: Undo2, text: t("undoLine.undone") };
+  if (refused) return null;
+  if (state === "running") {
+    return change.undo.kind === "none" ? { Icon: Check, text: noUndoText(format, change.kind) } : { Icon: Undo2, text: t("undoLine.afterRun") };
   }
-  if (!text) return null;
+  if (change.undoOf) return done ? null : { Icon: Undo2, text: t("undoLine.undoRecorded") };
+  if (change.undo.kind === "reverse") return { Icon: Undo2, text: t(done ? "undoLine.reverseDone" : "undoLine.reverse") };
+  if (change.undo.kind === "until") {
+    return { Icon: Clock, text: t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatInstant(change.undo.until, format) }) };
+  }
+  return { Icon: Check, text: done && format.has(`irreversible.${change.kind}`) ? t(`irreversible.${change.kind}`) : noUndoText(format, change.kind) };
+}
+
+export function CardUndoLine({ line }: { line: NonNullable<ReturnType<typeof undoLineFor>> }) {
+  const { Icon, text } = line;
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
       <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="[overflow-wrap:anywhere]">{text}</span>
     </p>
   );
+}
+
+/** Whether the receipt line shows ("Confirmed 14:03 by you"). */
+export function hasReceipt(change: AskAiChange, state: CardState): boolean {
+  return change.resolvedAt !== null && (state === "output-available" || state === "undone" || state === "output-denied");
 }

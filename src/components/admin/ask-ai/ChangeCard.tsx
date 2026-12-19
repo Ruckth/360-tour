@@ -10,7 +10,7 @@ import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
 import { cardStateOf, type CardState } from "./card-state";
 import { ChangeRows } from "./ChangeRows";
 import {
-  CardBanner, CardCancelReason, CardHeader, CardReceipt, CardTypedField, CardUndoLine,
+  CardBanner, CardCancelReason, CardHeader, CardReceipt, CardTypedField, CardUndoLine, hasReceipt, undoLineFor,
 } from "./ChangeCardParts";
 
 export type ChangeCardProps = {
@@ -60,6 +60,9 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   const [undoRefusal, setUndoRefusal] = useState<AskAiRefusal | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const receipt = useRef<HTMLParagraphElement>(null);
+  const working = useRef<HTMLParagraphElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const backToCancel = useRef(false);
   const banner = useRef<HTMLDivElement>(null);
   const reasonInput = useRef<HTMLInputElement>(null);
   const decided = useRef(false);
@@ -76,6 +79,13 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   // ended it, move focus to the receipt (or the message saying why nothing ran). The buttons were already freed:
   // a lock on Confirm or Cancel only counts while the card is open.
   useEffect(() => {
+    // A long task answers Confirm with "running": the card is not done, so focus its status line and stop waiting
+    // for a receipt (it must not take focus later, when the task finishes).
+    if (state === "running" && decided.current) {
+      decided.current = false;
+      working.current?.focus();
+      return;
+    }
     if (OPEN.has(state)) return;
     if (decided.current) {
       decided.current = false;
@@ -85,6 +95,11 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
 
   useEffect(() => {
     if (cancelOpen) reasonInput.current?.focus();
+    else if (backToCancel.current) {
+      // "Keep card" closed the reason box: focus goes back to the button that opened it.
+      backToCancel.current = false;
+      cancelButton.current?.focus();
+    }
   }, [cancelOpen]);
 
   const activeLock = lock === "undo" || lock === "again" || OPEN.has(state) ? lock : null;
@@ -112,10 +127,14 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   const needsTyped = change.typed !== null && !change.undoOf;
   const matches = !needsTyped || (change.typed !== null && typedMatches(change.typed.expected, typed));
   const showUndo = state === "output-available" && change.undoable && onUndo;
-  const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable && change.undo.kind !== "none" ? change.undoRefusal : null);
+  // Why Undo is closed is said on the change itself; an undo card (or one with no undo) says nothing of the kind.
+  const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable && change.undo.kind !== "none" && !change.undoOf ? change.undoRefusal : null);
   // What it did, once it ran; what it has done so far while it runs or when it stopped part-way.
   const outcomeRows = state === "output-available" || state === "undone" ? change.result : change.claimedAt !== null && (state === "running" || state === "output-error") ? change.progress : null;
   const asker = change.mine;
+  const undoLine = undoLineFor(change, state, format, shownUndoRefusal !== null);
+  const hasButtons = (open && asker) || (state === "output-available" && Boolean(showUndo)) || ((state === "stale" || state === "expired") && asker && Boolean(onAskAgain));
+  const hasFooter = hasReceipt(change, state) || undoLine !== null || hasButtons;
 
   return (
     <div
@@ -141,9 +160,9 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
         <ChangeRows rows={change.rows} />
         {outcomeRows?.length ? <div className="border-t border-border"><ChangeRows rows={outcomeRows} /></div> : null}
         {state === "running" ? (
-          <p className="flex items-center gap-2 px-3 pb-2.5 text-xs text-muted-foreground">
+          <p ref={working} tabIndex={-1} role="status" className="flex items-center gap-2 rounded px-3 pb-2.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Spinner aria-hidden className="size-3.5" />
-            {t("badges.working")}
+            {t("card.running")}
           </p>
         ) : null}
       </div>
@@ -154,21 +173,21 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
         <CardCancelReason id={`${id}-reason`} value={reason} onChange={setReason} disabled={busy} format={format} inputRef={reasonInput} />
       ) : null}
       <CardBanner ref={banner} change={change} state={state} now={now} format={format} undoRefusal={shownUndoRefusal} callError={callError} />
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border bg-muted/40 px-3 py-2.5">
+      {hasFooter ? <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border bg-muted/40 px-3 py-2.5">
         <div className="grid min-w-0 flex-1 basis-48 gap-1">
           <CardReceipt ref={receipt} change={change} state={state} now={now} format={format} />
-          <CardUndoLine change={change} state={state} format={format} refused={shownUndoRefusal !== null} />
+          {undoLine ? <CardUndoLine line={undoLine} /> : null}
         </div>
         <div className="ms-auto flex flex-wrap justify-end gap-2">
           {open && asker && !cancelOpen ? (
             <>
               {onEdit && !change.undoOf ? (
-                <Button type="button" variant="ghost" size="sm" onClick={onEdit} disabled={busy}>{t("card.actions.edit")}</Button>
+                <Button type="button" variant="ghost" size="sm" className="max-sm:h-10" onClick={onEdit} disabled={busy}>{t("card.actions.edit")}</Button>
               ) : null}
-              <Button type="button" variant="ghost" size="sm" onClick={() => setCancelling(true)} disabled={busy}>{t("card.actions.cancel")}</Button>
+              <Button type="button" variant="ghost" size="sm" className="max-sm:h-10" ref={cancelButton} onClick={() => setCancelling(true)} disabled={busy}>{t("card.actions.cancel")}</Button>
               <Button
                 type="button"
-                size="sm"
+                size="sm" className="max-sm:h-10"
                 variant={needsTyped ? "destructive" : "default"}
                 disabled={busy || !matches || (needsTyped && typed.trim() === "")}
                 onClick={() => {
@@ -183,11 +202,11 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
           ) : null}
           {cancelOpen && asker ? (
             <>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setCancelling(false)} disabled={busy}>{t("card.actions.keepCard")}</Button>
+              <Button type="button" variant="ghost" size="sm" className="max-sm:h-10" onClick={() => { backToCancel.current = true; setCancelling(false); }} disabled={busy}>{t("card.actions.keepCard")}</Button>
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="sm" className="max-sm:h-10"
                 disabled={busy}
                 onClick={() => {
                   decided.current = true;
@@ -203,7 +222,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="sm" className="max-sm:h-10"
               disabled={busy}
               onClick={() => {
                 setUndoRefusal(null);
@@ -215,13 +234,13 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
             </Button>
           ) : null}
           {(state === "stale" || state === "expired") && asker && onAskAgain ? (
-            <Button type="button" size="sm" variant={state === "stale" ? "default" : "outline"} disabled={busy} onClick={() => void run("again", onAskAgain)}>
+            <Button type="button" size="sm" className="max-sm:h-10" variant={state === "stale" ? "default" : "outline"} disabled={busy} onClick={() => void run("again", onAskAgain)}>
               {activeLock === "again" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
               {t("card.actions.askAgain")}
             </Button>
           ) : null}
         </div>
-      </div>
+      </div> : null}
     </div>
   );
 }

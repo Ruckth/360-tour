@@ -65,7 +65,7 @@ if (params.get("scenario") === "states") {
   const at = now - 12 * MIN;
   store.push(
     make({ status: "pending", rows: longRows, expiresAt: now + 8 * MIN }),
-    make({ status: "pending", impact: "high", expiresAt: now + 8 * MIN, typed: { fieldKey: "default", expected: "RD-65bis-2026-1182" }, undo: { kind: "until", until: Date.UTC(2027, 0, 31) } }),
+    make({ status: "pending", impact: "high", expiresAt: now + 8 * MIN, typed: { fieldKey: "waitingEmails", expected: "RD-65bis-2026-1182" }, undo: { kind: "until", until: Date.UTC(2027, 0, 31) } }),
     make({ status: "running", expiresAt: now + 8 * MIN, claimedAt: now - 2 * MIN, progressAt: now - MIN, progress: [{ label: "resumedEmails", value: { type: "count", count: 13 } }] }),
     make({ status: "confirmed", resolvedAt: at, undo: { kind: "reverse" }, undoable: true, rows: longRows, result: [{ label: "resumedEmails", value: { type: "count", count: 37 } }] }),
     make({ status: "confirmed", resolvedAt: at, undo: { kind: "reverse" }, undoable: false, undoRefusal: { reasonKey: "window_passed" } }),
@@ -103,7 +103,7 @@ registerFixtureFunctions({
     "concierge/staffTasks/changes:confirm": (args) => {
       const { changeId } = args as { changeId: string };
       const target = store.find((change) => change.id === changeId)!;
-      settle(changeId, "confirmed", { resolvedAt: Date.now(), result: [{ label: "resumedEmails", value: { type: "count", count: 37 } }], undoable: target.undo.kind === "reverse" && !target.undoOf });
+      settle(changeId, "confirmed", { resolvedAt: Date.now(), result: [{ label: "resumedEmails", value: { type: "count", count: 37 } }], undoable: target.undo.kind === "reverse" });
       if (target.undoOf) settle(target.undoOf, "confirmed", { undoneBy: changeId, undoable: false });
       return null;
     },

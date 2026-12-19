@@ -2216,7 +2216,8 @@
           "title": "What do you need done?",
           "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
           "cta": "Open Tasks"
-        }
+        },
+        "dismiss": "Dismiss"
       },
       "tasks": {
         "title": "Tasks",
@@ -2227,7 +2228,6 @@
         "prepare": "Prepare card",
         "editing": "Edit · {title}",
         "tagCan": "Can undo",
-        "tagNone": "No undo needed",
         "tagOwner": "Owner"
       },
       "taskInfo": {
@@ -2269,10 +2269,13 @@
         "state": {
           "on": "On",
           "off": "Off"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "Running",
+            "off": "Not running"
+          }
         }
-      },
-      "typedFields": {
-        "default": "value shown on the card"
       },
       "badges": {
         "high": "High impact",
@@ -2311,7 +2314,8 @@
           "undo": "Undo",
           "askAgain": "Ask again"
         },
-        "someoneElse": "another owner"
+        "someoneElse": "another owner",
+        "running": "It keeps going if you leave this page."
       },
       "receipt": {
         "confirmed": "Confirmed {time} by {by}",
@@ -2324,7 +2328,7 @@
         "replaced": "Replaced by a newer card. Nothing was run.",
         "cancelReason": "Reason: {reason}",
         "failed": "Something went wrong. Nothing was run.",
-        "failedPartial": "This stopped before it finished. Part of it may have run. Check before trying again."
+        "failedPartial": "This stopped before it finished. Part of it may have run."
       },
       "undoLine": {
         "nothingRun": "Nothing was run",
@@ -2334,18 +2338,18 @@
         "reverseDone": "Undo works while nobody else has changed this",
         "untilFirst": "Undo until {date} · Cannot be undone after it starts",
         "until": "Undo until {date}",
-        "none": "No undo needed"
+        "checkRecent": "Check Recent changes before trying again.",
+        "afterRun": "Undo is available when it finishes"
       },
       "irreversible": {
-        "default": "This cannot be undone.",
         "resume_waiting_email": "No undo needed: this only restarts waiting emails."
       },
       "reasons": {
         "default": "Nothing was changed. Try again.",
         "not_authorized": "Only owners can do this.",
-        "inbound_off": "Inbound email is switched off, so there is nothing to resume.",
+        "inbound_off": "Inbound email is switched off.",
         "maintenance_on": "Maintenance is on. Turn it off first.",
-        "changed_since": "Someone changed this after the card was made. Open the record to fix it by hand.",
+        "changed_since": "This changed after the change was made. Check it by hand before trying again.",
         "window_passed": "The 30-day undo window has passed.",
         "already_undone": "This was already undone.",
         "rate_limited": "Too many cards just now. Wait a little and try again.",
@@ -2353,7 +2357,16 @@
         "typed_mismatch": "That does not match. Type it exactly as shown on the card.",
         "not_pending": "This card was already decided, so it can't be edited.",
         "invalid_args": "Those details are not valid. Check them and try again.",
-        "invalid_cursor": "Reload the list and try again."
+        "stalled": "It stopped making progress.",
+        "progress_lost": "Its progress record was lost.",
+        "digest_mismatch": "The card no longer matches what was prepared.",
+        "not_found": "That change could not be found.",
+        "irreversible": "This change cannot be undone.",
+        "not_allowed": "Only the person who made this change, or an owner, can undo it.",
+        "not_done": "This change did not run, so there is nothing to undo.",
+        "unknown_task": "This task is not available.",
+        "not_offered_to_ai": "The AI cannot prepare this task.",
+        "invalid_reason": "Keep the reason to 500 characters or fewer."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
@@ -2379,6 +2392,13 @@
           "waiting": "Waiting for you"
         },
         "showUndo": "Show the undo"
+      },
+      "noUndo": {
+        "default": "Cannot be undone",
+        "resume_waiting_email": "No undo needed"
+      },
+      "when": {
+        "yesterday": "Yesterday {time}"
       }
     }
   }

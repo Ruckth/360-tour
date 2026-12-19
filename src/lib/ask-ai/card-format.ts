@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useLocale, useTranslations } from "use-intl";
-import type { CardValue } from "@/components/admin/ask-ai/ask-ai-types";
+import type { CardValue } from "convex/shared/staffTasks";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/shared/format";
 import { staffTime } from "@/shared/format/dates";
 
@@ -25,7 +25,7 @@ const dateLocale = (locale: string) => (locale === "en" ? undefined : locale);
  * One typed card value as the viewer reads it. Dates and times are resort (Bangkok) time and money is
  * integer satang through the shared helpers; the server never sends a sentence.
  */
-export function formatCardValue(value: CardValue, format: CardFormat): string {
+export function formatCardValue(value: CardValue, format: CardFormat, label?: string): string {
   const { locale, t, has } = format;
   switch (value.type) {
     case "text":
@@ -40,8 +40,11 @@ export function formatCardValue(value: CardValue, format: CardFormat): string {
       return formatMoney(value.satang, "THB", { locale });
     case "count":
       return `${formatNumber(value.count, { locale })}${value.atLeast ? "+" : ""}`;
-    case "state":
-      return t(value.on ? "values.state.on" : "values.state.off");
+    case "state": {
+      // A row can word its own on and off ("Maintenance: Not running") instead of the plain On and Off.
+      const own = label && has(`values.stateBy.${label}.on`) ? `values.stateBy.${label}` : "values.state";
+      return t(`${own}.${value.on ? "on" : "off"}`);
+    }
   }
 }
 
@@ -53,15 +56,27 @@ export function formatInstant(at: number, format: Pick<CardFormat, "locale">): s
 const DAY = 86_400_000;
 
 /**
- * When something happened, as a staff member reads it: "14:03" today (resort time), else "14 Dec, 14:03".
+ * When something happened, as a staff member reads it: "14:03" today (resort time), "Yesterday 09:10", else "12 Dec, 16:40".
  * `now` is a parameter so the card stays pure and testable.
  */
-export function formatWhen(at: number, format: Pick<CardFormat, "locale">, now: number): string {
-  return Math.abs(now - at) < DAY && sameResortDay(at, now) ? staffTime(at) : formatDateTime(at, { locale: dateLocale(format.locale), year: false });
+export function formatWhen(at: number, format: Pick<CardFormat, "locale" | "t">, now: number): string {
+  if (sameResortDay(at, now)) return staffTime(at);
+  if (sameResortDay(at, now - DAY)) return format.t("when.yesterday", { time: staffTime(at) });
+  return formatDateTime(at, { locale: dateLocale(format.locale), year: false });
 }
 
 function sameResortDay(a: number, b: number) {
   return formatDate(a, { locale: "en-GB", style: "medium" }) === formatDate(b, { locale: "en-GB", style: "medium" });
+}
+
+/** A row's label ("Waiting emails"); a label a newer server adds reads as "Detail". */
+export function rowLabel(format: CardFormat, key: string): string {
+  return format.has(`rows.${key}`) ? format.t(`rows.${key}`) : format.t("rows.unknown");
+}
+
+/** What "no undo" says for a task: its own line (the mail task only restarts emails), else "Cannot be undone". */
+export function noUndoText(format: CardFormat, kind: string): string {
+  return format.has(`noUndo.${kind}`) ? format.t(`noUndo.${kind}`) : format.t("noUndo.default");
 }
 
 /** A task's title, short description or domain in the viewer's language; an unknown (newer) task reads generically. */

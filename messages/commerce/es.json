@@ -2216,7 +2216,8 @@
           "title": "¿Qué necesitas hacer?",
           "body": "Para tareas poco frecuentes que no tienen pantalla propia. Elige una en Tareas: una tarjeta muestra exactamente qué cambiará y nada se ejecuta hasta que confirmes.",
           "cta": "Abrir Tareas"
-        }
+        },
+        "dismiss": "Cerrar"
       },
       "tasks": {
         "title": "Tareas",
@@ -2227,7 +2228,6 @@
         "prepare": "Preparar tarjeta",
         "editing": "Editar · {title}",
         "tagCan": "Se puede deshacer",
-        "tagNone": "No hace falta deshacer",
         "tagOwner": "Propietario"
       },
       "taskInfo": {
@@ -2269,10 +2269,13 @@
         "state": {
           "on": "Activado",
           "off": "Desactivado"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "En curso",
+            "off": "No está en curso"
+          }
         }
-      },
-      "typedFields": {
-        "default": "valor de la tarjeta"
       },
       "badges": {
         "high": "Gran impacto",
@@ -2311,7 +2314,8 @@
           "undo": "Deshacer",
           "askAgain": "Pedir de nuevo"
         },
-        "someoneElse": "otro propietario"
+        "someoneElse": "otro propietario",
+        "running": "Sigue en marcha aunque salgas de esta página."
       },
       "receipt": {
         "confirmed": "Confirmado a las {time} por {by}",
@@ -2324,7 +2328,7 @@
         "replaced": "Sustituida por una tarjeta más reciente. No se ejecutó nada.",
         "cancelReason": "Motivo: {reason}",
         "failed": "Algo salió mal. No se ejecutó nada.",
-        "failedPartial": "Se detuvo antes de terminar. Es posible que una parte se haya ejecutado. Revísalo antes de intentarlo de nuevo."
+        "failedPartial": "Se detuvo antes de terminar. Es posible que una parte se haya ejecutado."
       },
       "undoLine": {
         "nothingRun": "No se ejecutó nada",
@@ -2334,18 +2338,18 @@
         "reverseDone": "Deshacer funciona mientras nadie más haya cambiado esto",
         "untilFirst": "Se puede deshacer hasta el {date} · No se puede deshacer cuando empiece",
         "until": "Se puede deshacer hasta el {date}",
-        "none": "No hace falta deshacer"
+        "checkRecent": "Revisa «Cambios recientes» antes de intentarlo de nuevo.",
+        "afterRun": "Se puede deshacer cuando termine"
       },
       "irreversible": {
-        "default": "Esto no se puede deshacer.",
         "resume_waiting_email": "No hace falta deshacer: solo reinicia correos en espera."
       },
       "reasons": {
         "default": "No se cambió nada. Inténtalo de nuevo.",
         "not_authorized": "Solo los propietarios pueden hacerlo.",
-        "inbound_off": "El correo entrante está desactivado, así que no hay nada que reanudar.",
+        "inbound_off": "El correo entrante está desactivado.",
         "maintenance_on": "El mantenimiento está activado. Desactívalo primero.",
-        "changed_since": "Alguien cambió esto después de crear la tarjeta. Abre el registro y corrígelo a mano.",
+        "changed_since": "Esto cambió después de hacer el cambio. Revísalo a mano antes de intentarlo de nuevo.",
         "window_passed": "Pasaron los 30 días para deshacer.",
         "already_undone": "Esto ya se deshizo.",
         "rate_limited": "Demasiadas tarjetas ahora mismo. Espera un poco e inténtalo de nuevo.",
@@ -2353,7 +2357,16 @@
         "typed_mismatch": "No coincide. Escríbelo exactamente como aparece en la tarjeta.",
         "not_pending": "Esta tarjeta ya se resolvió, así que no se puede editar.",
         "invalid_args": "Esos datos no son válidos. Revísalos e inténtalo de nuevo.",
-        "invalid_cursor": "Recarga la lista e inténtalo de nuevo."
+        "stalled": "Dejó de avanzar.",
+        "progress_lost": "Se perdió el registro de su avance.",
+        "digest_mismatch": "La tarjeta ya no coincide con lo que se preparó.",
+        "not_found": "No se encontró ese cambio.",
+        "irreversible": "Este cambio no se puede deshacer.",
+        "not_allowed": "Solo quien hizo este cambio, o un propietario, puede deshacerlo.",
+        "not_done": "Este cambio no se ejecutó, así que no hay nada que deshacer.",
+        "unknown_task": "Esta tarea no está disponible.",
+        "not_offered_to_ai": "La IA no puede preparar esta tarea.",
+        "invalid_reason": "El motivo debe tener 500 caracteres o menos."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -2379,6 +2392,13 @@
           "waiting": "Esperando tu confirmación"
         },
         "showUndo": "Ver la reversión"
+      },
+      "noUndo": {
+        "default": "No se puede deshacer",
+        "resume_waiting_email": "No hace falta deshacer"
+      },
+      "when": {
+        "yesterday": "Ayer {time}"
       }
     }
   }

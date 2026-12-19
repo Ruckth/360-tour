@@ -33,7 +33,7 @@ function change(over: Partial<AskAiChange> = {}): AskAiChange {
 }
 /** A task with an Undo, so the Undo rules can be seen. */
 const reversible = (over: Partial<AskAiChange> = {}) => change({ undo: { kind: "reverse" }, ...over });
-const high = (over: Partial<AskAiChange> = {}) => change({ impact: "high", undo: { kind: "until", until: Date.UTC(2027, 0, 31) }, typed: { fieldKey: "default", expected: "RD-1182" }, ...over });
+const high = (over: Partial<AskAiChange> = {}) => change({ impact: "high", undo: { kind: "until", until: Date.UTC(2027, 0, 31) }, typed: { fieldKey: "waitingEmails", expected: "RD-1182" }, ...over });
 
 const calls = () => ({ onConfirm: vi.fn(async (typed: string) => void typed), onCancel: vi.fn(async (reason: string) => void reason), onUndo: vi.fn(async () => {}), onEdit: vi.fn(), onAskAgain: vi.fn(async () => {}) });
 
@@ -78,7 +78,7 @@ describe("card states", () => {
     expect(text()).toContain("Expires in 7 min");
     expect(text()).toContain("Inbox · Run · Runs as you (Owner)");
     expect(text()).toContain("Inbound emailOn");
-    expect(text()).toContain("MaintenanceOff");
+    expect(text()).toContain("MaintenanceNot running");
     expect(labels()).toEqual(["Edit", "Cancel", "Confirm"]);
     expect(text()).toContain("No undo needed");
   });
@@ -137,13 +137,17 @@ describe("card states", () => {
   it("stale: says what changed and offers Ask again", async () => {
     await card({ change: change({ status: "stale", refusal: { reasonKey: "changed_since" } }), ...calls() });
     expect(text()).toContain("This changed after the card was made. Nothing was run.");
-    expect(text()).toContain("Someone changed this after the card was made");
+    // One message: the banner already says it, so the reason adds no second line.
+    expect(text()).not.toContain("Check it by hand");
     expect(labels()).toEqual(["Ask again"]);
+    await card({ change: change({ status: "stale", refusal: { reasonKey: "inbound_off" } }), ...calls() });
+    expect(text()).toContain("Inbound email is switched off.");
   });
 
   it("failed before it started: an alert with the reason and the footer says nothing ran", async () => {
-    await card({ change: change({ status: "failed", resolvedAt: AT, refusal: { reasonKey: "inbound_off" } }), ...calls() });
+    await card({ change: change({ status: "failed", resolvedAt: NOW - 5000, refusal: { reasonKey: "inbound_off" } }), ...calls() });
     expect(group().dataset.state).toBe("output-error");
+    // It just happened, so it is announced.
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Something went wrong. Nothing was run.");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Inbound email is switched off");
     expect(text()).toContain("Waiting emails37");
@@ -151,12 +155,75 @@ describe("card states", () => {
     expect(text()).toContain("Nothing was run");
   });
 
-  it("failed after it started: says part of it may have run, with what it did so far", async () => {
-    await card({ change: change({ status: "failed", claimedAt: NOW - 600_000, resolvedAt: AT, refusal: { reasonKey: "maintenance_on" }, progress: [{ label: "resumedEmails", value: { type: "count", count: 50 } }] }) });
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Part of it may have run");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Maintenance is on");
+  it("failed long ago: not announced again on load", async () => {
+    await card({ change: change({ status: "failed", resolvedAt: AT }) });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(text()).toContain("Something went wrong. Nothing was run.");
+  });
+
+  it("failed after it started: says part of it may have run, names no reason, and says what to do next", async () => {
+    await card({ change: change({ status: "failed", claimedAt: NOW - 600_000, resolvedAt: AT, refusal: { reasonKey: "inbound_off" }, progress: [{ label: "resumedEmails", value: { type: "count", count: 50 } }] }) });
+    expect(text()).toContain("Part of it may have run");
+    expect(text()).not.toContain("Inbound email is switched off");
     expect(text()).toContain("Emails resumed50");
+    expect(text()).toContain("Check Recent changes before trying again.");
     expect(text()).not.toContain("Nothing was run");
+    // An unknown code on a card that started never reads as "nothing was changed".
+    await card({ change: change({ status: "failed", claimedAt: NOW - 600_000, resolvedAt: AT, refusal: { reasonKey: "brand_new" } }) });
+    expect(text()).not.toContain("Nothing was changed");
+    expect(text()).not.toContain("Try again");
+  });
+
+  it("every code the engine stores or throws has its own words, not the generic line", async () => {
+    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized"]) {
+      expect(en.Commerce.assistant.reasons[code as keyof typeof en.Commerce.assistant.reasons], code).toBeTruthy();
+    }
+    await card({ change: change({ status: "failed", refusal: { reasonKey: "digest_mismatch" } }) });
+    expect(text()).toContain("The card no longer matches what was prepared.");
+  });
+
+  it("a part-run failure always has a next step in its footer, never an empty strip", async () => {
+    await card({ change: change({ status: "failed", claimedAt: NOW - 600_000, resolvedAt: AT }) });
+    const footer = [...document.querySelectorAll("div")].find((el) => el.className.includes("bg-muted/40"));
+    expect(footer?.textContent).toContain("Check Recent changes");
+  });
+
+  it("an undo card that finished never shows an undo-refusal banner or the generic line", async () => {
+    await card({ change: reversible({ undoOf: "c0", status: "confirmed", resolvedAt: AT, undoable: false, undoRefusal: { reasonKey: "window_passed" } }), onUndo: async () => {} });
+    expect(group().dataset.state).toBe("output-available");
+    expect(text()).not.toContain("Nothing was changed");
+    expect(text()).not.toContain("30-day");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Confirmed 14:03 by you");
+  });
+
+  it("another owner's finished card offers Undo but never Confirm or Cancel", async () => {
+    await card({ change: reversible({ mine: false, requesterName: "Dao", status: "confirmed", resolvedAt: AT, undoable: true }), onUndo: async () => {} });
+    expect(labels()).toEqual(["Undo"]);
+    expect(text()).toContain("Confirmed 14:03 by Dao");
+  });
+
+  it("the countdown never shows more than the card's ten minutes", async () => {
+    await card({ change: change({ expiresAt: NOW + 11 * 60_000 }) });
+    expect(text()).toContain("Expires in 10 min");
+  });
+
+  it("working shows once, and its undo line is the task's own", async () => {
+    const running = { status: "running" as const, claimedAt: NOW - 60_000, progressAt: NOW - 30_000 };
+    await card({ change: change(running) });
+    expect(text().match(/Working…/g)).toHaveLength(1);
+    expect(text()).toContain("It keeps going if you leave this page.");
+    expect(text()).toContain("No undo needed");
+    await card({ change: reversible(running) });
+    expect(text()).toContain("Undo is available when it finishes");
+    expect(text()).not.toContain("Can be undone");
+  });
+
+  it("a task with no undo says so in its own words: the mail task's, else 'Cannot be undone'", async () => {
+    await card({ change: change() });
+    expect(text()).toContain("No undo needed");
+    await card({ change: change({ kind: "some_other_task" }) });
+    expect(text()).toContain("Cannot be undone");
+    expect(text()).not.toContain("No undo needed");
   });
 
   it("a running change with no news for 15 minutes reads as failed", async () => {
@@ -184,7 +251,7 @@ describe("card states", () => {
 
   it("undo-refused: a done card says why Undo can't run and where to fix it", async () => {
     await card({ change: reversible({ status: "confirmed", resolvedAt: AT, undoable: false, undoRefusal: { reasonKey: "changed_since" } }), onUndo: async () => {} });
-    expect(text()).toContain("Someone changed this after the card was made. Open the record to fix it by hand.");
+    expect(text()).toContain("This changed after the change was made. Check it by hand before trying again.");
     expect(button("Undo")).toBeUndefined();
   });
 
@@ -231,7 +298,7 @@ describe("Undo visibility", () => {
     await card({ change: done({}), onUndo });
     await click("Undo");
     expect(onUndo).toHaveBeenCalledTimes(1);
-    expect(text()).toContain("Someone changed this after the card was made");
+    expect(text()).toContain("This changed after the change was made");
     expect(button("Undo")).toBeTruthy();
   });
 });
@@ -242,7 +309,7 @@ describe("typed confirmation", () => {
     await card({ change: high(), ...handlers });
     expect(text()).toContain("High impact");
     const input = document.querySelector<HTMLInputElement>('input[placeholder="RD-1182"]')!;
-    expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe("Type the value shown on the card to confirm");
+    expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe("Type the Waiting emails to confirm");
     expect(button("Confirm")!.disabled).toBe(true);
     await type(input, "RD-118");
     expect(button("Confirm")!.disabled).toBe(true);
@@ -251,6 +318,19 @@ describe("typed confirmation", () => {
     expect(text()).toContain("Matches. Confirm is on.");
     await click("Confirm");
     expect(handlers.onConfirm).toHaveBeenCalledWith("RD-1182");
+  });
+
+  it("compares the way the server does: inner runs of spaces, full-width letters and Thai", async () => {
+    const attempt = async (expected: string, entered: string) => {
+      await card({ change: high({ typed: { fieldKey: "waitingEmails", expected } }), ...calls() });
+      await type(document.querySelector<HTMLInputElement>("input")!, entered);
+      return !button("Confirm")!.disabled;
+    };
+    expect(await attempt("RD 1182", "  RD    1182 ")).toBe(true);
+    expect(await attempt("RD-1182", "ＲＤ－１１８２")).toBe(true);
+    expect(await attempt("ผ้าเช็ดตัว ขนาดใหญ่", "ผ้าเช็ดตัว   ขนาดใหญ่")).toBe(true);
+    expect(await attempt("RD-1182", "rd-1182")).toBe(false);
+    expect(await attempt("ผ้าเช็ดตัว", "ผ้าเช็ดตัวx")).toBe(false);
   });
 
   it("an ordinary card needs no typing", async () => {
@@ -278,6 +358,13 @@ describe("Cancel's reason", () => {
     expect(handlers.onCancel).toHaveBeenCalledWith("wrong variant");
   });
 
+  it("Keep card returns focus to the Cancel button that opened the box", async () => {
+    await card({ change: change(), ...calls() });
+    await click("Cancel");
+    await click("Keep card");
+    expect(document.activeElement).toBe(button("Cancel"));
+  });
+
   it("works with no reason at all", async () => {
     const handlers = calls();
     await card({ change: change(), ...handlers });
@@ -297,11 +384,28 @@ describe("calls in flight", () => {
     await click("Confirm");
     expect(onConfirm).toHaveBeenCalledTimes(1);
     await act(async () => fail(Object.assign(new Error("x"), { data: { code: "inbound_off" } })));
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Inbound email is switched off, so there is nothing to resume.");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Inbound email is switched off.");
     expect(buttons().every((b) => !b.disabled)).toBe(true);
     onConfirm.mockResolvedValueOnce(undefined);
     await click("Confirm");
     expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("after a successful Confirm the buttons stay locked until the card changes, and free themselves after 10 s if it never does", async () => {
+    vi.useFakeTimers();
+    try {
+      const onConfirm = vi.fn(async () => {});
+      await card({ change: change(), ...calls(), onConfirm });
+      await click("Confirm");
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(buttons().every((b) => b.disabled)).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(9_000); });
+      expect(buttons().every((b) => b.disabled)).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(1_500); });
+      expect(buttons().every((b) => !b.disabled)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an unexplained failure says to retry, in words", async () => {
@@ -332,6 +436,20 @@ describe("receipt focus", () => {
     expect(document.activeElement).toBe(receipt);
     expect(button("Confirm")).toBeUndefined();
     expect(button("Cancel")).toBeUndefined();
+  });
+
+  it("a long task that answers Confirm with running takes focus once, and does not steal it again when it finishes", async () => {
+    const handlers = calls();
+    await card({ change: change(), ...handlers });
+    await click("Confirm");
+    await card({ change: change({ status: "running", claimedAt: NOW - 1000 }), ...handlers });
+    const line = document.querySelector<HTMLElement>('p[role="status"]')!;
+    expect(line.textContent).toBe("It keeps going if you leave this page.");
+    expect(document.activeElement).toBe(line);
+    (document.body.appendChild(document.createElement("button"))).focus();
+    const elsewhere = document.activeElement;
+    await card({ change: change({ status: "confirmed", resolvedAt: AT, claimedAt: NOW - 1000 }), ...handlers });
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("a cancel moves focus to the cancelled receipt", async () => {
@@ -373,21 +491,21 @@ describe("Thai", () => {
     expect(text()).toContain("กล่องข้อความ · สั่งทำงาน · ทำในนามคุณ (เจ้าของ)");
     expect(text()).toContain("อีเมลที่รออยู่37");
     expect(text()).toContain("อีเมลขาเข้าเปิด");
-    expect(text()).toContain("การบำรุงรักษาปิด");
+    expect(text()).toContain("ปิดปรับปรุงระบบไม่ได้ปิดปรับปรุง");
     expect(text()).toContain("หมดอายุใน 7 นาที");
     expect(labels()).toEqual(["แก้ไข", "ยกเลิก", "ยืนยัน"]);
   });
 
   it("words the receipt and the nothing-ran footer in Thai", async () => {
     await card({ change: change({ status: "confirmed", resolvedAt: AT }) }, th, "th");
-    expect(document.querySelector('p[role="status"]')?.textContent).toBe("ยืนยันเมื่อ 14:03 โดยคุณ");
+    expect(document.querySelector('p[role="status"]')?.textContent).toBe("ยืนยันเมื่อ 14:03 โดย คุณ");
     await card({ change: change({ status: "replaced" }) }, th, "th");
     expect(text()).toContain("มีการ์ดใหม่มาแทน จึงยังไม่ได้ทำอะไร");
     expect(text()).toContain("ยังไม่ได้ทำอะไร");
   });
 
   it("an unknown task or reason from a newer server reads generically instead of as a key", async () => {
-    await card({ change: change({ kind: "some_new_task", status: "failed", refusal: { reasonKey: "brand_new" }, rows: [{ label: "someNewRow", value: { type: "text", text: "x" } }] }) });
+    await card({ change: change({ kind: "some_new_task", status: "failed", resolvedAt: NOW - 1000, refusal: { reasonKey: "brand_new" }, rows: [{ label: "someNewRow", value: { type: "text", text: "x" } }] }) });
     expect(text()).toContain("Task");
     expect(text()).toContain("Detail");
     expect(text()).not.toContain("some_new_task");
@@ -419,11 +537,19 @@ describe("card values", () => {
     expect(formatCardValue({ type: "count", count: 500, atLeast: true }, f)).toBe("500+");
     expect(formatCardValue({ type: "state", on: true }, f)).toBe("On");
     expect(formatCardValue({ type: "state", on: false }, th_format), "th").toBe("ปิด");
+    // A row can word its own on and off.
+    expect(formatCardValue({ type: "state", on: false }, f, "maintenance")).toBe("Not running");
+    expect(formatCardValue({ type: "state", on: true }, f, "maintenance")).toBe("Running");
+    expect(formatCardValue({ type: "state", on: false }, th_format, "maintenance")).toBe("ไม่ได้ปิดปรับปรุง");
+    expect(formatCardValue({ type: "state", on: true }, f, "inboundEmail")).toBe("On");
     expect(formatInstant(Date.UTC(2027, 0, 31, 17, 0), f)).toBe("1 Feb 2027, 00:00");
   });
 
   it("names a moment by its clock today and by its day otherwise, always in resort time", () => {
-    expect(formatWhen(AT, { locale: "en" }, NOW)).toBe("14:03");
-    expect(formatWhen(Date.UTC(2026, 11, 12, 9, 40), { locale: "en" }, NOW)).toBe("12 Dec, 16:40");
+    const f = format("en");
+    expect(formatWhen(AT, f, NOW)).toBe("14:03");
+    expect(formatWhen(Date.UTC(2026, 11, 18, 2, 10), f, NOW)).toBe("Yesterday 09:10");
+    expect(formatWhen(Date.UTC(2026, 11, 18, 2, 10), format("th"), NOW)).toBe("เมื่อวาน 09:10");
+    expect(formatWhen(Date.UTC(2026, 11, 12, 9, 40), f, NOW)).toBe("12 Dec, 16:40");
   });
 });

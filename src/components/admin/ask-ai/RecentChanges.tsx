@@ -51,7 +51,7 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
   onLoadMore: () => void;
   onUndo: (change: AskAiChange) => Promise<void>;
   /** Opens one change in a card above the list (the undo of an undone change). */
-  onOpen: (changeId: string) => void;
+  onOpen: (changeId: string, opener: HTMLElement) => void;
 }) {
   const format = useCardFormat();
   const { t } = format;
@@ -84,7 +84,7 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
 }
 
 function RecentItem({ change, now, format, onUndo, onOpen }: {
-  change: AskAiChange; now: number; format: CardFormat; onUndo: (change: AskAiChange) => Promise<void>; onOpen: (changeId: string) => void;
+  change: AskAiChange; now: number; format: CardFormat; onUndo: (change: AskAiChange) => Promise<void>; onOpen: (changeId: string, opener: HTMLElement) => void;
 }) {
   const { t } = format;
   const [busy, setBusy] = useState(false);
@@ -112,7 +112,12 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{formatWhen(change.createdAt, format, now)} · {who}</p>
-        <div className="ms-auto flex items-center gap-1.5">
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
+          {change.undoneBy ? (
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-primary underline underline-offset-2" onClick={(event) => onOpen(change.undoneBy!, event.currentTarget)}>
+              {t("recent.showUndo")}
+            </Button>
+          ) : null}
           <StatusBadge tone={TONES[status]} label={t(`recent.status.${status}`)} />
           {status === "done" ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} aria-label={t("recent.undoLabel", { title })} onClick={() => void undo()}>
@@ -122,11 +127,6 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
           ) : null}
         </div>
       </div>
-      {change.undoneBy ? (
-        <Button type="button" variant="ghost" size="sm" className="justify-self-start text-xs" onClick={() => onOpen(change.undoneBy!)}>
-          {t("recent.showUndo")}
-        </Button>
-      ) : null}
       {error ? <p role="alert" className="text-xs font-medium text-destructive">{error}</p> : null}
     </li>
   );

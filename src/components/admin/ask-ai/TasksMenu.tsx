@@ -1,20 +1,14 @@
 import { ChevronLeft } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import type { Tone } from "@/components/admin/status-tones";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { reasonText, taskText, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
+import { noUndoText, reasonText, taskText, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange, AskAiTask } from "./ask-ai-types";
 import { TASK_FORMS } from "./forms/task-forms";
 import { TaskIcon } from "./task-meta";
-
-const UNDO_TAGS: Record<AskAiTask["undo"], { tone: Tone; key: string }> = {
-  reverse: { tone: "success", key: "tagCan" },
-  none: { tone: "neutral", key: "tagNone" },
-};
 
 /** The tasks this person may use that this build has a form for. */
 function usableTasks(tasks: readonly AskAiTask[] | undefined): AskAiTask[] {
@@ -121,7 +115,7 @@ function TasksMenuContent({ tasks, editing, onPrepare, onClose }: {
 
 function TaskChoice({ task, format, onPick }: { task: AskAiTask; format: CardFormat; onPick: () => void }) {
   const { t } = format;
-  const undo = UNDO_TAGS[task.undo];
+  const undo = task.undo === "reverse" ? { tone: "success" as const, label: t("tasks.tagCan") } : { tone: "neutral" as const, label: noUndoText(format, task.kind) };
   return (
     <button
       type="button"
@@ -134,7 +128,7 @@ function TaskChoice({ task, format, onPick }: { task: AskAiTask; format: CardFor
         <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{taskText(format, task.kind, "description")}</span>
         <span className="mt-1 flex flex-wrap gap-1.5">
           <StatusBadge tone="neutral" label={t(`ops.${task.op}`)} />
-          <StatusBadge tone={undo.tone} label={t(`tasks.${undo.key}`)} />
+          <StatusBadge tone={undo.tone} label={undo.label} />
           {task.impact === "high" ? <StatusBadge tone="danger" label={t("badges.high")} /> : null}
           {task.ownerOnly ? <StatusBadge tone="neutral" label={t("tasks.tagOwner")} /> : null}
         </span>
