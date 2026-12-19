@@ -2196,6 +2196,194 @@
       "chooseAmount": "请先选择金额",
       "voidPlain": "作废 {amount}",
       "refundPlain": "长按退款"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "“问 AI”仅限所有者使用",
+        "ownersOnlyBody": "请让所有者来完成这些任务。",
+        "subtitle": "每项更改都会先显示一张卡片，并且可以撤销。",
+        "ownerOnly": "仅限所有者",
+        "tasks": "任务",
+        "panes": "“问 AI”分区",
+        "pane": {
+          "cards": "卡片",
+          "recent": "最近更改"
+        },
+        "cardsLabel": "更改卡片",
+        "loading": "加载中…",
+        "fromMenu": "来自任务菜单（不使用 AI）",
+        "empty": {
+          "title": "需要做什么？",
+          "body": "适用于没有专属页面的少见任务。在“任务”中选一项，卡片会准确显示将要更改的内容，在你确认之前不会执行任何操作。",
+          "cta": "打开任务"
+        }
+      },
+      "tasks": {
+        "title": "任务",
+        "subtitle": "适合你角色的少见任务。选择后会生成同样的卡片，无需 AI。",
+        "loading": "正在加载任务…",
+        "none": "你的角色没有可用的任务。",
+        "back": "返回",
+        "prepare": "生成卡片",
+        "editing": "编辑 · {title}",
+        "tagCan": "可撤销",
+        "tagUntil": "开始前可撤销",
+        "tagNone": "无需撤销",
+        "tagOwner": "所有者"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "恢复等待中的邮件",
+          "description": "维护结束后，重新处理等待中的收件邮件。",
+          "domain": "收件箱"
+        },
+        "unknown": {
+          "title": "任务",
+          "description": "此页面尚不认识的任务。",
+          "domain": "问 AI"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "这会重新处理维护后仍在等待的收件邮件。下一张卡片会显示等待的数量，仅在收件邮件已开启且维护已关闭时才会执行。"
+        }
+      },
+      "ops": {
+        "create": "创建",
+        "update": "更新",
+        "delete": "删除",
+        "run": "执行"
+      },
+      "rows": {
+        "unknown": "详情",
+        "waiting": "等待中",
+        "inbound": "收件邮件"
+      },
+      "values": {
+        "none": "无",
+        "method": {
+          "fifo": "先进先出（FIFO）",
+          "average": "加权平均"
+        },
+        "count": {
+          "items": "{count, plural, other {# 项}}",
+          "inboundEmail": "{count, plural, other {# 封收件邮件}}"
+        },
+        "countCapped": {
+          "items": "超过 {count} 项",
+          "inboundEmail": "超过 {count} 封收件邮件"
+        },
+        "choice": {
+          "inboundOn": "已开启 · 维护已关闭"
+        }
+      },
+      "typedFields": {
+        "default": "卡片上显示的值"
+      },
+      "badges": {
+        "high": "影响大",
+        "expires": "{minutes} 分钟后过期",
+        "working": "进行中…",
+        "done": "已完成",
+        "undone": "已撤销",
+        "cancelled": "已取消",
+        "expired": "已过期",
+        "replaced": "已替换",
+        "changed": "已变更",
+        "refused": "无权限",
+        "failed": "失败"
+      },
+      "card": {
+        "rows": {
+          "from": "原值",
+          "to": "新值"
+        },
+        "runsAsYou": "以你的身份执行（所有者）",
+        "runsAsOther": "以 {name} 的身份执行（所有者）",
+        "titles": {
+          "undo": "撤销 · {title}",
+          "undoDone": "已撤销 · {title}"
+        },
+        "typedLabel": "输入以确认：{field}",
+        "typedMatches": "一致。可以确认。",
+        "cancelReasonLabel": "原因（可选）",
+        "cancelReasonPlaceholder": "例如：选错了规格",
+        "progress": "已完成 {done}/{total}",
+        "zone": "所有时间均为曼谷时间",
+        "actions": {
+          "edit": "编辑",
+          "cancel": "取消",
+          "confirm": "确认",
+          "confirmUndo": "确认撤销",
+          "keepCard": "保留卡片",
+          "confirmCancel": "确认取消",
+          "undo": "撤销",
+          "askAgain": "重新请求",
+          "openRecord": "打开记录"
+        }
+      },
+      "receipt": {
+        "confirmed": "{by}于 {time} 确认",
+        "cancelled": "{by}于 {time} 取消",
+        "you": "你"
+      },
+      "banners": {
+        "stale": "卡片生成后此内容已发生变化。未执行任何操作。",
+        "expired": "此卡片已于 {time} 过期。未执行任何操作。",
+        "replaced": "已被更新的卡片替换。未执行任何操作。",
+        "cancelReason": "原因：{reason}",
+        "failed": "出了点问题。未执行任何操作。"
+      },
+      "undoLine": {
+        "nothingRun": "未执行任何操作",
+        "undone": "已撤销。无需再做其他操作。",
+        "undoRecorded": "撤销也会被记录，并且可以再次撤销",
+        "reverse": "可以撤销",
+        "reverseDone": "只要没有其他人改动过，就可以撤销",
+        "untilFirst": "可撤销至 {date} · 开始后无法撤销",
+        "until": "可撤销至 {date}",
+        "none": "无需撤销"
+      },
+      "irreversible": {
+        "default": "此操作无法撤销。",
+        "resumeEmail": "无需撤销：这只会重新处理等待中的邮件。"
+      },
+      "reasons": {
+        "default": "未做任何更改。请重试。",
+        "notOwner": "只有所有者可以执行。",
+        "inboundOff": "收件邮件已关闭，没有可恢复的内容。",
+        "maintenance": "维护已开启。请先将其关闭。",
+        "changedSince": "卡片生成后有人改动了此内容。请打开记录手动修正。",
+        "windowPassed": "已超过 30 天的撤销期限。",
+        "alreadyUndone": "此更改已被撤销。",
+        "rateLimited": "当前卡片过多。请稍等片刻后重试。"
+      },
+      "errors": {
+        "generic": "无法完成。请检查网络连接后重试。"
+      },
+      "recent": {
+        "title": "最近更改",
+        "subtitle": "最近 30 天 · 问 AI 和任务菜单",
+        "loading": "加载中…",
+        "empty": "暂无内容。在此所做的更改会保留 30 天。",
+        "loadMore": "显示更多",
+        "byYou": "你",
+        "byOther": "{name}",
+        "undoLabel": "撤销{title}",
+        "status": {
+          "done": "已完成",
+          "undone": "已撤销",
+          "noUndo": "无法撤销",
+          "changedSince": "之后已变更",
+          "cancelled": "已取消",
+          "expired": "已过期",
+          "stale": "已变更",
+          "refused": "无权限",
+          "failed": "失败",
+          "working": "进行中…",
+          "waiting": "等你确认"
+        }
+      }
     }
   }
 }

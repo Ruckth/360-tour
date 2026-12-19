@@ -2196,6 +2196,194 @@
       "chooseAmount": "Choose an amount first",
       "voidPlain": "Void {amount}",
       "refundPlain": "Hold to refund"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "Ask AI is for owners",
+        "ownersOnlyBody": "Ask an owner to run these jobs.",
+        "subtitle": "Every change shows a card first, and you can undo it.",
+        "ownerOnly": "Owner only",
+        "tasks": "Tasks",
+        "panes": "Ask AI sections",
+        "pane": {
+          "cards": "Cards",
+          "recent": "Recent changes"
+        },
+        "cardsLabel": "Change cards",
+        "loading": "Loading…",
+        "fromMenu": "From the Tasks menu (no AI)",
+        "empty": {
+          "title": "What do you need done?",
+          "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
+          "cta": "Open Tasks"
+        }
+      },
+      "tasks": {
+        "title": "Tasks",
+        "subtitle": "Rare jobs for your role. Picking one makes the same card, without the AI.",
+        "loading": "Loading tasks…",
+        "none": "No tasks are available for your role.",
+        "back": "Back",
+        "prepare": "Prepare card",
+        "editing": "Edit · {title}",
+        "tagCan": "Can undo",
+        "tagUntil": "Undo until it starts",
+        "tagNone": "No undo needed",
+        "tagOwner": "Owner"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "Resume waiting email",
+          "description": "After maintenance, restart inbound emails that are waiting.",
+          "domain": "Inbox"
+        },
+        "unknown": {
+          "title": "Task",
+          "description": "A task this page does not know yet.",
+          "domain": "Ask AI"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "This restarts inbound emails that are waiting after maintenance. The next card shows how many are waiting, and it only runs if inbound email is on and maintenance is off."
+        }
+      },
+      "ops": {
+        "create": "Create",
+        "update": "Update",
+        "delete": "Delete",
+        "run": "Run"
+      },
+      "rows": {
+        "unknown": "Detail",
+        "waiting": "Waiting",
+        "inbound": "Inbound email"
+      },
+      "values": {
+        "none": "none",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Weighted average"
+        },
+        "count": {
+          "items": "{count, plural, one {# item} other {# items}}",
+          "inboundEmail": "{count, plural, one {# inbound email} other {# inbound emails}}"
+        },
+        "countCapped": {
+          "items": "{count}+ items",
+          "inboundEmail": "{count}+ inbound emails"
+        },
+        "choice": {
+          "inboundOn": "On · maintenance off"
+        }
+      },
+      "typedFields": {
+        "default": "value shown on the card"
+      },
+      "badges": {
+        "high": "High impact",
+        "expires": "Expires in {minutes} min",
+        "working": "Working…",
+        "done": "Done",
+        "undone": "Undone",
+        "cancelled": "Cancelled",
+        "expired": "Expired",
+        "replaced": "Replaced",
+        "changed": "Changed",
+        "refused": "Not allowed",
+        "failed": "Failed"
+      },
+      "card": {
+        "rows": {
+          "from": "From",
+          "to": "To"
+        },
+        "runsAsYou": "Runs as you (Owner)",
+        "runsAsOther": "Runs as {name} (Owner)",
+        "titles": {
+          "undo": "Undo · {title}",
+          "undoDone": "Undone · {title}"
+        },
+        "typedLabel": "Type the {field} to confirm",
+        "typedMatches": "Matches. Confirm is on.",
+        "cancelReasonLabel": "Reason (optional)",
+        "cancelReasonPlaceholder": "e.g. wrong variant",
+        "progress": "{done} of {total} done",
+        "zone": "All times: Bangkok",
+        "actions": {
+          "edit": "Edit",
+          "cancel": "Cancel",
+          "confirm": "Confirm",
+          "confirmUndo": "Confirm undo",
+          "keepCard": "Keep card",
+          "confirmCancel": "Confirm cancel",
+          "undo": "Undo",
+          "askAgain": "Ask again",
+          "openRecord": "Open record"
+        }
+      },
+      "receipt": {
+        "confirmed": "Confirmed {time} by {by}",
+        "cancelled": "Cancelled {time} by {by}",
+        "you": "you"
+      },
+      "banners": {
+        "stale": "This changed after the card was made. Nothing was run.",
+        "expired": "This card expired at {time}. Nothing was run.",
+        "replaced": "Replaced by a newer card. Nothing was run.",
+        "cancelReason": "Reason: {reason}",
+        "failed": "Something went wrong. Nothing was run."
+      },
+      "undoLine": {
+        "nothingRun": "Nothing was run",
+        "undone": "Undone. Nothing else to do.",
+        "undoRecorded": "The undo is also recorded and can be undone",
+        "reverse": "Can be undone",
+        "reverseDone": "Undo works while nobody else has changed this",
+        "untilFirst": "Undo until {date} · Cannot be undone after it starts",
+        "until": "Undo until {date}",
+        "none": "No undo needed"
+      },
+      "irreversible": {
+        "default": "This cannot be undone.",
+        "resumeEmail": "No undo needed: this only restarts waiting emails."
+      },
+      "reasons": {
+        "default": "Nothing was changed. Try again.",
+        "notOwner": "Only owners can do this.",
+        "inboundOff": "Inbound email is switched off, so there is nothing to resume.",
+        "maintenance": "Maintenance is on. Turn it off first.",
+        "changedSince": "Someone changed this after the card was made. Open the record to fix it by hand.",
+        "windowPassed": "The 30-day undo window has passed.",
+        "alreadyUndone": "This was already undone.",
+        "rateLimited": "Too many cards just now. Wait a little and try again."
+      },
+      "errors": {
+        "generic": "Could not do that. Check your connection and try again."
+      },
+      "recent": {
+        "title": "Recent changes",
+        "subtitle": "Last 30 days · Ask AI and Tasks menu",
+        "loading": "Loading…",
+        "empty": "Nothing yet. Changes made here are listed for 30 days.",
+        "loadMore": "Show more",
+        "byYou": "by you",
+        "byOther": "by {name}",
+        "undoLabel": "Undo {title}",
+        "status": {
+          "done": "Done",
+          "undone": "Undone",
+          "noUndo": "No undo",
+          "changedSince": "Changed since",
+          "cancelled": "Cancelled",
+          "expired": "Expired",
+          "stale": "Changed",
+          "refused": "Not allowed",
+          "failed": "Failed",
+          "working": "Working…",
+          "waiting": "Waiting for you"
+        }
+      }
     }
   }
 }

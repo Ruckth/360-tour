@@ -2196,6 +2196,194 @@
       "chooseAmount": "먼저 금액을 선택하세요",
       "voidPlain": "{amount} 취소",
       "refundPlain": "길게 눌러 환불"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "AI에게 요청은 소유자 전용입니다",
+        "ownersOnlyBody": "이 작업은 소유자에게 요청하세요.",
+        "subtitle": "모든 변경은 먼저 카드로 표시되며, 되돌릴 수 있습니다.",
+        "ownerOnly": "소유자 전용",
+        "tasks": "작업",
+        "panes": "AI에게 요청 섹션",
+        "pane": {
+          "cards": "카드",
+          "recent": "최근 변경"
+        },
+        "cardsLabel": "변경 카드",
+        "loading": "불러오는 중…",
+        "fromMenu": "작업 메뉴에서 (AI 없음)",
+        "empty": {
+          "title": "무엇을 하시겠어요?",
+          "body": "전용 화면이 없는 드문 작업용입니다. 작업에서 하나를 고르면 바뀔 내용을 정확히 보여 주는 카드가 나오고, 확인하기 전에는 아무것도 실행되지 않습니다.",
+          "cta": "작업 열기"
+        }
+      },
+      "tasks": {
+        "title": "작업",
+        "subtitle": "내 역할에 맞는 드문 작업입니다. 하나를 고르면 AI 없이 같은 카드가 만들어집니다.",
+        "loading": "작업을 불러오는 중…",
+        "none": "내 역할로 사용할 수 있는 작업이 없습니다.",
+        "back": "뒤로",
+        "prepare": "카드 만들기",
+        "editing": "수정 · {title}",
+        "tagCan": "되돌리기 가능",
+        "tagUntil": "시작 전까지 되돌리기 가능",
+        "tagNone": "되돌릴 필요 없음",
+        "tagOwner": "소유자"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "대기 중인 이메일 다시 시작",
+          "description": "점검 후 대기 중인 수신 이메일을 다시 시작합니다.",
+          "domain": "받은편지함"
+        },
+        "unknown": {
+          "title": "작업",
+          "description": "이 페이지가 아직 모르는 작업입니다.",
+          "domain": "AI에게 요청"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "점검 후 대기 중인 수신 이메일을 다시 시작합니다. 다음 카드에 대기 중인 수가 표시되며, 수신 이메일이 켜져 있고 점검이 꺼져 있을 때만 실행됩니다."
+        }
+      },
+      "ops": {
+        "create": "생성",
+        "update": "수정",
+        "delete": "삭제",
+        "run": "실행"
+      },
+      "rows": {
+        "unknown": "세부 정보",
+        "waiting": "대기 중",
+        "inbound": "수신 이메일"
+      },
+      "values": {
+        "none": "없음",
+        "method": {
+          "fifo": "선입선출(FIFO)",
+          "average": "가중 평균"
+        },
+        "count": {
+          "items": "{count, plural, other {#건}}",
+          "inboundEmail": "{count, plural, other {수신 이메일 #통}}"
+        },
+        "countCapped": {
+          "items": "{count}건 이상",
+          "inboundEmail": "수신 이메일 {count}통 이상"
+        },
+        "choice": {
+          "inboundOn": "켜짐 · 점검 꺼짐"
+        }
+      },
+      "typedFields": {
+        "default": "카드에 표시된 값"
+      },
+      "badges": {
+        "high": "영향 큼",
+        "expires": "{minutes}분 후 만료",
+        "working": "진행 중…",
+        "done": "완료",
+        "undone": "되돌림",
+        "cancelled": "취소됨",
+        "expired": "만료됨",
+        "replaced": "대체됨",
+        "changed": "변경됨",
+        "refused": "권한 없음",
+        "failed": "실패"
+      },
+      "card": {
+        "rows": {
+          "from": "변경 전",
+          "to": "변경 후"
+        },
+        "runsAsYou": "내 이름(소유자)으로 실행",
+        "runsAsOther": "{name}(소유자) 이름으로 실행",
+        "titles": {
+          "undo": "되돌리기 · {title}",
+          "undoDone": "되돌림 · {title}"
+        },
+        "typedLabel": "확인하려면 입력: {field}",
+        "typedMatches": "일치합니다. 확인할 수 있습니다.",
+        "cancelReasonLabel": "사유 (선택)",
+        "cancelReasonPlaceholder": "예: 옵션을 잘못 선택함",
+        "progress": "{total}건 중 {done}건 완료",
+        "zone": "모든 시간: 방콕",
+        "actions": {
+          "edit": "수정",
+          "cancel": "취소",
+          "confirm": "확인",
+          "confirmUndo": "되돌리기 확인",
+          "keepCard": "카드 유지",
+          "confirmCancel": "취소 확인",
+          "undo": "되돌리기",
+          "askAgain": "다시 요청",
+          "openRecord": "기록 열기"
+        }
+      },
+      "receipt": {
+        "confirmed": "{time} 확인 · {by}",
+        "cancelled": "{time} 취소 · {by}",
+        "you": "본인"
+      },
+      "banners": {
+        "stale": "카드를 만든 뒤 내용이 바뀌었습니다. 아무것도 실행되지 않았습니다.",
+        "expired": "이 카드는 {time}에 만료되었습니다. 아무것도 실행되지 않았습니다.",
+        "replaced": "더 새로운 카드로 대체되었습니다. 아무것도 실행되지 않았습니다.",
+        "cancelReason": "사유: {reason}",
+        "failed": "문제가 발생했습니다. 아무것도 실행되지 않았습니다."
+      },
+      "undoLine": {
+        "nothingRun": "아무것도 실행되지 않았습니다",
+        "undone": "되돌렸습니다. 더 할 일은 없습니다.",
+        "undoRecorded": "되돌리기도 기록되며 다시 되돌릴 수 있습니다",
+        "reverse": "되돌릴 수 있습니다",
+        "reverseDone": "다른 사람이 바꾸지 않았다면 되돌릴 수 있습니다",
+        "untilFirst": "{date}까지 되돌릴 수 있음 · 시작 후에는 되돌릴 수 없음",
+        "until": "{date}까지 되돌릴 수 있음",
+        "none": "되돌릴 필요 없음"
+      },
+      "irreversible": {
+        "default": "되돌릴 수 없습니다.",
+        "resumeEmail": "되돌릴 필요 없음: 대기 중인 이메일을 다시 시작할 뿐입니다."
+      },
+      "reasons": {
+        "default": "아무것도 바뀌지 않았습니다. 다시 시도하세요.",
+        "notOwner": "소유자만 할 수 있습니다.",
+        "inboundOff": "수신 이메일이 꺼져 있어 다시 시작할 것이 없습니다.",
+        "maintenance": "점검 중입니다. 먼저 점검을 끄세요.",
+        "changedSince": "카드를 만든 뒤 누군가 이 항목을 바꿨습니다. 기록을 열어 직접 고치세요.",
+        "windowPassed": "되돌릴 수 있는 30일이 지났습니다.",
+        "alreadyUndone": "이미 되돌려졌습니다.",
+        "rateLimited": "지금은 카드가 너무 많습니다. 잠시 후 다시 시도하세요."
+      },
+      "errors": {
+        "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."
+      },
+      "recent": {
+        "title": "최근 변경",
+        "subtitle": "최근 30일 · AI에게 요청 및 작업 메뉴",
+        "loading": "불러오는 중…",
+        "empty": "아직 없습니다. 여기서 한 변경은 30일 동안 표시됩니다.",
+        "loadMore": "더 보기",
+        "byYou": "내가 실행",
+        "byOther": "{name}님이 실행",
+        "undoLabel": "{title} 되돌리기",
+        "status": {
+          "done": "완료",
+          "undone": "되돌림",
+          "noUndo": "되돌리기 없음",
+          "changedSince": "이후 변경됨",
+          "cancelled": "취소됨",
+          "expired": "만료됨",
+          "stale": "변경됨",
+          "refused": "권한 없음",
+          "failed": "실패",
+          "working": "진행 중…",
+          "waiting": "확인 대기 중"
+        }
+      }
     }
   }
 }

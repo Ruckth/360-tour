@@ -1,0 +1,226 @@
+import { Undo2 } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { isTimeValue, reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
+import { cn } from "@/lib/utils";
+import { refusalOf } from "./ask-ai-errors";
+import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
+import { cardStateOf, type CardState } from "./card-state";
+import { ChangeRows } from "./ChangeRows";
+import {
+  CardBanner, CardCancelReason, CardHeader, CardOpenRecord, CardProgress, CardReceipt, CardTypedField, CardUndoLine,
+} from "./ChangeCardParts";
+
+export type ChangeCardProps = {
+  change: AskAiChange;
+  /** The clock, so a card past its time reads as expired and its countdown moves. */
+  now: number;
+  /** Confirm. Rejects when the server refuses or the call is lost: the card stays as it was, ready to retry. */
+  onConfirm: (typed: string) => Promise<void>;
+  onCancel: (reason: string) => Promise<void>;
+  /** Undo: prepares an undo card. Rejects with the server's reason when it can't be undone. */
+  onUndo?: () => Promise<void>;
+  /** Edit opens the Tasks-menu form pre-filled; saving prepares a card that replaces this one. */
+  onEdit?: () => void;
+  /** Prepares a fresh card from this one's request. */
+  onAskAgain?: () => Promise<void>;
+  /** Move focus to this card (a card the person just made). `onFocused` tells the page it has. */
+  autoFocus?: boolean;
+  onFocused?: () => void;
+};
+
+/** How long Confirm or Cancel waits for the card's new status after the call returned. */
+const RELEASE_MS = 10_000;
+
+type Lock = "confirm" | "cancel" | "undo" | "again" | null;
+
+/** The states with a decision still to make, or work still going on: the buttons stay until one of the others. */
+const OPEN: ReadonlySet<CardState> = new Set<CardState>(["approval-requested", "running"]);
+
+/**
+ * One change card, built from compound parts (Header, Rows, Request, Receipt, Actions), each shown by its state.
+ * It is a group named by its title. Once this person decides, Confirm and Cancel are replaced by a focused
+ * "Confirmed 14:03 by you" status. Buttons are disabled while a call is in flight, and a failed call leaves
+ * them working again with the reason beside them.
+ */
+export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, onAskAgain, autoFocus, onFocused }: ChangeCardProps) {
+  const format = useCardFormat();
+  const { t } = format;
+  const id = useId();
+  const titleId = `${id}-title`;
+  const messageId = `${id}-message`;
+  const state = cardStateOf(change, now);
+  const [lock, setLock] = useState<Lock>(null);
+  const [typed, setTyped] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState("");
+  const [callError, setCallError] = useState<string | null>(null);
+  const [undoRefusal, setUndoRefusal] = useState<AskAiRefusal | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const receipt = useRef<HTMLParagraphElement>(null);
+  const banner = useRef<HTMLDivElement>(null);
+  const reasonInput = useRef<HTMLInputElement>(null);
+  const decided = useRef(false);
+  const open = state === "approval-requested";
+  const cancelOpen = cancelling && open;
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    root.current?.focus();
+    onFocused?.();
+  }, [autoFocus, onFocused]);
+
+  // The server's answer arrived (the card left "approval-requested"/"running"): when this person's own decision
+  // ended it, move focus to the receipt (or the message saying why nothing ran). The buttons were already freed:
+  // a lock on Confirm or Cancel only counts while the card is open.
+  useEffect(() => {
+    if (OPEN.has(state)) return;
+    if (decided.current) {
+      decided.current = false;
+      (receipt.current ?? banner.current)?.focus();
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (cancelOpen) reasonInput.current?.focus();
+  }, [cancelOpen]);
+
+  const activeLock = lock === "undo" || lock === "again" || OPEN.has(state) ? lock : null;
+
+  async function run(next: Exclude<Lock, null>, call: () => Promise<void>, onError?: (refusal: AskAiRefusal | null) => void) {
+    if (activeLock) return;
+    setLock(next);
+    setCallError(null);
+    try {
+      await call();
+      // Undo and Ask again make another card; this one only needs its buttons back.
+      if (next === "undo" || next === "again") setLock(null);
+      // Confirm and Cancel wait for the server's new status; if it never shows, give the buttons back.
+      else window.setTimeout(() => setLock((current) => (current === next ? null : current)), RELEASE_MS);
+    } catch (error) {
+      decided.current = false;
+      setLock(null);
+      const refusal = refusalOf(error);
+      if (onError) onError(refusal);
+      else setCallError(refusal ? reasonText(format, refusal.reasonKey) : t("errors.generic"));
+    }
+  }
+
+  const busy = activeLock !== null;
+  const needsTyped = change.typed !== null && !change.undoOf;
+  const matches = !needsTyped || typed.trim() === change.typed?.expected;
+  const showUndo = state === "output-available" && change.undoable && onUndo;
+  const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable ? change.undoRefusal : null);
+  const showsZone = change.rows.some((row) => [row.value, row.before, row.after].some(isTimeValue));
+
+  return (
+    <div
+      ref={root}
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      aria-describedby={messageId}
+      aria-busy={busy || state === "running"}
+      data-state={state}
+      data-change={change.id}
+      className={cn(
+        "max-w-xl scroll-mt-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        state === "output-available" && "border-emerald-200 dark:border-emerald-400/30",
+        (state === "stale" || state === "refused") && "border-amber-200 dark:border-amber-400/30",
+        state === "output-error" && "border-red-200 dark:border-red-400/30",
+        open && change.impact === "high" && !change.undoOf && "border-red-200 dark:border-red-400/30",
+        (state === "undone" || state === "output-denied" || state === "expired" || state === "replaced") && "opacity-80",
+      )}
+    >
+      <CardHeader titleId={titleId} change={change} state={state} now={now} format={format} />
+      <div id={messageId}>
+        <ChangeRows rows={change.rows} />
+        {showsZone ? <p className="px-3 pb-1.5 text-xs text-muted-foreground">{t("card.zone")}</p> : null}
+        {change.progress && state !== "approval-requested" ? <CardProgress progress={change.progress} format={format} /> : null}
+        {state === "running" ? (
+          <p className="flex items-center gap-2 px-3 pb-2.5 text-xs text-muted-foreground">
+            <Spinner aria-hidden className="size-3.5" />
+            {t("badges.working")}
+          </p>
+        ) : null}
+      </div>
+      {open && needsTyped ? (
+        <CardTypedField id={`${id}-typed`} change={change} value={typed} onChange={setTyped} disabled={busy} matches={matches && typed.trim() !== ""} format={format} />
+      ) : null}
+      {cancelOpen ? (
+        <CardCancelReason id={`${id}-reason`} value={reason} onChange={setReason} disabled={busy} format={format} inputRef={reasonInput} />
+      ) : null}
+      <CardBanner ref={banner} change={change} state={state} now={now} format={format} undoRefusal={shownUndoRefusal} callError={callError} />
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border bg-muted/40 px-3 py-2.5">
+        <div className="grid min-w-0 flex-1 basis-48 gap-1">
+          <CardReceipt ref={receipt} change={change} state={state} now={now} format={format} />
+          <CardUndoLine change={change} state={state} format={format} refused={shownUndoRefusal !== null} />
+        </div>
+        <div className="ms-auto flex flex-wrap justify-end gap-2">
+          {open && !cancelOpen ? (
+            <>
+              {onEdit && !change.undoOf ? (
+                <Button type="button" variant="ghost" size="sm" onClick={onEdit} disabled={busy}>{t("card.actions.edit")}</Button>
+              ) : null}
+              <Button type="button" variant="ghost" size="sm" onClick={() => setCancelling(true)} disabled={busy}>{t("card.actions.cancel")}</Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={needsTyped ? "destructive" : "default"}
+                disabled={busy || !matches || (needsTyped && typed.trim() === "")}
+                onClick={() => {
+                  decided.current = true;
+                  void run("confirm", () => onConfirm(typed.trim()));
+                }}
+              >
+                {activeLock === "confirm" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
+                {change.undoOf ? t("card.actions.confirmUndo") : t("card.actions.confirm")}
+              </Button>
+            </>
+          ) : null}
+          {cancelOpen ? (
+            <>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setCancelling(false)} disabled={busy}>{t("card.actions.keepCard")}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  decided.current = true;
+                  void run("cancel", () => onCancel(reason.trim()));
+                }}
+              >
+                {activeLock === "cancel" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
+                {t("card.actions.confirmCancel")}
+              </Button>
+            </>
+          ) : null}
+          {showUndo ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setUndoRefusal(null);
+                void run("undo", onUndo, (refusal) => setUndoRefusal(refusal ?? { reasonKey: "default" }));
+              }}
+            >
+              {activeLock === "undo" ? <Spinner aria-hidden className="size-3.5 text-current" /> : <Undo2 aria-hidden className="size-3.5" />}
+              {t("card.actions.undo")}
+            </Button>
+          ) : null}
+          {(state === "stale" || state === "expired") && onAskAgain ? (
+            <Button type="button" size="sm" variant={state === "stale" ? "default" : "outline"} disabled={busy} onClick={() => void run("again", onAskAgain)}>
+              {activeLock === "again" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
+              {t("card.actions.askAgain")}
+            </Button>
+          ) : null}
+          {shownUndoRefusal?.openRecord ? <CardOpenRecord href={shownUndoRefusal.openRecord} label={t("card.actions.openRecord")} /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -2196,6 +2196,194 @@
       "chooseAmount": "Scegli prima un importo",
       "voidPlain": "Annulla {amount}",
       "refundPlain": "Tieni premuto per rimborsare"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "Chiedi all’IA è riservato ai titolari",
+        "ownersOnlyBody": "Chiedi a un titolare di eseguire queste attività.",
+        "subtitle": "Ogni modifica mostra prima una scheda, e puoi annullarla.",
+        "ownerOnly": "Solo titolari",
+        "tasks": "Attività",
+        "panes": "Sezioni di Chiedi all’IA",
+        "pane": {
+          "cards": "Schede",
+          "recent": "Modifiche recenti"
+        },
+        "cardsLabel": "Schede di modifica",
+        "loading": "Caricamento…",
+        "fromMenu": "Dal menu Attività (senza IA)",
+        "empty": {
+          "title": "Cosa devi fare?",
+          "body": "Per attività rare che non hanno una schermata. Scegline una da Attività: una scheda mostra esattamente cosa cambierà e nulla parte finché non confermi.",
+          "cta": "Apri Attività"
+        }
+      },
+      "tasks": {
+        "title": "Attività",
+        "subtitle": "Attività rare per il tuo ruolo. Sceglierne una crea la stessa scheda, senza l’IA.",
+        "loading": "Caricamento delle attività…",
+        "none": "Nessuna attività disponibile per il tuo ruolo.",
+        "back": "Indietro",
+        "prepare": "Prepara scheda",
+        "editing": "Modifica · {title}",
+        "tagCan": "Annullabile",
+        "tagUntil": "Annullabile fino all’inizio",
+        "tagNone": "Nessun annullamento necessario",
+        "tagOwner": "Titolare"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "Riprendi le email in attesa",
+          "description": "Dopo la manutenzione, riavvia le email in entrata in attesa.",
+          "domain": "Posta in arrivo"
+        },
+        "unknown": {
+          "title": "Attività",
+          "description": "Un’attività che questa pagina non conosce ancora.",
+          "domain": "Chiedi all’IA"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "Riavvia le email in entrata rimaste in attesa dopo la manutenzione. La scheda successiva mostra quante sono e parte solo se la posta in entrata è attiva e la manutenzione è disattivata."
+        }
+      },
+      "ops": {
+        "create": "Crea",
+        "update": "Modifica",
+        "delete": "Elimina",
+        "run": "Esegui"
+      },
+      "rows": {
+        "unknown": "Dettaglio",
+        "waiting": "In attesa",
+        "inbound": "Email in entrata"
+      },
+      "values": {
+        "none": "nessuno",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Media ponderata"
+        },
+        "count": {
+          "items": "{count, plural, one {# elemento} other {# elementi}}",
+          "inboundEmail": "{count, plural, one {# email in entrata} other {# email in entrata}}"
+        },
+        "countCapped": {
+          "items": "Più di {count} elementi",
+          "inboundEmail": "Più di {count} email in entrata"
+        },
+        "choice": {
+          "inboundOn": "Attiva · manutenzione disattivata"
+        }
+      },
+      "typedFields": {
+        "default": "valore della scheda"
+      },
+      "badges": {
+        "high": "Impatto alto",
+        "expires": "Scade tra {minutes} min",
+        "working": "In corso…",
+        "done": "Fatto",
+        "undone": "Annullato",
+        "cancelled": "Annullata",
+        "expired": "Scaduta",
+        "replaced": "Sostituita",
+        "changed": "Modificato",
+        "refused": "Non consentito",
+        "failed": "Non riuscito"
+      },
+      "card": {
+        "rows": {
+          "from": "Da",
+          "to": "A"
+        },
+        "runsAsYou": "Viene eseguita a tuo nome (titolare)",
+        "runsAsOther": "Viene eseguita a nome di {name} (titolare)",
+        "titles": {
+          "undo": "Annulla · {title}",
+          "undoDone": "Annullato · {title}"
+        },
+        "typedLabel": "Digita per confermare: {field}",
+        "typedMatches": "Corrisponde. Conferma è attivo.",
+        "cancelReasonLabel": "Motivo (facoltativo)",
+        "cancelReasonPlaceholder": "es. variante sbagliata",
+        "progress": "{done} di {total} fatti",
+        "zone": "Tutti gli orari: Bangkok",
+        "actions": {
+          "edit": "Modifica",
+          "cancel": "Annulla scheda",
+          "confirm": "Conferma",
+          "confirmUndo": "Conferma annullamento",
+          "keepCard": "Tieni la scheda",
+          "confirmCancel": "Conferma annullamento scheda",
+          "undo": "Annulla modifica",
+          "askAgain": "Chiedi di nuovo",
+          "openRecord": "Apri scheda record"
+        }
+      },
+      "receipt": {
+        "confirmed": "Confermato alle {time} da {by}",
+        "cancelled": "Annullata alle {time} da {by}",
+        "you": "te"
+      },
+      "banners": {
+        "stale": "Questo è cambiato dopo la creazione della scheda. Non è stato eseguito nulla.",
+        "expired": "Questa scheda è scaduta alle {time}. Non è stato eseguito nulla.",
+        "replaced": "Sostituita da una scheda più recente. Non è stato eseguito nulla.",
+        "cancelReason": "Motivo: {reason}",
+        "failed": "Qualcosa è andato storto. Non è stato eseguito nulla."
+      },
+      "undoLine": {
+        "nothingRun": "Non è stato eseguito nulla",
+        "undone": "Annullato. Non c’è altro da fare.",
+        "undoRecorded": "Anche l’annullamento viene registrato e può essere annullato",
+        "reverse": "Si può annullare",
+        "reverseDone": "L’annullamento funziona finché nessun altro ha modificato questo elemento",
+        "untilFirst": "Annullabile fino al {date} · Non annullabile dopo l’inizio",
+        "until": "Annullabile fino al {date}",
+        "none": "Nessun annullamento necessario"
+      },
+      "irreversible": {
+        "default": "Non si può annullare.",
+        "resumeEmail": "Nessun annullamento necessario: riavvia solo le email in attesa."
+      },
+      "reasons": {
+        "default": "Non è stato modificato nulla. Riprova.",
+        "notOwner": "Solo i titolari possono farlo.",
+        "inboundOff": "La posta in entrata è disattivata, quindi non c’è nulla da riprendere.",
+        "maintenance": "La manutenzione è attiva. Disattivala prima.",
+        "changedSince": "Qualcuno ha modificato questo elemento dopo la creazione della scheda. Apri il record e correggilo a mano.",
+        "windowPassed": "Sono passati i 30 giorni per annullare.",
+        "alreadyUndone": "È già stato annullato.",
+        "rateLimited": "Troppe schede in questo momento. Attendi un po’ e riprova."
+      },
+      "errors": {
+        "generic": "Non è stato possibile. Controlla la connessione e riprova."
+      },
+      "recent": {
+        "title": "Modifiche recenti",
+        "subtitle": "Ultimi 30 giorni · Chiedi all’IA e menu Attività",
+        "loading": "Caricamento…",
+        "empty": "Ancora nulla. Le modifiche fatte qui restano elencate per 30 giorni.",
+        "loadMore": "Mostra altro",
+        "byYou": "da te",
+        "byOther": "da {name}",
+        "undoLabel": "Annulla {title}",
+        "status": {
+          "done": "Fatto",
+          "undone": "Annullato",
+          "noUndo": "Non annullabile",
+          "changedSince": "Modificato dopo",
+          "cancelled": "Annullata",
+          "expired": "Scaduta",
+          "stale": "Modificato",
+          "refused": "Non consentito",
+          "failed": "Non riuscito",
+          "working": "In corso…",
+          "waiting": "In attesa di te"
+        }
+      }
     }
   }
 }

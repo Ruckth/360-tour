@@ -2196,6 +2196,194 @@
       "chooseAmount": "Choisissez d’abord un montant",
       "voidPlain": "Annuler {amount}",
       "refundPlain": "Maintenir pour rembourser"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "Demander à l’IA est réservé aux propriétaires",
+        "ownersOnlyBody": "Demandez à un propriétaire d’effectuer ces tâches.",
+        "subtitle": "Chaque changement s’affiche d’abord sur une carte, et vous pouvez l’annuler.",
+        "ownerOnly": "Propriétaires uniquement",
+        "tasks": "Tâches",
+        "panes": "Sections de Demander à l’IA",
+        "pane": {
+          "cards": "Cartes",
+          "recent": "Changements récents"
+        },
+        "cardsLabel": "Cartes de changement",
+        "loading": "Chargement…",
+        "fromMenu": "Depuis le menu Tâches (sans IA)",
+        "empty": {
+          "title": "Que faut-il faire ?",
+          "body": "Pour les tâches rares qui n’ont pas d’écran. Choisissez-en une dans Tâches : une carte montre exactement ce qui va changer, et rien ne s’exécute avant votre confirmation.",
+          "cta": "Ouvrir les tâches"
+        }
+      },
+      "tasks": {
+        "title": "Tâches",
+        "subtitle": "Tâches rares pour votre rôle. En choisir une crée la même carte, sans l’IA.",
+        "loading": "Chargement des tâches…",
+        "none": "Aucune tâche n’est disponible pour votre rôle.",
+        "back": "Retour",
+        "prepare": "Préparer la carte",
+        "editing": "Modifier · {title}",
+        "tagCan": "Annulable",
+        "tagUntil": "Annulable jusqu’au début",
+        "tagNone": "Pas d’annulation nécessaire",
+        "tagOwner": "Propriétaire"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "Reprendre les e-mails en attente",
+          "description": "Après la maintenance, relancer les e-mails entrants en attente.",
+          "domain": "Boîte de réception"
+        },
+        "unknown": {
+          "title": "Tâche",
+          "description": "Une tâche que cette page ne connaît pas encore.",
+          "domain": "Demander à l’IA"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "Cela relance les e-mails entrants en attente après la maintenance. La carte suivante indique combien attendent, et ne s’exécute que si la réception d’e-mails est activée et la maintenance désactivée."
+        }
+      },
+      "ops": {
+        "create": "Créer",
+        "update": "Modifier",
+        "delete": "Supprimer",
+        "run": "Exécuter"
+      },
+      "rows": {
+        "unknown": "Détail",
+        "waiting": "En attente",
+        "inbound": "E-mails entrants"
+      },
+      "values": {
+        "none": "aucun",
+        "method": {
+          "fifo": "PEPS",
+          "average": "Moyenne pondérée"
+        },
+        "count": {
+          "items": "{count, plural, one {# élément} other {# éléments}}",
+          "inboundEmail": "{count, plural, one {# e-mail entrant} other {# e-mails entrants}}"
+        },
+        "countCapped": {
+          "items": "Plus de {count} éléments",
+          "inboundEmail": "Plus de {count} e-mails entrants"
+        },
+        "choice": {
+          "inboundOn": "Activé · maintenance désactivée"
+        }
+      },
+      "typedFields": {
+        "default": "valeur de la carte"
+      },
+      "badges": {
+        "high": "Fort impact",
+        "expires": "Expire dans {minutes} min",
+        "working": "En cours…",
+        "done": "Terminé",
+        "undone": "Annulé",
+        "cancelled": "Abandonné",
+        "expired": "Expirée",
+        "replaced": "Remplacée",
+        "changed": "Modifié",
+        "refused": "Non autorisé",
+        "failed": "Échec"
+      },
+      "card": {
+        "rows": {
+          "from": "De",
+          "to": "À"
+        },
+        "runsAsYou": "S’exécute en votre nom (propriétaire)",
+        "runsAsOther": "S’exécute au nom de {name} (propriétaire)",
+        "titles": {
+          "undo": "Annuler · {title}",
+          "undoDone": "Annulé · {title}"
+        },
+        "typedLabel": "Saisissez pour confirmer : {field}",
+        "typedMatches": "Correspond. Confirmer est activé.",
+        "cancelReasonLabel": "Motif (facultatif)",
+        "cancelReasonPlaceholder": "p. ex. mauvaise variante",
+        "progress": "{done} sur {total} terminés",
+        "zone": "Toutes les heures : Bangkok",
+        "actions": {
+          "edit": "Modifier",
+          "cancel": "Abandonner",
+          "confirm": "Confirmer",
+          "confirmUndo": "Confirmer l’annulation",
+          "keepCard": "Garder la carte",
+          "confirmCancel": "Confirmer l’abandon",
+          "undo": "Annuler",
+          "askAgain": "Redemander",
+          "openRecord": "Ouvrir la fiche"
+        }
+      },
+      "receipt": {
+        "confirmed": "Confirmé à {time} par {by}",
+        "cancelled": "Abandonné à {time} par {by}",
+        "you": "vous"
+      },
+      "banners": {
+        "stale": "Cela a changé après la création de la carte. Rien n’a été exécuté.",
+        "expired": "Cette carte a expiré à {time}. Rien n’a été exécuté.",
+        "replaced": "Remplacée par une carte plus récente. Rien n’a été exécuté.",
+        "cancelReason": "Motif : {reason}",
+        "failed": "Un problème est survenu. Rien n’a été exécuté."
+      },
+      "undoLine": {
+        "nothingRun": "Rien n’a été exécuté",
+        "undone": "Annulé. Rien d’autre à faire.",
+        "undoRecorded": "L’annulation est aussi enregistrée et peut être annulée",
+        "reverse": "Peut être annulé",
+        "reverseDone": "L’annulation fonctionne tant que personne d’autre n’a modifié ceci",
+        "untilFirst": "Annulable jusqu’au {date} · Impossible à annuler après le début",
+        "until": "Annulable jusqu’au {date}",
+        "none": "Pas d’annulation nécessaire"
+      },
+      "irreversible": {
+        "default": "Cela ne peut pas être annulé.",
+        "resumeEmail": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
+      },
+      "reasons": {
+        "default": "Rien n’a été modifié. Réessayez.",
+        "notOwner": "Seuls les propriétaires peuvent le faire.",
+        "inboundOff": "La réception d’e-mails est désactivée, il n’y a donc rien à reprendre.",
+        "maintenance": "La maintenance est activée. Désactivez-la d’abord.",
+        "changedSince": "Quelqu’un a modifié ceci après la création de la carte. Ouvrez la fiche et corrigez à la main.",
+        "windowPassed": "Le délai d’annulation de 30 jours est dépassé.",
+        "alreadyUndone": "Cela a déjà été annulé.",
+        "rateLimited": "Trop de cartes à l’instant. Patientez un peu puis réessayez."
+      },
+      "errors": {
+        "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
+      },
+      "recent": {
+        "title": "Changements récents",
+        "subtitle": "30 derniers jours · Demander à l’IA et menu Tâches",
+        "loading": "Chargement…",
+        "empty": "Rien pour l’instant. Les changements faits ici sont listés pendant 30 jours.",
+        "loadMore": "Afficher plus",
+        "byYou": "par vous",
+        "byOther": "par {name}",
+        "undoLabel": "Annuler {title}",
+        "status": {
+          "done": "Terminé",
+          "undone": "Annulé",
+          "noUndo": "Sans annulation",
+          "changedSince": "Modifié depuis",
+          "cancelled": "Abandonné",
+          "expired": "Expirée",
+          "stale": "Modifié",
+          "refused": "Non autorisé",
+          "failed": "Échec",
+          "working": "En cours…",
+          "waiting": "Attend votre confirmation"
+        }
+      }
     }
   }
 }
