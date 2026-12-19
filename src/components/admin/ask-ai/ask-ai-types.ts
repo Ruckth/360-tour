@@ -44,7 +44,8 @@ export type AskAiChange = {
   progressAt: number | null;
   /** When it was confirmed, cancelled, expired or stopped. */
   resolvedAt: number | null;
-  requesterName: string;
+  /** Who asked (their display name); null when the server does not know it. */
+  requesterName: string | null;
   /** Prepared by the person looking at it. */
   mine: boolean;
   source: "menu" | "assistant";
@@ -61,7 +62,7 @@ export type AskAiChange = {
   refusal: AskAiRefusal | null;
   /** High impact: the value to type before Confirm turns on. `fieldKey` names it: Commerce.assistant.typedFields.<fieldKey>. */
   typed: { fieldKey: string; expected: string } | null;
-  /** What it was asked with, when the server sends it (Edit and Ask again prepare a new card from it). */
+  /** What it was asked with (null on an undo card): Edit and Ask again pre-fill from it. */
   args: unknown;
 };
 

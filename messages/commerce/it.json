@@ -2310,7 +2310,8 @@
           "confirmCancel": "Conferma annullamento scheda",
           "undo": "Annulla modifica",
           "askAgain": "Chiedi di nuovo"
-        }
+        },
+        "someoneElse": "un altro proprietario"
       },
       "receipt": {
         "confirmed": "Confermato alle {time} da {by}",
@@ -2349,7 +2350,10 @@
         "already_undone": "È già stato annullato.",
         "rate_limited": "Troppe schede in questo momento. Attendi un po’ e riprova.",
         "not_asker": "Solo chi ha richiesto questa modifica può confermarla.",
-        "typed_mismatch": "Non corrisponde. Digitalo esattamente come appare sulla scheda."
+        "typed_mismatch": "Non corrisponde. Digitalo esattamente come appare sulla scheda.",
+        "not_pending": "Questa scheda è già stata decisa, quindi non si può modificare.",
+        "invalid_args": "Questi dati non sono validi. Controllali e riprova.",
+        "invalid_cursor": "Ricarica l’elenco e riprova."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."

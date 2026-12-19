@@ -4,7 +4,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { formatWhen, reasonText, taskText, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
+import { askerName, formatWhen, reasonText, taskText, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange } from "./ask-ai-types";
 import { cardStateOf } from "./card-state";
@@ -91,7 +91,7 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
   const [error, setError] = useState<string | null>(null);
   const status = recentStatus(change, now);
   const title = taskText(format, change.kind, "title");
-  const who = change.mine ? t("recent.byYou") : t("recent.byOther", { name: change.requesterName });
+  const who = change.mine ? t("recent.byYou") : t("recent.byOther", { name: askerName(format, change.requesterName) });
   async function undo() {
     setBusy(true);
     setError(null);

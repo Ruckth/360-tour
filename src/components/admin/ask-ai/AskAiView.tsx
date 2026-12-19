@@ -61,14 +61,14 @@ function OwnersOnly() {
 function AskAiPage() {
   const { t } = useCardFormat();
   const now = useNow();
-  const { changes, canLoadMore, loadingMore, loadMore } = useAskAiChanges();
+  const { changes, canLoadMore, loadingMore, loadMore } = useAskAiChanges(now);
   const tasks = useAskAiTasks();
   const actions = useAskAiActions();
   const [pane, setPane] = useState<Pane>("cards");
   const [menu, setMenu] = useState<{ open: boolean; editing: AskAiChange | null }>({ open: false, editing: null });
   const [focusId, setFocusId] = useState<string | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
-  const viewing = useAskAiChange(viewingId);
+  const viewing = useAskAiChange(viewingId, now);
   const cards = changes ? columnCards(changes, now) : undefined;
   const clearFocus = useCallback(() => setFocusId(null), []);
 
@@ -92,7 +92,7 @@ function AskAiPage() {
   }
   async function askAgain(change: AskAiChange) {
     if (change.undoOf) return undo({ ...change, id: change.undoOf });
-    return prepare(change.kind, change.args ?? TASK_FORMS[change.kind]?.empty);
+    return prepare(change.kind, change.args);
   }
 
   function renderCard(change: AskAiChange) {

@@ -2310,7 +2310,8 @@
           "confirmCancel": "确认取消",
           "undo": "撤销",
           "askAgain": "重新请求"
-        }
+        },
+        "someoneElse": "另一位所有者"
       },
       "receipt": {
         "confirmed": "{by}于 {time} 确认",
@@ -2349,7 +2350,10 @@
         "already_undone": "此更改已被撤销。",
         "rate_limited": "当前卡片过多。请稍等片刻后重试。",
         "not_asker": "只有发起此更改的人才能确认。",
-        "typed_mismatch": "内容不一致。请按卡片上显示的内容原样输入。"
+        "typed_mismatch": "内容不一致。请按卡片上显示的内容原样输入。",
+        "not_pending": "此卡片已处理，无法再编辑。",
+        "invalid_args": "这些信息无效。请检查后重试。",
+        "invalid_cursor": "请重新加载列表后重试。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

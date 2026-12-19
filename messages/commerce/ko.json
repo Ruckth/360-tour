@@ -2310,7 +2310,8 @@
           "confirmCancel": "취소 확인",
           "undo": "되돌리기",
           "askAgain": "다시 요청"
-        }
+        },
+        "someoneElse": "다른 소유자"
       },
       "receipt": {
         "confirmed": "{time} 확인 · {by}",
@@ -2349,7 +2350,10 @@
         "already_undone": "이미 되돌려졌습니다.",
         "rate_limited": "지금은 카드가 너무 많습니다. 잠시 후 다시 시도하세요.",
         "not_asker": "이 변경을 요청한 사람만 확인할 수 있습니다.",
-        "typed_mismatch": "일치하지 않습니다. 카드에 표시된 대로 정확히 입력하세요."
+        "typed_mismatch": "일치하지 않습니다. 카드에 표시된 대로 정확히 입력하세요.",
+        "not_pending": "이 카드는 이미 처리되어 수정할 수 없습니다.",
+        "invalid_args": "입력한 내용이 올바르지 않습니다. 확인한 뒤 다시 시도하세요.",
+        "invalid_cursor": "목록을 새로 불러온 뒤 다시 시도하세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."

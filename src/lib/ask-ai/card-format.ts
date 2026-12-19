@@ -70,7 +70,12 @@ export function taskText(format: CardFormat, kind: string, field: "title" | "des
 }
 
 /** Reasons the server words in more than one way, read as one. */
-const REASON_ALIASES: Record<string, string> = { maintenance: "maintenance_on" };
+const REASON_ALIASES: Record<string, string> = { maintenance: "maintenance_on", MAINTENANCE: "maintenance_on" };
+
+/** Who asked, as a name: their display name, or "another owner" when the server has none. */
+export function askerName(format: CardFormat, name: string | null): string {
+  return name ?? format.t("card.someoneElse");
+}
 
 /** The words for a refusal's code (`refuse(code, …)`, verbatim); an unknown (newer) code reads generically. */
 export function reasonText(format: CardFormat, reasonKey: string | null | undefined): string {

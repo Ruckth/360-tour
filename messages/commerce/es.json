@@ -2310,7 +2310,8 @@
           "confirmCancel": "Confirmar cancelación",
           "undo": "Deshacer",
           "askAgain": "Pedir de nuevo"
-        }
+        },
+        "someoneElse": "otro propietario"
       },
       "receipt": {
         "confirmed": "Confirmado a las {time} por {by}",
@@ -2349,7 +2350,10 @@
         "already_undone": "Esto ya se deshizo.",
         "rate_limited": "Demasiadas tarjetas ahora mismo. Espera un poco e inténtalo de nuevo.",
         "not_asker": "Solo quien pidió este cambio puede confirmarlo.",
-        "typed_mismatch": "No coincide. Escríbelo exactamente como aparece en la tarjeta."
+        "typed_mismatch": "No coincide. Escríbelo exactamente como aparece en la tarjeta.",
+        "not_pending": "Esta tarjeta ya se resolvió, así que no se puede editar.",
+        "invalid_args": "Esos datos no son válidos. Revísalos e inténtalo de nuevo.",
+        "invalid_cursor": "Recarga la lista e inténtalo de nuevo."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
