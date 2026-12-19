@@ -41,6 +41,8 @@ export const stockValuationTables = {
       v.literal('receipt'), v.literal('entered'), v.literal('original'), v.literal('transfer'), v.literal('current'),
       v.literal('method'), v.literal('deficit'), v.literal('correction'), v.literal('revaluation'),
       v.literal('merge'), v.literal('seed'),
+      // A reversal's units that cancelled its original's own deficit (they never left stock): no units, no share.
+      v.literal('cancel'),
     ),
     /** Corrections, revaluations, reversals and transit takes point at the row they fix or draw from. */
     linkedLayerId: v.optional(v.id('stockValuationLayers')),

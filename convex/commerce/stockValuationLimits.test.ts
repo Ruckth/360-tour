@@ -375,7 +375,7 @@ it.each(['fifo', 'average'] as const)('%s: a customer return while its sale\'s d
   const back = await post(2, 'return', 'waiting-return', { originalMovementId: sale });
   expect((await rowsOf(sale)).map(row => [row.source, row.value, row.remainingQty])).toEqual([['deficit', -300, 0], ['correction', 120, 0]]);
   expect((await rowsOf(back)).map(row => [row.source, row.cost, row.quantity, row.value, row.remainingQty])).toEqual([
-    ['original', 'estimated', 1, 100, 0], ['original', 'actual', 1, 40, 1],
+    ['cancel', 'estimated', 1, 100, 0], ['original', 'actual', 1, 40, 1],
   ]);
   await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
   const done = await fx.values(variantId);
@@ -405,7 +405,7 @@ it.each([
     else await post(ctx, other, 500, 'direct_receipt', 'other-delivery', { cost: { value: 5_000 } });
     return post(ctx, variantId, 2, 'return', 'far-return', { originalMovementId: sale });
   });
-  expect((await rowsOf(back)).map(row => [row.source, row.quantity, row.value])).toEqual([['original', 2, 200]]);
+  expect((await rowsOf(back)).map(row => [row.source, row.quantity, row.value])).toEqual([['cancel', 2, 200]]);
   expect((await rowsOf(sale)).filter(row => row.source === 'correction')).toEqual([]);
   // 301 units still wait (300 ahead and the sale's last), and no more than that stays set aside.
   const waiting = (await fx.values(variantId))!.pending!;

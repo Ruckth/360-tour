@@ -329,6 +329,28 @@ it.each(methods)('%s: a sale partly into a deficit and its full return net to ze
   expect((await fx.started()).totals).toMatchObject({ revenue: 0, cost: 0, margin: 0 });
 });
 
+it('reads every cost row of a sale filled by 150 deliveries, so its margin is whole and actual', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  // One shampoo at ฿100.00 and 151 sold: 150 go below zero, then deliveries of one at ฿100.00, ฿100.01, … fill them.
+  await fx.receive(fx.beach, fx.shampoo, 1, 10_000);
+  const sale = await fx.receipt([{ variantId: fx.shampoo, units: 151, paid: PAID }]);
+  for (let batch = 0; batch < 3; batch++) {
+    await fx.t.run(async (ctx: MutationCtx) => {
+      for (let index = 0; index < 50; index++) {
+        const unit = 10_000 + batch * 50 + index;
+        await writeStockMovement(ctx, {
+          branchId: fx.beach, variantId: fx.shampoo, delta: 1, kind: 'direct_receipt', actor: 'test', sourceKey: `delivery-${unit}`, cost: { value: unit },
+        });
+      }
+    });
+  }
+  // Its first 100 rows alone once showed it incomplete.
+  expect(await fx.saleCost(sale.movementId)).toBe(1_521_175);
+  await fx.refresh(sale.orderId);
+  expect((await fx.started()).rows).toEqual([expect.objectContaining({ units: 151, cost: 1_521_175, estimated: 0, missing: 0, incomplete: false })]);
+});
+
 it('keeps an item whose month nets to nothing when a cost in it isn\'t known: sold at no cost and all of it back damaged', async () => {
   const fx = await setup();
   await fx.start('fifo');

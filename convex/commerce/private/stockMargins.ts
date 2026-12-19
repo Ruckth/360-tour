@@ -33,10 +33,15 @@ type MarginLine = Doc<'stockMarginLines'>;
 type MarginBackfill = Doc<'stockMarginBackfill'>;
 type ItemPart = Extract<Doc<'orderReturns'>['parts'][number], { kind: 'line' | 'content' }>;
 
-/** A sale has at most 100 rows; completed returns read per receipt; cost rows one movement can have. */
+/**
+ * Lines one receipt reads at most; completed returns read per receipt; the cost rows a movement usually has, which a
+ * caller makes room for before reading one (a sale filled over many deliveries has more: `readMovementRows`).
+ */
 const ORDER_LINES_MAX = 200;
 const ORDER_RETURNS_MAX = 100;
 export const MOVEMENT_ROWS_MAX = 100;
+/** Documents a long movement's read leaves unread in the call's budget, for the reads after it. */
+const MOVEMENT_ROWS_RESERVE = 200;
 /** Room a refresh of one receipt needs before it starts (a full 100-row receipt reads about this much). */
 const ORDER_RANGES = 600;
 const ORDER_DOCUMENTS = 3000;
@@ -49,13 +54,23 @@ const SALE_DOCUMENTS = 52;
 const SALE_BYTES = 256 * 1024;
 
 /**
- * A movement's cost rows, at most 100; `more` when it has others, so its value can't be read whole (callers then
- * count its cost as missing).
+ * A movement's cost rows, every one the call can read while it keeps `MOVEMENT_ROWS_RESERVE` documents for the reads
+ * after it, as the engine reads them (a sale filled over many deliveries has a correction for each). `more` when some
+ * stay unread, so its value can't be read whole (callers then count its cost as missing).
  */
 export async function readMovementRows(ctx: QueryCtx, movementId: Id<'stockMovements'>) {
-  const rows = await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_movementId', q =>
-    q.eq('movementId', movementId)).take(MOVEMENT_ROWS_MAX + 1));
-  return { rows: rows.slice(0, MOVEMENT_ROWS_MAX), more: rows.length > MOVEMENT_ROWS_MAX };
+  const budget = readBudget(ctx);
+  budget.range();
+  budget.assert();
+  const rows: Doc<'stockValuationLayers'>[] = [];
+  for await (const row of ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId))) {
+    if (budget.documents + MOVEMENT_ROWS_RESERVE >= budget.maxDocuments || budget.bytes + MOVEMENT_ROWS_RESERVE * 1_024 >= budget.maxBytes) {
+      return { rows, more: true };
+    }
+    budget.document(row);
+    rows.push(row);
+  }
+  return { rows, more: false };
 }
 
 /**

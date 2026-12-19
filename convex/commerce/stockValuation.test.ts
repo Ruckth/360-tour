@@ -717,7 +717,7 @@ describe('a customer return reverses its own sale at that sale\'s own current co
     // Two of B's units never left: they cancel its deficit at B's own estimate (795 a unit), with no correction, and
     // fill nothing of A's.
     const first = await fx.move(fx.beach, fx.mask, 2, 'return', { originalMovementId: saleB });
-    expect((await fx.rows(first)).map(row => [row.source, row.cost, row.quantity, row.value, row.remainingQty])).toEqual([['original', 'estimated', 2, 1_590, 0]]);
+    expect((await fx.rows(first)).map(row => [row.source, row.cost, row.quantity, row.value, row.remainingQty])).toEqual([['cancel', 'estimated', 2, 1_590, 0]]);
     expect((await fx.rows(saleB)).map(row => [row.source, row.remainingQty, row.remainingValue, row.open])).toEqual([['deficit', -1, -795, true]]);
     expect((await fx.rows(saleA)).map(row => [row.source, row.remainingQty, row.open])).toEqual([['deficit', -3, true]]);
     expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: -4, value: -3_180 });
@@ -745,7 +745,7 @@ describe('a customer return reverses its own sale at that sale\'s own current co
     // 3 of the 4 cancel the deficit; the fourth is one of the 2 that left at 0 (before, 4 of 5 at 2,385 came back at
     // 1,908 and filled the deficit at that, so the last unit came back at 1,431 − 1,908: worth −477).
     const back = await fx.move(fx.beach, fx.mask, 4, 'return', { originalMovementId: sale });
-    expect((await fx.rows(back)).map(row => [row.source, row.cost, row.quantity, row.value])).toEqual([['original', 'estimated', 3, 2_385], ['original', 'actual', 1, 0]]);
+    expect((await fx.rows(back)).map(row => [row.source, row.cost, row.quantity, row.value])).toEqual([['cancel', 'estimated', 3, 2_385], ['original', 'actual', 1, 0]]);
     expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 1, value: 0 });
     await fx.move(fx.beach, fx.mask, -1, 'sale');
     const last = await fx.move(fx.beach, fx.mask, 1, 'return', { originalMovementId: sale });
@@ -794,7 +794,7 @@ describe('a customer return reverses its own sale at that sale\'s own current co
       expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ ...item.ends, needsCost: false });
       // The row that cancelled the deficit holds no units and no share, so it never lists.
       const [cancel] = await fx.rows(back!);
-      expect([cancel.source, cancel.remainingQty, cancel.averageUnits, cancel.listed]).toEqual(['original', 0, undefined, false]);
+      expect([cancel.source, cancel.remainingQty, cancel.averageUnits, cancel.listed]).toEqual(['cancel', 0, undefined, false]);
     }
   });
 
