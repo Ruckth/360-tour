@@ -768,6 +768,60 @@ describe('a customer return reverses its own sale at that sale\'s own current co
     expect(await fx.cost(undo)).toBe(0);
     expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 1, value: 500 });
   });
+
+  it.each(methods)('%s: undoing a return ends where the history without it does: units that only cancelled the deficit leave like any issue', async method => {
+    // 1: of 3 sold from 2 on hand, 1 comes back (cancelling the deficit), 4 at 300 come in, and the return is undone.
+    // 2: of 5 sold from 3 on hand, all 5 come back (2 cancel, 3 into stock), 10 at 500 come in, and all 5 are undone.
+    const cases = [
+      { onHand: 2, sold: 3, returned: 1, later: 4, price: 300, ends: { quantity: 3, value: 900 } },
+      { onHand: 3, sold: 5, returned: 5, later: 10, price: 500, ends: { quantity: 8, value: 4_000 } },
+    ];
+    for (const item of cases) {
+      const run = async (undone: boolean) => {
+        const fx = await setup();
+        await fx.start(method);
+        await fx.receive(fx.beach, fx.mask, item.onHand, { unitCost: 100 });
+        const sale = await fx.move(fx.beach, fx.mask, -item.sold, 'sale');
+        const back = undone ? await fx.move(fx.beach, fx.mask, item.returned, 'return', { originalMovementId: sale }) : null;
+        await fx.receive(fx.beach, fx.mask, item.later, { unitCost: item.price });
+        if (back) await fx.move(fx.beach, fx.mask, -item.returned, 'correction', { originalMovementId: back });
+        return { fx, back };
+      };
+      const twin = await run(false);
+      expect(await twin.fx.values(twin.fx.beach, twin.fx.mask)).toMatchObject(item.ends);
+      const { fx, back } = await run(true);
+      // Before, moving average took the cancelled units back at their estimate (100): 1,100 and 4,800.
+      expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ ...item.ends, needsCost: false });
+      // The row that cancelled the deficit holds no units and no share, so it never lists.
+      const [cancel] = await fx.rows(back!);
+      expect([cancel.source, cancel.remainingQty, cancel.averageUnits, cancel.listed]).toEqual(['original', 0, undefined, false]);
+    }
+  });
+
+  it.each(methods)('%s: a sale filled by 150 deliveries comes back at all of its cost, every row of it read', async method => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.beach, fx.mask, 1, { unitCost: 100 });
+    await fx.move(fx.beach, fx.mask, -1, 'sale');
+    // 150 into a deficit, then deliveries of one at 100, 101, … 249: a correction on the sale for each.
+    const sale = await fx.move(fx.beach, fx.mask, -150, 'sale');
+    for (let batch = 0; batch < 3; batch++) {
+      await fx.t.run(async ctx => {
+        for (let index = 0; index < 50; index++) {
+          const unit = 100 + batch * 50 + index;
+          await writeStockMovement(ctx, {
+            branchId: fx.beach, variantId: fx.mask, delta: 1, kind: 'direct_receipt', actor: 'test', sourceKey: `delivery-${unit}`, cost: { value: unit },
+          });
+        }
+      });
+    }
+    expect([(await fx.rows(sale)).length, await fx.cost(sale)]).toEqual([151, -26_175]);
+    // Its first 100 rows alone once priced the return.
+    const back = await fx.move(fx.beach, fx.mask, 150, 'return', { originalMovementId: sale });
+    expect((await fx.rows(back)).map(row => [row.source, row.quantity, row.value])).toEqual([['original', 150, 26_175]]);
+    expect(await fx.cost(sale) + await fx.cost(back)).toBe(0);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 150, value: 26_175 });
+  });
 });
 
 describe('the backfill checks its replay before it writes', () => {

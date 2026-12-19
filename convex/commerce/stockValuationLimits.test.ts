@@ -4,6 +4,8 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
+import { READ_BUDGET_DOCUMENTS, readBudget } from '../lib/readBudget';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { writeStockMovement } from './private/stockLedger';
@@ -380,6 +382,39 @@ it.each(['fifo', 'average'] as const)('%s: a customer return while its sale\'s d
   expect(done).toMatchObject({ quantity: 1, value: 40 });
   expect(done?.pending).toBeUndefined();
   expect(await openDeficits(fx)).toBe(0);
+});
+
+it.each([
+  ['fifo', 'reads'], ['average', 'reads'], ['fifo', 'fills'], ['average', 'fills'],
+] as const)('%s: a customer return with too few %s left to fill its units out of turn just cancels its own deficit, and frees what was set aside', async (method, short) => {
+  const fx = await setup(2);
+  const [variantId, other] = fx.variantIds;
+  await deficits(fx, 800, method);
+  const post = (ctx: MutationCtx, item: Id<'productVariants'>, delta: number, kind: 'sale' | 'return' | 'direct_receipt', sourceKey: string, extra: { originalMovementId?: Id<'stockMovements'>; cost?: { value: number } } = {}) =>
+    writeStockMovement(ctx, { branchId: fx.branchId, variantId: item, delta, kind, actor: 'till', sourceKey, allowNegative: delta < 0, ...extra }).then(result => result.movementId);
+  const rowsOf = async (movementId: Id<'stockMovements'>) => (await layers(fx)).filter(row => row.movementId === movementId);
+  // The sale's 3 units wait behind 300 others: 501 at 10 fill 500 at once and set 1 aside, 400 at 30 set 302 aside.
+  const sale = await fx.t.run(ctx => post(ctx, variantId, -3, 'sale', 'far-sale'));
+  await fx.t.run(ctx => post(ctx, variantId, 501, 'direct_receipt', 'far-first', { cost: { value: 5_010 } }));
+  await fx.t.run(ctx => post(ctx, variantId, 400, 'direct_receipt', 'far-second', { cost: { value: 12_000 } }));
+  expect(await fx.values(variantId)).toMatchObject({ quantity: 98, pending: { quantity: -303 } });
+  const back = await fx.t.run(async ctx => {
+    // Nearly out of reads, so the deficits ahead of the sale's can't all be read; or another item's delivery in the
+    // same call took every fill.
+    if (short === 'reads') readBudget(ctx).documents = READ_BUDGET_DOCUMENTS - 200;
+    else await post(ctx, other, 500, 'direct_receipt', 'other-delivery', { cost: { value: 5_000 } });
+    return post(ctx, variantId, 2, 'return', 'far-return', { originalMovementId: sale });
+  });
+  expect((await rowsOf(back)).map(row => [row.source, row.quantity, row.value])).toEqual([['original', 2, 200]]);
+  expect((await rowsOf(sale)).filter(row => row.source === 'correction')).toEqual([]);
+  // 301 units still wait (300 ahead and the sale's last), and no more than that stays set aside.
+  const waiting = (await fx.values(variantId))!.pending!;
+  expect([waiting.quantity, waiting.reserved.reduce((sum, part) => sum + part.quantity, 0)]).toEqual([-301, 301]);
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  // The fill takes the first delivery's last unit and 300 at 30: 100 at 30 are left.
+  const done = await fx.values(variantId);
+  expect(done).toMatchObject({ quantity: 100, value: 3_000 });
+  expect(done?.pending).toBeUndefined();
 });
 
 it('average: an estimate set aside whole fills the deficits from its own units, so it leaves the list and later sales are actual', async () => {

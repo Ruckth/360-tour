@@ -22,9 +22,10 @@ import { resolveCommerceSettings } from './validators';
  * receipt first); moving average issues at the average, rounded half up, all of it on the last unit, and a supplier
  * return at its receipt's own cost, never more than the stock is worth; an inbound fills deficits first at its own cost.
  *
- * Bounds. FIFO is exact, but for one accepted split: an issue while deficits wait for the scheduled fill can take units
- * set aside for them, so the value splits differently between it and the fill, and may round a satang apart per such
- * issue until the branch runs out (`split`); so may the estimate a customer return cancels of a deficit that waited.
+ * Bounds. FIFO is exact but for rounding where deficits waited for the scheduled fill: an issue then takes only the
+ * units not set aside for them, as uncapped, but its share of a row that holds both may round a satang apart, and a
+ * deficit filled in other pieces than uncapped leaves an estimate that may (`split`, a satang per such issue or
+ * cancelled estimate, until the branch runs out).
  *
  * Moving average rounds each take, so the two runs may drift apart by rounding: one satang per rounded step (an issue,
  * a supplier return, the units a customer return cancels and its rest, an inbound row that fills deficits and each of
@@ -47,14 +48,16 @@ import { resolveCommerceSettings } from './validators';
  * at its estimate (they never left, so they fill nothing), and the rest come back at their share of what is left of
  * the sale's cost after its earlier returns. The sale's cost is the one input taken as the engine keeps it, because an
  * issued unit keeps the cost it left at when a cost is entered later; wherever this run can say what it should be (no
- * cost entered yet, no split while deficits waited), it must be this run's own.
+ * cost entered yet), it must be this run's own, give or take its rounding.
  *
  * At the end the same ledger goes through the backfill, which must value the item from its history (never set it
- * aside) as this re-run does under the method then in force, with no costs entered.
+ * aside) as this re-run does under the method then in force, with no costs entered. Without a method change, each sale
+ * settled before the first entered cost must cost the backfill what it cost live, give or take both runs' rounding.
  *
- * STOCK_ORACLE_SEEDS=200 runs seeds 1–200 for both methods (to hunt), STOCK_ORACLE_ONLY=3,11 just those, and
- * STOCK_ORACLE_STEPS=150 longer histories; the default runs a fixed few at 60 steps, and a few longer ones pinned for
- * what they once found.
+ * STOCK_ORACLE_SEEDS=200 runs seeds 1–200 for both methods (to hunt), STOCK_ORACLE_ONLY=3,11 just those,
+ * STOCK_ORACLE_STEPS=150 longer histories, and STOCK_ORACLE_FILL_RATE=0.25 runs the scheduled fill after a quarter of
+ * the steps (not three in four), so more happens while deficits wait; the default runs a fixed few at 60 steps, and a
+ * few longer ones pinned for what they once found.
  */
 
 vi.mock('../shared/commerce/stockCost', async importOriginal => ({
@@ -127,9 +130,9 @@ type Event =
    * it at its estimate, the rest come back at their share of what is left of the sale's cost and go in as `rowId`. That
    * cost is the sale's as the engine keeps it (`saleValue`, as the return left it): issued units keep the cost they
    * left at when a cost is entered later, which a re-run with the cost known from the start can't say. Where it can
-   * (no cost entered yet, and the sale not `waited`), the sale's cost must be this run's own (`saleGap`). `waited`
-   * (FIFO): the sale posted while deficits waited for the scheduled fill, or its deficit waited, so the engine may split
-   * the same units' cost differently between it and other sales (see `split`).
+   * (no cost entered yet), the sale's cost must be this run's own, give or take its rounding (`saleGap`). `waited`
+   * (FIFO): the sale's deficit waited for the scheduled fill, so it may have filled in other pieces than uncapped, and
+   * what is left of its estimate may round apart (see `split`).
    */
   | { kind: 'return'; branch: Branch; movementId: Id<'stockMovements'>; saleId: Id<'stockMovements'>; quantity: number; rowId?: RowId; waited: boolean; saleValue: number }
   /** An entered cost; `engineCapped` when it didn't move the value linearly (the pool capped it, or held it at zero). */
@@ -166,8 +169,9 @@ type BranchRun = {
   /** A cap (in either run) or an entered cost the value didn't follow linearly, since the branch last ran out. */
   kinked: boolean;
   /**
-   * FIFO: issues while deficits waited for the scheduled fill. Such an issue can take units set aside for them: the
-   * same units leave, but the value splits differently between it and the fill, so rounding may differ by a satang.
+   * FIFO: issues while deficits waited for the scheduled fill, and estimates cancelled of a deficit that waited. Each
+   * may round a satang apart: the issue's share of a row that also holds units set aside, the estimate left of a
+   * deficit filled in other pieces.
    */
   split: number;
 };
@@ -191,6 +195,8 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
   /** How far past its rounding the engine's cost for a returned sale was from this run's own, where it can say. */
   let saleGap = 0;
   let saleChecks = 0;
+  /** The largest such difference within the rounding, to report. */
+  let saleDiff = 0;
   const run = (branch: Branch) => {
     if (!runs.has(branch)) runs.set(branch, { method, lots: [], free: { quantity: 0, value: 0 }, deficits: [], steps: 0, clip: 0, above: 0, below: 0, kinked: false, split: 0 });
     return runs.get(branch)!;
@@ -266,8 +272,9 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
       }
       if (quantity > 0) {
         // The rest: their share of what is left of the sale's cost, the last of them all of it.
-        if (!event.waited && costs.size === 0) {
+        if (costs.size === 0) {
           saleGap = Math.max(saleGap, Math.abs(event.saleValue - sale.value) - sale.drift);
+          saleDiff = Math.max(saleDiff, Math.abs(event.saleValue - sale.value));
           saleChecks++;
         }
         const left = { quantity: sale.quantity - sale.back.quantity, value: event.saleValue - sale.back.value };
@@ -316,6 +323,8 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
         }
       }
       if (event.quantity > covered) branch.deficits.push({ remainingQty: covered - event.quantity, remainingValue: -event.estimate, movementId: event.movementId });
+      // FIFO: while deficits waited, the issue's share of a row that also holds units set aside may round apart.
+      if (branch.method === 'fifo' && covered > 0 && event.duringFill) drift = 1;
       if (event.kind === 'out') issued.set(event.movementId, { quantity: event.quantity, value: taken + event.estimate, back: { quantity: 0, value: 0 }, drift });
       if (held > 0) ranOut(branch);
     } else if (event.kind === 'enter') {
@@ -342,7 +351,11 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
       steps: state.steps, above: state.above, below: state.below, kinked: state.kinked, split: state.split,
     };
   };
-  return Object.assign(at, { returned, saleGap: () => saleGap, saleChecks: () => saleChecks });
+  return Object.assign(at, {
+    returned, saleGap: () => saleGap, saleChecks: () => saleChecks, saleDiff: () => saleDiff,
+    /** How far the engine's cost for an issue may be from this run's by rounding. */
+    drift: (id: Id<'stockMovements'>) => issued.get(id)?.drift ?? 0,
+  });
 }
 
 /**
@@ -368,8 +381,11 @@ function random(seed: number) {
   return (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
 }
 
-/** A scripted step at Beach: a priced receipt (units, unit cost), a sale, or a customer return of the nth sale (from 0). */
-type Step = { receive: [number, number] } | { sell: number } | { return: [number, number] };
+/**
+ * A scripted step at Beach: a priced receipt (units, unit cost), a sale, or a customer return of the nth sale (from 0).
+ * The scheduled fill runs after each step, unless it `hold`s.
+ */
+type Step = ({ receive: [number, number] } | { sell: number } | { return: [number, number] }) & { hold?: true };
 
 async function history(seed: number, method: Method, steps: number, skew: boolean, script?: Step[]) {
   const fx: Fixture = await setup();
@@ -394,10 +410,18 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
   const seen = {
     pending: 0, engineCapped: 0, kinked: 0, slackCompared: 0, slackTakenBack: 0, splitCompared: 0, poolReplaced: 0, entered: 0, returned: 0, transfers: 0, compared: 0,
     listingChecks: 0, maxDiff: 0, maxSlackDiff: 0, maxSlack: 0, maxSteps: 0, switched: false, backfillCompared: 0,
-    customerReturns: 0, returnCancelled: 0, returnAfterFill: 0, saleChecks: 0, backfillSaleChecks: 0,
+    customerReturns: 0, returnCancelled: 0, returnAfterFill: 0, returnWhileWaiting: 0, returnFilledCovered: 0,
+    saleChecks: 0, backfillSaleChecks: 0, maxSaleDiff: 0, salesAgainstBackfill: 0, maxBackfillSaleDiff: 0, maxFifoDiff: 0,
   };
-  /** FIFO sales whose cost the engine may split differently from an uncapped run (see `waited` on a return). */
+  /** FIFO sales whose deficit waited for the scheduled fill (see `waited` on a return). */
   const waited = new Set<Id<'stockMovements'>>();
+  const saleCost = (rows: Doc<'stockValuationLayers'>[], id: Id<'stockMovements'>) => -branchRows(rows, id).reduce((sum, row) => sum + row.value, 0);
+  /** Live costs of the sales settled (no deficit open) before the first entered cost, to hold against the backfill's. */
+  let settledSales: Map<Id<'stockMovements'>, number> | undefined;
+  const settledNow = async () => {
+    const rows = await layers();
+    return new Map(sales.filter(sale => !branchRows(rows, sale.id).some(row => row.source === 'deficit' && row.open)).map(sale => [sale.id, saleCost(rows, sale.id)]));
+  };
 
   const layers = () => t.run(ctx => ctx.db.query('stockValuationLayers').collect());
   const totalsAt = (branch: Branch) => t.run(ctx => ctx.db.query('stockValues')
@@ -430,22 +454,24 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
     const id = await move(branch, -quantity, 'sale');
     sales.push({ branch, id, left: quantity });
     events.push({ kind: 'out', branch, movementId: id, quantity, estimate: estimateOf(branchRows(await layers(), id)), duringFill });
-    // FIFO: posted while deficits wait, it can take units set aside for them (see `split`).
-    if (duringFill && (await totalsAt(branch))?.method === 'fifo') waited.add(id);
   };
+  const corrections = (rows: Doc<'stockValuationLayers'>[]) => rows.filter(row => row.source === 'correction').length;
   const customerReturn = async (branch: Branch, sale: typeof sales[number], quantity: number) => {
     sale.left -= quantity;
     const before = branchRows(await layers(), sale.id);
+    const cancelled = before.some(row => row.source === 'deficit' && row.open);
+    const waiting = cancelled && Boolean((await totalsAt(branch))?.pending);
     const id = await move(branch, quantity, 'return', { originalMovementId: sale.id });
     const rows = await layers();
     const back = branchRows(rows, id).filter(row => row.quantity > 0);
-    const cancelled = before.some(row => row.source === 'deficit' && row.open);
     seen.customerReturns++;
     if (cancelled) seen.returnCancelled++;
+    // Its sale's deficit waited for the scheduled fill; and the units set aside for it filled it first (`fillCovered`).
+    if (waiting) seen.returnWhileWaiting++;
+    if (corrections(branchRows(rows, sale.id)) > corrections(before)) seen.returnFilledCovered++;
     // A rest priced after a fill re-costed the sale: what once could come in below zero.
     if ((back.length > 1 || !cancelled) && before.some(row => row.source === 'correction')) seen.returnAfterFill++;
-    const saleValue = -branchRows(rows, sale.id).reduce((sum, row) => sum + row.value, 0);
-    events.push({ kind: 'return', branch, movementId: id, saleId: sale.id, quantity, rowId: back[back.length - 1]?._id, waited: waited.has(sale.id), saleValue });
+    events.push({ kind: 'return', branch, movementId: id, saleId: sale.id, quantity, rowId: back[back.length - 1]?._id, waited: waited.has(sale.id), saleValue: saleCost(rows, sale.id) });
   };
 
   const trace: string[] = [];
@@ -464,6 +490,7 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
     expect(expected.saleGap(), `${label}: a returned sale's cost`).toBeLessThanOrEqual(1e-6);
     if (run === 'backfill') seen.backfillSaleChecks = expected.saleChecks();
     else seen.saleChecks = Math.max(seen.saleChecks, expected.saleChecks());
+    seen.maxSaleDiff = Math.max(seen.maxSaleDiff, expected.saleDiff());
     const rows = await layers();
     for (const at of branches) {
       const engine = await totalsAt(at);
@@ -487,6 +514,7 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
         seen.compared++;
         if (want.kinked) seen.kinked++;
         if (want.split > 0) seen.splitCompared++;
+        if (fifo) seen.maxFifoDiff = Math.max(seen.maxFifoDiff, Math.abs(offset));
         // The two clips shrink by different arithmetic (an exponent, a product), so equal clips leave float noise.
         if (slack.above - slack.below > 1e-6) {
           seen.slackCompared++;
@@ -575,6 +603,7 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
       const listed = (await layers()).filter(row => row.listed);
       if (!listed.length) continue;
       const row = listed[pick(listed.length)];
+      if (!costs.size) settledSales = await settledNow();
       const unitCost = trueCost.get(row._id) ?? price();
       const before = (await totalsAt(row.branchId))!;
       const { revaluation } = await owner.mutation(sv.enterCost, { branchId: row.branchId, layerId: row._id, unitCost, per: 'unit', reason: 'Invoice' });
@@ -614,7 +643,7 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
       const totals = await totalsAt(at);
       if (!totals?.pending) continue;
       seen.pending++;
-      // FIFO: a deficit that waits for the scheduled fill can be filled from other rows than uncapped (see `split`).
+      // FIFO: a deficit that waits for the scheduled fill can be filled in other pieces than uncapped (see `split`).
       if (totals.method !== 'fifo') continue;
       for (const row of await layers()) {
         if (row.scope === 'branch' && row.branchId === at && row.source === 'deficit' && row.open && row.movementId) waited.add(row.movementId);
@@ -628,7 +657,7 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
       const added = events.slice(eventsBefore).map(event => JSON.stringify({ ...event, branch: name(event.branch), ...(event.kind === 'restart' ? { stock: event.stock.length } : {}) }));
       trace.push(`step ${step} ${name(branch)} action ${action}: ${added.join(' ')} → ${after.join(', ')}`);
     }
-    const settled = Boolean(scripted) || pick(4) !== 0 || step === steps - 1;
+    const settled = scripted ? !scripted.hold : (fillRate === undefined ? pick(4) !== 0 : pick(100) < fillRate * 100) || step === steps - 1;
     if (settled) await t.finishAllScheduledFunctions(vi.runAllTimers);
     try {
       await check(label, events, method, costs, settled, 'live');
@@ -640,6 +669,9 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
 
   const totals = await totalsAt(fx.beach);
   const ends = { quantity: totals?.quantity ?? 0, value: totals?.value ?? 0 };
+  settledSales ??= await settledNow();
+  const liveRows = await layers();
+  const liveSales = sales.map(sale => saleCost(liveRows, sale.id));
   // The same ledger through the backfill: valuation starts afresh, and each item must be valued from its history (not
   // set aside) as a re-run of it under the method now in force gives, with no costs entered.
   const final = seen.switched ? (method === 'fifo' ? 'average' : 'fifo') : method;
@@ -679,13 +711,30 @@ async function history(seed: number, method: Method, steps: number, skew: boolea
     }
   }
   await check(`seed ${seed} backfill under ${final}`, replayed, final, new Map(), true, 'backfill');
-  return { ...seen, ends };
+  // Each sale settled before the first entered cost costs the backfill what it cost live, give or take both runs'
+  // rounding (a method change values the whole history under the new method, so then it may not).
+  if (!seen.switched) {
+    const live = replay(events, method, costs);
+    const again = replay(replayed, final, new Map());
+    for (const [id, cost] of settledSales) {
+      const diff = Math.abs(saleCost(backfilled, id) - cost);
+      expect(diff, `seed ${seed} ${method}: sale ${id} cost ${cost} live, ${saleCost(backfilled, id)} in the backfill`).toBeLessThanOrEqual(live.drift(id) + again.drift(id) + 1e-6);
+      seen.salesAgainstBackfill++;
+      seen.maxBackfillSaleDiff = Math.max(seen.maxBackfillSaleDiff, diff);
+    }
+  }
+  const backfilledAt = await totalsAt(fx.beach);
+  return {
+    ...seen, ends, backfillEnds: { quantity: backfilledAt?.quantity ?? 0, value: backfilledAt?.value ?? 0 },
+    saleCosts: liveSales, backfillSaleCosts: sales.map(sale => saleCost(backfilled, sale.id)),
+  };
 }
 
 const hunt = Number(process.env.STOCK_ORACLE_SEEDS ?? 0);
 const only = process.env.STOCK_ORACLE_ONLY?.split(',').map(Number);
 const skew = Boolean(process.env.STOCK_ORACLE_SKEW);
-const committed = !hunt && !only && !skew && !process.env.STOCK_ORACLE_STEPS;
+const fillRate = process.env.STOCK_ORACLE_FILL_RATE === undefined ? undefined : Number(process.env.STOCK_ORACLE_FILL_RATE);
+const committed = !hunt && !only && !skew && !process.env.STOCK_ORACLE_STEPS && fillRate === undefined;
 const steps = Number(process.env.STOCK_ORACLE_STEPS ?? 60);
 // 101, 137, 209 and 283 once took the value below zero (an entered cost past a capped return), before the pool.
 const seeds = only ?? (hunt > 0 ? Array.from({ length: hunt }, (_, index) => index + 1) : [3, 11, 29, 47, 101, 137, 209, 283]);
@@ -719,8 +768,9 @@ describe.each(['fifo', 'average'] as const)('%s against a re-run with the entere
   const runs = [...seeds.map(seed => ({ seed, steps, skew })), ...(committed ? pinned[method] : [])].map(named);
   it.each(runs)('seed $name', async run => {
     const seen = await history(run.seed, method, run.steps, run.skew);
-    // The history reaches the cases it is for.
-    expect(seen.compared).toBeGreaterThan(30);
+    // The history reaches the cases it is for (a branch isn't compared while it waits for the fill, so with the fill
+    // run less often, far fewer steps are).
+    expect(seen.compared).toBeGreaterThan(fillRate === undefined ? 30 : 0);
     expect(seen.entered + seen.returned).toBeGreaterThan(0);
     if (committed) for (const key of reaches[`${method} ${run.name}`] ?? []) expect(seen[key], key).toBeGreaterThan(0);
     coverage.push({ method, seed: run.seed, ...seen });
@@ -728,30 +778,49 @@ describe.each(['fifo', 'average'] as const)('%s against a re-run with the entere
 });
 
 /**
- * Two histories that once left one unit worth less than zero, under both methods. A: B's return of 2 took B's estimate
- * and filled A's deficit, a receipt at 100 then filled B's own, and B's last unit came back at 300 − 1,590. B: a return
- * of 4 of 5 filled its own sale's deficit at the sale's blended cost, and its last unit came back at 1,431 − 1,908.
- * Each return now cancels its own sale's deficit first and takes a share of what is left.
+ * Histories pinned for what they once found, under both methods (`returns`: customer returns, and those whose sale's
+ * deficit was open). A and B once left one unit worth less than zero. A: B's return of 2 took B's estimate and filled
+ * A's deficit, a receipt at 100 then filled B's own, and B's last unit came back at 300 − 1,590. B: a return of 4 of 5
+ * filled its own sale's deficit at the sale's blended cost, and its last unit came back at 1,431 − 1,908. Each return
+ * now cancels its own sale's deficit first and takes a share of what is left.
+ *
+ * C (fill cap 3): 4 at 10 fill 3 deficits and set 1 aside; S (3 units) and X (2) sell while that fill waits, between
+ * receipts of 2 at 70 and 3 at 500. FIFO's X once took the oldest units, set aside ones included (10 + 70), and the
+ * fill gave S what was left (1,070), so S's return of 2 came in at 713 where settling after each step, and the
+ * backfill, gave X the 2 units at 500 not set aside and S 140 + 500. Live, settled and backfilled now all agree.
  */
-const scripts: { name: string; steps: Step[]; ends: { quantity: number; value: number } }[] = [
+const repro = (hold: boolean): Step[] => [
+  { receive: [1, 795] }, { sell: 1 }, { sell: 1 }, { sell: 1 }, { sell: 1 }, { sell: 1 },
+  ...([{ receive: [4, 10] }, { sell: 3 }, { receive: [2, 70] }, { receive: [3, 500] }, { sell: 2 }] as Step[]).map(step => hold ? { ...step, hold: true as const } : step),
+  { return: [5, 2] },
+];
+const scripts: {
+  name: string; steps: Step[]; ends: { quantity: number; value: number }; returns: [number, number]; compared: number; sales?: Record<number, number>;
+}[] = [
   {
-    name: 'a return of a sale whose deficit a later receipt fills',
+    name: 'A: a return of a sale whose deficit a later receipt fills',
     steps: [{ receive: [1, 795] }, { sell: 1 }, { sell: 3 }, { sell: 3 }, { return: [2, 2] }, { receive: [4, 100] }, { return: [2, 1] }],
-    ends: { quantity: 1, value: 100 },
+    ends: { quantity: 1, value: 100 }, returns: [2, 1], compared: 14,
   },
   {
-    name: 'returns of one sale, partly from stock at no cost and partly into a deficit',
+    name: 'B: returns of one sale, partly from stock at no cost and partly into a deficit',
     steps: [{ receive: [1, 795] }, { sell: 1 }, { receive: [2, 0] }, { sell: 5 }, { return: [1, 4] }, { sell: 1 }, { return: [1, 1] }],
-    ends: { quantity: 1, value: 0 },
+    ends: { quantity: 1, value: 0 }, returns: [2, 1], compared: 14,
   },
+  // While the fill waits Beach isn't compared: Town is, every step.
+  { name: 'C: sales while a fill waits, then a return', steps: repro(true), ends: { quantity: 2, value: 427 }, returns: [1, 1], compared: 19, sales: { 5: 640, 6: 1_000 } },
+  { name: 'C settled after each step', steps: repro(false), ends: { quantity: 2, value: 427 }, returns: [1, 0], compared: 24, sales: { 5: 640, 6: 1_000 } },
 ];
 
-describe.each(['fifo', 'average'] as const)('%s: customer returns against the re-run', method => {
+describe.each(['fifo', 'average'] as const)('%s: pinned histories against the re-run', method => {
   it.each(scripts)('$name', async script => {
     const seen = await history(0, method, script.steps.length, false, script.steps);
-    expect(seen.compared).toBe(script.steps.length * 2);
-    expect([seen.customerReturns, seen.returnCancelled]).toEqual([2, 1]);
-    expect(seen.ends).toEqual(script.ends);
+    expect(seen.compared).toBe(script.compared);
+    expect([seen.customerReturns, seen.returnCancelled]).toEqual(script.returns);
+    expect([seen.ends, seen.backfillEnds]).toEqual([script.ends, script.ends]);
+    for (const [index, cost] of Object.entries(script.sales ?? {})) {
+      expect([seen.saleCosts[Number(index)], seen.backfillSaleCosts[Number(index)]], `sale ${index}`).toEqual([cost, cost]);
+    }
   });
 });
 
@@ -762,11 +831,12 @@ afterAll(() => {
   const sumOf = (key: string) => coverage.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   const summary = [
     'pending', 'engineCapped', 'kinked', 'poolReplaced', 'slackCompared', 'slackTakenBack', 'splitCompared', 'entered', 'returned', 'transfers', 'compared', 'listingChecks',
-    'backfillCompared', 'customerReturns', 'returnCancelled', 'returnAfterFill', 'saleChecks', 'backfillSaleChecks',
+    'backfillCompared', 'customerReturns', 'returnCancelled', 'returnAfterFill', 'returnWhileWaiting', 'returnFilledCovered', 'saleChecks',
+    'backfillSaleChecks', 'salesAgainstBackfill',
   ].map(key => `${key} ${sumOf(key)}`);
   const maxOf = (key: string) => Math.max(...coverage.map(row => Number(row[key])));
   const switched = coverage.filter(row => row.switched).length;
   const runs = process.env.STOCK_ORACLE_LOG === 'runs'
-    ? `\n${coverage.map(row => `${row.method} ${row.seed}: capped ${row.engineCapped}, pools replaced ${row.poolReplaced}, with slack ${row.slackCompared} (at most ${Number(row.maxSlack).toFixed(2)}, outside ${Number(row.maxSlackDiff).toFixed(2)}, taken back ${row.slackTakenBack}), customer returns ${row.customerReturns} (cancelled ${row.returnCancelled}, after a fill ${row.returnAfterFill})`).join('\n')}` : '';
-  throw new Error(`STOCK_ORACLE_LOG runs ${coverage.length}: ${summary.join(', ')}, switched ${switched}, max diff ${maxOf('maxDiff')} (with slack ${maxOf('maxSlackDiff').toFixed(2)} outside its range, max slack ${maxOf('maxSlack').toFixed(2)}), max rounding bound ${maxOf('maxSteps').toFixed(2)}${runs}`);
+    ? `\n${coverage.map(row => `${row.method} ${row.seed}: capped ${row.engineCapped}, pools replaced ${row.poolReplaced}, with slack ${row.slackCompared} (at most ${Number(row.maxSlack).toFixed(2)}, outside ${Number(row.maxSlackDiff).toFixed(2)}, taken back ${row.slackTakenBack}), customer returns ${row.customerReturns} (cancelled ${row.returnCancelled}, after a fill ${row.returnAfterFill}, while waiting ${row.returnWhileWaiting}, filled first ${row.returnFilledCovered})`).join('\n')}` : '';
+  throw new Error(`STOCK_ORACLE_LOG runs ${coverage.length}: ${summary.join(', ')}, switched ${switched}, max diff ${maxOf('maxDiff')} (with slack ${maxOf('maxSlackDiff').toFixed(2)} outside its range, max slack ${maxOf('maxSlack').toFixed(2)}), max rounding bound ${maxOf('maxSteps').toFixed(2)}, max FIFO diff ${maxOf('maxFifoDiff')}, max sale cost diff ${maxOf('maxSaleDiff').toFixed(2)} (against the backfill ${maxOf('maxBackfillSaleDiff').toFixed(2)})${runs}`);
 });
