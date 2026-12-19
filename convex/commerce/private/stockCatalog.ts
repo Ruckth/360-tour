@@ -1,6 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { budgetPage } from '../../lib/readBudget';
 import { stockError, stockRead, stockText } from './stockLedger';
+import type { stockPage } from './stockOperations';
 
 export const normalizeStockSku = (value: string) => value.normalize('NFKC').trim().toLowerCase();
 export function stockSearchFields(
@@ -80,4 +82,25 @@ export async function getProductCategory(ctx: MutationCtx, categoryId?: Id<'prod
 
 export function stockSearchTerm(value: string | undefined) {
   return stockText(value?.normalize('NFKC'), 'Search', 100);
+}
+
+/**
+ * Active stock items, a page at a time: the exact SKU match first, else the name/SKU search, else the active catalog.
+ * Balances and Compare branches page items the same way.
+ */
+export async function activeStockVariants(ctx: QueryCtx, term: string | undefined, options: ReturnType<typeof stockPage>) {
+  const match = term ? await findStockSku(ctx, term) : undefined;
+  const product = match?.status === 'active' ? await stockRead(ctx, () => ctx.db.get(match.productId)) : null;
+  if (match && product?.status === 'active') {
+    const page = options.cursor ? [] : [{ ...match, productName: product.name, productStatus: product.status }];
+    return { page, isDone: true, continueCursor: '' };
+  }
+  const result = budgetPage(ctx, term
+    ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
+      q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
+    : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
+      // Legacy variants sort before the active prefix until search fields are backfilled.
+      q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
+  // An exact SKU on an inactive product can linger in the search index until its fields are refreshed.
+  return match ? { ...result, page: result.page.filter(variant => variant._id !== match._id) } : result;
 }

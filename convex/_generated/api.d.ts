@@ -135,6 +135,7 @@ import type * as commerce_private_stockAccess from "../commerce/private/stockAcc
 import type * as commerce_private_stockAvailability from "../commerce/private/stockAvailability.js";
 import type * as commerce_private_stockBins from "../commerce/private/stockBins.js";
 import type * as commerce_private_stockCatalog from "../commerce/private/stockCatalog.js";
+import type * as commerce_private_stockCompareReads from "../commerce/private/stockCompareReads.js";
 import type * as commerce_private_stockCount from "../commerce/private/stockCount.js";
 import type * as commerce_private_stockCountLines from "../commerce/private/stockCountLines.js";
 import type * as commerce_private_stockCountPosting from "../commerce/private/stockCountPosting.js";
@@ -159,6 +160,7 @@ import type * as commerce_purchasing from "../commerce/purchasing.js";
 import type * as commerce_purchasingTables from "../commerce/purchasingTables.js";
 import type * as commerce_settings from "../commerce/settings.js";
 import type * as commerce_stock from "../commerce/stock.js";
+import type * as commerce_stockCompare from "../commerce/stockCompare.js";
 import type * as commerce_stockCoreTables from "../commerce/stockCoreTables.js";
 import type * as commerce_stockCount from "../commerce/stockCount.js";
 import type * as commerce_stockCountTables from "../commerce/stockCountTables.js";
@@ -806,6 +808,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockAvailability": typeof commerce_private_stockAvailability;
   "commerce/private/stockBins": typeof commerce_private_stockBins;
   "commerce/private/stockCatalog": typeof commerce_private_stockCatalog;
+  "commerce/private/stockCompareReads": typeof commerce_private_stockCompareReads;
   "commerce/private/stockCount": typeof commerce_private_stockCount;
   "commerce/private/stockCountLines": typeof commerce_private_stockCountLines;
   "commerce/private/stockCountPosting": typeof commerce_private_stockCountPosting;
@@ -830,6 +833,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/purchasingTables": typeof commerce_purchasingTables;
   "commerce/settings": typeof commerce_settings;
   "commerce/stock": typeof commerce_stock;
+  "commerce/stockCompare": typeof commerce_stockCompare;
   "commerce/stockCoreTables": typeof commerce_stockCoreTables;
   "commerce/stockCount": typeof commerce_stockCount;
   "commerce/stockCountTables": typeof commerce_stockCountTables;

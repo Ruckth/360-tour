@@ -20,7 +20,8 @@ import {
   type StockPermission,
 } from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
-import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
+import { readIncomingUnits, readReorderPoint } from './private/stockCompareReads';
+import { activeStockVariants, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
@@ -96,11 +97,6 @@ export const access = staffQuery({
   },
 });
 
-function readReorderPoint(ctx: QueryCtx | MutationCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
-  return stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
-    q.eq('branchId', branchId).eq('variantId', variantId)).unique());
-}
-
 export const setReorderPoint = staffMutation({
   capability: 'checkout', scope: selected,
   args: {
@@ -132,10 +128,9 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     balance?: Doc<'stockLevels'>; includeReorderPoint?: boolean; reorderPoint?: Doc<'stockReorderPoints'>;
   } = {},
 ) {
-  const [balance, incoming, product, reorderPoint] = await Promise.all([
+  const [balance, onOrder, product, reorderPoint] = await Promise.all([
     loaded ?? readStockLevel(ctx, branchId, variant._id),
-    stockRead(ctx, () => ctx.db.query('stockIncoming').withIndex('by_branch_variant', q =>
-      q.eq('branchId', branchId).eq('variantId', variant._id)).unique()),
+    readIncomingUnits(ctx, branchId, variant._id),
     variant.productName ? null : stockRead(ctx, () => ctx.db.get(variant.productId)),
     loadedPoint ?? (includeReorderPoint ? readReorderPoint(ctx, branchId, variant._id) : null),
   ]);
@@ -144,7 +139,7 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     variantId: variant._id, productId: variant.productId,
     productName: variant.productName ?? product?.name ?? variant.label, label: variant.label, sku: variant.sku,
     status: productStatus === 'active' ? variant.status : productStatus,
-    price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: balance?.onHand ?? 0, onOrder: incoming?.quantity ?? 0,
+    price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: balance?.onHand ?? 0, onOrder,
     revision: balance?.revision ?? 0, needsRecount: balance?.needsRecount ?? false, hasBalance: balance !== null,
     ...(variant.stockUnit ? { stockUnit: variant.stockUnit } : {}),
     ...(variant.purchasePack ? { purchasePack: variant.purchasePack } : {}),
@@ -154,23 +149,6 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
       ...(reorderPoint.quantity === undefined ? {} : { reorderPoint: reorderPoint.quantity }),
     } : {}),
   };
-}
-
-async function activeStockVariants(ctx: QueryCtx, term: string | undefined, options: ReturnType<typeof stockPage>) {
-  const match = term ? await findStockSku(ctx, term) : undefined;
-  const product = match?.status === 'active' ? await stockRead(ctx, () => ctx.db.get(match.productId)) : null;
-  if (match && product?.status === 'active') {
-    const page = options.cursor ? [] : [{ ...match, productName: product.name, productStatus: product.status }];
-    return { page, isDone: true, continueCursor: '' };
-  }
-  const result = budgetPage(ctx, term
-    ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
-      q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
-    : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
-      // Legacy variants sort before the active prefix until search fields are backfilled.
-      q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
-  // An exact SKU on an inactive product can linger in the search index until its fields are refreshed.
-  return match ? { ...result, page: result.page.filter(variant => variant._id !== match._id) } : result;
 }
 
 // Service recipes are common to all branches. Editing one never grants access to branch balances.

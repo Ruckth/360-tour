@@ -30,11 +30,12 @@ import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
-import { LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
+import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
+import { CompareTabLabel, StockCompareSection } from "./StockCompareView";
 import {
   BranchStockAccessSheet,
   OpeningStockSheet,
@@ -56,7 +57,7 @@ type BatchSession = {
   scopeLabel: string;
 };
 
-type BalanceView = "catalog" | "low-stock" | "recount";
+type BalanceView = "catalog" | "low-stock" | "recount" | typeof COMPARE_VIEW;
 
 function createBatchSession(kind: BatchSession["kind"], rows: BalanceRow[], scopeLabel: string, batchNumber = 1, totalBatches?: number): BatchSession | null {
   const source = kind === "countMode" ? rows.filter((row) => !row.lotTracked) : rows;
@@ -78,7 +79,7 @@ export function StockBalancesView() {
   // This page's own URL: a navigation to another page that has started doesn't empty its filters.
   const searchParams = usePageSearchParams();
   const viewParam = searchParams.get("view");
-  const view = viewParam === "recount" || viewParam === LOW_STOCK_VIEW ? viewParam : "catalog";
+  const view = viewParam === "recount" || viewParam === LOW_STOCK_VIEW || viewParam === COMPARE_VIEW ? viewParam : "catalog";
   const urlSearch = view === "catalog" ? searchParams.get("q") ?? "" : "";
   // The search box and the filtering follow what staff type here; each edit replaces this entry's URL,
   // which commits a moment later and never feeds back. The URL's search takes over when staff move to
@@ -157,9 +158,13 @@ export function StockBalancesView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
+  // The branches this person reads, for All branches: the tab shows only with two or more.
+  const compare = useQuery(api.commerce.stockCompare.branches, branch && access?.read ? {} : "skip");
+  const canCompare = (compare?.branches.length ?? 0) >= 2;
+
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
-    branch && access?.read
+    branch && access?.read && view !== COMPARE_VIEW
       ? {
           branchId: branch.id,
           includeReorderPoint: true,
@@ -470,9 +475,10 @@ export function StockBalancesView() {
                     </>
                   ),
                 },
+                ...(canCompare ? [{ value: COMPARE_VIEW as BalanceView, label: <CompareTabLabel /> }] : []),
               ]}
             />
-            {view === "catalog" ? (
+            {view === COMPARE_VIEW ? null : view === "catalog" ? (
               <SearchBox
                 value={search}
                 onChange={(value) => replaceFilters("catalog", value)}
@@ -484,7 +490,7 @@ export function StockBalancesView() {
                 Post a verified count to clear each flag.
               </p>
             ) : null}
-            <div className="flex items-center gap-2 lg:hidden">
+            <div className={cn("flex items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
               {access.receiver && countableVisibleRows.length > 0 ? (
                 <Button
                   type="button"
@@ -556,6 +562,10 @@ export function StockBalancesView() {
             </StickyActionBar>
           ) : null}
 
+          {view === COMPARE_VIEW ? (
+            <StockCompareSection compare={compare} onBackToCatalog={() => replaceFilters("catalog")} />
+          ) : (
+          <>
           <Card className="@container/balances overflow-hidden">
             {(access.receiver || access.lead) && selectedTrackedRows.length > 0 && !allSelectedNeverStocked ? (
               <div className="border-b border-border bg-muted/20 px-4 py-3">
@@ -674,6 +684,8 @@ export function StockBalancesView() {
               </Button>
             </div>
           ) : null}
+          </>
+          )}
         </>
       )}
 

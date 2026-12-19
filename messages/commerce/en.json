@@ -1816,6 +1816,54 @@
           "resumed": "Valuing existing stock has resumed.",
           "failed": "Could not resume. Try again."
         }
+      },
+      "compare": {
+        "tab": "All branches",
+        "gridLabel": "Stock at every branch you can read",
+        "filtersLabel": "All branches filters",
+        "filters": {
+          "all": "All items",
+          "low": "Low or out",
+          "out": "Out of stock"
+        },
+        "reorderNote": "Lists items with a reorder point, as Balances does.",
+        "searchLabel": "Search all branches by name or SKU",
+        "searchPlaceholder": "Search item name or SKU…",
+        "itemHeading": "Item & SKU",
+        "incoming": "+{count} incoming",
+        "incomingMore": "+{count} incoming or more",
+        "status": {
+          "negative": "Negative",
+          "out": "Out",
+          "low": "Low",
+          "recount": "Recount"
+        },
+        "cellLabel": "{product} at {branch}: {onHand} on hand, {incoming} incoming. Open item.",
+        "loading": "Loading all branches",
+        "empty": "No active items to compare.",
+        "emptySearch": "No active items match “{search}”.",
+        "emptyLow": "No items are at or below their reorder point at your branches.",
+        "emptyOut": "No items with a reorder point are out of stock at your branches.",
+        "clearSearch": "Clear search",
+        "loadMore": "Load more items",
+        "capped": "Showing {count} branches in name order. Other branches you can read are not shown.",
+        "transitMore": "Some branches have many transfers in transit, so their incoming units may be higher than shown.",
+        "unavailable": "All branches needs a stock role at two or more branches.",
+        "backToCatalog": "Back to catalog",
+        "sheet": {
+          "at": "At {branch}",
+          "onHand": "On hand",
+          "onOrder": "On open orders",
+          "inTransit": "In transit here",
+          "reorderPoint": "Reorder point",
+          "incomingTotal": "{count} incoming here: open orders plus transfers on the way.",
+          "incomingTotalMore": "{count} incoming here, or more: some transfers on the way are not counted.",
+          "openInBalances": "Open in {branch} Balances",
+          "transferTitle": "Request a transfer",
+          "transferHelp": "Start a draft transfer into {branch} from a branch with spare stock. Nothing moves until it is sent.",
+          "transferFrom": "From {origin} · {spare} spare",
+          "noSpare": "No branch you can send from has stock above its reorder point."
+        }
       }
     },
     "calendar": {

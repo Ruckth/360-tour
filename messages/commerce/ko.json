@@ -1816,6 +1816,54 @@
           "resumed": "기존 재고 평가를 다시 시작했습니다.",
           "failed": "다시 시작하지 못했습니다. 다시 시도하세요."
         }
+      },
+      "compare": {
+        "tab": "전체 지점",
+        "gridLabel": "볼 수 있는 모든 지점의 재고",
+        "filtersLabel": "전체 지점 필터",
+        "filters": {
+          "all": "전체 품목",
+          "low": "부족 또는 품절",
+          "out": "품절"
+        },
+        "reorderNote": "재고 목록처럼 재주문점이 있는 품목만 표시합니다.",
+        "searchLabel": "이름 또는 SKU로 전체 지점 검색",
+        "searchPlaceholder": "품목 이름 또는 SKU 검색…",
+        "itemHeading": "품목 및 SKU",
+        "incoming": "+{count} 입고 예정",
+        "incomingMore": "+{count} 이상 입고 예정",
+        "status": {
+          "negative": "마이너스",
+          "out": "없음",
+          "low": "부족",
+          "recount": "재확인"
+        },
+        "cellLabel": "{product}, {branch}: 보유 {onHand}, 입고 예정 {incoming}. 품목 열기.",
+        "loading": "전체 지점 불러오는 중",
+        "empty": "비교할 활성 품목이 없습니다.",
+        "emptySearch": "“{search}”와(과) 일치하는 활성 품목이 없습니다.",
+        "emptyLow": "내 지점에 재주문점 이하인 품목이 없습니다.",
+        "emptyOut": "내 지점에 재주문점이 있는 품절 품목이 없습니다.",
+        "clearSearch": "검색어 지우기",
+        "loadMore": "품목 더 불러오기",
+        "capped": "이름순으로 {count}개 지점을 표시합니다. 볼 수 있는 다른 지점은 표시되지 않습니다.",
+        "transitMore": "운송 중인 이동이 많은 지점이 있어 입고 예정 수량이 표시된 것보다 많을 수 있습니다.",
+        "unavailable": "전체 지점은 두 곳 이상의 지점에서 재고 권한이 필요합니다.",
+        "backToCatalog": "카탈로그로 돌아가기",
+        "sheet": {
+          "at": "{branch}",
+          "onHand": "보유",
+          "onOrder": "열린 발주",
+          "inTransit": "여기로 운송 중",
+          "reorderPoint": "재주문점",
+          "incomingTotal": "여기로 입고 예정 {count}: 열린 발주와 이동 중인 재고를 합한 수량입니다.",
+          "incomingTotalMore": "여기로 입고 예정 {count} 이상: 이동 중인 재고 일부는 포함되지 않았습니다.",
+          "openInBalances": "{branch} 재고에서 열기",
+          "transferTitle": "재고 이동 요청",
+          "transferHelp": "여유 재고가 있는 지점에서 {branch}(으)로 가는 이동 초안을 만듭니다. 발송하기 전에는 아무것도 움직이지 않습니다.",
+          "transferFrom": "{origin}에서 · 여유 {spare}",
+          "noSpare": "보낼 수 있는 지점 중 재주문점을 넘는 재고가 있는 곳이 없습니다."
+        }
       }
     },
     "calendar": {

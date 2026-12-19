@@ -41,3 +41,16 @@ export type PurchaseAct = 'request' | 'order';
 export function purchaseStartHref(act: PurchaseAct, variantIds: readonly string[], branchId: BranchRef) {
   return withBranch('/admin/stock/purchasing', { tab: act === 'order' ? 'orders' : 'requests', new: '1', variants: variantIds.join(',') }, branchId);
 }
+
+/** Balances' All branches view: on-hand and incoming units for each item at every branch the viewer reads. */
+export const COMPARE_VIEW = 'all-branches';
+
+/** Balances at the branch, searched for one item (its SKU, else its name). */
+export function itemAtBranchHref(search: string, branchId: BranchRef) {
+  return withBranch(STOCK_BALANCES_PATH, { q: search }, branchId);
+}
+
+/** A transfer on the Transfers page of the branch that sends it. */
+export function transferHref(transferId: string, originId: BranchRef) {
+  return withBranch('/admin/stock/expansion', { view: 'transfers', transferId }, originId);
+}

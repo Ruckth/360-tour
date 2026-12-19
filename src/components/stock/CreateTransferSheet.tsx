@@ -24,8 +24,11 @@ export function CreateTransferSheet({
   onClose,
   onCreated,
   draft,
+  initialLines,
 }: {
   draft?: TransferDetail;
+  /** Items the new draft starts with (a shortcut from another view); an edit starts from its own lines. */
+  initialLines?: readonly StockLineDraft[];
   originId: Id<"branches">;
   originName: string;
   destinations: readonly { id: Id<"branches">; name: string }[];
@@ -39,7 +42,7 @@ export function CreateTransferSheet({
   const [lines, setLines] = useState<StockLineDraft[]>(() => draft?.lines.map((line) => ({
     variantId: line.variantId, productName: line.productName ?? "Item", variantLabel: line.label ?? "",
     sku: line.sku, onHand: line.onHand, quantityText: String(line.quantity),
-  })) ?? []);
+  })) ?? [...(initialLines ?? [])]);
   const [lineErrors, setLineErrors] = useState<StockLineFieldErrors>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -49,7 +52,9 @@ export function CreateTransferSheet({
     lines.length ? { branchId: originId, variantIds: lines.map((line) => line.variantId) } : "skip");
 
   const originalDestination = draft?.transfer.destinationId ?? destinations[0]?.id ?? "";
-  const originalLines = draft?.lines.map((line) => [line.variantId, String(line.quantity)]) ?? [];
+  const originalLines = draft
+    ? draft.lines.map((line) => [line.variantId, String(line.quantity)])
+    : (initialLines ?? []).map((line) => [line.variantId, line.quantityText]);
   const isDirty = destinationId !== originalDestination || note.trim() !== (draft?.transfer.note ?? "") ||
     JSON.stringify(lines.map((line) => [line.variantId, line.quantityText])) !== JSON.stringify(originalLines);
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
