@@ -108,9 +108,10 @@ export function retailLineEntries(facts: RetailLineFacts): MarginEntry[] {
   if (facts.voidedAt !== undefined) {
     add(entries, facts.voidedAt, { units: units - sale.units, revenue: -revenueAt(returned), cost: costBack - saleValue, ...quality(saleCost) });
   }
-  // A month that nets to nothing (sold and returned within it) keeps no entry, and so no flag.
+  // A month that nets to nothing (sold and returned within it) keeps no entry, unless a cost in it isn't known: goods
+  // returned damaged are gone at a cost nobody knows, so the month must still show as incomplete.
   return [...entries].sort(([a], [b]) => a.localeCompare(b)).map(([month, amounts]) => ({ month, ...amounts }))
-    .filter(entry => entry.units || entry.revenue || entry.cost);
+    .filter(entry => entry.units || entry.revenue || entry.cost || entry.estimated || entry.missing);
 }
 
 /**

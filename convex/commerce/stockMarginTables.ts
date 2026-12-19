@@ -34,16 +34,17 @@ export const stockMarginTables = {
 
   /**
    * The one-time margins backfill: paid receipts, then voided ones (`status`), a page per run. `cursor` is where the
-   * page starts and `skip` how many of its receipts are already done: a run refreshes what fits and the next goes on
-   * from there, so no receipt is handed off where a failure could lose it. `jobId` is the next run, so a chain that
-   * stopped (a failed run) shows as stalled. `startedAt` names the chain: a run of an older chain does nothing. It
-   * starts when valuing existing stock finishes, so sales from before valuation get the cost their replay gave them.
+   * page starts and `lastOrderId` the last of its receipts already done: a run refreshes what fits and the next goes on
+   * after it, so no receipt is handed off where a failure could lose it. A receipt that left the page since (voided)
+   * makes the next run redo the page. `jobId` is the next run, so a chain that stopped (a failed run) shows as
+   * stalled. `startedAt` names the chain: a run of an older chain does nothing. It starts when valuing existing stock
+   * finishes, so sales from before valuation get the cost their replay gave them.
    */
   stockMarginBackfill: defineTable({
     state: v.union(v.literal('running'), v.literal('done')),
     status: v.union(v.literal('paid'), v.literal('void')),
     cursor: v.union(v.string(), v.null()),
-    skip: v.optional(v.number()),
+    lastOrderId: v.optional(v.id('orders')),
     ordersDone: v.number(),
     startedAt: v.number(),
     doneAt: v.optional(v.number()),

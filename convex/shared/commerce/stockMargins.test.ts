@@ -81,10 +81,17 @@ describe('a retail line\'s entries', () => {
       .toEqual([entry('2026-12', 3, 30_000, 15_000, { estimated: 1 }), entry('2027-01', -3, -30_000, -15_000, { estimated: 1 })]);
   });
 
-  it('drops a month that nets to nothing, flags and all: a sale at no cost returned in its month leaves no flagged row', () => {
-    const back = { at: DEC, units: 3, sellable: 3, cost: null };
-    expect(retailLineEntries(sale({ saleCost: null, returns: [back] }, 32_100))).toEqual([]);
-    expect(retailLineEntries(sale({ saleCost: { value: 15_000, cost: 'estimated' }, voidedAt: DEC }))).toEqual([]);
+  it('drops a month that nets to nothing with every cost known, and keeps one resting on a cost that isn\'t, flags and all', () => {
+    expect(retailLineEntries(sale({ returns: [{ at: DEC, units: 3, sellable: 3, cost: actual(15_000) }] }, 32_100))).toEqual([]);
+    // Sold at no known cost and all of it back damaged in the month: nothing nets, but the goods are gone at a cost
+    // nobody knows, so the month still shows as incomplete.
+    expect(retailLineEntries(sale({ saleCost: null, returns: [{ at: DEC, units: 3, sellable: 0, cost: null }] }, 32_100)))
+      .toEqual([entry('2026-12', 0, 0, 0, { missing: 1 })]);
+    // Part damaged, part back on the shelf with no layer to value it.
+    expect(retailLineEntries(sale({ saleCost: null, returns: [{ at: DEC, units: 3, sellable: 1, cost: null }] }, 32_100)))
+      .toEqual([entry('2026-12', 0, 0, 0, { missing: 2 })]);
+    expect(retailLineEntries(sale({ saleCost: { value: 15_000, cost: 'estimated' }, voidedAt: DEC })))
+      .toEqual([entry('2026-12', 0, 0, 0, { estimated: 2 })]);
   });
 });
 

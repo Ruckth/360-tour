@@ -10,10 +10,10 @@ import { requireCostReader } from './private/stockAccess';
 import { stockItemReader } from './private/stockAvailability';
 import { stockError, stockRead } from './private/stockLedger';
 import {
-  backfillMarginPage, marginBackfillState, MOVEMENT_ROWS_MAX, readMovementRows, refreshOrdersWithin, refreshSaleMargins,
+  backfillMarginPage, marginBackfillState, MOVEMENT_ROWS_MAX, readMovementRows, refreshOrdersWithin, refreshSalesMargins,
   resumeMarginBackfill, startMarginBackfill,
 } from './private/stockMargins';
-import { readValuationBackfill } from './private/stockValuation';
+import { readValuationBackfill, transferLineOf } from './private/stockValuation';
 
 /**
  * Stock › Valuation › Margins and Losses (B2). Costs are for the owner and the branch's buyers and stock leads; only
@@ -50,6 +50,13 @@ function roomFor(ctx: QueryCtx, ranges: number, documents: number) {
   const budget = readBudget(ctx);
   return budget.ranges + ranges <= budget.maxRanges && budget.documents + documents <= budget.maxDocuments
     && budget.bytes + documents * BYTES_PER_READ <= budget.maxBytes;
+}
+
+/** A shortfall with nothing in transit to value: the units its transfer line never received. */
+async function shortUnits(ctx: QueryCtx, movement: Doc<'stockMovements'>) {
+  const lineId = transferLineOf(ctx, movement);
+  const line = lineId ? await stockRead(ctx, () => ctx.db.get('stockTransferLines', lineId)) : null;
+  return line ? Math.max(0, line.quantity - line.received) : 0;
 }
 
 const qualityCount = (cost: CostQuality) => ({ estimated: cost === 'estimated' ? 1 : 0, missing: cost === 'missing' ? 1 : 0 });
@@ -98,8 +105,8 @@ export const margins = staffQuery({
       for (const row of monthRows) items.set(row.variantId, addSum(items.get(row.variantId), row));
       through = month;
     }
-    // An item whose sales and returns net to nothing has nothing to show.
-    const all = [...items].filter(([, item]) => item.units || item.revenue || item.cost)
+    // An item whose sales and returns net to nothing has nothing to show, unless a cost it rests on isn't known.
+    const all = [...items].filter(([, item]) => item.units || item.revenue || item.cost || item.estimated || item.missing)
       .sort(([, a], [, b]) => b.revenue - a.revenue || b.units - a.units);
     const totals = all.reduce((sum, [, item]) => addSum(sum, item), addSum(undefined, { units: 0, revenue: 0, cost: 0, estimated: 0, missing: 0 }));
     const itemOf = stockItemReader(ctx);
@@ -148,7 +155,8 @@ type LossRow = {
  * corrections of those and of returns), with units from the log and the value its inspect sheet shows
  * (`movementValue`: every cost row, entered costs included, at its stored quality). Lost is what left stock, found
  * what turned up; net = lost − found. A transfer shortfall moves no units at the branch (the log shows 0): its units
- * and value are what was left in transit. Correcting a return takes back units that never came back to the shelf, so
+ * and value are what was left in transit (with nothing in transit to value, its units are what the transfer line never
+ * received, at no known cost). Correcting a return takes back units that never came back to the shelf, so
  * it counts as lost. Sales, service use and supplier returns are not losses. When one report can't read everything,
  * `counted` names the branches it totalled in full.
  */
@@ -176,7 +184,7 @@ export const losses = staffQuery({
           q.eq('branchId', id).eq('kind', kind).gte('createdAt', window.from).lt('createdAt', window.to)).take(LOSS_READ_LIMIT + 1));
         if (movements.length > LOSS_READ_LIMIT) whole = false;
         for (const movement of movements.slice(0, LOSS_READ_LIMIT)) {
-          // Each movement reads its cost rows, and a correction its original too.
+          // Each movement reads its cost rows, and a correction its original or a shortfall its transfer line too.
           if (!roomFor(ctx, 2, MOVEMENT_ROWS_MAX + 2)) {
             partial = true;
             break scan;
@@ -199,7 +207,7 @@ export const losses = staffQuery({
             lostUnits: 0, lostValue: 0, foundUnits: 0, foundValue: 0, movements: 0, estimated: 0, missing: 0,
           };
           const value = moved?.value ?? 0;
-          const units = short ? 0 - (moved?.quantity ?? 0) : Math.abs(movement.delta);
+          const units = !short ? Math.abs(movement.delta) : moved ? 0 - moved.quantity : await shortUnits(ctx, movement);
           const lost = short || movement.delta < 0;
           // A movement with more cost rows than one read takes can't be valued whole.
           const flags = qualityCount(more ? 'missing' : moved?.cost ?? 'missing');
@@ -240,12 +248,12 @@ export const refreshOrders = internalMutation({
   },
 });
 
-/** Refreshes the receipts of a sale whose cost changed later (a deficit filled by a delivery). */
-export const refreshSale = internalMutation({
-  args: { movementId: v.id('stockMovements') },
+/** Refreshes the receipts of sales whose cost changed later (deficits a delivery or a scheduled fill filled). */
+export const refreshSales = internalMutation({
+  args: { movementIds: v.array(v.id('stockMovements')) },
   returns: v.null(),
-  handler: async (ctx, { movementId }) => {
-    await refreshSaleMargins(ctx, movementId);
+  handler: async (ctx, { movementIds }) => {
+    await refreshSalesMargins(ctx, movementIds);
     return null;
   },
 });

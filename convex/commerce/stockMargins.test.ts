@@ -296,6 +296,20 @@ it('shows estimated and missing costs as incomplete, never as actual, and the ma
   expect(report.totals).toMatchObject({ incompleteItems: 1, estimated: 0, missing: 1 });
 });
 
+it('keeps an item whose month nets to nothing when a cost in it isn\'t known: sold at no cost and all of it back damaged', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  await fx.owner.mutation(api.commerce.stock.postOperation, {
+    branchId: fx.beach, kind: 'opening', operationKey: fx.key('opening'), lines: [{ variantId: fx.mask, quantity: 5, expectedRevision: 0 }],
+  });
+  await fx.settle();
+  const { orderId, lineId } = await fx.checkout(fx.mask, 1);
+  await fx.giveBack(orderId, lineId, 1, 'damaged');
+  const report = await fx.started();
+  expect(report.rows).toEqual([expect.objectContaining({ variantId: fx.mask, units: 0, revenue: 0, cost: 0, missing: 1, incomplete: true })]);
+  expect(report.totals).toMatchObject({ incomplete: true, incompleteItems: 1, missing: 1 });
+});
+
 it('reads retail product lines only: a package content sharing the sale is not retail, and the line takes its share of the cost', async () => {
   const fx = await setup();
   await fx.start('fifo');
@@ -454,6 +468,29 @@ describe('losses', () => {
     }
   });
 
+  it('counts the units a transfer line never received when nothing is in transit to value them, at no known cost', async () => {
+    const fx = await setup();
+    await fx.start('fifo');
+    await fx.receive(fx.beach, fx.shampoo, 10, 10_000);
+    const transferId = await fx.owner.mutation(api.commerce.stockExpansion.createTransfer, {
+      originId: fx.beach, destinationId: fx.town, requestId: 'untracked-to-town', lines: [{ variantId: fx.shampoo, quantity: 3 }],
+    });
+    await fx.owner.mutation(api.commerce.stockExpansion.sendTransfer, { transferId, revision: 0 });
+    const line = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
+    await fx.owner.mutation(api.commerce.stockExpansion.receiveTransfer, { transferId, requestId: 'town-gets-two', lines: [{ lineId: line._id, quantity: 2 }] });
+    // Nothing left in transit for the line to value: the shortfall writes no cost row.
+    await fx.t.run(async ctx => {
+      for (const row of await ctx.db.query('stockValuationLayers').withIndex('by_transferLineId', q => q.eq('transferLineId', line._id)).collect()) {
+        if (row.scope === 'transit') await ctx.db.delete(row._id);
+      }
+    });
+    await fx.owner.mutation(api.commerce.stockExpansion.closeTransferShort, { transferId, requestId: 'short-one', reason: 'Lost in the van', reviewed: [{ lineId: line._id, quantity: 1 }] });
+    await fx.settle();
+    expect((await fx.losses(fx.town)).rows).toEqual([
+      expect.objectContaining({ kind: 'transfer_short', lostUnits: 1, lostValue: 0, movements: 1, missing: 1, incomplete: true }),
+    ]);
+  });
+
   it('values found stock as the movement log does once its cost is entered, and counts a corrected return as lost', async () => {
     const fx = await setup();
     await fx.start('fifo');
@@ -579,7 +616,7 @@ describe('pickups, the backfill and shared movements', () => {
     const fx = await setup();
     await fx.start('fifo');
     await fx.receive(fx.beach, fx.shampoo, 9, 10_000);
-    const sales = [];
+    const sales: Awaited<ReturnType<typeof fx.receipt>>[] = [];
     for (let index = 0; index < 3; index++) sales.push(await fx.receipt([{ variantId: fx.shampoo, units: 3, paid: PAID }]));
     const progress = async () => (await fx.t.run(ctx => ctx.db.query('stockMarginBackfill').first()))!;
     const lines = () => fx.t.run(ctx => ctx.db.query('stockMarginLines').collect());
@@ -593,7 +630,7 @@ describe('pickups, the backfill and shared movements', () => {
         for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
       }
       const row = (await ctx.db.query('stockMarginBackfill').first())!;
-      await ctx.db.patch(row._id, { state: 'running', status: 'paid', cursor: null, skip: 2, ordersDone: 2, doneAt: undefined, jobId: undefined });
+      await ctx.db.patch(row._id, { state: 'running', status: 'paid', cursor: null, lastOrderId: sales[1].orderId, ordersDone: 2, doneAt: undefined, jobId: undefined });
     });
     expect(await fx.started()).toMatchObject({ filling: true, stalled: true });
     expect(await code(fx.as('lead').mutation(sm.resume, {}))).toBe('not_authorized');
@@ -615,9 +652,71 @@ describe('pickups, the backfill and shared movements', () => {
     expect(second.startedAt).toBeGreaterThan(first.startedAt);
     expect((await fx.t.run(ctx => ctx.db.system.get(first.jobId!)))?.state.kind).toBe('canceled');
     await fx.t.mutation(internal.commerce.stockMargins.backfill, { run: first.startedAt });
-    expect(await progress()).toMatchObject({ startedAt: second.startedAt, ordersDone: 0, skip: 0 });
+    expect(await progress()).toMatchObject({ startedAt: second.startedAt, ordersDone: 0 });
+    expect((await progress()).lastOrderId).toBeUndefined();
     await fx.settle();
     expect(await progress()).toMatchObject({ state: 'done', ordersDone: 3 });
     expect(await lines()).toHaveLength(3);
+  });
+
+  it('resumes after the last receipt it did, and redoes the page when that receipt has left it, so none is skipped', async () => {
+    const fx = await setup();
+    await fx.start('fifo');
+    await fx.receive(fx.beach, fx.shampoo, 12, 10_000);
+    const [a, b, c] = [
+      await fx.receipt([{ variantId: fx.shampoo, units: 3, paid: PAID }]),
+      await fx.receipt([{ variantId: fx.shampoo, units: 3, paid: PAID }]),
+      await fx.receipt([{ variantId: fx.shampoo, units: 3, paid: PAID }]),
+    ];
+    await fx.t.mutation(internal.commerce.stockMargins.backfill, { restart: true });
+    await fx.settle();
+    const lines = async () => (await fx.t.run(ctx => ctx.db.query('stockMarginLines').collect())).map(line => line.orderId).sort();
+    // Stopped after A and B of the page [A, B, C]; then A is voided (written directly, so nothing else refreshes C).
+    // The page read again is [B, C]: counting two done would skip C for good.
+    await fx.t.run(async ctx => {
+      for (const table of ['stockMarginLines', 'stockMarginMonths'] as const) {
+        for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+      }
+      const row = (await ctx.db.query('stockMarginBackfill').first())!;
+      await ctx.db.patch(row._id, { state: 'running', status: 'paid', cursor: null, lastOrderId: b.orderId, ordersDone: 2, doneAt: undefined, jobId: undefined });
+      await ctx.db.patch(a.orderId, { status: 'void', voidedAt: Date.now() });
+    });
+    await fx.owner.mutation(sm.resume, {});
+    await fx.settle();
+    // It went on after B (done before it stopped); A, sold and voided in the same month, nets to nothing.
+    expect(await lines()).toEqual([c.orderId]);
+    expect((await fx.started()).rows).toEqual([expect.objectContaining({ units: 3, revenue: REVENUE, cost: 30_000 })]);
+
+    // B voided as well: the last receipt done has left the page, now [C], so the run redoes the page from its cursor.
+    await fx.t.run(async ctx => {
+      for (const table of ['stockMarginLines', 'stockMarginMonths'] as const) {
+        for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+      }
+      const row = (await ctx.db.query('stockMarginBackfill').first())!;
+      await ctx.db.patch(row._id, { state: 'running', status: 'paid', cursor: null, lastOrderId: b.orderId, ordersDone: 2, doneAt: undefined, jobId: undefined });
+      await ctx.db.patch(b.orderId, { status: 'void', voidedAt: Date.now() });
+    });
+    await fx.owner.mutation(sm.resume, {});
+    await fx.settle();
+    expect(await lines()).toEqual([c.orderId]);
+  });
+
+  it('queues one margin refresh for every sale a delivery\'s fill corrected, and each receipt turns actual', async () => {
+    const fx = await setup();
+    await fx.start('fifo');
+    // Three receipts sell shampoo that isn't there, with no cost known: three deficits at no cost.
+    const sales: Awaited<ReturnType<typeof fx.receipt>>[] = [];
+    for (let index = 0; index < 3; index++) sales.push(await fx.receipt([{ variantId: fx.shampoo, units: 1, paid: 30_000 }]));
+    await fx.refresh(...sales.map(sale => sale.orderId));
+    expect((await fx.started()).rows).toEqual([expect.objectContaining({ units: 3, cost: 0, missing: 3, incomplete: true })]);
+    const refreshes = () => fx.t.run(async ctx => (await ctx.db.system.query('_scheduled_functions').collect())
+      .filter(job => job.name.includes('stockMargins') && job.name.includes('refreshSales')));
+    expect(await refreshes()).toEqual([]);
+    // One delivery fills all three: the fill notes each sale and queues them together once it ends.
+    await fx.receive(fx.beach, fx.shampoo, 5, 12_000);
+    const jobs = await refreshes();
+    expect(jobs).toHaveLength(1);
+    expect([...(jobs[0]!.args[0] as { movementIds: string[] }).movementIds].sort()).toEqual(sales.map(sale => sale.movementId).sort());
+    expect((await fx.started()).rows).toEqual([expect.objectContaining({ units: 3, cost: 36_000, estimated: 0, missing: 0, incomplete: false })]);
   });
 });

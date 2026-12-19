@@ -20,10 +20,11 @@ import { stockError, stockRead } from './stockReads';
  *
  * When: every payment, return, void and adjustment already calls `bumpOrderCommerceRevision` in its own transaction,
  * which schedules a refresh of those receipts once valuation has started; a later cost correction on a sale (a
- * deficit filled) schedules a refresh of its receipt from the valuation engine. Both are queued atomically with the
- * change. The refresh runs just after it, when the line's frozen sale amounts (written after the stock movement in
- * the payment) are there to read, and does nothing until existing stock is valued: the backfill that starts then
- * covers every receipt. A refresh is idempotent: it recomputes the line and moves the monthly totals by the difference.
+ * deficit filled) is noted by the valuation engine, which queues one refresh for the sales each fill call corrected
+ * (`queueSaleMargins`). Both are queued atomically with the change. The refresh runs just after it, when the line's
+ * frozen sale amounts (written after the stock movement in the payment) are there to read, and does nothing until
+ * existing stock is valued: the backfill that starts then covers every receipt. A refresh is idempotent: it
+ * recomputes the line and moves the monthly totals by the difference.
  */
 
 type Movement = Doc<'stockMovements'>;
@@ -42,6 +43,10 @@ const ORDER_DOCUMENTS = 3000;
 const ORDER_BYTES = 2 * 1024 * 1024;
 /** Receipts one backfill run reads per page. */
 const BACKFILL_ORDERS = 25;
+/** What resolving one sale to its receipts reads at most: the movement, a pickup's line and its handovers. */
+const SALE_RANGES = 3;
+const SALE_DOCUMENTS = 52;
+const SALE_BYTES = 256 * 1024;
 
 /**
  * A movement's cost rows, at most 100; `more` when it has others, so its value can't be read whole (callers then
@@ -66,11 +71,12 @@ function retailContent(line: Line) {
 }
 type Retail = { line: Line; index: number; content: NonNullable<ReturnType<typeof retailContent>> };
 
-/** Whether one more receipt's refresh fits in this transaction's reads. */
-function roomForOrder(ctx: QueryCtx) {
+/** Whether one more receipt's refresh (and `extra` reads before it) fits in this transaction's reads. */
+function roomForOrder(ctx: QueryCtx, extra = { ranges: 0, documents: 0, bytes: 0 }) {
   const budget = readBudget(ctx);
-  return budget.ranges + ORDER_RANGES <= budget.maxRanges && budget.documents + ORDER_DOCUMENTS <= budget.maxDocuments
-    && budget.bytes + ORDER_BYTES <= budget.maxBytes;
+  return budget.ranges + extra.ranges + ORDER_RANGES <= budget.maxRanges
+    && budget.documents + extra.documents + ORDER_DOCUMENTS <= budget.maxDocuments
+    && budget.bytes + extra.bytes + ORDER_BYTES <= budget.maxBytes;
 }
 
 /** Movements and their margin costs, read once per invocation. */
@@ -182,7 +188,7 @@ async function computeOrder(ctx: QueryCtx, order: Doc<'orders'> | null, read: Re
       saleCost: sale.cost, returns: lineReturns.get(line._id) ?? [],
       ...(order.status === 'void' && order.voidedAt !== undefined ? { voidedAt: order.voidedAt } : {}),
     });
-    // A line that nets to nothing in every month (returned or voided within its month) keeps no row.
+    // A line that nets to nothing in every month (returned or voided within its month, every cost known) keeps no row.
     if (entries.length) computed.set(line._id, { branchId: sale.movement.branchId, variantId: sale.movement.variantId, entries });
   }
   return computed;
@@ -279,10 +285,26 @@ async function receiptsOfSale(ctx: QueryCtx, movement: Movement) {
   return [...new Set([orderId, ...handovers.flatMap(row => row.successorOrderId ? [row.successorOrderId] : [])])];
 }
 
-export async function refreshSaleMargins(ctx: MutationCtx, movementId: Id<'stockMovements'>) {
-  const movement = await stockRead(ctx, () => ctx.db.get('stockMovements', movementId));
-  if (movement?.kind !== 'sale') return;
-  await refreshOrdersWithin(ctx, await receiptsOfSale(ctx, movement));
+/**
+ * Refreshes the receipts of sales whose cost changed later. Resolves the sales to their receipts while there is room to
+ * refresh one after (the rest go to another run), then refreshes those receipts as `refreshOrdersWithin` does.
+ */
+export async function refreshSalesMargins(ctx: MutationCtx, movementIds: Id<'stockMovements'>[]) {
+  if (!await valuationReady(ctx)) return;
+  const orderIds = new Set<Id<'orders'>>();
+  let done = 0;
+  for (const movementId of movementIds) {
+    if (done > 0 && !roomForOrder(ctx, { ranges: SALE_RANGES, documents: SALE_DOCUMENTS, bytes: SALE_BYTES })) break;
+    const movement = await stockRead(ctx, () => ctx.db.get('stockMovements', movementId));
+    if (movement?.kind === 'sale') for (const orderId of await receiptsOfSale(ctx, movement)) orderIds.add(orderId);
+    done++;
+  }
+  const rest = movementIds.slice(done);
+  if (rest.length) {
+    reserveWrites(ctx, 1);
+    await ctx.scheduler.runAfter(0, internal.commerce.stockMargins.refreshSales, { movementIds: rest });
+  }
+  await refreshOrdersWithin(ctx, [...orderIds]);
 }
 
 const queued = new WeakMap<object, Set<string>>();
@@ -298,14 +320,18 @@ export async function queueOrderMargins(ctx: MutationCtx, orderIds: Iterable<Id<
   await ctx.scheduler.runAfter(0, internal.commerce.stockMargins.refreshOrders, { orderIds: fresh });
 }
 
-/** Queues a refresh of a sale's receipts once per transaction, after a cost correction on that sale. */
-export async function queueSaleMargins(ctx: MutationCtx, movementId: Id<'stockMovements'>) {
+/**
+ * Queues one refresh of the receipts these sales are on, after cost corrections on them (each sale once per
+ * transaction). The valuation engine calls it once a fill call ends, with every sale the call corrected: one job, no reads.
+ */
+export async function queueSaleMargins(ctx: MutationCtx, movementIds: Iterable<Id<'stockMovements'>>) {
   const seen = queued.get(ctx) ?? new Set<string>();
   queued.set(ctx, seen);
-  if (seen.has(movementId)) return;
-  seen.add(movementId);
+  const fresh = [...new Set(movementIds)].filter(id => !seen.has(id));
+  if (!fresh.length) return;
+  for (const id of fresh) seen.add(id);
   reserveWrites(ctx, 1);
-  await ctx.scheduler.runAfter(0, internal.commerce.stockMargins.refreshSale, { movementId });
+  await ctx.scheduler.runAfter(0, internal.commerce.stockMargins.refreshSales, { movementIds: fresh });
 }
 
 /*
@@ -339,25 +365,26 @@ export async function startMarginBackfill(ctx: MutationCtx, { restart = false } 
   // A new name even within the same millisecond.
   const startedAt = Math.max(Date.now(), (progress?.startedAt ?? 0) + 1);
   const jobId = await scheduleBackfillRun(ctx, startedAt);
-  const fields = { state: 'running' as const, status: 'paid' as const, cursor: null, skip: 0, ordersDone: 0, startedAt, jobId };
+  const fields = { state: 'running' as const, status: 'paid' as const, cursor: null, ordersDone: 0, startedAt, jobId };
   reserveWrites(ctx, 1);
   if (progress) await ctx.db.replace('stockMarginBackfill', progress._id, fields);
   else await ctx.db.insert('stockMarginBackfill', fields);
 }
 
 /**
- * One backfill run of chain `run`: the page's receipts not yet done, while the transaction has room (the first always
- * goes ahead), then the progress row and the next run. Receipts it has no room for stay on the page for the next run,
- * so a failed run leaves them where the stalled chain resumes.
+ * One backfill run of chain `run`: the page's receipts after the last one done, while the transaction has room (the
+ * first always goes ahead), then the progress row and the next run. Receipts it has no room for stay on the page for
+ * the next run, so a failed run leaves them where the stalled chain resumes. The page is read again from its cursor
+ * each run: where the last receipt done has left it since (voided), the run redoes the whole page rather than guess
+ * where it was, since a refresh changes nothing that is already right.
  */
 export async function backfillMarginPage(ctx: MutationCtx, run: number) {
   const progress = await readMarginBackfill(ctx);
   if (progress?.state !== 'running' || progress.startedAt !== run) return;
-  const { status, cursor } = progress;
-  const skip = progress.skip ?? 0;
+  const { status, cursor, lastOrderId } = progress;
   const page = budgetPage(ctx, await ctx.db.query('orders').withIndex('by_status_and_paidAt', q => q.eq('status', status))
     .paginate({ numItems: BACKFILL_ORDERS, cursor }));
-  const todo = page.page.slice(skip);
+  const todo = page.page.slice(page.page.findIndex(order => order._id === lastOrderId) + 1);
   const read = movementReader(ctx);
   let done = 0;
   for (const order of todo) {
@@ -365,13 +392,13 @@ export async function backfillMarginPage(ctx: MutationCtx, run: number) {
     await refreshOrderMargins(ctx, order._id, read);
     done++;
   }
-  const next = done < todo.length ? { status, cursor, skip: skip + done }
-    : !page.isDone ? { status, cursor: page.continueCursor, skip: 0 }
-    : status === 'paid' ? { status: 'void' as const, cursor: null, skip: 0 } : null;
+  const next = done < todo.length ? { status, cursor, lastOrderId: todo[done - 1]!._id }
+    : !page.isDone ? { status, cursor: page.continueCursor, lastOrderId: undefined }
+    : status === 'paid' ? { status: 'void' as const, cursor: null, lastOrderId: undefined } : null;
   const jobId = next ? await scheduleBackfillRun(ctx, run) : undefined;
   reserveWrites(ctx, 1);
   await ctx.db.patch('stockMarginBackfill', progress._id, {
-    ordersDone: progress.ordersDone + done, jobId, ...(next ?? { state: 'done' as const, doneAt: Date.now() }),
+    ordersDone: progress.ordersDone + done, jobId, ...(next ?? { state: 'done' as const, doneAt: Date.now(), lastOrderId: undefined }),
   });
 }
 
