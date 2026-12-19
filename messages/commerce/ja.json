@@ -942,37 +942,8 @@
       "tillRetired": "レジを廃止しました"
     },
     "stock": {
-      "title": "在庫",
-      "nav": {
-        "balances": "在庫残高",
-        "activity": "入出庫履歴",
-        "products": "商品",
-        "purchasing": "発注・仕入",
-        "expansion": "移動・ロット"
-      },
-      "actions": {
-        "receive": "入庫",
-        "count": "棚卸",
-        "adjust": "調整",
-        "requestStock": "補充申請",
-        "createOrder": "発注作成",
-        "issueOrder": "発注確定",
-        "printOrder": "発注書印刷",
-        "reportProblem": "問題を報告",
-        "correctQuantity": "数量を訂正",
-        "returnToSupplier": "仕入先へ返品",
-        "closeRemainder": "残数を締切る",
-        "deleteDraft": "下書きを削除"
-      },
       "states": {
-        "onHand": "実在庫",
-        "onOrder": "発注残",
-        "needsRecount": "再棚卸が必要",
-        "heldForBuyer": "バイヤー確認待ち",
-        "loadingBranch": "{branch} の在庫を読み込み中…",
-        "selectBranch": "在庫を管理する拠点を選択してください。",
-        "noBalances": "この拠点に一致する商品はありません。",
-        "noActivity": "条件に一致する在庫履歴はありません。"
+        "needsRecount": "再棚卸が必要"
       },
       "lots": {
         "tile": "期限切れ",

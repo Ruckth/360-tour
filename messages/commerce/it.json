@@ -942,37 +942,8 @@
       "tillRetired": "Cassa ritirata"
     },
     "stock": {
-      "title": "Giacenze",
-      "nav": {
-        "balances": "Saldi",
-        "activity": "Movimenti",
-        "products": "Prodotti",
-        "purchasing": "Acquisti",
-        "expansion": "Trasferimenti e lotti"
-      },
-      "actions": {
-        "receive": "Ricevi",
-        "count": "Conta",
-        "adjust": "Rettifica",
-        "requestStock": "Richiedi scorte",
-        "createOrder": "Crea ordine",
-        "issueOrder": "Emetti ordine",
-        "printOrder": "Stampa ordine",
-        "reportProblem": "Segnala un problema",
-        "correctQuantity": "Correggi quantità",
-        "returnToSupplier": "Reso al fornitore",
-        "closeRemainder": "Chiudi residuo",
-        "deleteDraft": "Elimina bozza"
-      },
       "states": {
-        "onHand": "Disponibile",
-        "onOrder": "In ordine",
-        "needsRecount": "Da ricontare",
-        "heldForBuyer": "In sospeso per acquisti",
-        "loadingBranch": "Caricamento giacenze per {branch}…",
-        "selectBranch": "Seleziona una sede per gestire le giacenze.",
-        "noBalances": "Nessun articolo corrispondente in questa sede.",
-        "noActivity": "Nessun movimento di magazzino per questo filtro."
+        "needsRecount": "Da ricontare"
       },
       "lots": {
         "tile": "Scaduto",

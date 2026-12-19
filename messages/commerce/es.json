@@ -942,37 +942,8 @@
       "tillRetired": "Caja retirada"
     },
     "stock": {
-      "title": "Inventario",
-      "nav": {
-        "balances": "Saldos",
-        "activity": "Movimientos",
-        "products": "Productos",
-        "purchasing": "Compras",
-        "expansion": "Traslados y lotes"
-      },
-      "actions": {
-        "receive": "Recibir",
-        "count": "Contar",
-        "adjust": "Ajustar",
-        "requestStock": "Solicitar existencias",
-        "createOrder": "Crear pedido",
-        "issueOrder": "Emitir pedido",
-        "printOrder": "Imprimir pedido",
-        "reportProblem": "Informar un problema",
-        "correctQuantity": "Corregir cantidad",
-        "returnToSupplier": "Devolver al proveedor",
-        "closeRemainder": "Cerrar pendiente",
-        "deleteDraft": "Eliminar borrador"
-      },
       "states": {
-        "onHand": "Disponible",
-        "onOrder": "En pedido",
-        "needsRecount": "Requiere recuento",
-        "heldForBuyer": "Retenido para compras",
-        "loadingBranch": "Cargando inventario de {branch}…",
-        "selectBranch": "Selecciona una sucursal para gestionar el inventario.",
-        "noBalances": "No hay artículos que coincidan en esta sucursal.",
-        "noActivity": "No hay movimientos de inventario para este filtro."
+        "needsRecount": "Requiere recuento"
       },
       "lots": {
         "tile": "Caducado",

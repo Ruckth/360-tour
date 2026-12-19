@@ -942,37 +942,8 @@
       "tillRetired": "已停用收银台"
     },
     "stock": {
-      "title": "库存",
-      "nav": {
-        "balances": "库存结余",
-        "activity": "库存流水",
-        "products": "商品",
-        "purchasing": "采购",
-        "expansion": "调拨与批次"
-      },
-      "actions": {
-        "receive": "入库",
-        "count": "盘点",
-        "adjust": "调整",
-        "requestStock": "申请补货",
-        "createOrder": "创建采购单",
-        "issueOrder": "下达采购单",
-        "printOrder": "打印采购单",
-        "reportProblem": "报告问题",
-        "correctQuantity": "更正数量",
-        "returnToSupplier": "退回供应商",
-        "closeRemainder": "关闭余量",
-        "deleteDraft": "删除草稿"
-      },
       "states": {
-        "onHand": "现有库存",
-        "onOrder": "在途数量",
-        "needsRecount": "需复盘",
-        "heldForBuyer": "待采购处理",
-        "loadingBranch": "正在加载 {branch} 的库存…",
-        "selectBranch": "请选择要管理库存的门店。",
-        "noBalances": "此门店暂无匹配商品。",
-        "noActivity": "当前筛选条件下暂无库存流水。"
+        "needsRecount": "需复盘"
       },
       "lots": {
         "tile": "已过期",

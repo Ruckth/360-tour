@@ -942,37 +942,8 @@
       "tillRetired": "टिल बंद किया गया"
     },
     "stock": {
-      "title": "इन्वेंटरी",
-      "nav": {
-        "balances": "शेष मात्रा",
-        "activity": "गतिविधि",
-        "products": "उत्पाद",
-        "purchasing": "खरीद",
-        "expansion": "स्थानांतरण और लॉट"
-      },
-      "actions": {
-        "receive": "प्राप्त करें",
-        "count": "गिनती करें",
-        "adjust": "समायोजित करें",
-        "requestStock": "स्टॉक का अनुरोध करें",
-        "createOrder": "ऑर्डर बनाएं",
-        "issueOrder": "ऑर्डर जारी करें",
-        "printOrder": "ऑर्डर प्रिंट करें",
-        "reportProblem": "समस्या रिपोर्ट करें",
-        "correctQuantity": "मात्रा सुधारें",
-        "returnToSupplier": "आपूर्तिकर्ता को लौटाएं",
-        "closeRemainder": "शेष बंद करें",
-        "deleteDraft": "ड्राफ्ट हटाएं"
-      },
       "states": {
-        "onHand": "उपलब्ध",
-        "onOrder": "ऑर्डर पर",
-        "needsRecount": "दोबारा गिनती आवश्यक",
-        "heldForBuyer": "खरीदार के लिए रोका गया",
-        "loadingBranch": "{branch} के लिए स्टॉक लोड हो रहा है…",
-        "selectBranch": "स्टॉक प्रबंधित करने के लिए शाखा चुनें।",
-        "noBalances": "इस शाखा में कोई मिलते-जुलते आइटम नहीं हैं।",
-        "noActivity": "वर्तमान फ़िल्टर से कोई स्टॉक गतिविधि मेल नहीं खाती।"
+        "needsRecount": "दोबारा गिनती आवश्यक"
       },
       "lots": {
         "tile": "एक्सपायर",

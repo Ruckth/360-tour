@@ -15,12 +15,11 @@ import {
   type ReturnOutcomeValue,
 } from "./stock-format";
 import { PackQuantityField } from "./PackQuantityField";
-import { formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
+import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type ReceiptLineRow = FunctionReturnType<typeof api.commerce.purchasing.receipt>["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
-const BLANK: PackText = { quantityText: "" };
 
 export function CorrectReceiptLineSheet({
   line,

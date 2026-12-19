@@ -942,37 +942,8 @@
       "tillRetired": "ปลดเครื่องคิดเงินแล้ว"
     },
     "stock": {
-      "title": "คลังสินค้า",
-      "nav": {
-        "balances": "ยอดคงเหลือ",
-        "activity": "ความเคลื่อนไหว",
-        "products": "สินค้า",
-        "purchasing": "การจัดซื้อ",
-        "expansion": "การโอนและล็อต"
-      },
-      "actions": {
-        "receive": "รับสินค้า",
-        "count": "นับสต็อก",
-        "adjust": "ปรับยอด",
-        "requestStock": "ขอเบิกสต็อก",
-        "createOrder": "สร้างใบสั่งซื้อ",
-        "issueOrder": "ออกใบสั่งซื้อ",
-        "printOrder": "พิมพ์ใบสั่งซื้อ",
-        "reportProblem": "แจ้งปัญหา",
-        "correctQuantity": "แก้ไขจำนวน",
-        "returnToSupplier": "คืนสินค้าให้ผู้จำหน่าย",
-        "closeRemainder": "ปิดยอดคงค้าง",
-        "deleteDraft": "ลบฉบับร่าง"
-      },
       "states": {
-        "onHand": "คงเหลือ",
-        "onOrder": "ระหว่างสั่งซื้อ",
-        "needsRecount": "ต้องนับใหม่",
-        "heldForBuyer": "พักรอฝ่ายจัดซื้อ",
-        "loadingBranch": "กำลังโหลดสต็อกของ {branch}…",
-        "selectBranch": "เลือกสาขาที่ใช้งานเพื่อจัดการสต็อก",
-        "noBalances": "ไม่พบรายการที่ตรงกันในสาขานี้",
-        "noActivity": "ไม่มีความเคลื่อนไหวของสต็อกตามตัวกรองนี้"
+        "needsRecount": "ต้องนับใหม่"
       },
       "lots": {
         "tile": "หมดอายุ",

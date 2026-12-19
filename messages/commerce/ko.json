@@ -942,37 +942,8 @@
       "tillRetired": "단말기 사용이 중지되었습니다"
     },
     "stock": {
-      "title": "재고",
-      "nav": {
-        "balances": "재고 현황",
-        "activity": "입출고 내역",
-        "products": "상품",
-        "purchasing": "발주·구매",
-        "expansion": "이동 및 로트"
-      },
-      "actions": {
-        "receive": "입고",
-        "count": "실사",
-        "adjust": "조정",
-        "requestStock": "재고 요청",
-        "createOrder": "발주서 작성",
-        "issueOrder": "발주 확정",
-        "printOrder": "발주서 인쇄",
-        "reportProblem": "문제 신고",
-        "correctQuantity": "수량 정정",
-        "returnToSupplier": "공급처 반품",
-        "closeRemainder": "잔량 마감",
-        "deleteDraft": "임시저장 삭제"
-      },
       "states": {
-        "onHand": "현재고",
-        "onOrder": "발주 중",
-        "needsRecount": "재실사 필요",
-        "heldForBuyer": "구매 담당자 보류",
-        "loadingBranch": "{branch} 재고를 불러오는 중…",
-        "selectBranch": "재고를 관리할 지점을 선택하세요.",
-        "noBalances": "이 지점에 일치하는 품목이 없습니다.",
-        "noActivity": "현재 필터와 일치하는 재고 내역이 없습니다."
+        "needsRecount": "재실사 필요"
       },
       "lots": {
         "tile": "유통기한 지남",

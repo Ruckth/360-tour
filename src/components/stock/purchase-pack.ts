@@ -10,6 +10,8 @@ import { parseWholeQuantity, STOCK_MAX_QUANTITY } from "./stock-format";
 export type PackLine = { pack?: PurchasePack; purchasePack?: PurchasePack; stockUnit?: string; item?: { stockUnit?: string } };
 /** What a person typed: whole packs and loose base units. Unpacked lines use `quantityText` alone. */
 export type PackText = { quantityText: string; looseText?: string };
+/** A quantity field nobody has typed in. */
+export const BLANK_PACK_TEXT: PackText = { quantityText: "" };
 
 export const packOf = (line: PackLine) => line.pack ?? line.purchasePack;
 /** A stock unit's own name ("ml"), or undefined for items without one. */

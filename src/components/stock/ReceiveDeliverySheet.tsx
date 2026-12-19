@@ -24,7 +24,7 @@ import {
   STOCK_MAX_LINES,
   STOCK_PAGE_SIZE,
 } from "./stock-format";
-import { formatPackQuantity, formatTotalUnits, packDraft, packTextChanged, parsePackQuantity, type PackLine, type PackText } from "./purchase-pack";
+import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, formatTotalUnits, packDraft, packTextChanged, parsePackQuantity, type PackLine, type PackText } from "./purchase-pack";
 import type { StockLineDraft } from "./stock-types";
 import {
   ReceiveDeliveryMetaSection,
@@ -57,7 +57,6 @@ export type ReceiveUndercountProp = BackendUndercount;
 let holdKeySeq = 0;
 const NO_RECEIPT_DRAFT_LINES: StockLineDraft[] = [];
 const NO_PREFILLED_VARIANTS: readonly Id<"productVariants">[] = [];
-const BLANK: PackText = { quantityText: "" };
 
 /**
  * Shared Receiving sheet used from Balances, Orders list, Order detail, Products, and receipt follow-ups.
@@ -708,7 +707,7 @@ export function ReceiveDeliverySheet({
         onHand: item.onHand,
         onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
         lotTracked: item.lotTracked,
-        ...(followUp ? packDraft(followUp.quantity, item) : { quantityText: "" }),
+        ...(followUp ? packDraft(followUp.quantity, item) : BLANK),
         unitCostText: "",
       })),
     ]);
@@ -835,7 +834,7 @@ export function ReceiveDeliverySheet({
                 for (const change of changes) {
                   const line = orderDetail.lines.find((row) => row._id === change.lineId)!;
                   const typed = acceptedUnits(line);
-                  if (Number.isFinite(typed) && typed > change.after) {
+                  if (typed > change.after) {
                     const after = formatPackQuantity(change.after, line);
                     errors[change.lineId] = { accepted: `Due changed ${formatPackQuantity(change.before, line)} → ${after}. Enter ${after} or less, or hold the excess.` };
                     firstExceeding ??= `po-acc-${change.lineId}`;

@@ -17,7 +17,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { PackQuantityField } from "./PackQuantityField";
-import { formatPackQuantity, formatTotalUnits, formatUnits, parsePackQuantity, type PackText } from "./purchase-pack";
+import { BLANK_PACK_TEXT, formatPackQuantity, formatTotalUnits, formatUnits, parsePackQuantity, type PackText } from "./purchase-pack";
 import { DIRECT_RECEIPT_REASON_CHIPS, lotExpiryCheck, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
 import { formatMoney } from "@/shared/format";
 import type { StockLineDraft } from "./stock-types";
@@ -266,10 +266,10 @@ export function ReceivePurchaseOrderSection({
               const holdRemaining = activeHold?.remaining;
               const tolerancePct = orderDetail.overReceiptTolerancePct;
               const allowance = overReceiptAllowance(line, tolerancePct);
-              const parsed = parsePackQuantity(acceptedByLine[line._id] ?? { quantityText: "" }, line);
+              const parsed = parsePackQuantity(acceptedByLine[line._id] ?? BLANK_PACK_TEXT, line);
               const acceptedNow = parsed.ok ? parsed.value ?? 0 : 0;
-              const rejectedNow = parsePackQuantity(rejectedByLine[line._id] ?? { quantityText: "" }, line);
-              const overage = Number.isSafeInteger(acceptedNow) && acceptedNow > line.due ? acceptedNow - line.due : 0;
+              const rejectedNow = parsePackQuantity(rejectedByLine[line._id] ?? BLANK_PACK_TEXT, line);
+              const overage = acceptedNow > line.due ? acceptedNow - line.due : 0;
               return (
                 <li
                   key={line._id}
@@ -299,7 +299,7 @@ export function ReceivePurchaseOrderSection({
                       id={`po-acc-${line._id}`}
                       label="Accepted now"
                       line={line}
-                      value={acceptedByLine[line._id] ?? { quantityText: "" }}
+                      value={acceptedByLine[line._id] ?? BLANK_PACK_TEXT}
                       disabled={line.due <= 0}
                       placeholder={line.due > 0 ? `0–${line.due + allowance}` : "0 due"}
                       error={lineErr?.accepted}
@@ -309,7 +309,7 @@ export function ReceivePurchaseOrderSection({
                       id={`po-rej-${line._id}`}
                       label="Rejected (optional)"
                       line={line}
-                      value={rejectedByLine[line._id] ?? { quantityText: "" }}
+                      value={rejectedByLine[line._id] ?? BLANK_PACK_TEXT}
                       error={lineErr?.rejected}
                       onChange={(patch) => onRejectedChange(line._id, patch)}
                     />

@@ -942,37 +942,8 @@
       "tillRetired": "Касса списана"
     },
     "stock": {
-      "title": "Склад",
-      "nav": {
-        "balances": "Остатки",
-        "activity": "Движения",
-        "products": "Товары",
-        "purchasing": "Закупки",
-        "expansion": "Перемещения и партии"
-      },
-      "actions": {
-        "receive": "Принять",
-        "count": "Пересчитать",
-        "adjust": "Скорректировать",
-        "requestStock": "Запросить пополнение",
-        "createOrder": "Создать заказ",
-        "issueOrder": "Выпустить заказ",
-        "printOrder": "Печать заказа",
-        "reportProblem": "Сообщить о проблеме",
-        "correctQuantity": "Исправить количество",
-        "returnToSupplier": "Вернуть поставщику",
-        "closeRemainder": "Закрыть остаток",
-        "deleteDraft": "Удалить черновик"
-      },
       "states": {
-        "onHand": "В наличии",
-        "onOrder": "В заказе",
-        "needsRecount": "Нужен пересчёт",
-        "heldForBuyer": "Удержано для закупщика",
-        "loadingBranch": "Загрузка остатков для {branch}…",
-        "selectBranch": "Выберите филиал для управления складом.",
-        "noBalances": "В этом филиале нет подходящих позиций.",
-        "noActivity": "Нет движений по выбранному фильтру."
+        "needsRecount": "Нужен пересчёт"
       },
       "lots": {
         "tile": "Просрочено",
