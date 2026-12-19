@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, ReadBudgetExceeded, reserveWrites, WRITE_BUDGET_DOCUMENTS, writesReserved } from '../../lib/readBudget';
 import { costInput, enteredValue, methodAt, receiptValue, type CostMethod, type CostQuality } from '../../shared/commerce/stockCost';
 import { settingsDocument } from './readSettings';
+import { startMarginBackfill } from './stockMargins';
 import { stockError, stockRead } from './stockReads';
 import {
   memoryStore, readValuationBackfill, receiptLineOf, seedBalance, transferLineOf, valueMovement,
@@ -254,6 +255,8 @@ export async function backfillValuationPage(ctx: MutationCtx, maxMovements = BAC
     single: progress.single ? progress.single - 1 || undefined : undefined,
     ...(done ? { state: 'done' as const, doneAt: Date.now() } : {}),
   });
+  // Sales from before valuation have their cost now: work out their margins.
+  if (done) await startMarginBackfill(ctx);
 }
 
 /** Whether the backfill is meant to be running but its run is no longer pending or running (it failed). */

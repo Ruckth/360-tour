@@ -4,7 +4,6 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { findStaffGrantByEmail, internalMutation, staffCapabilities, staffMutation, staffQuery, type StaffActor } from '../auth/model';
-import { listBranchesForAccess } from '../branches/model';
 import { budgetPage } from '../lib/readBudget';
 import { type PurchasePack } from '../shared/commerce/stock';
 import { methodAt, stockCostMethod, worstQuality, type CostMethod, type CostQuality } from '../shared/commerce/stockCost';
@@ -12,8 +11,8 @@ import { resortLocalParts, resortMidnight } from '../shared/time';
 import { PURCHASING_MAX_UNIT_COST } from './purchasingTables';
 import { readCommerceSettings } from './private/readSettings';
 import { editCommerceSettings, type AuditValues } from './private/settings';
-import { canReadStockCost, readStockAccess } from './private/stockAccess';
-import { stockItemLabel } from './private/stockAvailability';
+import { canReadStockCost, readStockAccess, requireCostReader } from './private/stockAccess';
+import { stockItemReader } from './private/stockAvailability';
 import { stockSearchTerm } from './private/stockCatalog';
 import { stockError, stockQuantity, stockRead, stockText } from './private/stockLedger';
 import { stockPage } from './private/stockOperations';
@@ -34,16 +33,6 @@ const scopeArgs = { ...branchIdArg, allBranches: v.optional(v.boolean()) };
 /** Running totals one summary reads; past this it reports a partial total. */
 const TOTALS_LIMIT = 4000;
 const SEARCH_LIMIT = 20;
-
-/** Cost readers only; All branches is the owner's. Returns the names of the branches the read covers. */
-async function requireCostReader(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, allBranches?: boolean) {
-  const access = await readStockAccess(ctx, actor, branchId);
-  if (!canReadStockCost(actor, access)) stockError('STOCK_FORBIDDEN', 'Only the owner, buyers and stock leads see stock costs.');
-  if (!allBranches) return new Map([[branchId, access.branch.name]]);
-  if (actor.role !== 'owner') stockError('STOCK_FORBIDDEN', 'Only the owner sees all branches together.');
-  const branches = await listBranchesForAccess(ctx, actor);
-  return new Map(branches.map(branch => [branch._id, branch.name]));
-}
 
 const stockCostingAudit: AuditValues = {
   stockCosting: costing => ({
@@ -102,23 +91,7 @@ export const totals = staffQuery({
   },
 });
 
-type VariantInfo = { variant: Doc<'productVariants'> | null; label: string };
-
-/** Items read once per call: an item listed at several branches, or with several rows, reads its variant once. */
-function variantReader(ctx: QueryCtx) {
-  const cache = new Map<Id<'productVariants'>, Promise<VariantInfo>>();
-  return (variantId: Id<'productVariants'>) => {
-    let info = cache.get(variantId);
-    if (!info) {
-      info = stockRead(ctx, () => ctx.db.get('productVariants', variantId)).then(async variant =>
-        ({ variant, label: variant ? await stockItemLabel(ctx, variant) : 'Stock item' }));
-      cache.set(variantId, info);
-    }
-    return info;
-  };
-}
-
-function itemRow(row: Doc<'stockValues'>, { variant, label }: VariantInfo, branchNames: Map<Id<'branches'>, string>) {
+function itemRow(row: Doc<'stockValues'>, { variant, label }: { variant: Doc<'productVariants'> | null; label: string }, branchNames: Map<Id<'branches'>, string>) {
   return {
     id: row._id, branchId: row.branchId, branchName: branchNames.get(row.branchId) ?? '', variantId: row.variantId,
     itemLabel: label, sku: variant?.sku, stockUnit: variant?.stockUnit, purchasePack: variant?.purchasePack,
@@ -156,7 +129,7 @@ export const listItems = staffQuery({
         : await ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).paginate(options));
     }
     const page = result.page.filter(matchesFlag(flag));
-    const variantOf = variantReader(ctx);
+    const variantOf = stockItemReader(ctx);
     return { ...result, page: await Promise.all(page.map(async row => itemRow(row, await variantOf(row.variantId), branchNames))) };
   },
 });
@@ -193,7 +166,7 @@ export const listNeedsCost = staffQuery({
       ? await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_listed', q => q.eq('scope', 'branch').eq('listed', true)).paginate(options)
       : await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_listed', q =>
         q.eq('scope', 'branch').eq('branchId', branchId).eq('listed', true)).paginate(options));
-    const variantOf = variantReader(ctx);
+    const variantOf = stockItemReader(ctx);
     const items = new Map<string, Promise<Doc<'stockValues'> | null>>();
     const itemValues = (row: Doc<'stockValuationLayers'>) => {
       const key = `${row.branchId}:${row.variantId}`;

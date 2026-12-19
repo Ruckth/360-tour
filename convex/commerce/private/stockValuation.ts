@@ -10,6 +10,7 @@ import {
 } from '../../shared/commerce/stockCost';
 import type { CommerceSettings } from '../validators';
 import { settingsDocument } from './readSettings';
+import { queueSaleMargins } from './stockMargins';
 import { stockError, stockRead } from './stockReads';
 
 /**
@@ -313,7 +314,10 @@ function liveStore(ctx: MutationCtx, variantId: Id<'productVariants'>, method: C
     },
     async insert(fields) {
       reserveWrites(ctx, 1);
-      return { ...fields, _id: await ctx.db.insert('stockValuationLayers', fields) };
+      const row = { ...fields, _id: await ctx.db.insert('stockValuationLayers', fields) };
+      // A sale's cost that becomes known later (a deficit filled) changes its margin: refresh the receipts it is on.
+      if (fields.source === 'correction' && fields.kind === 'sale' && fields.movementId) await queueSaleMargins(ctx, fields.movementId);
+      return row;
     },
     async patch(row, fields) {
       Object.assign(row, fields);
@@ -829,6 +833,11 @@ type ValuationGate = { costing: Costing; progress: Doc<'stockValuationBackfill'>
  * them writes a movement afterwards.
  */
 const gates = new WeakMap<object, Promise<ValuationGate>>();
+
+/** Whether the owner has started valuation, read with the engine's own once-per-invocation gate. */
+export async function valuationStarted(ctx: QueryCtx) {
+  return (await valuationGate(ctx)) !== null;
+}
 
 function valuationGate(ctx: QueryCtx) {
   let gate = gates.get(ctx);

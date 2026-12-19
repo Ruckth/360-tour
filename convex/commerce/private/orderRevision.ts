@@ -3,6 +3,8 @@ import type { Id } from '../../_generated/dataModel';
 import { markChaseStale } from '../../pos/model';
 import type { MutationCtx } from '../../_generated/server';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
+import { queueOrderMargins } from './stockMargins';
+import { valuationStarted } from './stockValuation';
 
 /** Call in the same mutation as the effects, with every owning order (including both ends of a move). */
 export async function bumpOrderCommerceRevision(ctx: MutationCtx, orderIds: Iterable<Id<'orders'>>) {
@@ -22,4 +24,6 @@ export async function bumpOrderCommerceRevision(ctx: MutationCtx, orderIds: Iter
   }));
   // The packages and vouchers these orders sold belong to their payers: what is expiring to chase may change.
   await markChaseStale(ctx, [...owners]);
+  // Their retail margins may have changed too (a sale, return or void): once costs exist, refresh them.
+  if (await valuationStarted(ctx)) await queueOrderMargins(ctx, ids);
 }

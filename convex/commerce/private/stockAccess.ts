@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
-import { requireBranchAccess } from '../../branches/model';
+import { listBranchesForAccess, requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
 import { COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
@@ -60,6 +60,19 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
 /** Who reads unit costs and stock value at a branch: the owner always, else its buyers and stock leads. */
 export function canReadStockCost(actor: Pick<StaffActor, 'role'>, access: Pick<StockRoles, 'buyer' | 'lead'>) {
   return actor.role === 'owner' || access.buyer || access.lead;
+}
+
+/**
+ * Stock costs (Stock › Valuation, its margins and losses): cost readers only, and all branches together only for the
+ * owner. Returns the names of the branches the read covers.
+ */
+export async function requireCostReader(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, allBranches?: boolean) {
+  const access = await readStockAccess(ctx, actor, branchId);
+  if (!canReadStockCost(actor, access)) stockError('STOCK_FORBIDDEN', 'Only the owner, buyers and stock leads see stock costs.');
+  if (!allBranches) return new Map([[branchId, access.branch.name]]);
+  if (actor.role !== 'owner') stockError('STOCK_FORBIDDEN', 'Only the owner sees all branches together.');
+  const branches = await listBranchesForAccess(ctx, actor);
+  return new Map(branches.map(branch => [branch._id, branch.name]));
 }
 
 /**
