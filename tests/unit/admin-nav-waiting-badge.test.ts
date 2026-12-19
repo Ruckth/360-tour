@@ -13,7 +13,8 @@ vi.mock("convex/react", () => ({
     return { data: mocks.result };
   },
 }));
-vi.mock("@/platform/navigation", () => ({ usePathname: () => "/admin/hotel" }));
+const route = vi.hoisted(() => ({ pathname: "/admin/hotel" }));
+vi.mock("@/platform/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@/platform/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children) }));
 vi.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: () => {} }) }));
 import { AdminTabBar } from "@/components/admin/AdminNav";
@@ -26,6 +27,7 @@ let host: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.args = [];
+  route.pathname = "/admin/hotel";
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -42,6 +44,17 @@ describe("Needs you badge in navigation (D02)", () => {
     mocks.result = { waiting: 3, inProgress: 0 };
     await act(async () => root.render(createElement(AdminTabBar)));
     expect(chatsLink()?.querySelector('[data-testid="nav-waiting-badge"]')?.textContent).toBe("3");
+    expect(chatsLink()?.textContent).toContain(", 3 chats need you");
+  });
+
+  it("shows a small dot, not the count, when Chats is the current tab, and keeps the count for screen readers", async () => {
+    mocks.result = { waiting: 3, inProgress: 0 };
+    route.pathname = "/admin/chats";
+    await act(async () => root.render(createElement(AdminTabBar)));
+    const badge = chatsLink()?.querySelector('[data-testid="nav-waiting-badge"]');
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toBe("");
+    expect(chatsLink()?.getAttribute("aria-current")).toBe("page");
     expect(chatsLink()?.textContent).toContain(", 3 chats need you");
   });
 
