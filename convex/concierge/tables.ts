@@ -68,7 +68,8 @@ export const conciergeTables = {
 
 	// One row per card: prepared by the server, run only by its asker's Confirm. An undo is a new row (undoOf).
 	staffTaskChanges: defineTable(staffTaskChangeFields)
-		.index('by_requesterTokenIdentifier_and_createdAt', ['requesterTokenIdentifier', 'createdAt'])
+		// The shared history: every owner sees every Ask AI change from the last 30 days.
+		.index('by_createdAt', ['createdAt'])
 		// One pending card per thread (threadId undefined: the person's cards from outside any thread).
 		.index('by_requesterTokenIdentifier_and_threadId_and_status', ['requesterTokenIdentifier', 'threadId', 'status'])
 		.index('by_threadId_and_createdAt', ['threadId', 'createdAt'])

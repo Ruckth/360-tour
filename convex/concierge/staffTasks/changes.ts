@@ -1,9 +1,12 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { internalMutation, maintenancePaused, staffActorForToken, staffMutation, staffQuery, type StaffActor } from '../../auth/model';
+import {
+  internalMutation, maintenancePaused, staffActorForToken, staffDisplayNameForToken, staffMutation, staffQuery,
+  type QueryCtx, type StaffActor,
+} from '../../auth/model';
 import { refuse } from '../../shared/refuse';
-import { UNDO_WINDOW_MS, undoEligibility } from '../../shared/staffTasks';
+import { UNDO_WINDOW_MS } from '../../shared/staffTasks';
 import { cancelChange, confirmChange, prepareChange, prepareUndo as prepareUndoChange } from './engine';
 import { staffTaskRequest } from './registry';
 
@@ -16,8 +19,25 @@ const RECENT_PAGE_MAX = 50;
 const MAX_TYPED_INPUT = 200;
 const MAX_REASON_INPUT = 2000;
 
-/** Browser view: no identity tokens, digests or continuation state. */
-function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, now: number) {
+/** Looks each person's display name up once per query. */
+function nameLookup(ctx: QueryCtx) {
+  const names = new Map<string, Promise<string | null>>();
+  return (tokenIdentifier: string) => {
+    let name = names.get(tokenIdentifier);
+    if (!name) {
+      name = staffDisplayNameForToken(ctx, tokenIdentifier);
+      names.set(tokenIdentifier, name);
+    }
+    return name;
+  };
+}
+
+/**
+ * Browser view: no identity tokens, emails, digests or continuation state. `requesterName` is who asked
+ * (their display name, null when unknown). Undo: the browser runs the shared undoEligibility on this view
+ * with `{ mine, isOwner }` and its own clock to show the Undo action; the server enforces it again.
+ */
+async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, nameOf: ReturnType<typeof nameLookup>) {
   return {
     _id: change._id, _creationTime: change._creationTime,
     threadId: change.threadId, kind: change.kind, op: change.op, source: change.source, card: change.card,
@@ -26,9 +46,29 @@ function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, now: num
     refusal: change.refusal, cancelReason: change.cancelReason, outcome: change.outcome, result: change.result,
     progress: change.progress && { step: change.progress.step, updatedAt: change.progress.updatedAt, rows: change.progress.rows },
     undoOf: change.undoOf, undoneBy: change.undoneBy, replacedBy: change.replacedBy, editedFrom: change.editedFrom,
-    requesterEmail: change.requesterEmail,
+    requesterName: await nameOf(change.requesterTokenIdentifier),
     mine: change.requesterTokenIdentifier === actor.tokenIdentifier,
-    undo: undoEligibility(change, actor, now),
+    // Whether (and until when) the change can be reversed; the payload itself stays on the server.
+    undo: change.undo ? (change.undo.until === undefined ? {} : { until: change.undo.until }) : null,
+  };
+}
+
+/**
+ * Convex cursors are bound to the index range, so the history's 30-day cutoff, fixed when the first page
+ * loads, travels inside the cursor (`<cutoff>:<cursor>`): later pages keep the same range however late they load.
+ */
+function historyPageWindow(cursor: string | null, endCursor: string | null | undefined, now: number) {
+  const boundary = cursor ?? endCursor;
+  const cutoff = boundary == null ? now : Number(/^([0-9]+):/.exec(boundary)?.[1]);
+  const invalid = () => refuse('invalid_cursor', 'Reopen the change history.');
+  if (!Number.isSafeInteger(cutoff) || cutoff > now) invalid();
+  const prefix = `${cutoff}:`;
+  const unwrap = (value: string) => (value.startsWith(prefix) ? value.slice(prefix.length) : invalid());
+  return {
+    since: cutoff - UNDO_WINDOW_MS,
+    cursor: cursor === null ? null : unwrap(cursor),
+    endCursor: endCursor == null ? endCursor : unwrap(endCursor),
+    wrap: (value: string) => prefix + value,
   };
 }
 
@@ -75,21 +115,33 @@ export const get = staffQuery({
   args: { changeId: v.id('staffTaskChanges') },
   handler: async (ctx, { changeId }) => {
     const change = await ctx.db.get(changeId);
-    return change ? changeView(change, ctx.staff, Date.now()) : null;
+    return change ? await changeView(change, ctx.staff, nameLookup(ctx)) : null;
   },
 });
 
-/** The caller's own changes from the last 30 days (the undo window), newest first. */
+/**
+ * Every Ask AI change from the last 30 days (the undo window), anyone's, newest first, with who asked and
+ * `mine`. Standard pagination; the cursors it returns carry the window, so pass them back unchanged.
+ */
 export const recent = staffQuery({
   capability: 'manageTeam',
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
-    const now = Date.now();
-    const page = await ctx.db.query('staffTaskChanges')
-      .withIndex('by_requesterTokenIdentifier_and_createdAt', q => q.eq('requesterTokenIdentifier', ctx.staff.tokenIdentifier).gte('createdAt', now - UNDO_WINDOW_MS))
+    const window = historyPageWindow(paginationOpts.cursor, paginationOpts.endCursor, Date.now());
+    const result = await ctx.db.query('staffTaskChanges')
+      .withIndex('by_createdAt', q => q.gte('createdAt', window.since))
       .order('desc')
-      .paginate({ ...paginationOpts, numItems: Math.max(1, Math.min(paginationOpts.numItems, RECENT_PAGE_MAX)) });
-    return { ...page, page: page.page.map(change => changeView(change, ctx.staff, now)) };
+      .paginate({
+        ...paginationOpts, cursor: window.cursor, endCursor: window.endCursor,
+        numItems: Math.max(1, Math.min(paginationOpts.numItems, RECENT_PAGE_MAX)),
+      });
+    const nameOf = nameLookup(ctx);
+    return {
+      ...result,
+      page: await Promise.all(result.page.map(change => changeView(change, ctx.staff, nameOf))),
+      continueCursor: window.wrap(result.continueCursor),
+      ...(result.splitCursor ? { splitCursor: window.wrap(result.splitCursor) } : {}),
+    };
   },
 });
 
@@ -100,7 +152,8 @@ export const recent = staffQuery({
 export const prepareForThread = internalMutation({
   args: { threadId: v.id('staffAssistantThreads'), request: staffTaskRequest },
   handler: async (ctx, { threadId, request }) => {
-    if (maintenancePaused()) refuse('maintenance', 'The resort is temporarily unavailable for maintenance. Please try again shortly.');
+    // The same code and sentence the access builders use.
+    if (maintenancePaused()) refuse('MAINTENANCE', 'The resort is temporarily unavailable for maintenance. Please try again shortly.');
     const thread = await ctx.db.get(threadId);
     if (!thread) refuse('not_found', 'Conversation not found.');
     const actor = await staffActorForToken(ctx, thread.tokenIdentifier);

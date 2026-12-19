@@ -55,7 +55,11 @@ function taskProblems(task: AnyStaffTask): string[] {
   const irreversible = typeof task.irreversible === 'string' && task.irreversible.trim().length > 0;
   if (reversible === irreversible) problems.push(`${kind}: declare exactly one of reverse / irreversible`);
   if (task.op === 'delete' && !reversible) problems.push(`${kind}: a delete must have a reverse (delete means archive)`);
-  if (task.impact === 'high' && task.args.fields[task.typedField]?.kind !== 'string') problems.push(`${kind}: high impact must name a text args field to type`);
+  if (task.impact === 'high') {
+    // Confirm compares what the person types with this arg, so it must always be there as text.
+    const typed: GenericValidator | undefined = task.args.fields[task.typedField];
+    if (typed?.kind !== 'string' || typed.isOptional !== 'required') problems.push(`${kind}: high impact must name a required text args field to type`);
+  }
   problems.push(...toolProblems(kind, task.args.fields, task.toolParameters));
   for (const [field, validator] of Object.entries(task.args.fields)) if (!flatValue(validator)) problems.push(`${kind}.${field}: args must be plain values`);
   problems.push(...annotationProblems(kind, task.annotations));
@@ -92,7 +96,14 @@ describe('Ask AI task registry', () => {
     expect(taskProblems(broken({ reverse }))).toEqual(['resume_waiting_email: declare exactly one of reverse / irreversible']);
     expect(taskProblems(broken({ irreversible: ' ' }))).toEqual(['resume_waiting_email: declare exactly one of reverse / irreversible']);
     expect(taskProblems(broken({ op: 'delete', annotations: { ...allFlags, destructiveHint: true } }))).toEqual(['resume_waiting_email: a delete must have a reverse (delete means archive)']);
-    expect(taskProblems(broken({ impact: 'high', typedField: 'reference' }))).toEqual(['resume_waiting_email: high impact must name a text args field to type']);
+    expect(taskProblems(broken({ impact: 'high', typedField: 'reference' }))).toEqual(['resume_waiting_email: high impact must name a required text args field to type']);
+    const typedArgs = (reference: GenericValidator) => ({
+      impact: 'high', typedField: 'reference', args: v.object({ reference }),
+      toolParameters: { type: 'object', properties: { reference: { type: 'string' } }, required: reference.isOptional === 'required' ? ['reference'] : [], additionalProperties: false },
+    });
+    expect(taskProblems(broken(typedArgs(v.optional(v.string()))))).toEqual(['resume_waiting_email: high impact must name a required text args field to type']);
+    expect(taskProblems(broken(typedArgs(v.number())))).toEqual(['resume_waiting_email: high impact must name a required text args field to type']);
+    expect(taskProblems(broken(typedArgs(v.string())))).toEqual([]);
     expect(taskProblems(broken({ args: v.object({ sku: v.string() }) }))).toEqual([
       'resume_waiting_email: toolParameters.required must be [sku]', 'resume_waiting_email: toolParameters.properties must list every arg']);
     expect(taskProblems(broken({ args: v.object({}), toolParameters: { ...pilot.toolParameters, additionalProperties: true } }))).toEqual(['resume_waiting_email: toolParameters.additionalProperties must be false']);

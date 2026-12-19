@@ -1,5 +1,6 @@
+import type { Auth, GenericDatabaseReader } from 'convex/server';
 import type { ObjectType, PropertyValidators, VObject } from 'convex/values';
-import type { Id } from '../../_generated/dataModel';
+import type { DataModel, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx, StaffActor, StaffCapability } from '../../auth/model';
 import type { CardRow, StaffTaskOp } from '../../shared/staffTasks';
 import type { ToolDef } from '../llm';
@@ -10,6 +11,28 @@ import type { StaffTaskUndo, TaskArgs, TaskExpect, TaskResult } from './validato
  * reason it has none. tests/unit/staff-task-registry.test.ts enforces it. Tasks never write in preview();
  * every write happens in run() or reverse.run(), inside the Confirm transaction of the person who asked.
  */
+
+/**
+ * What a dry run gets: database reads and auth, nothing that writes or schedules. The engine passes
+ * readOnlyCtx(ctx), so a preview that reaches for a write fails at run time as well as in the type checker.
+ * `readOnly` brands it: a preview declared with a QueryCtx or MutationCtx parameter does not type-check
+ * (method parameters are compared both ways, so without the brand a wider context would slip through).
+ */
+export type TaskReadCtx = { db: GenericDatabaseReader<DataModel>; auth: Auth; readOnly: true };
+
+const DB_WRITES = new Set<PropertyKey>(['insert', 'patch', 'replace', 'delete']);
+
+/** The read-only view of a query or mutation context that previews and re-checks run with. */
+export function readOnlyCtx(ctx: QueryCtx): TaskReadCtx {
+  const db = new Proxy(ctx.db, {
+    get(target, key) {
+      if (DB_WRITES.has(key)) throw new Error(`Task previews only read; db.${String(key)} is not available here.`); // invariant-only: a task bug, never a person's mistake
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { db, auth: ctx.auth, readOnly: true };
+}
 
 /** MCP tool annotations, always set explicitly. Our own server-side metadata, never read from model output. */
 export type TaskAnnotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
@@ -35,7 +58,7 @@ export type StaffReadTool = {
 
 type Reverse = {
   /** The undo card. Refuse with `changed_since` (and say so) when the record moved after the change. */
-  preview(ctx: QueryCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<TaskPreview>;
+  preview(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<TaskPreview>;
   /** Puts the before-values back and returns the payload that reverses the undo (redo). */
   run(ctx: MutationCtx, actor: StaffActor, undo: StaffTaskUndo, expect: TaskExpect, meta: RunMeta): Promise<{ result: TaskResult; undo: StaffTaskUndo }>;
 };
@@ -56,9 +79,18 @@ export type StaffTask<Fields extends PropertyValidators = PropertyValidators, Ex
   toolParameters: ToolParameters;
   readTools: readonly StaffReadTool[];
   /** Dry run: reads only, refuses (refuse()) when the job can't run now. */
-  preview(ctx: QueryCtx, actor: StaffActor, args: ObjectType<Fields>): Promise<TaskPreview<Expect>>;
+  preview(ctx: TaskReadCtx, actor: StaffActor, args: ObjectType<Fields>): Promise<TaskPreview<Expect>>;
+  /**
+   * Optional cheaper Confirm-time check: the `expect` preview would build now, without the card rows (a
+   * preview that counts records need not count them again). Refuses as preview does. Defaults to preview.
+   */
+  recheck?(ctx: TaskReadCtx, actor: StaffActor, args: ObjectType<Fields>): Promise<Expect>;
   run(ctx: MutationCtx, actor: StaffActor, args: ObjectType<Fields>, expect: Expect, meta: RunMeta): Promise<TaskRun>;
-} & ({ impact: 'normal' } | { impact: 'high'; typedField: keyof Fields & string })
+} & ({ impact: 'normal' } | {
+  impact: 'high';
+  /** A required, non-blank string arg the person types again before Confirm. */
+  typedField: keyof Fields & string;
+})
   & ({ reverse: Reverse; irreversible?: never } | { irreversible: string; reverse?: never });
 
 /** A task in a list of different tasks. Each entry was checked against its own StaffTask<F, E> by defineStaffTask. */

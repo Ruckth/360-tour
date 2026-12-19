@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../../auth/model';
+import type { MutationCtx } from '../../auth/model';
 import { refuse } from '../../shared/refuse';
-import type { CardRow, StaffTaskStatus, UndoRefusal } from '../../shared/staffTasks';
+import { effectiveStatus, type CardRow, type StaffTaskStatus, type UndoRefusal } from '../../shared/staffTasks';
 import type { OutcomeKind, StaffTaskUndo, TaskExpect, TaskResult } from './validators';
 
 /**
@@ -39,7 +39,14 @@ export async function resolveUnrun(ctx: MutationCtx, change: Change, status: Unr
   return { status, ...(fields.refusal ? { refusal: fields.refusal } : {}) };
 }
 
-export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'undoOf'>, result: TaskResult, undo?: StaffTaskUndo) {
+/**
+ * Marks a run done. A card that promised an undo must end with its payload: a reversible task that returns
+ * none is a bug, so this throws and the whole Confirm (or continuation step) rolls back.
+ */
+export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'undoOf' | 'card'>, result: TaskResult, undo?: StaffTaskUndo) {
+  if (change.card.undo.type !== 'irreversible' && !undo) {
+    throw new Error('A reversible task finished without its undo payload.'); // invariant-only: a task bug; rolls the run back
+  }
   const at = Date.now();
   await ctx.db.patch(change._id, { status: 'confirmed', resolvedAt: at, result, ...(undo ? { undo } : {}), outcome: { kind: 'confirmed', at } });
   // An undo marks what it reversed; undoing an undo (redo) marks the undo.
@@ -48,10 +55,19 @@ export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'und
 
 // ---------- Long runs: a task's own scheduled continuation reports through these ----------
 
-/** The running change a continuation step belongs to, or null when that step is stale (done, failed or already taken). */
-export async function runningStep(ctx: QueryCtx, changeId: Id<'staffTaskChanges'>, step: number) {
+/**
+ * The running change a continuation step of task `kind` belongs to, or null when the step is not this
+ * task's or is stale (done, failed or already taken). A step that arrives after the change stalled (no
+ * progress for RUN_STALL_MS) stores it as failed, as it already reads, and stops.
+ */
+export async function runningStep(ctx: MutationCtx, changeId: Id<'staffTaskChanges'>, step: number, kind: string) {
   const change = await ctx.db.get(changeId);
-  return change?.status === 'running' && change.progress?.step === step ? change : null;
+  if (change?.kind !== kind || change.status !== 'running' || change.progress?.step !== step) return null;
+  if (effectiveStatus(change, Date.now()) === 'failed') {
+    await failRunning(ctx, change, 'stalled');
+    return null;
+  }
+  return change;
 }
 
 /** Saves progress and returns the next step number for the continuation to carry. */

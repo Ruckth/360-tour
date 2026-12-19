@@ -5,12 +5,13 @@ import type { MutationCtx, QueryCtx, StaffActor } from '../../auth/model';
 import { sha256 } from '../../shared/displayTokens';
 import { refuse } from '../../shared/refuse';
 import {
-  CHANGE_TTL_MS, canonicalJson, effectiveStatus, typedMatches, undoEligibility,
+  CHANGE_TTL_MS, canonicalJson, effectiveStatus, typedForm, typedMatches, undoEligibility,
   type CardRow, type CardValue,
 } from '../../shared/staffTasks';
 import { limitPrepare } from './limits';
 import { resolveUnrun, settle, UNDO_REFUSAL_MESSAGES, type ChangeResolution } from './lifecycle';
 import { canRunTask, TASKS, taskByKind, type AnyStaffTask, type TaskPreview } from './registry';
+import { readOnlyCtx } from './task';
 import type { ChangeCard, ChangeInput, TaskArgs, TaskExpect } from './validators';
 
 /**
@@ -30,8 +31,9 @@ const MAX_TYPED = 200;
 /** Pending cards in one scope; the one-pending rule keeps this at one or two. */
 const REPLACE_SCAN = 20;
 
-export function changeDigest(kind: string, input: ChangeInput, expect: TaskExpect) {
-  return sha256(canonicalJson({ kind, input, expect }));
+/** SHA-256 of what Confirm will run: the task, its input, what the preview expected and, for an undo card, the change it reverses. */
+export function changeDigest(kind: string, input: ChangeInput, expect: TaskExpect, undoOf?: Id<'staffTaskChanges'>) {
+  return sha256(canonicalJson({ kind, input, expect, undoOf }));
 }
 
 function requireTask(kind: string, tasks: Tasks) {
@@ -44,7 +46,18 @@ function requireTaskAccess(task: AnyStaffTask, actor: StaffActor) {
   if (!canRunTask(task, actor)) refuse('not_authorized', 'You do not have access to this task.');
 }
 
+/** The chat prepares only tasks offered to it, and never one that reaches outside the resort (openWorldHint). */
+function requireSourceAllowed(task: AnyStaffTask, source: Source) {
+  if (source === 'assistant' && (!task.offeredToAi || task.annotations.openWorldHint)) {
+    refuse('not_offered_to_ai', 'This task is not available in the chat. Use the Tasks menu instead.');
+  }
+}
+
 const validArgs = (task: AnyStaffTask, args: unknown): args is TaskArgs => validate(task.args, args);
+
+/** Who is asking about a change, in the terms the shared undo rule takes. */
+const undoViewer = (change: Pick<Change, 'requesterTokenIdentifier'>, actor: Pick<StaffActor, 'tokenIdentifier' | 'role'>) =>
+  ({ mine: change.requesterTokenIdentifier === actor.tokenIdentifier, isOwner: actor.role === 'owner' });
 
 async function requireOwnThread(ctx: QueryCtx, actor: StaffActor, threadId: Id<'staffAssistantThreads'>) {
   const thread = await ctx.db.get(threadId);
@@ -94,7 +107,7 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
   const changeId = await ctx.db.insert('staffTaskChanges', {
     ...(threadId ? { threadId } : {}),
     kind: task.kind, op: task.op, source, input, expect: preview.expect,
-    argsDigest: await changeDigest(task.kind, input, preview.expect),
+    argsDigest: await changeDigest(task.kind, input, preview.expect, undoOf),
     card: shown,
     requesterTokenIdentifier: actor.tokenIdentifier, requesterEmail: actor.email,
     status: 'pending', createdAt, expiresAt,
@@ -116,32 +129,47 @@ export type PrepareRequest = {
 export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request: PrepareRequest, { tasks = TASKS }: EngineOptions = {}) {
   const task = requireTask(request.kind, tasks);
   requireTaskAccess(task, actor);
+  requireSourceAllowed(task, request.source);
   if (!validArgs(task, request.args)) refuse('invalid_args', 'These details are not valid for this task.');
   const args = request.args;
+  if (task.impact === 'high') {
+    const typedValue = args[task.typedField];
+    if (typeof typedValue !== 'string' || typedForm(typedValue) === '') refuse('invalid_args', 'Fill in the value you will type to confirm.');
+  }
   let threadId = request.threadId;
   if (request.editOf) {
     const edited = await ctx.db.get(request.editOf);
     if (!edited || edited.requesterTokenIdentifier !== actor.tokenIdentifier || edited.kind !== task.kind || edited.input.direction !== 'forward') {
       refuse('not_found', 'The card to edit was not found.');
     }
+    // Only a card that has not run, been cancelled or been replaced can be edited.
+    if (edited.status !== 'pending') refuse('not_pending', 'This card can no longer be edited. Ask for a new one instead.');
     threadId = edited.threadId;
   }
   if (threadId) await requireOwnThread(ctx, actor, threadId);
   await limitPrepare(ctx, actor);
-  const preview = await task.preview(ctx, actor, args);
+  const preview = await task.preview(readOnlyCtx(ctx), actor, args);
   return await insertCard(ctx, actor, task, { threadId, source: request.source, input: { direction: 'forward', args }, preview, editedFrom: request.editOf });
 }
 
-/** The same dry run the card came from, against live data. Refusals become a reason key; previews never write. */
-async function freshPreview(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTask, change: Change): Promise<{ preview: TaskPreview } | { refusal: string }> {
+/**
+ * What the card's dry run would expect now, against live data (the task's recheck when it has one).
+ * Refusals become a reason key; it runs on a read-only context, so it never writes.
+ */
+async function freshExpect(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTask, change: Change): Promise<{ expect: TaskExpect } | { refusal: string }> {
+  const reader = readOnlyCtx(ctx);
   try {
-    if (change.input.direction === 'forward') return { preview: await task.preview(ctx, actor, change.input.args) };
+    if (change.input.direction === 'forward') {
+      const { args } = change.input;
+      return { expect: task.recheck ? await task.recheck(reader, actor, args) : (await task.preview(reader, actor, args)).expect };
+    }
     if (!task.reverse || !change.undoOf) return { refusal: 'irreversible' };
     const original = await ctx.db.get(change.undoOf);
     if (!original) return { refusal: 'not_found' };
-    const eligible = undoEligibility(original, actor, Date.now());
+    // The undo rule again: another undo card may have run first, or the 30 days may have passed since prepare.
+    const eligible = undoEligibility(original, undoViewer(original, actor), Date.now());
     if (!eligible.ok) return { refusal: eligible.reason };
-    return { preview: await task.reverse.preview(ctx, actor, change.input.undo) };
+    return { expect: (await task.reverse.preview(reader, actor, change.input.undo)).expect };
   } catch (error) {
     const code = refusalCode(error);
     if (code === null) throw error;
@@ -165,7 +193,7 @@ export async function confirmChange(ctx: MutationCtx, actor: StaffActor, { chang
   if (change.requesterTokenIdentifier !== actor.tokenIdentifier) refuse('not_asker', 'Only the person who asked for this change can confirm it.');
   if (change.status !== 'pending') return { status: change.status, replayed: true };
   if (effectiveStatus(change, Date.now()) === 'expired') return await resolveUnrun(ctx, change, 'expired', { refusal: 'expired' });
-  if (await changeDigest(change.kind, change.input, change.expect) !== change.argsDigest) return await resolveUnrun(ctx, change, 'failed', { refusal: 'digest_mismatch' });
+  if (await changeDigest(change.kind, change.input, change.expect, change.undoOf) !== change.argsDigest) return await resolveUnrun(ctx, change, 'failed', { refusal: 'digest_mismatch' });
   if (change.input.direction === 'forward' && !validArgs(task, change.input.args)) return await resolveUnrun(ctx, change, 'failed', { refusal: 'invalid_args' });
   if (task.impact === 'high' && change.input.direction === 'forward') {
     const expected = change.input.args[task.typedField];
@@ -173,9 +201,9 @@ export async function confirmChange(ctx: MutationCtx, actor: StaffActor, { chang
       refuse('typed_mismatch', 'Type the value exactly as shown on the card to confirm.');
     }
   }
-  const check = await freshPreview(ctx, actor, task, change);
+  const check = await freshExpect(ctx, actor, task, change);
   if ('refusal' in check) return await resolveUnrun(ctx, change, 'stale', { refusal: check.refusal });
-  if (canonicalJson(check.preview.expect) !== canonicalJson(change.expect)) return await resolveUnrun(ctx, change, 'stale', { refusal: 'changed_since' });
+  if (canonicalJson(check.expect) !== canonicalJson(change.expect)) return await resolveUnrun(ctx, change, 'stale', { refusal: 'changed_since' });
 
   // Claim before side effects: a long task continues from this claim, and the card can never run twice.
   const claimedAt = Date.now();
@@ -220,14 +248,15 @@ export async function prepareUndo(ctx: MutationCtx, actor: StaffActor,
   if (!original) refuse('not_found', 'This change was not found.');
   const task = requireTask(original.kind, tasks);
   requireTaskAccess(task, actor);
-  const eligible = undoEligibility(original, actor, Date.now());
+  requireSourceAllowed(task, source);
+  const eligible = undoEligibility(original, undoViewer(original, actor), Date.now());
   if (!eligible.ok) refuse(eligible.reason, UNDO_REFUSAL_MESSAGES[eligible.reason]);
   if (!task.reverse || !original.undo) refuse('irreversible', UNDO_REFUSAL_MESSAGES.irreversible);
   let scope = threadId;
   if (scope) await requireOwnThread(ctx, actor, scope);
   else if (original.threadId && (await ctx.db.get(original.threadId))?.tokenIdentifier === actor.tokenIdentifier) scope = original.threadId;
   await limitPrepare(ctx, actor);
-  const preview = await task.reverse.preview(ctx, actor, original.undo);
+  const preview = await task.reverse.preview(readOnlyCtx(ctx), actor, original.undo);
   return await insertCard(ctx, actor, task, { threadId: scope, source, input: { direction: 'reverse', undo: original.undo }, preview, undoOf: original._id });
 }
 
