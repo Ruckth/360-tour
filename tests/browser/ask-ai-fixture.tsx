@@ -80,6 +80,25 @@ if (params.get("scenario") === "states") {
   );
 }
 
+/*
+ * scenario=long: Recent changes rows with the longest date forms ("Yesterday 23:48", "12 Dec, 16:40" and Thai's) and a long
+ * owner's name beside "Show the undo", "Undo" and a badge. Use it with the browser clock fixed at resort midday on 19 Dec 2026.
+ */
+if (params.get("scenario") === "long") {
+  const yesterdayLate = now - (12 * 60 + 12) * MIN;
+  const earlier = Date.UTC(2026, 11, 12, 9, 40);
+  const owner = "Wanichaphong Sirisuwannaphum";
+  const at = yesterdayLate + 5 * MIN;
+  store.push(
+    make({ id: "fx-long-undone", status: "confirmed", createdAt: yesterdayLate, resolvedAt: at, undoneBy: "fx-long-undo", requesterName: owner, mine: false }),
+    make({ id: "fx-long-undo", status: "confirmed", createdAt: yesterdayLate + MIN, resolvedAt: at, undoOf: "fx-long-undone", undo: { kind: "reverse" }, undoable: true }),
+    make({ id: "fx-long-mine", status: "confirmed", createdAt: yesterdayLate - MIN, resolvedAt: at, undo: { kind: "reverse" }, undoable: true }),
+    make({ id: "fx-long-theirs", status: "confirmed", createdAt: earlier, resolvedAt: earlier + MIN, undo: { kind: "reverse" }, undoable: true, requesterName: owner, mine: false }),
+    make({ id: "fx-long-waiting", status: "pending", createdAt: yesterdayLate - 2 * MIN, expiresAt: now + 8 * MIN, requesterName: owner, mine: false }),
+    make({ id: "fx-long-old", status: "confirmed", createdAt: earlier - 5 * MIN, resolvedAt: earlier, undoneBy: "fx-long-undo", requesterName: owner, mine: false }),
+  );
+}
+
 const settle = (id: string, status: ChangeStatus, over: Partial<AskAiChange> = {}) => {
   const index = store.findIndex((change) => change.id === id);
   if (index >= 0) store[index] = { ...store[index], status, ...over };
