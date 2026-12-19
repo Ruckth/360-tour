@@ -2196,6 +2196,194 @@
       "chooseAmount": "Zuerst einen Betrag wählen",
       "voidPlain": "{amount} stornieren",
       "refundPlain": "Halten zum Erstatten"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "KI fragen ist für Inhaber",
+        "ownersOnlyBody": "Bitten Sie einen Inhaber, diese Aufgaben auszuführen.",
+        "subtitle": "Jede Änderung erscheint zuerst als Karte, und Sie können sie rückgängig machen.",
+        "ownerOnly": "Nur Inhaber",
+        "tasks": "Aufgaben",
+        "panes": "Bereiche von „KI fragen“",
+        "pane": {
+          "cards": "Karten",
+          "recent": "Letzte Änderungen"
+        },
+        "cardsLabel": "Änderungskarten",
+        "loading": "Wird geladen…",
+        "fromMenu": "Aus dem Aufgabenmenü (ohne KI)",
+        "empty": {
+          "title": "Was soll erledigt werden?",
+          "body": "Für seltene Aufgaben ohne eigene Seite. Wählen Sie eine unter „Aufgaben“: Eine Karte zeigt genau, was sich ändert, und nichts läuft, bevor Sie bestätigen.",
+          "cta": "Aufgaben öffnen"
+        }
+      },
+      "tasks": {
+        "title": "Aufgaben",
+        "subtitle": "Seltene Aufgaben für Ihre Rolle. Die Auswahl erzeugt dieselbe Karte, ohne KI.",
+        "loading": "Aufgaben werden geladen…",
+        "none": "Für Ihre Rolle sind keine Aufgaben verfügbar.",
+        "back": "Zurück",
+        "prepare": "Karte erstellen",
+        "editing": "Bearbeiten · {title}",
+        "tagCan": "Rückgängig möglich",
+        "tagUntil": "Rückgängig bis zum Start",
+        "tagNone": "Kein Rückgängig nötig",
+        "tagOwner": "Inhaber"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "Wartende E-Mails fortsetzen",
+          "description": "Nach der Wartung wartende eingehende E-Mails neu starten.",
+          "domain": "Posteingang"
+        },
+        "unknown": {
+          "title": "Aufgabe",
+          "description": "Eine Aufgabe, die diese Seite noch nicht kennt.",
+          "domain": "KI fragen"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "Das startet eingehende E-Mails neu, die nach der Wartung warten. Die nächste Karte zeigt, wie viele warten, und läuft nur, wenn der E-Mail-Eingang an und die Wartung aus ist."
+        }
+      },
+      "ops": {
+        "create": "Anlegen",
+        "update": "Ändern",
+        "delete": "Löschen",
+        "run": "Ausführen"
+      },
+      "rows": {
+        "unknown": "Einzelheit",
+        "waiting": "Wartend",
+        "inbound": "E-Mail-Eingang"
+      },
+      "values": {
+        "none": "keine",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Gewichteter Durchschnitt"
+        },
+        "count": {
+          "items": "{count, plural, one {# Eintrag} other {# Einträge}}",
+          "inboundEmail": "{count, plural, one {# eingehende E-Mail} other {# eingehende E-Mails}}"
+        },
+        "countCapped": {
+          "items": "{count}+ Einträge",
+          "inboundEmail": "{count}+ eingehende E-Mails"
+        },
+        "choice": {
+          "inboundOn": "An · Wartung aus"
+        }
+      },
+      "typedFields": {
+        "default": "Wert auf der Karte"
+      },
+      "badges": {
+        "high": "Große Auswirkung",
+        "expires": "Läuft in {minutes} Min. ab",
+        "working": "Läuft…",
+        "done": "Erledigt",
+        "undone": "Rückgängig gemacht",
+        "cancelled": "Abgebrochen",
+        "expired": "Abgelaufen",
+        "replaced": "Ersetzt",
+        "changed": "Geändert",
+        "refused": "Nicht erlaubt",
+        "failed": "Fehlgeschlagen"
+      },
+      "card": {
+        "rows": {
+          "from": "Von",
+          "to": "Zu"
+        },
+        "runsAsYou": "Läuft als Sie (Inhaber)",
+        "runsAsOther": "Läuft als {name} (Inhaber)",
+        "titles": {
+          "undo": "Rückgängig · {title}",
+          "undoDone": "Rückgängig gemacht · {title}"
+        },
+        "typedLabel": "Zur Bestätigung eingeben: {field}",
+        "typedMatches": "Stimmt überein. Bestätigen ist aktiv.",
+        "cancelReasonLabel": "Grund (optional)",
+        "cancelReasonPlaceholder": "z. B. falsche Variante",
+        "progress": "{done} von {total} erledigt",
+        "zone": "Alle Zeiten: Bangkok",
+        "actions": {
+          "edit": "Bearbeiten",
+          "cancel": "Abbrechen",
+          "confirm": "Bestätigen",
+          "confirmUndo": "Rückgängig bestätigen",
+          "keepCard": "Karte behalten",
+          "confirmCancel": "Abbruch bestätigen",
+          "undo": "Rückgängig",
+          "askAgain": "Neu anfragen",
+          "openRecord": "Eintrag öffnen"
+        }
+      },
+      "receipt": {
+        "confirmed": "Bestätigt {time} von {by}",
+        "cancelled": "Abgebrochen {time} von {by}",
+        "you": "Ihnen"
+      },
+      "banners": {
+        "stale": "Das hat sich nach dem Erstellen der Karte geändert. Es wurde nichts ausgeführt.",
+        "expired": "Diese Karte ist um {time} abgelaufen. Es wurde nichts ausgeführt.",
+        "replaced": "Durch eine neuere Karte ersetzt. Es wurde nichts ausgeführt.",
+        "cancelReason": "Grund: {reason}",
+        "failed": "Etwas ist schiefgegangen. Es wurde nichts ausgeführt."
+      },
+      "undoLine": {
+        "nothingRun": "Es wurde nichts ausgeführt",
+        "undone": "Rückgängig gemacht. Nichts weiter zu tun.",
+        "undoRecorded": "Das Rückgängigmachen wird ebenfalls erfasst und lässt sich rückgängig machen",
+        "reverse": "Lässt sich rückgängig machen",
+        "reverseDone": "Rückgängig geht, solange niemand sonst dies geändert hat",
+        "untilFirst": "Rückgängig bis {date} · Nach dem Start nicht mehr möglich",
+        "until": "Rückgängig bis {date}",
+        "none": "Kein Rückgängig nötig"
+      },
+      "irreversible": {
+        "default": "Das lässt sich nicht rückgängig machen.",
+        "resumeEmail": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
+      },
+      "reasons": {
+        "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
+        "notOwner": "Das können nur Inhaber.",
+        "inboundOff": "Der E-Mail-Eingang ist aus, also gibt es nichts fortzusetzen.",
+        "maintenance": "Die Wartung ist an. Schalten Sie sie zuerst aus.",
+        "changedSince": "Jemand hat dies nach dem Erstellen der Karte geändert. Öffnen Sie den Eintrag und korrigieren Sie ihn von Hand.",
+        "windowPassed": "Die 30 Tage zum Rückgängigmachen sind vorbei.",
+        "alreadyUndone": "Das wurde schon rückgängig gemacht.",
+        "rateLimited": "Gerade zu viele Karten. Warten Sie kurz und versuchen Sie es erneut."
+      },
+      "errors": {
+        "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
+      },
+      "recent": {
+        "title": "Letzte Änderungen",
+        "subtitle": "Letzte 30 Tage · KI fragen und Aufgabenmenü",
+        "loading": "Wird geladen…",
+        "empty": "Noch nichts. Hier gemachte Änderungen werden 30 Tage lang aufgelistet.",
+        "loadMore": "Mehr anzeigen",
+        "byYou": "von Ihnen",
+        "byOther": "von {name}",
+        "undoLabel": "{title} rückgängig machen",
+        "status": {
+          "done": "Erledigt",
+          "undone": "Rückgängig gemacht",
+          "noUndo": "Kein Rückgängig",
+          "changedSince": "Seitdem geändert",
+          "cancelled": "Abgebrochen",
+          "expired": "Abgelaufen",
+          "stale": "Geändert",
+          "refused": "Nicht erlaubt",
+          "failed": "Fehlgeschlagen",
+          "working": "Läuft…",
+          "waiting": "Wartet auf Sie"
+        }
+      }
     }
   }
 }

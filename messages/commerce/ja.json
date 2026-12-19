@@ -2196,6 +2196,194 @@
       "chooseAmount": "先に金額を選んでください",
       "voidPlain": "{amount} を取り消す",
       "refundPlain": "長押しで返金"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "AIに依頼はオーナー専用です",
+        "ownersOnlyBody": "これらの作業はオーナーに依頼してください。",
+        "subtitle": "変更はまずカードで表示され、元に戻すこともできます。",
+        "ownerOnly": "オーナー専用",
+        "tasks": "作業",
+        "panes": "AIに依頼のセクション",
+        "pane": {
+          "cards": "カード",
+          "recent": "最近の変更"
+        },
+        "cardsLabel": "変更カード",
+        "loading": "読み込み中…",
+        "fromMenu": "作業メニューから（AIなし）",
+        "empty": {
+          "title": "何をしますか？",
+          "body": "専用の画面がない、まれな作業用です。作業から選ぶと、変更内容を示すカードが表示され、確認するまで何も実行されません。",
+          "cta": "作業を開く"
+        }
+      },
+      "tasks": {
+        "title": "作業",
+        "subtitle": "お持ちの役割向けのまれな作業です。選ぶと、AIなしで同じカードが作られます。",
+        "loading": "作業を読み込み中…",
+        "none": "お持ちの役割で使える作業はありません。",
+        "back": "戻る",
+        "prepare": "カードを作成",
+        "editing": "編集 · {title}",
+        "tagCan": "元に戻せる",
+        "tagUntil": "開始まで元に戻せる",
+        "tagNone": "元に戻す必要なし",
+        "tagOwner": "オーナー"
+      },
+      "taskInfo": {
+        "resumeWaitingEmail": {
+          "title": "待機中のメールを再開",
+          "description": "メンテナンス後、待機中の受信メールを再開します。",
+          "domain": "受信トレイ"
+        },
+        "unknown": {
+          "title": "作業",
+          "description": "このページがまだ知らない作業です。",
+          "domain": "AIに依頼"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "メンテナンス後に待機している受信メールを再開します。次のカードに待機数が表示され、受信メールがオンでメンテナンスがオフのときだけ実行されます。"
+        }
+      },
+      "ops": {
+        "create": "作成",
+        "update": "更新",
+        "delete": "削除",
+        "run": "実行"
+      },
+      "rows": {
+        "unknown": "詳細",
+        "waiting": "待機中",
+        "inbound": "受信メール"
+      },
+      "values": {
+        "none": "なし",
+        "method": {
+          "fifo": "先入先出法（FIFO）",
+          "average": "加重平均"
+        },
+        "count": {
+          "items": "{count, plural, other {#件}}",
+          "inboundEmail": "{count, plural, other {受信メール#通}}"
+        },
+        "countCapped": {
+          "items": "{count}件以上",
+          "inboundEmail": "受信メール{count}通以上"
+        },
+        "choice": {
+          "inboundOn": "オン · メンテナンスなし"
+        }
+      },
+      "typedFields": {
+        "default": "カードに表示された値"
+      },
+      "badges": {
+        "high": "影響大",
+        "expires": "あと{minutes}分で期限切れ",
+        "working": "実行中…",
+        "done": "完了",
+        "undone": "元に戻しました",
+        "cancelled": "キャンセル済み",
+        "expired": "期限切れ",
+        "replaced": "置き換え済み",
+        "changed": "変更あり",
+        "refused": "許可なし",
+        "failed": "失敗"
+      },
+      "card": {
+        "rows": {
+          "from": "変更前",
+          "to": "変更後"
+        },
+        "runsAsYou": "あなた（オーナー）として実行",
+        "runsAsOther": "{name}（オーナー）として実行",
+        "titles": {
+          "undo": "元に戻す · {title}",
+          "undoDone": "元に戻しました · {title}"
+        },
+        "typedLabel": "確認のため入力：{field}",
+        "typedMatches": "一致しました。確認できます。",
+        "cancelReasonLabel": "理由（任意）",
+        "cancelReasonPlaceholder": "例：バリエーションの間違い",
+        "progress": "{total}件中{done}件完了",
+        "zone": "時刻はすべてバンコク時間",
+        "actions": {
+          "edit": "編集",
+          "cancel": "キャンセル",
+          "confirm": "確認",
+          "confirmUndo": "元に戻すを確認",
+          "keepCard": "カードを残す",
+          "confirmCancel": "キャンセルを確認",
+          "undo": "元に戻す",
+          "askAgain": "もう一度依頼",
+          "openRecord": "レコードを開く"
+        }
+      },
+      "receipt": {
+        "confirmed": "{time}に{by}が確認しました",
+        "cancelled": "{time}に{by}がキャンセルしました",
+        "you": "あなた"
+      },
+      "banners": {
+        "stale": "カード作成後に内容が変わりました。何も実行されていません。",
+        "expired": "このカードは{time}に期限切れになりました。何も実行されていません。",
+        "replaced": "新しいカードに置き換えられました。何も実行されていません。",
+        "cancelReason": "理由：{reason}",
+        "failed": "問題が発生しました。何も実行されていません。"
+      },
+      "undoLine": {
+        "nothingRun": "何も実行されていません",
+        "undone": "元に戻しました。ほかにすることはありません。",
+        "undoRecorded": "元に戻す操作も記録され、さらに元に戻せます",
+        "reverse": "元に戻せます",
+        "reverseDone": "ほかの人が変更していない間は元に戻せます",
+        "untilFirst": "{date}まで元に戻せます · 開始後は元に戻せません",
+        "until": "{date}まで元に戻せます",
+        "none": "元に戻す必要はありません"
+      },
+      "irreversible": {
+        "default": "元に戻せません。",
+        "resumeEmail": "元に戻す必要はありません。待機中のメールを再開するだけです。"
+      },
+      "reasons": {
+        "default": "何も変更されていません。もう一度お試しください。",
+        "notOwner": "オーナーのみ実行できます。",
+        "inboundOff": "受信メールがオフのため、再開するものがありません。",
+        "maintenance": "メンテナンス中です。先にオフにしてください。",
+        "changedSince": "カード作成後に誰かが変更しました。レコードを開いて手作業で直してください。",
+        "windowPassed": "元に戻せる30日を過ぎています。",
+        "alreadyUndone": "すでに元に戻されています。",
+        "rateLimited": "カードが多すぎます。少し待ってからもう一度お試しください。"
+      },
+      "errors": {
+        "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
+      },
+      "recent": {
+        "title": "最近の変更",
+        "subtitle": "過去30日 · AIに依頼と作業メニュー",
+        "loading": "読み込み中…",
+        "empty": "まだありません。ここで行った変更は30日間表示されます。",
+        "loadMore": "さらに表示",
+        "byYou": "あなた",
+        "byOther": "{name}",
+        "undoLabel": "{title}を元に戻す",
+        "status": {
+          "done": "完了",
+          "undone": "元に戻し済み",
+          "noUndo": "元に戻せない",
+          "changedSince": "その後変更あり",
+          "cancelled": "キャンセル済み",
+          "expired": "期限切れ",
+          "stale": "変更あり",
+          "refused": "許可なし",
+          "failed": "失敗",
+          "working": "実行中…",
+          "waiting": "確認待ち"
+        }
+      }
     }
   }
 }

@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffAccessView } from "@/components/admin/admin-access";
+import { adminNavFor, adminPageAllowed } from "@/components/admin/admin-access";
+import type { AskAiChange, AskAiTask } from "@/components/admin/ask-ai/ask-ai-types";
+import { ADMIN_NAV, ADMIN_TAB_BAR } from "@/components/admin/admin-routes";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { AskAiView, columnCards } from "@/components/admin/ask-ai/AskAiView";
+import { listedChanges, recentStatus } from "@/components/admin/ask-ai/RecentChanges";
+import en from "../../messages/commerce/en.json";
+
+/* Ask AI page · the owner gate, the Tasks menu, Recent changes and the nav item. */
+
+const mocks = vi.hoisted(() => ({
+  changes: [] as unknown[],
+  tasks: [] as unknown[],
+  prepare: vi.fn(async (args: unknown) => { void args; return "c-new"; }),
+  prepareUndo: vi.fn(async (args: unknown) => { void args; return "c-undo"; }),
+  confirm: vi.fn(async (args: unknown) => { void args; return null; }),
+  cancel: vi.fn(async (args: unknown) => { void args; return null; }),
+}));
+vi.mock("convex/react", () => ({
+  usePaginatedQuery: () => ({ results: mocks.changes, status: "Exhausted", loadMore: () => {} }),
+  useQuery: () => mocks.tasks,
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(reference).split(":")[1] as "prepare" | "prepareUndo" | "confirm" | "cancel";
+    return mocks[name];
+  },
+}));
+
+const NOW = Date.now();
+const task: AskAiTask = { kind: "resumeWaitingEmail", op: "run", impact: "normal", undo: "none", ownerOnly: true };
+function change(over: Partial<AskAiChange> = {}): AskAiChange {
+  return {
+    id: "c1", kind: "resumeWaitingEmail", op: "run", impact: "normal", status: "pending",
+    rows: [{ labelKey: "waiting", value: { type: "count", count: 37, unit: "inboundEmail" } }],
+    createdAt: NOW - 60_000, expiresAt: NOW + 9 * 60_000, resolvedAt: null, requesterName: "Narin", mine: true, source: "menu",
+    undoOf: null, undoneBy: null, undo: { kind: "reverse" }, undoable: false, undoRefusal: null, cancelReason: null,
+    refusal: null, typed: null, progress: null, args: {}, ...over,
+  };
+}
+
+function access(role: "owner" | "manager"): StaffAccessView {
+  const owner = role === "owner";
+  return {
+    email: null, role, companyScope: owner, branches: [], pendingInvitation: null, marketingInvitation: null, marketingRole: null,
+    cashierRules: DEFAULT_CASHIER_RULES,
+    capabilities: { checkout: true, approve: true, operations: true, manageTeam: owner, settings: owner, bookings: true, services: true, customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: owner },
+  };
+}
+
+let root: Root;
+const show = (role: "owner" | "manager" = "owner") => {
+  const config = { locale: "en", timeZone: "Asia/Bangkok", messages: en } as Omit<ComponentProps<typeof IntlProvider>, "children">;
+  return act(async () => root.render(createElement(IntlProvider, config as ComponentProps<typeof IntlProvider>, createElement(StaffAccessProvider, { access: access(role) }, createElement(AskAiView)))));
+};
+const text = () => document.body.textContent ?? "";
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
+const button = (name: string | RegExp) => buttons().find((b) => (typeof name === "string" ? b.textContent?.trim() === name : name.test(b.textContent ?? "")));
+const click = (name: string | RegExp) => act(async () => { expect(button(name), String(name)).toBeTruthy(); button(name)!.click(); });
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.clearAllMocks();
+  mocks.changes = [];
+  mocks.tasks = [task];
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+describe("the page", () => {
+  it("is for owners: a manager sees why, with no Tasks menu and no calls", async () => {
+    await show("manager");
+    expect(text()).toContain("Ask AI is for owners");
+    expect(button("Tasks")).toBeUndefined();
+  });
+
+  it("starts empty with a way into the Tasks menu, and no AI chat box", async () => {
+    await show();
+    expect(text()).toContain("What do you need done?");
+    expect(document.querySelector("textarea")).toBeNull();
+    await click("Open Tasks");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Resume waiting email");
+  });
+
+  it("lists only tasks it has a form for, with their op, undo and owner tags", async () => {
+    mocks.tasks = [task, { ...task, kind: "someFutureTask" }];
+    await show();
+    await click("Tasks");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Resume waiting email");
+    expect(dialog.textContent).not.toContain("someFutureTask");
+    expect(dialog.textContent).toContain("Run");
+    expect(dialog.textContent).toContain("No undo needed");
+    expect(dialog.textContent).toContain("Owner");
+  });
+
+  it("a task's form prepares a card through the server and the page asks for it by id only", async () => {
+    await show();
+    await click("Tasks");
+    await click(/Resume waiting email/);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("restarts inbound emails");
+    await click("Prepare card");
+    expect(mocks.prepare).toHaveBeenCalledWith({ kind: "resumeWaitingEmail", args: {} });
+  });
+
+  it("shows this person's cards in time order, marked as from the Tasks menu, with Confirm and Cancel", async () => {
+    mocks.changes = [change({ id: "c2", createdAt: NOW - 10_000 }), change({ id: "c1", createdAt: NOW - 50_000, status: "confirmed", resolvedAt: NOW - 40_000 })];
+    await show();
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-change][role='group']")];
+    expect(cards.map((card) => card.dataset.change)).toEqual(["c1", "c2"]);
+    expect(text()).toContain("From the Tasks menu (no AI)");
+    expect(button("Confirm")).toBeTruthy();
+  });
+
+  it("Confirm asks the server by the change id alone", async () => {
+    mocks.changes = [change()];
+    await show();
+    await click("Confirm");
+    expect(mocks.confirm).toHaveBeenCalledWith({ changeId: "c1" });
+  });
+
+  it("Edit opens the form for that task and saving replaces the card", async () => {
+    mocks.changes = [change()];
+    await show();
+    await click("Edit");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Edit · Resume waiting email");
+    await click("Prepare card");
+    expect(mocks.prepare).toHaveBeenCalledWith({ kind: "resumeWaitingEmail", args: {}, editedFrom: "c1" });
+  });
+});
+
+describe("Recent changes", () => {
+  it("lists the last 30 days with status badges and an Undo that prepares the undo card", async () => {
+    mocks.changes = [
+      change({ id: "done", status: "confirmed", resolvedAt: NOW, undoable: true, createdAt: NOW - 3 * 86_400_000 }),
+      change({ id: "old", status: "confirmed", resolvedAt: NOW, undo: { kind: "none", reasonKey: "resumeEmail" }, createdAt: NOW - 5 * 86_400_000 }),
+    ];
+    await show();
+    const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
+    expect(recent.textContent).toContain("Last 30 days");
+    expect(recent.textContent).toContain("No undo");
+    const undo = [...recent.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Undo Resume waiting email")!;
+    await act(async () => undo.click());
+    expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "done" });
+  });
+
+  it("badges: done, undone, no undo, changed since, and the undecided ones", () => {
+    const status = (over: Partial<AskAiChange>) => recentStatus(change({ status: "confirmed", ...over }));
+    expect([
+      status({ undoable: true }), status({ undoneBy: "x" }), status({ undo: { kind: "none", reasonKey: "r" } }),
+      status({ undoRefusal: { reasonKey: "changedSince" } }), recentStatus(change({ status: "cancelled" })), recentStatus(change()),
+    ]).toEqual(["done", "undone", "noUndo", "changedSince", "cancelled", "waiting"]);
+  });
+
+  it("leaves undo cards and replaced cards out of the list", () => {
+    expect(listedChanges([change({ id: "a" }), change({ id: "b", undoOf: "a" }), change({ id: "c", status: "replaced" })]).map((c) => c.id)).toEqual(["a"]);
+  });
+
+  it("the column keeps open cards and the last day's, oldest first", () => {
+    const day = 86_400_000;
+    const cards = columnCards([
+      change({ id: "new", createdAt: NOW - 1000 }),
+      change({ id: "old-open", createdAt: NOW - 3 * day }),
+      change({ id: "old-done", createdAt: NOW - 3 * day, status: "confirmed" }),
+      change({ id: "mid", createdAt: NOW - 3_600_000, status: "confirmed" }),
+    ], NOW);
+    expect(cards.map((c) => c.id)).toEqual(["old-open", "mid", "new"]);
+  });
+});
+
+describe("navigation", () => {
+  const caps = (role: "owner" | "manager") => access(role).capabilities;
+  it("Ask AI opens for owners only", () => {
+    expect(adminPageAllowed("/admin/ask-ai", null, caps("owner"))).toBe(true);
+    expect(adminPageAllowed("/admin/ask-ai", null, caps("manager"))).toBe(false);
+  });
+
+  it("is in an owner's sidebar, not a manager's, and never on the phone tab bar", () => {
+    expect(adminNavFor(access("owner")).some((item) => item.href === "/admin/ask-ai")).toBe(true);
+    expect(adminNavFor(access("manager")).some((item) => item.href === "/admin/ask-ai")).toBe(false);
+    expect(ADMIN_TAB_BAR.some((item) => item.href === "/admin/ask-ai")).toBe(false);
+    expect(ADMIN_NAV.find((item) => item.href === "/admin/ask-ai")?.keywords).toEqual(["assistant", "AI", "tasks", "undo"]);
+  });
+});
