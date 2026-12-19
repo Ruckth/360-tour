@@ -19,6 +19,7 @@ import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSplatRouteImport } from './routes/admin.$'
+import { Route as AdminAskAiRouteImport } from './routes/admin.ask-ai'
 import { Route as AdminChatsRouteImport } from './routes/admin.chats'
 import { Route as AdminHotelRouteImport } from './routes/admin.hotel'
 import { Route as AdminLeadsRouteImport } from './routes/admin.leads'
@@ -150,6 +151,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
 const AdminSplatRoute = AdminSplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAskAiRoute = AdminAskAiRouteImport.update({
+  id: '/ask-ai',
+  path: '/ask-ai',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminChatsRoute = AdminChatsRouteImport.update({
@@ -606,6 +612,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
+  '/admin/ask-ai': typeof AdminAskAiRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
@@ -698,6 +705,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
+  '/admin/ask-ai': typeof AdminAskAiRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/leads': typeof AdminLeadsRoute
   '/admin/questions': typeof AdminQuestionsRoute
@@ -788,6 +796,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
+  '/admin/ask-ai': typeof AdminAskAiRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
@@ -884,6 +893,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/sitemap.xml'
     | '/admin/$'
+    | '/admin/ask-ai'
     | '/admin/chats'
     | '/admin/hotel'
     | '/admin/leads'
@@ -976,6 +986,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/sitemap.xml'
     | '/admin/$'
+    | '/admin/ask-ai'
     | '/admin/chats'
     | '/admin/leads'
     | '/admin/questions'
@@ -1065,6 +1076,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/sitemap.xml'
     | '/admin/$'
+    | '/admin/ask-ai'
     | '/admin/chats'
     | '/admin/hotel'
     | '/admin/leads'
@@ -1253,6 +1265,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/admin/$'
       preLoaderRoute: typeof AdminSplatRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/ask-ai': {
+      id: '/admin/ask-ai'
+      path: '/ask-ai'
+      fullPath: '/admin/ask-ai'
+      preLoaderRoute: typeof AdminAskAiRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/chats': {
@@ -1932,6 +1951,7 @@ const AdminStockRouteWithChildren = AdminStockRoute._addFileChildren(
 
 interface AdminRouteChildren {
   AdminSplatRoute: typeof AdminSplatRoute
+  AdminAskAiRoute: typeof AdminAskAiRoute
   AdminChatsRoute: typeof AdminChatsRoute
   AdminHotelRoute: typeof AdminHotelRouteWithChildren
   AdminLeadsRoute: typeof AdminLeadsRoute
@@ -1954,6 +1974,7 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminSplatRoute: AdminSplatRoute,
+  AdminAskAiRoute: AdminAskAiRoute,
   AdminChatsRoute: AdminChatsRoute,
   AdminHotelRoute: AdminHotelRouteWithChildren,
   AdminLeadsRoute: AdminLeadsRoute,
