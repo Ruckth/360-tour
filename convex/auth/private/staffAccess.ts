@@ -51,6 +51,12 @@ export async function staffEmailForToken(ctx: QueryCtx, tokenIdentifier: string)
   return grant?.email ?? null;
 }
 
+/** The name a staff member goes by, for shared history views that must not show emails; null when unknown. */
+export async function staffDisplayNameForToken(ctx: QueryCtx, tokenIdentifier: string) {
+  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).first();
+  return grant?.displayName?.trim() || null;
+}
+
 type StaffIdentity = Pick<UserIdentity, 'email' | 'emailVerified' | 'tokenIdentifier'>;
 
 export function boundStaffGrant(ctx: QueryCtx, identity: StaffIdentity | null) {
@@ -151,6 +157,19 @@ export async function canAccessGuestRegistration(ctx: QueryCtx, actor: StaffActo
   if (!actor.grantId || !await canAccessResortDesk({ ...ctx, operationsAccess: actor }, 'bookings')) return false;
   const grant = await ctx.db.get(actor.grantId);
   return grant?.registrationPropertyIds?.includes(propertyId) === true;
+}
+
+/**
+ * The live actor behind a stored token identifier, for server work done on a signed-in person's behalf
+ * after their request ended (a scheduled Ask AI turn). Null once the grant is gone or no longer bound,
+ * so revoked access stops that work too.
+ */
+export async function staffActorForToken(ctx: QueryCtx, tokenIdentifier: string): Promise<StaffActor | null> {
+  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).unique();
+  if (!grant) return null;
+  const { access, grantId } = await resolveStaffAccess(ctx, { tokenIdentifier, email: grant.email, emailVerified: true });
+  if (!access.role || !access.email || !access.tokenIdentifier) return null;
+  return { ...access, email: access.email, tokenIdentifier: access.tokenIdentifier, ...(grantId ? { grantId } : {}) };
 }
 
 export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capability: StaffCapability, scope?: 'selectedBranch'): Promise<StaffActor & { accessReads: number }> {
