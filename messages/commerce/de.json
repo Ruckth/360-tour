@@ -942,37 +942,8 @@
       "tillRetired": "Kasse abgemeldet"
     },
     "stock": {
-      "title": "Lagerbestand",
-      "nav": {
-        "balances": "Bestände",
-        "activity": "Bewegungen",
-        "products": "Produkte",
-        "purchasing": "Einkauf",
-        "expansion": "Umlagerungen & Chargen"
-      },
-      "actions": {
-        "receive": "Wareneingang",
-        "count": "Zählen",
-        "adjust": "Korrigieren",
-        "requestStock": "Bestand anfordern",
-        "createOrder": "Bestellung anlegen",
-        "issueOrder": "Bestellung ausgeben",
-        "printOrder": "Bestellung drucken",
-        "reportProblem": "Problem melden",
-        "correctQuantity": "Menge korrigieren",
-        "returnToSupplier": "An Lieferant zurücksenden",
-        "closeRemainder": "Restmenge schließen",
-        "deleteDraft": "Entwurf löschen"
-      },
       "states": {
-        "onHand": "Auf Lager",
-        "onOrder": "Bestellt",
-        "needsRecount": "Nachzählung nötig",
-        "heldForBuyer": "Zur Prüfung zurückgehalten",
-        "loadingBranch": "Lagerbestand für {branch} wird geladen…",
-        "selectBranch": "Wählen Sie eine Filiale für die Bestandsverwaltung.",
-        "noBalances": "Keine passenden Artikel in dieser Filiale.",
-        "noActivity": "Keine Lagerbewegungen für diesen Filter."
+        "needsRecount": "Nachzählung nötig"
       },
       "lots": {
         "tile": "Abgelaufen",

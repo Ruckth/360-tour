@@ -346,7 +346,7 @@ describe("stock valuation view", () => {
     await click(tab("Needs a cost"));
     expect(text()).toContain("Estimated ฿270.00");
     await click(button("Enter cost")!);
-    expect(text()).toContain("The stock's value moves by this receipt's share of the average");
+    expect(text()).toContain("The stock's value moves by these units' share of the average");
     await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     expect(text()).not.toContain("New value");
   });
@@ -377,6 +377,14 @@ describe("movement inspect sheet", () => {
     mock.queries.set(name(sv.movementCost), { value: 0, cost: "missing", inTransit: false });
     await render(createElement(MovementInspectSheet, { ...props, access: { read: true, lead: true, canReadCost: true } as Parameters<typeof MovementInspectSheet>[0]["access"] }));
     expect(text()).toContain("฿0.00 out");
+    // A transfer shortage moves no units at the branch: its value was lost in transit, not brought in.
+    mock.queries.set(name(api.commerce.stock.getMovement), {
+      itemLabel: "Massage oil", kind: "transfer_short", delta: 0, before: 500, after: 500, actorLabel: "Receiver", createdAt: started, canCorrect: false, reversibleQuantity: 0, reports: [],
+    });
+    mock.queries.set(name(sv.movementCost), { value: -2_250, cost: "actual", inTransit: true });
+    await render(createElement(MovementInspectSheet, { ...props, access: { read: true, lead: true, canReadCost: true } as Parameters<typeof MovementInspectSheet>[0]["access"] }));
+    expect(text()).toContain("฿22.50 lost in transit");
+    expect(text()).not.toContain("฿22.50 in");
     mock.queryArgs = [];
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));

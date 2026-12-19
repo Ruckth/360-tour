@@ -359,7 +359,8 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
   const reversals = new Map<Id<'stockMovements'>, Row[]>();
   const movementById = new Map(movements.map(movement => [movement._id, movement]));
   const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => map.set(key, [...map.get(key) ?? [], value]);
-  const listedAt = (branchId: Id<'branches'>) => [...listed].filter(row => row.branchId === branchId);
+  // Creation order, as the live index reads listed rows (a row listed again after a return keeps its place).
+  const listedAt = (branchId: Id<'branches'>) => rows.filter(row => listed.has(row) && row.branchId === branchId);
   return {
     async values(branchId) {
       if (!values.has(branchId)) values.set(branchId, freshValues(branchId, variantId, method));
@@ -417,24 +418,56 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
 }
 
 /**
+ * Takes up to `want` of the call's fills before any read, and `settle` hands back what went unused. A command posts
+ * its lines together (a receipt's lines run under one Promise.all), so their reads interleave: a line that read the
+ * budget, awaited, then used it would let every line see the whole budget.
+ */
+function claimFills(store: Store, want: number) {
+  const claimed = Math.max(0, Math.min(want, store.fillsLeft()));
+  store.useFills(claimed);
+  return { claimed, settle: (used: number) => store.useFills(used - claimed) };
+}
+
+/**
  * Unlists rows whose estimate no longer counts (under moving average: every share, once the item runs out; after a
- * merge to FIFO: rows holding no units), within the call's budget; a scheduled run unlists the rest.
+ * merge to FIFO: rows holding no units), within the call's budget; a scheduled run unlists the rest. At most the
+ * item's listed rows can need it, so that is all it claims.
  */
 async function unlistGone(store: Store, values: ValuesState, at: number) {
-  const budget = store.fillsLeft();
-  const rows = await store.listedRows(values.branchId, Number.isFinite(budget) ? Math.max(0, budget) + 1 : Number.POSITIVE_INFINITY);
+  const fills = claimFills(store, values.estimatedRows + values.missingRows);
+  const rows = await store.listedRows(values.branchId, fills.claimed + 1);
   let done = 0;
   for (const row of rows) {
     if (listedNow(row, values)) continue;
-    if (done >= budget) {
+    if (done >= fills.claimed) {
       await store.deferFill(values.branchId, at);
       break;
     }
     await setRow(store, values, row, {});
     done++;
   }
-  store.useFills(done);
-  return done;
+  fills.settle(done);
+}
+
+/** How many of an item's oldest listed rows each moving-average issue rechecks for a faded share. */
+const FADED_CHECK_ROWS = 4;
+
+/**
+ * Moving average: a share fades with every issue, but a row's `listed` flag only changes when the row is written. So
+ * each issue rechecks the item's oldest few listed rows (one bounded read; the oldest shares fade first) and unlists
+ * those too small to move a satang, or an item that sells through many times its stock without running out would stay
+ * flagged with nothing left to enter on Needs a cost.
+ */
+async function unlistFaded(store: Store, values: ValuesState) {
+  const fills = claimFills(store, Math.min(FADED_CHECK_ROWS, values.estimatedRows + values.missingRows));
+  if (fills.claimed === 0) return;
+  let done = 0;
+  for (const row of await store.listedRows(values.branchId, fills.claimed)) {
+    if (listedNow(row, values)) continue;
+    await setRow(store, values, row, {});
+    done++;
+  }
+  fills.settle(done);
 }
 
 /**
@@ -446,7 +479,6 @@ function shrinkShares(values: ValuesState, quantity: number, units: number) {
   const emptied = quantity >= units;
   values.averageLog = emptied ? log + EMPTIED : log - Math.log1p(-quantity / units);
   if (emptied) values.averagePool = undefined;
-  return emptied;
 }
 
 /** The cost the next issued unit would get (FIFO: the oldest open row; average: the average), else the last known cost. */
@@ -534,11 +566,13 @@ async function receive(store: Store, values: ValuesState, method: CostMethod, or
   const at = originTime(origin);
   if (values.pending) await store.deferFill(values.branchId, at);
   else if (values.quantity < 0) {
-    const allowed = Math.max(0, store.fillsLeft());
-    const found = await store.openRows(values.branchId, 'deficit', quantity, { limit: allowed + 1 });
-    const deficits = found.slice(0, allowed);
+    // Each deficit row holds at least one unit, so this fills at most the receipt's units or the item's shortfall,
+    // whichever is less: the rest of the budget stays for other lines.
+    const fills = claimFills(store, Math.min(quantity, -values.quantity));
+    const found = await store.openRows(values.branchId, 'deficit', quantity, { limit: fills.claimed + 1 });
+    const deficits = found.slice(0, fills.claimed);
     const plan = fillDeficits(deficits, { quantity, value: pricing.value });
-    store.useFills(plan.fills.length);
+    fills.settle(plan.fills.length);
     let filled = { quantity: 0, estimate: 0 };
     for (const fill of plan.fills) {
       const deficit = deficits[fill.index];
@@ -641,6 +675,7 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
           if (cost === 'actual' && taken > 0) values.lastCost = { value: taken, quantity: covered };
           // Each average issue of q out of Q takes q/Q of every unit's share of the value.
           shrinkShares(values, covered, basis.quantity);
+          if (!emptied) await unlistFaded(store, values);
         }
         // Under average every unit carries the blended cost, so the covered units are one part.
         parts.push({ quantity: covered, value: taken, cost });
@@ -844,7 +879,10 @@ export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovem
  * value through that return's pool, so the return is capped as a re-run would cap it, whatever order costs come in.
  * Two or more returns since the item last ran out are the limit: an earlier return's cap isn't redone, so the value
  * can differ from a re-run by what that return took past the stock's value (then or with the entered costs), shrunk
- * by later sales; it never goes below zero.
+ * by later sales; it never goes below zero. A receipt correction counts as a return here (both are `REVERSAL_OUT_KINDS`),
+ * so "return, then correction" replaces the pool too. Reversing a capped return is also inexact: the units come back at
+ * what the return took, and the pool keeps its uncapped loss, so a cost entered later for a row from before the return
+ * can leave the value short by what the return took past the stock's value (#300). Both errors last until the item runs out.
  */
 export async function revalueLayer(ctx: MutationCtx, args: {
   layerId: Id<'stockValuationLayers'>; branchId: Id<'branches'>; price: { unitCost: number; pack?: PurchasePack }; actor: string; reason: string;
@@ -989,7 +1027,7 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
     for (const id of new Set(part.layerIds)) {
       const found = rowsById.get(id) ?? await store.row(id);
       const row = found && known(found);
-      if (row && row.scope === 'branch' && row.branchId === branchId && row.open && row.remainingQty > 0) own.push(known(row));
+      if (row && row.scope === 'branch' && row.branchId === branchId && row.open && row.remainingQty > 0) own.push(row);
     }
     let from = own;
     if (own.reduce((sum, row) => sum + row.remainingQty, 0) < part.quantity) {

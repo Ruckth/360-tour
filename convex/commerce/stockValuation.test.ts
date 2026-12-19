@@ -628,9 +628,10 @@ it('keeps the extra reads of an average sale small behind many older estimates: 
   await fx.start('average');
   expect((await fx.openRows(fx.beach, fx.shampoo)).filter(row => row.cost === 'estimated')).toHaveLength(30);
   const on = await sell('sale-on');
-  // Progress, the item's running total, its actual open rows (one here) and nothing else: no estimate is read.
-  expect(on.ranges - off.ranges).toBeLessThanOrEqual(3);
-  expect(on.documents - off.documents).toBeLessThanOrEqual(3);
+  // Progress, the item's running total, its actual open rows (one here) and the faded-share check's few oldest listed
+  // rows: a fixed number of reads, however many estimates are open.
+  expect(on.ranges - off.ranges).toBeLessThanOrEqual(4);
+  expect(on.documents - off.documents).toBeLessThanOrEqual(7);
 });
 
 it('T11: the backfill writes the same rows and totals as live valuation, and starts oversized items at a missing cost', async () => {
@@ -1113,6 +1114,34 @@ describe('moving average keeps an estimate on Needs a cost while it counts in th
     await fx.move(fx.beach, fx.shampoo, -10, 'sale');
     expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 0, value: 0, estimatedRows: 0, needsCost: false });
     expect((await needs(fx)).page).toEqual([]);
+    await invariants(fx);
+  });
+
+  it('a share that fades out of the average stops flagging the item before it runs out (#300)', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    // Half of X is still blended in; each "receive 10 at 100, sell 10" halves its share again: 5 × 0.5^k units.
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    const turnover = async (times: number) => {
+      let sale: Id<'stockMovements'> | undefined;
+      for (let i = 0; i < times; i++) {
+        await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+        sale = await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+      }
+      return sale!;
+    };
+    await turnover(20);
+    const [row] = await fx.rows(x.movementId);
+    expect(row.listed).toBe(true);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, needsCost: true, estimatedRows: 1 });
+    // After 23 halvings the share is under a millionth of a unit: it moves no satang, so it leaves the list.
+    const sale = await turnover(5);
+    expect((await fx.rows(x.movementId))[0].listed).toBe(false);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 1_000, needsCost: false, estimatedRows: 0 });
+    expect((await needs(fx)).page).toEqual([]);
+    expect((await fx.rows(sale)).map(item => item.cost)).toEqual(['actual']);
     await invariants(fx);
   });
 

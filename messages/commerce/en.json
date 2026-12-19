@@ -942,37 +942,8 @@
       "tillRetired": "Till retired"
     },
     "stock": {
-      "title": "Stock",
-      "nav": {
-        "balances": "Balances",
-        "activity": "Activity",
-        "products": "Products",
-        "purchasing": "Purchasing",
-        "expansion": "Transfers & Lots"
-      },
-      "actions": {
-        "receive": "Receive",
-        "count": "Count",
-        "adjust": "Adjust",
-        "requestStock": "Request stock",
-        "createOrder": "Create order",
-        "issueOrder": "Issue order",
-        "printOrder": "Print order",
-        "reportProblem": "Report a problem",
-        "correctQuantity": "Correct quantity",
-        "returnToSupplier": "Return to supplier",
-        "closeRemainder": "Close remainder",
-        "deleteDraft": "Delete draft"
-      },
       "states": {
-        "onHand": "On hand",
-        "onOrder": "On order",
-        "needsRecount": "Needs recount",
-        "heldForBuyer": "Held for buyer",
-        "loadingBranch": "Loading stock for {branch}…",
-        "selectBranch": "Choose a working branch to manage stock.",
-        "noBalances": "No matching items in this branch.",
-        "noActivity": "No stock movements match the current filter."
+        "needsRecount": "Needs recount"
       },
       "lots": {
         "tile": "Expired",
