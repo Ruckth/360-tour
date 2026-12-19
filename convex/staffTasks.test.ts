@@ -177,7 +177,7 @@ describe('Ask AI cards: prepare and access', () => {
     expect(row.argsDigest).toMatch(/^[0-9a-f]{64}$/);
     await nameGrant(t, OWNER, '  Kai  ');
     const view = await owner.query(api.concierge.staffTasks.changes.get, { changeId });
-    expect(view).toMatchObject({ status: 'pending', mine: true, requesterName: 'Kai', undo: null });
+    expect(view).toMatchObject({ status: 'pending', mine: true, requesterName: 'Kai', undo: null, args: {}, typed: null });
     expect(view).not.toHaveProperty('requesterTokenIdentifier');
     expect(view).not.toHaveProperty('requesterEmail');
   });
@@ -258,6 +258,10 @@ describe('Ask AI cards: confirm', () => {
     const { t, owner } = await setup();
     const { changeId, card } = await engine(owner).prepare({ percent: 2500, reference: 'RD-2026-1182' }, { kind: 'set_discount_limit_typed' });
     expect(card.typedLabel).toBe('reference');
+    // The page gets the typed spec and the args (for Edit) without matching row labels.
+    expect(await owner.query(api.concierge.staffTasks.changes.get, { changeId })).toMatchObject({
+      typed: { labelKey: 'reference', expected: 'RD-2026-1182' }, args: { percent: 2500, reference: 'RD-2026-1182' },
+    });
     await expect(engine(owner).confirm(changeId)).rejects.toEqual(refusal('typed_mismatch'));
     await expect(engine(owner).confirm(changeId, 'rd-2026-1182')).rejects.toEqual(refusal('typed_mismatch'));
     expect((await change(t, changeId)).status).toBe('pending');
@@ -314,8 +318,11 @@ describe('Ask AI cards: undo', () => {
     const { t, owner } = await setup();
     const { changeId } = await engine(owner).prepare({ percent: 2500 });
     await engine(owner).confirm(changeId);
+    expect(await owner.query(api.concierge.staffTasks.changes.get, { changeId })).toMatchObject({ args: { percent: 2500 }, typed: null });
     const undo = await engine(owner).undo(changeId);
     expect(undo.card).toEqual({ rows: limitRow(2500, 1000), undo: { type: 'undoable' } });
+    // An undo card links its original; the reverse payload stays on the server.
+    expect(await owner.query(api.concierge.staffTasks.changes.get, { changeId: undo.changeId })).toMatchObject({ undoOf: changeId, args: null, typed: null });
     expect(await change(t, undo.changeId)).toMatchObject({ undoOf: changeId, input: { direction: 'reverse' } });
     expect(await engine(owner).confirm(undo.changeId)).toMatchObject({ status: 'confirmed' });
     expect(await limit(t)).toBe(1000);

@@ -33,14 +33,29 @@ function nameLookup(ctx: QueryCtx) {
 }
 
 /**
- * Browser view: no identity tokens, emails, digests or continuation state. `requesterName` is who asked
- * (their display name, null when unknown). Undo: the browser runs the shared undoEligibility on this view
- * with `{ mine, isOwner }` and its own clock to show the Undo action; the server enforces it again.
+ * High impact: the row the person types again and the value they must type. Shown on the card already, so
+ * not secret; Confirm compares it again on the server.
+ */
+function typedSpec(change: Doc<'staffTaskChanges'>) {
+  const labelKey = change.card.typedLabel;
+  if (labelKey === undefined || change.input.direction !== 'forward') return null;
+  const expected = change.input.args[labelKey];
+  return typeof expected === 'string' ? { labelKey, expected } : null;
+}
+
+/**
+ * Browser view: no identity tokens, emails, digests, undo payloads or continuation state. `requesterName` is
+ * who asked (their display name, null when unknown). `args`: a forward card's stored args, so Edit and Ask
+ * again can pre-fill the task form (null on an undo card, which links its original through `undoOf`).
+ * Undo: the browser runs the shared undoEligibility on this view with `{ mine, isOwner }` and its own clock
+ * to show the Undo action; the server enforces it again.
  */
 async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, nameOf: ReturnType<typeof nameLookup>) {
   return {
     _id: change._id, _creationTime: change._creationTime,
     threadId: change.threadId, kind: change.kind, op: change.op, source: change.source, card: change.card,
+    args: change.input.direction === 'forward' ? change.input.args : null,
+    typed: typedSpec(change),
     status: change.status, createdAt: change.createdAt, expiresAt: change.expiresAt,
     claimedAt: change.claimedAt, resolvedAt: change.resolvedAt,
     refusal: change.refusal, cancelReason: change.cancelReason, outcome: change.outcome, result: change.result,
