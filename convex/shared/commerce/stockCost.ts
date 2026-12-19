@@ -28,6 +28,25 @@ export function worstQuality(a: CostQuality, b: CostQuality): CostQuality {
   return rank[a] >= rank[b] ? a : b;
 }
 
+type MovementRow = { scope: 'branch' | 'transit'; branchId: string; quantity: number; value: number; cost: CostQuality };
+
+/**
+ * What a movement moved, as its log entry shows it: its cost rows at its branch (else, for a transfer shortfall, the
+ * rows in transit), every row with its stored quality, corrections and entered costs included. Null when no row values
+ * it. Balance rows (seed, merge) belong to no movement and never count.
+ */
+export function movementValue(rows: readonly MovementRow[], branchId: string) {
+  const branchRows = rows.filter(row => row.scope === 'branch' && row.branchId === branchId);
+  const counted = branchRows.length ? branchRows : rows.filter(row => row.scope === 'transit');
+  if (!counted.length) return null;
+  return {
+    quantity: counted.reduce((sum, row) => sum + row.quantity, 0),
+    value: counted.reduce((sum, row) => sum + row.value, 0),
+    cost: counted.reduce<CostQuality>((worst, row) => worstQuality(worst, row.cost), 'actual'),
+    inTransit: !branchRows.length,
+  };
+}
+
 function floorDiv(numerator: bigint, denominator: bigint) {
   const quotient = numerator / denominator;
   return quotient * denominator !== numerator && numerator < 0n ? quotient - 1n : quotient;

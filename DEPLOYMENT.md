@@ -26,6 +26,10 @@ If a batch reports duplicate SKUs, inspect both reported variants. Choose which 
 
 Expired-lot review flags a lot as "Likely typed wrong" when its expiry is less than 7 days after the day it arrived. Lots created before arrival dates were recorded have none. After the deploy that adds them, run the internal `commerce/stockLots:backfillLotArrival` mutation once with `{"paginationOpts":{"numItems":25,"cursor":null},"continueBatches":true}`. It schedules its own next page until every lot movement has been read. It takes each lot's earliest receipt (purchase-order receipt, receipt without an order, or opening stock). Lots with no receipt, such as converted lots, stay without a date and are never flagged. It never changes an arrival date a person corrected, and a second run reports zero updates on every page.
 
+## Backfilling retail margins
+
+Stock › Valuation › Margins reads a monthly rollup that a one-time backfill fills from past receipts. On a deployment where valuation was started before margins shipped, run the internal `commerce/stockMargins:backfill` mutation once after the deploy with `{"restart":true}`. It schedules its own next page until every paid and voided receipt has been read; running it again recomputes the same totals. Until it finishes, Margins says earlier sales are still being added. If a run fails, Margins shows that adding past sales has stopped and the owner can resume it from that page. Where valuation has not been started yet, nothing needs to be run: the backfill starts by itself when valuing existing stock finishes.
+
 ## Imported staff names
 
 New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. Stock can still find a grant by email when it has no name.

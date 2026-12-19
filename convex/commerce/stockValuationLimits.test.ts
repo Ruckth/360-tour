@@ -264,6 +264,11 @@ it.each([[1, 1_000], [50, 100]])('a receipt of %i lines filling %i deficits each
   await deficits(fx, count);
   await receive(fx, count, 120, 'limits-receipt');
   expect(await openDeficits(fx)).toBe(items * count - 500);
+  // The 500 sales corrected wait for one margin refresh per line at most, never one per deficit.
+  const marginRefreshes = await fx.t.run(async ctx => (await ctx.db.system.query('_scheduled_functions').collect())
+    .filter(job => job.name.includes('stockMargins')).length);
+  expect(marginRefreshes).toBeGreaterThan(0);
+  expect(marginRefreshes).toBeLessThanOrEqual(items);
   await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await openDeficits(fx)).toBe(0);
   // Each deficit is corrected by 20 on its own sale, and nothing is left on hand: every item ends at zero.

@@ -1815,6 +1815,125 @@
           "resume": "Reprendre",
           "resumed": "La valorisation du stock existant a repris.",
           "failed": "Impossible de reprendre. Réessayez."
+        },
+        "sections": {
+          "label": "Sections de la valorisation",
+          "value": "Valeur",
+          "margins": "Marges",
+          "losses": "Pertes"
+        }
+      },
+      "costQuality": {
+        "missing": "Sans coût",
+        "estimated": "Estimé",
+        "showNeedsCost": "Voir les coûts à saisir"
+      },
+      "margins": {
+        "period": "Période",
+        "periods": {
+          "thisMonth": "Ce mois-ci",
+          "lastMonth": "Le mois dernier",
+          "last3": "Les 3 derniers mois",
+          "last12": "Les 12 derniers mois"
+        },
+        "aboutReport": "À propos des marges",
+        "toDate": "{date}, jusqu'à aujourd'hui",
+        "intro": "Ventes au détail de cette succursale : produits vendus en caisse, hors prestations, forfaits et notes de chambre. Le chiffre d'affaires s'entend après remises et hors TVA. Les retours comptent dans le mois où ils ont été faits.",
+        "introAll": "Ventes au détail de toutes les succursales, chaque article additionné : produits vendus en caisse, hors prestations, forfaits et notes de chambre. Le chiffre d'affaires s'entend après remises et hors TVA. Les retours comptent dans le mois où ils ont été faits.",
+        "loading": "Chargement des marges",
+        "notStarted": "Les marges apparaissent une fois la valorisation lancée.",
+        "revenue": "Chiffre d'affaires",
+        "revenueInfo": "Le prix de vente des articles, hors TVA, après remises sur la ligne et sur le ticket, moins les retours.",
+        "aboutRevenue": "À propos du chiffre d'affaires",
+        "cost": "Coût",
+        "costInfo": "Ce que les unités vendues ont coûté selon la méthode de l'entreprise, moins les unités remises en rayon.",
+        "aboutCost": "À propos du coût",
+        "margin": "Marge",
+        "marginPercent": "Marge en %",
+        "item": "Article",
+        "unitsSold": "Unités vendues",
+        "rowSummary": "{quantity} vendus · CA {revenue} · coût {cost}",
+        "incomplete": {
+          "title": "Certaines marges ne sont pas définitives",
+          "body": "{count, plural, one {# article a été vendu} other {# articles ont été vendus}} au coût estimé ou sans coût enregistré. Les coûts saisis plus tard s'appliquent au stock en main, pas aux ventes passées."
+        },
+        "filling": {
+          "title": "Ajout des ventes passées",
+          "body": "Les marges des ventes antérieures sont en cours d'ajout. Les totaux se complètent au fur et à mesure."
+        },
+        "partial": {
+          "title": "Les totaux sont incomplets",
+          "months": "Cette période compte plus de {max, number} totaux par article et par mois à additionner d'un coup : ces totaux ne couvrent que {date}. Choisissez une période plus courte.",
+          "month": "{date} compte plus de {max, number} totaux par article à additionner d'un coup : ces totaux n'en comptent qu'une partie.",
+          "branch": "Choisissez une succursale pour en totaliser davantage."
+        },
+        "empty": "Aucune vente au détail sur cette période.",
+        "more": "Les {count, number} articles au plus fort chiffre d'affaires sont affichés. {n, plural, one {# autre article est compté} other {# autres articles sont comptés}} dans les totaux.",
+        "stalled": {
+          "title": "L'ajout des ventes passées s'est arrêté",
+          "owner": "Les marges des ventes antérieures ne se complètent plus : ces totaux peuvent en omettre. Reprenez pour continuer là où cela s'est arrêté.",
+          "ask": "Les marges des ventes antérieures ne se complètent plus : ces totaux peuvent en omettre. Demandez au propriétaire de reprendre ici.",
+          "resume": "Reprendre",
+          "resumed": "L'ajout des ventes passées a repris.",
+          "failed": "Impossible de reprendre. Réessayez."
+        },
+        "pickups": "Les retraits à prix variable (un acompte d'abord, le prix fixé au retrait) ne sont pas inclus."
+      },
+      "losses": {
+        "month": "Mois",
+        "aboutReport": "À propos des pertes",
+        "intro": "Stock mis au rebut, ajusté à la baisse, manquant à l'inventaire ou perdu en transit, par motif. Le stock retrouvé (excédent d'inventaire ou remis en stock) est affiché à part, et la perte nette correspond aux pertes moins le retrouvé. Les ventes, l'utilisation en prestation et les retours fournisseur ne sont pas des pertes.",
+        "loading": "Chargement des pertes",
+        "notStarted": "Les pertes apparaissent une fois la valorisation lancée.",
+        "lost": "Perdu",
+        "lostInfo": "Ce que les unités sorties du stock ont coûté, selon la méthode de l'entreprise.",
+        "aboutLost": "À propos du stock perdu",
+        "found": "Retrouvé",
+        "foundInfo": "Ce que valent les unités en excédent à l'inventaire ou remises en stock.",
+        "aboutFound": "À propos du stock retrouvé",
+        "net": "Perte nette",
+        "netGain": "Gain net",
+        "netColumn": "Perte nette (perdu − retrouvé)",
+        "movements": "Mouvements",
+        "reason": "Motif",
+        "branch": "Succursale",
+        "noReason": "Aucun motif",
+        "lostInTransit": "Perdu en transit",
+        "movementCount": "{count, plural, one {# mouvement} other {# mouvements}}",
+        "lostFound": "Perdu {lost} · retrouvé {found}",
+        "incomplete": {
+          "title": "Certaines valeurs ne sont pas définitives",
+          "body": "{count, plural, one {# mouvement a été valorisé} other {# mouvements ont été valorisés}} au coût estimé ou sans coût enregistré. Un coût saisi plus tard pour du stock retrouvé met à jour sa valeur ici."
+        },
+        "partial": {
+          "title": "Les totaux sont incomplets",
+          "branch": "En {date}, il y a plus de mouvements de stock qu'un rapport ne peut en additionner : les totaux ne couvrent qu'une partie du mois.",
+          "all": "En {date}, il y a plus de mouvements de stock entre succursales qu'un rapport ne peut en additionner : les totaux ne couvrent qu'une partie du mois. Choisissez une succursale pour son total complet.",
+          "some": "En {date}, il y a plus de mouvements de stock entre succursales qu'un rapport ne peut en additionner : les totaux comptent {branch} en entier et seulement une partie du reste. Choisissez une succursale pour son total complet."
+        },
+        "empty": "Aucun stock perdu ni retrouvé en {date}.",
+        "reconcile": "Chaque ligne correspond à Activité filtrée sur la même succursale, le même mois, le même type et le même motif.",
+        "kinds": {
+          "write_off": "Mise au rebut",
+          "adjust": "Ajustement",
+          "count": "Inventaire",
+          "lot_adjustment": "Ajustement de lot",
+          "transfer_short": "Manquant de transfert",
+          "correction": "Rectification"
+        },
+        "reasons": {
+          "damaged": "Abîmé",
+          "expired": "Périmé",
+          "lost": "Perdu",
+          "found": "Retrouvé",
+          "other": "Autre",
+          "unrecorded_use": "Utilisé, non enregistré",
+          "entry_error": "Erreur de saisie",
+          "verified_count": "Comptage vérifié",
+          "count_variance": "Écart d'inventaire",
+          "verified_lot_count": "Comptage de lot vérifié",
+          "correction": "Rectification",
+          "opening_stock": "Stock d'ouverture"
         }
       },
       "compare": {

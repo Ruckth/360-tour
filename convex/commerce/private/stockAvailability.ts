@@ -35,6 +35,22 @@ export async function stockItemLabel(ctx: QueryCtx, variant: Doc<'productVariant
   return name ? `${name} · ${variant.label}` : variant.label;
 }
 
+type StockItemInfo = { variant: Doc<'productVariants'> | null; label: string };
+
+/** Items read once per call: an item listed at several branches, or with several rows, reads its variant once. */
+export function stockItemReader(ctx: QueryCtx) {
+  const cache = new Map<Id<'productVariants'>, Promise<StockItemInfo>>();
+  return (variantId: Id<'productVariants'>) => {
+    let info = cache.get(variantId);
+    if (!info) {
+      info = expansionRead(ctx, () => ctx.db.get('productVariants', variantId)).then(async variant =>
+        ({ variant, label: variant ? await stockItemLabel(ctx, variant) : 'Stock item' }));
+      cache.set(variantId, info);
+    }
+    return info;
+  };
+}
+
 export async function expansionRead<T>(ctx: QueryCtx, read: () => Promise<T>) {
   const budget = readBudget(ctx);
   budget.range();

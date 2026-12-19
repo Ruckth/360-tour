@@ -10,6 +10,7 @@ import {
 } from '../../shared/commerce/stockCost';
 import type { CommerceSettings } from '../validators';
 import { settingsDocument } from './readSettings';
+import { queueSaleMargins } from './stockMargins';
 import { stockError, stockRead } from './stockReads';
 
 /**
@@ -267,6 +268,20 @@ function pickRows(sign: 'stock' | 'deficit', need: number, { limit = Number.POSI
 
 const fillsUsed = new WeakMap<object, number>();
 const fillsDeferred = new WeakMap<object, Set<string>>();
+/** Sales a fill corrected in this transaction and not yet queued for a margin refresh (`queueFilledSales`). */
+const filledSales = new WeakMap<object, Set<Id<'stockMovements'>>>();
+
+/**
+ * A sale's cost that becomes known later (a deficit filled) changes its margin. The fill only notes the sale, in memory
+ * (no read, no write, so the fill budget is untouched); the call that filled queues one refresh for all of them when it
+ * ends, which resolves the sales to their receipts in its own transaction.
+ */
+async function queueFilledSales(ctx: MutationCtx) {
+  const sales = filledSales.get(ctx);
+  if (!sales?.size) return;
+  filledSales.delete(ctx);
+  await queueSaleMargins(ctx, sales);
+}
 
 /** The live store: indexed reads per movement, writes as they happen. */
 function liveStore(ctx: MutationCtx, variantId: Id<'productVariants'>, method: CostMethod): Store {
@@ -313,7 +328,12 @@ function liveStore(ctx: MutationCtx, variantId: Id<'productVariants'>, method: C
     },
     async insert(fields) {
       reserveWrites(ctx, 1);
-      return { ...fields, _id: await ctx.db.insert('stockValuationLayers', fields) };
+      const row = { ...fields, _id: await ctx.db.insert('stockValuationLayers', fields) };
+      if (fields.source === 'correction' && fields.kind === 'sale' && fields.movementId) {
+        const sales = filledSales.get(ctx) ?? new Set();
+        filledSales.set(ctx, sales.add(fields.movementId));
+      }
+      return row;
     },
     async patch(row, fields) {
       Object.assign(row, fields);
@@ -868,6 +888,7 @@ export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovem
   if (progress.state !== 'done' && variant._creationTime > progress.throughCreationTime) return;
   const method = methodAt(costing, Date.now());
   await valueMovement(liveStore(ctx, variant._id, method), method, movement, { cost, transferLineId: transferLineOf(ctx, movement) });
+  await queueFilledSales(ctx);
 }
 
 /**
@@ -1067,5 +1088,6 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
   // Nothing more to fill (no deficit left, or no stock set aside for one): what is left is an ordinary deficit.
   if (!more) values.pending = undefined;
   if (JSON.stringify(values) !== before) await store.saveValues(values);
+  await queueFilledSales(ctx);
   return more;
 }

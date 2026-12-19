@@ -1815,6 +1815,125 @@
           "resume": "Fortsetzen",
           "resumed": "Die Bewertung des vorhandenen Bestands läuft wieder.",
           "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
+        },
+        "sections": {
+          "label": "Bereiche der Bewertung",
+          "value": "Wert",
+          "margins": "Margen",
+          "losses": "Verluste"
+        }
+      },
+      "costQuality": {
+        "missing": "Keine Kosten",
+        "estimated": "Geschätzt",
+        "showNeedsCost": "Fehlende Kosten anzeigen"
+      },
+      "margins": {
+        "period": "Zeitraum",
+        "periods": {
+          "thisMonth": "Dieser Monat",
+          "lastMonth": "Letzter Monat",
+          "last3": "Letzte 3 Monate",
+          "last12": "Letzte 12 Monate"
+        },
+        "aboutReport": "Über die Margen",
+        "toDate": "{date}, bis heute",
+        "intro": "Einzelhandelsverkäufe dieser Filiale: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
+        "introAll": "Einzelhandelsverkäufe aller Filialen, je Artikel zusammengezählt: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
+        "loading": "Margen werden geladen",
+        "notStarted": "Margen erscheinen, sobald die Bewertung gestartet ist.",
+        "revenue": "Umsatz",
+        "revenueInfo": "Wofür die Artikel verkauft wurden, ohne MwSt., nach Positions- und Belegrabatten, abzüglich Rückgaben.",
+        "aboutRevenue": "Über den Umsatz",
+        "cost": "Kosten",
+        "costInfo": "Was die verkauften Einheiten nach der Methode des Unternehmens gekostet haben, abzüglich der ins Regal zurückgelegten Einheiten.",
+        "aboutCost": "Über die Kosten",
+        "margin": "Marge",
+        "marginPercent": "Marge in %",
+        "item": "Artikel",
+        "unitsSold": "Verkaufte Einheiten",
+        "rowSummary": "{quantity} verkauft · Umsatz {revenue} · Kosten {cost}",
+        "incomplete": {
+          "title": "Einige Margen sind nicht endgültig",
+          "body": "{count, plural, one {# Artikel wurde} other {# Artikel wurden}} zu geschätzten Kosten oder ohne erfasste Kosten verkauft. Später eingegebene Kosten gelten für den Bestand, nicht für frühere Verkäufe."
+        },
+        "filling": {
+          "title": "Frühere Verkäufe werden ergänzt",
+          "body": "Die Margen früherer Verkäufe werden nachgetragen. Die Summen füllen sich dabei."
+        },
+        "partial": {
+          "title": "Summen sind unvollständig",
+          "months": "Dieser Zeitraum hat mehr als {max, number} Artikelsummen nach Monat, um sie auf einmal zu addieren, daher umfassen diese Summen nur {date}. Wählen Sie einen kürzeren Zeitraum.",
+          "month": "{date} hat mehr als {max, number} Artikelsummen, um sie auf einmal zu addieren, daher zählen diese Summen nur einen Teil davon.",
+          "branch": "Wählen Sie eine Filiale, um mehr zu summieren."
+        },
+        "empty": "Keine Einzelhandelsverkäufe in diesem Zeitraum.",
+        "more": "Angezeigt werden die {count, number} Artikel mit dem höchsten Umsatz. {n, plural, one {# weiterer Artikel ist} other {# weitere Artikel sind}} in den Summen enthalten.",
+        "stalled": {
+          "title": "Das Ergänzen früherer Verkäufe wurde angehalten",
+          "owner": "Die Margen früherer Verkäufe werden nicht mehr ergänzt, daher können in diesen Summen Verkäufe fehlen. Setzen Sie dort fort, wo es angehalten hat.",
+          "ask": "Die Margen früherer Verkäufe werden nicht mehr ergänzt, daher können in diesen Summen Verkäufe fehlen. Bitten Sie den Inhaber, es hier fortzusetzen.",
+          "resume": "Fortsetzen",
+          "resumed": "Frühere Verkäufe werden wieder ergänzt.",
+          "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
+        },
+        "pickups": "Abholungen mit Preisspanne (zuerst eine Anzahlung, der Preis wird bei der Abholung festgelegt) sind nicht enthalten."
+      },
+      "losses": {
+        "month": "Monat",
+        "aboutReport": "Über die Verluste",
+        "intro": "Abgeschriebener, nach unten korrigierter, bei der Inventur fehlender oder im Transit verlorener Bestand, nach Grund. Gefundener Bestand (bei der Inventur mehr gezählt oder wieder hinzugefügt) steht getrennt; der Nettoverlust ist Verlust minus Fund. Verkäufe, Verbrauch für Leistungen und Rücksendungen an Lieferanten sind keine Verluste.",
+        "loading": "Verluste werden geladen",
+        "notStarted": "Verluste erscheinen, sobald die Bewertung gestartet ist.",
+        "lost": "Verloren",
+        "lostInfo": "Was die Einheiten, die den Bestand verlassen haben, nach der Methode des Unternehmens gekostet haben.",
+        "aboutLost": "Über verlorenen Bestand",
+        "found": "Gefunden",
+        "foundInfo": "Was die mehr gezählten oder wieder hinzugefügten Einheiten wert sind.",
+        "aboutFound": "Über gefundenen Bestand",
+        "net": "Nettoverlust",
+        "netGain": "Nettogewinn",
+        "netColumn": "Nettoverlust (verloren − gefunden)",
+        "movements": "Bewegungen",
+        "reason": "Grund",
+        "branch": "Filiale",
+        "noReason": "Kein Grund angegeben",
+        "lostInTransit": "Im Transit verloren",
+        "movementCount": "{count, plural, one {# Bewegung} other {# Bewegungen}}",
+        "lostFound": "Verloren {lost} · gefunden {found}",
+        "incomplete": {
+          "title": "Einige Werte sind nicht endgültig",
+          "body": "{count, plural, one {# Bewegung wurde} other {# Bewegungen wurden}} zu geschätzten Kosten oder ohne erfasste Kosten bewertet. Später eingegebene Kosten für gefundenen Bestand aktualisieren hier seinen Wert."
+        },
+        "partial": {
+          "title": "Summen sind unvollständig",
+          "branch": "Im {date} gibt es mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen nur einen Teil des Monats.",
+          "all": "Im {date} gibt es über alle Filialen mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen nur einen Teil des Monats. Wählen Sie eine Filiale für ihre vollständige Summe.",
+          "some": "Im {date} gibt es über alle Filialen mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen {branch} vollständig und vom Rest nur einen Teil. Wählen Sie eine Filiale für ihre vollständige Summe."
+        },
+        "empty": "Im {date} ging kein Bestand verloren und wurde keiner gefunden.",
+        "reconcile": "Jede Zeile stimmt mit Aktivität überein, gefiltert nach derselben Filiale, demselben Monat, derselben Art und demselben Grund.",
+        "kinds": {
+          "write_off": "Abschreibung",
+          "adjust": "Bestandsanpassung",
+          "count": "Inventur",
+          "lot_adjustment": "Chargenanpassung",
+          "transfer_short": "Transferfehlmenge",
+          "correction": "Korrektur"
+        },
+        "reasons": {
+          "damaged": "Beschädigt",
+          "expired": "Abgelaufen",
+          "lost": "Verloren",
+          "found": "Gefunden",
+          "other": "Sonstiges",
+          "unrecorded_use": "Verbraucht, nicht erfasst",
+          "entry_error": "Eingabefehler",
+          "verified_count": "Bestätigte Zählung",
+          "count_variance": "Zähldifferenz",
+          "verified_lot_count": "Bestätigte Chargenzählung",
+          "correction": "Korrektur",
+          "opening_stock": "Anfangsbestand"
         }
       },
       "compare": {
