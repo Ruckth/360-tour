@@ -1816,6 +1816,56 @@
           "resumed": "La valutazione delle giacenze esistenti è ripresa.",
           "failed": "Impossibile riprendere. Riprova."
         }
+      },
+      "compare": {
+        "tab": "Tutte le filiali",
+        "gridLabel": "Magazzino di ogni filiale che puoi vedere",
+        "filtersLabel": "Filtri di tutte le filiali",
+        "filters": {
+          "all": "Tutti gli articoli",
+          "low": "Basso o esaurito",
+          "out": "Esaurito"
+        },
+        "reorderNote": "Mostra gli articoli con punto di riordino, come Giacenze.",
+        "searchLabel": "Cerca in tutte le filiali per nome o SKU",
+        "searchPlaceholder": "Cerca nome articolo o SKU…",
+        "itemHeading": "Articolo e SKU",
+        "incoming": "+{count} in arrivo",
+        "incomingMore": "+{count}+ in arrivo",
+        "status": {
+          "negative": "Negativo",
+          "out": "Esaurito",
+          "low": "Basso",
+          "recount": "Da ricontare"
+        },
+        "cellLabel": "{product} a {branch}: {onHand} in giacenza, {incoming} in arrivo. Apri articolo.",
+        "loading": "Caricamento di tutte le filiali",
+        "empty": "Nessun articolo attivo da confrontare.",
+        "emptySearch": "Nessun articolo attivo corrisponde a “{search}”.",
+        "emptyLow": "Nessun articolo è al punto di riordino o sotto nelle tue filiali.",
+        "emptyOut": "Nessun articolo con punto di riordino è esaurito nelle tue filiali.",
+        "emptyMore": "Per ora niente tra gli articoli controllati.",
+        "clearSearch": "Cancella ricerca",
+        "keepLooking": "Continua a cercare",
+        "loadMore": "Carica altri articoli",
+        "capped": "Mostrate {count} filiali in ordine di nome. Le altre filiali che puoi vedere non sono mostrate.",
+        "transitMore": "Alcune filiali hanno molti trasferimenti in transito, quindi le unità in arrivo possono essere più di quelle mostrate.",
+        "unavailable": "Tutte le filiali compare solo se hai un ruolo di magazzino in almeno due filiali.",
+        "backToCatalog": "Torna al catalogo",
+        "sheet": {
+          "at": "A {branch}",
+          "onHand": "Giacenza",
+          "onOrder": "Su ordini aperti",
+          "inTransit": "In transito qui",
+          "reorderPoint": "Punto di riordino",
+          "incomingTotal": "{count} in arrivo qui: ordini aperti più trasferimenti in viaggio.",
+          "incomingTotalMore": "{count} in arrivo qui, o più: alcuni trasferimenti in viaggio non sono contati.",
+          "openInBalances": "Apri nelle Giacenze di {branch}",
+          "transferTitle": "Richiedi un trasferimento",
+          "transferHelp": "Crea una bozza di trasferimento verso {branch} da una filiale con scorte in eccesso. Nulla si muove finché non viene inviato.",
+          "transferFrom": "Da {origin} · {spare} in eccesso",
+          "noSpare": "Nessuna filiale da cui puoi inviare ha scorte sopra il punto di riordino."
+        }
       }
     },
     "calendar": {

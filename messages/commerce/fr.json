@@ -1816,6 +1816,56 @@
           "resumed": "La valorisation du stock existant a repris.",
           "failed": "Impossible de reprendre. Réessayez."
         }
+      },
+      "compare": {
+        "tab": "Toutes les succursales",
+        "gridLabel": "Stock de chaque succursale que vous pouvez consulter",
+        "filtersLabel": "Filtres de toutes les succursales",
+        "filters": {
+          "all": "Tous les articles",
+          "low": "Bas ou épuisé",
+          "out": "Rupture de stock"
+        },
+        "reorderNote": "Liste les articles avec un point de commande, comme Soldes de stock.",
+        "searchLabel": "Rechercher dans toutes les succursales par nom ou SKU",
+        "searchPlaceholder": "Rechercher un nom d'article ou un SKU…",
+        "itemHeading": "Article et SKU",
+        "incoming": "+{count} attendus",
+        "incomingMore": "+{count}+ attendus",
+        "status": {
+          "negative": "Négatif",
+          "out": "Épuisé",
+          "low": "Bas",
+          "recount": "Recomptage requis"
+        },
+        "cellLabel": "{product} à {branch} : {onHand} en stock, {incoming} attendus. Ouvrir l'article.",
+        "loading": "Chargement de toutes les succursales",
+        "empty": "Aucun article actif à comparer.",
+        "emptySearch": "Aucun article actif ne correspond à « {search} ».",
+        "emptyLow": "Aucun article n'est au point de commande ou en dessous dans vos succursales.",
+        "emptyOut": "Aucun article avec un point de commande n'est en rupture dans vos succursales.",
+        "emptyMore": "Rien pour l'instant parmi les articles vérifiés.",
+        "clearSearch": "Effacer la recherche",
+        "keepLooking": "Continuer la recherche",
+        "loadMore": "Charger plus d'articles",
+        "capped": "{count} succursales affichées par ordre alphabétique. Les autres succursales que vous pouvez consulter ne sont pas affichées.",
+        "transitMore": "Certaines succursales ont beaucoup de transferts en transit : les unités attendues peuvent être plus nombreuses que ce qui est affiché.",
+        "unavailable": "Toutes les succursales n'apparaît que si vous avez un rôle de stock dans au moins deux succursales.",
+        "backToCatalog": "Retour au catalogue",
+        "sheet": {
+          "at": "À {branch}",
+          "onHand": "En stock",
+          "onOrder": "Sur commandes ouvertes",
+          "inTransit": "En transit vers ici",
+          "reorderPoint": "Point de commande",
+          "incomingTotal": "{count} attendus ici : commandes ouvertes plus transferts en route.",
+          "incomingTotalMore": "{count} attendus ici, ou plus : certains transferts en route ne sont pas comptés.",
+          "openInBalances": "Ouvrir dans les stocks de {branch}",
+          "transferTitle": "Demander un transfert",
+          "transferHelp": "Créez un brouillon de transfert vers {branch} depuis une succursale qui a du stock en trop. Rien ne bouge avant l'envoi.",
+          "transferFrom": "Depuis {origin} · {spare} en trop",
+          "noSpare": "Aucune succursale depuis laquelle vous pouvez envoyer n'a de stock au-dessus de son point de commande."
+        }
       }
     },
     "calendar": {

@@ -15,6 +15,25 @@ export function reorderAlert(onHand: number, reorderPoint: number): 'low' | 'out
   return isLowStock(onHand, reorderPoint) ? 'low' : null;
 }
 
+type BalanceReading = { hasBalance: boolean; onHand: number; reorderPoint?: number };
+
+/**
+ * How a branch's balance reads on Balances: Negative or Out below one unit, Low at or under its reorder point. An item never
+ * stocked at the branch (no balance row) reads as nothing: it is not low or out, it has not started.
+ */
+export function balanceStatus({ hasBalance, onHand, reorderPoint }: BalanceReading): 'negative' | 'out' | 'low' | null {
+  if (!hasBalance) return null;
+  if (onHand < 0) return 'negative';
+  if (onHand === 0) return 'out';
+  return isLowStock(onHand, reorderPoint) ? 'low' : null;
+}
+
+/** `reorderAlert` for a branch's balance: only with a balance row and a reorder point, as Balances' Low stock view lists it. */
+export function balanceAlert(balance: BalanceReading): 'low' | 'out' | null {
+  const status = balance.reorderPoint === undefined ? null : balanceStatus(balance);
+  return status === null ? null : status === 'low' ? 'low' : 'out';
+}
+
 /**
  * A base-unit quantity as staff read it: "1,500 ml", "12 units" for an item that orders in packs (or when `word`
  * asks for one), and a bare "12" for a plain item with no unit or pack. The browser's `formatUnits` uses the same

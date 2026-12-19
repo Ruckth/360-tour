@@ -12,10 +12,13 @@ let live = false;
 let currentParams = initialParams;
 // Each live navigation lands at once. A push moves to the next history entry; a replace keeps it.
 let settledEntry = 0;
+// A fixture may make them land later, as the router's do (it commits a search update through a transition).
+let commitDelayMs = 0;
 const listeners = new Set<() => void>();
 
-export function enableLiveNavigation() {
+export function enableLiveNavigation(options: { commitDelayMs?: number } = {}) {
   live = true;
+  commitDelayMs = options.commitDelayMs ?? 0;
 }
 
 type LeaveAttempt = { pathChanges: boolean; changedSearch: string[] };
@@ -42,6 +45,7 @@ async function navigate(href: string, options: { ignoreBlocker?: boolean } = {},
   document.body.dataset.navigation = href;
   window.dispatchEvent(new CustomEvent("fixture-navigation", { detail: href }));
   if (!live) return;
+  if (commitDelayMs) await new Promise((resolve) => setTimeout(resolve, commitDelayMs));
   currentParams = new URL(href, location.origin).searchParams;
   if (push) settledEntry += 1;
   listeners.forEach((listener) => listener());

@@ -1816,6 +1816,56 @@
           "resumed": "Die Bewertung des vorhandenen Bestands läuft wieder.",
           "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
         }
+      },
+      "compare": {
+        "tab": "Alle Filialen",
+        "gridLabel": "Bestand in jeder Filiale, die Sie sehen dürfen",
+        "filtersLabel": "Filter für alle Filialen",
+        "filters": {
+          "all": "Alle Artikel",
+          "low": "Niedrig oder leer",
+          "out": "Nicht vorrätig"
+        },
+        "reorderNote": "Zeigt Artikel mit Meldebestand, wie die Bestandsübersicht.",
+        "searchLabel": "Alle Filialen nach Name oder SKU durchsuchen",
+        "searchPlaceholder": "Artikelname oder SKU suchen…",
+        "itemHeading": "Artikel & SKU",
+        "incoming": "+{count} unterwegs",
+        "incomingMore": "+{count}+ unterwegs",
+        "status": {
+          "negative": "Negativ",
+          "out": "Leer",
+          "low": "Niedrig",
+          "recount": "Nachzählung nötig"
+        },
+        "cellLabel": "{product} in {branch}: {onHand} auf Lager, {incoming} unterwegs. Artikel öffnen.",
+        "loading": "Alle Filialen werden geladen",
+        "empty": "Keine aktiven Artikel zum Vergleichen.",
+        "emptySearch": "Kein aktiver Artikel passt zu „{search}“.",
+        "emptyLow": "In Ihren Filialen liegt kein Artikel auf oder unter dem Meldebestand.",
+        "emptyOut": "In Ihren Filialen ist kein Artikel mit Meldebestand ausverkauft.",
+        "emptyMore": "Bisher nichts unter den geprüften Artikeln.",
+        "clearSearch": "Suche löschen",
+        "keepLooking": "Weitersuchen",
+        "loadMore": "Weitere Artikel laden",
+        "capped": "{count} Filialen in alphabetischer Reihenfolge. Weitere Filialen, die Sie sehen dürfen, werden nicht angezeigt.",
+        "transitMore": "Einige Filialen haben viele Umlagerungen unterwegs, daher kann die Menge unterwegs höher sein als angezeigt.",
+        "unavailable": "„Alle Filialen“ erscheint nur, wenn Sie in mindestens zwei Filialen eine Lagerrolle haben.",
+        "backToCatalog": "Zurück zum Katalog",
+        "sheet": {
+          "at": "In {branch}",
+          "onHand": "Auf Lager",
+          "onOrder": "In offenen Bestellungen",
+          "inTransit": "Hierher unterwegs",
+          "reorderPoint": "Meldebestand",
+          "incomingTotal": "{count} unterwegs hierher: offene Bestellungen plus Umlagerungen auf dem Weg.",
+          "incomingTotalMore": "{count} oder mehr unterwegs hierher: manche Umlagerungen auf dem Weg sind nicht mitgezählt.",
+          "openInBalances": "In der Bestandsübersicht von {branch} öffnen",
+          "transferTitle": "Umlagerung anfragen",
+          "transferHelp": "Entwurf einer Umlagerung nach {branch} aus einer Filiale mit überschüssigem Bestand anlegen. Erst mit dem Absenden wird Ware bewegt.",
+          "transferFrom": "Aus {origin} · {spare} übrig",
+          "noSpare": "Keine Filiale, aus der Sie senden dürfen, hat Bestand über dem Meldebestand."
+        }
       }
     },
     "calendar": {

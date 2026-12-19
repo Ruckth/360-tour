@@ -1816,6 +1816,56 @@
           "resumed": "La valoración del stock existente se reanudó.",
           "failed": "No se pudo reanudar. Inténtalo de nuevo."
         }
+      },
+      "compare": {
+        "tab": "Todas las sucursales",
+        "gridLabel": "Stock en cada sucursal que puedes ver",
+        "filtersLabel": "Filtros de todas las sucursales",
+        "filters": {
+          "all": "Todos los artículos",
+          "low": "Bajo o agotado",
+          "out": "Agotado"
+        },
+        "reorderNote": "Muestra los artículos con punto de pedido, igual que Existencias.",
+        "searchLabel": "Buscar en todas las sucursales por nombre o SKU",
+        "searchPlaceholder": "Buscar nombre de artículo o SKU…",
+        "itemHeading": "Artículo y SKU",
+        "incoming": "+{count} por llegar",
+        "incomingMore": "+{count}+ por llegar",
+        "status": {
+          "negative": "Negativo",
+          "out": "Agotado",
+          "low": "Bajo",
+          "recount": "Requiere recuento"
+        },
+        "cellLabel": "{product} en {branch}: {onHand} en existencia, {incoming} por llegar. Abrir artículo.",
+        "loading": "Cargando todas las sucursales",
+        "empty": "No hay artículos activos que comparar.",
+        "emptySearch": "Ningún artículo activo coincide con «{search}».",
+        "emptyLow": "Ningún artículo está en su punto de pedido o por debajo en tus sucursales.",
+        "emptyOut": "Ningún artículo con punto de pedido está agotado en tus sucursales.",
+        "emptyMore": "Aún nada entre los artículos revisados.",
+        "clearSearch": "Borrar búsqueda",
+        "keepLooking": "Seguir buscando",
+        "loadMore": "Cargar más artículos",
+        "capped": "Se muestran {count} sucursales por orden de nombre. Las demás sucursales que puedes ver no aparecen.",
+        "transitMore": "Algunas sucursales tienen muchos traspasos en tránsito, así que las unidades por llegar pueden ser más de las que se muestran.",
+        "unavailable": "Todas las sucursales solo aparece si tienes un rol de stock en dos o más sucursales.",
+        "backToCatalog": "Volver al catálogo",
+        "sheet": {
+          "at": "En {branch}",
+          "onHand": "En existencia",
+          "onOrder": "En pedidos abiertos",
+          "inTransit": "En tránsito hacia aquí",
+          "reorderPoint": "Punto de pedido",
+          "incomingTotal": "{count} por llegar aquí: pedidos abiertos más traspasos en camino.",
+          "incomingTotalMore": "{count} por llegar aquí, o más: algunos traspasos en camino no se cuentan.",
+          "openInBalances": "Abrir en Existencias de {branch}",
+          "transferTitle": "Solicitar un traspaso",
+          "transferHelp": "Crea un borrador de traspaso a {branch} desde una sucursal con stock de sobra. Nada se mueve hasta que se envíe.",
+          "transferFrom": "Desde {origin} · {spare} de sobra",
+          "noSpare": "Ninguna sucursal desde la que puedas enviar tiene stock por encima de su punto de pedido."
+        }
       }
     },
     "calendar": {

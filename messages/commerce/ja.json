@@ -1816,6 +1816,56 @@
           "resumed": "既存在庫の評価を再開しました。",
           "failed": "再開できませんでした。もう一度お試しください。"
         }
+      },
+      "compare": {
+        "tab": "全店舗",
+        "gridLabel": "閲覧できるすべての店舗の在庫",
+        "filtersLabel": "全店舗の絞り込み",
+        "filters": {
+          "all": "すべての商品",
+          "low": "少ない・なし",
+          "out": "在庫切れ"
+        },
+        "reorderNote": "在庫一覧と同じく、発注点が設定された商品を表示します。",
+        "searchLabel": "名前またはSKUで全店舗を検索",
+        "searchPlaceholder": "商品名またはSKUを検索…",
+        "itemHeading": "商品とSKU",
+        "incoming": "+{count} 入荷予定",
+        "incomingMore": "+{count}+ 入荷予定",
+        "status": {
+          "negative": "マイナス",
+          "out": "なし",
+          "low": "少ない",
+          "recount": "再棚卸が必要"
+        },
+        "cellLabel": "{product}、{branch}：在庫 {onHand}、入荷予定 {incoming}。商品を開く。",
+        "loading": "全店舗を読み込み中",
+        "empty": "比較できる有効な商品がありません。",
+        "emptySearch": "「{search}」に一致する有効な商品はありません。",
+        "emptyLow": "お客様の店舗に、発注点以下の商品はありません。",
+        "emptyOut": "お客様の店舗に、発注点が設定された在庫切れの商品はありません。",
+        "emptyMore": "これまでに確認した商品には該当がありません。",
+        "clearSearch": "検索をクリア",
+        "keepLooking": "さらに探す",
+        "loadMore": "さらに商品を読み込む",
+        "capped": "名前順に {count} 店舗を表示しています。閲覧できる他の店舗は表示されていません。",
+        "transitMore": "輸送中の移動が多い店舗があるため、入荷予定の数は表示より多い場合があります。",
+        "unavailable": "「全店舗」は、2店舗以上で在庫の権限がある場合にのみ表示されます。",
+        "backToCatalog": "カタログに戻る",
+        "sheet": {
+          "at": "{branch}",
+          "onHand": "在庫",
+          "onOrder": "未入荷の発注",
+          "inTransit": "ここへ輸送中",
+          "reorderPoint": "発注点",
+          "incomingTotal": "ここへの入荷予定 {count}：未入荷の発注と輸送中の移動の合計。",
+          "incomingTotalMore": "ここへの入荷予定 {count} 以上：輸送中の移動の一部は数えていません。",
+          "openInBalances": "{branch} の在庫一覧で開く",
+          "transferTitle": "移動をリクエスト",
+          "transferHelp": "余剰のある店舗から {branch} への移動の下書きを作成します。送信するまで在庫は動きません。",
+          "transferFrom": "{origin} から · 余剰 {spare}",
+          "noSpare": "送信できる店舗のうち、発注点を超える在庫がある店舗はありません。"
+        }
       }
     },
     "calendar": {
