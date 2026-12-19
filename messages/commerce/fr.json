@@ -2310,7 +2310,8 @@
           "confirmCancel": "Confirmer l’abandon",
           "undo": "Annuler",
           "askAgain": "Redemander"
-        }
+        },
+        "someoneElse": "un autre propriétaire"
       },
       "receipt": {
         "confirmed": "Confirmé à {time} par {by}",
@@ -2349,7 +2350,10 @@
         "already_undone": "Cela a déjà été annulé.",
         "rate_limited": "Trop de cartes à l’instant. Patientez un peu puis réessayez.",
         "not_asker": "Seule la personne qui a demandé ce changement peut le confirmer.",
-        "typed_mismatch": "La saisie ne correspond pas. Saisissez-la exactement comme sur la carte."
+        "typed_mismatch": "La saisie ne correspond pas. Saisissez-la exactement comme sur la carte.",
+        "not_pending": "Cette carte a déjà été traitée, elle ne peut plus être modifiée.",
+        "invalid_args": "Ces informations ne sont pas valides. Vérifiez-les et réessayez.",
+        "invalid_cursor": "Rechargez la liste et réessayez."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."

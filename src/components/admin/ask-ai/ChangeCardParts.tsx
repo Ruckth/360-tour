@@ -5,7 +5,7 @@ import type { Tone } from "@/components/admin/status-tones";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatInstant, formatWhen, reasonText, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
+import { askerName, formatInstant, formatWhen, reasonText, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
 import { minutesLeft, neverRan, type CardState } from "./card-state";
@@ -51,7 +51,7 @@ export function CardHeader({ titleId, change, state, now, format }: {
       <div className="min-w-0 flex-1">
         <h3 id={titleId} className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{title}</h3>
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {taskText(format, change.kind, "domain")} · {t(`ops.${change.op}`)} · {change.mine ? t("card.runsAsYou") : t("card.runsAsOther", { name: change.requesterName })}
+          {taskText(format, change.kind, "domain")} · {t(`ops.${change.op}`)} · {change.mine ? t("card.runsAsYou") : t("card.runsAsOther", { name: askerName(format, change.requesterName) })}
         </p>
       </div>
       <StatusBadge tone={highAsk ? "danger" : badge.tone} label={label} />
@@ -167,7 +167,7 @@ export const CardReceipt = forwardRef<HTMLParagraphElement, { change: AskAiChang
   function CardReceipt({ change, state, now, format }, ref) {
     if (!change.resolvedAt || (state !== "output-available" && state !== "undone" && state !== "output-denied")) return null;
     const key = state === "output-denied" ? "receipt.cancelled" : "receipt.confirmed";
-    const by = change.mine ? format.t("receipt.you") : change.requesterName;
+    const by = change.mine ? format.t("receipt.you") : askerName(format, change.requesterName);
     const Icon = state === "output-denied" ? X : Check;
     return (
       <p ref={ref} tabIndex={-1} role="status" className="flex items-center gap-1.5 rounded text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">

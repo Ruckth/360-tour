@@ -1,4 +1,3 @@
-import type { UndoRefusal } from "convex/shared/staffTasks";
 import type { Id } from "convex/_generated/dataModel";
 import type { AskAiChange } from "@/components/admin/ask-ai/ask-ai-types";
 
@@ -9,7 +8,9 @@ export function serverView(change: AskAiChange) {
     _id: change.id as Id<"staffTaskChanges">, _creationTime: change.createdAt,
     threadId: undefined, replacedBy: undefined, editedFrom: undefined,
     kind: change.kind, op: change.op, source: change.source,
-    card: { rows: [...change.rows, ...(change.typed ? [{ label: change.typed.fieldKey, value: { type: "text" as const, text: change.typed.expected } }] : [])], undo: line, ...(change.typed ? { typedLabel: change.typed.fieldKey } : {}) },
+    card: { rows: [...change.rows], undo: line, ...(change.typed ? { typedLabel: change.typed.fieldKey } : {}) },
+    args: change.args as Record<string, string | number | boolean | null | (string | number)[]> | null,
+    typed: change.typed ? { labelKey: change.typed.fieldKey, expected: change.typed.expected } : null,
     status: change.status, createdAt: change.createdAt, expiresAt: change.expiresAt,
     claimedAt: change.claimedAt ?? undefined, resolvedAt: change.resolvedAt ?? undefined,
     refusal: change.refusal?.reasonKey, cancelReason: change.cancelReason ?? undefined,
@@ -18,7 +19,9 @@ export function serverView(change: AskAiChange) {
     progress: change.progress ? { step: 1, updatedAt: change.progressAt ?? 0, rows: [...change.progress] } : undefined,
     undoOf: (change.undoOf ?? undefined) as Id<"staffTaskChanges"> | undefined,
     undoneBy: (change.undoneBy ?? undefined) as Id<"staffTaskChanges"> | undefined,
-    requesterEmail: change.requesterName, mine: change.mine,
-    undo: change.undoable ? { ok: true as const } : { ok: false as const, reason: (change.undoRefusal?.reasonKey ?? "not_done") as UndoRefusal },
+    requesterName: change.requesterName, mine: change.mine,
+    // The payload's presence and time limit, which the page runs through the shared undo rule (a refusal of "window_passed" is a limit already past).
+    undo: change.undoable ? (change.undo.kind === "until" ? { until: change.undo.until } : {})
+      : change.undoRefusal?.reasonKey === "window_passed" ? { until: 1 } : null,
   };
 }

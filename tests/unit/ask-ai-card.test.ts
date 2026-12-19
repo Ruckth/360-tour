@@ -165,6 +165,11 @@ describe("card states", () => {
     expect(text()).toContain("Part of it may have run");
   });
 
+  it("a card whose asker has no name reads \"another owner\"", async () => {
+    await card({ change: change({ mine: false, requesterName: null }) });
+    expect(text()).toContain("Runs as another owner (Owner)");
+  });
+
   it("someone else's card shows its rows and who asked, with nothing for this person to press", async () => {
     await card({ change: change({ mine: false, requesterName: "Dao" }), ...calls() });
     expect(text()).toContain("Runs as Dao (Owner)");

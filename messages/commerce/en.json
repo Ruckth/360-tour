@@ -2310,7 +2310,8 @@
           "confirmCancel": "Confirm cancel",
           "undo": "Undo",
           "askAgain": "Ask again"
-        }
+        },
+        "someoneElse": "another owner"
       },
       "receipt": {
         "confirmed": "Confirmed {time} by {by}",
@@ -2349,7 +2350,10 @@
         "already_undone": "This was already undone.",
         "rate_limited": "Too many cards just now. Wait a little and try again.",
         "not_asker": "Only the person who asked for this change can confirm it.",
-        "typed_mismatch": "That does not match. Type it exactly as shown on the card."
+        "typed_mismatch": "That does not match. Type it exactly as shown on the card.",
+        "not_pending": "This card was already decided, so it can't be edited.",
+        "invalid_args": "Those details are not valid. Check them and try again.",
+        "invalid_cursor": "Reload the list and try again."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

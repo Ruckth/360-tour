@@ -2310,7 +2310,8 @@
           "confirmCancel": "Abbruch bestätigen",
           "undo": "Rückgängig",
           "askAgain": "Neu anfragen"
-        }
+        },
+        "someoneElse": "ein anderer Inhaber"
       },
       "receipt": {
         "confirmed": "Bestätigt {time} von {by}",
@@ -2349,7 +2350,10 @@
         "already_undone": "Das wurde schon rückgängig gemacht.",
         "rate_limited": "Gerade zu viele Karten. Warten Sie kurz und versuchen Sie es erneut.",
         "not_asker": "Nur die Person, die diese Änderung angefragt hat, kann sie bestätigen.",
-        "typed_mismatch": "Das stimmt nicht überein. Bitte genau so eingeben, wie es auf der Karte steht."
+        "typed_mismatch": "Das stimmt nicht überein. Bitte genau so eingeben, wie es auf der Karte steht.",
+        "not_pending": "Über diese Karte wurde schon entschieden, daher lässt sie sich nicht mehr bearbeiten.",
+        "invalid_args": "Diese Angaben sind ungültig. Bitte prüfen und erneut versuchen.",
+        "invalid_cursor": "Liste neu laden und erneut versuchen."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

@@ -43,6 +43,7 @@ vi.mock("convex/react", () => ({
 }));
 
 const NOW = Date.now();
+const OWNER = { isOwner: true };
 const task: AskAiTask = { kind: "resume_waiting_email", op: "run", impact: "normal", undo: "none", ownerOnly: true, typedField: null };
 function change(over: Partial<AskAiChange> = {}): AskAiChange {
   return {
@@ -152,17 +153,29 @@ describe("the page", () => {
 });
 
 describe("the server's change view", () => {
-  it("maps onto the page's change: impact and typed value from the card, Undo from the server's eligibility", () => {
+  it("maps onto the page's change: impact and typed value from the card, Undo from the shared rule", () => {
     const plain = change({ status: "confirmed", resolvedAt: NOW, undoable: true });
-    expect(toAskAiChange(serverView(plain))).toEqual({ ...plain, impact: "normal" });
+    expect(toAskAiChange(serverView(plain), OWNER, NOW)).toEqual({ ...plain, impact: "normal" });
     const high = change({ typed: { fieldKey: "sku", expected: "RD-1182" }, undo: { kind: "until", until: NOW + 86_400_000 } });
-    const mapped = toAskAiChange(serverView(high));
+    const mapped = toAskAiChange(serverView(high), OWNER, NOW);
     expect(mapped.impact).toBe("high");
     expect(mapped.typed).toEqual({ fieldKey: "sku", expected: "RD-1182" });
     expect(mapped.undo).toEqual(high.undo);
-    const refused = toAskAiChange(serverView(change({ status: "confirmed", undoRefusal: { reasonKey: "window_passed" } })));
+    const refused = toAskAiChange(serverView(change({ status: "confirmed", resolvedAt: NOW, undoRefusal: { reasonKey: "window_passed" } })), OWNER, NOW);
     expect(refused.undoable).toBe(false);
     expect(refused.undoRefusal).toEqual({ reasonKey: "window_passed" });
+  });
+
+  it("runs Undo's rule in the browser: the clock closes a time limit, and a non-owner may undo only their own", () => {
+    const done = change({ status: "confirmed", resolvedAt: NOW, undoable: true, undo: { kind: "until", until: NOW + 60_000 } });
+    expect(toAskAiChange(serverView(done), OWNER, NOW).undoable).toBe(true);
+    const later = toAskAiChange(serverView(done), OWNER, NOW + 61_000);
+    expect(later.undoable).toBe(false);
+    expect(later.undoRefusal).toEqual({ reasonKey: "window_passed" });
+    const theirs = change({ status: "confirmed", resolvedAt: NOW, undoable: true, mine: false, requesterName: null });
+    expect(toAskAiChange(serverView(theirs), OWNER, NOW).undoable).toBe(true);
+    expect(toAskAiChange(serverView(theirs), { isOwner: false }, NOW).undoRefusal).toEqual({ reasonKey: "not_allowed" });
+    expect(toAskAiChange(serverView(theirs), OWNER, NOW).requesterName).toBeNull();
   });
 });
 

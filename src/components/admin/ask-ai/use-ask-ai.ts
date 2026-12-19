@@ -1,7 +1,8 @@
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import type { CardValue } from "convex/shared/staffTasks";
+import { undoEligibility } from "convex/shared/staffTasks";
 import { useCallback, useMemo } from "react";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { AskAiChange, AskAiTask, UndoPolicy } from "./ask-ai-types";
@@ -22,18 +23,6 @@ const taskList = api.concierge.staffTasks.catalog.list;
 
 type ChangeView = NonNullable<FunctionReturnType<typeof get>>;
 
-/** The text a person types to confirm a high-impact card: the value of the row the card names. */
-function typedText(value: CardValue | undefined): string | null {
-  switch (value?.type) {
-    case "text": return value.text;
-    case "sku": return value.sku;
-    case "method": return value.method;
-    case "date": return value.date;
-    case "count": return String(value.count);
-    default: return null;
-  }
-}
-
 function undoPolicy(undo: ChangeView["card"]["undo"]): UndoPolicy {
   switch (undo.type) {
     case "undoable": return { kind: "reverse" };
@@ -42,11 +31,21 @@ function undoPolicy(undo: ChangeView["card"]["undo"]): UndoPolicy {
   }
 }
 
-/** One change as the server shows it to this person, as the page's view-model. Nothing here decides anything. */
-export function toAskAiChange(view: ChangeView): AskAiChange {
+/**
+ * One change as the server shows it to this person, as the page's view-model. Whether Undo is open is the shared
+ * `undoEligibility` rule run here on the server's fields and the browser's clock (the server enforces it again).
+ */
+export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, now: number): AskAiChange {
   const { card } = view;
-  const typedRow = card.typedLabel === undefined ? undefined : card.rows.find((row) => row.label === card.typedLabel);
-  const expected = typedText(typedRow?.value);
+  const eligibility = undoEligibility({
+    status: view.status,
+    expiresAt: view.expiresAt,
+    claimedAt: view.claimedAt,
+    progress: view.progress,
+    undoneBy: view.undoneBy,
+    resolvedAt: view.resolvedAt,
+    undo: view.undo,
+  }, { mine: view.mine, isOwner: viewer.isOwner }, now);
   return {
     id: view._id,
     kind: view.kind,
@@ -61,27 +60,31 @@ export function toAskAiChange(view: ChangeView): AskAiChange {
     claimedAt: view.claimedAt ?? null,
     progressAt: view.progress?.updatedAt ?? null,
     resolvedAt: view.resolvedAt ?? null,
-    requesterName: view.requesterEmail,
+    requesterName: view.requesterName,
     mine: view.mine,
     source: view.source,
     undoOf: view.undoOf ?? null,
     undoneBy: view.undoneBy ?? null,
     undo: undoPolicy(card.undo),
-    undoable: view.undo.ok,
-    undoRefusal: view.undo.ok ? null : { reasonKey: view.undo.reason },
+    undoable: eligibility.ok,
+    undoRefusal: eligibility.ok ? null : { reasonKey: eligibility.reason },
     cancelReason: view.cancelReason ?? null,
     refusal: view.refusal ? { reasonKey: view.refusal } : null,
-    typed: card.typedLabel !== undefined && expected !== null ? { fieldKey: card.typedLabel, expected } : null,
-    // The server keeps the request on the change but does not send it to the browser; a task's form supplies it.
-    args: null,
+    typed: view.typed ? { fieldKey: view.typed.labelKey, expected: view.typed.expected } : null,
+    args: view.args,
   };
 }
 
-/** This person's changes from the last 30 days, newest first; undefined while the first page loads. */
-export function useAskAiChanges() {
+/**
+ * Every owner's changes from the last 30 days, newest first; undefined while the first page loads. The query's
+ * arguments never change, so "Show more" continues the same list (the server carries its cutoff in the cursor).
+ * `now` re-checks which changes can still be undone as time passes.
+ */
+export function useAskAiChanges(now: number) {
+  const isOwner = useStaffAccess().role === "owner";
   const page = usePaginatedQuery(recent, {}, { initialNumItems: 30 });
   const { results, status, loadMore } = page;
-  const changes = useMemo(() => (status === "LoadingFirstPage" ? undefined : results.map(toAskAiChange)), [results, status]);
+  const changes = useMemo(() => (status === "LoadingFirstPage" ? undefined : results.map((view) => toAskAiChange(view, { isOwner }, now))), [results, status, isOwner, now]);
   return {
     changes,
     canLoadMore: status === "CanLoadMore",
@@ -91,9 +94,10 @@ export function useAskAiChanges() {
 }
 
 /** One change by id (any owner may open any change): undefined while it loads, null when there is none. */
-export function useAskAiChange(id: string | null): AskAiChange | null | undefined {
+export function useAskAiChange(id: string | null, now: number): AskAiChange | null | undefined {
+  const isOwner = useStaffAccess().role === "owner";
   const view = useQuery(get, id ? { changeId: id as Id<"staffTaskChanges"> } : "skip");
-  return useMemo(() => (id === null ? null : view === undefined ? undefined : view && toAskAiChange(view)), [id, view]);
+  return useMemo(() => (id === null ? null : view === undefined ? undefined : view && toAskAiChange(view, { isOwner }, now)), [id, view, isOwner, now]);
 }
 
 /** The tasks this person may use, from the server (never decided by the browser). */
