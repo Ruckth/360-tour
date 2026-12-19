@@ -8,10 +8,10 @@ import type { MutationCtx, QueryCtx } from './_generated/server';
 import { appendRecordHistory } from './audit/model';
 import { requireStaff, type StaffActor } from './auth/model';
 import { cancelChange, confirmChange, outcomeNote, prepareChange, prepareUndo, type PrepareRequest } from './concierge/staffTasks/engine';
-import { refuseChangedSince } from './concierge/staffTasks/lifecycle';
+import { finishRunning, refuseChangedSince } from './concierge/staffTasks/lifecycle';
 import { limitMessage } from './concierge/staffTasks/limits';
 import { TASKS, tasksFor } from './concierge/staffTasks/registry';
-import { defineStaffTask, type AnyStaffTask } from './concierge/staffTasks/task';
+import { defineStaffTask, type AnyStaffTask, type TaskReadCtx } from './concierge/staffTasks/task';
 import type { StaffTaskUndo } from './concierge/staffTasks/validators';
 import { createHarness, fixedClock } from './testing/harness';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
@@ -28,7 +28,7 @@ const MANAGER = { email: 'manager@example.com', emailVerified: true, tokenIdenti
 
 // ---------- Fixture: a reversible task on the cashier rules' discount limit (test only, never shipped) ----------
 
-const readRules = (ctx: QueryCtx) => ctx.db.query('cashierRules').withIndex('by_key', q => q.eq('key', 'default')).unique();
+const readRules = (ctx: { db: QueryCtx['db'] }) => ctx.db.query('cashierRules').withIndex('by_key', q => q.eq('key', 'default')).unique();
 const limitRow = (before: number, after: number) => [{ label: 'discountLimit', before: { type: 'count' as const, count: before }, value: { type: 'count' as const, count: after } }];
 const fieldsUndo = (id: string, revisionAfter: number, before: number): StaffTaskUndo =>
   ({ type: 'fields', targets: [{ table: 'cashierRules', id, revisionAfter, before: { discountLimitPercent: before } }] });
@@ -46,7 +46,7 @@ async function writeLimit(ctx: MutationCtx, actor: StaffActor, percent: number, 
 }
 
 const limitReverse = {
-  async preview(ctx: QueryCtx, _actor: StaffActor, undo: StaffTaskUndo) {
+  async preview(ctx: TaskReadCtx, _actor: StaffActor, undo: StaffTaskUndo) {
     const [target] = undo.targets;
     const row = await readRules(ctx);
     if (!row || row._id !== target.id || row.revision !== target.revisionAfter) refuseChangedSince();
@@ -61,10 +61,10 @@ const limitBase = {
   op: 'update' as const, capability: 'settings' as const, ownerOnly: false, offeredToAi: false,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   description: 'Test fixture: set the cashier discount limit.',
-  args: v.object({ percent: v.number(), reference: v.optional(v.string()) }),
-  toolParameters: { type: 'object' as const, properties: { percent: { type: 'number' }, reference: { type: 'string' } }, required: ['percent'], additionalProperties: false },
+  args: v.object({ percent: v.number() }),
+  toolParameters: { type: 'object' as const, properties: { percent: { type: 'number' } }, required: ['percent'], additionalProperties: false },
   readTools: [],
-  async preview(ctx: QueryCtx, _actor: StaffActor, { percent }: { percent: number }) {
+  async preview(ctx: TaskReadCtx, _actor: StaffActor, { percent }: { percent: number }) {
     const row = await readRules(ctx);
     if (!row) refuse('not_found', 'No cashier rules');
     return { rows: limitRow(row.discountLimitPercent, percent), expect: { revision: row.revision } };
@@ -74,8 +74,35 @@ const limitBase = {
   },
 };
 const limitTask = defineStaffTask({ ...limitBase, kind: 'set_discount_limit', impact: 'normal', reverse: limitReverse });
-const typedLimitTask = defineStaffTask({ ...limitBase, kind: 'set_discount_limit_typed', impact: 'high', typedField: 'reference', reverse: limitReverse });
-const tasks: readonly AnyStaffTask[] = [limitTask, typedLimitTask, ...TASKS];
+// High impact: the person types the required `reference` again before Confirm.
+const typedLimitTask = defineStaffTask({
+  ...limitBase, kind: 'set_discount_limit_typed', impact: 'high', typedField: 'reference', reverse: limitReverse,
+  args: v.object({ percent: v.number(), reference: v.string() }),
+  toolParameters: { type: 'object', properties: { percent: { type: 'number' }, reference: { type: 'string' } }, required: ['percent', 'reference'], additionalProperties: false },
+});
+// Offered to the chat but reaching outside the resort: the chat may still not prepare it.
+const openWorldTask = defineStaffTask({
+  ...limitBase, kind: 'set_discount_limit_open', impact: 'normal', reverse: limitReverse, offeredToAi: true,
+  annotations: { ...limitBase.annotations, openWorldHint: true },
+});
+// Bugs the engine must contain: a reversible task that returns no undo, and a preview that tries to write.
+const noUndoTask = defineStaffTask({
+  ...limitBase, kind: 'set_discount_limit_no_undo', impact: 'normal', reverse: limitReverse,
+  async run(ctx: MutationCtx, actor: StaffActor, { percent }: { percent: number }, _expect: unknown, { changeId }: { changeId: Id<'staffTaskChanges'> }) {
+    return { result: (await writeLimit(ctx, actor, percent, changeId)).result };
+  },
+});
+const writingPreviewTask = defineStaffTask({
+  ...limitBase, kind: 'set_discount_limit_sneaky', impact: 'normal', reverse: limitReverse,
+  async preview(ctx: TaskReadCtx, _actor: StaffActor, { percent }: { percent: number }) {
+    const row = (await readRules(ctx))!;
+    // Not possible through the type; a bug (or a cast) reaching for a write is stopped at run time too.
+    const writer = ctx.db as unknown as MutationCtx['db'];
+    await writer.patch(row._id, { discountLimitPercent: percent });
+    return { rows: [], expect: {} };
+  },
+});
+const tasks: readonly AnyStaffTask[] = [limitTask, typedLimitTask, openWorldTask, noUndoTask, writingPreviewTask, ...TASKS];
 
 // ---------- Harness ----------
 
@@ -111,7 +138,8 @@ const engine = (who: Who) => ({
     asActor(who, (ctx, actor) => confirmChange(ctx, actor, { changeId, ...(typed === undefined ? {} : { typed }) }, { tasks })),
   cancel: (changeId: Id<'staffTaskChanges'>, reason?: string) =>
     asActor(who, (ctx, actor) => cancelChange(ctx, actor, { changeId, ...(reason === undefined ? {} : { reason }) })),
-  undo: (changeId: Id<'staffTaskChanges'>) => asActor(who, (ctx, actor) => prepareUndo(ctx, actor, { changeId }, { tasks })),
+  undo: (changeId: Id<'staffTaskChanges'>, extra: { threadId?: Id<'staffAssistantThreads'>; source?: PrepareRequest['source'] } = {}) =>
+    asActor(who, (ctx, actor) => prepareUndo(ctx, actor, { changeId, ...extra }, { tasks })),
 });
 
 const change = (t: T, id: Id<'staffTaskChanges'>) => t.run(async ctx => (await ctx.db.get(id))!);
@@ -120,6 +148,15 @@ const refusal = (code: string) => expect.objectContaining({ data: expect.objectC
 const newThread = (t: T, who: typeof OWNER) => t.run(ctx => ctx.db.insert('staffAssistantThreads', {
   tokenIdentifier: who.tokenIdentifier, email: who.email, title: 'Test', createdAt: Date.now(), updatedAt: Date.now(),
 }));
+/** Turns an owner's grant into a manager's: they keep signing in, but lose owner-only and `settings` tasks. */
+const demoteToManager = (t: T, who: typeof OWNER) => t.run(async ctx => {
+  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', who.tokenIdentifier)).unique();
+  await ctx.db.patch(grant!._id, { role: 'manager', branchIds: [await seedTestBranch(ctx)] });
+});
+const nameGrant = (t: T, who: typeof OWNER, displayName: string) => t.run(async ctx => {
+  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', who.tokenIdentifier)).unique();
+  await ctx.db.patch(grant!._id, { displayName });
+});
 
 // ---------- Prepare and access ----------
 
@@ -138,8 +175,11 @@ describe('Ask AI cards: prepare and access', () => {
     const row = await change(t, changeId);
     expect(row).toMatchObject({ status: 'pending', source: 'menu', op: 'run', requesterEmail: OWNER.email, outcome: { kind: 'shown' }, expiresAt: Date.now() + CHANGE_TTL_MS });
     expect(row.argsDigest).toMatch(/^[0-9a-f]{64}$/);
-    expect(await owner.query(api.concierge.staffTasks.changes.get, { changeId })).toMatchObject({ status: 'pending', mine: true, undo: { ok: false, reason: 'not_done' } });
-    expect(await owner.query(api.concierge.staffTasks.changes.get, { changeId })).not.toHaveProperty('requesterTokenIdentifier');
+    await nameGrant(t, OWNER, '  Kai  ');
+    const view = await owner.query(api.concierge.staffTasks.changes.get, { changeId });
+    expect(view).toMatchObject({ status: 'pending', mine: true, requesterName: 'Kai', undo: null });
+    expect(view).not.toHaveProperty('requesterTokenIdentifier');
+    expect(view).not.toHaveProperty('requesterEmail');
   });
 
   it('refuses managers at every endpoint and a task whose capability the actor lacks', async () => {
@@ -155,7 +195,7 @@ describe('Ask AI cards: prepare and access', () => {
     await expect(engine(manager).prepare({ percent: 2000 })).rejects.toEqual(refusal('not_authorized'));
     await expect(asActor(manager, (ctx, actor) => prepareChange(ctx, actor, { kind: 'resume_waiting_email', args: {}, source: 'menu' }, { tasks }))).rejects.toEqual(refusal('not_authorized'));
     expect(await asActor(manager, async (_ctx, actor) => tasksFor(actor, tasks).map(task => task.kind))).toEqual([]);
-    expect(await asActor(owner, async (_ctx, actor) => tasksFor(actor, tasks).map(task => task.kind))).toEqual(['set_discount_limit', 'set_discount_limit_typed', 'resume_waiting_email']);
+    expect(await asActor(owner, async (_ctx, actor) => tasksFor(actor, tasks).map(task => task.kind))).toEqual(tasks.map(task => task.kind));
     expect(await limit(t)).toBe(1000);
   });
 
@@ -306,7 +346,7 @@ describe('Ask AI cards: undo', () => {
   });
 
   it('allows the maker or any owner within 30 days, and refuses after', async () => {
-    const { t, owner, partner } = await setup();
+    const { owner, partner } = await setup();
     const first = await engine(owner).prepare({ percent: 2500 });
     await engine(owner).confirm(first.changeId);
     // Another owner may undo; only they can confirm their own undo card.
@@ -315,10 +355,15 @@ describe('Ask AI cards: undo', () => {
     await engine(partner).cancel(undo.changeId);
     clock.advance(UNDO_WINDOW_MS + 1);
     await expect(engine(owner).undo(first.changeId)).rejects.toEqual(refusal('window_passed'));
-    const row = await change(t, first.changeId);
-    expect(undoEligibility(row, { tokenIdentifier: MANAGER.tokenIdentifier, role: 'manager' }, row.resolvedAt! + 1)).toEqual({ ok: false, reason: 'not_allowed' });
-    expect(undoEligibility(row, { tokenIdentifier: OTHER_OWNER.tokenIdentifier, role: 'owner' }, row.resolvedAt! + 1)).toEqual({ ok: true });
-    expect(undoEligibility(row, { tokenIdentifier: OWNER.tokenIdentifier, role: 'owner' }, row.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: false, reason: 'window_passed' });
+    // The browser runs the same rule on the change view: raw fields, `mine`, and its own role.
+    const view = (await owner.query(api.concierge.staffTasks.changes.get, { changeId: first.changeId }))!;
+    expect(view).toMatchObject({ mine: true, undo: {} });
+    expect(undoEligibility(view, { mine: false, isOwner: false }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'not_allowed' });
+    expect(undoEligibility(view, { mine: false, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: true });
+    expect(undoEligibility(view, { mine: true, isOwner: false }, view.resolvedAt! + 1)).toEqual({ ok: true });
+    expect(undoEligibility(view, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: false, reason: 'window_passed' });
+    expect(undoEligibility({ ...view, undo: null }, { mine: true, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'irreversible' });
+    expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! + 10 } }, { mine: true, isOwner: true }, view.resolvedAt! + 10)).toEqual({ ok: false, reason: 'window_passed' });
   });
 
   it('refuses to undo an irreversible task or a change that did not run', async () => {
@@ -431,15 +476,42 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
     await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } })).rejects.toEqual(refusal('not_authorized'));
   });
 
-  it('lists only the caller\'s own changes from the last 30 days', async () => {
-    const { owner, partner } = await setup();
+  it('lists every owner\'s changes from the last 30 days, with who asked by name and `mine`', async () => {
+    const { t, owner, partner } = await setup();
+    await nameGrant(t, OWNER, 'Kai');
     const old = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind: 'resume_waiting_email', args: {} } });
     clock.advance(UNDO_WINDOW_MS + 1);
     const fresh = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind: 'resume_waiting_email', args: {} } });
-    await partner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind: 'resume_waiting_email', args: {} } });
+    const theirs = await partner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind: 'resume_waiting_email', args: {} } });
     const { page } = await owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 10, cursor: null } });
-    expect(page.map(row => row._id)).toEqual([fresh.changeId]);
+    expect(page).toEqual([
+      expect.objectContaining({ _id: theirs.changeId, mine: false, requesterName: null }),
+      expect.objectContaining({ _id: fresh.changeId, mine: true, requesterName: 'Kai' }),
+    ]);
     expect(page.map(row => row._id)).not.toContain(old.changeId);
+    for (const row of page) expect(row).not.toHaveProperty('requesterEmail');
+  });
+
+  it('keeps the 30-day range the first page set for every later page, and refuses a tampered cursor', async () => {
+    const { owner } = await setup();
+    const prepare = () => owner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind: 'resume_waiting_email', args: {} } });
+    const oldest = await prepare();
+    clock.advance(86_400_000);
+    const middle = await prepare();
+    const newest = await prepare();
+    const recent = (cursor: string | null) => owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 2, cursor } });
+    const first = await recent(null);
+    expect(first.page.map(row => row._id)).toEqual([newest.changeId, middle.changeId]);
+    // Page 2 loads after `oldest` has left a fresh 30-day window, but it is still inside the first page's.
+    clock.advance(UNDO_WINDOW_MS - 86_400_000 + 60 * 60_000);
+    expect((await recent(null)).page.map(row => row._id)).toEqual([newest.changeId, middle.changeId]);
+    const second = await recent(first.continueCursor);
+    expect(second.page.map(row => row._id)).toEqual([oldest.changeId]);
+    expect(second.isDone).toBe(true);
+    const [cutoff, rest] = [first.continueCursor.slice(0, first.continueCursor.indexOf(':')), first.continueCursor.slice(first.continueCursor.indexOf(':') + 1)];
+    expect(Number(cutoff)).toBeLessThan(Date.now());
+    await expect(recent(`${Date.now() + 60_000}:${rest}`)).rejects.toEqual(refusal('invalid_cursor'));
+    await expect(recent(rest)).rejects.toEqual(refusal('invalid_cursor'));
   });
 
   it('matches typed values exactly, ignoring outer and repeated spaces', () => {
@@ -447,5 +519,124 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
     expect(typedMatches('RD-65', 'rd-65')).toBe(false);
     expect(typedMatches('', '')).toBe(false);
     expect(typedMatches('RD-65', undefined)).toBe(false);
+  });
+});
+
+// ---------- Review round 1: the engine's own guards ----------
+
+describe('Ask AI cards: engine guards', () => {
+  it('lets the chat prepare only tasks offered to it that stay inside the resort', async () => {
+    const { t, owner } = await setup();
+    const threadId = await newThread(t, OWNER);
+    await expect(engine(owner).prepare({ percent: 2000 }, { source: 'assistant', threadId })).rejects.toEqual(refusal('not_offered_to_ai'));
+    await expect(engine(owner).prepare({ percent: 2000 }, { kind: 'set_discount_limit_open', source: 'assistant', threadId })).rejects.toEqual(refusal('not_offered_to_ai'));
+    const { changeId } = await engine(owner).prepare({ percent: 2000 });
+    await engine(owner).confirm(changeId);
+    await expect(engine(owner).undo(changeId, { source: 'assistant', threadId })).rejects.toEqual(refusal('not_offered_to_ai'));
+    // The menu may still prepare both, and the chat the pilot.
+    await expect(engine(owner).prepare({ percent: 2100 }, { kind: 'set_discount_limit_open' })).resolves.toMatchObject({ changeId: expect.any(String) });
+    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } })).resolves.toMatchObject({ changeId: expect.any(String) });
+  });
+
+  it('refuses AI cards during maintenance with the access builders\' code', async () => {
+    const { t } = await setup();
+    const threadId = await newThread(t, OWNER);
+    vi.stubEnv('ARCH_RESET_PAUSED', '1');
+    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } })).rejects.toEqual(refusal('MAINTENANCE'));
+  });
+
+  it('rolls back a reversible task that finishes without its undo payload, at Confirm and in a continuation', async () => {
+    const { t, owner } = await setup();
+    const { changeId } = await engine(owner).prepare({ percent: 2500 }, { kind: 'set_discount_limit_no_undo' });
+    await expect(engine(owner).confirm(changeId)).rejects.toThrow('without its undo payload');
+    expect((await change(t, changeId)).status).toBe('pending');
+    expect(await limit(t)).toBe(1000);
+    const running = await engine(owner).prepare({ percent: 2600 });
+    await t.run(ctx => ctx.db.patch(running.changeId, { status: 'running', claimedAt: Date.now(), progress: { step: 1, updatedAt: Date.now(), rows: [], state: {} } }));
+    await expect(t.run(async ctx => await finishRunning(ctx, (await ctx.db.get(running.changeId))!, { result: { rows: [] } }))).rejects.toThrow('without its undo payload');
+    expect((await change(t, running.changeId)).status).toBe('running');
+  });
+
+  it('refuses a high-impact card whose typed value is missing or blank', async () => {
+    const { owner } = await setup();
+    const typed = (args: Record<string, unknown>) => engine(owner).prepare(args, { kind: 'set_discount_limit_typed' });
+    await expect(typed({ percent: 2500 })).rejects.toEqual(refusal('invalid_args'));
+    await expect(typed({ percent: 2500, reference: '' })).rejects.toEqual(refusal('invalid_args'));
+    await expect(typed({ percent: 2500, reference: ' \u3000 \t' })).rejects.toEqual(refusal('invalid_args'));
+    await expect(typed({ percent: 2500, reference: 'RD-1' })).resolves.toMatchObject({ card: { typedLabel: 'reference' } });
+  });
+
+  it('edits only a card that is still pending', async () => {
+    const { owner } = await setup();
+    const confirmed = await engine(owner).prepare({ percent: 2500 });
+    await engine(owner).confirm(confirmed.changeId);
+    await expect(engine(owner).prepare({ percent: 2600 }, { editOf: confirmed.changeId })).rejects.toEqual(refusal('not_pending'));
+    const cancelled = await engine(owner).prepare({ percent: 2700 });
+    await engine(owner).cancel(cancelled.changeId);
+    await expect(engine(owner).prepare({ percent: 2800 }, { editOf: cancelled.changeId })).rejects.toEqual(refusal('not_pending'));
+  });
+
+  it('runs previews on a read-only context: a preview that writes fails and writes nothing', async () => {
+    const { t, owner } = await setup();
+    await expect(engine(owner).prepare({ percent: 2500 }, { kind: 'set_discount_limit_sneaky' })).rejects.toThrow('Task previews only read');
+    expect(await limit(t)).toBe(1000);
+    expect(await t.run(ctx => ctx.db.query('staffTaskChanges').collect())).toEqual([]);
+  });
+
+  it('binds an undo card to the change it reverses (undoOf is in the digest)', async () => {
+    const { t, owner } = await setup();
+    const first = await engine(owner).prepare({ percent: 2500 });
+    await engine(owner).confirm(first.changeId);
+    const other = await engine(owner).prepare({ percent: 2600 });
+    await engine(owner).confirm(other.changeId);
+    const undo = await engine(owner).undo(other.changeId);
+    await t.run(ctx => ctx.db.patch(undo.changeId, { undoOf: first.changeId }));
+    expect(await engine(owner).confirm(undo.changeId)).toEqual({ status: 'failed', refusal: 'digest_mismatch' });
+    expect(await limit(t)).toBe(2600);
+    expect((await change(t, first.changeId)).undoneBy).toBeUndefined();
+  });
+
+  // Each of the next four fails if its engine check is removed (checked by hand when written):
+  // requireTaskAccess in confirmChange, requireTaskAccess in prepareUndo, the undo rule re-run at Confirm.
+  it('stops a Confirm when the asker lost the task\'s capability after preparing it', async () => {
+    const { t, owner } = await setup();
+    const { changeId } = await engine(owner).prepare({ percent: 2500 });
+    await demoteToManager(t, OWNER);
+    await expect(engine(owner).confirm(changeId)).rejects.toEqual(refusal('not_authorized'));
+    expect((await change(t, changeId)).status).toBe('pending');
+    expect(await limit(t)).toBe(1000);
+  });
+
+  it('stops an undo by the maker once they lost the task\'s capability', async () => {
+    const { t, owner } = await setup();
+    const { changeId } = await engine(owner).prepare({ percent: 2500 });
+    await engine(owner).confirm(changeId);
+    await demoteToManager(t, OWNER);
+    await expect(engine(owner).undo(changeId)).rejects.toEqual(refusal('not_authorized'));
+    expect(await t.run(async ctx => (await ctx.db.query('staffTaskChanges').collect()).length)).toBe(1);
+  });
+
+  it('re-runs the undo rule at Confirm: a second undo card for the same change goes stale', async () => {
+    const { t, owner } = await setup();
+    const { changeId } = await engine(owner).prepare({ percent: 2500 });
+    await engine(owner).confirm(changeId);
+    // Two pending undo cards for one change, in two threads (so neither replaces the other).
+    const one = await engine(owner).undo(changeId, { threadId: await newThread(t, OWNER) });
+    const two = await engine(owner).undo(changeId, { threadId: await newThread(t, OWNER) });
+    expect(await engine(owner).confirm(one.changeId)).toMatchObject({ status: 'confirmed' });
+    expect(await engine(owner).confirm(two.changeId)).toEqual({ status: 'stale', refusal: 'already_undone' });
+    expect(await limit(t)).toBe(1000);
+  });
+
+  it('re-runs the undo rule at Confirm: an undo card confirmed after the 30 days goes stale', async () => {
+    const { t, owner } = await setup();
+    // Prepared a minute inside the 30 days, confirmed a minute after: too late, nothing runs.
+    const late = await engine(owner).prepare({ percent: 3000 });
+    await engine(owner).confirm(late.changeId);
+    clock.advance(UNDO_WINDOW_MS - 60_000);
+    const undo = await engine(owner).undo(late.changeId);
+    clock.advance(2 * 60_000);
+    expect(await engine(owner).confirm(undo.changeId)).toEqual({ status: 'stale', refusal: 'window_passed' });
+    expect(await limit(t)).toBe(3000);
   });
 });

@@ -51,6 +51,12 @@ export async function staffEmailForToken(ctx: QueryCtx, tokenIdentifier: string)
   return grant?.email ?? null;
 }
 
+/** The name a staff member goes by, for shared history views that must not show emails; null when unknown. */
+export async function staffDisplayNameForToken(ctx: QueryCtx, tokenIdentifier: string) {
+  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).first();
+  return grant?.displayName?.trim() || null;
+}
+
 type StaffIdentity = Pick<UserIdentity, 'email' | 'emailVerified' | 'tokenIdentifier'>;
 
 export function boundStaffGrant(ctx: QueryCtx, identity: StaffIdentity | null) {

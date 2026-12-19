@@ -78,15 +78,17 @@ export function effectiveStatus(change: StatusFields, now: number): EffectiveSta
  */
 export type UndoRefusal = 'not_allowed' | 'not_done' | 'already_undone' | 'irreversible' | 'window_passed' | 'changed_since';
 
-type UndoSubject = StatusFields & {
-  requesterTokenIdentifier: string; resolvedAt?: number;
-  undo?: { until?: number } | null;
-};
-type UndoActor = { tokenIdentifier: string; role: 'owner' | 'manager' | 'cashier' | null };
+/** What the rule needs from a change: its status fields, when it ran, and whether (until when) it can be reversed. */
+type UndoSubject = StatusFields & { resolvedAt?: number; undo?: { until?: number } | null };
+/** Who is asking: whether they made the change, and whether they are an owner. */
+type UndoViewer = { mine: boolean; isOwner: boolean };
 
-/** By the person who made the change or any owner; within the window; only once; never for irreversible tasks. */
-export function undoEligibility(change: UndoSubject, actor: UndoActor, now: number): { ok: true } | { ok: false; reason: UndoRefusal } {
-  if (change.requesterTokenIdentifier !== actor.tokenIdentifier && actor.role !== 'owner') return { ok: false, reason: 'not_allowed' };
+/**
+ * By the person who made the change or any owner; within the window; only once; never for irreversible tasks.
+ * The browser runs it on a change view with its own clock; the server enforces it again on undo and Confirm.
+ */
+export function undoEligibility(change: UndoSubject, viewer: UndoViewer, now: number): { ok: true } | { ok: false; reason: UndoRefusal } {
+  if (!viewer.mine && !viewer.isOwner) return { ok: false, reason: 'not_allowed' };
   const status = effectiveStatus(change, now);
   if (status === 'undone') return { ok: false, reason: 'already_undone' };
   if (status !== 'confirmed' || change.resolvedAt === undefined) return { ok: false, reason: 'not_done' };
@@ -96,7 +98,8 @@ export function undoEligibility(change: UndoSubject, actor: UndoActor, now: numb
   return { ok: true };
 }
 
-const typedForm = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+/** The form typed values are compared in: NFKC, outer spaces trimmed, inner runs of spaces collapsed. */
+export const typedForm = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ');
 
 /** High-impact cards: the typed value must match the expected value exactly, ignoring outer and repeated spaces. */
 export function typedMatches(expected: string, typed: string | undefined | null): boolean {
