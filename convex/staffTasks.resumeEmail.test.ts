@@ -1,0 +1,158 @@
+// @vitest-environment edge-runtime
+import { convexTest, type TestConvex } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { requireStaff } from './auth/model';
+import { outcomeNote } from './concierge/staffTasks/engine';
+import { resumeWaitingEmail } from './concierge/staffTasks/tasks/resumeWaitingEmail';
+import { createHarness } from './testing/harness';
+import { asTestOwner } from './testing/staff.test-support';
+import type schema from './schema';
+
+type T = TestConvex<typeof schema>;
+const OWNER = { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'issuer|owner' };
+const RESORT = 'hello@inbound.example.com';
+const request = { kind: 'resume_waiting_email', args: {} } as const;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '1');
+  vi.stubEnv('EMAIL_CHANNEL_ADDRESSES', RESORT);
+  vi.stubEnv('RESEND_API_KEY', 're_test_dummy');
+});
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+type Row = Partial<Doc<'staffChannelInbound'>>;
+/** Due email rows by default; `at` orders them on the resume index (older first). */
+const insertRows = (t: T, count: number, row: Row = {}, at = (i: number) => Date.now() - 60_000 + i) => t.run(async ctx => {
+  const ids: Id<'staffChannelInbound'>[] = [];
+  for (let i = 0; i < count; i++) {
+    ids.push(await ctx.db.insert('staffChannelInbound', {
+      channel: 'email', providerKey: `${row.channel ?? 'email'}-${row.status ?? 'pending'}-${ids.length}-${Math.random()}`, accountAddress: RESORT,
+      status: 'pending', attempts: 0, nextAttemptAt: at(i), createdAt: Date.now(), updatedAt: Date.now(), ...row,
+    }));
+  }
+  return ids;
+});
+
+/** Rows that never count: an SMS row, a leased row, and one not yet due. */
+async function insertDistractors(t: T) {
+  await insertRows(t, 1, { channel: 'sms' }, () => Date.now() - 1);
+  await insertRows(t, 1, { leaseExpiresAt: Date.now() + 60_000 }, () => Date.now() - 1);
+  await insertRows(t, 1, {}, () => Date.now() + 60_000);
+}
+
+const jobs = (t: T, name: string) => t.run(async ctx => (await ctx.db.system.query('_scheduled_functions').collect())
+  .filter(job => job.name.includes(name) && job.state.kind === 'pending'));
+const kicked = async (t: T) => (await jobs(t, 'fetchEmail')).map(job => (job.args[0] as { inboundId: string }).inboundId);
+const change = (t: T, id: Id<'staffTaskChanges'>) => t.run(async ctx => (await ctx.db.get(id))!);
+const refusal = (code: string) => expect.objectContaining({ data: expect.objectContaining({ code }) });
+
+describe('Ask AI pilot: resume waiting email', () => {
+  it('counts the emails a resume would restart, bounded at 500+', async () => {
+    const t = createHarness(convexTest);
+    const owner = await asTestOwner(t, OWNER);
+    await insertRows(t, 3, {}, i => Date.now() - 60_000 + i);
+    await insertDistractors(t);
+    const first = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    expect(first.card.rows[0]).toEqual({ label: 'waitingEmails', value: { type: 'count', count: 3 } });
+    await insertRows(t, 498, {}, i => Date.now() - 50_000 + i);
+    const second = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    expect(second.card.rows[0]).toEqual({ label: 'waitingEmails', value: { type: 'count', count: 500, atLeast: true } });
+    expect(await kicked(t)).toEqual([]);
+  });
+
+  it('refuses while inbound email is off or maintenance is on, at prepare and at Confirm', async () => {
+    const t = createHarness(convexTest);
+    const owner = await asTestOwner(t, OWNER);
+    await insertRows(t, 2);
+    vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '');
+    await expect(owner.mutation(api.concierge.staffTasks.changes.prepare, { request })).rejects.toEqual(refusal('inbound_off'));
+    vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '1');
+    vi.stubEnv('ARCH_RESET_PAUSED', '1');
+    await expect(owner.run(async ctx => await resumeWaitingEmail.preview(ctx, await requireStaff(ctx, 'manageTeam'), {}))).rejects.toEqual(refusal('maintenance_on'));
+    await expect(owner.mutation(api.concierge.staffTasks.changes.prepare, { request })).rejects.toThrow(/maintenance/);
+    vi.stubEnv('ARCH_RESET_PAUSED', '');
+    // Prepared while ready; inbound goes off before Confirm: stale, nothing kicked.
+    const { changeId } = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '');
+    expect(await owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId })).toEqual({ status: 'stale', refusal: 'inbound_off' });
+    expect(await kicked(t)).toEqual([]);
+  });
+
+  it('resumes 120 waiting emails in 3 batches of at most 50, kicking each row once', async () => {
+    const t = createHarness(convexTest);
+    const owner = await asTestOwner(t, OWNER);
+    const ids = await insertRows(t, 120);
+    await insertDistractors(t);
+    const { changeId } = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    expect(await owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId })).toEqual({ status: 'running', result: { rows: [{ label: 'resumedEmails', value: { type: 'count', count: 50 } }] } });
+    expect(await change(t, changeId)).toMatchObject({ status: 'running', progress: { step: 1, rows: [{ value: { count: 50 } }] } });
+    expect(outcomeNote(await change(t, changeId), Date.now())).toMatch(/^The owner confirmed this change and it is still running \(so far: resumedEmails 50\)/);
+    const batches = [(await kicked(t)).length];
+    for (let step = 1; step <= 2; step++) {
+      const pending = await jobs(t, 'continueResume');
+      expect(pending.map(job => job.args[0])).toEqual([{ changeId, step }]);
+      // Run the continuation by hand with the scheduled args, then replay the same step: a repeat does nothing.
+      await t.run(async ctx => { await ctx.scheduler.cancel(pending[0]._id); });
+      const before = (await kicked(t)).length;
+      await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step });
+      const after = (await kicked(t)).length;
+      await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step });
+      expect((await kicked(t)).length).toBe(after);
+      batches.push(after - before);
+    }
+    expect(batches).toEqual([50, 50, 20]);
+    const all = await kicked(t);
+    expect(new Set(all).size).toBe(all.length);
+    expect([...all].sort()).toEqual([...ids].sort());
+    expect(await change(t, changeId)).toMatchObject({ status: 'confirmed', result: { rows: [{ label: 'resumedEmails', value: { type: 'count', count: 120 } }] }, outcome: { kind: 'confirmed' } });
+    expect(await jobs(t, 'continueResume')).toEqual([]);
+  });
+
+  it('finishes through the scheduler, and fails the change if inbound email goes off mid-run', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 400 })));
+    const t = createHarness(convexTest);
+    const owner = await asTestOwner(t, OWNER);
+    await insertRows(t, 70);
+    const first = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    await owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId: first.changeId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await change(t, first.changeId)).toMatchObject({ status: 'confirmed', result: { rows: [{ value: { count: 70 } }] } });
+
+    await insertRows(t, 70);
+    const second = await owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    expect(await owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId: second.changeId })).toMatchObject({ status: 'running' });
+    vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const failed = await change(t, second.changeId);
+    expect(failed).toMatchObject({ status: 'failed', refusal: 'inbound_off', outcome: { kind: 'failed', reason: 'inbound_off' }, progress: { rows: [{ value: { count: 50 } }] } });
+    expect(outcomeNote(failed, Date.now())).toMatch(/^The change stopped before it finished \(inbound_off\); part of it may have run/);
+  });
+
+  it('gives the same result as the operator command on the same rows', async () => {
+    const seed = async () => {
+      const t = createHarness(convexTest);
+      const owner = await asTestOwner(t, OWNER);
+      await insertRows(t, 37);
+      await insertDistractors(t);
+      return { t, owner };
+    };
+    const cli = await seed();
+    const cliResumed = await cli.t.mutation(internal.messaging.staffInbox.resumePendingEmail, {});
+    const task = await seed();
+    const { changeId } = await task.owner.mutation(api.concierge.staffTasks.changes.prepare, { request });
+    const confirmed = await task.owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId });
+    expect(cliResumed).toBe(37);
+    expect(confirmed).toEqual({ status: 'confirmed', result: { rows: [{ label: 'resumedEmails', value: { type: 'count', count: cliResumed } }] } });
+    const kickedDueTimes = async (t: T) => t.run(async ctx => {
+      const ids = (await ctx.db.system.query('_scheduled_functions').collect()).filter(job => job.name.includes('fetchEmail')).map(job => (job.args[0] as { inboundId: Id<'staffChannelInbound'> }).inboundId);
+      return (await Promise.all(ids.map(id => ctx.db.get(id)))).map(row => row!.nextAttemptAt).sort();
+    });
+    expect(await kickedDueTimes(task.t)).toEqual(await kickedDueTimes(cli.t));
+    // The CLI keeps its single bounded batch and returns 0 while inbound is off.
+    vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '');
+    expect(await cli.t.mutation(internal.messaging.staffInbox.resumePendingEmail, {})).toBe(0);
+  });
+});

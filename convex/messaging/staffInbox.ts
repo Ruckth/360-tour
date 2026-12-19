@@ -127,22 +127,44 @@ export const inboundFailed = internalMutation({
   },
 });
 
+/** Whether inbound email is switched on (EMAIL_CHANNEL_INBOUND_ENABLED). */
+export const emailInboundEnabled = () => inboundEnabled();
+
+const dueRows = (ctx: QueryCtx, until: number) => ctx.db.query('staffChannelInbound')
+  .withIndex('by_status_and_nextAttemptAt', q => q.eq('status', 'pending').lte('nextAttemptAt', until));
+
+/** Waiting inbound emails a resume would restart now, counted up to `cap`. `more`: the scan stopped at the cap. */
+export async function countWaitingEmail(ctx: QueryCtx, cap = 500) {
+  const now = Date.now();
+  const rows = await dueRows(ctx, now).take(cap + 1);
+  const count = rows.filter(row => row.channel === 'email' && reclaimable(row, now)).length;
+  return { count: Math.min(count, cap), more: rows.length > cap };
+}
+
+/**
+ * Re-kicks one page of due email rows (due at or before `until`). Kicked rows stay pending until their
+ * fetch claims them, so a caller resuming in several runs passes the page cursor back with the same
+ * `until`: each row is kicked at most once per resume. Callers check maintenance and the inbound switch.
+ */
+export async function resumeWaitingEmailBatch(ctx: MutationCtx, { until, cursor }: { until: number; cursor: string | null }) {
+  const page = await dueRows(ctx, until).paginate({ cursor, numItems: RESUME_BATCH });
+  const now = Date.now();
+  let resumed = 0;
+  for (const row of page.page) {
+    if (row.channel !== 'email' || !reclaimable(row, now)) continue;
+    await ctx.scheduler.runAfter(0, internal.messaging.staffInbox.fetchEmail, { inboundId: row._id });
+    resumed++;
+  }
+  return { resumed, isDone: page.isDone, continueCursor: page.continueCursor };
+}
+
 /** Operator recovery after re-enabling inbound or ending maintenance: re-kicks up to 50 due rows per run. */
 export const resumePendingEmail = internalMutation({
   args: {},
   returns: v.number(),
   handler: async ctx => {
     if (maintenancePaused() || !inboundEnabled()) return 0;
-    const now = Date.now();
-    const rows = await ctx.db.query('staffChannelInbound')
-      .withIndex('by_status_and_nextAttemptAt', q => q.eq('status', 'pending').lte('nextAttemptAt', now)).take(RESUME_BATCH);
-    let resumed = 0;
-    for (const row of rows) {
-      if (row.channel !== 'email' || !reclaimable(row, now)) continue;
-      await ctx.scheduler.runAfter(0, internal.messaging.staffInbox.fetchEmail, { inboundId: row._id });
-      resumed++;
-    }
-    return resumed;
+    return (await resumeWaitingEmailBatch(ctx, { until: Date.now(), cursor: null })).resumed;
   },
 });
 
