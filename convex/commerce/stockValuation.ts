@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { findStaffGrantByEmail, internalMutation, staffCapabilities, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { budgetPage } from '../lib/readBudget';
 import { type PurchasePack } from '../shared/commerce/stock';
-import { methodAt, stockCostMethod, worstQuality, type CostMethod, type CostQuality } from '../shared/commerce/stockCost';
+import { methodAt, movementValue, stockCostMethod, type CostMethod } from '../shared/commerce/stockCost';
 import { resortLocalParts, resortMidnight } from '../shared/time';
 import { PURCHASING_MAX_UNIT_COST } from './purchasingTables';
 import { readCommerceSettings } from './private/readSettings';
@@ -203,14 +203,8 @@ export const movementCost = staffQuery({
     const movement = await stockRead(ctx, () => ctx.db.get('stockMovements', movementId));
     if (!movement || movement.branchId !== branchId) stockError('STOCK_MOVEMENT_NOT_FOUND', 'This movement was not found in the selected branch.');
     const rows = await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId)).take(100));
-    const branchRows = rows.filter(row => row.scope === 'branch' && row.branchId === branchId);
-    const counted = branchRows.length ? branchRows : rows.filter(row => row.scope === 'transit');
-    if (!counted.length) return null;
-    return {
-      value: counted.reduce((sum, row) => sum + row.value, 0),
-      cost: counted.reduce<CostQuality>((worst, row) => worstQuality(worst, row.cost), 'actual'),
-      inTransit: !branchRows.length,
-    };
+    const moved = movementValue(rows, branchId);
+    return moved && { value: moved.value, cost: moved.cost, inTransit: moved.inTransit };
   },
 });
 

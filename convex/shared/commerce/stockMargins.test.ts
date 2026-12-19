@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { movementValue } from './stockCost';
 import {
-  entryChanges, isMonth, marginOf, monthsThrough, movementCost, resortMonth, resortMonthWindow, retailLineEntries, shareOfCost, type RetailLineFacts,
+  entryChanges, isMonth, marginOf, monthsThrough, movedCost, resortMonth, resortMonthWindow, retailLineEntries, splitCost, type RetailLineFacts,
 } from './stockMargins';
 
 /*
@@ -79,6 +80,12 @@ describe('a retail line\'s entries', () => {
     expect(retailLineEntries(sale({ saleCost: { value: 15_000, cost: 'estimated' }, voidedAt: JAN })))
       .toEqual([entry('2026-12', 3, 30_000, 15_000, { estimated: 1 }), entry('2027-01', -3, -30_000, -15_000, { estimated: 1 })]);
   });
+
+  it('drops a month that nets to nothing, flags and all: a sale at no cost returned in its month leaves no flagged row', () => {
+    const back = { at: DEC, units: 3, sellable: 3, cost: null };
+    expect(retailLineEntries(sale({ saleCost: null, returns: [back] }, 32_100))).toEqual([]);
+    expect(retailLineEntries(sale({ saleCost: { value: 15_000, cost: 'estimated' }, voidedAt: DEC }))).toEqual([]);
+  });
 });
 
 describe('a movement\'s cost from its layers', () => {
@@ -86,22 +93,38 @@ describe('a movement\'s cost from its layers', () => {
     ({ _id: id, value, cost, source, ...(linkedLayerId ? { linkedLayerId } : {}) });
 
   it('sums the rows, corrections included, with the worst quality', () => {
-    expect(movementCost([row('a', -10_000, 'actual', 'current'), row('b', -2_000, 'actual', 'correction')], -1)).toEqual(actual(12_000));
-    expect(movementCost([row('a', -10_000, 'actual', 'current'), row('b', -5_000, 'estimated', 'deficit')], -1)).toEqual({ value: 15_000, cost: 'estimated' });
-    expect(movementCost([row('a', 0, 'missing', 'deficit')], -1)).toEqual({ value: 0, cost: 'missing' });
-    expect(movementCost([], 1)).toBeNull();
+    expect(movedCost([row('a', -10_000, 'actual', 'current'), row('b', -2_000, 'actual', 'correction')], -1)).toEqual(actual(12_000));
+    expect(movedCost([row('a', -10_000, 'actual', 'current'), row('b', -5_000, 'estimated', 'deficit')], -1)).toEqual({ value: 15_000, cost: 'estimated' });
+    expect(movedCost([row('a', 0, 'missing', 'deficit')], -1)).toEqual({ value: 0, cost: 'missing' });
+    expect(movedCost([], 1)).toBeNull();
   });
 
-  it('leaves revaluations out: a cost entered later re-prices the stock on hand, not what the movement moved', () => {
-    expect(movementCost([row('a', 10_000, 'actual', 'entered'), row('r', 2_000, 'actual', 'revaluation', 'a')], 1)).toEqual({ value: 10_000, cost: 'estimated' });
-    expect(movementCost([row('a', 0, 'actual', 'entered'), row('r', 2_000, 'actual', 'revaluation', 'a')], 1)).toEqual({ value: 0, cost: 'missing' });
+  it('leaves revaluations out of margins: a cost entered later re-prices the stock on hand, not what a sale cost', () => {
+    expect(movedCost([row('a', 10_000, 'actual', 'entered'), row('r', 2_000, 'actual', 'revaluation', 'a')], 1)).toEqual({ value: 10_000, cost: 'estimated' });
+    expect(movedCost([row('a', 0, 'actual', 'entered'), row('r', 2_000, 'actual', 'revaluation', 'a')], 1)).toEqual({ value: 0, cost: 'missing' });
   });
 
-  it('shares a movement\'s cost by quantity, the whole exact', () => {
-    expect(shareOfCost(actual(10_000), 1, 3)).toEqual(actual(3_333));
-    expect(shareOfCost(actual(10_000), 2, 3)).toEqual(actual(6_667));
-    expect(shareOfCost(actual(10_000), 3, 3)).toEqual(actual(10_000));
-    expect(shareOfCost(null, 1, 3)).toBeNull();
+  it('values a movement as its log entry does: every row at its branch, else in transit, revaluations included', () => {
+    const layer = (scope: 'branch' | 'transit', branchId: string, quantity: number, value: number, cost: 'actual' | 'estimated' | 'missing') =>
+      ({ scope, branchId, quantity, value, cost });
+    // Two units found at no cost, then a cost of ฿50.00 a unit entered: the row now says actual and the revaluation adds ฿100.00.
+    expect(movementValue([layer('branch', 'beach', 2, 0, 'actual'), layer('branch', 'beach', 0, 10_000, 'actual')], 'beach'))
+      .toEqual({ quantity: 2, value: 10_000, cost: 'actual', inTransit: false });
+    // A shortfall has no rows at the branch: what left transit.
+    expect(movementValue([layer('transit', 'town', -3, -4_500, 'estimated')], 'beach')).toEqual({ quantity: -3, value: -4_500, cost: 'estimated', inTransit: true });
+    expect(movementValue([layer('branch', 'town', -1, -100, 'actual')], 'beach')).toBeNull();
+  });
+
+  it('splits a movement\'s cost over the rows that took its units so the parts add up to the ledger', () => {
+    // ฿100.00 over 1 + 1 + 1 units: shares by largest remainder, never ฿33.33 × 3 = ฿99.99.
+    const parts = splitCost(actual(10_000), [1, 1, 1], 3);
+    expect(parts).toEqual([actual(3_334), actual(3_333), actual(3_333)]);
+    expect(parts.reduce((sum, part) => sum + part!.value, 0)).toBe(10_000);
+    // Units another row took (a package's contents) keep their share.
+    expect(splitCost(actual(10_000), [2], 3)).toEqual([actual(6_667)]);
+    expect(splitCost({ value: -900, cost: 'estimated' }, [1, 2], 3)).toEqual([{ value: -300, cost: 'estimated' }, { value: -600, cost: 'estimated' }]);
+    expect(splitCost(null, [1, 2], 3)).toEqual([null, null]);
+    expect(splitCost(actual(0), [1], 1)).toEqual([actual(0)]);
   });
 });
 

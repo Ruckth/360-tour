@@ -1,7 +1,9 @@
 import { v, type Infer } from 'convex/values';
 import { shiftMonth } from '../calendar';
+import { MAX_MONEY } from '../money';
 import { revenueRemaining } from '../serviceVat';
 import { resortLocalParts, resortMidnight } from '../time';
+import { apportionMoney } from './allocation';
 import { incrementalShare } from './returns';
 import { proportionalValue, worstQuality, type CostQuality } from './stockCost';
 
@@ -106,25 +108,40 @@ export function retailLineEntries(facts: RetailLineFacts): MarginEntry[] {
   if (facts.voidedAt !== undefined) {
     add(entries, facts.voidedAt, { units: units - sale.units, revenue: -revenueAt(returned), cost: costBack - saleValue, ...quality(saleCost) });
   }
+  // A month that nets to nothing (sold and returned within it) keeps no entry, and so no flag.
   return [...entries].sort(([a], [b]) => a.localeCompare(b)).map(([month, amounts]) => ({ month, ...amounts }))
-    .filter(entry => entry.units || entry.revenue || entry.cost || entry.estimated || entry.missing);
+    .filter(entry => entry.units || entry.revenue || entry.cost);
 }
 
-/** A movement's cost for `part` of its `whole` units: its rows' value shared by quantity, the last unit exact. */
-export function shareOfCost(cost: LayerCost | null, part: number, whole: number): LayerCost | null {
-  if (!cost || whole <= 0) return cost;
-  return { value: proportionalValue(cost.value, Math.min(part, whole), whole), cost: cost.cost };
+/**
+ * A movement's cost split over the rows that took its units (`units`, in order), by units with the largest remainder
+ * (`apportionMoney`), so the parts add up to what the ledger says the movement moved. Units the movement moved beyond
+ * these keep their own share. Past the largest amount apportionMoney takes, each part is rounded on its own.
+ */
+export function splitCost(cost: LayerCost | null, units: readonly number[], whole: number): (LayerCost | null)[] {
+  if (!cost) return units.map(() => null);
+  const taken = units.reduce((sum, part) => sum + part, 0);
+  const weights = [...units, Math.max(0, whole - taken)];
+  const total = weights.reduce((sum, part) => sum + part, 0);
+  const amount = Math.abs(cost.value);
+  const shares = total <= 0 ? weights.map(() => 0)
+    : amount <= MAX_MONEY ? apportionMoney(amount, weights)
+    : weights.map(part => proportionalValue(amount, part, total));
+  const sign = cost.value < 0 ? -1 : 1;
+  // `0 +` keeps a zero positive (−1 × 0 is −0).
+  return units.map((_, index) => ({ value: 0 + sign * (shares[index] ?? 0), cost: cost.cost }));
 }
 
 type MovementRow = { _id: string; value: number; cost: CostQuality; source: string; linkedLayerId?: string };
 
 /**
- * What a movement's cost rows say it moved: `sign` × Σ value (−1 makes what left stock positive) and the worst
- * quality, corrections included; null when no row values it. Revaluations stay out: entering a cost later re-prices the
- * stock still on hand, as a separate entry, and doesn't change what the movement was valued at. A row that was revalued
- * moved at its estimate (or at no cost, when its value was 0), whatever quality it shows now.
+ * The cost a sale or return moved at, for margins: `sign` × Σ value of its rows (−1 makes what left stock positive)
+ * and the worst quality, corrections included; null when no row values it. Revaluations stay out: entering a cost
+ * later re-prices the stock still on hand and doesn't change what a past sale cost. A row that was revalued moved at
+ * its estimate (or at no cost, when its value was 0), whatever quality it shows now. Losses read the log's own value
+ * instead (`movementValue`), revaluations included.
  */
-export function movementCost(rows: readonly MovementRow[], sign: 1 | -1): LayerCost | null {
+export function movedCost(rows: readonly MovementRow[], sign: 1 | -1): LayerCost | null {
   const revalued = new Set(rows.flatMap(row => row.source === 'revaluation' && row.linkedLayerId ? [row.linkedLayerId] : []));
   const moved = rows.filter(row => row.source !== 'revaluation');
   if (!moved.length) return null;

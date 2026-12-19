@@ -834,11 +834,6 @@ type ValuationGate = { costing: Costing; progress: Doc<'stockValuationBackfill'>
  */
 const gates = new WeakMap<object, Promise<ValuationGate>>();
 
-/** Whether the owner has started valuation, read with the engine's own once-per-invocation gate. */
-export async function valuationStarted(ctx: QueryCtx) {
-  return (await valuationGate(ctx)) !== null;
-}
-
 function valuationGate(ctx: QueryCtx) {
   let gate = gates.get(ctx);
   if (!gate) {
