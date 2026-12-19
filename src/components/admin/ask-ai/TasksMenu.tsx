@@ -17,7 +17,7 @@ const UNDO_TAGS: Record<AskAiTask["undo"], { tone: Tone; key: string }> = {
 };
 
 /** The tasks this person may use that this build has a form for. */
-export function usableTasks(tasks: readonly AskAiTask[] | undefined): AskAiTask[] {
+function usableTasks(tasks: readonly AskAiTask[] | undefined): AskAiTask[] {
   return (tasks ?? []).filter((task) => task.kind in TASK_FORMS);
 }
 
