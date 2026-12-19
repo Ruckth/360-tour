@@ -584,7 +584,9 @@
         "rulesChanged": "结账规则已更改",
         "paymentsSwitched": "已切换到新支付方式",
         "checkoutPaused": "结账已暂停",
-        "checkoutResumed": "结账已恢复"
+        "checkoutResumed": "结账已恢复",
+        "valuationStarted": "已开始库存计价：{method}",
+        "valuationMethodChanged": "自 {date} 起库存计价方法改为{method}"
       },
       "showStaff": "员工视图",
       "close": "关闭",
@@ -1821,6 +1823,138 @@
           "value": "价值",
           "margins": "毛利",
           "losses": "损耗"
+        },
+        "title": "库存计价",
+        "loading": "正在加载库存计价",
+        "noAccess": {
+          "title": "需要成本查看权限",
+          "body": "{branch} 的库存成本仅限所有者、采购员和库存负责人查看。如需查看，请联系所有者。"
+        },
+        "backfill": {
+          "title": "正在为现有库存计价",
+          "body": "目前已为 {count, plural, other {# 件商品}}计价。合计会随处理进度逐步补全。"
+        },
+        "oversized": {
+          "title": "部分商品起始没有成本",
+          "body": "{count, plural, other {# 件商品}}的历史记录无法由应用重新计算，因此其库存起始没有成本。请在“需要成本”中录入。"
+        },
+        "pendingChange": {
+          "title": "方法变更已获批准",
+          "body": "将于 {date} 改为{method}。"
+        },
+        "scope": {
+          "label": "门店",
+          "all": "全部门店"
+        },
+        "stats": {
+          "value": "库存价值",
+          "valueInfo": "按公司所用方法计算的现有库存成本。",
+          "items": "有库存的商品",
+          "inTransit": "在途",
+          "needsCost": "需要成本的商品",
+          "needsCostInfo": "有库存单位的成本为估算或缺失的商品。",
+          "belowZero": "库存为负的商品",
+          "belowZeroInfo": "已售出或使用的数量超过库存记录的商品。其成本将取自下一次到货。",
+          "aboutValue": "关于库存价值",
+          "aboutNeedsCost": "关于需要成本的商品",
+          "aboutBelowZero": "关于库存为负的商品"
+        },
+        "partial": {
+          "title": "合计不完整",
+          "all": "各门店合计超过 {max, number} 件商品，因此这些合计仅统计前 {max, number} 件。请选择单个门店查看准确合计。",
+          "branch": "该门店超过 {max, number} 件商品，因此这些合计仅统计前 {max, number} 件。"
+        },
+        "views": {
+          "label": "计价视图",
+          "items": "商品",
+          "needsCost": "需要成本"
+        },
+        "items": {
+          "search": "按名称或 SKU 搜索商品",
+          "searchPlaceholder": "商品或 SKU",
+          "filterLabel": "按成本筛选",
+          "filters": {
+            "all": "全部商品",
+            "belowZero": "库存为负"
+          },
+          "loading": "正在加载已计价商品",
+          "clear": "清除筛选",
+          "loadMoreHint": "本页没有匹配项。请加载更多继续查找。",
+          "noMatch": "没有匹配的商品。",
+          "none": "暂无已计价的库存。",
+          "loadMore": "加载更多商品",
+          "usedUp": "已用完",
+          "columns": {
+            "item": "商品",
+            "branch": "门店",
+            "onHand": "现有",
+            "unitCost": "单位成本",
+            "value": "价值",
+            "flags": "标记"
+          }
+        },
+        "needsCost": {
+          "intro": "成本为估算或缺失的库存单位；在加权平均法下，还包括已用完或已退回但仍计入平均值的估算。请录入其实际成本；已售出的单位保持出库时的成本。",
+          "loading": "正在加载待录入的成本",
+          "moreOnPage": "本页没有需要录入的项目。请加载更多继续查找。",
+          "allDone": "库存中的每个单位都有成本。",
+          "loadMore": "加载更多成本",
+          "enter": "录入成本",
+          "usedUpMissing": "已用完，仍计入平均值 · 入库 {quantity}，无成本",
+          "usedUpEstimated": "已用完，仍计入平均值 · 入库 {quantity}，估算 {cost}",
+          "returnedMissing": "已退给供应商，仍影响平均值 · 入库 {quantity}，无成本",
+          "returnedEstimated": "已退给供应商，仍影响平均值 · 入库 {quantity}，估算 {cost}",
+          "someReturned": "部分已退给供应商，仍影响平均值",
+          "seed": "计价开始前的库存",
+          "merge": "方法变更时合并",
+          "sources": {
+            "opening": "期初库存",
+            "service_use": "服务耗用",
+            "sale": "销售",
+            "room_bill": "客房账单",
+            "taken_back": "收回",
+            "return": "顾客退货",
+            "purchase_receipt": "采购单收货",
+            "direct_receipt": "直接收货",
+            "supplier_return": "退供应商",
+            "transfer_out": "调出",
+            "transfer_in": "调入"
+          }
+        },
+        "sheet": {
+          "title": "录入成本",
+          "describeUsedUp": "{item} · {quantity}，已用完",
+          "describeReturned": "{item} · {quantity}，已退给供应商",
+          "describeInStock": "{item} · 库存 {quantity}",
+          "describeInStockReturned": "{item} · 库存 {quantity}，部分已退给供应商",
+          "inUseMissing": "暂无成本",
+          "inUseEstimated": "当前使用的成本：{cost}（估算）",
+          "per": "价格单位",
+          "unitOption": "单位",
+          "priceLabel": "每{per}的价格（THB）",
+          "newValue": "新价值 {value}",
+          "submit": "保存成本",
+          "cancel": "取消",
+          "saving": "正在保存",
+          "noteReturned": "此收货的单位已按估算价退回供应商，数量超过平均值中仍保留的部分，因此录入成本会使库存价值向相反方向变动。",
+          "noteUsedUp": "这些单位已用完，但其估算仍计入平均值，因此库存价值会按其占比变动。",
+          "noteAveraged": "库存价值按这些单位在平均值中的占比变动，而不是变为现有库存单位的价值。",
+          "noteInStock": "只有仍在库存中的单位会改变价值。",
+          "noteLeft": "已出库的单位保持出库时的成本，并标记为“{mark}”。",
+          "reasons": {
+            "invoice": "已收到供应商发票",
+            "price": "供应商已确认价格",
+            "opening": "已找到期初库存成本"
+          },
+          "priceRequired": "请输入价格。",
+          "reasonRequired": "请填写成本的来源。",
+          "priceFormat": "请输入有效的泰铢金额，最多保留 2 位小数。",
+          "priceMax": "金额不能超过 {max}。",
+          "failed": "无法保存成本，请重试。",
+          "alreadyEntered": "该成本已录入，列表已更新。",
+          "saved": "已为 {item} 的 {quantity} 录入成本。",
+          "reasonChips": "常用原因",
+          "close": "关闭"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "来自 {origin} · 富余 {spare}",
           "noSpare": "你可发货的门店中，没有库存高于再订货点的。"
         }
+      },
+      "words": {
+        "unit": "{count, plural, other {件}}",
+        "per": "每{unit} {price}"
       }
     },
     "calendar": {

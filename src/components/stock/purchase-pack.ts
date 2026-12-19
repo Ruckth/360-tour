@@ -1,6 +1,7 @@
 import { formatStockQuantity, type PurchasePack } from "convex/shared/commerce/stock";
 import { formatMoney, formatNumber } from "@/shared/format";
 import { parseWholeQuantity, STOCK_MAX_QUANTITY } from "./stock-format";
+import type { StockWords } from "./stock-words";
 
 /**
  * Anything measured in a stock unit with an optional purchase pack: purchasing line snapshots (`pack`, `item.stockUnit`),
@@ -19,23 +20,29 @@ export const stockUnitOf = (line: PackLine) => line.stockUnit || line.item?.stoc
 /** The stock unit, or "units" when the variant has none. */
 export const unitName = (line: PackLine) => stockUnitOf(line) ?? "units";
 
-/** "1,500 ml", "1 unit", "12 units". Plain items with no unit or pack keep a bare number, as before packs, unless `word` is set. */
-export function formatUnits(units: number, line: PackLine, word = false) {
-  return formatStockQuantity(units, { stockUnit: stockUnitOf(line), packed: Boolean(packOf(line)) }, { word, formatNumber: (value) => formatNumber(value) });
+/**
+ * "1,500 ml", "1 unit", "12 units". Plain items with no unit or pack keep a bare number, as before packs, unless `word` is set.
+ * `words` says "unit" in the reader's language; without it the word is English.
+ */
+export function formatUnits(units: number, line: PackLine, word = false, words?: StockWords) {
+  const stockUnit = stockUnitOf(line);
+  const packed = Boolean(packOf(line));
+  if (words && !stockUnit && (word || packed)) return `${formatNumber(units)} ${words.unit(units)}`;
+  return formatStockQuantity(units, { stockUnit, packed }, { word, formatNumber: (value) => formatNumber(value) });
 }
 
 /** "3 × Bottle" or "2 × Bottle + 50 ml". Undefined without a pack or below one whole pack. */
-export function packBreakdown(units: number, line: PackLine) {
+export function packBreakdown(units: number, line: PackLine, words?: StockWords) {
   const pack = packOf(line);
   if (!pack || units < pack.size) return undefined;
   const loose = units % pack.size;
-  return `${formatNumber(Math.floor(units / pack.size))} × ${pack.label}${loose ? ` + ${formatUnits(loose, line)}` : ""}`;
+  return `${formatNumber(Math.floor(units / pack.size))} × ${pack.label}${loose ? ` + ${formatUnits(loose, line, false, words)}` : ""}`;
 }
 
 /** The one quantity format: "3 × Bottle (1,500 ml)", "2 × Bottle + 50 ml (1,050 ml)", "50 ml", or "12" for plain items. */
-export function formatPackQuantity(units: number, line: PackLine, word = false) {
-  const packs = packBreakdown(units, line);
-  return packs ? `${packs} (${formatUnits(units, line)})` : formatUnits(units, line, word);
+export function formatPackQuantity(units: number, line: PackLine, word = false, words?: StockWords) {
+  const packs = packBreakdown(units, line, words);
+  return packs ? `${packs} (${formatUnits(units, line, false, words)})` : formatUnits(units, line, word, words);
 }
 
 /** "1 × Bottle = 500 ml": the conversion, in the same grammar as quantities. */
@@ -61,13 +68,14 @@ export function formatStockCost(satang: number) {
  * The unit cost of what is on hand: "฿0.47 per ml · ฿473.33 per 1 L bottle", "฿125.71 per piece", or the money alone
  * for a plain item with no unit or pack. "—" when nothing is on hand.
  */
-export function formatValuationUnitCost(value: number, quantity: number, line: PackLine) {
+export function formatValuationUnitCost(value: number, quantity: number, line: PackLine, words?: StockWords) {
   if (quantity <= 0) return "—";
   const unit = stockUnitOf(line);
   const pack = packOf(line);
+  const per = words?.per ?? ((price: string, what: string) => `${price} per ${what}`);
   const perUnit = formatStockCost(Math.round(value / quantity));
-  const base = unit ? `${perUnit} per ${unit}` : pack ? `${perUnit} per unit` : perUnit;
-  return pack ? `${base} · ${formatStockCost(Math.round((value * pack.size) / quantity))} per ${pack.label}` : base;
+  const base = unit ? per(perUnit, unit) : pack ? per(perUnit, words?.unit(1) ?? "unit") : perUnit;
+  return pack ? `${base} · ${per(formatStockCost(Math.round((value * pack.size) / quantity)), pack.label)}` : base;
 }
 
 /** Price input label: "Price per Bottle (THB)", or the caller's plain-item label. */

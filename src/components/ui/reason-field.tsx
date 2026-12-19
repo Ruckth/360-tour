@@ -10,6 +10,8 @@ export type ReasonFieldProps = {
   /** Quick reasons. Tapping one sets the text; staff can still edit it. */
   chips: readonly string[];
   label?: string;
+  /** What the chips group is called to a screen reader (default "Quick reason", from `label`). */
+  chipsLabel?: string;
   id?: string;
   disabled?: boolean;
   required?: boolean;
@@ -33,6 +35,7 @@ export function ReasonField({
   onChange,
   chips,
   label = "Reason",
+  chipsLabel,
   id,
   disabled = false,
   required = true,
@@ -56,7 +59,7 @@ export function ReasonField({
         <p id={`${inputId}-label`} className={cn("text-sm leading-none font-medium", compact && "sr-only")}>{label}</p>
       )}
       {chips.length > 0 ? (
-        <div role="group" {...(showInput ? { "aria-label": `Quick ${label.toLowerCase()}` } : { "aria-labelledby": `${inputId}-label` })} className={cn("flex flex-wrap", compact ? "gap-1.5" : "gap-2")}>
+        <div role="group" {...(showInput ? { "aria-label": chipsLabel ?? `Quick ${label.toLowerCase()}` } : { "aria-labelledby": `${inputId}-label` })} className={cn("flex flex-wrap", compact ? "gap-1.5" : "gap-2")}>
           {chips.map((chip) => {
             const pressed = current === chip;
             return (

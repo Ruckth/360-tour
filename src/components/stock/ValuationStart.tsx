@@ -65,6 +65,7 @@ function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision
       title: t("start.confirmTitle", { method: label }),
       description: t("start.confirmBody"),
       confirmLabel: t("start.confirmLabel", { method: label }),
+      cancelLabel: t("sheet.cancel"),
       destructive: true,
     });
     if (!locked) return;
@@ -84,6 +85,7 @@ function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision
     <EditorSheet
       open
       onClose={onClose}
+      closeLabel={t("sheet.close")}
       header={
         <>
           <SheetTitle>{t("start.title")}</SheetTitle>
@@ -91,7 +93,8 @@ function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision
         </>
       }
     >
-      <SheetForm onSubmit={submit} onCancel={onClose} saving={saving} error={error} submitLabel={t("start.submit", { method: label })}>
+      <SheetForm onSubmit={submit} onCancel={onClose} saving={saving} error={error} submitLabel={t("start.submit", { method: label })}
+        cancelLabel={t("sheet.cancel")} savingLabel={t("sheet.saving")}>
         <div className="grid gap-2">
           <span id="valuation-method-label" className="text-sm font-medium">{t("start.methodLabel")}</span>
           <ToggleGroup<CostMethod> aria-labelledby="valuation-method-label" value={method} onValueChange={setMethod} sizing="fit">
@@ -104,7 +107,7 @@ function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision
         <Callout tone="warning" title={t("start.lockTitle")}>{t("start.lockBody")}</Callout>
         <ReasonField
           id="valuation-start-reason" value={reason} onChange={setReason} maxLength={500}
-          label={t("start.reasonLabel")} placeholder={t("start.reasonPlaceholder")}
+          label={t("start.reasonLabel")} placeholder={t("start.reasonPlaceholder")} chipsLabel={t("sheet.reasonChips")}
           chips={[t("start.reasons.accountant"), t("start.reasons.accounts")]}
         />
       </SheetForm>

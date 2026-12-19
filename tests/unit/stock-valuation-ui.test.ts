@@ -556,6 +556,148 @@ describe("stock valuation view", () => {
   });
 });
 
+/** Words a shop typed (SKUs, a document number, the branch's name) and the method's loanword: not ours to translate. */
+const SHOP_TEXT = /OIL-1|BOX-1|SHA-1|GR-0001|Beach shop|FIFO|SKU/g;
+const renderThai = (node: ReactNode) =>
+  act(async () => root.render(createElement(IntlProvider, { ...intl, locale: "th", messages: thai as typeof commerce }, createElement(ConfirmProvider, null, node))));
+/** Every Latin word still on screen: the visible text, screen-reader text, and the labels and placeholders on controls. */
+function englishLeft() {
+  const labels = [...document.querySelectorAll("[aria-label],[placeholder],[title]")]
+    .flatMap((element) => ["aria-label", "placeholder", "title"].map((attribute) => element.getAttribute(attribute) ?? ""));
+  // Radix adds a <style> to an open select: CSS, not words on screen.
+  const shown = [...document.body.querySelectorAll("*:not(style, script)")].flatMap((element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? ""));
+  return [shown.join(" "), ...labels].join(" ").replace(SHOP_TEXT, " ").match(/[A-Za-z]{2,}/g) ?? [];
+}
+
+describe("stock valuation in Thai", () => {
+  it("leaves no English on the Value tab: totals, callouts, filters, the item list and its flags", async () => {
+    mock.queries.set(name(sv.overview), overview({
+      method: "fifo", since: started, pendingChange: { to: "average", effectiveAt: started + 86_400_000 * 30 },
+      backfill: { state: "running", variantsDone: 3, oversized: 2, stopped: false },
+    }));
+    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 3, needsCost: 2, belowZero: 1, partial: true, limit: 2500, inTransit: { value: 13_500 } }));
+    mock.paginated.set(name(sv.listItems), [{
+      id: "values_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "น้ำมันนวด · 1 ลิตร", sku: "OIL-1",
+      stockUnit: "มล.", purchasePack: { label: "ขวด 1 ลิตร", size: 1000 }, quantity: 3000, value: 142_000, estimatedQty: 1000, missingQty: 0, estimatedRows: 1, missingRows: 1,
+    }, {
+      // A pack but no unit of its own: the quantity says "units" and the cost "per unit".
+      id: "values_2", branchId, branchName: "Beach shop", variantId: "variant_2", itemLabel: "ถุงมือ", sku: "BOX-1",
+      purchasePack: { label: "กล่อง", size: 3 }, quantity: 7, value: 2_100, estimatedQty: 3, missingQty: 0, estimatedRows: 1, missingRows: 0,
+    }, {
+      id: "values_3", branchId, branchName: "Beach shop", variantId: "variant_3", itemLabel: "แชมพู", sku: "SHA-1",
+      quantity: -2, value: -2_000, estimatedQty: 0, missingQty: 0, estimatedRows: 0, missingRows: 0,
+    }]);
+    await renderThai(createElement(StockValuationView));
+    expect(text()).toContain("ถัวเฉลี่ยถ่วงน้ำหนัก");
+    // The owner's all-branches totals, with in transit and the branch column.
+    await click(tab("ทุกสาขา"));
+    expect(text()).toContain("2 × กล่อง + 1 หน่วย (7 หน่วย)");
+    expect(text()).toContain("฿3.00 ต่อ หน่วย · ฿9.00 ต่อ กล่อง");
+    expect(text()).toContain("ประมาณการ · 3 หน่วย");
+    expect(text()).toContain("ประมาณการ · 1,000 มล.");
+    expect(text()).toContain("ไม่มีต้นทุน · ใช้หมดแล้ว");
+    expect(text()).toContain("ติดลบ");
+    expect(text()).toContain("ยอดรวมยังไม่ครบ");
+    expect(text()).toContain("ทุกสาขารวมกันมีมากกว่า 2,500 รายการ");
+    expect(text()).toContain("ตีมูลค่าแล้ว 3 รายการ");
+    expect(text()).toContain("มีประวัติที่แอปย้อนคำนวณไม่ได้");
+    expect(text()).not.toContain("Dec 2026");
+    expect(englishLeft()).toEqual([]);
+
+    // The filter's choices, open.
+    const trigger = document.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["สินค้าทั้งหมด", "ต้องใส่ต้นทุน", "ติดลบ"]);
+    expect(englishLeft()).toEqual([]);
+  });
+
+  it("leaves no English on a stock list that is empty, filtered to nothing or not valued yet", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, isOwner: false }));
+    mock.queries.set(name(sv.totals), totals());
+    await renderThai(createElement(StockValuationView));
+    expect(text()).toContain("ยังไม่มีสต็อกที่ตีมูลค่า");
+    expect(englishLeft()).toEqual([]);
+    mock.queries.set(name(sv.overview), { canRead: false, isOwner: false });
+    await renderThai(createElement(StockValuationView));
+    expect(text()).toContain("ต้องมีสิทธิ์ดูต้นทุน");
+    expect(englishLeft()).toEqual([]);
+  });
+
+  it("leaves no English on Needs a cost: every source, state, note and the Enter cost sheet", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
+    mock.queries.set(name(sv.totals), totals({ needsCost: 5 }));
+    const thaiRow = (over: Record<string, unknown> = {}) => needsCostRow({
+      itemLabel: "น้ำมันนวด · 1 ลิตร", stockUnit: "มล.", purchasePack: { label: "ขวด 1 ลิตร", size: 1000 }, sourceRef: undefined, ...over,
+    });
+    mock.paginated.set(name(sv.listNeedsCost), [
+      thaiRow({ layerId: "a", balance: "seed", kind: "opening", sourceId: undefined, cost: "missing", remainingValue: 0 }),
+      thaiRow({ layerId: "b", balance: "merge", kind: "adjust" }),
+      thaiRow({ layerId: "c", kind: "purchase_receipt" }),
+      thaiRow({ layerId: "i", kind: "purchase_receipt", sourceRef: "GR-0001" }),
+      thaiRow({ layerId: "d", kind: "direct_receipt", usedUp: true }),
+      thaiRow({ layerId: "e", kind: "transfer_in", usedUp: true, returned: true, cost: "missing" }),
+      thaiRow({ layerId: "f", kind: "write_off", returned: true }),
+      thaiRow({ layerId: "g", kind: "correction", usedUp: true, returned: true }),
+      thaiRow({ layerId: "h", kind: "transfer_out", stockUnit: undefined, purchasePack: undefined, remainingQty: 4 }),
+    ]);
+    await renderThai(createElement(StockValuationView));
+    await click(tab("ต้องใส่ต้นทุน"));
+    expect(text()).toContain("หน่วยที่มีต้นทุนประมาณการหรือยังไม่มีต้นทุน");
+    for (const label of ["สต็อกก่อนเริ่มตีมูลค่า", "รวมเมื่อเปลี่ยนวิธี", "รับของตามใบสั่งซื้อ", "รับของโดยตรง", "โอนเข้า", "ตัดทิ้ง", "แก้ไขรายการ", "โอนออก", "GR-0001"]) {
+      expect(text(), label).toContain(label);
+    }
+    expect(text()).toContain("ใช้หมดแล้ว แต่ยังรวมอยู่ในค่าเฉลี่ย · รับเข้ามา 600 มล. ประมาณการ ฿270.00");
+    expect(text()).toContain("คืนผู้ขายแล้ว แต่ยังมีผลต่อค่าเฉลี่ย · รับเข้ามา 600 มล. โดยไม่มีต้นทุน");
+    expect(text()).toContain("ประมาณการ ฿270.00 · คืนผู้ขายบางส่วนแล้ว แต่ยังมีผลต่อค่าเฉลี่ย");
+    // A plain item with no unit or pack keeps its bare number.
+    expect(text()).toContain("4 · ประมาณการ ฿270.00");
+    expect(text()).not.toContain("Dec");
+    expect(englishLeft()).toEqual([]);
+
+    // The sheet, for a plain item then a packed one, with its refusals and the note under the price.
+    await click([...document.querySelectorAll("button")].filter((item) => item.textContent === "ใส่ต้นทุน").at(-1)!);
+    expect(text()).toContain("ราคาต่อหน่วย (บาท)");
+    expect(englishLeft()).toEqual([]);
+    await submit();
+    expect(text()).toContain("ใส่ราคา");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "12.345");
+    await submit();
+    expect(text()).toContain("ใส่จำนวนเงินบาทที่ถูกต้อง ทศนิยมไม่เกิน 2 ตำแหน่ง");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "12");
+    await submit();
+    expect(text()).toContain("ใส่ที่มาของต้นทุน");
+    expect(englishLeft()).toEqual([]);
+    const enterCost = mutation(sv.enterCost).mockResolvedValue({ revaluation: 3_000, units: 4 });
+    await click(button("ได้รับใบแจ้งหนี้จากผู้ขายแล้ว")!);
+    await submit();
+    expect(enterCost).toHaveBeenCalledWith({ branchId, layerId: "h", unitCost: 1_200, per: "unit", reason: "ได้รับใบแจ้งหนี้จากผู้ขายแล้ว" });
+    expect(text()).toContain("ใส่ต้นทุนของ น้ำมันนวด · 1 ลิตร จำนวน 600 แล้ว");
+    expect(englishLeft()).toEqual([]);
+
+    // A packed row: its pack and unit choice, and the note that goes with what its cost does to the average.
+    await click([...document.querySelectorAll("button")].filter((item) => item.textContent === "ใส่ต้นทุน")[0]);
+    expect(button("ขวด 1 ลิตร")!.getAttribute("data-state")).toBe("on");
+    expect(text()).toContain("ราคาต่อ");
+    expect(text()).toContain("หน่วยที่ออกไปแล้วจะคงต้นทุนเดิมตอนที่ออกไป โดยทำเครื่องหมายว่า ไม่มีต้นทุน");
+    expect(englishLeft()).toEqual([]);
+  });
+
+  it("leaves no English in the Start sheet, its Cancel button or its confirm", async () => {
+    mock.queries.set(name(sv.overview), overview());
+    await renderThai(createElement(StockValuationView));
+    expect(englishLeft()).toEqual([]);
+    await click(button("เริ่มตีมูลค่าสต็อก…")!);
+    expect(englishLeft()).toEqual([]);
+    await click(button("ผู้ทำบัญชีของเรายืนยันวิธีนี้แล้ว")!);
+    await submit();
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(englishLeft()).toEqual([]);
+  });
+});
+
 describe("movement inspect sheet", () => {
   it("shows the movement's cost to cost readers only", async () => {
     const movementId = "movement_1" as Id<"stockMovements">;

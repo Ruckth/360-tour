@@ -584,7 +584,9 @@
         "rulesChanged": "Checkout rules changed",
         "paymentsSwitched": "Switched to new payments",
         "checkoutPaused": "Checkout paused",
-        "checkoutResumed": "Checkout resumed"
+        "checkoutResumed": "Checkout resumed",
+        "valuationStarted": "Valuation started ({method})",
+        "valuationMethodChanged": "Valuation method changed to {method} from {date}"
       },
       "showStaff": "Staff view",
       "close": "Close",
@@ -1821,6 +1823,138 @@
           "value": "Value",
           "margins": "Margins",
           "losses": "Losses"
+        },
+        "title": "Valuation",
+        "loading": "Loading stock valuation",
+        "noAccess": {
+          "title": "Cost access required",
+          "body": "Stock costs at {branch} are for the owner, buyers and stock leads. Ask an owner if you need them."
+        },
+        "backfill": {
+          "title": "Valuing existing stock",
+          "body": "{count, plural, one {# item} other {# items}} valued so far. Totals fill in as it runs."
+        },
+        "oversized": {
+          "title": "Some items start without a cost",
+          "body": "{count, plural, one {# item} other {# items}} had a history the app couldn't replay, so their stock starts with no cost. Enter their cost under Needs a cost."
+        },
+        "pendingChange": {
+          "title": "Method change approved",
+          "body": "Changes to {method} on {date}."
+        },
+        "scope": {
+          "label": "Branches",
+          "all": "All branches"
+        },
+        "stats": {
+          "value": "Stock value",
+          "valueInfo": "What the units on hand cost, by the company's method.",
+          "items": "Items in stock",
+          "inTransit": "In transit",
+          "needsCost": "Items needing a cost",
+          "needsCostInfo": "Items with units whose cost is estimated or missing.",
+          "belowZero": "Items below zero",
+          "belowZeroInfo": "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
+          "aboutValue": "About stock value",
+          "aboutNeedsCost": "About items needing a cost",
+          "aboutBelowZero": "About items below zero"
+        },
+        "partial": {
+          "title": "Totals are incomplete",
+          "all": "There are more than {max, number} items across branches, so these totals count the first {max, number}. Choose one branch for its exact total.",
+          "branch": "This branch has more than {max, number} items, so these totals count the first {max, number}."
+        },
+        "views": {
+          "label": "Valuation views",
+          "items": "Items",
+          "needsCost": "Needs a cost"
+        },
+        "items": {
+          "search": "Search items by name or SKU",
+          "searchPlaceholder": "Item or SKU",
+          "filterLabel": "Filter by cost",
+          "filters": {
+            "all": "All items",
+            "belowZero": "Below zero"
+          },
+          "loading": "Loading valued items",
+          "clear": "Clear filters",
+          "loadMoreHint": "No matches on this page. Load more to keep looking.",
+          "noMatch": "No items match.",
+          "none": "No valued stock yet.",
+          "loadMore": "Load more items",
+          "usedUp": "used up",
+          "columns": {
+            "item": "Item",
+            "branch": "Branch",
+            "onHand": "On hand",
+            "unitCost": "Unit cost",
+            "value": "Value",
+            "flags": "Flags"
+          }
+        },
+        "needsCost": {
+          "intro": "Units with an estimated or missing cost, and under moving average estimates already used up or returned that still count in the average. Enter what they cost; units already sold keep the cost they left at.",
+          "loading": "Loading costs to enter",
+          "moreOnPage": "Nothing to enter on this page. Load more to keep looking.",
+          "allDone": "Every unit in stock has a cost.",
+          "loadMore": "Load more costs",
+          "enter": "Enter cost",
+          "usedUpMissing": "Used up, still in the average · {quantity} came in with no cost",
+          "usedUpEstimated": "Used up, still in the average · {quantity} came in estimated at {cost}",
+          "returnedMissing": "Returned to supplier, still affects the average · {quantity} came in with no cost",
+          "returnedEstimated": "Returned to supplier, still affects the average · {quantity} came in estimated at {cost}",
+          "someReturned": "Some returned to supplier, still affects the average",
+          "seed": "Stock from before valuation",
+          "merge": "Merged at a method change",
+          "sources": {
+            "opening": "Opening stock",
+            "service_use": "Service use",
+            "sale": "Sale",
+            "room_bill": "Room bill",
+            "taken_back": "Taken back",
+            "return": "Customer return",
+            "purchase_receipt": "PO receipt",
+            "direct_receipt": "Direct receipt",
+            "supplier_return": "Supplier return",
+            "transfer_out": "Transfer out",
+            "transfer_in": "Transfer in"
+          }
+        },
+        "sheet": {
+          "title": "Enter cost",
+          "describeUsedUp": "{item} · {quantity}, used up",
+          "describeReturned": "{item} · {quantity}, returned to supplier",
+          "describeInStock": "{item} · {quantity} in stock",
+          "describeInStockReturned": "{item} · {quantity} in stock, some returned to supplier",
+          "inUseMissing": "No cost yet",
+          "inUseEstimated": "Cost in use: {cost} (estimated)",
+          "per": "Price per",
+          "unitOption": "Unit",
+          "priceLabel": "Price per {per} (THB)",
+          "newValue": "New value {value}",
+          "submit": "Save cost",
+          "cancel": "Cancel",
+          "saving": "Saving",
+          "noteReturned": "Units of this receipt went back to the supplier at its estimate, more than it still had in the average, so entering its cost moves the stock's value the other way.",
+          "noteUsedUp": "These units are used up but their estimate is still part of the average, so the stock's value moves by their share.",
+          "noteAveraged": "The stock's value moves by these units' share of the average, not to what its units in stock would be worth.",
+          "noteInStock": "Only units still in stock change value.",
+          "noteLeft": "Units that already left keep the cost they left at, marked {mark}.",
+          "reasons": {
+            "invoice": "Supplier invoice arrived",
+            "price": "Price confirmed by supplier",
+            "opening": "Opening stock cost found"
+          },
+          "priceRequired": "Enter the price.",
+          "reasonRequired": "Enter where the cost comes from.",
+          "priceFormat": "Enter a valid THB amount with up to 2 decimal places.",
+          "priceMax": "Amount cannot exceed {max}.",
+          "failed": "Could not save the cost. Try again.",
+          "alreadyEntered": "This cost was already entered. The list has updated.",
+          "saved": "Cost entered for {quantity} of {item}.",
+          "reasonChips": "Quick reasons",
+          "close": "Close"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "From {origin} · {spare} spare",
           "noSpare": "No branch you can send from has stock above its reorder point."
         }
+      },
+      "words": {
+        "unit": "{count, plural, one {unit} other {units}}",
+        "per": "{price} per {unit}"
       }
     },
     "calendar": {

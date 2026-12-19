@@ -59,7 +59,7 @@ function argumentNames(message: string): string[] {
 }
 
 /** A value for every argument any commerce message uses. */
-const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", days: 4, direction: "after", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy", onHand: "9", incoming: "4", search: "aloe", origin: "Hilltop", spare: "5", revenue: "฿841.12", cost: "฿300.00", lost: "฿200.00", found: "฿80.00" };
+const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", days: 4, direction: "after", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy", onHand: "9", incoming: "4", search: "aloe", origin: "Hilltop", spare: "5", revenue: "฿841.12", cost: "฿300.00", lost: "฿200.00", found: "฿80.00", per: "ml", item: "Massage oil", mark: "No cost" };
 
 /**
  * Loanwords these languages use as is at a till: Spa, Shop, Stock, Code, Name, PromptPay; the SI "s" for seconds; and
@@ -201,6 +201,7 @@ const facts: { [K in GuestFactKey]: Extract<GuestFact, { key: K }> } = {
   serviceAdded: { key: "serviceAdded", service: "Hot stone 60" }, sold: { key: "sold" }, stockAdjusted: { key: "stockAdjusted" }, roomCharge: { key: "roomCharge", room: "12" },
   takenBack: { key: "takenBack" }, published: { key: "published" }, updated: { key: "updated" },
   rulesChanged: { key: "rulesChanged" }, paymentsSwitched: { key: "paymentsSwitched" }, checkoutPaused: { key: "checkoutPaused" }, checkoutResumed: { key: "checkoutResumed" },
+  valuationStarted: { key: "valuationStarted", method: "fifo" }, valuationMethodChanged: { key: "valuationMethodChanged", method: "average", date: 0 },
 };
 const copyFor = (locale: string): CommerceCopy => {
   const t = createTranslator({ locale, messages: read(locale), namespace: "Commerce", onError: (error) => { throw error; } });
@@ -240,5 +241,9 @@ describe("commerce refusals and history facts", () => {
     }
     expect(guestFactText(facts.used, copyFor("en"))).toBe("Thai massage 60 visit");
     expect(guestFactText(facts.extended, copyFor("th"))).toBe("ขยายเวลาถึง 30 Dec 2026");
+    expect(guestFactText(facts.valuationStarted, copyFor("en"))).toBe("Valuation started (FIFO)");
+    expect(guestFactText(facts.valuationMethodChanged, copyFor("en"))).toBe("Valuation method changed to Weighted average from 30 Dec 2026");
+    expect(guestFactText(facts.valuationStarted, copyFor("th"))).toBe("เริ่มตีมูลค่าสต็อก: FIFO (เข้าก่อนออกก่อน)");
+    expect(guestFactText(facts.valuationMethodChanged, copyFor("th"))).toBe("เปลี่ยนวิธีตีมูลค่าสต็อกเป็น ถัวเฉลี่ยถ่วงน้ำหนัก ตั้งแต่ 30 Dec 2026");
   });
 });

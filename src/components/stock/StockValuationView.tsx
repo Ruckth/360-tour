@@ -4,9 +4,9 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import { Lock } from "lucide-react";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 import { useState } from "react";
-import { EmptyState, pluralize, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
+import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,11 @@ import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
-import { formatDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { CostQualityFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
+import { useFullDate, useStockWords, type StockWords } from "./stock-words";
 import { StockLossesView } from "./StockLossesView";
 import { StockMarginsView, type Period } from "./StockMarginsView";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
@@ -33,25 +33,16 @@ type Section = "value" | "margins" | "losses";
 
 const SEARCH_MAX = 100;
 
-/**
- * The method's dates always carry their year ("18 Dec 2026"): they matter across years for the books. In the
- * reader's language (the Thai calendar in Thai); English keeps the admin's day-month-year.
- */
-function useFullDate() {
-  const locale = useLocale();
-  return (ms: number) => formatDate(ms, locale === "en" ? {} : { locale });
-}
-
-/** A flag's units, or "used up" when its only rows are estimates already used up but still in the average. */
-const flagUnits = (quantity: number, row: ItemRow) => quantity > 0 ? formatUnits(quantity, row) : "used up";
-
-function CostFlags({ row }: { row: ItemRow }) {
+function CostFlags({ row, words }: { row: ItemRow; words: StockWords }) {
+  const t = useTranslations("Commerce.stock.valuation.items");
   if (row.quantity >= 0 && !row.missingRows && !row.estimatedRows) return null;
+  // A flag's units, or "used up" when its only rows are estimates already used up but still in the average.
+  const flagUnits = (quantity: number) => quantity > 0 ? formatUnits(quantity, row, false, words) : t("usedUp");
   return (
     <span className="inline-flex flex-wrap gap-1">
-      {row.quantity < 0 ? <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:text-red-300">Below zero</span> : null}
-      {row.missingRows > 0 ? <CostQualityFlag quality="missing" detail={flagUnits(row.missingQty, row)} /> : null}
-      {row.estimatedRows > 0 ? <CostQualityFlag quality="estimated" detail={flagUnits(row.estimatedQty, row)} /> : null}
+      {row.quantity < 0 ? <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:text-red-300">{t("filters.belowZero")}</span> : null}
+      {row.missingRows > 0 ? <CostQualityFlag quality="missing" detail={flagUnits(row.missingQty)} /> : null}
+      {row.estimatedRows > 0 ? <CostQualityFlag quality="estimated" detail={flagUnits(row.estimatedQty)} /> : null}
     </span>
   );
 }
@@ -64,13 +55,9 @@ export function StockValuationView() {
   const fullDate = useFullDate();
 
   if (!branch) return null;
-  if (overview === undefined) return <SkeletonRows label="Loading stock valuation" rows={4} />;
+  if (overview === undefined) return <SkeletonRows label={t("loading")} rows={4} />;
   if (!overview.canRead) {
-    return (
-      <Callout tone="warning" title="Cost access required">
-        Stock costs at {branch.name} are for the owner, buyers and stock leads. Ask an owner if you need them.
-      </Callout>
-    );
+    return <Callout tone="warning" title={t("noAccess.title")}>{t("noAccess.body", { branch: branch.name })}</Callout>;
   }
   const valued = overview.backfill?.state === "done";
 
@@ -79,7 +66,7 @@ export function StockValuationView() {
       <NoticeBar notice={notice} onClose={clear} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid min-w-0 gap-1">
-          <h2 className="font-serif text-xl font-semibold text-foreground">Valuation</h2>
+          <h2 className="font-serif text-xl font-semibold text-foreground">{t("title")}</h2>
           {overview.method && overview.since !== null ? (
             <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
               <Lock aria-hidden className="size-3.5 shrink-0" />
@@ -103,7 +90,8 @@ export function StockValuationView() {
 function StartedValuation({ overview, branchId, branchName, notify }: {
   overview: Overview; branchId: Id<"branches">; branchName: string; notify: (message: string, tone: "success" | "danger") => void;
 }) {
-  const t = useTranslations("Commerce.stock.valuation.sections");
+  const t = useTranslations("Commerce.stock.valuation");
+  const flags = useTranslations("Commerce.stock.costQuality");
   const [allBranches, setAllBranches] = useState(false);
   const [section, setSection] = useState<Section>("value");
   const [view, setView] = useState<View>("items");
@@ -121,25 +109,20 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
       {backfill?.stopped ? (
         <BackfillStopped variantsDone={backfill.variantsDone} isOwner={overview.isOwner} notify={notify} />
       ) : backfill && backfill.state !== "done" ? (
-        <Callout tone="info" title="Valuing existing stock">
-          {pluralize(backfill.variantsDone, "item")} valued so far. Totals fill in as it runs.
-        </Callout>
+        <Callout tone="info" title={t("backfill.title")}>{t("backfill.body", { count: backfill.variantsDone })}</Callout>
       ) : null}
       {backfill?.oversized ? (
-        <Callout tone="info" title="Some items start without a cost">
+        <Callout tone="info" title={t("oversized.title")}>
           <span className="grid justify-items-start gap-2">
-            <span>
-              {pluralize(backfill.oversized, "item")} had a history the app couldn&apos;t replay, so their stock starts with no cost. Enter their cost
-              under Needs a cost.
-            </span>
+            <span>{t("oversized.body", { count: backfill.oversized })}</span>
             {section !== "value" || view !== "needsCost" ? (
-              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={showNeedsCost}>Show Needs a cost</Button>
+              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={showNeedsCost}>{flags("showNeedsCost")}</Button>
             ) : null}
           </span>
         </Callout>
       ) : null}
       {overview.pendingChange ? (
-        <Callout tone="info" title="Method change approved">
+        <Callout tone="info" title={t("pendingChange.title")}>
           <MethodChange to={overview.pendingChange.to} effectiveAt={overview.pendingChange.effectiveAt} />
         </Callout>
       ) : null}
@@ -147,21 +130,21 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
       {overview.isOwner ? (
         <SegmentedTabs
           id="valuation-scope"
-          label="Branches"
+          label={t("scope.label")}
           value={everywhere ? "all" : "branch"}
           onValueChange={(value) => setAllBranches(value === "all")}
           controls="valuation-scope-content"
-          tabs={[{ value: "branch" as const, label: branchName }, { value: "all" as const, label: "All branches" }]}
+          tabs={[{ value: "branch" as const, label: branchName }, { value: "all" as const, label: t("scope.all") }]}
         />
       ) : null}
 
       <div id="valuation-scope-content" className="grid gap-4">
         <SegmentedTabs
           id="valuation-section"
-          label={t("label")}
+          label={t("sections.label")}
           value={section}
           onValueChange={setSection}
-          tabs={[{ value: "value" as const, label: t("value") }, { value: "margins" as const, label: t("margins") }, { value: "losses" as const, label: t("losses") }]}
+          tabs={[{ value: "value" as const, label: t("sections.value") }, { value: "margins" as const, label: t("sections.margins") }, { value: "losses" as const, label: t("sections.losses") }]}
         />
         {section === "margins" ? (
           <StockMarginsView scope={scope} period={period} onPeriodChange={setPeriod} onShowNeedsCost={showNeedsCost} isOwner={overview.isOwner} notify={notify} />
@@ -171,34 +154,30 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
           <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
             <StatStrip
               items={[
-                { label: "Stock value", value: totals ? formatStockCost(totals.value) : "…", info: "What the units on hand cost, by the company's method." },
-                { label: "Items in stock", value: totals ? formatNumber(totals.items) : "…" },
-                ...(everywhere ? [{ label: "In transit", value: totals ? formatStockCost(totals.inTransit?.value ?? 0) : "…" }] : []),
+                { label: t("stats.value"), value: totals ? formatStockCost(totals.value) : "…", info: t("stats.valueInfo"), infoLabel: t("stats.aboutValue") },
+                { label: t("stats.items"), value: totals ? formatNumber(totals.items) : "…" },
+                ...(everywhere ? [{ label: t("stats.inTransit"), value: totals ? formatStockCost(totals.inTransit?.value ?? 0) : "…" }] : []),
                 {
-                  label: "Items needing a cost", value: <span className={cn(totals?.needsCost && "text-amber-700 dark:text-amber-300")}>{totals ? formatNumber(totals.needsCost) : "…"}</span>,
-                  info: "Items with units whose cost is estimated or missing.",
+                  label: t("stats.needsCost"), value: <span className={cn(totals?.needsCost && "text-amber-700 dark:text-amber-300")}>{totals ? formatNumber(totals.needsCost) : "…"}</span>,
+                  info: t("stats.needsCostInfo"), infoLabel: t("stats.aboutNeedsCost"),
                 },
                 {
-                  label: "Items below zero", value: <span className={cn(totals?.belowZero && "text-red-700 dark:text-red-300")}>{totals ? formatNumber(totals.belowZero) : "…"}</span>,
-                  info: "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
+                  label: t("stats.belowZero"), value: <span className={cn(totals?.belowZero && "text-red-700 dark:text-red-300")}>{totals ? formatNumber(totals.belowZero) : "…"}</span>,
+                  info: t("stats.belowZeroInfo"), infoLabel: t("stats.aboutBelowZero"),
                 },
               ]}
             />
             {totals?.partial ? (
-              <Callout tone="warning" title="Totals are incomplete">
-                {everywhere
-                  ? `There are more than ${formatNumber(totals.limit)} items across branches, so these totals count the first ${formatNumber(totals.limit)}. Choose one branch for its exact total.`
-                  : `This branch has more than ${formatNumber(totals.limit)} items, so these totals count the first ${formatNumber(totals.limit)}.`}
-              </Callout>
+              <Callout tone="warning" title={t("partial.title")}>{t(everywhere ? "partial.all" : "partial.branch", { max: totals.limit })}</Callout>
             ) : null}
 
             <SegmentedTabs
               id="valuation-view"
-              label="Valuation views"
+              label={t("views.label")}
               variant="pill"
               value={view}
               onValueChange={setView}
-              tabs={[{ value: "items" as const, label: "Items" }, { value: "needsCost" as const, label: "Needs a cost" }]}
+              tabs={[{ value: "items" as const, label: t("views.items") }, { value: "needsCost" as const, label: t("views.needsCost") }]}
             />
             {view === "items"
               ? <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} />
@@ -213,7 +192,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
 function MethodChange({ to, effectiveAt }: { to: CostMethod; effectiveAt: number }) {
   const t = useTranslations("Commerce.stock.valuation");
   const fullDate = useFullDate();
-  return <>Changes to {t(`methods.${to}`)} on {fullDate(effectiveAt)}.</>;
+  return <>{t("pendingChange.body", { method: t(`methods.${to}`), date: fullDate(effectiveAt) })}</>;
 }
 
 /** The backfill's run failed: what that means for the totals, and the owner's Resume. */
@@ -245,6 +224,8 @@ function BackfillStopped({ variantsDone, isOwner, notify }: { variantsDone: numb
 }
 
 function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: boolean }) {
+  const t = useTranslations("Commerce.stock.valuation");
+  const words = useStockWords();
   const [search, setSearch] = useState("");
   const [flag, setFlag] = useState<Flag>("all");
   const term = useDebounced(search.trim(), 200);
@@ -262,22 +243,22 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
   return (
     <div {...tabPanelProps("valuation-view", "items")} className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox value={search} onChange={setSearch} label="Search items by name or SKU" placeholder="Item or SKU" maxLength={SEARCH_MAX} className="sm:max-w-72" />
+        <SearchBox value={search} onChange={setSearch} label={t("items.search")} placeholder={t("items.searchPlaceholder")} maxLength={SEARCH_MAX} className="sm:max-w-72" />
         <Select value={flag} onValueChange={(value) => setFlag(value as Flag)}>
-          <SelectTrigger aria-label="Filter by cost" className="max-sm:h-11"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={t("items.filterLabel")} className="max-sm:h-11"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All items</SelectItem>
-            <SelectItem value="needsCost">Needs a cost</SelectItem>
-            <SelectItem value="belowZero">Below zero</SelectItem>
+            <SelectItem value="all">{t("items.filters.all")}</SelectItem>
+            <SelectItem value="needsCost">{t("views.needsCost")}</SelectItem>
+            <SelectItem value="belowZero">{t("items.filters.belowZero")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
       <Card className="overflow-hidden">
         {status === "LoadingFirstPage" ? (
-          <SkeletonRows label="Loading valued items" rows={5} />
+          <SkeletonRows label={t("items.loading")} rows={5} />
         ) : results.length === 0 ? (
-          <EmptyState compact action={filtered ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={clearFilters}>Clear filters</Button> : undefined}>
-            {status === "CanLoadMore" ? "No matches on this page. Load more to keep looking." : filtered ? "No items match." : "No valued stock yet."}
+          <EmptyState compact action={filtered ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={clearFilters}>{t("items.clear")}</Button> : undefined}>
+            {status === "CanLoadMore" ? t("items.loadMoreHint") : filtered ? t("items.noMatch") : t("items.none")}
           </EmptyState>
         ) : (
           <>
@@ -287,23 +268,23 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
                   <span className="text-sm font-medium wrap-anywhere">{row.itemLabel}</span>
                   <span className="text-right font-mono text-sm font-semibold tabular-nums">{formatStockCost(row.value)}</span>
                   <span className="col-span-2 text-xs text-muted-foreground wrap-anywhere">
-                    {[showBranch ? row.branchName : null, formatPackQuantity(row.quantity, row)].filter(Boolean).join(" · ")}
+                    {[showBranch ? row.branchName : null, formatPackQuantity(row.quantity, row, false, words)].filter(Boolean).join(" · ")}
                   </span>
-                  <span className="col-span-2 text-xs text-muted-foreground wrap-anywhere">{formatValuationUnitCost(row.value, row.quantity, row)}</span>
-                  <span className="col-span-2"><CostFlags row={row} /></span>
+                  <span className="col-span-2 text-xs text-muted-foreground wrap-anywhere">{formatValuationUnitCost(row.value, row.quantity, row, words)}</span>
+                  <span className="col-span-2"><CostFlags row={row} words={words} /></span>
                 </li>
               ))}
             </ul>
             <table className="hidden w-full table-fixed text-left text-sm lg:table">
               <thead className="bg-muted/40 text-xs text-muted-foreground">
                 <tr>
-                  {["Item", ...(showBranch ? ["Branch"] : []), "On hand", "Unit cost", "Value", "Flags"].map((label) => (
-                    <th key={label} scope="col" className={cn("whitespace-nowrap px-3 py-2", label === "Item" && "w-[28%]", label === "Value" && "text-right")}>{label}</th>
+                  {(["item", ...(showBranch ? ["branch"] : []), "onHand", "unitCost", "value", "flags"] as const).map((column) => (
+                    <th key={column} scope="col" className={cn("whitespace-nowrap px-3 py-2", column === "item" && "w-[28%]", column === "value" && "text-right")}>{t(`items.columns.${column}`)}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {results.map((row) => <ItemTableRow key={row.id} row={row} showBranch={showBranch} />)}
+                {results.map((row) => <ItemTableRow key={row.id} row={row} showBranch={showBranch} words={words} />)}
               </tbody>
             </table>
           </>
@@ -311,14 +292,14 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
       </Card>
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more items</Button>
+          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("items.loadMore")}</Button>
         </div>
       ) : null}
     </div>
   );
 }
 
-function ItemTableRow({ row, showBranch }: { row: ItemRow; showBranch: boolean }) {
+function ItemTableRow({ row, showBranch, words }: { row: ItemRow; showBranch: boolean; words: StockWords }) {
   return (
     <tr>
       <td className="px-3 py-2">
@@ -326,10 +307,10 @@ function ItemTableRow({ row, showBranch }: { row: ItemRow; showBranch: boolean }
         {row.sku ? <span className="block font-mono text-xs text-muted-foreground wrap-anywhere">{row.sku}</span> : null}
       </td>
       {showBranch ? <td className="px-3 py-2 text-xs text-muted-foreground wrap-anywhere">{row.branchName}</td> : null}
-      <td className="px-3 py-2 text-xs"><span className="line-clamp-2 wrap-anywhere">{formatPackQuantity(row.quantity, row)}</span></td>
-      <td className="px-3 py-2 text-xs text-muted-foreground"><span className="line-clamp-2 wrap-anywhere">{formatValuationUnitCost(row.value, row.quantity, row)}</span></td>
+      <td className="px-3 py-2 text-xs"><span className="line-clamp-2 wrap-anywhere">{formatPackQuantity(row.quantity, row, false, words)}</span></td>
+      <td className="px-3 py-2 text-xs text-muted-foreground"><span className="line-clamp-2 wrap-anywhere">{formatValuationUnitCost(row.value, row.quantity, row, words)}</span></td>
       <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-semibold tabular-nums">{formatStockCost(row.value)}</td>
-      <td className="px-3 py-2"><CostFlags row={row} /></td>
+      <td className="px-3 py-2"><CostFlags row={row} words={words} /></td>
     </tr>
   );
 }

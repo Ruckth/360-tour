@@ -105,20 +105,23 @@ export function stripSearchParams(
   return withSearch(pathname, next);
 }
 
-/** Parse a user-entered THB unit cost string into integer satang (or undefined when blank). */
-export function parseOptionalSatang(raw: string): { ok: true; value: number | undefined } | { ok: false; error: string } {
+/**
+ * Parse a user-entered THB unit cost string into integer satang (or undefined when blank). A refusal carries English
+ * `error` text and a `code` for screens that word it themselves ("format": not an amount, "max": above the limit).
+ */
+export function parseOptionalSatang(raw: string): { ok: true; value: number | undefined } | { ok: false; error: string; code: "format" | "max" } {
   const trimmed = raw.trim().replaceAll(",", "");
   if (!trimmed) return { ok: true, value: undefined };
   if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) {
-    return { ok: false, error: "Enter a valid THB amount with up to 2 decimal places." };
+    return { ok: false, error: "Enter a valid THB amount with up to 2 decimal places.", code: "format" };
   }
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    return { ok: false, error: "Amount must be zero or more." };
+    return { ok: false, error: "Amount must be zero or more.", code: "format" };
   }
   const satang = bahtToSatang(parsed);
   if (satang > MAX_MONEY) {
-    return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.` };
+    return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.`, code: "max" };
   }
   return { ok: true, value: satang };
 }
@@ -290,12 +293,14 @@ export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone
   lot_adjustment: { label: "Lot adjustment", tone: "warning" },
 };
 
+/** A movement's document reference (a receipt or order number), when it has one worth showing. */
+export function movementReference({ sourceId, sourceRef }: { sourceId?: string; sourceRef?: string }) {
+  return sourceRef && sourceRef !== sourceId && !sourceRef.startsWith("[") ? sourceRef : undefined;
+}
+
 /** Where a movement came from: its document reference (a receipt or order number), else what kind of movement it is. */
 export function operationLabel(movement: { kind: StockMovementKind; sourceId?: string; sourceRef?: string }) {
-  const { sourceId, sourceRef } = movement;
-  return sourceRef && sourceRef !== sourceId && !sourceRef.startsWith("[")
-    ? sourceRef
-    : MOVEMENT_KIND_META[movement.kind].label;
+  return movementReference(movement) ?? MOVEMENT_KIND_META[movement.kind].label;
 }
 
 /** The visit behind a service use or its reversal (a correction with the same reason), for links back to the appointment. */

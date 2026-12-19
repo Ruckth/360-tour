@@ -584,7 +584,9 @@
         "rulesChanged": "결제 규칙 변경",
         "paymentsSwitched": "새 결제 방식으로 전환",
         "checkoutPaused": "결제 일시 중지",
-        "checkoutResumed": "결제 재개"
+        "checkoutResumed": "결제 재개",
+        "valuationStarted": "재고 평가 시작: {method}",
+        "valuationMethodChanged": "{date}부터 재고 평가 방법을 {method}(으)로 변경"
       },
       "showStaff": "직원 화면",
       "close": "닫기",
@@ -1821,6 +1823,138 @@
           "value": "평가액",
           "margins": "마진",
           "losses": "손실"
+        },
+        "title": "재고 평가",
+        "loading": "재고 평가를 불러오는 중",
+        "noAccess": {
+          "title": "원가 열람 권한이 필요합니다",
+          "body": "{branch}의 재고 원가는 사장, 구매 담당자, 재고 책임자만 볼 수 있습니다. 필요하면 사장에게 문의하세요."
+        },
+        "backfill": {
+          "title": "기존 재고를 평가하는 중",
+          "body": "지금까지 {count, plural, other {#개 품목}}을 평가했습니다. 진행되는 동안 합계가 채워집니다."
+        },
+        "oversized": {
+          "title": "일부 품목은 원가 없이 시작합니다",
+          "body": "{count, plural, other {#개 품목}}은 앱이 다시 계산할 수 없는 이력이 있어 재고가 원가 없이 시작합니다. 「원가 필요」에서 원가를 입력하세요."
+        },
+        "pendingChange": {
+          "title": "방법 변경 승인됨",
+          "body": "{date}에 {method}(으)로 바뀝니다."
+        },
+        "scope": {
+          "label": "지점",
+          "all": "전체 지점"
+        },
+        "stats": {
+          "value": "재고 가치",
+          "valueInfo": "보유 중인 재고의 원가를 회사 방식으로 계산한 금액입니다.",
+          "items": "재고 있는 품목",
+          "inTransit": "이동 중",
+          "needsCost": "원가가 필요한 품목",
+          "needsCostInfo": "원가가 추정이거나 없는 재고가 있는 품목입니다.",
+          "belowZero": "마이너스 재고 품목",
+          "belowZeroInfo": "기록된 재고보다 더 많이 판매되거나 사용된 품목입니다. 다음 입고에서 원가를 가져옵니다.",
+          "aboutValue": "재고 가치에 대해",
+          "aboutNeedsCost": "원가가 필요한 품목에 대해",
+          "aboutBelowZero": "마이너스 재고 품목에 대해"
+        },
+        "partial": {
+          "title": "합계가 불완전합니다",
+          "all": "전체 지점의 품목이 {max, number}개를 넘어 이 합계는 처음 {max, number}개만 집계했습니다. 정확한 합계는 지점을 하나 선택하세요.",
+          "branch": "이 지점의 품목이 {max, number}개를 넘어 이 합계는 처음 {max, number}개만 집계했습니다."
+        },
+        "views": {
+          "label": "평가 보기",
+          "items": "품목",
+          "needsCost": "원가 필요"
+        },
+        "items": {
+          "search": "이름 또는 SKU로 품목 검색",
+          "searchPlaceholder": "품목 또는 SKU",
+          "filterLabel": "원가로 필터링",
+          "filters": {
+            "all": "모든 품목",
+            "belowZero": "마이너스 재고"
+          },
+          "loading": "평가된 품목을 불러오는 중",
+          "clear": "필터 지우기",
+          "loadMoreHint": "이 페이지에는 일치하는 항목이 없습니다. 더 불러와서 계속 찾아보세요.",
+          "noMatch": "일치하는 품목이 없습니다.",
+          "none": "아직 평가된 재고가 없습니다.",
+          "loadMore": "품목 더 불러오기",
+          "usedUp": "소진됨",
+          "columns": {
+            "item": "품목",
+            "branch": "지점",
+            "onHand": "보유 수량",
+            "unitCost": "단위 원가",
+            "value": "평가액",
+            "flags": "표시"
+          }
+        },
+        "needsCost": {
+          "intro": "원가가 추정이거나 없는 재고와, 가중평균법에서 이미 소진되었거나 반품되었지만 평균에 아직 포함된 추정 원가입니다. 실제 원가를 입력하세요. 이미 판매된 재고는 출고 당시의 원가를 유지합니다.",
+          "loading": "입력할 원가를 불러오는 중",
+          "moreOnPage": "이 페이지에는 입력할 항목이 없습니다. 더 불러와서 계속 찾아보세요.",
+          "allDone": "재고의 모든 단위에 원가가 있습니다.",
+          "loadMore": "원가 더 불러오기",
+          "enter": "원가 입력",
+          "usedUpMissing": "소진됨, 평균에는 아직 포함 · {quantity}이(가) 원가 없이 입고됨",
+          "usedUpEstimated": "소진됨, 평균에는 아직 포함 · {quantity}이(가) 추정 {cost}에 입고됨",
+          "returnedMissing": "공급업체에 반품됨, 평균에 아직 영향 · {quantity}이(가) 원가 없이 입고됨",
+          "returnedEstimated": "공급업체에 반품됨, 평균에 아직 영향 · {quantity}이(가) 추정 {cost}에 입고됨",
+          "someReturned": "일부 공급업체에 반품됨, 평균에 아직 영향",
+          "seed": "평가 시작 전 재고",
+          "merge": "방법 변경 시 통합됨",
+          "sources": {
+            "opening": "기초 재고",
+            "service_use": "시술 사용",
+            "sale": "판매",
+            "room_bill": "객실 청구",
+            "taken_back": "회수",
+            "return": "고객 반품",
+            "purchase_receipt": "발주 입고",
+            "direct_receipt": "직접 입고",
+            "supplier_return": "공급업체 반품",
+            "transfer_out": "이동 출고",
+            "transfer_in": "이동 입고"
+          }
+        },
+        "sheet": {
+          "title": "원가 입력",
+          "describeUsedUp": "{item} · {quantity}, 소진됨",
+          "describeReturned": "{item} · {quantity}, 공급업체에 반품됨",
+          "describeInStock": "{item} · 재고 {quantity}",
+          "describeInStockReturned": "{item} · 재고 {quantity}, 일부 공급업체에 반품됨",
+          "inUseMissing": "아직 원가 없음",
+          "inUseEstimated": "사용 중인 원가: {cost} (추정)",
+          "per": "가격 단위",
+          "unitOption": "단위",
+          "priceLabel": "{per}당 가격(THB)",
+          "newValue": "새 평가액 {value}",
+          "submit": "원가 저장",
+          "cancel": "취소",
+          "saving": "저장 중",
+          "noteReturned": "이 입고의 재고는 평균에 남아 있던 양보다 많이, 추정 금액으로 공급업체에 반품되었습니다. 그래서 원가를 입력하면 재고 평가액이 반대 방향으로 바뀝니다.",
+          "noteUsedUp": "이 재고는 소진되었지만 추정 원가가 아직 평균에 포함되어 있어, 재고 평가액이 그 몫만큼 바뀝니다.",
+          "noteAveraged": "재고 평가액은 이 재고가 평균에서 차지하는 몫만큼 바뀌며, 보유 중인 재고의 가치로 바뀌지는 않습니다.",
+          "noteInStock": "아직 재고에 있는 단위만 가치가 바뀝니다.",
+          "noteLeft": "이미 출고된 단위는 출고 당시의 원가를 유지하며 「{mark}」로 표시됩니다.",
+          "reasons": {
+            "invoice": "공급업체 청구서가 도착함",
+            "price": "공급업체가 가격을 확인함",
+            "opening": "기초 재고 원가를 찾음"
+          },
+          "priceRequired": "가격을 입력하세요.",
+          "reasonRequired": "원가의 출처를 입력하세요.",
+          "priceFormat": "소수점 둘째 자리까지의 올바른 THB 금액을 입력하세요.",
+          "priceMax": "금액은 {max}을(를) 넘을 수 없습니다.",
+          "failed": "원가를 저장하지 못했습니다. 다시 시도하세요.",
+          "alreadyEntered": "이 원가는 이미 입력되었습니다. 목록이 업데이트되었습니다.",
+          "saved": "{item} {quantity}의 원가를 입력했습니다.",
+          "reasonChips": "빠른 사유",
+          "close": "닫기"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "{origin}에서 · 여유 {spare}",
           "noSpare": "보낼 수 있는 지점 중 재주문점을 넘는 재고가 있는 곳이 없습니다."
         }
+      },
+      "words": {
+        "unit": "{count, plural, other {개}}",
+        "per": "{unit}당 {price}"
       }
     },
     "calendar": {

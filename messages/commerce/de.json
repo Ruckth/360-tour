@@ -584,7 +584,9 @@
         "rulesChanged": "Kassenregeln geändert",
         "paymentsSwitched": "Zu neuen Zahlungen gewechselt",
         "checkoutPaused": "Kasse pausiert",
-        "checkoutResumed": "Kasse wieder geöffnet"
+        "checkoutResumed": "Kasse wieder geöffnet",
+        "valuationStarted": "Bewertung gestartet ({method})",
+        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt"
       },
       "showStaff": "Personalansicht",
       "close": "Schließen",
@@ -1821,6 +1823,138 @@
           "value": "Wert",
           "margins": "Margen",
           "losses": "Verluste"
+        },
+        "title": "Bewertung",
+        "loading": "Bestandsbewertung wird geladen",
+        "noAccess": {
+          "title": "Zugriff auf Kosten erforderlich",
+          "body": "Die Lagerkosten von {branch} sind für Inhaber, Einkäufer und Lagerleiter gedacht. Fragen Sie bei Bedarf einen Inhaber."
+        },
+        "backfill": {
+          "title": "Vorhandener Bestand wird bewertet",
+          "body": "Bisher {count, plural, one {# Artikel} other {# Artikel}} bewertet. Die Summen füllen sich im Laufe der Bewertung."
+        },
+        "oversized": {
+          "title": "Einige Artikel starten ohne Kosten",
+          "body": "{count, plural, one {# Artikel hatte} other {# Artikel hatten}} einen Verlauf, den die App nicht nachrechnen konnte. Ihr Bestand startet daher ohne Kosten. Tragen Sie die Kosten unter Fehlende Kosten ein."
+        },
+        "pendingChange": {
+          "title": "Methodenwechsel genehmigt",
+          "body": "Wechsel zu {method} am {date}."
+        },
+        "scope": {
+          "label": "Filialen",
+          "all": "Alle Filialen"
+        },
+        "stats": {
+          "value": "Bestandswert",
+          "valueInfo": "Was die vorhandenen Einheiten nach der Methode des Unternehmens gekostet haben.",
+          "items": "Artikel im Bestand",
+          "inTransit": "Unterwegs",
+          "needsCost": "Artikel mit fehlenden Kosten",
+          "needsCostInfo": "Artikel mit Einheiten, deren Kosten geschätzt sind oder fehlen.",
+          "belowZero": "Artikel unter null",
+          "belowZeroInfo": "Artikel, von denen mehr Einheiten verkauft oder verbraucht wurden als im Bestand erfasst. Sie übernehmen ihre Kosten von der nächsten Lieferung.",
+          "aboutValue": "Zum Bestandswert",
+          "aboutNeedsCost": "Zu Artikeln mit fehlenden Kosten",
+          "aboutBelowZero": "Zu Artikeln unter null"
+        },
+        "partial": {
+          "title": "Die Summen sind unvollständig",
+          "all": "Über alle Filialen gibt es mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}. Wählen Sie eine Filiale für ihre genaue Summe.",
+          "branch": "Diese Filiale hat mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}."
+        },
+        "views": {
+          "label": "Ansichten der Bewertung",
+          "items": "Artikel",
+          "needsCost": "Fehlende Kosten"
+        },
+        "items": {
+          "search": "Artikel nach Name oder SKU suchen",
+          "searchPlaceholder": "Artikel oder SKU",
+          "filterLabel": "Nach Kosten filtern",
+          "filters": {
+            "all": "Alle Artikel",
+            "belowZero": "Unter null"
+          },
+          "loading": "Bewertete Artikel werden geladen",
+          "clear": "Filter zurücksetzen",
+          "loadMoreHint": "Keine Treffer auf dieser Seite. Laden Sie mehr, um weiterzusuchen.",
+          "noMatch": "Keine Artikel gefunden.",
+          "none": "Noch kein bewerteter Bestand.",
+          "loadMore": "Weitere Artikel laden",
+          "usedUp": "aufgebraucht",
+          "columns": {
+            "item": "Artikel",
+            "branch": "Filiale",
+            "onHand": "Vorrätig",
+            "unitCost": "Stückkosten",
+            "value": "Wert",
+            "flags": "Hinweise"
+          }
+        },
+        "needsCost": {
+          "intro": "Einheiten mit geschätzten oder fehlenden Kosten und, beim gewichteten Durchschnitt, geschätzte Kosten, die bereits verbraucht oder zurückgegeben wurden, aber noch im Durchschnitt zählen. Tragen Sie ein, was sie gekostet haben; bereits verkaufte Einheiten behalten die Kosten, mit denen sie gegangen sind.",
+          "loading": "Einzutragende Kosten werden geladen",
+          "moreOnPage": "Auf dieser Seite gibt es nichts einzutragen. Laden Sie mehr, um weiterzusuchen.",
+          "allDone": "Jede Einheit im Bestand hat Kosten.",
+          "loadMore": "Weitere Kosten laden",
+          "enter": "Kosten eintragen",
+          "usedUpMissing": "Aufgebraucht, zählt noch im Durchschnitt · {quantity} kamen ohne Kosten herein",
+          "usedUpEstimated": "Aufgebraucht, zählt noch im Durchschnitt · {quantity} kamen mit geschätzt {cost} herein",
+          "returnedMissing": "An den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt · {quantity} kamen ohne Kosten herein",
+          "returnedEstimated": "An den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt · {quantity} kamen mit geschätzt {cost} herein",
+          "someReturned": "Teilweise an den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt",
+          "seed": "Bestand von vor der Bewertung",
+          "merge": "Beim Methodenwechsel zusammengeführt",
+          "sources": {
+            "opening": "Anfangsbestand",
+            "service_use": "Verbrauch im Service",
+            "sale": "Verkauf",
+            "room_bill": "Zimmerrechnung",
+            "taken_back": "Zurückgenommen",
+            "return": "Kundenretoure",
+            "purchase_receipt": "Wareneingang zur Bestellung",
+            "direct_receipt": "Direkter Wareneingang",
+            "supplier_return": "Rückgabe an Lieferanten",
+            "transfer_out": "Abgang durch Transfer",
+            "transfer_in": "Zugang durch Transfer"
+          }
+        },
+        "sheet": {
+          "title": "Kosten eintragen",
+          "describeUsedUp": "{item} · {quantity}, aufgebraucht",
+          "describeReturned": "{item} · {quantity}, an den Lieferanten zurückgegeben",
+          "describeInStock": "{item} · {quantity} im Bestand",
+          "describeInStockReturned": "{item} · {quantity} im Bestand, teilweise an den Lieferanten zurückgegeben",
+          "inUseMissing": "Noch keine Kosten",
+          "inUseEstimated": "Verwendete Kosten: {cost} (geschätzt)",
+          "per": "Preis pro",
+          "unitOption": "Einheit",
+          "priceLabel": "Preis pro {per} (THB)",
+          "newValue": "Neuer Wert {value}",
+          "submit": "Kosten speichern",
+          "cancel": "Abbrechen",
+          "saving": "Wird gespeichert",
+          "noteReturned": "Einheiten dieses Wareneingangs gingen zu ihrer Schätzung an den Lieferanten zurück, mehr als im Durchschnitt noch übrig war. Das Eintragen der Kosten verschiebt den Bestandswert daher in die andere Richtung.",
+          "noteUsedUp": "Diese Einheiten sind aufgebraucht, ihre Schätzung ist aber noch Teil des Durchschnitts, daher ändert sich der Bestandswert um ihren Anteil.",
+          "noteAveraged": "Der Bestandswert ändert sich um den Anteil dieser Einheiten am Durchschnitt, nicht auf den Wert, den die vorhandenen Einheiten hätten.",
+          "noteInStock": "Nur Einheiten, die noch im Bestand sind, ändern ihren Wert.",
+          "noteLeft": "Einheiten, die bereits gegangen sind, behalten die Kosten, mit denen sie gegangen sind, markiert als {mark}.",
+          "reasons": {
+            "invoice": "Lieferantenrechnung eingetroffen",
+            "price": "Preis vom Lieferanten bestätigt",
+            "opening": "Kosten des Anfangsbestands gefunden"
+          },
+          "priceRequired": "Geben Sie den Preis ein.",
+          "reasonRequired": "Geben Sie an, woher die Kosten stammen.",
+          "priceFormat": "Geben Sie einen gültigen THB-Betrag mit höchstens 2 Nachkommastellen ein.",
+          "priceMax": "Der Betrag darf {max} nicht überschreiten.",
+          "failed": "Die Kosten konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+          "alreadyEntered": "Diese Kosten wurden bereits eingetragen. Die Liste wurde aktualisiert.",
+          "saved": "Kosten für {quantity} von {item} eingetragen.",
+          "reasonChips": "Schnellauswahl für den Grund",
+          "close": "Schließen"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "Aus {origin} · {spare} übrig",
           "noSpare": "Keine Filiale, aus der Sie senden dürfen, hat Bestand über dem Meldebestand."
         }
+      },
+      "words": {
+        "unit": "{count, plural, one {Einheit} other {Einheiten}}",
+        "per": "{price} pro {unit}"
       }
     },
     "calendar": {
