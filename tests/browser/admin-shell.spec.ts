@@ -178,3 +178,43 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
     });
   });
 }
+
+test.describe("phone tab bar pill", () => {
+  for (const width of [320, 390]) {
+    for (const path of ["/admin/checkout", "/admin/chats", "/admin/settings"]) {
+      test(`the current tab's pill fits its column and the bell sits over Menu at ${width}px (${path})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 700 });
+        await open(page, `?role=owner&path=${path}&pending=1`);
+        const tabs = sections(page).locator("> a, > button");
+        await expect(tabs).toHaveCount(5);
+        // Let the 320ms grow settle before measuring.
+        await page.waitForTimeout(500);
+        const boxes = await tabs.evaluateAll((els) =>
+          els.map((el) => {
+            const tab = el.getBoundingClientRect();
+            const pill = el.querySelector("[data-pill]")?.getBoundingClientRect();
+            const label = el.querySelector("[data-pill] > span:last-child > span")?.getBoundingClientRect();
+            const text = el.querySelector<HTMLElement>("[data-pill] > span:last-child > span");
+            return { left: tab.left, right: tab.right, pill: pill ? { left: pill.left, right: pill.right } : null, label: label?.width ?? 0, clipped: text ? text.scrollWidth > text.clientWidth : false };
+          }),
+        );
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        const withPill = boxes.filter((box) => box.pill);
+        expect(withPill).toHaveLength(1);
+        for (const box of withPill) {
+          expect(box.pill!.left).toBeGreaterThanOrEqual(box.left - 0.5);
+          expect(box.pill!.right).toBeLessThanOrEqual(box.right + 0.5);
+          expect(box.label).toBeGreaterThan(20);
+          // The label shows whole: no truncation on a narrow phone.
+          expect(box.clipped).toBe(false);
+        }
+        for (const box of boxes) if (!box.pill) expect(box.label).toBe(0);
+        // Every tab keeps a 56px-tall tap target, and the bell is centred over Menu's column.
+        await expect(tabs.first()).toHaveJSProperty("offsetHeight", 56);
+        const menu = boxes[0]!;
+        const bell = (await approvalsButton(page).boundingBox())!;
+        expect(Math.abs(bell.x + bell.width / 2 - (menu.left + menu.right) / 2)).toBeLessThan(1.5);
+      });
+    }
+  }
+});

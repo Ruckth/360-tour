@@ -35,6 +35,7 @@ const tabBar = () => navs().find((nav) => nav.closest('[data-admin-chrome]'))!;
 const rail = () => navs().find((nav) => nav.className.includes('xl:hidden') && !nav.className.includes('md:hidden'))!;
 const tile = (nav: HTMLElement, text: string) =>
   [...nav.querySelectorAll<HTMLElement>('a, button')].find((el) => el.textContent?.trim() === text)!;
+const pills = (nav: HTMLElement) => [...nav.querySelectorAll<HTMLElement>('[data-pill="current"]')].map((el) => el.textContent!.trim());
 const drawer = () => document.querySelector('[role=dialog][data-mobile=true]');
 
 beforeEach(() => {
@@ -64,8 +65,27 @@ it('marks Menu as the way back on sections that are not on the tab bar', async (
   viewport(360);
   route.pathname = '/admin/settings';
   await render();
-  expect(tile(tabBar(), 'Menu').className).toContain('bg-sidebar-accent ');
-  expect(tile(tabBar(), 'Chats').className).not.toContain('bg-sidebar-accent ');
+  expect(pills(tabBar())).toEqual(['Menu']);
+  expect(tile(tabBar(), 'Menu').className).toContain('grow-[2.4]');
+  expect(tile(tabBar(), 'Chats').className).not.toContain('grow-[2.4]');
+});
+
+it('grows only the current tab into a pill, and keeps every tab named by its label', async () => {
+  viewport(360);
+  route.pathname = '/admin/checkout';
+  await render();
+  expect(pills(tabBar())).toEqual(['Checkout']);
+  expect(tile(tabBar(), 'Checkout').className).toContain('grow-[2.4]');
+  expect(tile(tabBar(), 'Checkout').querySelector('[data-pill]')?.className).toContain('bg-sidebar-primary');
+  for (const el of tabBar().querySelectorAll('a, button')) {
+    // The label is collapsed, not removed: it stays in the DOM, with no aria-hidden on it.
+    expect(el.textContent?.trim()).toBeTruthy();
+    expect(el.querySelector('[aria-hidden="true"]:not(svg):not([data-testid])')).toBeNull();
+  }
+  expect(tabBar().querySelector('a[href="/admin/hotel"]')?.getAttribute('title')).toBe('Hotel bookings');
+  route.pathname = '/admin/hotel';
+  await render();
+  expect(pills(tabBar())).toEqual(['Hotel (Hotel bookings)']);
 });
 
 it('opens the full sidebar from Menu, with search inside it', async () => {
