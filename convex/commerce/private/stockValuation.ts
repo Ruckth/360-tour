@@ -437,6 +437,27 @@ async function unlistGone(store: Store, values: ValuesState, at: number) {
   return done;
 }
 
+/** How many of an item's oldest listed rows each moving-average issue rechecks for a faded share. */
+const FADED_CHECK_ROWS = 4;
+
+/**
+ * Moving average: a share fades with every issue, but a row's `listed` flag only changes when the row is written. So
+ * each issue rechecks the item's oldest few listed rows (one bounded read; the oldest shares fade first) and unlists
+ * those too small to move a satang, or an item that sells through many times its stock without running out would stay
+ * flagged with nothing left to enter on Needs a cost.
+ */
+async function unlistFaded(store: Store, values: ValuesState) {
+  const budget = Math.min(FADED_CHECK_ROWS, store.fillsLeft());
+  if (budget <= 0 || values.estimatedRows + values.missingRows === 0) return;
+  let done = 0;
+  for (const row of await store.listedRows(values.branchId, budget)) {
+    if (listedNow(row, values)) continue;
+    await setRow(store, values, row, {});
+    done++;
+  }
+  store.useFills(done);
+}
+
 /**
  * Moving average: `quantity` units of the stock's `units` leave, and every unit's share shrinks with them. When the
  * item runs out every share is gone, and with them the last supplier return's pool.
@@ -641,6 +662,7 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
           if (cost === 'actual' && taken > 0) values.lastCost = { value: taken, quantity: covered };
           // Each average issue of q out of Q takes q/Q of every unit's share of the value.
           shrinkShares(values, covered, basis.quantity);
+          if (!emptied) await unlistFaded(store, values);
         }
         // Under average every unit carries the blended cost, so the covered units are one part.
         parts.push({ quantity: covered, value: taken, cost });
@@ -844,7 +866,10 @@ export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovem
  * value through that return's pool, so the return is capped as a re-run would cap it, whatever order costs come in.
  * Two or more returns since the item last ran out are the limit: an earlier return's cap isn't redone, so the value
  * can differ from a re-run by what that return took past the stock's value (then or with the entered costs), shrunk
- * by later sales; it never goes below zero.
+ * by later sales; it never goes below zero. A receipt correction counts as a return here (both are `REVERSAL_OUT_KINDS`),
+ * so "return, then correction" replaces the pool too. Reversing a capped return is also inexact: the units come back at
+ * what the return took, and the pool keeps its uncapped loss, so a cost entered later for a row from before the return
+ * can leave the value short by what the return took past the stock's value (#300). Both errors last until the item runs out.
  */
 export async function revalueLayer(ctx: MutationCtx, args: {
   layerId: Id<'stockValuationLayers'>; branchId: Id<'branches'>; price: { unitCost: number; pack?: PurchasePack }; actor: string; reason: string;

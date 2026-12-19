@@ -45,7 +45,9 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading costs to enter" rows={4} />
         ) : results.length === 0 ? (
-          <EmptyState compact>Every unit in stock has a cost.</EmptyState>
+          <EmptyState compact>
+            {status === "CanLoadMore" ? "Nothing to enter on this page. Load more to keep looking." : "Every unit in stock has a cost."}
+          </EmptyState>
         ) : (
           <ul className="divide-y">
             {results.map((row) => (
@@ -159,7 +161,7 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
             : row.usedUp
               ? "These units are used up but their estimate is still part of the average, so the stock's value moves by their share."
               : row.averaged
-                ? "The stock's value moves by this receipt's share of the average, not to what its units in stock would be worth."
+                ? "The stock's value moves by these units' share of the average, not to what its units in stock would be worth."
                 : "Only units still in stock change value."}{" "}
           Units that already left keep the cost they left at, marked {row.cost === "missing" ? "No cost" : "Estimated"}.
         </p>

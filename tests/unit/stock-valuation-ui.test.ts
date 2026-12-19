@@ -346,7 +346,7 @@ describe("stock valuation view", () => {
     await click(tab("Needs a cost"));
     expect(text()).toContain("Estimated ฿270.00");
     await click(button("Enter cost")!);
-    expect(text()).toContain("The stock's value moves by this receipt's share of the average");
+    expect(text()).toContain("The stock's value moves by these units' share of the average");
     await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     expect(text()).not.toContain("New value");
   });
