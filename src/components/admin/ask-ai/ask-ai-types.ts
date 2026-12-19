@@ -9,8 +9,8 @@ import type { CardRow, CardValue, StaffTaskOp, StaffTaskStatus } from "convex/sh
 
 export type { CardRow, CardValue };
 
-export type ChangeOp = StaffTaskOp;
-export type ChangeImpact = "normal" | "high";
+type ChangeOp = StaffTaskOp;
+type ChangeImpact = "normal" | "high";
 
 /** The database's statuses. The card shows `CardState`, which also folds in the clock and Undo. */
 export type ChangeStatus = StaffTaskStatus;
