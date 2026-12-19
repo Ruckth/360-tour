@@ -360,6 +360,8 @@ export type MemoryStore = Store & {
   /** The writes `flush` will make. */
   writes(): number;
   allValues(): ValuesState[];
+  /** Every branch row the item has written at a branch, open or not. */
+  allRows(branchId: Id<'branches'>): Row[];
   allOpen(branchId: Id<'branches'>): Row[];
   allListed(branchId: Id<'branches'>): Row[];
 };
@@ -432,6 +434,7 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
     },
     writes: () => rows.length + values.size,
     allValues: () => [...values.values()],
+    allRows: branchId => rows.filter(row => row.scope === 'branch' && row.branchId === branchId),
     allOpen: branchId => (open.get(branchId) ?? []).filter(row => row.open),
     allListed: listedAt,
   };

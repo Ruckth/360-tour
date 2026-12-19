@@ -27,12 +27,13 @@ import { resolveCommerceSettings } from './validators';
  * issue until the branch runs out (`split`).
  *
  * Moving average rounds each take, so the two runs may drift apart by rounding: one satang per rounded step (an issue,
- * return, inbound row and its fills, or entered cost), where an issue of q of Q units first takes q/Q of the drift
- * before it with it. Supplier returns are capped at the stock's value, and the engine redoes the last return's cap
- * when a cost comes in (its pool), so a single return since the branch last ran out is exact. When a later return
- * replaces that pool, the earlier return's cap stays as the engine had it: from then on the value may differ by up to
- * what that return took past the stock's value (in the engine then, or in this run), shrunk by later issues like the
- * drift (`slack`). The value is never below zero.
+ * return, inbound row that fills deficits and each of its fills, or entered cost; an inbound row that fills none adds
+ * its value as it is), where an issue of q of Q units first takes q/Q of the drift before it with it. Supplier returns
+ * are capped at the stock's value, and the engine redoes the last return's cap when a cost comes in (its pool), so a
+ * single return since the branch last ran out is exact. When a later return replaces that pool, the earlier return's
+ * cap stays as the engine had it: from then on the value may differ by what that return took past the stock's value
+ * in the engine then less what it takes past it in this run, summed (with its sign) over every replaced pool and
+ * shrunk by later issues like the drift (`slack`, bounded by its size). The value is never below zero.
  *
  * Needs a cost must list exactly the estimates that still move the value: an exact re-run (no rounding) with the row
  * one satang a unit dearer moves the branch's value by more than a millionth of a satang, the engine's own line for a
@@ -42,7 +43,9 @@ import { resolveCommerceSettings } from './validators';
  * At the end the same ledger goes through the backfill, which must value the item from its history (not set it aside)
  * as this re-run does under the method then in force, with no costs entered.
  *
- * STOCK_ORACLE_SEEDS=200 runs seeds 1–200 for both methods (to hunt); the default runs a fixed few.
+ * STOCK_ORACLE_SEEDS=200 runs seeds 1–200 for both methods (to hunt), STOCK_ORACLE_ONLY=3,11 just those, and
+ * STOCK_ORACLE_STEPS=150 longer histories; the default runs a fixed few at 60 steps, and a few longer ones pinned for
+ * what they once found.
  */
 
 vi.mock('../shared/commerce/stockCost', async importOriginal => ({
@@ -127,7 +130,8 @@ type BranchRun = {
   clip: number;
   /**
    * What the engine can't redo: when a supplier return replaces the pool of the one before, that earlier return's cap
-   * stays as the engine had it, so the value may differ from this run by up to the larger of the two runs' clips then.
+   * stays as the engine had it, so the value may differ from this run by the engine's clip then less this run's. Each
+   * replaced pool adds its difference, with its sign; issues shrink the sum like `steps`.
    */
   slack: number;
   /** A cap (in either run) or an entered cost the value didn't follow linearly, since the branch last ran out. */
@@ -180,7 +184,9 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
     if (event.kind === 'in') {
       const rest = { quantity: event.quantity, value: valued(event.rowId, event.quantity, event.value) };
       receipts.set(event.rowId, { ...rest });
-      // Deficits first, oldest first, at the inbound's own cost; their estimates leave with them.
+      // Deficits first, oldest first, at the inbound's own cost; their estimates leave with them. Each fill rounds, and
+      // so does setting stock aside for fills the engine leaves to the scheduled run; a row that fills nothing doesn't.
+      let fills = 0;
       for (const row of branch.deficits) {
         const quantity = Math.min(rest.quantity, -row.remainingQty);
         if (quantity <= 0) break;
@@ -189,10 +195,10 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
         rest.value -= value;
         row.remainingValue -= math.share(row.remainingValue, quantity, -row.remainingQty);
         row.remainingQty += quantity;
-        branch.steps++;
+        fills++;
       }
       branch.deficits = branch.deficits.filter(row => row.remainingQty < 0);
-      branch.steps++;
+      if (fills > 0) branch.steps += fills + 1;
       if (rest.quantity > 0) {
         if (branch.method === 'fifo') branch.lots.push({ rowId: event.rowId, remainingQty: rest.quantity, remainingValue: rest.value });
         else branch.free = { quantity: branch.free.quantity + rest.quantity, value: branch.free.value + rest.value };
@@ -212,7 +218,7 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
             // A supplier return leaves at its receipt's own cost, never more than the stock is worth. It replaces the
             // engine's pool of the return before: that return's cap is now fixed as the engine had it.
             const want = math.at(receipts.get(event.rowId)!, covered);
-            branch.slack += Math.max(branch.clip, event.engineClip);
+            branch.slack += event.engineClip - branch.clip;
             branch.clip = Math.max(0, want - branch.free.value);
             // At or past the stock's value a dearer cost would take no more: the value no longer follows the cost.
             if (want >= branch.free.value || event.engineCapped) branch.kinked = true;
@@ -251,7 +257,7 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
     return {
       quantity: stock.quantity + state.deficits.reduce((sum, row) => sum + row.remainingQty, 0),
       value: stock.value + state.deficits.reduce((sum, row) => sum + row.remainingValue, 0),
-      steps: state.steps, slack: state.slack, kinked: state.kinked, split: state.split,
+      steps: state.steps, slack: Math.abs(state.slack), kinked: state.kinked, split: state.split,
     };
   };
 }
@@ -276,14 +282,13 @@ function random(seed: number) {
   return (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
 }
 
-async function history(seed: number, method: Method, steps: number) {
+async function history(seed: number, method: Method, steps: number, skew: boolean) {
   const fx: Fixture = await setup();
   const { t, owner, mask } = fx;
   const branches = [fx.beach, fx.town];
   const pick = random(seed * 7_919 + (method === 'fifo' ? 1 : 2));
-  // A unit price. STOCK_ORACLE_SKEW=1 (to hunt caps) makes prices very cheap or very dear, so returns at an estimate
-  // often take more than the stock is worth.
-  const skew = Boolean(process.env.STOCK_ORACLE_SKEW);
+  // A unit price. Skewed prices (STOCK_ORACLE_SKEW=1, to hunt caps) are very cheap or very dear, so returns at an
+  // estimate often take more than the stock is worth.
   const price = () => skew ? (pick(2) ? 1 + pick(50) : 1_000 + pick(9_000)) : 100 + pick(900);
   let keys = 0;
   const key = (prefix: string) => `${prefix}-${++keys}`;
@@ -299,7 +304,7 @@ async function history(seed: number, method: Method, steps: number) {
   const received: { branch: Branch; id: Id<'stockMovements'>; rowId: RowId; left: number }[] = [];
   const seen = {
     pending: 0, engineCapped: 0, kinked: 0, slackCompared: 0, splitCompared: 0, poolReplaced: 0, entered: 0, returned: 0, transfers: 0, compared: 0,
-    listingChecks: 0, maxDiff: 0, maxSlackDiff: 0, maxSteps: 0, switched: false, backfillCompared: 0,
+    listingChecks: 0, maxDiff: 0, maxSlackDiff: 0, maxSlack: 0, maxSteps: 0, switched: false, backfillCompared: 0, rowsBelowZero: 0,
   };
 
   const layers = () => t.run(ctx => ctx.db.query('stockValuationLayers').collect());
@@ -360,9 +365,11 @@ async function history(seed: number, method: Method, steps: number) {
         seen.compared++;
         if (want.kinked) seen.kinked++;
         if (want.split > 0) seen.splitCompared++;
-        if (slack > 0) {
+        // The two clips shrink by different arithmetic (an exponent, a product), so equal clips leave float noise.
+        if (slack > 1e-6) {
           seen.slackCompared++;
           seen.maxSlackDiff = Math.max(seen.maxSlackDiff, diff);
+          seen.maxSlack = Math.max(seen.maxSlack, slack);
         } else seen.maxDiff = Math.max(seen.maxDiff, diff);
         if (from === 'average') seen.maxSteps = Math.max(seen.maxSteps, want.steps);
       }
@@ -515,6 +522,8 @@ async function history(seed: number, method: Method, steps: number) {
   expect(await t.run(ctx => ctx.db.query('stockValuationOversized').collect()), `seed ${seed} ${method}: backfill set the item aside`).toEqual([]);
   expect(await t.run(async ctx => (await ctx.db.query('stockValuationBackfill').first())?.state)).toBe('done');
   const backfilled = await layers();
+  // Stock rows worth less than zero (a customer return that took back what was left of its sale's cost).
+  seen.rowsBelowZero = backfilled.filter(row => row.scope === 'branch' && row.open && row.remainingQty > 0 && row.remainingValue < 0).length;
   const rowsOf = (id: Id<'stockMovements'>) => branchRows(backfilled, id);
   const replayed: Event[] = [];
   const inbounds = new Set<Id<'stockMovements'>>();
@@ -537,24 +546,41 @@ async function history(seed: number, method: Method, steps: number) {
 
 const hunt = Number(process.env.STOCK_ORACLE_SEEDS ?? 0);
 const only = process.env.STOCK_ORACLE_ONLY?.split(',').map(Number);
+const skew = Boolean(process.env.STOCK_ORACLE_SKEW);
+const committed = !hunt && !only && !skew && !process.env.STOCK_ORACLE_STEPS;
+const steps = Number(process.env.STOCK_ORACLE_STEPS ?? 60);
 // 101, 137, 209 and 283 once took the value below zero (an entered cost past a capped return), before the pool.
 const seeds = only ?? (hunt > 0 ? Array.from({ length: hunt }, (_, index) => index + 1) : [3, 11, 29, 47, 101, 137, 209, 283]);
+type Run = { seed: number; steps: number; skew: boolean };
+/**
+ * Other histories, pinned for what they once found:
+ * - average 191 over 150 steps (FIFO after its method change): a customer return took back what was left of its
+ *   sale's cost after a deficit fill had lowered it, so its row came in below zero, and the backfill once set the item
+ *   aside;
+ * - average 195 with skewed prices: a later return replaced the engine's pool while the earlier return's cap differed
+ *   from this run's, and the value differs by exactly that (the signed slack; the larger of the two clips, the bound
+ *   before, allowed far more on other seeds).
+ */
+const pinned: Record<Method, Run[]> = { fifo: [], average: [{ seed: 191, steps: 150, skew: false }, { seed: 195, steps: 60, skew: true }] };
 
-/** What a committed seed is there for, so a change to the histories can't lose it quietly. */
-const reaches: Record<string, ('engineCapped' | 'poolReplaced' | 'slackCompared')[]> = {
-  'average 101': ['engineCapped'],
-  'average 137': ['engineCapped', 'poolReplaced', 'slackCompared'],
+/** What a committed history is there for, so a change to the histories can't lose it quietly. */
+const reaches: Record<string, ('engineCapped' | 'poolReplaced' | 'slackCompared' | 'rowsBelowZero')[]> = {
+  'average 101 over 60 steps': ['engineCapped'],
+  'average 137 over 60 steps': ['engineCapped', 'poolReplaced'],
+  'average 191 over 150 steps': ['rowsBelowZero'],
+  'average 195 over 60 steps, skewed prices': ['poolReplaced', 'slackCompared'],
 };
+const named = (run: Run) => ({ ...run, name: `${run.seed} over ${run.steps} steps${run.skew ? ', skewed prices' : ''}` });
 
 describe.each(['fifo', 'average'] as const)('%s against a re-run with the entered costs known from the start', method => {
-  it.each(seeds)('seed %i', async seed => {
-    const steps = Number(process.env.STOCK_ORACLE_STEPS ?? 60);
-    const seen = await history(seed, method, steps);
+  const runs = [...seeds.map(seed => ({ seed, steps, skew })), ...(committed ? pinned[method] : [])].map(named);
+  it.each(runs)('seed $name', async run => {
+    const seen = await history(run.seed, method, run.steps, run.skew);
     // The history reaches the cases it is for.
     expect(seen.compared).toBeGreaterThan(30);
     expect(seen.entered + seen.returned).toBeGreaterThan(0);
-    if (!hunt && !only && steps === 60) for (const key of reaches[`${method} ${seed}`] ?? []) expect(seen[key], key).toBeGreaterThan(0);
-    coverage.push({ method, seed, ...seen });
+    if (committed) for (const key of reaches[`${method} ${run.name}`] ?? []) expect(seen[key], key).toBeGreaterThan(0);
+    coverage.push({ method, seed: run.seed, ...seen });
   });
 });
 
@@ -564,11 +590,12 @@ afterAll(() => {
   if (!process.env.STOCK_ORACLE_LOG) return;
   const sumOf = (key: string) => coverage.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   const summary = [
-    'pending', 'engineCapped', 'kinked', 'poolReplaced', 'slackCompared', 'splitCompared', 'entered', 'returned', 'transfers', 'compared', 'listingChecks', 'backfillCompared',
+    'pending', 'engineCapped', 'kinked', 'poolReplaced', 'slackCompared', 'splitCompared', 'entered', 'returned', 'transfers', 'compared', 'listingChecks',
+    'backfillCompared', 'rowsBelowZero',
   ].map(key => `${key} ${sumOf(key)}`);
   const maxOf = (key: string) => Math.max(...coverage.map(row => Number(row[key])));
   const switched = coverage.filter(row => row.switched).length;
   const runs = process.env.STOCK_ORACLE_LOG === 'runs'
-    ? `\n${coverage.map(row => `${row.method} ${row.seed}: capped ${row.engineCapped}, pools replaced ${row.poolReplaced}, with slack ${row.slackCompared}`).join('\n')}` : '';
-  throw new Error(`STOCK_ORACLE_LOG runs ${coverage.length}: ${summary.join(', ')}, switched ${switched}, max diff ${maxOf('maxDiff')} (with slack ${maxOf('maxSlackDiff')}), max rounding bound ${maxOf('maxSteps').toFixed(2)}${runs}`);
+    ? `\n${coverage.map(row => `${row.method} ${row.seed}: capped ${row.engineCapped}, pools replaced ${row.poolReplaced}, with slack ${row.slackCompared} (at most ${Number(row.maxSlack).toFixed(2)}, diff ${row.maxSlackDiff})`).join('\n')}` : '';
+  throw new Error(`STOCK_ORACLE_LOG runs ${coverage.length}: ${summary.join(', ')}, switched ${switched}, max diff ${maxOf('maxDiff')} (with slack ${maxOf('maxSlackDiff')}, max slack ${maxOf('maxSlack').toFixed(2)}), max rounding bound ${maxOf('maxSteps').toFixed(2)}${runs}`);
 });
