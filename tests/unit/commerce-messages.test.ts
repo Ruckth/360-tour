@@ -62,10 +62,11 @@ function argumentNames(message: string): string[] {
 const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", days: 4, direction: "after", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy", onHand: "9", incoming: "4", search: "aloe", origin: "Hilltop", spare: "5", revenue: "฿841.12", cost: "฿300.00", lost: "฿200.00", found: "฿80.00", per: "ml", item: "Massage oil", mark: "No cost", title: "Resume waiting email", field: "approval reference", done: 13, minutes: 7, by: "you" };
 
 /**
- * Loanwords these languages use as is at a till: Spa, Shop, Stock, Code, Name, PromptPay; the SI "s" for seconds; and
- * FIFO, the abbreviation the German, Spanish, Italian and Indian texts of IAS 2 use (French says PEPS, Russian ФИФО).
+ * Loanwords these languages use as is at a till: Spa, Shop, Stock, Code, Name, PromptPay; the SI "s" for seconds;
+ * FIFO, the abbreviation the German, Spanish, Italian and Indian texts of IAS 2 use (French says PEPS, Russian ФИФО);
+ * and Chat / Chats, which German, Spanish and Italian use as is.
  */
-const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds|stock\.valuation\.methods\.fifo|assistant\.values\.method\.fifo)$/;
+const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds|stock\.valuation\.methods\.fifo|assistant\.values\.method\.fifo|assistant\.page\.pane\.chat|assistant\.chat\.chats)$/;
 /** Same text as English is fine only where the message is nothing but arguments and symbols. */
 const symbolsOnly = (message: string) => message.replace(/\{[^}]*\}/g, "").replace(/[\s·→–×:()]/g, "") === "";
 

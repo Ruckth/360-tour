@@ -6,7 +6,7 @@ export function serverView(change: AskAiChange) {
   const line = change.undo.kind === "reverse" ? { type: "undoable" as const } : change.undo.kind === "until" ? { type: "until" as const, at: change.undo.until } : { type: "irreversible" as const };
   return {
     _id: change.id as Id<"staffTaskChanges">, _creationTime: change.createdAt,
-    threadId: undefined, replacedBy: undefined, editedFrom: undefined,
+    threadId: (change.threadId ?? undefined) as Id<"staffAssistantThreads"> | undefined, replacedBy: undefined, editedFrom: undefined,
     kind: change.kind, op: change.op, source: change.source,
     card: { rows: [...change.rows], undo: line, ...(change.typed ? { typedLabel: change.typed.fieldKey } : {}) },
     args: change.args as Record<string, string | number | boolean | null | (string | number)[]> | null,

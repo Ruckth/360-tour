@@ -149,7 +149,7 @@ export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request
     threadId = edited.threadId;
   }
   if (threadId) await requireOwnThread(ctx, actor, threadId);
-  await limitPrepare(ctx, actor);
+  await limitPrepare(ctx, actor, request.source);
   const preview = await task.preview(readOnlyCtx(ctx), actor, args);
   return await insertCard(ctx, actor, task, { threadId, source: request.source, input: { direction: 'forward', args }, preview, editedFrom: request.editOf });
 }
@@ -257,7 +257,7 @@ export async function prepareUndo(ctx: MutationCtx, actor: StaffActor,
   let scope = threadId;
   if (scope) await requireOwnThread(ctx, actor, scope);
   else if (original.threadId && (await ctx.db.get(original.threadId))?.tokenIdentifier === actor.tokenIdentifier) scope = original.threadId;
-  await limitPrepare(ctx, actor);
+  await limitPrepare(ctx, actor, source);
   const preview = await task.reverse.preview(readOnlyCtx(ctx), actor, original.undo);
   return await insertCard(ctx, actor, task, { threadId: scope, source, input: { direction: 'reverse', undo: original.undo }, preview, undoOf: original._id });
 }

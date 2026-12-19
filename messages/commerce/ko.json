@@ -2207,7 +2207,8 @@
         "panes": "AI에게 요청 섹션",
         "pane": {
           "cards": "카드",
-          "recent": "최근 변경"
+          "recent": "최근 변경",
+          "chat": "채팅"
         },
         "cardsLabel": "변경 카드",
         "loading": "불러오는 중…",
@@ -2403,6 +2404,51 @@
       },
       "when": {
         "yesterday": "어제 {time}"
+      },
+      "chat": {
+        "label": "AI에게 요청",
+        "you": "나",
+        "conversation": "대화",
+        "inputLabel": "AI에게 요청 메시지",
+        "placeholder": "평소 말로 요청하세요. 예: “방금 그거 되돌려 줘”",
+        "send": "보내기",
+        "disclaimer": "AI는 실수할 수 있습니다. 확인하기 전에는 아무것도 바뀌지 않으며 되돌릴 수 있습니다.",
+        "typing": "AI에게 요청이 답하는 중…",
+        "empty": {
+          "title": "무엇을 할까요?",
+          "body": "평소 말로 요청하거나 작업에서 고르세요. AI는 카드만 준비하며, 확인하기 전에는 아무것도 실행되지 않습니다."
+        },
+        "starters": {
+          "label": "시작 예시",
+          "resume_waiting_email": "점검 후 대기 중인 이메일 다시 시작해 줘",
+          "undo": "내 마지막 변경 되돌려 줘"
+        },
+        "choicesLabel": "빠른 답장",
+        "chats": "채팅 목록",
+        "chatsTitle": "내 채팅",
+        "chatsSubtitle": "채팅은 나만 볼 수 있습니다.",
+        "chatsEmpty": "아직 채팅이 없습니다.",
+        "newChat": "새 채팅",
+        "untitled": "새 채팅",
+        "replying": "답하는 중…",
+        "newCard": "새 카드: {title}",
+        "outside": {
+          "title": "채팅 밖",
+          "body": "채팅 밖에서 만든 카드로, 아직 대기 중이거나 실행 중입니다. 여기에서 확정하거나 취소하세요."
+        },
+        "notices": {
+          "unavailable": "AI를 사용할 수 없습니다. 작업 메뉴를 사용하세요.",
+          "off": "AI 채팅이 꺼져 있습니다. 작업 메뉴를 사용하세요.",
+          "noAccess": "AI에게 요청 권한이 없어져 아무것도 준비하지 않았습니다.",
+          "cardReady": "카드가 준비되었습니다. 확인한 뒤 확정하거나 취소하세요."
+        },
+        "reasons": {
+          "rate_limited": "이번 시간에 보낸 메시지가 너무 많습니다. 나중에 다시 시도하세요.",
+          "turn_pending": "이전 메시지의 답을 기다려 주세요.",
+          "invalid_message": "메시지는 2,000자 이내로 입력하세요.",
+          "ask_ai_off": "AI 채팅이 꺼져 있습니다. 작업 메뉴를 사용하세요.",
+          "not_found": "이 채팅은 더 이상 없습니다. 새 채팅을 시작하세요."
+        }
       }
     }
   }
