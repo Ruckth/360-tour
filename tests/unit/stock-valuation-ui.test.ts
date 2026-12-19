@@ -12,6 +12,7 @@ import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import thai from "../../messages/commerce/th.json";
 import { formatValuationUnitCost } from "@/components/stock/purchase-pack";
 import { StockValuationView } from "@/components/stock/StockValuationView";
+import { resortMonth } from "convex/shared/commerce/stockMargins";
 
 const branchId = "branch_1" as Id<"branches">;
 const BOTTLE = { label: "1 L bottle", size: 1000 };
@@ -49,6 +50,7 @@ vi.mock("@/platform/navigation", () => ({
 }));
 
 const sv = api.commerce.stockValuation;
+const sm = api.commerce.stockMargins;
 const name = (ref: FunctionReference<"query"> | FunctionReference<"mutation">) => getFunctionName(ref);
 const mutation = (ref: FunctionReference<"mutation">) => {
   if (!mock.mutations.has(name(ref))) mock.mutations.set(name(ref), vi.fn());
@@ -349,6 +351,87 @@ describe("stock valuation view", () => {
     expect(text()).toContain("The stock's value moves by these units' share of the average");
     await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     expect(text()).not.toContain("New value");
+  });
+
+  it("shows retail margins by item, marking a margin whose cost isn't actual, for whole Bangkok months", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
+    mock.queries.set(name(sv.totals), totals());
+    const margin = (over: Record<string, unknown>) => ({
+      variantId: "variant_1", itemLabel: "Shampoo", sku: "SHA-1", stockUnit: "piece", units: 3, revenue: 84_112, cost: 30_000, estimated: 0, missing: 0,
+      margin: 54_112, marginBp: 6_433, incomplete: false, ...over,
+    });
+    mock.queries.set(name(sm.margins), {
+      started: true, method: "fifo", valuing: false, filling: true, partial: false, items: 2, hidden: 0,
+      rows: [margin({}), margin({ variantId: "variant_2", itemLabel: "Face mask", sku: "MASK-1", units: 2, revenue: 56_075, cost: 0, margin: 56_075, marginBp: 10_000, missing: 1, incomplete: true })],
+      totals: { revenue: 140_187, cost: 30_000, margin: 110_187, marginBp: 7_860, estimated: 0, missing: 1, incomplete: true, incompleteItems: 1 },
+    });
+    await render(createElement(StockValuationView));
+    await click(tab("Margins"));
+    const month = resortMonth(Date.now());
+    expect(mock.queryArgs).toContainEqual([name(sm.margins), { branchId, from: month, to: month }]);
+    expect(text()).toContain("Retail sales at this branch");
+    expect(text()).toContain("Adding past sales");
+    expect(text()).toContain("฿841.12");
+    expect(text()).toContain("64.3%");
+    expect(text()).toContain("Missing cost");
+    expect(text()).toContain("1 item has sales costed at an estimate or with no cost, so the margin shown isn't final.");
+    expect([...document.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual(["Item", "Units sold", "Revenue", "Cost", "Margin", "Margin %", "Flags"]);
+    // The stock value totals are not read while Margins shows.
+    mock.queryArgs = [];
+    await render(createElement(StockValuationView));
+    expect(mock.queryArgs.map(([fn]) => fn)).not.toContain(name(sv.totals));
+    await click(tab("All branches"));
+    expect(mock.queryArgs).toContainEqual([name(sm.margins), { branchId, allBranches: true, from: month, to: month }]);
+    expect(text()).toContain("Retail sales at all branches");
+  });
+
+  it("says margins and losses wait for valuation, and when their totals are partial", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
+    mock.queries.set(name(sm.margins), { started: false });
+    mock.queries.set(name(sm.losses), { started: false });
+    await render(createElement(StockValuationView));
+    await click(tab("Margins"));
+    expect(text()).toContain("Margins appear once valuation has started.");
+    await click(tab("Losses"));
+    expect(text()).toContain("Losses appear once valuation has started.");
+
+    const zero = { revenue: 0, cost: 0, margin: 0, marginBp: null, estimated: 0, missing: 0, incomplete: false, incompleteItems: 0 };
+    mock.queries.set(name(sm.margins), { started: true, method: "fifo", valuing: false, filling: false, partial: true, items: 0, hidden: 0, rows: [], totals: zero });
+    await click(tab("Margins"));
+    expect(text()).toContain("This period has too many sales rows to total at once");
+    expect(text()).toContain("No retail sales in this period.");
+  });
+
+  it("lists losses by reason with found stock apart, a transfer shortage as lost in transit, and in Thai", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
+    const row = (over: Record<string, unknown>) => ({
+      branchId, branchName: "Beach shop", kind: "write_off", reasonCode: "damaged", lostUnits: 2, lostValue: 20_000, foundUnits: 0, foundValue: 0,
+      movements: 1, estimated: 0, missing: 0, net: 20_000, incomplete: false, ...over,
+    });
+    mock.queries.set(name(sm.losses), {
+      started: true, method: "fifo", valuing: false, partial: true,
+      rows: [
+        row({}), row({ kind: "transfer_short", reasonCode: null, lostUnits: 0, lostValue: 10_000, net: 10_000, missing: 1, incomplete: true }),
+        row({ kind: "count", reasonCode: "found", lostUnits: 0, lostValue: 0, foundUnits: 2, foundValue: 8_000, net: -8_000 }),
+        row({ kind: "adjust", reasonCode: "Shelf collapsed", lostValue: 5_000, net: 5_000 }),
+      ],
+      totals: { lostUnits: 3, lostValue: 35_000, foundUnits: 2, foundValue: 8_000, movements: 4, estimated: 0, missing: 1, net: 27_000, incomplete: true },
+    });
+    await render(createElement(StockValuationView));
+    await click(tab("Losses"));
+    expect(mock.queryArgs).toContainEqual([name(sm.losses), { branchId, month: resortMonth(Date.now()) }]);
+    expect([...document.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual(["Reason", "Type", "Lost", "Found", "Net loss", "Movements", "Flags"]);
+    for (const label of ["Damaged", "Write-off", "Lost in transit", "Transfer shortage", "Found", "Stock count", "Shelf collapsed", "฿350.00", "฿80.00", "฿270.00", "Missing cost"]) {
+      expect(text()).toContain(label);
+    }
+    expect(text()).toContain("1 movement was costed at an estimate or with no cost");
+    expect(text()).toContain("so these totals count only part of the month.");
+    expect(text()).toContain("Each row matches Activity filtered by the same branch, month, type and reason.");
+
+    await act(async () => root.render(createElement(IntlProvider, { ...intl, locale: "th", messages: thai as typeof commerce }, createElement(StockValuationView))));
+    await click(tab("ของสูญเสีย"));
+    expect(text()).toContain("สูญหายระหว่างโอน");
+    expect(text()).toContain("2569");
   });
 
   it("dates the method in the reader's language", async () => {

@@ -1815,6 +1815,109 @@
           "resume": "Fortsetzen",
           "resumed": "Die Bewertung des vorhandenen Bestands läuft wieder.",
           "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
+        },
+        "sections": {
+          "label": "Bereiche der Bewertung",
+          "value": "Wert",
+          "margins": "Margen",
+          "losses": "Verluste"
+        }
+      },
+      "margins": {
+        "period": "Zeitraum",
+        "periods": {
+          "thisMonth": "Dieser Monat",
+          "lastMonth": "Letzter Monat",
+          "last3": "Letzte 3 Monate",
+          "last12": "Letzte 12 Monate"
+        },
+        "intro": "Einzelhandelsverkäufe dieser Filiale: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
+        "introAll": "Einzelhandelsverkäufe aller Filialen, je Artikel zusammengezählt: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
+        "loading": "Margen werden geladen",
+        "notStarted": "Margen erscheinen, sobald die Bewertung gestartet ist.",
+        "revenue": "Umsatz",
+        "revenueInfo": "Wofür die Artikel verkauft wurden, ohne MwSt., nach Positions- und Belegrabatten, abzüglich Rückgaben.",
+        "aboutRevenue": "Über den Umsatz",
+        "cost": "Kosten",
+        "costInfo": "Was die verkauften Einheiten nach der Methode des Unternehmens gekostet haben, abzüglich der ins Regal zurückgelegten Einheiten.",
+        "aboutCost": "Über die Kosten",
+        "margin": "Marge",
+        "marginPercent": "Marge in %",
+        "item": "Artikel",
+        "unitsSold": "Verkaufte Einheiten",
+        "rowSummary": "{quantity} verkauft · Umsatz {amount} · Kosten {total}",
+        "flags": {
+          "label": "Hinweise",
+          "missing": "Kosten fehlen",
+          "estimated": "Kosten geschätzt"
+        },
+        "incomplete": {
+          "title": "Einige Margen sind nicht endgültig",
+          "body": "{count, plural, one {# Artikel hat} other {# Artikel haben}} Verkäufe zu geschätzten oder ohne Kosten, daher ist die angezeigte Marge nicht endgültig."
+        },
+        "filling": {
+          "title": "Frühere Verkäufe werden ergänzt",
+          "body": "Die Margen früherer Verkäufe werden nachgetragen. Die Summen füllen sich dabei."
+        },
+        "partial": {
+          "title": "Summen sind unvollständig",
+          "body": "Dieser Zeitraum hat zu viele Verkaufszeilen, um alles auf einmal zu summieren, daher zählen die Summen nur einen Teil. Wählen Sie einen kürzeren Zeitraum oder eine Filiale."
+        },
+        "empty": "Keine Einzelhandelsverkäufe in diesem Zeitraum.",
+        "more": "Angezeigt werden die {count, number} Artikel mit dem höchsten Umsatz. {n, plural, one {# weiterer Artikel ist} other {# weitere Artikel sind}} in den Summen enthalten."
+      },
+      "losses": {
+        "month": "Monat",
+        "intro": "Abgeschriebener, nach unten korrigierter, bei der Inventur fehlender oder im Transit verlorener Bestand, nach Grund. Gefundener Bestand (bei der Inventur mehr gezählt oder wieder hinzugefügt) steht getrennt; der Nettoverlust ist Verlust minus Fund. Verkäufe, Verbrauch für Leistungen und Rücksendungen an Lieferanten sind keine Verluste.",
+        "loading": "Verluste werden geladen",
+        "notStarted": "Verluste erscheinen, sobald die Bewertung gestartet ist.",
+        "lost": "Verloren",
+        "lostInfo": "Was die Einheiten, die den Bestand verlassen haben, nach der Methode des Unternehmens gekostet haben.",
+        "aboutLost": "Über verlorenen Bestand",
+        "found": "Gefunden",
+        "foundInfo": "Was die mehr gezählten oder wieder hinzugefügten Einheiten wert sind.",
+        "aboutFound": "Über gefundenen Bestand",
+        "net": "Nettoverlust",
+        "movements": "Bewegungen",
+        "reason": "Grund",
+        "kind": "Art",
+        "branch": "Filiale",
+        "flags": "Hinweise",
+        "noReason": "Kein Grund angegeben",
+        "lostInTransit": "Im Transit verloren",
+        "movementCount": "{count, plural, one {# Bewegung} other {# Bewegungen}}",
+        "lostFound": "Verloren {amount} · gefunden {total}",
+        "incomplete": {
+          "title": "Einige Werte sind nicht endgültig",
+          "body": "{count, plural, one {# Bewegung wurde} other {# Bewegungen wurden}} zu geschätzten oder ohne Kosten bewertet, daher ist der angezeigte Wert nicht endgültig."
+        },
+        "partial": {
+          "title": "Summen sind unvollständig",
+          "branch": "Im {date} gibt es mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen nur einen Teil des Monats.",
+          "all": "Im {date} gibt es über alle Filialen mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen nur einen Teil des Monats. Wählen Sie eine Filiale für ihre vollständige Summe."
+        },
+        "empty": "Im {date} ging kein Bestand verloren und wurde keiner gefunden.",
+        "reconcile": "Jede Zeile stimmt mit Aktivität überein, gefiltert nach derselben Filiale, demselben Monat, derselben Art und demselben Grund.",
+        "kinds": {
+          "write_off": "Abschreibung",
+          "adjust": "Bestandsanpassung",
+          "count": "Inventur",
+          "lot_adjustment": "Chargenanpassung",
+          "transfer_short": "Transferfehlmenge",
+          "correction": "Korrektur"
+        },
+        "reasons": {
+          "damaged": "Beschädigt",
+          "expired": "Abgelaufen",
+          "lost": "Verloren",
+          "found": "Gefunden",
+          "other": "Sonstiges",
+          "unrecorded_use": "Verbraucht, nicht erfasst",
+          "entry_error": "Eingabefehler",
+          "verified_count": "Bestätigte Zählung",
+          "count_variance": "Zähldifferenz",
+          "verified_lot_count": "Bestätigte Chargenzählung",
+          "correction": "Korrektur"
         }
       },
       "compare": {

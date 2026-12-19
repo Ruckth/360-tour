@@ -1815,6 +1815,109 @@
           "resume": "다시 시작",
           "resumed": "기존 재고 평가를 다시 시작했습니다.",
           "failed": "다시 시작하지 못했습니다. 다시 시도하세요."
+        },
+        "sections": {
+          "label": "평가 섹션",
+          "value": "평가액",
+          "margins": "마진",
+          "losses": "손실"
+        }
+      },
+      "margins": {
+        "period": "기간",
+        "periods": {
+          "thisMonth": "이번 달",
+          "lastMonth": "지난달",
+          "last3": "최근 3개월",
+          "last12": "최근 12개월"
+        },
+        "intro": "이 지점의 소매 판매: 계산대에서 판매한 상품만 포함하며 서비스, 패키지, 객실 청구는 제외합니다. 매출은 할인 후 부가세 제외 금액입니다. 반품은 반품한 달에 반영됩니다.",
+        "introAll": "모든 지점의 소매 판매(품목별로 지점 합산): 계산대에서 판매한 상품만 포함하며 서비스, 패키지, 객실 청구는 제외합니다. 매출은 할인 후 부가세 제외 금액입니다. 반품은 반품한 달에 반영됩니다.",
+        "loading": "마진 불러오는 중",
+        "notStarted": "재고 평가를 시작하면 마진이 표시됩니다.",
+        "revenue": "매출",
+        "revenueInfo": "품목 판매 금액입니다. 부가세 제외, 품목 할인과 영수증 할인 후, 반품을 뺀 금액입니다.",
+        "aboutRevenue": "매출 안내",
+        "cost": "원가",
+        "costInfo": "판매 수량의 원가(회사 평가 방법 기준)입니다. 진열대로 돌아간 수량은 뺍니다.",
+        "aboutCost": "원가 안내",
+        "margin": "마진",
+        "marginPercent": "마진율",
+        "item": "품목",
+        "unitsSold": "판매 수량",
+        "rowSummary": "{quantity} 판매 · 매출 {amount} · 원가 {total}",
+        "flags": {
+          "label": "알림",
+          "missing": "원가 없음",
+          "estimated": "추정 원가"
+        },
+        "incomplete": {
+          "title": "확정되지 않은 마진이 있습니다",
+          "body": "{count, plural, other {#개 품목}}에 추정 원가나 원가 없이 기록된 판매가 있어 표시된 마진은 확정이 아닙니다."
+        },
+        "filling": {
+          "title": "이전 판매 추가 중",
+          "body": "이전 판매의 마진을 추가하고 있습니다. 진행되면서 합계가 채워집니다."
+        },
+        "partial": {
+          "title": "합계가 일부만 반영되었습니다",
+          "body": "이 기간은 판매 행이 너무 많아 한 번에 합산할 수 없어 합계에 일부만 반영되었습니다. 기간을 줄이거나 지점 하나를 선택하세요."
+        },
+        "empty": "이 기간에는 소매 판매가 없습니다.",
+        "more": "매출이 높은 {count, number}개 품목을 표시합니다. 나머지 {n, plural, other {#개 품목}}도 합계에 포함됩니다."
+      },
+      "losses": {
+        "month": "월",
+        "intro": "폐기, 감소 조정, 실사 부족, 이동 중 분실로 줄어든 재고를 사유별로 보여 줍니다. 찾은 재고(실사 초과 또는 다시 추가)는 따로 표시하며, 순손실은 손실에서 발견을 뺀 금액입니다. 판매, 서비스 사용, 공급업체 반품은 손실이 아닙니다.",
+        "loading": "손실 불러오는 중",
+        "notStarted": "재고 평가를 시작하면 손실이 표시됩니다.",
+        "lost": "손실",
+        "lostInfo": "재고에서 나간 수량의 원가(회사 평가 방법 기준)입니다.",
+        "aboutLost": "손실 재고 안내",
+        "found": "발견",
+        "foundInfo": "실사에서 더 나왔거나 다시 추가된 수량의 가치입니다.",
+        "aboutFound": "발견 재고 안내",
+        "net": "순손실",
+        "movements": "입출고",
+        "reason": "사유",
+        "kind": "유형",
+        "branch": "지점",
+        "flags": "알림",
+        "noReason": "사유 없음",
+        "lostInTransit": "이동 중 분실",
+        "movementCount": "{count, plural, other {#건}}",
+        "lostFound": "손실 {amount} · 발견 {total}",
+        "incomplete": {
+          "title": "확정되지 않은 금액이 있습니다",
+          "body": "{count, plural, other {#건}}의 입출고가 추정 원가나 원가 없이 평가되어 표시된 금액은 확정이 아닙니다."
+        },
+        "partial": {
+          "title": "합계가 일부만 반영되었습니다",
+          "branch": "{date}에는 한 보고서로 합산할 수 있는 것보다 입출고가 많아 합계에 월의 일부만 반영되었습니다.",
+          "all": "{date}에는 모든 지점의 입출고가 한 보고서로 합산할 수 있는 것보다 많아 합계에 월의 일부만 반영되었습니다. 전체 합계를 보려면 지점 하나를 선택하세요."
+        },
+        "empty": "{date}에는 손실되거나 발견된 재고가 없습니다.",
+        "reconcile": "각 행은 같은 지점, 월, 유형, 사유로 필터링한 활동 기록과 일치합니다.",
+        "kinds": {
+          "write_off": "폐기",
+          "adjust": "조정",
+          "count": "재고 실사",
+          "lot_adjustment": "로트 조정",
+          "transfer_short": "이동 부족",
+          "correction": "정정"
+        },
+        "reasons": {
+          "damaged": "파손",
+          "expired": "유통기한 경과",
+          "lost": "분실",
+          "found": "발견",
+          "other": "기타",
+          "unrecorded_use": "사용 후 미기록",
+          "entry_error": "입력 오류",
+          "verified_count": "확인된 실사",
+          "count_variance": "실사 차이",
+          "verified_lot_count": "확인된 로트 실사",
+          "correction": "정정"
         }
       },
       "compare": {

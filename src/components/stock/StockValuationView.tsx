@@ -19,6 +19,8 @@ import { formatDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
+import { StockLossesView } from "./StockLossesView";
+import { StockMarginsView } from "./StockMarginsView";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
 import { ValuationNotStarted } from "./ValuationStart";
 
@@ -26,6 +28,7 @@ type Overview = Extract<FunctionReturnType<typeof api.commerce.stockValuation.ov
 type ItemRow = FunctionReturnType<typeof api.commerce.stockValuation.listItems>["page"][number];
 type Flag = "all" | "needsCost" | "belowZero";
 type View = "items" | "needsCost";
+type Section = "value" | "margins" | "losses";
 
 const SEARCH_MAX = 100;
 
@@ -102,11 +105,13 @@ export function StockValuationView() {
 function StartedValuation({ overview, branchId, branchName, notify }: {
   overview: Overview; branchId: Id<"branches">; branchName: string; notify: (message: string, tone: "success" | "danger") => void;
 }) {
+  const t = useTranslations("Commerce.stock.valuation.sections");
   const [allBranches, setAllBranches] = useState(false);
+  const [section, setSection] = useState<Section>("value");
   const [view, setView] = useState<View>("items");
   const scope: ValuationScope = { branchId, ...(allBranches && overview.isOwner ? { allBranches: true } : {}) };
   const everywhere = Boolean(scope.allBranches);
-  const totals = useQuery(api.commerce.stockValuation.totals, scope);
+  const totals = useQuery(api.commerce.stockValuation.totals, section === "value" ? scope : "skip");
   const backfill = overview.backfill;
 
   return (
@@ -125,7 +130,9 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
               {pluralize(backfill.oversized, "item")} had a history the app couldn&apos;t replay, so their stock starts with no cost. Enter their cost
               under Needs a cost.
             </span>
-            {view !== "needsCost" ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => setView("needsCost")}>Show Needs a cost</Button> : null}
+            {section !== "value" || view !== "needsCost" ? (
+              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => { setSection("value"); setView("needsCost"); }}>Show Needs a cost</Button>
+            ) : null}
           </span>
         </Callout>
       ) : null}
@@ -147,39 +154,52 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
       ) : null}
 
       <div id="valuation-scope-content" className="grid gap-4">
-        <StatStrip
-          items={[
-            { label: "Stock value", value: totals ? formatStockCost(totals.value) : "…", info: "What the units on hand cost, by the company's method." },
-            { label: "Items in stock", value: totals ? formatNumber(totals.items) : "…" },
-            ...(everywhere ? [{ label: "In transit", value: totals ? formatStockCost(totals.inTransit?.value ?? 0) : "…" }] : []),
-            {
-              label: "Items needing a cost", value: <span className={cn(totals?.needsCost && "text-amber-700 dark:text-amber-300")}>{totals ? formatNumber(totals.needsCost) : "…"}</span>,
-              info: "Items with units whose cost is estimated or missing.",
-            },
-            {
-              label: "Items below zero", value: <span className={cn(totals?.belowZero && "text-red-700 dark:text-red-300")}>{totals ? formatNumber(totals.belowZero) : "…"}</span>,
-              info: "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
-            },
-          ]}
-        />
-        {totals?.partial ? (
-          <Callout tone="warning" title="Totals are incomplete">
-            {everywhere
-              ? `There are more than ${formatNumber(totals.limit)} items across branches, so these totals count the first ${formatNumber(totals.limit)}. Choose one branch for its exact total.`
-              : `This branch has more than ${formatNumber(totals.limit)} items, so these totals count the first ${formatNumber(totals.limit)}.`}
-          </Callout>
-        ) : null}
-
         <SegmentedTabs
-          id="valuation-view"
-          label="Valuation views"
-          value={view}
-          onValueChange={setView}
-          tabs={[{ value: "items" as const, label: "Items" }, { value: "needsCost" as const, label: "Needs a cost" }]}
+          id="valuation-section"
+          label={t("label")}
+          value={section}
+          onValueChange={setSection}
+          tabs={[{ value: "value" as const, label: t("value") }, { value: "margins" as const, label: t("margins") }, { value: "losses" as const, label: t("losses") }]}
         />
-        {view === "items"
-          ? <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} />
-          : <ValuationNeedsCost key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} onSaved={(message) => notify(message, "success")} />}
+        {section === "margins" ? <StockMarginsView key={JSON.stringify(scope)} scope={scope} /> : null}
+        {section === "losses" ? <StockLossesView key={JSON.stringify(scope)} scope={scope} /> : null}
+        {section === "value" ? (
+          <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
+            <StatStrip
+              items={[
+                { label: "Stock value", value: totals ? formatStockCost(totals.value) : "…", info: "What the units on hand cost, by the company's method." },
+                { label: "Items in stock", value: totals ? formatNumber(totals.items) : "…" },
+                ...(everywhere ? [{ label: "In transit", value: totals ? formatStockCost(totals.inTransit?.value ?? 0) : "…" }] : []),
+                {
+                  label: "Items needing a cost", value: <span className={cn(totals?.needsCost && "text-amber-700 dark:text-amber-300")}>{totals ? formatNumber(totals.needsCost) : "…"}</span>,
+                  info: "Items with units whose cost is estimated or missing.",
+                },
+                {
+                  label: "Items below zero", value: <span className={cn(totals?.belowZero && "text-red-700 dark:text-red-300")}>{totals ? formatNumber(totals.belowZero) : "…"}</span>,
+                  info: "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
+                },
+              ]}
+            />
+            {totals?.partial ? (
+              <Callout tone="warning" title="Totals are incomplete">
+                {everywhere
+                  ? `There are more than ${formatNumber(totals.limit)} items across branches, so these totals count the first ${formatNumber(totals.limit)}. Choose one branch for its exact total.`
+                  : `This branch has more than ${formatNumber(totals.limit)} items, so these totals count the first ${formatNumber(totals.limit)}.`}
+              </Callout>
+            ) : null}
+
+            <SegmentedTabs
+              id="valuation-view"
+              label="Valuation views"
+              value={view}
+              onValueChange={setView}
+              tabs={[{ value: "items" as const, label: "Items" }, { value: "needsCost" as const, label: "Needs a cost" }]}
+            />
+            {view === "items"
+              ? <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} />
+              : <ValuationNeedsCost key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} onSaved={(message) => notify(message, "success")} />}
+          </div>
+        ) : null}
       </div>
     </div>
   );

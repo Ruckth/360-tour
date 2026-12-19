@@ -1815,6 +1815,109 @@
           "resume": "再開",
           "resumed": "既存在庫の評価を再開しました。",
           "failed": "再開できませんでした。もう一度お試しください。"
+        },
+        "sections": {
+          "label": "評価のセクション",
+          "value": "評価額",
+          "margins": "粗利",
+          "losses": "ロス"
+        }
+      },
+      "margins": {
+        "period": "期間",
+        "periods": {
+          "thisMonth": "今月",
+          "lastMonth": "先月",
+          "last3": "過去3か月",
+          "last12": "過去12か月"
+        },
+        "intro": "この店舗の物販のみ：レジで販売した商品が対象で、サービス、パッケージ、客室への付け払いは含みません。売上は値引き後・税抜です。返品は返品した月に計上します。",
+        "introAll": "全店舗の物販（品目ごとに店舗を合算）：レジで販売した商品が対象で、サービス、パッケージ、客室への付け払いは含みません。売上は値引き後・税抜です。返品は返品した月に計上します。",
+        "loading": "粗利を読み込み中",
+        "notStarted": "在庫評価を開始すると粗利が表示されます。",
+        "revenue": "売上",
+        "revenueInfo": "品目の販売額。税抜、明細と会計の値引き後、返品を差し引いた額です。",
+        "aboutRevenue": "売上について",
+        "cost": "原価",
+        "costInfo": "販売した数量の原価（会社の評価方法による）。棚に戻した数量は差し引きます。",
+        "aboutCost": "原価について",
+        "margin": "粗利",
+        "marginPercent": "粗利率",
+        "item": "品目",
+        "unitsSold": "販売数量",
+        "rowSummary": "{quantity}販売 · 売上 {amount} · 原価 {total}",
+        "flags": {
+          "label": "注意",
+          "missing": "原価なし",
+          "estimated": "見積り原価"
+        },
+        "incomplete": {
+          "title": "確定していない粗利があります",
+          "body": "{count, plural, other {#品目}}に見積り原価または原価なしの販売があるため、表示の粗利は確定ではありません。"
+        },
+        "filling": {
+          "title": "過去の販売を追加中",
+          "body": "以前の販売の粗利を追加しています。進むにつれて合計が埋まります。"
+        },
+        "partial": {
+          "title": "合計は一部のみです",
+          "body": "この期間は販売の行数が多く一度に合計できないため、合計は一部のみを数えています。期間を短くするか、店舗を1つ選んでください。"
+        },
+        "empty": "この期間に物販はありません。",
+        "more": "売上の多い{count, number}品目を表示しています。ほかの{n, plural, other {#品目}}も合計に含まれます。"
+      },
+      "losses": {
+        "month": "月",
+        "intro": "廃棄、マイナス調整、棚卸での不足、輸送中の紛失による在庫ロスを理由別に表示します。見つかった在庫（棚卸での超過や戻し入れ）は別に表示し、純ロスはロスから発見を引いた額です。販売、サービスでの使用、仕入先への返品はロスに含みません。",
+        "loading": "ロスを読み込み中",
+        "notStarted": "在庫評価を開始するとロスが表示されます。",
+        "lost": "ロス",
+        "lostInfo": "在庫から出た数量の原価（会社の評価方法による）。",
+        "aboutLost": "ロスについて",
+        "found": "発見",
+        "foundInfo": "棚卸で多かった数量や戻し入れた数量の評価額。",
+        "aboutFound": "発見した在庫について",
+        "net": "純ロス",
+        "movements": "入出庫",
+        "reason": "理由",
+        "kind": "種類",
+        "branch": "店舗",
+        "flags": "注意",
+        "noReason": "理由なし",
+        "lostInTransit": "輸送中に紛失",
+        "movementCount": "{count, plural, other {#件}}",
+        "lostFound": "ロス {amount} · 発見 {total}",
+        "incomplete": {
+          "title": "確定していない金額があります",
+          "body": "{count, plural, other {#件}}の入出庫が見積り原価または原価なしで評価されているため、表示の金額は確定ではありません。"
+        },
+        "partial": {
+          "title": "合計は一部のみです",
+          "branch": "{date}は入出庫が多く1つのレポートで合計しきれないため、合計は月の一部のみです。",
+          "all": "{date}は全店舗の入出庫が多く1つのレポートで合計しきれないため、合計は月の一部のみです。完全な合計を見るには店舗を1つ選んでください。"
+        },
+        "empty": "{date}に在庫のロスや発見はありません。",
+        "reconcile": "各行は、同じ店舗・月・種類・理由で絞り込んだアクティビティと一致します。",
+        "kinds": {
+          "write_off": "廃棄",
+          "adjust": "調整",
+          "count": "棚卸",
+          "lot_adjustment": "ロット調整",
+          "transfer_short": "移動の不足",
+          "correction": "訂正"
+        },
+        "reasons": {
+          "damaged": "破損",
+          "expired": "期限切れ",
+          "lost": "紛失",
+          "found": "発見",
+          "other": "その他",
+          "unrecorded_use": "使用済み・未記録",
+          "entry_error": "入力ミス",
+          "verified_count": "確認済みの棚卸",
+          "count_variance": "棚卸差異",
+          "verified_lot_count": "確認済みのロット棚卸",
+          "correction": "訂正"
         }
       },
       "compare": {
