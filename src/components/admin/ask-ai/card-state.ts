@@ -1,3 +1,4 @@
+import { effectiveStatus } from "convex/shared/staffTasks";
 import type { AskAiChange } from "./ask-ai-types";
 
 /**
@@ -13,26 +14,39 @@ export type CardState =
   | "expired"
   | "replaced"
   | "stale"
-  | "refused"
   | "undone";
 
-/** A pending card past its time reads as expired even before the server marks it. */
+/**
+ * The status the server would call this change right now (`effectiveStatus`): a pending card past its time is
+ * expired, a running one with no news for 15 minutes failed, a confirmed one that was undone is undone.
+ */
 export function cardStateOf(change: AskAiChange, now: number): CardState {
-  switch (change.status) {
-    case "pending": return now >= change.expiresAt ? "expired" : "approval-requested";
+  const status = effectiveStatus({
+    status: change.status,
+    expiresAt: change.expiresAt,
+    claimedAt: change.claimedAt ?? undefined,
+    progress: change.progressAt === null ? undefined : { updatedAt: change.progressAt },
+    undoneBy: change.undoneBy ?? undefined,
+  }, now);
+  switch (status) {
+    case "pending": return "approval-requested";
     case "running": return "running";
-    case "confirmed": return change.undoneBy ? "undone" : "output-available";
+    case "confirmed": return "output-available";
+    case "undone": return "undone";
     case "cancelled": return "output-denied";
     case "failed": return "output-error";
     case "expired": return "expired";
     case "replaced": return "replaced";
     case "stale": return "stale";
-    case "refused": return "refused";
   }
 }
 
-/** The states in which nothing was run, so the footer says so instead of hinting at Undo. */
-export const NEVER_RAN: ReadonlySet<CardState> = new Set<CardState>(["output-denied", "expired", "replaced", "stale", "refused", "output-error"]);
+const NEVER_RAN: ReadonlySet<CardState> = new Set<CardState>(["output-denied", "expired", "replaced", "stale", "output-error"]);
+
+/** Whether nothing was run: a failed change that had started may have changed some records. */
+export function neverRan(change: AskAiChange, state: CardState): boolean {
+  return NEVER_RAN.has(state) && !(state === "output-error" && change.claimedAt !== null);
+}
 
 /** Whole minutes left before a pending card expires, at least 1 while it is still open. */
 export function minutesLeft(change: AskAiChange, now: number): number {

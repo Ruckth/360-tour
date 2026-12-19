@@ -2227,20 +2227,19 @@
         "prepare": "カードを作成",
         "editing": "編集 · {title}",
         "tagCan": "元に戻せる",
-        "tagUntil": "開始まで元に戻せる",
         "tagNone": "元に戻す必要なし",
         "tagOwner": "オーナー"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "待機中のメールを再開",
-          "description": "メンテナンス後、待機中の受信メールを再開します。",
-          "domain": "受信トレイ"
-        },
         "unknown": {
           "title": "作業",
           "description": "このページがまだ知らない作業です。",
           "domain": "AIに依頼"
+        },
+        "resume_waiting_email": {
+          "title": "待機中のメールを再開",
+          "description": "メンテナンス後、待機中の受信メールを再開します。",
+          "domain": "受信トレイ"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "詳細",
-        "waiting": "待機中",
-        "inbound": "受信メール"
+        "inboundEmail": "受信メール",
+        "waitingEmails": "待機中のメール",
+        "maintenance": "メンテナンス",
+        "resumedEmails": "再開したメール"
       },
       "values": {
         "none": "なし",
@@ -2265,16 +2266,9 @@
           "fifo": "先入先出法（FIFO）",
           "average": "加重平均"
         },
-        "count": {
-          "items": "{count, plural, other {#件}}",
-          "inboundEmail": "{count, plural, other {受信メール#通}}"
-        },
-        "countCapped": {
-          "items": "{count}件以上",
-          "inboundEmail": "受信メール{count}通以上"
-        },
-        "choice": {
-          "inboundOn": "オン · メンテナンスなし"
+        "state": {
+          "on": "オン",
+          "off": "オフ"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "期限切れ",
         "replaced": "置き換え済み",
         "changed": "変更あり",
-        "refused": "許可なし",
         "failed": "失敗"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "一致しました。確認できます。",
         "cancelReasonLabel": "理由（任意）",
         "cancelReasonPlaceholder": "例：バリエーションの間違い",
-        "progress": "{total}件中{done}件完了",
-        "zone": "時刻はすべてバンコク時間",
         "actions": {
           "edit": "編集",
           "cancel": "キャンセル",
@@ -2318,8 +2309,7 @@
           "keepCard": "カードを残す",
           "confirmCancel": "キャンセルを確認",
           "undo": "元に戻す",
-          "askAgain": "もう一度依頼",
-          "openRecord": "レコードを開く"
+          "askAgain": "もう一度依頼"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "このカードは{time}に期限切れになりました。何も実行されていません。",
         "replaced": "新しいカードに置き換えられました。何も実行されていません。",
         "cancelReason": "理由：{reason}",
-        "failed": "問題が発生しました。何も実行されていません。"
+        "failed": "問題が発生しました。何も実行されていません。",
+        "failedPartial": "完了する前に停止しました。一部が実行された可能性があります。再試行する前に確認してください。"
       },
       "undoLine": {
         "nothingRun": "何も実行されていません",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "元に戻せません。",
-        "resumeEmail": "元に戻す必要はありません。待機中のメールを再開するだけです。"
+        "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
       },
       "reasons": {
         "default": "何も変更されていません。もう一度お試しください。",
-        "notOwner": "オーナーのみ実行できます。",
-        "inboundOff": "受信メールがオフのため、再開するものがありません。",
-        "maintenance": "メンテナンス中です。先にオフにしてください。",
-        "changedSince": "カード作成後に誰かが変更しました。レコードを開いて手作業で直してください。",
-        "windowPassed": "元に戻せる30日を過ぎています。",
-        "alreadyUndone": "すでに元に戻されています。",
-        "rateLimited": "カードが多すぎます。少し待ってからもう一度お試しください。"
+        "not_authorized": "オーナーのみ実行できます。",
+        "inbound_off": "受信メールがオフのため、再開するものがありません。",
+        "maintenance_on": "メンテナンス中です。先にオフにしてください。",
+        "changed_since": "カード作成後に誰かが変更しました。レコードを開いて手作業で直してください。",
+        "window_passed": "元に戻せる30日を過ぎています。",
+        "already_undone": "すでに元に戻されています。",
+        "rate_limited": "カードが多すぎます。少し待ってからもう一度お試しください。",
+        "not_asker": "この変更を依頼した本人だけが確認できます。",
+        "typed_mismatch": "一致しません。カードに表示されているとおりに入力してください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -2374,15 +2367,14 @@
           "done": "完了",
           "undone": "元に戻し済み",
           "noUndo": "元に戻せない",
-          "changedSince": "その後変更あり",
           "cancelled": "キャンセル済み",
           "expired": "期限切れ",
           "stale": "変更あり",
-          "refused": "許可なし",
           "failed": "失敗",
           "working": "実行中…",
           "waiting": "確認待ち"
-        }
+        },
+        "showUndo": "元に戻した内容を表示"
       }
     }
   }

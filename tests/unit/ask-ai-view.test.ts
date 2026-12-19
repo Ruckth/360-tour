@@ -12,21 +12,30 @@ import { ADMIN_NAV, ADMIN_TAB_BAR } from "@/components/admin/admin-routes";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { AskAiView, columnCards } from "@/components/admin/ask-ai/AskAiView";
 import { listedChanges, recentStatus } from "@/components/admin/ask-ai/RecentChanges";
+import { toAskAiChange } from "@/components/admin/ask-ai/use-ask-ai";
+import { serverView } from "../support/ask-ai-view";
 import en from "../../messages/commerce/en.json";
 
 /* Ask AI page · the owner gate, the Tasks menu, Recent changes and the nav item. */
 
 const mocks = vi.hoisted(() => ({
   changes: [] as unknown[],
+  /** Changes opened by id (the `get` query). */
+  byId: {} as Record<string, unknown>,
   tasks: [] as unknown[],
-  prepare: vi.fn(async (args: unknown) => { void args; return "c-new"; }),
-  prepareUndo: vi.fn(async (args: unknown) => { void args; return "c-undo"; }),
+  /** Turns a page-model change into the server's view of it (set below, once the helpers exist). */
+  convert: (change: unknown): unknown => change,
+  prepare: vi.fn(async (args: unknown) => { void args; return { changeId: "c-new" }; }),
+  prepareUndo: vi.fn(async (args: unknown) => { void args; return { changeId: "c-undo" }; }),
   confirm: vi.fn(async (args: unknown) => { void args; return null; }),
   cancel: vi.fn(async (args: unknown) => { void args; return null; }),
 }));
 vi.mock("convex/react", () => ({
-  usePaginatedQuery: () => ({ results: mocks.changes, status: "Exhausted", loadMore: () => {} }),
-  useQuery: () => mocks.tasks,
+  usePaginatedQuery: () => ({ results: mocks.changes.map(mocks.convert), status: "Exhausted", loadMore: () => {} }),
+  useQuery: (reference: Parameters<typeof getFunctionName>[0], args: { changeId?: string } | "skip") => {
+    if (getFunctionName(reference).endsWith(":get")) return args === "skip" || !args.changeId ? undefined : mocks.convert(mocks.byId[args.changeId] ?? null);
+    return mocks.tasks;
+  },
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(reference).split(":")[1] as "prepare" | "prepareUndo" | "confirm" | "cancel";
     return mocks[name];
@@ -34,16 +43,19 @@ vi.mock("convex/react", () => ({
 }));
 
 const NOW = Date.now();
-const task: AskAiTask = { kind: "resumeWaitingEmail", op: "run", impact: "normal", undo: "none", ownerOnly: true };
+const task: AskAiTask = { kind: "resume_waiting_email", op: "run", impact: "normal", undo: "none", ownerOnly: true, typedField: null };
 function change(over: Partial<AskAiChange> = {}): AskAiChange {
   return {
-    id: "c1", kind: "resumeWaitingEmail", op: "run", impact: "normal", status: "pending",
-    rows: [{ labelKey: "waiting", value: { type: "count", count: 37, unit: "inboundEmail" } }],
+    id: "c1", kind: "resume_waiting_email", op: "run", impact: "normal", status: "pending",
+    rows: [{ label: "waitingEmails", value: { type: "count", count: 37 } }],
+    result: null, progress: null, progressAt: null, claimedAt: null,
     createdAt: NOW - 60_000, expiresAt: NOW + 9 * 60_000, resolvedAt: null, requesterName: "Narin", mine: true, source: "menu",
     undoOf: null, undoneBy: null, undo: { kind: "reverse" }, undoable: false, undoRefusal: null, cancelReason: null,
-    refusal: null, typed: null, progress: null, args: {}, ...over,
+    refusal: null, typed: null, args: null, ...over,
   };
 }
+
+mocks.convert = (change) => serverView(change as AskAiChange);
 
 function access(role: "owner" | "manager"): StaffAccessView {
   const owner = role === "owner";
@@ -93,12 +105,12 @@ describe("the page", () => {
   });
 
   it("lists only tasks it has a form for, with their op, undo and owner tags", async () => {
-    mocks.tasks = [task, { ...task, kind: "someFutureTask" }];
+    mocks.tasks = [task, { ...task, kind: "some_future_task" }];
     await show();
     await click("Tasks");
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Resume waiting email");
-    expect(dialog.textContent).not.toContain("someFutureTask");
+    expect(dialog.textContent).not.toContain("some_future_task");
     expect(dialog.textContent).toContain("Run");
     expect(dialog.textContent).toContain("No undo needed");
     expect(dialog.textContent).toContain("Owner");
@@ -110,7 +122,7 @@ describe("the page", () => {
     await click(/Resume waiting email/);
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("restarts inbound emails");
     await click("Prepare card");
-    expect(mocks.prepare).toHaveBeenCalledWith({ kind: "resumeWaitingEmail", args: {} });
+    expect(mocks.prepare).toHaveBeenCalledWith({ request: { kind: "resume_waiting_email", args: {} } });
   });
 
   it("shows this person's cards in time order, marked as from the Tasks menu, with Confirm and Cancel", async () => {
@@ -135,7 +147,22 @@ describe("the page", () => {
     await click("Edit");
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Edit · Resume waiting email");
     await click("Prepare card");
-    expect(mocks.prepare).toHaveBeenCalledWith({ kind: "resumeWaitingEmail", args: {}, editedFrom: "c1" });
+    expect(mocks.prepare).toHaveBeenCalledWith({ request: { kind: "resume_waiting_email", args: {} }, editOf: "c1" });
+  });
+});
+
+describe("the server's change view", () => {
+  it("maps onto the page's change: impact and typed value from the card, Undo from the server's eligibility", () => {
+    const plain = change({ status: "confirmed", resolvedAt: NOW, undoable: true });
+    expect(toAskAiChange(serverView(plain))).toEqual({ ...plain, impact: "normal" });
+    const high = change({ typed: { fieldKey: "sku", expected: "RD-1182" }, undo: { kind: "until", until: NOW + 86_400_000 } });
+    const mapped = toAskAiChange(serverView(high));
+    expect(mapped.impact).toBe("high");
+    expect(mapped.typed).toEqual({ fieldKey: "sku", expected: "RD-1182" });
+    expect(mapped.undo).toEqual(high.undo);
+    const refused = toAskAiChange(serverView(change({ status: "confirmed", undoRefusal: { reasonKey: "window_passed" } })));
+    expect(refused.undoable).toBe(false);
+    expect(refused.undoRefusal).toEqual({ reasonKey: "window_passed" });
   });
 });
 
@@ -143,7 +170,7 @@ describe("Recent changes", () => {
   it("lists the last 30 days with status badges and an Undo that prepares the undo card", async () => {
     mocks.changes = [
       change({ id: "done", status: "confirmed", resolvedAt: NOW, undoable: true, createdAt: NOW - 3 * 86_400_000 }),
-      change({ id: "old", status: "confirmed", resolvedAt: NOW, undo: { kind: "none", reasonKey: "resumeEmail" }, createdAt: NOW - 5 * 86_400_000 }),
+      change({ id: "old", status: "confirmed", resolvedAt: NOW, undo: { kind: "none" }, createdAt: NOW - 5 * 86_400_000 }),
     ];
     await show();
     const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
@@ -154,12 +181,23 @@ describe("Recent changes", () => {
     expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "done" });
   });
 
-  it("badges: done, undone, no undo, changed since, and the undecided ones", () => {
-    const status = (over: Partial<AskAiChange>) => recentStatus(change({ status: "confirmed", ...over }));
+  it("badges: done, undone, no undo, and the undecided ones", () => {
+    const status = (over: Partial<AskAiChange>) => recentStatus(change({ status: "confirmed", ...over }), NOW);
     expect([
-      status({ undoable: true }), status({ undoneBy: "x" }), status({ undo: { kind: "none", reasonKey: "r" } }),
-      status({ undoRefusal: { reasonKey: "changedSince" } }), recentStatus(change({ status: "cancelled" })), recentStatus(change()),
-    ]).toEqual(["done", "undone", "noUndo", "changedSince", "cancelled", "waiting"]);
+      status({ undoable: true }), status({ undoneBy: "x" }), status({ undo: { kind: "none" } }),
+      status({ undoRefusal: { reasonKey: "window_passed" } }), recentStatus(change({ status: "cancelled" }), NOW), recentStatus(change(), NOW),
+      recentStatus(change({ status: "running", claimedAt: NOW - 20 * 60_000 }), NOW),
+    ]).toEqual(["done", "undone", "noUndo", "noUndo", "cancelled", "waiting", "failed"]);
+  });
+
+  it("an undone change in the list opens its undo card by id", async () => {
+    mocks.changes = [change({ id: "orig", status: "confirmed", resolvedAt: NOW, undoneBy: "u1", createdAt: NOW - 3 * 86_400_000 })];
+    mocks.byId = { u1: change({ id: "u1", status: "confirmed", resolvedAt: NOW, undoOf: "orig", undo: { kind: "reverse" } }) };
+    await show();
+    await click("Show the undo");
+    expect(document.querySelector("[data-change='u1']")?.textContent).toContain("Undone · Resume waiting email");
+    await click("Back");
+    expect(document.querySelector("[data-change='u1']")).toBeNull();
   });
 
   it("leaves undo cards and replaced cards out of the list", () => {

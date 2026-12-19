@@ -1,0 +1,30 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import { describe, expect, it } from 'vitest';
+import { api } from './_generated/api';
+import { createHarness } from './testing/harness';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+
+const OWNER = { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'issuer|owner' };
+const MANAGER = { email: 'manager@example.com', emailVerified: true, tokenIdentifier: 'issuer|manager' };
+
+describe('Ask AI Tasks menu list', () => {
+  it('lists the tasks an owner may prepare, with the facts the page words and nothing else', async () => {
+    const t = createHarness(convexTest);
+    const owner = await asTestOwner(t, OWNER);
+    expect(await owner.query(api.concierge.staffTasks.catalog.list, {})).toEqual([
+      { kind: 'resume_waiting_email', op: 'run', impact: 'normal', ownerOnly: true, undo: 'none', typedField: null },
+    ]);
+  });
+
+  it('refuses a manager and a signed-out caller', async () => {
+    const t = createHarness(convexTest);
+    await asTestOwner(t, OWNER);
+    await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx);
+      await ctx.db.insert('staffGrants', { role: 'manager', email: MANAGER.email, tokenIdentifier: MANAGER.tokenIdentifier, branchIds: [branchId], createdAt: Date.now(), updatedAt: Date.now(), updatedByEmail: 'system:test' });
+    });
+    await expect(t.withIdentity(MANAGER).query(api.concierge.staffTasks.catalog.list, {})).rejects.toThrow('Not authorized');
+    await expect(t.query(api.concierge.staffTasks.catalog.list, {})).rejects.toThrow();
+  });
+});

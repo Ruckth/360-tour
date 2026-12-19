@@ -1,44 +1,28 @@
-import type { Href } from "@/platform/href";
+import type { CardRow, CardValue, StaffTaskOp, StaffTaskStatus } from "convex/shared/staffTasks";
 
 /*
  * What the Ask AI page shows. A card arrives from the server as label KEYS plus typed values, never English
  * sentences: the browser words them in the viewer's language (Commerce.assistant.*, src/lib/ask-ai/card-format.ts).
  * use-ask-ai.ts maps the backend's change rows onto these types; everything else in this folder is prop-driven.
+ * Rows and values are the server's own shapes (convex/shared/staffTasks.ts).
  */
 
-/** One typed value on a card row. The server decides what it is; the browser decides how it reads. */
-export type CardValue =
-  | { type: "text"; text: string }
-  | { type: "sku"; sku: string | null }
-  | { type: "method"; method: "fifo" | "average" }
-  /** A resort business date, `YYYY-MM-DD`. */
-  | { type: "date"; date: string }
-  /** An instant, shown in resort (Bangkok) time. */
-  | { type: "instant"; at: number }
-  /** Integer satang. */
-  | { type: "money"; satang: number }
-  /** `capped`: "at least this many" ("500+"). `unit` names the thing counted (Commerce.assistant.values.count.<unit>). */
-  | { type: "count"; count: number; capped?: boolean; unit?: string }
-  /** One of the server's named states ("inboundOn"), worded by Commerce.assistant.values.choice.<key>. */
-  | { type: "choice"; key: string };
+export type { CardRow, CardValue };
 
-/** A before → after row (`before` and `after`), or a plain row (`value`). `labelKey` names it: Commerce.assistant.rows.<labelKey>. */
-export type CardRow = { labelKey: string; value?: CardValue; before?: CardValue; after?: CardValue };
-
-export type ChangeOp = "create" | "update" | "delete" | "run";
+export type ChangeOp = StaffTaskOp;
 export type ChangeImpact = "normal" | "high";
 
 /** The database's statuses. The card shows `CardState`, which also folds in the clock and Undo. */
-export type ChangeStatus = "pending" | "running" | "confirmed" | "cancelled" | "expired" | "stale" | "refused" | "failed" | "replaced";
+export type ChangeStatus = StaffTaskStatus;
 
-/** How a task can be taken back: always (while unchanged), until a moment, or not at all, with the reason. */
+/** How a task can be taken back: always (while unchanged), until a moment, or not at all. */
 export type UndoPolicy =
   | { kind: "reverse" }
   | { kind: "until"; until: number }
-  | { kind: "none"; reasonKey: string };
+  | { kind: "none" };
 
-/** A refusal the server explained: the words' key, and where to go to fix it by hand. */
-export type AskAiRefusal = { reasonKey: string; openRecord?: Href };
+/** A refusal the server explained: the reason's key (`Commerce.assistant.reasons.<key>`). */
+export type AskAiRefusal = { reasonKey: string };
 
 export type AskAiChange = {
   id: string;
@@ -48,14 +32,22 @@ export type AskAiChange = {
   impact: ChangeImpact;
   status: ChangeStatus;
   rows: readonly CardRow[];
+  /** What it did, once it ran. */
+  result: readonly CardRow[] | null;
+  /** What a long task has done so far, while it runs. */
+  progress: readonly CardRow[] | null;
   createdAt: number;
   expiresAt: number;
-  /** When it was confirmed, cancelled, or refused. */
+  /** When Confirm started it; null when it never started. */
+  claimedAt: number | null;
+  /** When a running task last reported progress. */
+  progressAt: number | null;
+  /** When it was confirmed, cancelled, expired or stopped. */
   resolvedAt: number | null;
   requesterName: string;
   /** Prepared by the person looking at it. */
   mine: boolean;
-  source: "menu" | "chat";
+  source: "menu" | "assistant";
   /** The change this one undoes. */
   undoOf: string | null;
   /** The change that undid this one. */
@@ -65,13 +57,11 @@ export type AskAiChange = {
   undoable: boolean;
   undoRefusal: AskAiRefusal | null;
   cancelReason: string | null;
-  /** Why a stale, refused or failed change was not run. */
+  /** Why an expired, stale or failed change did not run (or stopped). */
   refusal: AskAiRefusal | null;
   /** High impact: the value to type before Confirm turns on. `fieldKey` names it: Commerce.assistant.typedFields.<fieldKey>. */
   typed: { fieldKey: string; expected: string } | null;
-  /** Work done in batches ("resumed 13 of 37"). */
-  progress: { done: number; total: number } | null;
-  /** What it was asked with: Edit and Ask again prepare a new card from it. */
+  /** What it was asked with, when the server sends it (Edit and Ask again prepare a new card from it). */
   args: unknown;
 };
 
@@ -80,6 +70,7 @@ export type AskAiTask = {
   kind: string;
   op: ChangeOp;
   impact: ChangeImpact;
-  undo: UndoPolicy["kind"];
+  undo: "reverse" | "none";
   ownerOnly: boolean;
+  typedField: string | null;
 };

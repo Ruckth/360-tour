@@ -2227,20 +2227,19 @@
         "prepare": "Préparer la carte",
         "editing": "Modifier · {title}",
         "tagCan": "Annulable",
-        "tagUntil": "Annulable jusqu’au début",
         "tagNone": "Pas d’annulation nécessaire",
         "tagOwner": "Propriétaire"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "Reprendre les e-mails en attente",
-          "description": "Après la maintenance, relancer les e-mails entrants en attente.",
-          "domain": "Boîte de réception"
-        },
         "unknown": {
           "title": "Tâche",
           "description": "Une tâche que cette page ne connaît pas encore.",
           "domain": "Demander à l’IA"
+        },
+        "resume_waiting_email": {
+          "title": "Reprendre les e-mails en attente",
+          "description": "Après la maintenance, relancer les e-mails entrants en attente.",
+          "domain": "Boîte de réception"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "Détail",
-        "waiting": "En attente",
-        "inbound": "E-mails entrants"
+        "inboundEmail": "E-mails entrants",
+        "waitingEmails": "E-mails en attente",
+        "maintenance": "Mode maintenance",
+        "resumedEmails": "E-mails repris"
       },
       "values": {
         "none": "aucun",
@@ -2265,16 +2266,9 @@
           "fifo": "PEPS",
           "average": "Moyenne pondérée"
         },
-        "count": {
-          "items": "{count, plural, one {# élément} other {# éléments}}",
-          "inboundEmail": "{count, plural, one {# e-mail entrant} other {# e-mails entrants}}"
-        },
-        "countCapped": {
-          "items": "Plus de {count} éléments",
-          "inboundEmail": "Plus de {count} e-mails entrants"
-        },
-        "choice": {
-          "inboundOn": "Activé · maintenance désactivée"
+        "state": {
+          "on": "Activé",
+          "off": "Désactivé"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "Expirée",
         "replaced": "Remplacée",
         "changed": "Modifié",
-        "refused": "Non autorisé",
         "failed": "Échec"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "Correspond. Confirmer est activé.",
         "cancelReasonLabel": "Motif (facultatif)",
         "cancelReasonPlaceholder": "p. ex. mauvaise variante",
-        "progress": "{done} sur {total} terminés",
-        "zone": "Toutes les heures : Bangkok",
         "actions": {
           "edit": "Modifier",
           "cancel": "Abandonner",
@@ -2318,8 +2309,7 @@
           "keepCard": "Garder la carte",
           "confirmCancel": "Confirmer l’abandon",
           "undo": "Annuler",
-          "askAgain": "Redemander",
-          "openRecord": "Ouvrir la fiche"
+          "askAgain": "Redemander"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "Cette carte a expiré à {time}. Rien n’a été exécuté.",
         "replaced": "Remplacée par une carte plus récente. Rien n’a été exécuté.",
         "cancelReason": "Motif : {reason}",
-        "failed": "Un problème est survenu. Rien n’a été exécuté."
+        "failed": "Un problème est survenu. Rien n’a été exécuté.",
+        "failedPartial": "L’opération s’est arrêtée avant la fin. Une partie a peut-être été exécutée. Vérifiez avant de réessayer."
       },
       "undoLine": {
         "nothingRun": "Rien n’a été exécuté",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "Cela ne peut pas être annulé.",
-        "resumeEmail": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
+        "resume_waiting_email": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
       },
       "reasons": {
         "default": "Rien n’a été modifié. Réessayez.",
-        "notOwner": "Seuls les propriétaires peuvent le faire.",
-        "inboundOff": "La réception d’e-mails est désactivée, il n’y a donc rien à reprendre.",
-        "maintenance": "La maintenance est activée. Désactivez-la d’abord.",
-        "changedSince": "Quelqu’un a modifié ceci après la création de la carte. Ouvrez la fiche et corrigez à la main.",
-        "windowPassed": "Le délai d’annulation de 30 jours est dépassé.",
-        "alreadyUndone": "Cela a déjà été annulé.",
-        "rateLimited": "Trop de cartes à l’instant. Patientez un peu puis réessayez."
+        "not_authorized": "Seuls les propriétaires peuvent le faire.",
+        "inbound_off": "La réception d’e-mails est désactivée, il n’y a donc rien à reprendre.",
+        "maintenance_on": "La maintenance est activée. Désactivez-la d’abord.",
+        "changed_since": "Quelqu’un a modifié ceci après la création de la carte. Ouvrez la fiche et corrigez à la main.",
+        "window_passed": "Le délai d’annulation de 30 jours est dépassé.",
+        "already_undone": "Cela a déjà été annulé.",
+        "rate_limited": "Trop de cartes à l’instant. Patientez un peu puis réessayez.",
+        "not_asker": "Seule la personne qui a demandé ce changement peut le confirmer.",
+        "typed_mismatch": "La saisie ne correspond pas. Saisissez-la exactement comme sur la carte."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -2374,15 +2367,14 @@
           "done": "Terminé",
           "undone": "Annulé",
           "noUndo": "Sans annulation",
-          "changedSince": "Modifié depuis",
           "cancelled": "Abandonné",
           "expired": "Expirée",
           "stale": "Modifié",
-          "refused": "Non autorisé",
           "failed": "Échec",
           "working": "En cours…",
           "waiting": "Attend votre confirmation"
-        }
+        },
+        "showUndo": "Voir l’annulation"
       }
     }
   }

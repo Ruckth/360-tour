@@ -1,15 +1,16 @@
+import { typedMatches } from "convex/shared/staffTasks";
 import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { isTimeValue, reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
+import { reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
 import { cardStateOf, type CardState } from "./card-state";
 import { ChangeRows } from "./ChangeRows";
 import {
-  CardBanner, CardCancelReason, CardHeader, CardOpenRecord, CardProgress, CardReceipt, CardTypedField, CardUndoLine,
+  CardBanner, CardCancelReason, CardHeader, CardReceipt, CardTypedField, CardUndoLine,
 } from "./ChangeCardParts";
 
 export type ChangeCardProps = {
@@ -109,10 +110,12 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
 
   const busy = activeLock !== null;
   const needsTyped = change.typed !== null && !change.undoOf;
-  const matches = !needsTyped || typed.trim() === change.typed?.expected;
+  const matches = !needsTyped || (change.typed !== null && typedMatches(change.typed.expected, typed));
   const showUndo = state === "output-available" && change.undoable && onUndo;
-  const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable ? change.undoRefusal : null);
-  const showsZone = change.rows.some((row) => [row.value, row.before, row.after].some(isTimeValue));
+  const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable && change.undo.kind !== "none" ? change.undoRefusal : null);
+  // What it did, once it ran; what it has done so far while it runs or when it stopped part-way.
+  const outcomeRows = state === "output-available" || state === "undone" ? change.result : change.claimedAt !== null && (state === "running" || state === "output-error") ? change.progress : null;
+  const asker = change.mine;
 
   return (
     <div
@@ -127,7 +130,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       className={cn(
         "max-w-xl scroll-mt-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
         state === "output-available" && "border-emerald-200 dark:border-emerald-400/30",
-        (state === "stale" || state === "refused") && "border-amber-200 dark:border-amber-400/30",
+        state === "stale" && "border-amber-200 dark:border-amber-400/30",
         state === "output-error" && "border-red-200 dark:border-red-400/30",
         open && change.impact === "high" && !change.undoOf && "border-red-200 dark:border-red-400/30",
         (state === "undone" || state === "output-denied" || state === "expired" || state === "replaced") && "opacity-80",
@@ -136,8 +139,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       <CardHeader titleId={titleId} change={change} state={state} now={now} format={format} />
       <div id={messageId}>
         <ChangeRows rows={change.rows} />
-        {showsZone ? <p className="px-3 pb-1.5 text-xs text-muted-foreground">{t("card.zone")}</p> : null}
-        {change.progress && state !== "approval-requested" ? <CardProgress progress={change.progress} format={format} /> : null}
+        {outcomeRows?.length ? <div className="border-t border-border"><ChangeRows rows={outcomeRows} /></div> : null}
         {state === "running" ? (
           <p className="flex items-center gap-2 px-3 pb-2.5 text-xs text-muted-foreground">
             <Spinner aria-hidden className="size-3.5" />
@@ -145,7 +147,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
           </p>
         ) : null}
       </div>
-      {open && needsTyped ? (
+      {open && asker && needsTyped ? (
         <CardTypedField id={`${id}-typed`} change={change} value={typed} onChange={setTyped} disabled={busy} matches={matches && typed.trim() !== ""} format={format} />
       ) : null}
       {cancelOpen ? (
@@ -158,7 +160,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
           <CardUndoLine change={change} state={state} format={format} refused={shownUndoRefusal !== null} />
         </div>
         <div className="ms-auto flex flex-wrap justify-end gap-2">
-          {open && !cancelOpen ? (
+          {open && asker && !cancelOpen ? (
             <>
               {onEdit && !change.undoOf ? (
                 <Button type="button" variant="ghost" size="sm" onClick={onEdit} disabled={busy}>{t("card.actions.edit")}</Button>
@@ -179,7 +181,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
               </Button>
             </>
           ) : null}
-          {cancelOpen ? (
+          {cancelOpen && asker ? (
             <>
               <Button type="button" variant="ghost" size="sm" onClick={() => setCancelling(false)} disabled={busy}>{t("card.actions.keepCard")}</Button>
               <Button
@@ -212,13 +214,12 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
               {t("card.actions.undo")}
             </Button>
           ) : null}
-          {(state === "stale" || state === "expired") && onAskAgain ? (
+          {(state === "stale" || state === "expired") && asker && onAskAgain ? (
             <Button type="button" size="sm" variant={state === "stale" ? "default" : "outline"} disabled={busy} onClick={() => void run("again", onAskAgain)}>
               {activeLock === "again" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
               {t("card.actions.askAgain")}
             </Button>
           ) : null}
-          {shownUndoRefusal?.openRecord ? <CardOpenRecord href={shownUndoRefusal.openRecord} label={t("card.actions.openRecord")} /> : null}
         </div>
       </div>
     </div>

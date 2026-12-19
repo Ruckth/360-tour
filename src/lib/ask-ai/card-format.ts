@@ -33,27 +33,21 @@ export function formatCardValue(value: CardValue, format: CardFormat): string {
     case "sku":
       return value.sku ?? t("values.none");
     case "method":
-      return t(`values.method.${value.method}`);
+      return has(`values.method.${value.method}`) ? t(`values.method.${value.method}`) : value.method;
     case "date":
       return formatDate(value.date, { locale: dateLocale(locale) });
-    case "instant":
-      return formatDateTime(value.at, { locale: dateLocale(locale) });
     case "money":
       return formatMoney(value.satang, "THB", { locale });
-    case "count": {
-      const unit = value.unit && has(`values.count.${value.unit}`) ? value.unit : "items";
-      return value.capped
-        ? t(`values.countCapped.${unit}`, { count: formatNumber(value.count, { locale }) })
-        : t(`values.count.${unit}`, { count: value.count });
-    }
-    case "choice":
-      return has(`values.choice.${value.key}`) ? t(`values.choice.${value.key}`) : value.key;
+    case "count":
+      return `${formatNumber(value.count, { locale })}${value.atLeast ? "+" : ""}`;
+    case "state":
+      return t(value.on ? "values.state.on" : "values.state.off");
   }
 }
 
-/** True when a row shows a time of day, so the card can say which clock it uses. */
-export function isTimeValue(value: CardValue | undefined): boolean {
-  return value?.type === "instant";
+/** A moment in resort (Bangkok) time, for "Undo until …". */
+export function formatInstant(at: number, format: Pick<CardFormat, "locale">): string {
+  return formatDateTime(at, { locale: dateLocale(format.locale) });
 }
 
 const DAY = 86_400_000;
@@ -75,7 +69,11 @@ export function taskText(format: CardFormat, kind: string, field: "title" | "des
   return format.has(`taskInfo.${kind}.${field}`) ? format.t(`taskInfo.${kind}.${field}`) : format.t(`taskInfo.unknown.${field}`);
 }
 
-/** The words for a refusal's reason key; an unknown (newer) reason reads generically. */
+/** Reasons the server words in more than one way, read as one. */
+const REASON_ALIASES: Record<string, string> = { maintenance: "maintenance_on" };
+
+/** The words for a refusal's code (`refuse(code, …)`, verbatim); an unknown (newer) code reads generically. */
 export function reasonText(format: CardFormat, reasonKey: string | null | undefined): string {
-  return reasonKey && format.has(`reasons.${reasonKey}`) ? format.t(`reasons.${reasonKey}`) : format.t("reasons.default");
+  const key = reasonKey ? (REASON_ALIASES[reasonKey] ?? reasonKey) : null;
+  return key && format.has(`reasons.${key}`) ? format.t(`reasons.${key}`) : format.t("reasons.default");
 }

@@ -15,5 +15,5 @@ export type TaskFormProps = {
  * here (a newer server) is not offered rather than offered broken.
  */
 export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps>; empty: unknown }> = {
-  resumeWaitingEmail: { Form: ResumeEmailForm, empty: {} },
+  resume_waiting_email: { Form: ResumeEmailForm, empty: {} },
 };
