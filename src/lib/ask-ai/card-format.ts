@@ -97,3 +97,9 @@ export function reasonText(format: CardFormat, reasonKey: string | null | undefi
   const key = reasonKey ? (REASON_ALIASES[reasonKey] ?? reasonKey) : null;
   return key && format.has(`reasons.${key}`) ? format.t(`reasons.${key}`) : format.t("reasons.default");
 }
+
+/** The cards' words for a refusal's code (aliases included, so MAINTENANCE reads as maintenance_on); null when they have none. */
+export function knownReasonText(format: CardFormat, reasonKey: string): string | null {
+  const key = REASON_ALIASES[reasonKey] ?? reasonKey;
+  return format.has(`reasons.${key}`) ? format.t(`reasons.${key}`) : null;
+}

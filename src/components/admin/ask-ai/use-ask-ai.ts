@@ -72,6 +72,7 @@ export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, no
     refusal: view.refusal ? { reasonKey: view.refusal } : null,
     typed: view.typed ? { fieldKey: view.typed.labelKey, expected: view.typed.expected } : null,
     args: view.args,
+    threadId: view.threadId ?? null,
   };
 }
 

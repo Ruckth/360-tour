@@ -2207,7 +2207,8 @@
         "panes": "Secciones de Preguntar a la IA",
         "pane": {
           "cards": "Tarjetas",
-          "recent": "Cambios recientes"
+          "recent": "Cambios recientes",
+          "chat": "Chat"
         },
         "cardsLabel": "Tarjetas de cambio",
         "loading": "Cargando…",
@@ -2404,6 +2405,52 @@
       },
       "when": {
         "yesterday": "Ayer {time}"
+      },
+      "chat": {
+        "label": "Preguntar a la IA",
+        "you": "Tú",
+        "conversation": "Conversación",
+        "inputLabel": "Mensaje para Preguntar a la IA",
+        "placeholder": "Pídelo con tus palabras, p. ej. «deshaz eso»",
+        "send": "Enviar",
+        "disclaimer": "La IA puede equivocarse. Nada cambia hasta que confirmas, y puedes deshacerlo.",
+        "typing": "Preguntar a la IA está respondiendo…",
+        "empty": {
+          "title": "¿Qué necesitas hacer?",
+          "body": "Pídelo con tus palabras o elige un trabajo en Tareas. La IA solo prepara una tarjeta: nada se ejecuta hasta que la confirmes."
+        },
+        "starters": {
+          "label": "Ideas para empezar",
+          "resume_waiting_email": "Reanuda los correos en espera tras el mantenimiento",
+          "undo": "Deshaz mi último cambio"
+        },
+        "choicesLabel": "Respuestas rápidas",
+        "chats": "Chats",
+        "chatsTitle": "Tus chats",
+        "chatsSubtitle": "Solo tú ves tus chats.",
+        "chatsEmpty": "Aún no hay chats.",
+        "olderChats": "Mostrar chats anteriores",
+        "newChat": "Nuevo chat",
+        "untitled": "Nuevo chat",
+        "replying": "Respondiendo…",
+        "newCard": "Nueva tarjeta: {title}",
+        "outside": {
+          "title": "Fuera de un chat",
+          "body": "Tarjetas creadas fuera de un chat que siguen en espera o en curso. Confírmalas o cancélalas aquí."
+        },
+        "notices": {
+          "unavailable": "La IA no está disponible. Usa el menú Tareas.",
+          "off": "El chat de IA está desactivado. Usa el menú Tareas.",
+          "noAccess": "Ya no tienes acceso a Preguntar a la IA, así que no se preparó nada.",
+          "cardReady": "La tarjeta está lista. Revísala y confirma o cancela."
+        },
+        "reasons": {
+          "rate_limited": "Demasiados mensajes en esta hora. Inténtalo más tarde.",
+          "turn_pending": "Espera la respuesta a tu último mensaje.",
+          "invalid_message": "Escribe un mensaje de hasta 2000 caracteres.",
+          "ask_ai_off": "El chat de IA está desactivado. Usa el menú Tareas.",
+          "not_found": "Este chat ya no existe. Empieza uno nuevo."
+        }
       }
     }
   }

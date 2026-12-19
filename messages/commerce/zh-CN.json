@@ -2207,7 +2207,8 @@
         "panes": "“问 AI”分区",
         "pane": {
           "cards": "卡片",
-          "recent": "最近更改"
+          "recent": "最近更改",
+          "chat": "对话"
         },
         "cardsLabel": "更改卡片",
         "loading": "加载中…",
@@ -2404,6 +2405,52 @@
       },
       "when": {
         "yesterday": "昨天 {time}"
+      },
+      "chat": {
+        "label": "问 AI",
+        "you": "你",
+        "conversation": "对话记录",
+        "inputLabel": "发给“问 AI”的消息",
+        "placeholder": "用自己的话说，例如“撤销刚才那个”",
+        "send": "发送",
+        "disclaimer": "AI 可能出错。在你确认之前不会有任何更改，而且可以撤销。",
+        "typing": "“问 AI”正在回复…",
+        "empty": {
+          "title": "需要做什么？",
+          "body": "用自己的话说，或从任务中选择一项工作。AI 只会准备卡片：在你确认之前不会执行任何操作。"
+        },
+        "starters": {
+          "label": "试试这样说",
+          "resume_waiting_email": "维护结束后恢复等待中的邮件",
+          "undo": "撤销我上一次的更改"
+        },
+        "choicesLabel": "快捷回复",
+        "chats": "对话列表",
+        "chatsTitle": "你的对话",
+        "chatsSubtitle": "只有你能看到你的对话。",
+        "chatsEmpty": "还没有对话。",
+        "olderChats": "显示更早的对话",
+        "newChat": "新对话",
+        "untitled": "新对话",
+        "replying": "正在回复…",
+        "newCard": "新卡片：{title}",
+        "outside": {
+          "title": "不在对话中",
+          "body": "在对话之外创建、仍在等待或正在执行的卡片。可在这里确认或取消。"
+        },
+        "notices": {
+          "unavailable": "AI 暂不可用。请使用任务菜单。",
+          "off": "AI 对话已关闭。请使用任务菜单。",
+          "noAccess": "你已没有“问 AI”的权限，因此没有准备任何内容。",
+          "cardReady": "卡片已准备好。请检查后确认或取消。"
+        },
+        "reasons": {
+          "rate_limited": "本小时发送的消息过多。请稍后再试。",
+          "turn_pending": "请等待上一条消息的回复。",
+          "invalid_message": "消息最多 2,000 个字符。",
+          "ask_ai_off": "AI 对话已关闭。请使用任务菜单。",
+          "not_found": "此对话已不存在。请开始新对话。"
+        }
       }
     }
   }

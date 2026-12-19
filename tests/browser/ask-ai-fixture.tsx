@@ -1,6 +1,7 @@
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { IntlProvider } from "use-intl";
 import { createRoot } from "react-dom/client";
+import type { CSSProperties } from "react";
 import { AskAiView } from "@/components/admin/ask-ai/AskAiView";
 import type { AskAiChange, AskAiTask, ChangeStatus } from "@/components/admin/ask-ai/ask-ai-types";
 import type { StaffAccessView } from "@/components/admin/admin-access";
@@ -8,7 +9,7 @@ import { StaffAccessProvider } from "@/components/admin/staff-access";
 import commerceEn from "../../messages/commerce/en.json";
 import commerceTh from "../../messages/commerce/th.json";
 import { serverView } from "../support/ask-ai-view";
-import { registerFixtureFunctions } from "./convex-mock";
+import { notifyFixtureStore, registerFixtureBackend, registerFixtureFunctions } from "./convex-mock";
 import "@/app.css";
 
 /*
@@ -17,10 +18,18 @@ import "@/app.css";
  *   lang=th        Thai
  *   scenario=states  one card in every state, with long values, and a full Recent changes list
  *   undo=1         the resume-email task is reversible, so a confirmed card shows Undo
+ *   chat=1         the AI chat is on (ASK_AI_ENABLED=1); without it the page is the cards alone. A sent message gets a
+ *                  reply after a short wait: a question with quick replies when it mentions a SKU, otherwise a card.
+ *                  A phone tab bar is drawn at the bottom, as in the admin shell.
+ *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
+ *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
  */
 const params = new URLSearchParams(location.search);
 const thai = params.get("lang") === "th";
 const reversible = params.get("undo") === "1";
+const chatOn = params.get("chat") === "1";
+/** The admin shell's phone tab bar height (--admin-tab-bar), so the composer can be checked to sit above it. */
+const TAB_BAR_PX = 64;
 const MIN = 60_000;
 const now = Date.now();
 
@@ -99,6 +108,70 @@ if (params.get("scenario") === "long") {
   );
 }
 
+// ---------- The chat (chat=1) ----------
+
+type FxMessage = { _id: string; role: "staff" | "assistant"; text: string; createdAt: number; notice: string | null; choices: string[] | null; changeId: string | null };
+type FxThread = { _id: string; title: string; updatedAt: number; pendingSince: number | null; messages: FxMessage[] };
+const threads: FxThread[] = [];
+let messageCount = 0;
+const message = (role: FxMessage["role"], text: string, createdAt: number, over: Partial<FxMessage> = {}): FxMessage =>
+  ({ _id: `fx-m${++messageCount}`, role, text, createdAt, notice: null, choices: null, changeId: null, ...over });
+
+if (chatOn && params.get("scenario") === "conversation") {
+  const card = make({ source: "assistant", threadId: "fx-t1", createdAt: now - 20 * MIN, expiresAt: now + 8 * MIN, rows: longRows });
+  store.push(card);
+  threads.push(
+    {
+      _id: "fx-t1", title: "Resume the waiting emails and fix the coconut oil SKU", updatedAt: now - MIN, pendingSince: null,
+      messages: [
+        message("staff", "Maintenance is over. Can you restart the inbound emails that got stuck, and then fix the SKU of the organic cold-pressed coconut oil gift set?", now - 22 * MIN),
+        message("assistant", "I prepared a card to resume the 37 waiting emails. Check it, then press Confirm. Nothing runs until you do.", now - 20 * MIN, { changeId: card.id }),
+        message("staff", "Thanks. Now the coconut oil: set its SKU to COCONUT-OIL-LAVENDER-250ML-GIFT-0042-NEW", now - 5 * MIN),
+        message("assistant", "Two products match. Which one keeps the new SKU?", now - 4 * MIN, {
+          choices: ["Organic cold-pressed coconut oil with lavender 250 ml gift set", "Coconut oil 500 ml"],
+        }),
+      ],
+    },
+    { _id: "fx-t0", title: "Undo my last change", updatedAt: now - 3 * 86_400_000, pendingSince: null, messages: [message("staff", "Undo my last change", now - 3 * 86_400_000)] },
+  );
+}
+
+for (let index = 1; index <= Number(params.get("chats") ?? 0); index++) {
+  const at = now - (4 + index) * 86_400_000;
+  threads.push({ _id: `fx-old-${index}`, title: `Older chat ${index}`, updatedAt: at, pendingSince: null, messages: [message("staff", `Older question ${index}`, at)] });
+}
+
+/** The AI's answer to a sent message, a moment later: a question when it is about a SKU, otherwise a card under the reply. */
+function reply(thread: FxThread, text: string) {
+  thread.pendingSince = Date.now();
+  window.setTimeout(() => {
+    const at = Date.now();
+    if (/sku/i.test(text)) {
+      thread.messages.push(message("assistant", "Which aloe gel do you mean?", at, { choices: ["Aloe gel 200 ml", "Aloe gel 500 ml"] }));
+    } else {
+      const card = make({ source: "assistant", threadId: thread._id, createdAt: at, expiresAt: at + 10 * MIN });
+      store.push(card);
+      thread.messages.push(message("assistant", "I prepared a card to resume the waiting emails. Check it, then press Confirm.", at + 1, { changeId: card.id }));
+    }
+    thread.pendingSince = null;
+    thread.updatedAt = Date.now();
+    notifyFixtureStore();
+  }, 400);
+}
+
+/** The Chats list, paged like Convex's paginate (the cursor is the next row's index), so "Show older chats" works. */
+registerFixtureBackend({
+  handles: (name) => name === "concierge/staffAssistant:threads",
+  read: (_name, args) => {
+    const { numItems, cursor } = (args as { paginationOpts: { numItems: number; cursor: string | null } }).paginationOpts;
+    const rows = [...threads].sort((a, b) => b.updatedAt - a.updatedAt).map(({ _id, title, updatedAt, pendingSince }) => ({ _id, title, updatedAt, pendingSince }));
+    const start = cursor ? Number(cursor) : 0;
+    const end = Math.min(start + Math.min(numItems, 30), rows.length);
+    return { page: rows.slice(start, end), isDone: end >= rows.length, continueCursor: String(end) };
+  },
+  write: () => Promise.reject(new Error("The Chats list is read only")),
+});
+
 const settle = (id: string, status: ChangeStatus, over: Partial<AskAiChange> = {}) => {
   const index = store.findIndex((change) => change.id === id);
   if (index >= 0) store[index] = { ...store[index], status, ...over };
@@ -112,13 +185,40 @@ registerFixtureFunctions({
       return found ? serverView(found) : null;
     },
     "concierge/staffTasks/catalog:list": () => [task],
+    "concierge/staffAssistant:status": () => ({ chatEnabled: chatOn }),
+    "concierge/staffAssistant:thread": (args) => {
+      const found = threads.find((thread) => thread._id === (args as { threadId: string }).threadId);
+      return found ? {
+        _id: found._id, title: found.title, pendingSince: found.pendingSince, messages: [...found.messages],
+        changes: store.filter((change) => change.threadId === found._id).map(serverView),
+      } : null;
+    },
   },
   mutations: {
     "concierge/staffTasks/changes:prepare": (args) => {
-      const { editOf } = args as { editOf?: string };
+      const { editOf, threadId } = args as { editOf?: string; threadId?: string };
+      const edited = editOf ? store.find((change) => change.id === editOf) : undefined;
       if (editOf) settle(editOf, "replaced");
-      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN }));
+      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null }));
       return { changeId: store.at(-1)!.id };
+    },
+    "concierge/staffAssistant:send": (args) => {
+      const { threadId, text } = args as { threadId?: string; text: string };
+      let thread = threads.find((candidate) => candidate._id === threadId);
+      if (!thread) {
+        thread = { _id: `fx-t${threads.length + 2}`, title: text.slice(0, 80), updatedAt: Date.now(), pendingSince: null, messages: [] };
+        threads.push(thread);
+      }
+      const sent = message("staff", text, Date.now());
+      thread.messages.push(sent);
+      thread.updatedAt = Date.now();
+      reply(thread, text);
+      return { threadId: thread._id, messageId: sent._id };
+    },
+    "concierge/staffAssistant:newThread": () => {
+      const thread: FxThread = { _id: `fx-t${threads.length + 2}`, title: "", updatedAt: Date.now(), pendingSince: null, messages: [] };
+      threads.push(thread);
+      return thread._id;
     },
     "concierge/staffTasks/changes:confirm": (args) => {
       const { changeId } = args as { changeId: string };
@@ -133,8 +233,8 @@ registerFixtureFunctions({
       return null;
     },
     "concierge/staffTasks/changes:prepareUndo": (args) => {
-      const { changeId } = args as { changeId: string };
-      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, undoOf: changeId, undo: { kind: "reverse" } }));
+      const { changeId, threadId } = args as { changeId: string; threadId?: string };
+      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, undoOf: changeId, undo: { kind: "reverse" }, threadId: threadId ?? null }));
       return { changeId: store.at(-1)!.id };
     },
   },
@@ -144,10 +244,15 @@ document.documentElement.lang = thai ? "th" : "en";
 createRoot(document.getElementById("root")!).render(
   <IntlProvider locale={thai ? "th" : "en"} timeZone="Asia/Bangkok" messages={thai ? commerceTh : commerceEn}>
     <StaffAccessProvider access={access}>
-      <main data-fixture-ready="" className="min-h-dvh bg-background text-foreground">
+      <main
+        data-fixture-ready=""
+        className="min-h-dvh bg-background text-foreground"
+        style={chatOn ? ({ "--admin-tab-bar": `${TAB_BAR_PX}px`, paddingBottom: TAB_BAR_PX } as CSSProperties) : undefined}
+      >
         <h1 className="sr-only">Ask AI</h1>
         <AskAiView />
       </main>
+      {chatOn ? <nav data-fixture-tab-bar="" aria-label="Fixture tab bar" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card" style={{ height: TAB_BAR_PX }} /> : null}
     </StaffAccessProvider>
   </IntlProvider>,
 );

@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 /*
  * Ask AI · the page on in-memory changes (ask-ai-fixture.tsx): the phone layout, focus after a new card, the
- * Tasks sheet's Escape, and Confirm then Undo with the keyboard alone.
+ * Tasks sheet's Escape, and Confirm then Undo with the keyboard alone. With chat=1 the AI chat is on: its phone
+ * layout, tap targets, the composer above the tab bar, a reply with its card, quick replies and cards outside any chat.
  */
 const PHONE = { width: 390, height: 844 };
 
@@ -207,6 +208,164 @@ test.describe("phone", () => {
     expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
     expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
     expect(await overflow(page)).toBe(0);
+  });
+});
+
+test.describe("chat on a phone", () => {
+  test.use({ viewport: PHONE });
+
+  /** Every visible control in `scope` shorter than 40 px (the dialog's own X is the shared component's, left out). */
+  const shortControls = (page: Page, scope = "main") => page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a, ${selector} textarea[name="message"]`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()), scope);
+
+  /** How far the composer's bottom edge reaches past the top of the phone tab bar (0 or less: it sits above it). */
+  const composerOverTabBar = (page: Page) => page.evaluate(() => {
+    const composer = document.querySelector<HTMLTextAreaElement>("textarea[name=message]")!.closest("form")!.getBoundingClientRect();
+    const bar = document.querySelector("[data-fixture-tab-bar]")!.getBoundingClientRect();
+    return composer.bottom - bar.top;
+  });
+
+  for (const [lang, width] of [["en", 390], ["th", 390], ["en", 320], ["th", 320]] as const) {
+    test(`a long chat fits ${width} px, every control is at least 40 px, and the composer sits above the tab bar (${lang})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: PHONE.height });
+      await open(page, `?chat=1&scenario=conversation&lang=${lang}`);
+      await expect(page.locator("textarea[name=message]")).toBeVisible();
+      await expect(page.locator('[role="group"][data-state]')).toHaveCount(1);
+      expect(await overflow(page)).toBe(0);
+      const wide = await page.evaluate(() => [...document.querySelectorAll("main li, main [data-state], main form")]
+        .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).length);
+      expect(wide).toBe(0);
+      // The message box, Send, Tasks, the quick replies, Chats and New chat.
+      expect(await shortControls(page)).toEqual([]);
+      // The card sits right under the reply that names it.
+      const card = await page.evaluate(() => {
+        const items = [...document.querySelectorAll("main ol > li")];
+        const reply = items.findIndex((li) => li.textContent?.includes("37 waiting emails"));
+        return reply >= 0 && items[reply + 1]?.querySelector("[data-state]") !== null;
+      });
+      expect(card).toBe(true);
+      // Pinned above the tab bar while the page scrolls, at the top and at the end.
+      expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true);
+      expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+      // The Chats list: both chats, full-size rows, inside the screen.
+      await page.getByRole("button", { name: lang === "en" ? "Chats" : "รายการแชต" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.locator("li")).toHaveCount(2);
+      expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await overflow(page)).toBe(0);
+    });
+  }
+
+  test("a starter sends, the reply and its card arrive under it and are read out, and a quick reply keeps the keyboard in the box", async ({ page }) => {
+    await open(page, "?chat=1");
+    await expect(page.getByRole("button", { name: "Undo my last change" })).toBeVisible();
+    expect(await shortControls(page)).toEqual([]);
+    await page.getByRole("button", { name: "Resume the emails waiting after maintenance" }).click();
+    await expect(page.locator("textarea[name=message]")).toBeFocused();
+    await expect(page.locator('[role="status"][aria-label="Ask AI is replying…"]')).toBeVisible();
+    const card = page.getByRole("group", { name: "Resume waiting email", exact: true });
+    await expect(card).toBeVisible();
+    await expect(page.locator('[aria-live="polite"]')).toHaveText("Ask AI: I prepared a card to resume the waiting emails. Check it, then press Confirm. New card: Resume waiting email");
+    expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+
+    await page.locator("textarea[name=message]").fill("Change the aloe gel SKU to ALOE-NEW");
+    await page.keyboard.press("Enter");
+    const choice = page.getByRole("button", { name: "Aloe gel 500 ml" });
+    await expect(choice).toBeVisible();
+    expect(await shortControls(page)).toEqual([]);
+    await choice.click();
+    await expect(page.locator("textarea[name=message]")).toBeFocused();
+    await expect(page.locator("main ol > li").filter({ hasText: "Aloe gel 500 ml" })).toHaveCount(1);
+    expect(await overflow(page)).toBe(0);
+  });
+
+  test("Chats pages older chats, and New chat and the Send button leave the keyboard in the message box", async ({ page }) => {
+    await open(page, "?chat=1&scenario=conversation&chats=35");
+    const box = page.locator("textarea[name=message]");
+    await expect(box).toBeVisible();
+    // 37 chats: the first page holds 30, "Show older chats" brings the rest.
+    await page.getByRole("button", { name: "Chats" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("li")).toHaveCount(30);
+    const older = dialog.getByRole("button", { name: "Show older chats" });
+    await expect(older).toBeVisible();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    await older.click();
+    await expect(dialog.locator("li")).toHaveCount(37);
+    await expect(older).toHaveCount(0);
+    await dialog.getByRole("button", { name: /Older chat 35/ }).click();
+    await expect(page.locator("main ol > li").filter({ hasText: "Older question 35" })).toHaveCount(1);
+
+    // New chat disables itself (this is now a new chat), so the keyboard goes to the message box, not the page.
+    await page.getByRole("button", { name: "New chat" }).click();
+    await expect(page.getByRole("button", { name: "New chat" })).toBeDisabled();
+    await expect(box).toBeFocused();
+
+    // Send disables itself once the box is empty; the keyboard stays in the box, then and after the reply.
+    await box.fill("Resume the waiting emails please");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(box).toBeFocused();
+    await expect(page.getByRole("group", { name: "Resume waiting email", exact: true })).toBeVisible();
+    await expect(box).toBeFocused();
+    expect(await overflow(page)).toBe(0);
+  });
+
+  // The same wide-Thai stand-in as the card page's 320 px test: the chat column, quick replies, the Chats list with
+  // "Show older chats", the starters of a new chat and the pane switch all stay inside a 320 px screen.
+  test("a 320 px screen with wide Thai letters fits the chat, its quick replies, the Chats list and the starters", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open(page, "?chat=1&scenario=conversation&chats=35&lang=th");
+    await page.addStyleTag({ content: "* { letter-spacing: 0.3em !important; }" });
+    await expect(page.locator("textarea[name=message]")).toBeVisible();
+    await expect(page.getByRole("group", { name: "ตัวเลือกตอบด่วน" })).toBeVisible();
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page)).toEqual([]);
+
+    await page.getByRole("button", { name: "รายการแชต" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("li")).toHaveCount(30);
+    await expect(dialog.getByRole("button", { name: "แสดงแชตที่เก่ากว่า" })).toBeVisible();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    // Nothing inside the dialog runs past its own right edge either (the dialog clips, so the page check alone misses it).
+    const leaving = await page.evaluate(() => {
+      const edge = document.querySelector("[role=dialog]")!.getBoundingClientRect().right;
+      return [...document.querySelectorAll<HTMLElement>("[role=dialog] li, [role=dialog] button")]
+        .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().right > edge + 0.5)
+        .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 30));
+    });
+    expect(leaving).toEqual([]);
+    expect(await overflow(page)).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "แชตใหม่" }).click();
+    await expect(page.getByRole("button", { name: "ย้อนกลับการเปลี่ยนแปลงล่าสุดของฉัน" })).toBeVisible();
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page)).toEqual([]);
+
+    await page.getByRole("button", { name: "การเปลี่ยนแปลงล่าสุด", exact: true }).click();
+    await expect(page.locator("section[aria-labelledby='ask-ai-recent-title']")).toBeVisible();
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page)).toEqual([]);
+  });
+
+  test("cards made outside any chat stay reachable above the conversation while they wait or run", async ({ page }) => {
+    await open(page, "?chat=1&scenario=states");
+    const outside = page.getByRole("region", { name: "Not in a chat" });
+    await expect(outside).toBeVisible();
+    // Two waiting and one running, from the Tasks menu before the chat was on.
+    await expect(outside.locator("[data-state]")).toHaveCount(3);
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page)).toEqual([]);
   });
 });
 

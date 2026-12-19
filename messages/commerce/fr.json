@@ -2207,7 +2207,8 @@
         "panes": "Sections de Demander à l’IA",
         "pane": {
           "cards": "Cartes",
-          "recent": "Changements récents"
+          "recent": "Changements récents",
+          "chat": "Discussion"
         },
         "cardsLabel": "Cartes de changement",
         "loading": "Chargement…",
@@ -2404,6 +2405,52 @@
       },
       "when": {
         "yesterday": "Hier {time}"
+      },
+      "chat": {
+        "label": "Demander à l’IA",
+        "you": "Vous",
+        "conversation": "Fil de discussion",
+        "inputLabel": "Message pour Demander à l’IA",
+        "placeholder": "Demandez avec vos mots, p. ex. « annule ça »",
+        "send": "Envoyer",
+        "disclaimer": "L’IA peut se tromper. Rien ne change tant que vous n’avez pas confirmé, et vous pouvez annuler.",
+        "typing": "Demander à l’IA répond…",
+        "empty": {
+          "title": "Que faut-il faire ?",
+          "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches. L’IA prépare seulement une carte : rien ne s’exécute avant votre confirmation."
+        },
+        "starters": {
+          "label": "Idées pour commencer",
+          "resume_waiting_email": "Reprends les e-mails en attente après la maintenance",
+          "undo": "Annule ma dernière modification"
+        },
+        "choicesLabel": "Réponses rapides",
+        "chats": "Discussions",
+        "chatsTitle": "Vos discussions",
+        "chatsSubtitle": "Vous seul voyez vos discussions.",
+        "chatsEmpty": "Aucune discussion pour l’instant.",
+        "olderChats": "Afficher les discussions plus anciennes",
+        "newChat": "Nouvelle discussion",
+        "untitled": "Nouvelle discussion",
+        "replying": "Réponse en cours…",
+        "newCard": "Nouvelle carte : {title}",
+        "outside": {
+          "title": "Hors discussion",
+          "body": "Cartes créées hors d’une discussion, encore en attente ou en cours. Confirmez-les ou annulez-les ici."
+        },
+        "notices": {
+          "unavailable": "L’IA n’est pas disponible. Utilisez le menu Tâches.",
+          "off": "Le chat IA est désactivé. Utilisez le menu Tâches.",
+          "noAccess": "Vous n’avez plus accès à Demander à l’IA : rien n’a été préparé.",
+          "cardReady": "La carte est prête. Vérifiez-la, puis confirmez ou annulez."
+        },
+        "reasons": {
+          "rate_limited": "Trop de messages cette heure-ci. Réessayez plus tard.",
+          "turn_pending": "Attendez la réponse à votre dernier message.",
+          "invalid_message": "Écrivez un message de 2 000 caractères au plus.",
+          "ask_ai_off": "Le chat IA est désactivé. Utilisez le menu Tâches.",
+          "not_found": "Cette discussion n’existe plus. Commencez-en une nouvelle."
+        }
       }
     }
   }
