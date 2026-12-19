@@ -1,4 +1,6 @@
+import { v } from 'convex/values';
 import { staffQuery } from '../../auth/model';
+import { staffTaskOp } from '../../shared/staffTasks';
 import { tasksFor } from './registry';
 
 /**
@@ -8,6 +10,14 @@ import { tasksFor } from './registry';
 export const list = staffQuery({
   capability: 'manageTeam',
   args: {},
+  returns: v.array(v.object({
+    kind: v.string(),
+    op: staffTaskOp,
+    impact: v.union(v.literal('normal'), v.literal('high')),
+    ownerOnly: v.boolean(),
+    undo: v.union(v.literal('reverse'), v.literal('none')),
+    typedField: v.union(v.string(), v.null()),
+  })),
   handler: async (ctx) => tasksFor(ctx.staff).map(task => ({
     kind: task.kind,
     op: task.op,

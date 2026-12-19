@@ -1,4 +1,4 @@
-import { effectiveStatus } from "convex/shared/staffTasks";
+import { CHANGE_TTL_MS, effectiveStatus } from "convex/shared/staffTasks";
 import type { AskAiChange } from "./ask-ai-types";
 
 /**
@@ -48,7 +48,7 @@ export function neverRan(change: AskAiChange, state: CardState): boolean {
   return NEVER_RAN.has(state) && !(state === "output-error" && change.claimedAt !== null);
 }
 
-/** Whole minutes left before a pending card expires, at least 1 while it is still open. */
+/** Whole minutes left before a pending card expires: at least 1 while it is open, and never more than the card's lifetime. */
 export function minutesLeft(change: AskAiChange, now: number): number {
-  return Math.max(1, Math.ceil((change.expiresAt - now) / 60_000));
+  return Math.min(CHANGE_TTL_MS / 60_000, Math.max(1, Math.ceil((change.expiresAt - now) / 60_000)));
 }

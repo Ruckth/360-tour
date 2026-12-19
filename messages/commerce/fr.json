@@ -2216,7 +2216,8 @@
           "title": "Que faut-il faire ?",
           "body": "Pour les tâches rares qui n’ont pas d’écran. Choisissez-en une dans Tâches : une carte montre exactement ce qui va changer, et rien ne s’exécute avant votre confirmation.",
           "cta": "Ouvrir les tâches"
-        }
+        },
+        "dismiss": "Fermer"
       },
       "tasks": {
         "title": "Tâches",
@@ -2227,7 +2228,6 @@
         "prepare": "Préparer la carte",
         "editing": "Modifier · {title}",
         "tagCan": "Annulable",
-        "tagNone": "Pas d’annulation nécessaire",
         "tagOwner": "Propriétaire"
       },
       "taskInfo": {
@@ -2269,10 +2269,13 @@
         "state": {
           "on": "Activé",
           "off": "Désactivé"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "En cours",
+            "off": "Pas en cours"
+          }
         }
-      },
-      "typedFields": {
-        "default": "valeur de la carte"
       },
       "badges": {
         "high": "Fort impact",
@@ -2311,7 +2314,8 @@
           "undo": "Annuler",
           "askAgain": "Redemander"
         },
-        "someoneElse": "un autre propriétaire"
+        "someoneElse": "un autre propriétaire",
+        "running": "Elle continue même si vous quittez cette page."
       },
       "receipt": {
         "confirmed": "Confirmé à {time} par {by}",
@@ -2324,7 +2328,7 @@
         "replaced": "Remplacée par une carte plus récente. Rien n’a été exécuté.",
         "cancelReason": "Motif : {reason}",
         "failed": "Un problème est survenu. Rien n’a été exécuté.",
-        "failedPartial": "L’opération s’est arrêtée avant la fin. Une partie a peut-être été exécutée. Vérifiez avant de réessayer."
+        "failedPartial": "L’opération s’est arrêtée avant la fin. Une partie a peut-être été exécutée."
       },
       "undoLine": {
         "nothingRun": "Rien n’a été exécuté",
@@ -2334,18 +2338,18 @@
         "reverseDone": "L’annulation fonctionne tant que personne d’autre n’a modifié ceci",
         "untilFirst": "Annulable jusqu’au {date} · Impossible à annuler après le début",
         "until": "Annulable jusqu’au {date}",
-        "none": "Pas d’annulation nécessaire"
+        "checkRecent": "Consultez « Changements récents » avant de réessayer.",
+        "afterRun": "L’annulation sera possible à la fin"
       },
       "irreversible": {
-        "default": "Cela ne peut pas être annulé.",
         "resume_waiting_email": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
       },
       "reasons": {
         "default": "Rien n’a été modifié. Réessayez.",
         "not_authorized": "Seuls les propriétaires peuvent le faire.",
-        "inbound_off": "La réception d’e-mails est désactivée, il n’y a donc rien à reprendre.",
+        "inbound_off": "La réception des e-mails est désactivée.",
         "maintenance_on": "La maintenance est activée. Désactivez-la d’abord.",
-        "changed_since": "Quelqu’un a modifié ceci après la création de la carte. Ouvrez la fiche et corrigez à la main.",
+        "changed_since": "Cela a changé après ce changement. Vérifiez à la main avant de réessayer.",
         "window_passed": "Le délai d’annulation de 30 jours est dépassé.",
         "already_undone": "Cela a déjà été annulé.",
         "rate_limited": "Trop de cartes à l’instant. Patientez un peu puis réessayez.",
@@ -2353,7 +2357,16 @@
         "typed_mismatch": "La saisie ne correspond pas. Saisissez-la exactement comme sur la carte.",
         "not_pending": "Cette carte a déjà été traitée, elle ne peut plus être modifiée.",
         "invalid_args": "Ces informations ne sont pas valides. Vérifiez-les et réessayez.",
-        "invalid_cursor": "Rechargez la liste et réessayez."
+        "stalled": "Il n’avance plus.",
+        "progress_lost": "Le suivi de sa progression a été perdu.",
+        "digest_mismatch": "La carte ne correspond plus à ce qui avait été préparé.",
+        "not_found": "Ce changement est introuvable.",
+        "irreversible": "Ce changement ne peut pas être annulé.",
+        "not_allowed": "Seule la personne qui a fait ce changement, ou un propriétaire, peut l’annuler.",
+        "not_done": "Ce changement n’a pas été exécuté, il n’y a donc rien à annuler.",
+        "unknown_task": "Cette tâche n’est pas disponible.",
+        "not_offered_to_ai": "L’IA ne peut pas préparer cette tâche.",
+        "invalid_reason": "Le motif doit faire 500 caractères au plus."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -2379,6 +2392,13 @@
           "waiting": "Attend votre confirmation"
         },
         "showUndo": "Voir l’annulation"
+      },
+      "noUndo": {
+        "default": "Ne peut pas être annulé",
+        "resume_waiting_email": "Pas d’annulation nécessaire"
+      },
+      "when": {
+        "yesterday": "Hier {time}"
       }
     }
   }

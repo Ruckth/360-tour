@@ -33,6 +33,12 @@ test.describe("phone", () => {
     });
   }
 
+  test("buttons are at least 40 px tall on a phone", async ({ page }) => {
+    await open(page, "?scenario=states");
+    const short = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-state] button, main > div > div button")].filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5).map((el) => el.textContent?.trim()));
+    expect(short).toEqual([]);
+  });
+
   test("the Tasks menu is a bottom sheet that fits the screen", async ({ page }) => {
     await open(page);
     await page.getByRole("button", { name: "Tasks" }).first().click();

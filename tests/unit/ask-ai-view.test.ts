@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   /** Changes opened by id (the `get` query). */
   byId: {} as Record<string, unknown>,
   tasks: [] as unknown[],
+  /** Every read and write hook the page set up, so a gate can prove it set up none. */
+  reads: vi.fn(),
+  writes: vi.fn(),
   /** Turns a page-model change into the server's view of it (set below, once the helpers exist). */
   convert: (change: unknown): unknown => change,
   prepare: vi.fn(async (args: unknown) => { void args; return { changeId: "c-new" }; }),
@@ -31,12 +34,17 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(async (args: unknown) => { void args; return null; }),
 }));
 vi.mock("convex/react", () => ({
-  usePaginatedQuery: () => ({ results: mocks.changes.map(mocks.convert), status: "Exhausted", loadMore: () => {} }),
+  usePaginatedQuery: (...args: unknown[]) => {
+    mocks.reads(...args);
+    return { results: mocks.changes.map(mocks.convert), status: "Exhausted", loadMore: () => {} };
+  },
   useQuery: (reference: Parameters<typeof getFunctionName>[0], args: { changeId?: string } | "skip") => {
+    mocks.reads(reference, args);
     if (getFunctionName(reference).endsWith(":get")) return args === "skip" || !args.changeId ? undefined : mocks.convert(mocks.byId[args.changeId] ?? null);
     return mocks.tasks;
   },
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
+    mocks.writes(reference);
     const name = getFunctionName(reference).split(":")[1] as "prepare" | "prepareUndo" | "confirm" | "cancel";
     return mocks[name];
   },
@@ -95,6 +103,8 @@ describe("the page", () => {
     await show("manager");
     expect(text()).toContain("Ask AI is for owners");
     expect(button("Tasks")).toBeUndefined();
+    expect(mocks.reads).not.toHaveBeenCalled();
+    expect(mocks.writes).not.toHaveBeenCalled();
   });
 
   it("starts empty with a way into the Tasks menu, and no AI chat box", async () => {
@@ -133,6 +143,29 @@ describe("the page", () => {
     expect(cards.map((card) => card.dataset.change)).toEqual(["c1", "c2"]);
     expect(text()).toContain("From the Tasks menu (no AI)");
     expect(button("Confirm")).toBeTruthy();
+  });
+
+  it("Cancel with no reason sends only the change id", async () => {
+    mocks.changes = [change()];
+    await show();
+    await click("Cancel");
+    await click("Confirm cancel");
+    expect(mocks.cancel).toHaveBeenCalledWith({ changeId: "c1" });
+  });
+
+  it("a refusal that arrives after the Tasks sheet was closed is shown on the page, not lost", async () => {
+    let refuse!: (error: unknown) => void;
+    mocks.prepare.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    await show();
+    await click("Tasks");
+    await click(/Resume waiting email/);
+    await click("Prepare card");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => refuse(Object.assign(new Error("x"), { data: { code: "rate_limited" } })));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Too many cards just now");
+    await click("Dismiss");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("Confirm asks the server by the change id alone", async () => {
@@ -207,14 +240,32 @@ describe("Recent changes", () => {
     mocks.changes = [change({ id: "orig", status: "confirmed", resolvedAt: NOW, undoneBy: "u1", createdAt: NOW - 3 * 86_400_000 })];
     mocks.byId = { u1: change({ id: "u1", status: "confirmed", resolvedAt: NOW, undoOf: "orig", undo: { kind: "reverse" } }) };
     await show();
+    const opener = button("Show the undo")!;
+    opener.focus();
     await click("Show the undo");
-    expect(document.querySelector("[data-change='u1']")?.textContent).toContain("Undone · Resume waiting email");
+    const opened = document.querySelector<HTMLElement>("[data-change='u1']")!;
+    expect(opened.textContent).toContain("Undone · Resume waiting email");
+    // The opened card takes focus; Back puts it on the button that opened it.
+    expect(document.activeElement).toBe(opened);
     await click("Back");
     expect(document.querySelector("[data-change='u1']")).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 
   it("leaves undo cards and replaced cards out of the list", () => {
     expect(listedChanges([change({ id: "a" }), change({ id: "b", undoOf: "a" }), change({ id: "c", status: "replaced" })]).map((c) => c.id)).toEqual(["a"]);
+  });
+
+  it("the column drops cards that expired or stalled, by the clock and not the stored status", () => {
+    const day = 86_400_000;
+    const cards = columnCards([
+      change({ id: "live", createdAt: NOW - 2 * day, expiresAt: NOW + 60_000 }),
+      change({ id: "dead", createdAt: NOW - 2 * day, expiresAt: NOW - 60_000 }),
+      change({ id: "stalled", createdAt: NOW - 2 * day, status: "running", claimedAt: NOW - 20 * 60_000 }),
+      change({ id: "working", createdAt: NOW - 2 * day, status: "running", claimedAt: NOW - 60_000 }),
+      change({ id: "recent-dead", createdAt: NOW - 3_600_000, expiresAt: NOW - 60_000 }),
+    ], NOW);
+    expect(cards.map((c) => c.id)).toEqual(["live", "working", "recent-dead"]);
   });
 
   it("the column keeps open cards and the last day's, oldest first", () => {
