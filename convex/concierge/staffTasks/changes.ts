@@ -68,25 +68,6 @@ async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, na
   };
 }
 
-/**
- * Convex cursors are bound to the index range, so the history's 30-day cutoff, fixed when the first page
- * loads, travels inside the cursor (`<cutoff>:<cursor>`): later pages keep the same range however late they load.
- */
-function historyPageWindow(cursor: string | null, endCursor: string | null | undefined, now: number) {
-  const boundary = cursor ?? endCursor;
-  const cutoff = boundary == null ? now : Number(/^([0-9]+):/.exec(boundary)?.[1]);
-  const invalid = () => refuse('invalid_cursor', 'Reopen the change history.');
-  if (!Number.isSafeInteger(cutoff) || cutoff > now) invalid();
-  const prefix = `${cutoff}:`;
-  const unwrap = (value: string) => (value.startsWith(prefix) ? value.slice(prefix.length) : invalid());
-  return {
-    since: cutoff - UNDO_WINDOW_MS,
-    cursor: cursor === null ? null : unwrap(cursor),
-    endCursor: endCursor == null ? endCursor : unwrap(endCursor),
-    wrap: (value: string) => prefix + value,
-  };
-}
-
 /** Prepares a card from the Tasks menu. Nothing runs until the same person confirms it. */
 export const prepare = staffMutation({
   capability: 'manageTeam',
@@ -136,26 +117,26 @@ export const get = staffQuery({
 
 /**
  * Every Ask AI change from the last 30 days (the undo window), anyone's, newest first, with who asked and
- * `mine`. Standard pagination; the cursors it returns carry the window, so pass them back unchanged.
+ * `mine`. Plain Convex pagination over the whole index: the 30-day bound is applied to each page in code,
+ * not to the index range, because a subscribed page re-runs with the cursors of its first run and those
+ * only fit the same range (a range moving with Date.now() would reset the list on every write).
  */
 export const recent = staffQuery({
   capability: 'manageTeam',
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
-    const window = historyPageWindow(paginationOpts.cursor, paginationOpts.endCursor, Date.now());
+    const since = Date.now() - UNDO_WINDOW_MS;
     const result = await ctx.db.query('staffTaskChanges')
-      .withIndex('by_createdAt', q => q.gte('createdAt', window.since))
+      .withIndex('by_createdAt')
       .order('desc')
-      .paginate({
-        ...paginationOpts, cursor: window.cursor, endCursor: window.endCursor,
-        numItems: Math.max(1, Math.min(paginationOpts.numItems, RECENT_PAGE_MAX)),
-      });
+      .paginate({ ...paginationOpts, numItems: Math.max(1, Math.min(paginationOpts.numItems, RECENT_PAGE_MAX)) });
+    const inWindow = result.page.filter(change => change.createdAt >= since);
     const nameOf = nameLookup(ctx);
     return {
       ...result,
-      page: await Promise.all(result.page.map(change => changeView(change, ctx.staff, nameOf))),
-      continueCursor: window.wrap(result.continueCursor),
-      ...(result.splitCursor ? { splitCursor: window.wrap(result.splitCursor) } : {}),
+      page: await Promise.all(inWindow.map(change => changeView(change, ctx.staff, nameOf))),
+      // Newest first: once one row is older than the window, every later row is too.
+      isDone: result.isDone || inWindow.length < result.page.length,
     };
   },
 });

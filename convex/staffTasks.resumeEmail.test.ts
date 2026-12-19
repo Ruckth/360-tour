@@ -165,16 +165,18 @@ describe('Ask AI pilot: resume waiting email', () => {
     expect(await jobs(t, 'continueResume')).toEqual([]);
   });
 
-  it('retries a failed fetch after its backoff plus up to 50% jitter', async () => {
+  it('retries a failed fetch after its backoff plus up to 50% jitter, never later than 30 minutes', async () => {
     const t = createHarness(convexTest);
-    const delays: number[] = [];
-    for (const draw of [0, 0.5, 0.9]) {
+    const delayFor = async (attempts: number, draw: number) => {
       vi.spyOn(Math, 'random').mockReturnValue(draw);
-      const [inboundId] = await insertRows(t, 1, { attempts: 1 });
+      const [inboundId] = await insertRows(t, 1, { attempts });
       await t.mutation(internal.messaging.staffInbox.inboundFailed, { inboundId, retryable: true, error: 'Too many requests' });
-      delays.push((await t.run(async ctx => (await ctx.db.get(inboundId))!)).nextAttemptAt! - Date.now());
-    }
-    expect(delays).toEqual([15_000, 18_750, 21_750]);
+      return (await t.run(async ctx => (await ctx.db.get(inboundId))!)).nextAttemptAt! - Date.now();
+    };
+    expect([await delayFor(1, 0), await delayFor(1, 0.5), await delayFor(1, 0.9)]).toEqual([15_000, 18_750, 21_750]);
+    // 16 minutes of backoff plus 45% jitter is 23.2 minutes; 64 minutes is cut to the 30-minute ceiling, jitter or not.
+    expect(await delayFor(4, 0.9)).toBe(1_392_000);
+    expect([await delayFor(5, 0), await delayFor(5, 0.9)]).toEqual([30 * 60_000, 30 * 60_000]);
   });
 
   it('finishes through the scheduler, and fails the change if inbound email goes off mid-run', async () => {
