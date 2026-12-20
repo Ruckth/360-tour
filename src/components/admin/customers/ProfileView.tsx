@@ -1,0 +1,176 @@
+import { Phone, RotateCcw } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import type { CustomerDetail, CustomerId } from "@/components/checkout/types";
+import { useCheckoutActions } from "@/components/checkout/checkout-actions";
+import { EditCustomer, MergeCustomer, MergeProgress, useCustomerWrite } from "@/components/checkout/CustomerDetails";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MoreMenu } from "@/components/ui/more-menu";
+import { StickyActionBar } from "@/components/ui/sticky-action-bar";
+import { Toast, useToast } from "@/components/ui/toast";
+import Link from "@/platform/link";
+import { cn } from "@/lib/utils";
+import { Failure } from "./customer-parts";
+import { customerPath, type ProfileTab } from "./customer-ui";
+import { OpenBills, OpenCheckout } from "./ProfileBills";
+import { ProfileAlerts } from "./ProfileAlerts";
+import { ProfileHeader } from "./ProfileHeader";
+import { ProfileStats } from "./ProfileStats";
+import { ProfileTabs } from "./ProfileTabs";
+import { useCustomerLens } from "./use-customer-lens";
+import { useProfileData } from "./use-profile-data";
+
+type Dialogs = "edit" | "notes" | "merge" | "bills" | null;
+const DIALOG_COPY = {
+  edit: { title: "Edit profile", description: "Issued receipts keep the details they were issued with." },
+  notes: { title: "Notes", description: "For staff only. Issued receipts keep the details they were issued with." },
+  merge: { title: "Merge into another profile", description: "Use this when the same person was saved twice." },
+  bills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills, or start a new one." },
+  archivedBills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills." },
+} as const;
+
+/**
+ * One customer: header, numbers, alert lines and tabs (Customers redesign PR 5). The full page and the
+ * quick view both render this, so they can never drift: `mode="drawer"` only narrows the layout and drops
+ * the phone action bar. Everything the lens removes is left out, and the writes (edit, notes, merge,
+ * archive, checkout) are the profile's own.
+ */
+export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDetail; mode: "page" | "drawer"; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void }) {
+  const actions = useCheckoutActions();
+  const contactId = useId();
+  const toast = useToast();
+  const { pending, error, setError, write } = useCustomerWrite();
+  const [dialog, setDialog] = useState<Dialogs>(null);
+  const [revealed, setRevealed] = useState(false);
+  const focusContact = useRef(false);
+  const keptLink = useRef<HTMLAnchorElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Dialogs opened from the ⋯ menu, and Undo, hand focus back to ⋯ (the menu item is gone by then).
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const fromMenu = useRef(false);
+  const [justMerged, setJustMerged] = useState(false);
+  const merged = Boolean(profile.mergedInto);
+  const archived = Boolean(profile.archivedAt) && !merged;
+  const drawer = mode === "drawer";
+  // Adjusting credit is a manager's decision. Until the lens loads, or if it fails, the signed-in access
+  // decides as it did before, so owners see no flash.
+  const staffAccess = useStaffAccess();
+  const { lens, status: lensStatus } = useCustomerLens();
+  const canAdjustCredit = lens ? lens.adjustCredit : staffAccess.companyScope && staffAccess.capabilities.approve;
+  const data = useProfileData(profile._id, lens, !merged);
+  const hasContact = Boolean(profile.phone || profile.email);
+
+  useEffect(() => {
+    if (!revealed || !focusContact.current) return;
+    focusContact.current = false;
+    document.getElementById(contactId)?.querySelector<HTMLAnchorElement>("a")?.focus();
+  }, [revealed, contactId]);
+  useEffect(() => { if (justMerged && merged) keptLink.current?.focus(); }, [justMerged, merged]);
+
+  /** Runs one write; success closes the dialog and shows a toast, failure stays where it happened. */
+  const run = async (task: () => Promise<unknown>, success: string) => {
+    const done = await write(task, success);
+    if (done) { setDialog(null); toast.show(success); }
+    return done;
+  };
+  const openDialog = (next: Exclude<Dialogs, null>) => { setError(""); setDialog(next); };
+  const openFromMenu = (next: "edit" | "notes" | "merge") => { fromMenu.current = true; openDialog(next); };
+  /** Archive offers Undo in its toast; Restore moves focus to the name, since the Restore button goes away. */
+  async function setArchived(value: boolean, revision = profile.revision) {
+    const done = await write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision, archived: value }), "");
+    if (!done) return;
+    if (value) toast.show("Customer archived.", { label: "Undo", run: async () => {
+      await actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision + 1, archived: false });
+      moreButton.current?.focus();
+    } });
+    else { toast.show("Customer restored."); heading.current?.focus(); }
+  }
+  function contact() {
+    if (revealed) return document.getElementById(contactId)?.querySelector<HTMLAnchorElement>("a")?.focus();
+    focusContact.current = true;
+    setRevealed(true);
+  }
+  const closeDialog = () => { setError(""); setDialog(null); };
+  const copy = dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog] : null;
+  const restore = <Button disabled={pending} onClick={() => void setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
+  const checkout = <OpenCheckout customerId={profile._id} onChoose={() => openDialog("bills")} />;
+  const canEdit = !lens || lens.edit;
+
+  const headerActions = merged ? null : <>
+    {archived ? <span className={cn(!drawer && "max-sm:hidden")}>{restore}</span> : <span className={cn(!drawer && "max-sm:hidden")}>{checkout}</span>}
+    <MoreMenu
+      buttonRef={moreButton}
+      label="More customer actions"
+      disabled={pending}
+      className={cn(!drawer && "max-sm:absolute max-sm:top-2 max-sm:right-2")}
+      items={[
+        { label: "Edit profile", hidden: !canEdit, onSelect: () => openFromMenu("edit") },
+        { label: "Notes…", hidden: !canEdit, onSelect: () => openFromMenu("notes") },
+        { label: "Merge into another profile…", hidden: !lens?.merge, onSelect: () => openFromMenu("merge") },
+        { label: archived ? "Restore customer" : "Archive customer", destructive: !archived, hidden: !canEdit, onSelect: () => void setArchived(!archived) },
+      ]}
+    />
+  </>;
+  const mergedNotice = profile.mergedInto ? (
+    <section className="grid gap-3 rounded-xl border border-border p-4">
+      <p className="text-sm">This profile was merged into another customer. Its details and history stay here.</p>
+      <Link ref={keptLink} href={customerPath(profile.mergedInto)} className={cn(buttonVariants(), "justify-self-start")}>Open kept customer</Link>
+    </section>
+  ) : null;
+
+  return (
+    <div className={cn("relative grid content-start gap-4", drawer && "min-w-0")}>
+      <ProfileHeader profile={profile} lens={lens} data={data} compact={drawer} merged={merged} archived={archived}
+        contact={{ id: contactId, revealed, toggle: () => setRevealed(!revealed) }} headingRef={heading} toast={toast} busy={pending}
+        actions={headerActions} />
+      {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <MergeProgress profile={profile} pending={pending} onResume={() => void run(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
+      {mergedNotice}
+      {lens ? <>
+        {merged ? null : <>
+          <InlineErrorBoundary resetKey={profile._id} message="Couldn't load the numbers." renderFallback={() => null}>
+            <ProfileStats lens={lens} data={data} />
+          </InlineErrorBoundary>
+          <ProfileAlerts lens={lens} data={data} onCollect={() => openDialog("bills")} onOpenFollowUp={() => onTab("activity")} />
+        </>}
+        <ProfileTabs profile={profile} lens={lens} data={data} tab={tab ?? "transactions"} onTab={onTab} merged={merged} archived={archived} wide={!drawer}
+          toast={toast} pending={pending} canAdjustCredit={canAdjustCredit} onChoose={() => openDialog("bills")}
+          onEdit={() => openDialog("notes")} onMerge={() => openDialog("merge")} />
+      </> : lensStatus === "error"
+        ? <Failure message="Couldn't check what you can see here. Refresh to try again." retry={() => window.location.reload()} />
+        : <div aria-hidden className="h-40 animate-pulse rounded-xl bg-muted" />}
+
+      {!merged && !drawer ? (
+        <StickyActionBar className="flex-nowrap sm:hidden">
+          {hasContact && lens?.contact ? <Button variant="outline" className="min-h-11 flex-1" onClick={contact}><Phone aria-hidden className="size-4" /> Contact</Button> : null}
+          <span className="flex flex-1 [&>*]:min-h-11 [&>*]:flex-1">{archived ? restore : checkout}</span>
+        </StickyActionBar>
+      ) : drawer ? null : <div aria-hidden className="h-2 sm:hidden" />}
+
+      <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open && !pending) closeDialog(); }}>
+        <DialogContent panel={dialog === "merge"} onCloseAutoFocus={(event) => {
+          if (!fromMenu.current) return;
+          fromMenu.current = false;
+          event.preventDefault();
+          moreButton.current?.focus();
+        }}>
+          <DialogHeader>
+            <DialogTitle>{copy?.title ?? ""}</DialogTitle>
+            <DialogDescription>{copy?.description ?? ""}</DialogDescription>
+          </DialogHeader>
+          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
+          {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.")) setJustMerged(true); }} /> : null}
+          {dialog === "bills" ? (
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load this customer's open bills." >
+              <OpenBills customerId={profile._id as CustomerId} canStart={!archived} />
+            </InlineErrorBoundary>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+      <Toast {...toast} />
+    </div>
+  );
+}

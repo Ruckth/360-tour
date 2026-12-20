@@ -36,6 +36,8 @@ import { useListReturn } from "./useListReturn";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useCustomerLens } from "./use-customer-lens";
 import { MANAGE_TAGS_PATH } from "./TagPicker";
+import { CustomerQuickView } from "./CustomerQuickView";
+import { withSearch } from "@/platform/href";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -74,7 +76,7 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
  * The Customers directory: saved views, search, sorts, and one page of customers at a time.
  * In house, Arriving, Lapsed and VIP list customers by their value row; Needs review lists stays to link.
  */
-type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort; filters?: UrlFilters };
+type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort; filters?: UrlFilters; qv?: string };
 
 const sameFilters = (a: UrlFilters | undefined, b: UrlFilters | undefined) => filtersKey(a) === filtersKey(b);
 
@@ -104,16 +106,18 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   const owner = useStaffAccess().email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} filters={hasUrlFilters(filters) ? filters : undefined} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={tagsView}
-    money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} checkingVip={checkingVip} paused={checkingFilters} />;
+    money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters} />;
 }
 
-function Directory({ archived, review = false, chase, view, sort, filters, owner, reviewCount, finance, tagsView, money, consent, checkingVip, paused }: DirectoryProps & {
+function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
   finance: boolean;
   tagsView: boolean;
   money: boolean;
   consent: boolean;
+  /** The lens allows the quick view: a row click opens the panel instead of the page. */
+  quickView: boolean;
   checkingVip: boolean;
   /** Filters wait for the lens: no list is asked for yet. */
   paused: boolean;
@@ -203,6 +207,11 @@ function Directory({ archived, review = false, chase, view, sort, filters, owner
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [canSearch]);
+  // The quick view: ?qv=<id> keeps it open on refresh; a plain row click opens it, a ⌘/Ctrl or middle click
+  // opens the profile (the row stays a real link). Closing returns to the same list URL.
+  const openQuick = (customerId: string) => router.push(withSearch(listHref, `qv=${customerId}`));
+  const closeQuick = () => router.replace(listHref);
+  const remember = useRef<(id: string) => void>(() => undefined);
   const onSuggestOpen = useCallback((open: boolean) => setSuggesting(open), []);
 
   return (
@@ -277,6 +286,10 @@ function Directory({ archived, review = false, chase, view, sort, filters, owner
               fallback={listSection}
               today={today}
               origin={{ href: listHref, label: listLabel }}
+              quickView={quickView}
+              selected={qv}
+              onQuickView={openQuick}
+              rememberRef={remember}
               cursors={cursors}
               onCursors={(next) => setPaging({ key, cursors: next })}
               empty={
@@ -299,6 +312,10 @@ function Directory({ archived, review = false, chase, view, sort, filters, owner
           </InlineErrorBoundary>
         </section>
       )}
+      {quickView && qv && !chase && !review ? (
+        <CustomerQuickView key={qv} customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
+          returnFocus={() => [...document.querySelectorAll<HTMLElement>("[data-return-id]")].find((row) => row.dataset.returnId === qv)?.querySelector<HTMLElement>("[data-return-focus]")} />
+      ) : null}
       <Dialog open={creating !== null} onOpenChange={(open) => { if (!open) setCreating(null); }}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); createButton.current?.focus(); }}>
           {creating !== null ? (
@@ -316,9 +333,9 @@ function Directory({ archived, review = false, chase, view, sort, filters, owner
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, cursors, onCursors, empty }: {
+function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, selected, onQuickView, rememberRef, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
   // Filters only when set, so an unfiltered list asks exactly what it always did.
@@ -340,6 +357,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
 
   const loading = result === undefined;
   const back = useListReturn({ ...origin, ids: !restore || loading || stale ? undefined : shown?.page.map((row) => row._id), container: region, fallback });
+  useEffect(() => { rememberRef.current = back.remember; });
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
   // One live region, kept in every state (skeleton, empty, list), announcing the result once it is in.
   const status = <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>;
@@ -377,7 +395,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
             </tr>
           </thead>
           <tbody className={STACKED_TABLE.body}>
-            {shown.page.map((row) => <CustomerRow key={row._id} row={row} today={today} />)}
+            {shown.page.map((row) => <CustomerRow key={row._id} row={row} today={today} selected={row._id === selected} onQuickView={quickView ? onQuickView : undefined} />)}
           </tbody>
         </table>
       )}
@@ -401,21 +419,30 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
  * at lg it is a real table row, which Safari won't position (WebKit 240961), so the name and a
  * chevron cell are the links and the overlay never applies.
  */
-function CustomerRow({ row, today }: { row: Row; today: string }) {
+function CustomerRow({ row, today, selected, onQuickView }: { row: Row; today: string; selected: boolean; onQuickView?: (customerId: string) => void }) {
   // Before the first calculation lands (or before the customer has a value row at all) there is nothing to
   // show yet, not ฿0 and no stay. Merged profiles have no value of their own.
   const value = row.value?.counted ? row.value : null;
   const counting = !row.mergedInto && !value;
   const status = stayStatusLabel(value, today);
   const qualifiers = value ? spendQualifiers(value) : [];
+  // A plain click opens the quick view; ⌘/Ctrl/Shift/middle click and "open in new tab" keep the real link.
+  const quick = onQuickView ? {
+    "data-quick-view": "",
+    onClick: (event: React.MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      onQuickView(row._id);
+    },
+  } : {};
   return (
-    <tr data-return-id={row._id} className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
+    <tr data-return-id={row._id} data-selected={selected || undefined} className={cn(STACKED_TABLE.row, selected && "bg-muted/60", "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
       <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-3")}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link data-return-focus href={customerPath(row._id)} className="inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-[''] sm:pointer-coarse:min-h-11">{row.name}</Link>
+              <Link data-return-focus {...quick} href={customerPath(row._id)} className="inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-[''] sm:pointer-coarse:min-h-11">{row.name}</Link>
               <TierBadge tier={value?.tier} />
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
@@ -447,7 +474,7 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
         {/* Not a tab stop: the name link before it goes to the same place. */}
-        <Link data-return-link href={customerPath(row._id)} aria-label={`Open ${row.name}`} tabIndex={-1} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        <Link data-return-link {...quick} href={customerPath(row._id)} aria-label={`Open ${row.name}`} tabIndex={-1} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <ChevronRight aria-hidden className="size-4" />
         </Link>
       </td>

@@ -2,7 +2,7 @@ import type { AppHref } from "@/platform/href";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useResortBusinessDate } from "@/shared/format/dates";
-import { clearOrigin, readOrigin, saveOrigin, type ListOrigin } from "./customer-ui";
+import { clearOrigin, readOrigin, saveOrigin } from "./customer-ui";
 
 /**
  * Remembers this list as the place a profile was opened from, and on coming back (breadcrumb or
@@ -35,14 +35,20 @@ export function useListReturn({ href, label, ids, container, fallback }: {
     focus?.scrollIntoView?.({ block: "center" });
   }, [ids, back, owner, today, href, container, fallback]);
 
+  /** Remembers `id` as the row this list's next profile was opened from. */
+  function remember(id: string, target = `/admin/customers/${id}`) {
+    saveOrigin({ owner, today, href, label, row: id, index: Math.max(0, latest.current?.indexOf(id) ?? 0), target });
+  }
+
   return {
+    remember,
     onClickCapture(event: React.MouseEvent) {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-return-focus], a[data-return-link]");
+      // A row's quick-view link opens the panel, not the profile: nothing to remember yet.
+      const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-return-focus]:not([data-quick-view]), a[data-return-link]:not([data-quick-view])");
       const id = link?.closest<HTMLElement>("[data-return-id]")?.dataset.returnId;
       if (!link || !id) return;
-      const origin: ListOrigin = { owner, today, href, label, row: id, index: Math.max(0, latest.current?.indexOf(id) ?? 0), target: link.pathname };
-      saveOrigin(origin);
+      remember(id, link.pathname);
     },
   };
 }

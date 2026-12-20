@@ -54,7 +54,6 @@ vi.mock("convex/react", () => ({
 import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
 import { CustomerTransactions } from "@/components/admin/customers/CustomerTransactions";
-import { CustomerHistoryCard } from "@/components/admin/customers/CustomerHistoryCard";
 import type { TransactionRow } from "@/components/admin/customers/customer-transactions";
 import { balancesHint, balancesText, eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
 import { readCreditDraft } from "@/components/admin/customers/CreditAdjust";
@@ -265,32 +264,19 @@ describe("Transactions", () => {
     expect(cells("What")).toHaveLength(2);
   });
 
-  it("waits for the lens before showing the card, so amounts never flash as hidden", async () => {
-    state.transactions.set("all:", { rows, next: null, partial: false });
-    await act(async () => root.render(createElement(CustomerHistoryCard, { customerId })));
-    expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading transactions");
-    expect(document.body.textContent).not.toContain("Amounts are hidden");
-    expect(document.querySelector("table")).toBeNull();
-  });
-
-  it("switches the History card between Transactions, first, and Activity", async () => {
-    state.lens = { money: true };
-    state.transactions.set("all:", { rows, next: null, partial: false });
+  it("shows Activity apart from Transactions: profile changes, stay links and chats, no money rows", async () => {
     state.pages.set(null, { events: [merged], next: null, partial: false });
-    await act(async () => root.render(createElement(CustomerHistoryCard, { customerId })));
-    const view = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="History view"] [role="tab"]')].find((b) => b.textContent === label)!;
-    expect(view("Transactions").getAttribute("aria-selected")).toBe("true");
-    expect(headers()).toContain("Paid");
-    await act(async () => view("Activity").click());
+    await act(async () => root.render(createElement(CustomerTimeline, { customerId, only: "activity", title: "Activity" })));
     expect(state.timelineArgs.at(-1)).toEqual({ customerId, cursor: null, only: "activity" });
     expect(document.querySelector("h3")?.textContent).toBe("Activity");
     expect(document.body.textContent).toContain("Mia old merged into this profile");
     expect(document.querySelector("table")).toBeNull();
-    await act(async () => view("Transactions").click());
-    expect(document.querySelector("h3")?.textContent).toBe("Transactions");
-    // Without money in the lens the card hides the money columns.
+  });
+
+  it("hides the money columns when the lens has no money", async () => {
     state.lens = { money: false };
-    await act(async () => root.render(createElement(CustomerHistoryCard, { customerId, key: "again" })));
+    state.transactions.set("all:", { rows, next: null, partial: false });
+    await render(false);
     expect(headers()).toEqual(["Date", "What", "Status"]);
   });
 });
