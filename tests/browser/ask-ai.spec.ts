@@ -16,7 +16,30 @@ async function open(page: Page, query = "") {
 // The resort's own zone, whatever TZ the machine runs the suite in ("today" and "Yesterday" are read in the browser's zone).
 test.use({ timezoneId: "Asia/Bangkok" });
 
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/**
+ * Pixels the page scrolls sideways (0 when it does not). The failure message names the elements that stick out past the
+ * screen's right edge, so a CI failure (no screenshot there) says which one it is.
+ */
+const overflow = (page: Page) => page.evaluate(() => {
+  const width = document.documentElement.clientWidth;
+  const extra = document.documentElement.scrollWidth - width;
+  if (extra <= 0) return 0;
+  const name = (el: Element) => `<${el.tagName.toLowerCase()} class="${String(el.getAttribute("class") ?? "").slice(0, 60)}">`;
+  const culprits: string[] = [];
+  const range = document.createRange();
+  for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+    const box = el.getBoundingClientRect();
+    if (box.width > 0 && box.right > width + 0.5) culprits.push(`${name(el)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(box.right)} of ${width}`);
+    // Text that runs past its own box (a nowrap label in a narrow cell) sticks out without its element doing so.
+    for (const node of el.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+      range.selectNodeContents(node);
+      const right = Math.max(0, ...[...range.getClientRects()].map((r) => r.right));
+      if (right > width + 0.5) culprits.push(`${name(el)} text "${node.textContent.trim().slice(0, 30)}" right ${Math.round(right)} of ${width}`);
+    }
+  }
+  throw new Error(`The page scrolls sideways by ${extra} px (screen ${width} px). Elements past the right edge:\n${culprits.slice(0, 12).join("\n")}`);
+});
 
 test.describe("phone", () => {
   test.use({ viewport: PHONE });
@@ -160,6 +183,19 @@ test.describe("phone", () => {
       await expect(page.getByText(lang === "en" ? "Yesterday 23:48" : "เมื่อวาน 23:48").first()).toBeVisible();
     });
   }
+
+  // Linux and Android phones draw Thai wider than macOS does. Spacing the letters out stands in for that font, so the page
+  // is checked against the widest Thai a phone may use, on any machine that runs the suite.
+  test("a 320 px screen with wide Thai letters still has no sideways scroll, and every control keeps one line", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open(page, "?scenario=long&lang=th");
+    await page.addStyleTag({ content: "* { letter-spacing: 0.3em !important; }" });
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page, "main")).toEqual([]);
+    await page.getByRole("button", { name: "การเปลี่ยนแปลงล่าสุด" }).click();
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page, "main")).toEqual([]);
+  });
 
   test("the Tasks menu is a bottom sheet that fits the screen", async ({ page }) => {
     await open(page);

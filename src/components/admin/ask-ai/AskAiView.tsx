@@ -208,7 +208,7 @@ function AskAiPage() {
             size="sm"
             aria-pressed={pane === value}
             onClick={() => setPane(value)}
-            className={cn("text-muted-foreground max-sm:h-10", pane === value && "bg-background text-foreground shadow-sm hover:bg-background")}
+            className={cn("h-auto min-h-9 min-w-0 whitespace-normal py-1.5 leading-snug text-muted-foreground [overflow-wrap:anywhere] max-sm:min-h-10", pane === value && "bg-background text-foreground shadow-sm hover:bg-background")}
           >
             {t(`page.pane.${value}`)}
           </Button>
