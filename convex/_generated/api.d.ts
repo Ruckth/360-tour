@@ -419,6 +419,7 @@ import type * as pos_private_customerModel from "../pos/private/customerModel.js
 import type * as pos_private_customerReads from "../pos/private/customerReads.js";
 import type * as pos_private_customerTagModel from "../pos/private/customerTagModel.js";
 import type * as pos_private_customerTimeline from "../pos/private/customerTimeline.js";
+import type * as pos_private_customerTransactions from "../pos/private/customerTransactions.js";
 import type * as pos_private_customerValue from "../pos/private/customerValue.js";
 import type * as pos_private_customerValueQueue from "../pos/private/customerValueQueue.js";
 import type * as pos_private_directPanels from "../pos/private/directPanels.js";
@@ -1113,6 +1114,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerReads": typeof pos_private_customerReads;
   "pos/private/customerTagModel": typeof pos_private_customerTagModel;
   "pos/private/customerTimeline": typeof pos_private_customerTimeline;
+  "pos/private/customerTransactions": typeof pos_private_customerTransactions;
   "pos/private/customerValue": typeof pos_private_customerValue;
   "pos/private/customerValueQueue": typeof pos_private_customerValueQueue;
   "pos/private/directPanels": typeof pos_private_directPanels;

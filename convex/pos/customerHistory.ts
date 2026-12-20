@@ -4,11 +4,12 @@ import { isCalendarDate } from '../shared/dates';
 import { resortMidnight } from '../shared/time';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { roundMoney } from '../shared/orderMath';
-import { canSeeCustomerTags, requireCustomerSection } from './private/customerAccess';
+import { canSeeCustomerTags, requireCustomerSection, staffCustomerLens } from './private/customerAccess';
 import { ledgerList, ledgerRows, ledgerSummary, ownedBenefits, ownedList, type LedgerRow, type Owner } from './private/customerLedger';
 import type { Doc } from '../_generated/dataModel';
 import { budgetedReads, mergedProfiles } from './private/customerReads';
-import { parseCursor, readTimeline } from './private/customerTimeline';
+import { isTimelineEvent, parseCursor, readTimeline } from './private/customerTimeline';
+import { paymentRow, readRowPayments, transactionKind, transactionMoney, transactionRow, transactionRowOf, trimTransaction } from './private/customerTransactions';
 import { creditUsable } from './private/customerCredit';
 import { countsTowardUnpaid, readUnpaid, type BillState } from './private/openBills';
 
@@ -18,16 +19,69 @@ import { countsTowardUnpaid, readUnpaid, type BillState } from './private/openBi
  * rest of the Customers pages; nothing here is finance-only (no score, margin or VIP).
  */
 
-/** One page of the timeline, newest first. `cursor`: the `next` of the page before (null for the latest). */
+/**
+ * One page of the timeline, newest first. `cursor`: the `next` of the page before (null for the latest).
+ * `only: 'activity'` (Customers redesign PR 4): profile changes, stay link changes and chats only;
+ * the money rows are customerTransactions'.
+ */
 export const customerTimeline = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), cursor: v.union(v.string(), v.null()) },
+	args: { customerId: v.id('customers'), cursor: v.union(v.string(), v.null()), only: v.optional(v.literal('activity')) },
 	handler: async (ctx, args) => {
 		requireCustomerSection(ctx.staff, 'directory');
-		const cursor = parseCursor(args.cursor);
+		const view = { ...(args.only ? { only: args.only } : {}), tags: canSeeCustomerTags(ctx.staff) };
+		const cursor = parseCursor(args.cursor, view);
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return { events: [], next: null, partial: false };
-		return await readTimeline(ctx, customer, cursor, { tags: canSeeCustomerTags(ctx.staff) });
+		const { events, next, partial } = await readTimeline(ctx, customer, cursor, view);
+		return { events: events.filter(isTimelineEvent), next, partial };
+	}
+});
+
+/**
+ * One page of the customer's transactions, newest first (upcoming stays and visits on top): stays,
+ * open bills, receipts, visits, and package, voucher and credit changes, each with its amount, what was
+ * paid and where it stands (private/customerTransactions has the money rule). `kind` narrows it to one
+ * filter; `cursor` is the `next` of the page before, for the same `kind`. `today`: the caller's resort
+ * date, which open bills are priced for. Amounts and Paid need the lens's `money`; without it they are
+ * left out of each row (open bills keep `due`).
+ */
+export const customerTransactions = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), cursor: v.union(v.string(), v.null()), kind: v.union(transactionKind, v.null()), today: v.string() },
+	returns: v.object({ rows: v.array(transactionRow), next: v.union(v.string(), v.null()), partial: v.boolean() }),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'directory');
+		startOfDay(args.today);
+		const view = { only: 'transactions' as const, kind: args.kind };
+		const cursor = parseCursor(args.cursor, view);
+		const customer = await ctx.db.get(args.customerId);
+		if (!customer) return { rows: [], next: null, partial: false };
+		const money = transactionMoney(ctx, customer._id, ctx.staff, args.today);
+		const page = await readTimeline(ctx, customer, cursor, { ...view, money: money.reader });
+		const lens = staffCustomerLens(ctx.staff);
+		const rows = page.events.flatMap(event => {
+			const row = transactionRowOf(event, page.money.get(event.key), key => ctx.db.normalizeId('appointments', key));
+			return row ? [trimTransaction(row, lens)] : [];
+		});
+		return { rows, next: page.next, partial: page.partial || money.incomplete() };
+	}
+});
+
+/**
+ * The payments and refunds under one Transactions row, loaded when staff open it. Needs the lens's
+ * `money`. The row must be this customer's or a merged-in profile's; otherwise it is refused before
+ * any of its money is read. Voucher tenders name the method only.
+ */
+export const customerTransactionPayments = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), kind: v.union(v.literal('stay'), v.literal('visit'), v.literal('receipt'), v.literal('bill')), id: v.string() },
+	returns: v.object({ payments: v.array(paymentRow), more: v.boolean() }),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'money');
+		const customer = await ctx.db.get(args.customerId);
+		if (!customer) throw new ConvexError('Customer not found');
+		return await readRowPayments(ctx, customer, args.kind, args.id);
 	}
 });
 
