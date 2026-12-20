@@ -4,7 +4,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import schema from '../../schema';
-import { birthdayInMonth, filterProblem, filterRefusal, filterSource, tagsMatch, type DirectoryFilters, type DirectoryScope } from '../../shared/customerFilters';
+import { birthdayInMonth, FILTER_SCAN, filterProblem, SEARCH_CHECKED, filterRefusal, filterSource, tagsMatch, type DirectoryFilters, type DirectoryScope } from '../../shared/customerFilters';
 import type { CustomerLens } from '../../shared/customerLens';
 import { TAGS_PER_CUSTOMER } from '../../shared/customerTags';
 import { addDays } from '../../shared/dates';
@@ -23,11 +23,6 @@ import { valueRow } from './customerValueQueue';
  * without a word. A search with filters checks the first SEARCH_CHECKED search hits and says when
  * there were more (`searchLimited`): the search index takes equality filters only.
  */
-
-/** Index rows one filtered page may read. */
-export const FILTER_SCAN = 300;
-/** Search hits a search with filters checks. */
-export const SEARCH_CHECKED = 50;
 
 type Metrics = Doc<'customerMetrics'>;
 type Link = Doc<'customerTagLinks'>;

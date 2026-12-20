@@ -9,6 +9,11 @@ import { tierValidator, type Tier } from './customerValue';
  * the view the list shows (All, Archived, In house, Arriving, Lapsed, VIP and the sorted All views).
  */
 
+/** Index rows one filtered page may read (pos/private/customerDirectory); the list says when it stopped there. */
+export const FILTER_SCAN = 300;
+/** Search hits a search with filters checks. */
+export const SEARCH_CHECKED = 50;
+
 /** Tags one filter may combine: each is its own index range (merged for "has any"). */
 export const FILTER_TAGS_MAX = 10;
 
@@ -44,6 +49,9 @@ export function hasFilters(filters: DirectoryFilters | undefined): filters is Di
 export function filterProblem(filters: DirectoryFilters): string | null {
 	if ((filters.tags?.length ?? 0) > FILTER_TAGS_MAX) return `Filter by at most ${FILTER_TAGS_MAX} tags.`;
 	if (new Set(filters.tags).size !== (filters.tags?.length ?? 0)) return 'Choose each tag once.';
+	// The validator checks each value; a repeated tier or channel (or more than there are) is a malformed link.
+	if (new Set(filters.tiers).size !== (filters.tiers?.length ?? 0)) return 'Choose each tier once.';
+	if (new Set(filters.consent).size !== (filters.consent?.length ?? 0)) return 'Choose each consent channel once.';
 	if (filters.birthdayMonth !== undefined && (!Number.isInteger(filters.birthdayMonth) || filters.birthdayMonth < 1 || filters.birthdayMonth > 12)) return 'Choose a birthday month from 1 to 12.';
 	return null;
 }

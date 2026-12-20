@@ -51,6 +51,12 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
   const wrapper = useRef<HTMLDivElement>(null);
   const pointerDown = useRef(false);
   const [active, setActive] = useState(-1);
+  // New suggestions (another search, or a live update) clear the highlight, so Enter can't open a customer that moved into its place.
+  const [shown, setShown] = useState(suggestions);
+  if (shown !== suggestions) {
+    setShown(suggestions);
+    setActive(-1);
+  }
   const options = open && search ? optionsOf(suggestions) : [];
   const expanded = options.length > 0;
   const selected = active < options.length ? active : -1;
@@ -99,7 +105,7 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
     }
   }
 
-  const renderOption = (option: Option, index: number) => (
+  const renderOption = (option: Option, index: number, className?: string) => (
     <div
             key={option.key}
             id={optionId(index)}
@@ -109,7 +115,7 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => pick(option)}
             onMouseMove={() => { if (index !== selected) setActive(index); }}
-            className={cn("flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm pointer-coarse:min-h-11", index === selected && "bg-muted")}
+            className={cn("flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm pointer-coarse:min-h-11", index === selected && "bg-muted", className)}
           >
             <OptionBody option={option} />
           </div>
@@ -163,7 +169,8 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
         {group("customer", "Customers")}
         {group("tag", "Filter by tag")}
         {group("record", "Bookings & bills")}
-        {expanded ? <div className="mt-0.5 border-t border-border pt-1">{renderOption(options[showAll], showAll)}</div> : null}
+        {/* A direct child of the listbox (options and groups only), set apart by its own top border. */}
+        {expanded ? renderOption(options[showAll], showAll, "mt-0.5 rounded-t-none border-t border-border pt-2") : null}
       </div>
     </div>
   );

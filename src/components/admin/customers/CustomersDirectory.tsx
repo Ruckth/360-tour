@@ -24,7 +24,7 @@ import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, r
 import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
 import { CustomerSearch } from "./CustomerSearch";
 import { DirectoryFilterBar, SortMenu } from "./DirectoryFilterBar";
-import { filterSource } from "convex/shared/customerFilters";
+import { FILTER_SCAN, filterSource, SEARCH_CHECKED } from "convex/shared/customerFilters";
 import type { DirectoryFilters as ServerFilters } from "convex/shared/customerFilters";
 import { resortDateLabel, stayStatusLabel } from "./customer-value";
 import { TierBadge } from "./TierBadge";
@@ -95,7 +95,9 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   const tagList = useQueryStatus(api.pos.customerTags.listTags, tagsView && requestedFilters?.tags?.length ? {} : "skip");
   const activeTags = tagList.status === "success" ? new Set(tagList.data.map((tag) => tag._id)) : undefined;
   const filters = requestedFilters && access.status !== "pending" ? allowedFilters(access.lens, requestedFilters, activeTags) : requestedFilters;
-  const checkingFilters = hasUrlFilters(requestedFilters) && access.status === "pending";
+  // URL tags wait for the tag list too, so a removed or archived tag is cleaned before any query is sent.
+  const checkingTags = tagsView && Boolean(requestedFilters?.tags?.length) && tagList.status === "pending";
+  const checkingFilters = hasUrlFilters(requestedFilters) && (access.status === "pending" || checkingTags);
   const cleanHref = !checkingFilters && requestedFilters && !sameFilters(filters, requestedFilters)
     ? withFilters(props.archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : props.sort), filters) : null;
   useEffect(() => { if (cleanHref) router.replace(cleanHref, { onlyWhileOn: "/admin/customers" }); }, [cleanHref, router]);
@@ -285,7 +287,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, owner
                 ) : view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
                   <EmptyState action={<Button variant="outline" onClick={clearSearch}>Clear search</Button>}>
                     {`No ${archived ? "archived " : ""}customers match “${search}”.`}
-                    {looksLikePhone(search) ? " Enter the full phone number." : ""}
+                    {looksLikePhone(search) ? " Try the full phone number, or its last 4 to 6 digits." : ""}
                   </EmptyState>
                 ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
                   <EmptyState>
@@ -347,9 +349,10 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   // Said, never hidden: a filtered page stopped at its read ceiling, or a search checked only its first hits.
   const capped = "capped" in shown && shown.capped;
   const searchLimited = "searchLimited" in shown && shown.searchLimited;
-  const notes = (capped || searchLimited) ? (
+  // A capped page with no rows says so in the list itself (below), not twice.
+  const notes = searchLimited || (capped && shown.page.length > 0) ? (
     <p className="border-b border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
-      {searchLimited ? "Checked the first 50 matches for this search against the filters. Narrow the search to check the rest." : "Showing the first matches. Narrow the filters to see the rest, or go to the next page."}
+      {searchLimited ? `Checked the first ${SEARCH_CHECKED} matches for this search against the filters. Narrow the search to check the rest.` : "Showing the first matches. Narrow the filters to see the rest, or go to the next page."}
     </p>
   ) : null;
   if (shown.page.length === 0 && first && !hasNext) return <>{status}{notes}{empty}</>;
@@ -361,7 +364,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
     <div ref={region} role="group" tabIndex={-1} aria-busy={loading || stale} aria-label="Customer list" inert={loading || stale} className={cn("outline-none", (loading || stale) && "opacity-60")} onClickCapture={restore ? back.onClickCapture : undefined}>
       {shown.page.length === 0 ? (
         // Archived name pages are filtered after reading, so a page can be empty with more after it.
-        <EmptyState>{hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
+        <EmptyState>{capped ? `Checked the first ${FILTER_SCAN} customers — none matched yet. Next page continues.` : hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
       ) : (
         <table className={STACKED_TABLE.table}>
           <thead className={STACKED_TABLE.head}>
