@@ -121,6 +121,7 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 }
 
 const moneyOf = (row: TransactionRow) => 'paid' in row ? row : null;
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 describe('transactions', () => {
 	it('lists money rows newest first, upcoming on top, and leaves profile changes, links and chats to Activity', async () => {
@@ -537,52 +538,117 @@ function random(seed: number) {
 }
 
 describe('adds up', () => {
-	it('Paid adds up to lifetime spend and open bills to Unpaid, on 200 seeded random histories', { timeout: 300_000 }, async () => {
+	it('Paid adds up to lifetime spend and open bills to Unpaid, on 200 seeded random histories', { timeout: 600_000 }, async () => {
 		const s = await setup();
 		const rng = random(20261220);
 		const now = Date.now();
 		const today = resortDay(0);
 		const VISIT_STATUSES = ['booked', 'arrived', 'in_service', 'completed', 'cancelled', 'no_show'] as const;
 		/** How many histories exercised each part of the rule, so the generator can't drift into testing nothing. */
-		const seen = { spend: 0, unpaid: 0, payerless: 0, onBill: 0, merged: 0, refunded: 0, voided: 0 };
+		const seen = {
+			spend: 0, unpaid: 0, payerless: 0, payerlessMany: 0, payerlessNoExtra: 0, split: 0, onBill: 0, merged: 0, mergedMoney: 0, refunded: 0, posRefund: 0,
+			voided: 0, billVoided: 0, otherCurrency: 0, depositBill: 0,
+		};
 		for (let run = 0; run < 200; run++) {
 			const mia = await s.customer(`Guest ${run}`);
 			const other = await s.customer(`Payer ${run}`);
 			const alias = rng.chance(0.3) ? await s.customer(`Guest ${run} old`, { mergedInto: mia, mergedAt: 1, archivedAt: 1 }) : null;
+			/** What each open bill takes off for deposits paid on its stays. */
+			const deposits = new Map<string, number>();
+			const flags = new Set<keyof typeof seen>();
 			await s.t.run(async ctx => {
-				// Stays: paid directly (with refunds), on Mia's bill, on another payer's bill, or on a bill with no payer.
+				/**
+				 * One receipt paying these stays' `shares` (each a stay payment on it, some partly refunded), plus
+				 * `extra` non-room money; some receipts are voided, with or without money received.
+				 */
+				const onReceipt = async (payer: Id<'customers'> | undefined, stays: { bookingId: Id<'bookings'>; price: number; share: number }[], extra: number) => {
+					const total = sum(stays.map(stay => stay.share)) + extra;
+					const voided = rng.chance(0.15);
+					if (voided) flags.add('voided');
+					const orderId = await s.receipt(ctx, payer, now - rng.int(1, 300) * DAY, { total, ...(voided ? { status: 'void' as const, voidUnreceived: rng.chance(0.5) } : {}) });
+					for (const stay of stays) {
+						const deposit = stay.price - stay.share;
+						await s.line(ctx, orderId, { kind: 'booking', name: 'Stay', unitPrice: stay.price, bookingId: stay.bookingId, ...(deposit ? { deposit } : {}) });
+						const back = rng.chance(0.3) ? rng.money(0, stay.share / 200) : 0;
+						if (back) flags.add('posRefund');
+						await s.stayPayment(ctx, stay.bookingId, stay.share, { origin: 'pos', method: 'order', orderId, refunded: back });
+					}
+					if (extra) await s.line(ctx, orderId, { name: 'Dinner', unitPrice: extra });
+					await s.tender(ctx, orderId, total);
+					return orderId;
+				};
+				/** Direct payments on a stay (some cancelled, some partly refunded); returns what they took, gross and net of refunds. */
+				const direct = async (bookingId: Id<'bookings'>, most: number, currency = 'THB') => {
+					let paid = 0, refunded = 0, net = 0;
+					for (let p = rng.int(1, 2); p > 0; p--) {
+						const amount = rng.money(100, Math.max(100, most / 200));
+						const back = rng.chance(0.3) ? rng.money(0, amount / 200) : 0;
+						const cancelled = rng.chance(0.1);
+						await s.stayPayment(ctx, bookingId, amount, { refunded: back, currency, origin: rng.pick(['online', 'manual'] as const), status: cancelled ? 'cancelled' : 'recorded' });
+						paid += amount;
+						refunded += back;
+						if (!cancelled) net += amount - back;
+					}
+					return { paid, refunded, net };
+				};
+				// Stays: paid directly (with refunds), on Mia's bill, another payer's or one with no payer, partly
+				// direct and partly on a bill, or on an open bill that takes their deposit off.
 				for (let i = rng.int(0, 3); i > 0; i--) {
 					const total = rng.money(1000, 9000);
 					const checkIn = resortDay(rng.int(-300, 60));
 					const status = rng.chance(0.15) ? 'cancelled' as const : 'confirmed' as const;
-					const how = rng.pick(['direct', 'direct', 'mine', 'other', 'payerless', 'none'] as const);
+					const how = rng.pick(['direct', 'direct', 'mine', 'other', 'payerless', 'none', 'split', 'openBill'] as const);
 					const bookingId = await s.stay(ctx, mia, checkIn, { total, subtotal: total, status });
 					if (how === 'none') continue;
 					if (how === 'direct') {
-						let paid = 0, refunded = 0;
-						for (let p = rng.int(1, 2); p > 0; p--) {
-							const amount = rng.money(100, total / 200);
-							const back = rng.chance(0.3) ? rng.money(0, amount / 200) : 0;
-							await s.stayPayment(ctx, bookingId, amount, { refunded: back, origin: rng.pick(['online', 'manual'] as const), status: rng.chance(0.1) ? 'cancelled' : 'recorded' });
-							paid += amount;
-							refunded += back;
+						const { paid, refunded, net } = await direct(bookingId, total);
+						let older = 0;
+						// An older refund of the stay itself, never more than what its payments kept.
+						if (net >= 100 && rng.chance(0.2)) {
+							older = rng.money(1, Math.min(50, Math.floor(net / 100)));
+							await ctx.db.insert('bookingRefunds', { bookingId, amount: older, currency: 'THB', method: 'cash', reason: 'Old refund', context: 'cancellation', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', idempotencyKey: `old-${bookingId}`, netBefore: net, netAfter: net - older });
 						}
-						if (rng.chance(0.2)) {
-							const older = rng.money(0, 50);
-							await ctx.db.insert('bookingRefunds', { bookingId, amount: older, currency: 'THB', method: 'cash', reason: 'Old refund', context: 'cancellation', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', idempotencyKey: `old-${bookingId}`, netBefore: paid, netAfter: paid - older });
-							refunded += older;
-						}
-						await ctx.db.patch(bookingId, { amountPaid: paid, amountRefunded: refunded });
+						await ctx.db.patch(bookingId, { amountPaid: paid, amountRefunded: refunded + older });
 						continue;
 					}
+					if (how === 'openBill') {
+						// A deposit paid online, then the stay put on an open bill that takes it off (as attach does).
+						const deposit = rng.chance(0.7) ? rng.money(100, total / 300) : 0;
+						if (deposit) await s.stayPayment(ctx, bookingId, deposit);
+						await ctx.db.patch(bookingId, { amountPaid: deposit });
+						const extra = rng.chance(0.5) ? rng.money(50, 1000) : 0;
+						const orderId = await insertFixture(ctx, 'orders', { customerId: mia, status: 'draft', hasItems: true, itemCount: extra ? 2 : 1, total: total + extra, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: now, updatedAt: now });
+						await s.line(ctx, orderId, { kind: 'booking', name: 'Stay', unitPrice: total, bookingId, ...(deposit ? { deposit } : {}) });
+						if (extra) await s.line(ctx, orderId, { unitPrice: extra });
+						deposits.set(orderId, deposit);
+						if (deposit) flags.add('depositBill');
+						continue;
+					}
+					const payer = how === 'other' ? other : how === 'payerless' ? undefined : how === 'mine' ? mia : rng.pick([mia, other, undefined]);
+					let share = total;
+					if (how === 'split') {
+						// A deposit paid directly, the rest on a bill that takes it off.
+						share = total - rng.money(100, total / 200);
+						await s.stayPayment(ctx, bookingId, total - share);
+						flags.add('split');
+					}
 					const extra = rng.chance(0.5) ? rng.money(100, 2000) : 0;
-					const payer = how === 'mine' ? mia : how === 'other' ? other : undefined;
-					const orderId = await s.receipt(ctx, payer, now - rng.int(1, 300) * DAY, { total: total + extra });
-					await s.line(ctx, orderId, { kind: 'booking', name: 'Stay', unitPrice: total, bookingId });
-					if (extra) await s.line(ctx, orderId, { name: 'Dinner', unitPrice: extra });
-					await s.tender(ctx, orderId, total + extra);
-					await s.stayPayment(ctx, bookingId, total, { origin: 'pos', method: 'order', orderId });
+					if (!payer && !extra) flags.add('payerlessNoExtra');
+					await onReceipt(payer, [{ bookingId, price: total, share }], extra);
 					await ctx.db.patch(bookingId, { amountPaid: total });
+				}
+				// A bill with no payer that paid several stays, some of them another guest's, with or without non-room money.
+				if (rng.chance(0.3)) {
+					const stays = [];
+					for (let n = rng.int(2, 3); n > 0; n--) {
+						const total = rng.money(1000, 5000);
+						const bookingId = await s.stay(ctx, rng.chance(0.3) ? other : mia, resortDay(rng.int(-300, 60)), { total, subtotal: total, amountPaid: total, status: rng.chance(0.15) ? 'cancelled' : 'confirmed' });
+						stays.push({ bookingId, price: total, share: total });
+					}
+					const extra = rng.chance(0.5) ? rng.money(100, 2000) : 0;
+					await onReceipt(undefined, stays, extra);
+					flags.add('payerlessMany');
+					if (!extra) flags.add('payerlessNoExtra');
 				}
 				// Receipts Mia paid: some partly refunded, some voided with or without money received.
 				for (let i = rng.int(0, 4); i > 0; i--) {
@@ -597,7 +663,8 @@ describe('adds up', () => {
 						await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: voided ? total : rng.money(1, total / 100), currency: 'THB', reason: 'Refund', idempotencyKey: `refund:${orderId}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 2, businessDate: today });
 					}
 				}
-				// Visits of every status, Mia's or her merged-in profile's: some paid at the desk (partly refunded), some on a bill.
+				// Visits of every status, Mia's or her merged-in profile's: some paid at the desk (partly refunded),
+				// some on a bill (after a deposit or not), some on an open bill.
 				for (let i = rng.int(0, 3); i > 0; i--) {
 					const price = rng.money(500, 3000);
 					const owner = alias && rng.chance(0.5) ? alias : mia;
@@ -605,19 +672,50 @@ describe('adds up', () => {
 					const end = now + rng.int(-200, 30) * DAY;
 					const who = rng.chance(0.5) ? { attendeeId: owner } : { reportCustomerId: owner };
 					const appointmentId = await s.visit(ctx, end, { ...who, status, price, paymentStatus: 'unpaid', amountPaid: 0 });
-					if (rng.chance(0.6)) {
-						const amount = rng.money(100, price / 100);
-						const back = rng.chance(0.3) ? rng.money(0, amount / 100) : 0;
-						await s.visitPayment(ctx, appointmentId, amount, back);
-						await ctx.db.patch(appointmentId, { amountPaid: amount, amountRefunded: back, paymentStatus: 'paid' });
-					} else if (rng.chance(0.4)) {
-						const orderId = await s.receipt(ctx, mia, end, { total: price });
-						await s.line(ctx, orderId, { kind: 'service', name: 'Massage', unitPrice: price, appointmentId });
-						await s.tender(ctx, orderId, price);
+					const how = rng.pick(['desk', 'desk', 'receipt', 'openBill', 'none'] as const);
+					const deposit = how === 'desk' || rng.chance(0.4) ? rng.money(100, price / 200) : 0;
+					if (deposit) {
+						const back = how === 'desk' && rng.chance(0.3) ? rng.money(0, deposit / 100) : 0;
+						await s.visitPayment(ctx, appointmentId, deposit, back);
+						await ctx.db.patch(appointmentId, { amountPaid: deposit, amountRefunded: back, paymentStatus: 'paid' });
+					}
+					if (how === 'receipt') {
+						const orderId = await s.receipt(ctx, mia, end, { total: price - deposit });
+						await s.line(ctx, orderId, { kind: 'service', name: 'Massage', unitPrice: price, appointmentId, ...(deposit ? { deposit } : {}) });
+						await s.tender(ctx, orderId, price - deposit);
+					} else if (how === 'openBill') {
+						const orderId = await insertFixture(ctx, 'orders', { customerId: mia, status: 'draft', hasItems: true, itemCount: 1, total: price, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: now, updatedAt: now });
+						await s.line(ctx, orderId, { kind: 'appointment', name: 'Massage', unitPrice: price, appointmentId });
+						deposits.set(orderId, 0);
 					}
 				}
-				// Open bills.
-				for (let i = rng.int(0, 2); i > 0; i--) await s.bill(ctx, mia, rng.money(50, 3000), rng.int(1, 3));
+				// The merged-in profile's own receipts and stays: listed, never counted (spend reads the kept profile's).
+				if (alias && rng.chance(0.6)) {
+					const orderId = await s.receipt(ctx, alias, now - rng.int(1, 300) * DAY, { total: rng.money(100, 2000) });
+					await s.tender(ctx, orderId, (await ctx.db.get(orderId))!.total);
+					const total = rng.money(1000, 5000);
+					const bookingId = await s.stay(ctx, alias, resortDay(rng.int(-300, 60)), { total, subtotal: total });
+					const { paid, refunded } = await direct(bookingId, total);
+					await ctx.db.patch(bookingId, { amountPaid: paid, amountRefunded: refunded });
+					flags.add('mergedMoney');
+				}
+				// Money in another currency: shown, never counted.
+				if (rng.chance(0.2)) {
+					const usd = await s.receipt(ctx, mia, now - rng.int(1, 300) * DAY, { currency: 'USD', total: rng.money(10, 500) });
+					await s.tender(ctx, usd, (await ctx.db.get(usd))!.total);
+					const total = rng.money(100, 900);
+					const bookingId = await s.stay(ctx, mia, resortDay(rng.int(-300, 60)), { total, subtotal: total, currency: 'USD' });
+					const { paid, refunded } = await direct(bookingId, total, 'USD');
+					await ctx.db.patch(bookingId, { amountPaid: paid, amountRefunded: refunded });
+					const appointmentId = await s.visit(ctx, now - rng.int(1, 200) * DAY, { reportCustomerId: mia, currency: 'USD', price: 3000, amountPaid: 3000, paymentStatus: 'paid' });
+					await ctx.db.insert('appointmentPayments', { appointmentId, amount: 3000, currency: 'USD', method: 'cash', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', idempotencyKey: `usd-${appointmentId}`, status: 'recorded', refunded: 0 });
+					const bill = await insertFixture(ctx, 'orders', { customerId: mia, status: 'draft', hasItems: true, itemCount: 1, total: 2000, currency: 'USD', revision: 1, createdBy: 'owner@example.com', createdAt: now, updatedAt: now });
+					await s.line(ctx, bill, { unitPrice: 2000, currency: 'USD' });
+					deposits.set(bill, 0);
+					flags.add('otherCurrency');
+				}
+				// Open bills of extras.
+				for (let i = rng.int(0, 2); i > 0; i--) deposits.set(await s.bill(ctx, mia, rng.money(50, 3000), rng.int(1, 3)), 0);
 				// Package and voucher changes carry no money of their own.
 				if (rng.chance(0.2)) await s.voucher(ctx, mia, now - rng.int(1, 100) * DAY, [now - rng.int(1, 100) * DAY]);
 			});
@@ -628,21 +726,27 @@ describe('adds up', () => {
 			const context = `history ${run}`;
 			expect(partial, context).toBe(false);
 			expect(metrics.partial, context).toBe(false);
-			const paid = roundMoney(rows.reduce((sum, row) => sum + (row.kind !== 'bill' && 'inSpend' in row && row.inSpend ? moneyOf(row)?.paid ?? 0 : 0), 0));
-			expect(roundMoney(Math.max(0, paid)), context).toBe(metrics.spend);
+			// Every row's Paid that counts, bills included, adds up to lifetime spend exactly: nothing clamped.
+			const paid = roundMoney(rows.reduce((total, row) => total + (moneyOf(row)?.inSpend ? moneyOf(row)?.paid ?? 0 : 0), 0));
+			expect(paid, context).toBe(metrics.spend);
+			// No baht is Paid on two rows: with no payment in progress an open bill has none paid on it, and
+			// shows what is left after the deposits its stays carry.
 			const bills = rows.filter(row => row.kind === 'bill');
-			const owed = roundMoney(bills.reduce((sum, row) => sum + (row.kind === 'bill' && row.inUnpaid ? (row.amount ?? 0) - (row.paid ?? 0) : 0), 0));
+			expect(new Map(bills.map(row => [row.key, row.deposits])), context).toEqual(deposits);
+			for (const row of bills) expect(row.paid, `${context} ${row.key}`).toBe(0);
+			const owed = roundMoney(bills.reduce((total, row) => total + (row.inUnpaid ? (row.amount ?? 0) - (row.paid ?? 0) : 0), 0));
 			expect(owed, context).toBe(unpaid.total);
 			expect(bills.length, context).toBe(unpaid.bills.length);
 			const statuses = new Set(rows.map(row => 'status' in row ? row.status : null));
+			for (const flag of flags) seen[flag]++;
 			if (metrics.spend > 0) seen.spend++;
 			if (unpaid.total > 0) seen.unpaid++;
 			if (rows.some(row => row.kind === 'stay' && row.onBill && row.paid)) seen.payerless++;
 			if (statuses.has('onBill')) seen.onBill++;
+			if (statuses.has('billVoided')) seen.billVoided++;
 			if (rows.some(row => row.from !== null)) seen.merged++;
 			if (statuses.has('partRefunded') || statuses.has('refunded')) seen.refunded++;
-			if (statuses.has('void')) seen.voided++;
 		}
-		for (const count of Object.values(seen)) expect(count).toBeGreaterThanOrEqual(10);
+		for (const [part, count] of Object.entries(seen)) expect(count, part).toBeGreaterThanOrEqual(10);
 	});
 });
