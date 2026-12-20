@@ -1,7 +1,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Tags, UserRoundPlus } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { EmptyState, pluralize, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { DirectoryFilters } from "./DirectoryFilters";
@@ -9,7 +9,8 @@ import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { TagList } from "@/components/ui/tag-chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import Link from "@/platform/link";
@@ -29,6 +30,7 @@ import { spendQualifiers } from "./customer-value";
 import { useListReturn } from "./useListReturn";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useCustomerLens } from "./use-customer-lens";
+import { MANAGE_TAGS_PATH } from "./TagPicker";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -82,13 +84,14 @@ export function CustomersDirectory({ view: requested, ...props }: DirectoryProps
   useEffect(() => { if (noVip) router.replace(viewPath("all"), { onlyWhileOn: "/admin/customers" }); }, [noVip, router]);
   const owner = useStaffAccess().email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
-  return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} owner={owner} reviewCount={reviewCount} finance={finance} checkingVip={checkingVip} />;
+  return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={Boolean(access.lens?.tagsView)} checkingVip={checkingVip} />;
 }
 
-function Directory({ archived, review = false, chase, view, sort, owner, reviewCount, finance, checkingVip }: DirectoryProps & {
+function Directory({ archived, review = false, chase, view, sort, owner, reviewCount, finance, tagsView, checkingVip }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
   finance: boolean;
+  tagsView: boolean;
   checkingVip: boolean;
 }) {
   const createButton = useRef<HTMLButtonElement>(null);
@@ -153,6 +156,11 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
           </div>
         ) : <h2 className="flex min-h-11 min-w-0 flex-1 items-center font-semibold">{viewLabel}</h2>}
         <DirectoryFilters views={views} currentView={currentView} canSort={currentView === "all" && !search} sort={sort} chase={chase} />
+        {tagsView ? (
+          <ButtonLink href={MANAGE_TAGS_PATH} variant="outline" className="h-11 w-11 px-0" title="Manage tags" aria-label="Manage tags">
+            <Tags aria-hidden className="size-5" />
+          </ButtonLink>
+        ) : null}
         <Button ref={createButton} className="h-11 max-sm:w-11 max-sm:px-0" title="New customer" onClick={() => setCreating(canSearch ? query.trim() : "")}>
           <UserRoundPlus aria-hidden className="size-5" /><span className="max-sm:sr-only">New customer</span>
         </Button>
@@ -327,6 +335,8 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
             <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{contactLabel(row.contact)}</p>
+            {/* Two tags and "+N" (Customers redesign PR 2). */}
+            <TagList tags={row.tags ?? []} max={2} className="mt-1" />
             {/* In the Customer cell, so it stays visible when the row stacks on a phone. */}
             {counting || value?.updating ? <p className="text-xs text-muted-foreground">Updating…</p> : null}
             {row.mergedInto ? <Link data-return-link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 max-lg:relative max-lg:z-10", TOUCH)}>Open kept customer</Link> : null}

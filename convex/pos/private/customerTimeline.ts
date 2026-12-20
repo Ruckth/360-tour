@@ -148,7 +148,7 @@ function tagNames(row: Doc<'recordChanges'>): string[] | undefined {
 	if (row.kind !== 'tag_added' && row.kind !== 'tag_removed' && row.kind !== 'tags_not_moved') return undefined;
 	const value = (row.kind === 'tag_removed' ? row.before : row.after) as Record<string, unknown> | undefined;
 	const name = (item: unknown) => item && typeof item === 'object' && 'name' in item && typeof item.name === 'string' ? item.name : null;
-	const names = row.kind === 'tags_not_moved' ? (Array.isArray(value?.tags) ? value.tags.map(name) : []) : [name(value)];
+	const names = row.kind === 'tags_not_moved' ? (Array.isArray(value?.tags) ? value.tags.map(name) : []) : [typeof value?.tag === 'string' ? value.tag : null];
 	return names.filter(item => item !== null);
 }
 

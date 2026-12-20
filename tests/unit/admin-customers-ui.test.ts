@@ -204,6 +204,19 @@ describe("Customers directory", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
   };
 
+  it("shows two tags and +N on a row, and links Manage tags only for viewers whose lens shows tags", async () => {
+    const tags = [{ _id: "t1", name: "Honeymoon", color: "rose" }, { _id: "t2", name: "Sea view", color: "blue" }, { _id: "t3", name: "Vegan", color: "green" }];
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { tags }), row("cust_2", "Daniel Weber", { tags: [] })], isDone: true, continueCursor: "" });
+    await render();
+    expect(document.querySelector('a[aria-label="Manage tags"]')).toBeNull();
+    const cell = link("Nicha Sutham")!.closest("td")!;
+    expect([...cell.querySelectorAll('ul[aria-label="Tags"] li')].map((li) => li.textContent)).toEqual(["Honeymoon", "Sea view", "+1 more: Vegan"]);
+    expect(link("Daniel Weber")!.closest("td")!.querySelector('ul[aria-label="Tags"]')).toBeNull();
+    state.valueAccess = { finance: false, tagsView: true };
+    await render();
+    expect(document.querySelector('a[aria-label="Manage tags"]')?.getAttribute("href")).toBe("/admin/customers/tags");
+  });
+
   it("lists masked contacts, tier, stay status, last stay and spend, each row linking to its opaque profile", async () => {
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, value: value({ tier: "none", lastStay: null, spend: 0, updating: true }) })], isDone: true, continueCursor: "" });
     await render();

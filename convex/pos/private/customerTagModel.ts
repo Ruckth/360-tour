@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { TAGS_PER_CUSTOMER } from '../../shared/customerTags';
+import { TAG_CAP_CUSTOMER, TAGS_PER_CUSTOMER } from '../../shared/customerTags';
 import { refuse } from '../../shared/refuse';
 
 /**
@@ -12,16 +12,16 @@ import { refuse } from '../../shared/refuse';
 type ReadCtx = QueryCtx | MutationCtx;
 
 /** A tag as a profile or a directory row shows it. */
-export type TagChip = { _id: Id<'customerTags'>; name: string; color: Doc<'customerTags'>['color']; archived: boolean };
+type TagChip = { _id: Id<'customerTags'>; name: string; color: Doc<'customerTags'>['color']; archived: boolean };
 
-/** History rows on a customer (`entityType` customer) and on a tag. */
+/** The entity type of a tag's own history rows (created, edited, archived, restored, merged). */
 export const TAG_HISTORY = 'customerTag';
 
 /**
  * A customer's links, at most one more than the cap (the cap holds, so a full read is ≤ 20 rows; the
  * extra row only shows if something ever broke it). Oldest first by when each tag was added.
  */
-export async function customerTagLinks(ctx: ReadCtx, customerId: Id<'customers'>) {
+async function customerTagLinks(ctx: ReadCtx, customerId: Id<'customers'>) {
 	const links = await ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', customerId)).take(TAGS_PER_CUSTOMER + 1);
 	return links.sort((a, b) => a.addedAt - b.addedAt || a._creationTime - b._creationTime);
 }
@@ -78,10 +78,10 @@ async function countCustomers(ctx: MutationCtx, tagId: Id<'customerTags'>, chang
 export async function linkTag(ctx: MutationCtx, customer: Doc<'customers'>, tag: Doc<'customerTags'>, actor: string) {
 	const links = await customerTagLinks(ctx, customer._id);
 	if (links.some(link => link.tagId === tag._id)) return false;
-	if (links.length >= TAGS_PER_CUSTOMER) refuse('tag_cap_customer', `A customer can have up to ${TAGS_PER_CUSTOMER} tags. Remove one first.`);
+	if (links.length >= TAGS_PER_CUSTOMER) refuse('tag_cap_customer', TAG_CAP_CUSTOMER);
 	await ctx.db.insert('customerTagLinks', { customerId: customer._id, tagId: tag._id, addedBy: actor, addedAt: Date.now() });
 	await countCustomers(ctx, tag._id, 1);
-	await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor, kind: 'tag_added', after: { tagId: tag._id, name: tag.name } });
+	await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor, kind: 'tag_added', after: { tagId: tag._id, tag: tag.name } });
 	return true;
 }
 
@@ -92,12 +92,12 @@ export async function unlinkTag(ctx: MutationCtx, customer: Doc<'customers'>, ta
 	await ctx.db.delete(link._id);
 	await countCustomers(ctx, tagId, -1);
 	const tag = await ctx.db.get(tagId);
-	await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor, kind: 'tag_removed', before: { tagId, name: tag?.name ?? null } });
+	await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor, kind: 'tag_removed', before: { tagId, tag: tag?.name ?? null } });
 	return true;
 }
 
 /** Tag links one tag-merge batch moves. */
-export const TAG_MERGE_BATCH = 100;
+const TAG_MERGE_BATCH = 100;
 
 /**
  * One batch of merging tag `from` into `into`: up to 100 of `from`'s links move to `into`, or go when
