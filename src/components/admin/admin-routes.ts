@@ -1,4 +1,4 @@
-import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Landmark, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
+import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Landmark, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, Sparkles, UsersRound, type LucideIcon } from "lucide-react";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { AppHref } from "@/platform/href";
 
@@ -225,6 +225,8 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
     icon: Megaphone,
     children: ADMIN_MARKETING_PAGES.filter(({ id }) => id !== "access").map(({ id, label, keywords }) => ({ href: adminMarketingPath(id), label, keywords })),
   },
+  // Owners only (admin-access.ts); on the phone it is reached through Menu, not the tab bar.
+  { href: "/admin/ask-ai", label: "Ask AI", icon: Sparkles, keywords: ["assistant", "AI", "tasks", "undo"] },
   {
     href: "/admin/settings",
     label: "Settings",

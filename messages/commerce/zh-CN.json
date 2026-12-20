@@ -2196,6 +2196,215 @@
       "chooseAmount": "请先选择金额",
       "voidPlain": "作废 {amount}",
       "refundPlain": "长按退款"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "“问 AI”仅限所有者使用",
+        "ownersOnlyBody": "请让所有者来完成这些任务。",
+        "subtitle": "每项更改都会先显示一张卡片，并且可以撤销。",
+        "ownerOnly": "仅限所有者",
+        "tasks": "任务",
+        "panes": "“问 AI”分区",
+        "pane": {
+          "cards": "卡片",
+          "recent": "最近更改"
+        },
+        "cardsLabel": "更改卡片",
+        "loading": "加载中…",
+        "fromMenu": "来自任务菜单（不使用 AI）",
+        "empty": {
+          "title": "需要做什么？",
+          "body": "适用于没有专属页面的少见任务。在“任务”中选一项，卡片会准确显示将要更改的内容，在你确认之前不会执行任何操作。",
+          "cta": "打开任务"
+        },
+        "dismiss": "关闭"
+      },
+      "tasks": {
+        "title": "任务",
+        "subtitle": "适合你角色的少见任务。选择后会生成同样的卡片，无需 AI。",
+        "loading": "正在加载任务…",
+        "none": "你的角色没有可用的任务。",
+        "back": "返回",
+        "prepare": "生成卡片",
+        "editing": "编辑 · {title}",
+        "tagCan": "可撤销",
+        "tagOwner": "所有者"
+      },
+      "taskInfo": {
+        "unknown": {
+          "title": "任务",
+          "description": "此页面尚不认识的任务。",
+          "domain": "问 AI"
+        },
+        "resume_waiting_email": {
+          "title": "恢复等待中的邮件",
+          "description": "维护结束后，重新处理等待中的收件邮件。",
+          "domain": "收件箱"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "这会重新处理维护后仍在等待的收件邮件。下一张卡片会显示等待的数量，仅在收件邮件已开启且维护已关闭时才会执行。"
+        }
+      },
+      "ops": {
+        "create": "创建",
+        "update": "更新",
+        "delete": "删除",
+        "run": "执行"
+      },
+      "rows": {
+        "unknown": "详情",
+        "inboundEmail": "收件邮件",
+        "waitingEmails": "等待中的邮件",
+        "maintenance": "维护",
+        "resumedEmails": "已恢复的邮件"
+      },
+      "values": {
+        "none": "无",
+        "method": {
+          "fifo": "先进先出（FIFO）",
+          "average": "加权平均"
+        },
+        "state": {
+          "on": "开",
+          "off": "关"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "进行中",
+            "off": "未进行"
+          }
+        }
+      },
+      "badges": {
+        "high": "影响大",
+        "expires": "{minutes} 分钟后过期",
+        "working": "进行中…",
+        "done": "已完成",
+        "undone": "已撤销",
+        "cancelled": "已取消",
+        "expired": "已过期",
+        "replaced": "已替换",
+        "changed": "已变更",
+        "failed": "失败"
+      },
+      "card": {
+        "rows": {
+          "from": "原值",
+          "to": "新值"
+        },
+        "runsAsYou": "以你的身份执行（所有者）",
+        "runsAsOther": "以 {name} 的身份执行（所有者）",
+        "titles": {
+          "undo": "撤销 · {title}",
+          "undoDone": "已撤销 · {title}"
+        },
+        "typedLabel": "输入以确认：{field}",
+        "typedMatches": "一致。可以确认。",
+        "cancelReasonLabel": "原因（可选）",
+        "cancelReasonPlaceholder": "例如：选错了规格",
+        "actions": {
+          "edit": "编辑",
+          "cancel": "取消",
+          "confirm": "确认",
+          "confirmUndo": "确认撤销",
+          "keepCard": "保留卡片",
+          "confirmCancel": "确认取消",
+          "undo": "撤销",
+          "askAgain": "重新请求",
+          "redo": "重做"
+        },
+        "someoneElse": "另一位所有者",
+        "waitingFor": "等待 {name} 确认",
+        "running": "即使离开此页面也会继续进行。"
+      },
+      "receipt": {
+        "confirmed": "{by}于 {time} 确认",
+        "cancelled": "{by}于 {time} 取消",
+        "you": "你"
+      },
+      "banners": {
+        "stale": "卡片生成后此内容已发生变化。未执行任何操作。",
+        "expired": "此卡片已于 {time} 过期。未执行任何操作。",
+        "replaced": "已被更新的卡片替换。未执行任何操作。",
+        "cancelReason": "原因：{reason}",
+        "failed": "出了点问题。未执行任何操作。",
+        "failedPartial": "在完成前已停止，可能已执行了一部分。"
+      },
+      "undoLine": {
+        "nothingRun": "未执行任何操作",
+        "undone": "已撤销。无需再做其他操作。",
+        "undoRecorded": "撤销也会被记录，并且可以再次撤销",
+        "reverse": "可以撤销",
+        "reverseDone": "只要没有其他人改动过，就可以撤销",
+        "untilFirst": "可撤销至 {date} · 开始后无法撤销",
+        "until": "可撤销至 {date}",
+        "checkRecent": "重试前请先查看“最近更改”。",
+        "afterRun": "完成后即可撤销",
+        "redo": "在此后没有任何更改的情况下，重新应用该更改"
+      },
+      "irreversible": {
+        "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
+      },
+      "reasons": {
+        "default": "未做任何更改。请重试。",
+        "not_authorized": "只有所有者可以执行。",
+        "inbound_off": "收件邮件已关闭。",
+        "maintenance_on": "维护已开启。请在维护结束后重试。",
+        "changed_since": "更改后此内容又发生了变化。请先手动检查再重试。",
+        "window_passed": "已超过 30 天的撤销期限。",
+        "already_undone": "此更改已被撤销。",
+        "rate_limited": "当前卡片过多。请稍等片刻后重试。",
+        "not_asker": "只有发起此更改的人才能确认。",
+        "typed_mismatch": "内容不一致。请按卡片上显示的内容原样输入。",
+        "not_pending": "此卡片已处理，无法再编辑。",
+        "invalid_args": "这些信息无效。请检查后重试。",
+        "stalled": "已停止推进。",
+        "progress_lost": "进度记录已丢失。",
+        "digest_mismatch": "卡片与所准备的内容不再一致。",
+        "not_found": "找不到此更改。",
+        "irreversible": "此更改无法撤销。",
+        "not_allowed": "只有做出此更改的人或所有者才能撤销。",
+        "not_done": "此更改未执行，没有可撤销的内容。",
+        "unknown_task": "此任务不可用。",
+        "not_offered_to_ai": "AI 无法准备此任务。",
+        "invalid_reason": "原因不能超过 500 个字符。",
+        "not_authenticated": "会话已结束，请重新登录。"
+      },
+      "errors": {
+        "generic": "无法完成。请检查网络连接后重试。"
+      },
+      "recent": {
+        "title": "最近更改",
+        "subtitle": "最近 30 天 · 问 AI 和任务菜单",
+        "loading": "加载中…",
+        "empty": "暂无内容。在此所做的更改会保留 30 天。",
+        "loadMore": "显示更多",
+        "byYou": "你",
+        "byOther": "{name}",
+        "undoLabel": "撤销{title}",
+        "status": {
+          "done": "已完成",
+          "undone": "已撤销",
+          "noUndo": "无法撤销",
+          "cancelled": "已取消",
+          "expired": "已过期",
+          "stale": "已变更",
+          "failed": "失败",
+          "working": "进行中…",
+          "waiting": "等你确认",
+          "waitingOther": "等待中"
+        },
+        "showUndo": "查看撤销记录"
+      },
+      "noUndo": {
+        "default": "无法撤销",
+        "resume_waiting_email": "无需撤销"
+      },
+      "when": {
+        "yesterday": "昨天 {time}"
+      }
     }
   }
 }

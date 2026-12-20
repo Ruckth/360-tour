@@ -2196,6 +2196,215 @@
       "chooseAmount": "Scegli prima un importo",
       "voidPlain": "Annulla {amount}",
       "refundPlain": "Tieni premuto per rimborsare"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "Chiedi all’IA è riservato ai titolari",
+        "ownersOnlyBody": "Chiedi a un titolare di eseguire queste attività.",
+        "subtitle": "Ogni modifica mostra prima una scheda, e puoi annullarla.",
+        "ownerOnly": "Solo titolari",
+        "tasks": "Attività",
+        "panes": "Sezioni di Chiedi all’IA",
+        "pane": {
+          "cards": "Schede",
+          "recent": "Modifiche recenti"
+        },
+        "cardsLabel": "Schede di modifica",
+        "loading": "Caricamento…",
+        "fromMenu": "Dal menu Attività (senza IA)",
+        "empty": {
+          "title": "Cosa devi fare?",
+          "body": "Per attività rare che non hanno una schermata. Scegline una da Attività: una scheda mostra esattamente cosa cambierà e nulla parte finché non confermi.",
+          "cta": "Apri Attività"
+        },
+        "dismiss": "Chiudi"
+      },
+      "tasks": {
+        "title": "Attività",
+        "subtitle": "Attività rare per il tuo ruolo. Sceglierne una crea la stessa scheda, senza l’IA.",
+        "loading": "Caricamento delle attività…",
+        "none": "Nessuna attività disponibile per il tuo ruolo.",
+        "back": "Indietro",
+        "prepare": "Prepara scheda",
+        "editing": "Modifica · {title}",
+        "tagCan": "Annullabile",
+        "tagOwner": "Titolare"
+      },
+      "taskInfo": {
+        "unknown": {
+          "title": "Attività",
+          "description": "Un’attività che questa pagina non conosce ancora.",
+          "domain": "Chiedi all’IA"
+        },
+        "resume_waiting_email": {
+          "title": "Riprendi le email in attesa",
+          "description": "Dopo la manutenzione, riavvia le email in entrata in attesa.",
+          "domain": "Posta in arrivo"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "Riavvia le email in entrata rimaste in attesa dopo la manutenzione. La scheda successiva mostra quante sono e parte solo se la posta in entrata è attiva e la manutenzione è disattivata."
+        }
+      },
+      "ops": {
+        "create": "Crea",
+        "update": "Modifica",
+        "delete": "Elimina",
+        "run": "Esegui"
+      },
+      "rows": {
+        "unknown": "Dettaglio",
+        "inboundEmail": "Email in entrata",
+        "waitingEmails": "Email in attesa",
+        "maintenance": "Manutenzione",
+        "resumedEmails": "Email riprese"
+      },
+      "values": {
+        "none": "nessuno",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Media ponderata"
+        },
+        "state": {
+          "on": "Attivo",
+          "off": "Disattivato"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "In corso",
+            "off": "Non in corso"
+          }
+        }
+      },
+      "badges": {
+        "high": "Impatto alto",
+        "expires": "Scade tra {minutes} min",
+        "working": "In corso…",
+        "done": "Fatto",
+        "undone": "Annullato",
+        "cancelled": "Annullata",
+        "expired": "Scaduta",
+        "replaced": "Sostituita",
+        "changed": "Modificato",
+        "failed": "Non riuscito"
+      },
+      "card": {
+        "rows": {
+          "from": "Da",
+          "to": "A"
+        },
+        "runsAsYou": "Viene eseguita a tuo nome (titolare)",
+        "runsAsOther": "Viene eseguita a nome di {name} (titolare)",
+        "titles": {
+          "undo": "Annulla · {title}",
+          "undoDone": "Annullato · {title}"
+        },
+        "typedLabel": "Digita per confermare: {field}",
+        "typedMatches": "Corrisponde. Conferma è attivo.",
+        "cancelReasonLabel": "Motivo (facoltativo)",
+        "cancelReasonPlaceholder": "es. variante sbagliata",
+        "actions": {
+          "edit": "Modifica",
+          "cancel": "Annulla scheda",
+          "confirm": "Conferma",
+          "confirmUndo": "Conferma annullamento",
+          "keepCard": "Tieni la scheda",
+          "confirmCancel": "Conferma annullamento scheda",
+          "undo": "Annulla modifica",
+          "askAgain": "Chiedi di nuovo",
+          "redo": "Ripeti"
+        },
+        "someoneElse": "un altro proprietario",
+        "waitingFor": "In attesa della conferma di {name}",
+        "running": "Prosegue anche se esci da questa pagina."
+      },
+      "receipt": {
+        "confirmed": "Confermato alle {time} da {by}",
+        "cancelled": "Annullata alle {time} da {by}",
+        "you": "te"
+      },
+      "banners": {
+        "stale": "Questo è cambiato dopo la creazione della scheda. Non è stato eseguito nulla.",
+        "expired": "Questa scheda è scaduta alle {time}. Non è stato eseguito nulla.",
+        "replaced": "Sostituita da una scheda più recente. Non è stato eseguito nulla.",
+        "cancelReason": "Motivo: {reason}",
+        "failed": "Qualcosa è andato storto. Non è stato eseguito nulla.",
+        "failedPartial": "Si è interrotto prima della fine. Una parte potrebbe essere stata eseguita."
+      },
+      "undoLine": {
+        "nothingRun": "Non è stato eseguito nulla",
+        "undone": "Annullato. Non c’è altro da fare.",
+        "undoRecorded": "Anche l’annullamento viene registrato e può essere annullato",
+        "reverse": "Si può annullare",
+        "reverseDone": "L’annullamento funziona finché nessun altro ha modificato questo elemento",
+        "untilFirst": "Annullabile fino al {date} · Non annullabile dopo l’inizio",
+        "until": "Annullabile fino al {date}",
+        "checkRecent": "Controlla «Modifiche recenti» prima di riprovare.",
+        "afterRun": "Si può annullare quando ha finito",
+        "redo": "Ripristina la modifica finché nulla è cambiato da allora"
+      },
+      "irreversible": {
+        "resume_waiting_email": "Nessun annullamento necessario: riavvia solo le email in attesa."
+      },
+      "reasons": {
+        "default": "Non è stato modificato nulla. Riprova.",
+        "not_authorized": "Solo i titolari possono farlo.",
+        "inbound_off": "Le email in entrata sono disattivate.",
+        "maintenance_on": "La manutenzione è attiva. Riprova quando sarà terminata.",
+        "changed_since": "Questo è cambiato dopo la modifica. Controllalo a mano prima di riprovare.",
+        "window_passed": "Sono passati i 30 giorni per annullare.",
+        "already_undone": "È già stato annullato.",
+        "rate_limited": "Troppe schede in questo momento. Attendi un po’ e riprova.",
+        "not_asker": "Solo chi ha richiesto questa modifica può confermarla.",
+        "typed_mismatch": "Non corrisponde. Digitalo esattamente come appare sulla scheda.",
+        "not_pending": "Questa scheda è già stata decisa, quindi non si può modificare.",
+        "invalid_args": "Questi dati non sono validi. Controllali e riprova.",
+        "stalled": "Non procede più.",
+        "progress_lost": "Si è perso il registro dei suoi progressi.",
+        "digest_mismatch": "La scheda non corrisponde più a quanto preparato.",
+        "not_found": "Questa modifica non è stata trovata.",
+        "irreversible": "Questa modifica non si può annullare.",
+        "not_allowed": "Solo chi ha fatto questa modifica, o un proprietario, può annullarla.",
+        "not_done": "Questa modifica non è stata eseguita, quindi non c’è nulla da annullare.",
+        "unknown_task": "Questa attività non è disponibile.",
+        "not_offered_to_ai": "L’IA non può preparare questa attività.",
+        "invalid_reason": "Il motivo deve avere al massimo 500 caratteri.",
+        "not_authenticated": "La sessione è terminata. Accedi di nuovo."
+      },
+      "errors": {
+        "generic": "Non è stato possibile. Controlla la connessione e riprova."
+      },
+      "recent": {
+        "title": "Modifiche recenti",
+        "subtitle": "Ultimi 30 giorni · Chiedi all’IA e menu Attività",
+        "loading": "Caricamento…",
+        "empty": "Ancora nulla. Le modifiche fatte qui restano elencate per 30 giorni.",
+        "loadMore": "Mostra altro",
+        "byYou": "da te",
+        "byOther": "da {name}",
+        "undoLabel": "Annulla {title}",
+        "status": {
+          "done": "Fatto",
+          "undone": "Annullato",
+          "noUndo": "Non annullabile",
+          "cancelled": "Annullata",
+          "expired": "Scaduta",
+          "stale": "Modificato",
+          "failed": "Non riuscito",
+          "working": "In corso…",
+          "waiting": "In attesa di te",
+          "waitingOther": "In attesa"
+        },
+        "showUndo": "Mostra l’annullamento"
+      },
+      "noUndo": {
+        "default": "Non si può annullare",
+        "resume_waiting_email": "Nessun annullamento necessario"
+      },
+      "when": {
+        "yesterday": "Ieri {time}"
+      }
     }
   }
 }
