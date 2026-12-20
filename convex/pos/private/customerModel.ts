@@ -15,6 +15,7 @@ import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
 import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
 import { MEMBERSHIP_MERGE_BATCH, moveMemberships } from './membershipModel';
+import { moveTags } from './customerTagModel';
 import { appendRecordHistory } from '../../audit/model';
 
 /**
@@ -146,7 +147,7 @@ export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
     if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
-    const [stay, service, points, consent, credit, source, membership, account, preferences, dataRequest] = await Promise.all([
+    const [stay, service, points, consent, credit, source, membership, account, preferences, dataRequest, tag] = await Promise.all([
         ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', sourceId)).first(),
         ctx.db.query('pointsHoldings').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
@@ -160,8 +161,10 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestStayPreferences').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestDataRequests').withIndex('by_customerId_and_requestedAt', q => q.eq('customerId', sourceId)).first(),
+        // Tags are Customers data too (the lens's tagsView): moving them needs the same access as seeing them.
+        ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', sourceId)).first(),
     ]);
-    if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
+    if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || tag || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
     // Appointment, preference and data-request ownership follow merged aliases without rewriting historical rows.
     // Check the same ownership chain before a branch-scoped merge can move it again.
     const owners = new Set([sourceId]);
@@ -210,6 +213,8 @@ const mergeStages = {
     consent: moveConsent,
     credit: (ctx, job, remaining) => moveCredit(ctx, job, Math.min(remaining, CREDIT_MERGE_BATCH)),
     memberships: (ctx, job, remaining) => moveMemberships(ctx, job, Math.min(remaining, MEMBERSHIP_MERGE_BATCH)),
+    // Customer tags (Customers redesign PR 2): joined to the kept customer's within its 20 cap.
+    tags: moveTags,
 } satisfies Record<MergeStage, (ctx: MutationCtx, job: MergeJob, remaining: number) => Promise<{ moved: number; done: boolean }>>;
 const stageOrder = Object.keys(mergeStages) as MergeStage[];
 

@@ -9,6 +9,7 @@ import { vatProfile } from '../shared/commerce/validators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { posCouponProblemValidator } from '../shared/posCoupons';
 import { tierValidator } from '../shared/customerValue';
+import { tagColorValidator } from '../shared/customerTags';
 import { consentChannel, storedConsentSource, outreachTrigger } from '../shared/customerConsent';
 import { MEMBERSHIP_CATEGORIES } from '../shared/membership';
 import { guestAccountTables } from './guestAccountTables';
@@ -274,7 +275,7 @@ export const posTables = {
     customerMergeJobs: defineTable({
         sourceId: v.id('customers'), destinationId: v.id('customers'),
         reason: v.string(), actor: v.string(), status: v.union(v.literal('running'), v.literal('completed')),
-        stage: v.optional(v.union(v.literal('orders'), v.literal('stays'), v.literal('followUps'), v.literal('consent'), v.literal('credit'), v.literal('memberships'))),
+        stage: v.optional(v.union(v.literal('orders'), v.literal('stays'), v.literal('followUps'), v.literal('consent'), v.literal('credit'), v.literal('memberships'), v.literal('tags'))),
         movedOrders: v.number(),
         /** Stays (bookings.customerId) moved after the orders; absent on merges from before stays were linked. */
         movedBookings: v.optional(v.number()),
@@ -286,6 +287,42 @@ export const posTables = {
             destination: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) })
         }), createdAt: v.number(), updatedAt: v.number(), completedAt: v.optional(v.number())
     }).index('by_sourceId', ['sourceId']).index('by_destinationId_and_status', ['destinationId', 'status']),
+
+	/**
+	 * Customer tags (Customers redesign PR 2): a shared, staff-only list. At most 300 tags in all,
+	 * archived ones included, and one per `nameKey` (shared/customerTags). Archived tags leave the
+	 * picker and the directory but keep their links, so Restore puts them back. While `mergingInto`
+	 * is set, a scheduled batch moves the tag's links onto that tag, then deletes this one.
+	 */
+	customerTags: defineTable({
+		name: v.string(),
+		/** Trimmed, single-spaced, lower-case `name`: what makes two names the same tag. */
+		nameKey: v.string(),
+		color: tagColorValidator,
+		archivedAt: v.optional(v.number()),
+		/** How many customers carry it: kept with every link written or removed, so lists never count rows. */
+		customers: v.number(),
+		mergingInto: v.optional(v.id('customerTags')),
+		/** Who started the merge, for its history row when the last batch finishes. */
+		mergeActor: v.optional(v.string()),
+		createdBy: v.string(),
+		createdAt: v.number(),
+		updatedAt: v.optional(v.number()),
+	})
+		.index('by_nameKey', ['nameKey'])
+		.index('by_archivedAt_and_name', ['archivedAt', 'name'])
+		// Tags merging into a tag: that tag can't itself be merged away until they finish.
+		.index('by_mergingInto', ['mergingInto']),
+
+	/** One tag on one customer: at most 20 per customer (shared/customerTags), each tag once. */
+	customerTagLinks: defineTable({
+		customerId: v.id('customers'),
+		tagId: v.id('customerTags'),
+		addedBy: v.string(),
+		addedAt: v.number(),
+	})
+		.index('by_customerId_and_tagId', ['customerId', 'tagId'])
+		.index('by_tagId_and_addedAt', ['tagId', 'addedAt']),
 
 	/**
 	 * One row per canonical customer: the facts their value is worked out from, recomputed from the
