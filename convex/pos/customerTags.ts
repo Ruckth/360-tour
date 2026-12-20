@@ -1,0 +1,237 @@
+import { v } from 'convex/values';
+import { internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
+import { internalMutation, staffMutation, staffQuery, type MutationCtx } from '../auth/model';
+import { appendRecordHistory } from '../audit/model';
+import { tagColorValidator, tagName, tagNameKey, tagNameProblem, TAG_CAP_TOTAL, TAGS_TOTAL } from '../shared/customerTags';
+import { refuse } from '../shared/refuse';
+import { requireCustomerSection } from './private/customerAccess';
+import { customerTagChips, linkTag, moveTagLinks, TAG_HISTORY, taggableCustomer, unlinkTag } from './private/customerTagModel';
+
+/**
+ * Customer tags (Customers redesign PR 2). Every endpoint asks the customer lens: tagsView to read,
+ * tagsEdit to add or remove a tag on a customer, tagsManage to create, rename, recolour, archive,
+ * restore or merge tags (D1: front desk picks from the shared list; owners and managers shape it).
+ * The Checkout capability is only the door: the lens decides, so PR 6 opens tagsEdit to branch staff
+ * by changing the lens alone.
+ */
+
+const tagFields = {
+	_id: v.id('customerTags'), name: v.string(), color: tagColorValidator, customers: v.number(), archived: v.boolean(),
+	/** The tag this one is being merged into, while its links move. */
+	mergingInto: v.union(v.string(), v.null()),
+};
+
+/** Active tags by name with how many customers carry each; `archived`: the archived ones instead. */
+export const listTags = staffQuery({
+	capability: 'checkout',
+	args: { archived: v.optional(v.boolean()) },
+	returns: v.array(v.object(tagFields)),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsView');
+		const tags = await ctx.db.query('customerTags').withIndex('by_archivedAt_and_name', q => args.archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).take(TAGS_TOTAL);
+		const names = new Map(tags.map(tag => [tag._id, tag.name]));
+		const targets = await Promise.all(tags.map(async tag => tag.mergingInto ? names.get(tag.mergingInto) ?? (await ctx.db.get(tag.mergingInto))?.name ?? null : null));
+		return tags
+			.map((tag, i) => ({ _id: tag._id, name: tag.name, color: tag.color, customers: tag.customers, archived: tag.archivedAt !== undefined, mergingInto: targets[i] }))
+			.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+	},
+});
+
+/** A customer's tags in the order they were added, archived ones marked; `full`: it has 20. */
+export const customerTags = staffQuery({
+	capability: 'checkout',
+	args: { customerId: v.id('customers') },
+	returns: v.object({
+		tags: v.array(v.object({ _id: v.id('customerTags'), name: v.string(), color: tagColorValidator, archived: v.boolean() })),
+		full: v.boolean(),
+	}),
+	handler: async (ctx, { customerId }) => {
+		requireCustomerSection(ctx.staff, 'tagsView');
+		return await customerTagChips(ctx, customerId);
+	},
+});
+
+/** A tag that may go on a customer now: it exists, isn't archived and isn't being merged away. */
+async function usableTag(ctx: MutationCtx, tagId: Id<'customerTags'>) {
+	const tag = await ctx.db.get(tagId);
+	if (!tag) refuse('tag_not_found', 'This tag no longer exists. Pick another.');
+	if (tag.mergingInto) refuse('tag_merging', 'This tag is being merged into another. Pick that one instead.');
+	if (tag.archivedAt) refuse('tag_archived', `“${tag.name}” is archived. Restore it on Manage tags first.`);
+	return tag;
+}
+
+/** Puts a tag from the shared list on a customer. Already there: nothing changes. */
+export const addTag = staffMutation({
+	capability: 'checkout',
+	args: { customerId: v.id('customers'), tagId: v.id('customerTags') },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsEdit');
+		const customer = await taggableCustomer(ctx, args.customerId);
+		await linkTag(ctx, customer, await usableTag(ctx, args.tagId), ctx.staff.email);
+		return null;
+	},
+});
+
+/** Takes a tag off a customer (archived or merging tags too). Not there: nothing changes. */
+export const removeTag = staffMutation({
+	capability: 'checkout',
+	args: { customerId: v.id('customers'), tagId: v.id('customerTags') },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsEdit');
+		const customer = await taggableCustomer(ctx, args.customerId);
+		await unlinkTag(ctx, customer, args.tagId, ctx.staff.email);
+		return null;
+	},
+});
+
+/** A name no other tag has, tidied; refuses with what to do instead. */
+async function freeName(ctx: MutationCtx, raw: string, self?: Id<'customerTags'>) {
+	const problem = tagNameProblem(raw);
+	if (problem) refuse('tag_name', problem);
+	const name = tagName(raw);
+	const nameKey = tagNameKey(raw);
+	const same = await ctx.db.query('customerTags').withIndex('by_nameKey', q => q.eq('nameKey', nameKey)).first();
+	if (same && same._id !== self) {
+		refuse('tag_exists', same.archivedAt ? `“${same.name}” already exists and is archived. Restore it on Manage tags.` : `“${same.name}” already exists. Pick it from the list.`);
+	}
+	return { name, nameKey };
+}
+
+/**
+ * A new tag on the shared list, optionally put on a customer at once (the picker's Create). The 300
+ * cap counts every tag, archived ones too, read in this transaction: creates racing it run one after
+ * the other. Two creates of one name race the same way, so `nameKey` stays unique.
+ */
+export const createTag = staffMutation({
+	capability: 'checkout',
+	args: { name: v.string(), color: tagColorValidator, customerId: v.optional(v.id('customers')) },
+	returns: v.id('customerTags'),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsManage');
+		const customer = args.customerId ? await taggableCustomer(ctx, args.customerId) : null;
+		const { name, nameKey } = await freeName(ctx, args.name);
+		if ((await ctx.db.query('customerTags').take(TAGS_TOTAL)).length >= TAGS_TOTAL) refuse('tag_cap_total', TAG_CAP_TOTAL);
+		const now = Date.now();
+		const tagId = await ctx.db.insert('customerTags', { name, nameKey, color: args.color, customers: 0, createdBy: ctx.staff.email, createdAt: now });
+		await appendRecordHistory(ctx, { entityType: TAG_HISTORY, entityId: tagId, actor: ctx.staff.email, kind: 'created', after: { name, color: args.color } });
+		const tag = await ctx.db.get(tagId);
+		if (customer && tag) await linkTag(ctx, customer, tag, ctx.staff.email);
+		return tagId;
+	},
+});
+
+/** A tag Manage tags may change now: it exists and isn't being merged away. */
+async function managedTag(ctx: MutationCtx, tagId: Id<'customerTags'>) {
+	const tag = await ctx.db.get(tagId);
+	if (!tag) refuse('tag_not_found', 'This tag no longer exists.');
+	if (tag.mergingInto) refuse('tag_merging', 'This tag is being merged into another. Wait for it to finish.');
+	return tag;
+}
+
+/** Renames or recolours a tag; every customer carrying it shows the change. */
+export const updateTag = staffMutation({
+	capability: 'checkout',
+	args: { tagId: v.id('customerTags'), name: v.optional(v.string()), color: v.optional(tagColorValidator) },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsManage');
+		const tag = await managedTag(ctx, args.tagId);
+		const next = args.name === undefined ? { name: tag.name, nameKey: tag.nameKey } : await freeName(ctx, args.name, tag._id);
+		const color = args.color ?? tag.color;
+		if (next.name === tag.name && color === tag.color) return null;
+		await ctx.db.patch(tag._id, { ...next, color, updatedAt: Date.now() });
+		await appendRecordHistory(ctx, { entityType: TAG_HISTORY, entityId: tag._id, actor: ctx.staff.email, kind: 'edited', before: { name: tag.name, color: tag.color }, after: { name: next.name, color } });
+		return null;
+	},
+});
+
+/** Archives or restores a tag: archived tags leave the picker and the directory but keep their customers. */
+async function setArchived(ctx: MutationCtx & { staff: { email: string } }, tagId: Id<'customerTags'>, archived: boolean) {
+	const tag = await managedTag(ctx, tagId);
+	if ((tag.archivedAt !== undefined) === archived) return null;
+	await ctx.db.patch(tag._id, { archivedAt: archived ? Date.now() : undefined, updatedAt: Date.now() });
+	await appendRecordHistory(ctx, { entityType: TAG_HISTORY, entityId: tag._id, actor: ctx.staff.email, kind: archived ? 'archived' : 'restored', before: { archived: !archived }, after: { archived } });
+	return null;
+}
+
+export const archiveTag = staffMutation({
+	capability: 'checkout',
+	args: { tagId: v.id('customerTags') },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsManage');
+		return await setArchived(ctx, args.tagId, true);
+	},
+});
+
+export const restoreTag = staffMutation({
+	capability: 'checkout',
+	args: { tagId: v.id('customerTags') },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsManage');
+		return await setArchived(ctx, args.tagId, false);
+	},
+});
+
+/**
+ * One batch of a tag merge; schedules the next until every link has moved, then deletes the merged
+ * tag (freeing its place under the 300 cap) and writes the history row.
+ */
+async function tagMergeBatch(ctx: MutationCtx, tagId: Id<'customerTags'>) {
+	const from = await ctx.db.get(tagId);
+	if (!from?.mergingInto) return;
+	const into = await ctx.db.get(from.mergingInto);
+	if (!into) throw new Error('Tag merge target is missing'); // invariant-only: mergeTags never lets a merge target be merged away
+	const { done } = await moveTagLinks(ctx, from, into);
+	if (!done) {
+		await ctx.scheduler.runAfter(0, internal.pos.customerTags.continueTagMerge, { tagId });
+		return;
+	}
+	await ctx.db.delete(from._id);
+	const record = { before: { tagId: from._id, name: from.name, color: from.color }, after: { tagId: into._id, name: into.name } };
+	const actor = from.mergeActor ?? 'system';
+	for (const entityId of [from._id, into._id]) await appendRecordHistory(ctx, { entityType: TAG_HISTORY, entityId, actor, kind: 'merged', ...record });
+}
+
+/** Only the scheduler continues a tag merge. */
+export const continueTagMerge = internalMutation({
+	args: { tagId: v.id('customerTags') },
+	returns: v.null(),
+	handler: async (ctx, { tagId }) => { await tagMergeBatch(ctx, tagId); return null; },
+});
+
+/**
+ * Merges tag `fromId` into `intoId`: every customer with `fromId` ends up with `intoId` (once), then
+ * `fromId` is deleted. Links move 100 at a time through a scheduled batch, as the customer merge does.
+ * Asking again for the same merge resumes it. `intoId` must be active and not merging itself.
+ */
+export const mergeTags = staffMutation({
+	capability: 'checkout',
+	args: { fromId: v.id('customerTags'), intoId: v.id('customerTags') },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'tagsManage');
+		if (args.fromId === args.intoId) refuse('tag_merge_same', 'Choose two different tags.');
+		const from = await ctx.db.get(args.fromId);
+		const into = await ctx.db.get(args.intoId);
+		if (!from || !into) refuse('tag_not_found', 'One of these tags no longer exists.');
+		if (from.mergingInto === into._id) {
+			await tagMergeBatch(ctx, from._id);
+			return null;
+		}
+		if (from.mergingInto) refuse('tag_merging', `“${from.name}” is already being merged into another tag.`);
+		if (into.mergingInto) refuse('tag_merging', `“${into.name}” is being merged into another tag. Pick that one instead.`);
+		if (into.archivedAt) refuse('tag_archived', `Restore “${into.name}” before merging into it.`);
+		if (await ctx.db.query('customerTags').withIndex('by_mergingInto', q => q.eq('mergingInto', from._id)).first()) {
+			refuse('tag_merging', `Another tag is being merged into “${from.name}”. Wait for it to finish.`);
+		}
+		await ctx.db.patch(from._id, { mergingInto: into._id, mergeActor: ctx.staff.email, updatedAt: Date.now() });
+		await appendRecordHistory(ctx, { entityType: TAG_HISTORY, entityId: from._id, actor: ctx.staff.email, kind: 'merge_started', before: { name: from.name }, after: { tagId: into._id, name: into.name } });
+		await tagMergeBatch(ctx, from._id);
+		return null;
+	},
+});

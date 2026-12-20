@@ -12,7 +12,8 @@ import { valueSummary } from './private/customerValue';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
-import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCustomerSection, withoutStayCounts } from './private/customerAccess';
+import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCustomerSection, staffCustomerLens, withoutStayCounts } from './private/customerAccess';
+import { rowTags, tagReader } from './private/customerTagModel';
 import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
@@ -70,12 +71,16 @@ export const listCustomers = staffQuery({
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
+		// Each row's active tags (≤ 20 links a row, each tag read once a page), when the lens shows tags.
+		const tagsView = staffCustomerLens(ctx.staff).tagsView;
+		const readTag = tagReader(ctx);
 		const page = await Promise.all(result.page.map(async customer => {
 			// Merged profiles have no value row: their value moved to the kept customer.
 			const row = customer.mergedInto ? null : await valueRow(ctx, customer._id);
 			return {
 				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
-				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, value: row ? { ...valueSummary(row, today), vip: null } : null
+				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, value: row ? { ...valueSummary(row, today), vip: null } : null,
+				tags: tagsView ? await rowTags(ctx, customer._id, readTag) : []
 			};
 		}));
 		return { ...result, page };

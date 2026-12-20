@@ -7,6 +7,7 @@ import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCustomerSection } from './private/customerAccess';
 import { readCustomerLens } from './private/customerLensRead';
+import { rowTags, tagReader } from './private/customerTagModel';
 import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 
@@ -73,7 +74,8 @@ export const listCustomerValues = staffQuery({
 		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		checkDate(args.today);
-		const finance = (await readCustomerLens(ctx, ctx.staff)).finance;
+		const lens = await readCustomerLens(ctx, ctx.staff);
+		const finance = lens.finance;
 		if (args.view === 'vip' && !finance) throw new ConvexError('The VIP view needs finance access.');
 		const rows = ctx.db.query('customerMetrics');
 		const { today } = args;
@@ -87,6 +89,9 @@ export const listCustomerValues = staffQuery({
 			: args.view === 'byLastStay' ? await rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc').paginate(page)
 			: await rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc').paginate(page);
 		const customers = await Promise.all(result.page.map(row => ctx.db.get(row.customerId)));
+		// The same tags as the search list's rows (pos/customers listCustomers).
+		const readTag = tagReader(ctx);
+		const tags = await Promise.all(result.page.map(row => lens.tagsView ? rowTags(ctx, row.customerId, readTag) : []));
 		return {
 			...result,
 			page: result.page.flatMap((row, i) => {
@@ -94,7 +99,7 @@ export const listCustomerValues = staffQuery({
 				if (!customer) return [];
 				return [{
 					_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: false, mergedInto: null,
-					value: { ...valueSummary(row, today), vip: finance ? row.vip : null },
+					value: { ...valueSummary(row, today), vip: finance ? row.vip : null }, tags: tags[i],
 				}];
 			}),
 		};
