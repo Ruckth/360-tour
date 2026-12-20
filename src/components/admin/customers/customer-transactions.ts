@@ -38,6 +38,7 @@ const BILL_STATE = {
 const STATUS: Record<Status, string> = {
   paid: "Paid", deposit: "Part paid", partRefunded: "Part refunded", refunded: "Refunded", void: "Voided", unpaid: "Unpaid", paying: "Paying", check: "To check",
   onBill: "On bill", upcoming: "Upcoming", noPayment: "No payment recorded", cancelled: "Cancelled", noShow: "No-show", package: "Package", unread: "Couldn't be read",
+  billVoided: "Bill voided",
 };
 
 /** A row's What column: a title and a detail line. Package, voucher and credit rows read as on the timeline. */
@@ -45,8 +46,12 @@ export function transactionText(row: TransactionRow): { title: string; detail: s
   switch (row.kind) {
     case "stay":
       return { title: `Stay at ${row.property}`, detail: `${stayDates(row)} · ${pluralize(row.nights, "night")} · ${stayStatusText({ status: row.bookingStatus, stayStatus: row.stayStatus })}` };
-    case "bill":
-      return { title: row.title, detail: BILL_STATE[row.billState] };
+    case "bill": {
+      // Its Amount is after deposits: those show as Paid on their own stay and visit rows.
+      const deposits = typeof row.deposits === "number" && row.deposits > 0 ? `after ${formatMoney(row.deposits, row.currency)} in deposits` : "";
+      const counted = row.inUnpaid || row.status !== "unpaid" ? "" : "not added to Unpaid (other currency)";
+      return { title: row.title, detail: [BILL_STATE[row.billState], deposits, counted].filter(Boolean).join(" · ") };
+    }
     case "receipt":
       return { title: row.title, detail: row.voided ? (row.noMoneyReceived ? "Voided · no money received" : "Voided") : "Receipt" };
     case "visit":
@@ -69,14 +74,14 @@ export function transactionWhen(row: TransactionRow) {
  */
 export function statusText(row: TransactionRow): string | null {
   if (!hasMoney(row)) return null;
-  if (row.kind === "bill" && row.status === "unpaid" && !("amount" in row)) return `Due ${formatMoney(row.due, row.currency)}`;
+  if (row.kind === "bill" && row.status === "unpaid" && !("amount" in row) && typeof row.due === "number") return `Due ${formatMoney(row.due, row.currency)}`;
   if (row.kind === "receipt" && row.status === "partRefunded" && typeof row.refunded === "number" && row.refunded > 0) return `${formatMoney(row.refunded, row.currency)} refunded`;
   return STATUS[row.status];
 }
 
 /** How loud a status is: what needs collecting, what is settled, and the rest. */
 export function statusTone(status: Status): "attention" | "settled" | "quiet" {
-  if (status === "unpaid" || status === "check" || status === "unread") return "attention";
+  if (status === "unpaid" || status === "check" || status === "unread" || status === "billVoided") return "attention";
   if (status === "paid" || status === "package") return "settled";
   return "quiet";
 }

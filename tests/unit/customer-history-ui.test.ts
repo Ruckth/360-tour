@@ -28,10 +28,6 @@ vi.mock("convex/react", () => ({
       state.transactionArgs.push(args);
       return state.transactions.get(`${args.kind ?? "all"}:${args.cursor ?? ""}`);
     }
-    if (name === "pos/customerHistory:customerTransactionPayments") {
-      state.paymentArgs.push(args);
-      return state.payments;
-    }
     if (name === "pos/customerHistory:customerTimeline") {
       state.timelineArgs.push(args);
       state.cursors.push(args.cursor ?? null);
@@ -43,8 +39,16 @@ vi.mock("convex/react", () => ({
   },
   useMutation: () => state.adjust,
   // useQueryStatus (the lens) reads through useQueries.
-  useQueries: (requests: Record<string, { query: FunctionReference<"query"> }>) =>
-    Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, getFunctionName(request.query) === "pos/customers:customerLens" ? state.lens : undefined])),
+  useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
+    Object.fromEntries(Object.entries(requests).map(([key, request]) => {
+      const name = getFunctionName(request.query);
+      if (name === "pos/customers:customerLens") return [key, state.lens];
+      if (name === "pos/customerHistory:customerTransactionPayments") {
+        state.paymentArgs.push(request.args);
+        return [key, state.payments];
+      }
+      return [key, undefined];
+    })),
 }));
 
 import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
@@ -241,6 +245,32 @@ describe("Transactions", () => {
     state.transactions.set("all:", { rows: [], next: null, partial: false });
     await render(true);
     expect(document.body.textContent).toContain("No transactions yet.");
+  });
+
+  it("keeps a refused payments read inside its row, and words deposits and voided bills", async () => {
+    state.transactions.set("all:", {
+      rows: [
+        { ...rows[1], amount: 350000, paid: 0, due: 350000, deposits: 500000 } as TransactionRow,
+        { ...rows[0], status: "billVoided", paid: 0 } as TransactionRow,
+      ],
+      next: null, partial: false,
+    });
+    await render(true);
+    expect(cells("What")[0]).toContain("Open bill · after ฿5,000 in deposits");
+    expect(cells("Status")).toEqual(["Unpaid", "Bill voided"]);
+    state.payments = new Error("This row isn't on this customer any more. Reload the profile.");
+    await act(async () => document.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load the payments for this row");
+    // The rest of the card stays.
+    expect(cells("What")).toHaveLength(2);
+  });
+
+  it("waits for the lens before showing the card, so amounts never flash as hidden", async () => {
+    state.transactions.set("all:", { rows, next: null, partial: false });
+    await act(async () => root.render(createElement(CustomerHistoryCard, { customerId })));
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading transactions");
+    expect(document.body.textContent).not.toContain("Amounts are hidden");
+    expect(document.querySelector("table")).toBeNull();
   });
 
   it("switches the History card between Transactions, first, and Activity", async () => {

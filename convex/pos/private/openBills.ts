@@ -95,7 +95,7 @@ async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'
 	}
 }
 
-export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number }> {
+export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number; owed: number }> {
 	const budget = readBudget(ctx);
 	budget.range();
 	const lines = await orderLines(ctx, order._id);
@@ -103,7 +103,9 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 	// The stays this bill charges: its header's, and every stay row's (an attached stay leaves the header unset).
 	const stays = [...new Set([order.bookingId, ...lines.map(line => line.bookingId)].filter((id): id is Id<'bookings'> => Boolean(id)))];
 	// `total`: the bill's total as Checkout shows it (receiptTotals), before deposits and payments in progress.
-	return { ...await billState(ctx, order, lines, reads, settings, budget), stays, total: receiptTotals(order, lines).total };
+	// `owed`: what is left after deposits paid elsewhere, before a payment in progress (receiptTotals due).
+	const totals = receiptTotals(order, lines);
+	return { ...await billState(ctx, order, lines, reads, settings, budget), stays, total: totals.total, owed: totals.due };
 }
 
 async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], reads: OrderReads, settings: BillSettings, budget: ReturnType<typeof readBudget>): Promise<{ due: number; state: BillState }> {
