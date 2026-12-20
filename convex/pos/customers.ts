@@ -6,7 +6,7 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../audit/model';
-import { cleanCustomer, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, customerCard, maskedCustomerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
 import { valueSummary } from './private/customerValue';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
@@ -18,7 +18,7 @@ import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
 import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
 import { filteredDirectoryPage } from './private/customerDirectory';
-import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
+import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
@@ -47,14 +47,19 @@ export const customerLens = staffQuery({
 	handler: async ctx => await readCustomerLens(ctx, ctx.staff),
 });
 
-/** Exact contact search or name search for Checkout, with full contact details. */
+/**
+ * Exact contact search, phone-ending search or name search for Checkout, with full contact details.
+ * A cashier's phone-ending search ("4821") matches everyone sharing those digits, so it shows them
+ * with the contact masked, as the directory does; full numbers, emails and names keep full details.
+ */
 export const browseCustomers = staffQuery({
   capability: 'checkout',
 	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		if (ctx.staff.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
 		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
-		return { ...result, page: result.page.map(customerCard) };
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null;
+		return { ...result, page: result.page.map(customer => masked ? maskedCustomerCard(customer) : customerCard(customer)) };
 	}
 });
 

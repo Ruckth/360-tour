@@ -49,6 +49,7 @@ vi.mock("@/platform/navigation", () => ({
 
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { allowedFilters, filterPills, filterSearch, parseUrlFilters, serverFilters, withFilters } from "@/components/admin/customers/customer-filters";
+import { CustomerLabel, customerContactText } from "@/components/checkout/CustomerForm";
 
 const TODAY = resortTodayIso(Date.now());
 const T1 = "k17abcdefghijklmnopqrstuv1";
@@ -153,6 +154,28 @@ describe("Customers search box", () => {
     expect(document.activeElement).toBe(other);
   });
 
+  it("clears the highlight when new suggestions arrive, so Enter can't open a customer that moved into its place", async () => {
+    await render();
+    await type("4821");
+    await key("ArrowDown");
+    expect(input().getAttribute("aria-activedescendant")).toBe(options()[0].id);
+    // A live update puts another customer first.
+    state.suggest = { ...suggestions, customers: [{ ...suggestions.customers[0], _id: "cust_other", name: "Other Guest" }, ...suggestions.customers] };
+    await render();
+    expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+    expect(options().some((option) => option.getAttribute("aria-selected") === "true")).toBe(false);
+    await key("Enter");
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps the listbox to options and groups: Show all is an option of its own", async () => {
+    await render();
+    await type("4821");
+    const listbox = document.getElementById(input().getAttribute("aria-controls")!)!;
+    expect([...listbox.children].map((child) => child.getAttribute("role"))).toEqual(["group", "group", "group", "option"]);
+    expect(listbox.lastElementChild?.textContent).toBe("Show all results in the list");
+  });
+
   it("keeps the list inert until the suggestions are in, so rows don't move under a click", async () => {
     state.suggest = undefined;
     await render();
@@ -210,9 +233,15 @@ describe("Customers filters", () => {
     expect(JSON.stringify(state.listArgs)).not.toContain("unpaid");
   });
 
-  it("drops a tag that is no longer on the active list once the list has loaded", async () => {
+  it("drops a tag that is no longer on the active list once the list has loaded, sending no tags before then", async () => {
+    state.tags = undefined;
+    await render({ filters: { tags: [T1, "k17deletedtagdeletedtag00"] } });
+    expect(state.listArgs).toEqual([]);
+    expect(state.replace).not.toHaveBeenCalled();
+    state.tags = [tag(T1, "Honeymoon"), tag(T2, "Sea view")];
     await render({ filters: { tags: [T1, "k17deletedtagdeletedtag00"] } });
     expect(state.replace).toHaveBeenCalledWith(`/admin/customers?tags=${T1}`, { onlyWhileOn: "/admin/customers" });
+    expect(JSON.stringify(state.listArgs)).not.toContain("k17deletedtag");
   });
 
   it("says when a page stopped at its read ceiling, when a search checked only its first hits, and how to clear an empty result", async () => {
@@ -226,6 +255,22 @@ describe("Customers filters", () => {
     expect(document.body.textContent).toContain("No customers match “somchai” and these filters.");
     await act(async () => button("Clear filters")!.click());
     expect(state.replace).toHaveBeenLastCalledWith("/admin/customers");
+  });
+
+  it("says once, in the list, when a capped page found nothing yet", async () => {
+    state.list = { page: [], isDone: false, continueCursor: "c2", capped: true, searchLimited: false };
+    await render({ filters: { birthday: true } });
+    expect(document.body.textContent).toContain("Checked the first 300 customers — none matched yet. Next page continues.");
+    expect(document.body.textContent).not.toContain("Showing the first matches");
+    expect(document.body.textContent).not.toContain("No matches on this page");
+  });
+
+  it("suggests a phone ending when a phone search finds no one", async () => {
+    state.list = { page: [], isDone: true, continueCursor: "" };
+    state.suggest = { customers: [], tags: [], records: [] };
+    await render();
+    await type("0812");
+    expect(document.body.textContent).toContain("No customers match “0812”. Try the full phone number, or its last 4 to 6 digits.");
   });
 
   it("lists a tag filter on All most recently tagged first, and leaves the Sort menu for when it can apply", async () => {
@@ -269,5 +314,16 @@ describe("Filter URL state", () => {
     });
     expect(validate({ tags: "?", tier: "x", unpaid: "true", consent: "fax" })).toMatchObject({ tags: undefined, tier: undefined, unpaid: undefined, consent: undefined });
     vi.doUnmock("@tanstack/react-router");
+  });
+});
+
+describe("Checkout customer cards", () => {
+  it("shows a masked contact when the search masked it, and the phone and email otherwise", async () => {
+    expect(customerContactText({ phone: undefined, email: undefined, contact: { kind: "phone", last4: "4821" } })).toBe("Phone ending 4821");
+    expect(customerContactText({ phone: "081 234 4821", email: "emma@example.com" })).toBe("081 234 4821 · emma@example.com");
+    expect(customerContactText({ phone: undefined, email: "emma@example.com" }, "")).toBe("emma@example.com");
+    expect(customerContactText({ phone: undefined, email: undefined })).toBe("No contact details");
+    await act(async () => root.render(createElement(CustomerLabel, { customer: { name: "Emma Clarke", phone: undefined, email: undefined, contact: { kind: "phone", last4: "4821" } } })));
+    expect(document.body.textContent).toBe("Emma ClarkePhone ending 4821");
   });
 });

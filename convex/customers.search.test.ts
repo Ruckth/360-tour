@@ -5,7 +5,9 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
-import { FILTER_SCAN, SEARCH_CHECKED } from './pos/private/customerDirectory';
+import { ENDING_SCAN } from './pos/private/customerModel';
+import { addDays } from './shared/dates';
+import { FILTER_SCAN, SEARCH_CHECKED } from './shared/customerFilters';
 import type { ConsentChannel } from './shared/customerConsent';
 import type { DirectoryFilters } from './shared/customerFilters';
 import type { CustomerLens, CustomerViewer } from './shared/customerLens';
@@ -35,13 +37,18 @@ async function setup() {
 	const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager' });
 	await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'manager@example.com', role: 'manager', branchIds: [await owner.run(ctx => seedTestBranch(ctx))] });
 	await manager.mutation(api.auth.staffAccess.claimInvite, {});
+	const cashier = t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'issuer|cashier' });
+	await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier@example.com', role: 'cashier', branchIds: [await owner.run(ctx => seedTestBranch(ctx))] });
+	await cashier.mutation(api.auth.staffAccess.claimInvite, {});
 	const create = (name: string, contact: { phone?: string; email?: string } = {}) => owner.mutation(api.pos.customers.createCustomer, { name, ...contact });
 	const suggest = (query: string, who = owner) => who.query(api.pos.customerSearch.customerSuggest, { query });
 	const list = (query: string, filters?: DirectoryFilters, archived = false, opts = page()) => owner.query(api.pos.customers.listCustomers, { query, archived, today: TODAY, paginationOpts: opts, ...(filters ? { filters } : {}) });
 	const values = (view: 'inHouse' | 'arriving' | 'lapsed' | 'vip' | 'byLastStay' | 'bySpend', filters?: DirectoryFilters, opts = page()) =>
 		owner.query(api.pos.customerValue.listCustomerValues, { view, today: TODAY, paginationOpts: opts, ...(filters ? { filters } : {}) });
 	const tag = (name: string) => owner.mutation(api.pos.customerTags.createTag, { name, color: 'grey' });
-	return { t, owner, manager, create, suggest, list, values, tag };
+	const browse = (query: string, who = owner, opts: { numItems: number; cursor: string | null; endCursor?: string | null } = page()) =>
+		who.query(api.pos.customers.browseCustomers, { query, archived: false, paginationOpts: opts });
+	return { t, owner, manager, cashier, create, suggest, list, values, tag, browse };
 }
 
 /** Every page of a list, failing on a repeated customer. */
@@ -147,6 +154,35 @@ describe('customerSuggest', () => {
 		expect((await owner.query(api.pos.customers.listCustomers, { query: '4821', archived: true, paginationOpts: page() })).page.map(row => row._id).sort()).toEqual([archived, merged].sort());
 	});
 
+	it('opens the end of a merge chain for a bill, and says when a booking’s customer is archived', async () => {
+		const { t, owner, create, suggest } = await setup();
+		const first = await create('Emma First');
+		const middle = await create('Emma Middle');
+		const kept = await create('Emma Kept');
+		const archived = await create('Kenji Archived');
+		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
+		const propertyId = await t.run(ctx => ctx.db.insert('properties', {
+			slug: 'garden-room', name: 'Garden Room', tagline: 'Quiet stay', description: '', pricePerNight: 500000, currency: 'THB', maxGuests: 2,
+			bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+		}));
+		const { chainBill, archivedBill } = await t.run(async ctx => {
+			// first → middle → kept: a bill still on the first profile opens the last one.
+			await ctx.db.patch(first, { mergedInto: middle, archivedAt: 1 });
+			await ctx.db.patch(middle, { mergedInto: kept, archivedAt: 2 });
+			const bill = (customerId: Id<'customers'>) => insertFixture(ctx, 'orders', { customerId, status: 'paid', hasItems: true, itemCount: 1, total: 100000, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1, paidAt: 1 });
+			await insertFixture(ctx, 'bookings', {
+				propertyId, guestName: 'Kenji', guestPhone: '0819998888', guests: 1, nights: 1, checkIn: TODAY, checkOut: TODAY, subtotal: 500000, discountAmount: 0, total: 500000,
+				currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: 0, confirmationCode: 'CONF-2026-XYZ789', customerId: archived, customerLink: { source: 'staff', at: 1, by: 'owner@example.com' },
+			});
+			return { chainBill: (await ctx.db.get(await bill(first)))!.orderNumber, archivedBill: (await ctx.db.get(await bill(archived)))!.orderNumber };
+		});
+		expect((await suggest(`#${chainBill}`)).records).toEqual([expect.objectContaining({ customerId: kept, customerName: 'Emma Kept', archived: false, why: `bill #${chainBill}, merged into this profile` })]);
+		// Archived customers are left out of name hits, but a booking or bill still opens them, marked archived.
+		expect((await suggest('kenji')).customers).toEqual([]);
+		expect((await suggest('conf-2026-xyz789')).records).toEqual([expect.objectContaining({ kind: 'booking', customerId: archived, customerName: 'Kenji Archived', archived: true, why: 'booking CONF-2026-XYZ789' })]);
+		expect((await suggest(`#${archivedBill}`)).records).toEqual([expect.objectContaining({ kind: 'bill', customerId: archived, archived: true, why: `bill #${archivedBill}` })]);
+	});
+
 	it('is company-wide only, and leaves bookings and tags out for a lens without stays or tags', async () => {
 		const { manager, suggest, tag, create } = await setup();
 		await create('Emma');
@@ -179,6 +215,53 @@ describe('phone endings in the directory list', () => {
 		});
 		expect(await allIds(cursor => list('4821', undefined, false, page(3, cursor)))).toEqual([...ids].reverse());
 		expect(await allIds(cursor => list('04821', undefined, false, page(2, cursor)))).toEqual([ids[0]]);
+	});
+});
+
+describe('phone endings in Checkout', () => {
+	it('shows a cashier who shares an ending with a masked contact, and keeps full details for full numbers, emails and names', async () => {
+		const { cashier, manager, create, browse } = await setup();
+		const emma = await create('Emma Clarke', { phone: '081 234 4821', email: 'emma@example.com' });
+		const kenji = await create('Kenji Sato', { phone: '+66 89 111 4821', email: 'kenji@example.com' });
+		const masked = (await browse('4821', cashier)).page;
+		expect(masked.map(card => card._id)).toEqual([kenji, emma]);
+		for (const card of masked) {
+			expect(card).not.toHaveProperty('phone');
+			expect(card).not.toHaveProperty('email');
+		}
+		expect(masked[1]).toMatchObject({ name: 'Emma Clarke', contact: { kind: 'phone', last4: '4821' } });
+		expect((await browse('344821', cashier)).page).toEqual([expect.objectContaining({ _id: emma, contact: { kind: 'phone', last4: '4821' } })]);
+		// A full number, an email or a name is the cashier's own lookup: full contact, as before.
+		expect((await browse('0812344821', cashier)).page).toEqual([expect.objectContaining({ _id: emma, phone: '081 234 4821', email: 'emma@example.com' })]);
+		expect((await browse('emma@example.com', cashier)).page).toEqual([expect.objectContaining({ _id: emma, phone: '081 234 4821' })]);
+		expect((await browse('kenji', cashier)).page).toEqual([expect.objectContaining({ _id: kenji, phone: '+66 89 111 4821', email: 'kenji@example.com' })]);
+		expect((await browse('kenji', cashier)).page[0]).not.toHaveProperty('contact');
+		// Managers and owners keep full details on an ending search.
+		expect((await browse('4821', manager)).page.map(card => card.phone)).toEqual(['+66 89 111 4821', '081 234 4821']);
+		expect((await browse('4821')).page[0]).not.toHaveProperty('contact');
+	});
+
+	it('pages a 5- or 6-digit ending past the row limit, and keeps a reactive page’s range with its end cursor', async () => {
+		const { t, browse } = await setup();
+		const insert = (ctx: MutationCtx, i: number, digits: string) => ctx.db.insert('customers', { name: `Guest ${i}`, phone: digits, phoneDigits: digits, phoneLast4: digits.slice(-4), revision: 0, createdBy: 'seed', createdAt: i, updatedAt: i });
+		const matching = await t.run(async ctx => {
+			// The two matches are the oldest, behind more than a page's limit of rows sharing the last 4 digits.
+			const out = [await insert(ctx, 0, '0810054821'), await insert(ctx, 1, '0810154821')];
+			for (let i = 0; i < ENDING_SCAN + 30; i++) await insert(ctx, 10 + i, `08${String(i).padStart(4, '0')}94821`);
+			return out;
+		});
+		const first = await browse('54821', undefined, page(20));
+		expect(first).toMatchObject({ page: [], isDone: false, pageStatus: 'SplitRequired' });
+		expect(await allIds(cursor => browse('54821', undefined, page(20, cursor)))).toEqual([...matching].reverse());
+
+		// usePaginatedQuery reruns a loaded page with its end cursor: a customer added inside the range joins it, nothing is skipped.
+		const newer = await t.run(async ctx => [await insert(ctx, 900, '0819954821'), await insert(ctx, 901, '0819854821')]);
+		const loaded = await browse('54821', undefined, page(1));
+		expect(loaded.page.map(card => card._id)).toEqual([newer[1]]);
+		await t.run(ctx => insert(ctx, 902, '0819754821'));
+		const rerun = await browse('54821', undefined, { numItems: 1, cursor: null, endCursor: loaded.continueCursor });
+		expect(rerun.page.map(card => card.name)).toEqual(['Guest 902', 'Guest 901']);
+		expect(rerun.continueCursor).toBe(loaded.continueCursor);
 	});
 });
 
@@ -229,7 +312,9 @@ function random(seed: number) {
 }
 
 describe('combined filters', () => {
-	type Fact = { id: Id<'customers'>; archived: boolean; tier: Tier; vip: boolean; bills: number; birthday?: string; consent: Set<ConsentChannel>; tags: Set<Id<'customerTags'>>; lastStay?: string };
+	/** `merged`: archived into another profile, its value moved there. `noRow`: a customer whose value row isn't written yet. */
+	type Fact = { id: Id<'customers'>; archived: boolean; merged: boolean; noRow: boolean; tier: Tier; vip: boolean; bills: number; birthday?: string; consent: Set<ConsentChannel>; tags: Set<Id<'customerTags'>>; lastStay?: string; quietFrom?: string; spend: number };
+	type Scope = 'all' | 'archived' | 'vip' | 'byLastStay' | 'lapsed' | 'bySpend';
 
 	async function population(seed: number) {
 		const s = await setup();
@@ -240,17 +325,23 @@ describe('combined filters', () => {
 		const facts: Fact[] = [];
 		await s.t.run(async ctx => {
 			const out = facts;
-			for (let i = 0; i < 40; i++) {
-				const archived = next() < 0.15;
+			for (let i = 0; i < 48; i++) {
+				const merged = i > 0 && i % 9 === 4;
+				const archived = merged || next() < 0.15;
+				const noRow = !merged && i % 8 === 3;
 				const fact: Fact = {
-					id: await ctx.db.insert('customers', { name: `Guest ${i}`, revision: 0, createdBy: 'seed', createdAt: i, updatedAt: i, ...(archived ? { archivedAt: i + 1 } : {}) }),
-					archived, tier: pick(['none', 'bronze', 'silver', 'gold', 'platinum'] as const), vip: next() < 0.3, bills: next() < 0.3 ? 1 + Math.floor(next() * 3) : 0,
+					id: await ctx.db.insert('customers', { name: `Guest ${i}`, revision: 0, createdBy: 'seed', createdAt: i, updatedAt: i, ...(archived ? { archivedAt: i + 1 } : {}), ...(merged ? { mergedInto: out[0].id } : {}) }),
+					archived, merged, noRow, tier: pick(['none', 'bronze', 'silver', 'gold', 'platinum'] as const), vip: next() < 0.3, bills: next() < 0.3 ? 1 + Math.floor(next() * 3) : 0,
 					birthday: next() < 0.5 ? `${pick(['01', '05', '12'])}-1${Math.floor(next() * 9)}` : undefined,
 					consent: new Set((['email', 'whatsapp'] as const).filter(() => next() < 0.4)), tags: new Set(tags.filter(() => next() < 0.35)),
 					lastStay: next() < 0.6 ? `2026-0${1 + Math.floor(next() * 9)}-1${Math.floor(next() * 9)}` : undefined,
+					// Quiet for over a year (Lapsed), recently, or never stayed.
+					quietFrom: pick([addDays(TODAY, -400 - i), addDays(TODAY, -30), undefined]),
+					spend: Math.floor(next() * 50) * 10000,
 				};
 				if (fact.birthday) await ctx.db.patch(fact.id, { birthday: fact.birthday });
-				await setMetrics(ctx, fact.id, { tier: fact.tier, vip: fact.vip, active: !archived, ...(fact.lastStay ? { lastStay: fact.lastStay } : {}) });
+				// A merged profile keeps an inactive row with a tier of its own: the filters must not read it.
+				if (!noRow) await setMetrics(ctx, fact.id, { tier: fact.tier, vip: fact.vip, active: !archived, spend: fact.spend, ...(fact.lastStay ? { lastStay: fact.lastStay } : {}), ...(fact.quietFrom ? { quietFrom: fact.quietFrom } : {}) });
 				if (fact.bills) await setUnpaidBills(ctx, fact.id, fact.bills);
 				for (const channel of ['email', 'whatsapp'] as const) {
 					// A withdrawn grant counts as no consent: the latest event decides.
@@ -266,14 +357,17 @@ describe('combined filters', () => {
 	}
 
 	/** The reference: the same rules in plain JS over the facts. */
-	function reference(facts: Fact[], scope: 'all' | 'archived' | 'vip' | 'byLastStay', f: DirectoryFilters) {
+	function reference(facts: Fact[], scope: Scope, f: DirectoryFilters) {
 		return facts.filter(fact => {
 			if (scope === 'all' && fact.archived) return false;
 			if (scope === 'archived' && !fact.archived) return false;
-			if ((scope === 'vip' || scope === 'byLastStay') && fact.archived) return false;
+			// The value views list active value rows: none for archived profiles or customers without a row.
+			if (scope !== 'all' && scope !== 'archived' && (fact.archived || fact.noRow)) return false;
 			if (scope === 'vip' && !fact.vip) return false;
+			if (scope === 'lapsed' && !(fact.quietFrom && fact.quietFrom < addDays(TODAY, -365))) return false;
 			if (f.tags?.length && !(f.tagMode === 'all' ? f.tags.every(tag => fact.tags.has(tag)) : f.tags.some(tag => fact.tags.has(tag)))) return false;
-			if (f.tiers?.length && !f.tiers.includes(fact.tier)) return false;
+			// A tier is read from the customer's own value row: none without one, and none for a merged profile.
+			if (f.tiers?.length && (fact.merged || fact.noRow || !f.tiers.includes(fact.tier))) return false;
 			if (f.unpaid && !fact.bills) return false;
 			if (f.birthdayMonth !== undefined && fact.birthday?.slice(0, 2) !== String(f.birthdayMonth).padStart(2, '0')) return false;
 			if (f.consent?.length && !f.consent.every(channel => fact.consent.has(channel))) return false;
@@ -281,7 +375,7 @@ describe('combined filters', () => {
 		}).map(fact => fact.id).sort();
 	}
 
-	it('matches a plain-JS reference for every combination, in All, Archived, VIP and a sorted view', async () => {
+	it('matches a plain-JS reference for every combination, in All, Archived, VIP, Lapsed and the sorted views', async () => {
 		const { list, values, tags, facts } = await population(7);
 		const [honeymoon, sea, vegan] = tags;
 		const cases: DirectoryFilters[] = [
@@ -301,12 +395,18 @@ describe('combined filters', () => {
 		// The cases must mean something: most of them match some customers, none match everyone.
 		expect(cases.filter(f => reference(facts, 'all', f).length > 0).length).toBeGreaterThanOrEqual(9);
 		expect(cases.every(f => reference(facts, 'all', f).length < facts.length)).toBe(true);
+		// The population holds what the rules treat specially: merged profiles (with a tier of their own), customers without a value row, lapsed ones.
+		expect(facts.filter(fact => fact.merged).length).toBeGreaterThanOrEqual(4);
+		expect(facts.filter(fact => fact.noRow && !fact.archived).length).toBeGreaterThanOrEqual(3);
+		expect(reference(facts, 'lapsed', {}).length).toBeGreaterThanOrEqual(5);
+		expect(reference(facts, 'archived', {}).length).toBeGreaterThan(reference(facts, 'archived', { tiers: ['none', 'bronze', 'silver', 'gold', 'platinum'] }).length);
 		for (const f of cases) {
 			const label = JSON.stringify(f);
 			expect((await allIds(cursor => list('', f, false, page(5, cursor)))).sort(), `all ${label}`).toEqual(reference(facts, 'all', f));
 			expect((await allIds(cursor => list('', f, true, page(5, cursor)))).sort(), `archived ${label}`).toEqual(reference(facts, 'archived', f));
-			expect((await allIds(cursor => values('vip', f, page(5, cursor)))).sort(), `vip ${label}`).toEqual(reference(facts, 'vip', f));
-			expect((await allIds(cursor => values('byLastStay', f, page(5, cursor)))).sort(), `byLastStay ${label}`).toEqual(reference(facts, 'byLastStay', f));
+			for (const view of ['vip', 'byLastStay', 'lapsed', 'bySpend'] as const) {
+				expect((await allIds(cursor => values(view, f, page(5, cursor)))).sort(), `${view} ${label}`).toEqual(reference(facts, view, f));
+			}
 		}
 	});
 
@@ -317,6 +417,10 @@ describe('combined filters', () => {
 		const sorted = await allIds(cursor => values('byLastStay', f, page(4, cursor)));
 		const lastStay = new Map(facts.map(fact => [fact.id, fact.lastStay ?? '']));
 		expect(sorted.map(id => lastStay.get(id))).toEqual([...sorted.map(id => lastStay.get(id))].sort().reverse());
+		const bySpend = await allIds(cursor => values('bySpend', f, page(4, cursor)));
+		const spend = new Map(facts.map(fact => [fact.id, fact.spend]));
+		expect(bySpend.length).toBeGreaterThan(3);
+		expect(bySpend.map(id => spend.get(id))).toEqual([...bySpend.map(id => spend.get(id)!)].sort((a, b) => b - a));
 		// Customers were tagged in the order they were added, so most recently tagged is newest first.
 		const tagged = await allIds(cursor => list('', f, false, page(4, cursor)));
 		const order = new Map(facts.map((fact, index) => [fact.id, index]));
@@ -354,6 +458,28 @@ describe('read ceiling', () => {
 		expect(first).toMatchObject({ page: [], isDone: false, capped: true });
 		expect(await allIds(cursor => list('', { birthdayMonth: 5 }, false, page(20, cursor)))).toEqual([...matching].reverse());
 	});
+
+	it('caps a "has any" tag page over the merged tag links too, and lists each match once across pages', async () => {
+		const { t, list, tag } = await setup();
+		const [sea, vegan] = [await tag('Sea view'), await tag('Vegan')];
+		const matching = await t.run(async ctx => {
+			// The matches were tagged first (the oldest links), one of them with both tags; then more than a page's ceiling of other links.
+			let at = 0;
+			const link = (customerId: Id<'customers'>, tagId: Id<'customerTags'>) => ctx.db.insert('customerTagLinks', { customerId, tagId, addedBy: 'seed', addedAt: at++ });
+			const out: Id<'customers'>[] = [];
+			for (let i = 0; i < 3; i++) out.push(await ctx.db.insert('customers', { name: `Match ${i}`, birthday: '05-02', revision: 0, createdBy: 'seed', createdAt: i, updatedAt: i }));
+			await link(out[0], sea);
+			await link(out[1], vegan);
+			await link(out[2], sea);
+			await link(out[2], vegan);
+			for (let i = 0; i < FILTER_SCAN + 20; i++) await link(await ctx.db.insert('customers', { name: `Other ${i}`, revision: 0, createdBy: 'seed', createdAt: 10 + i, updatedAt: 10 + i }), i % 2 ? sea : vegan);
+			return out;
+		});
+		const f: DirectoryFilters = { tags: [sea, vegan], birthdayMonth: 5 };
+		expect(await list('', f)).toMatchObject({ page: [], isDone: false, capped: true });
+		// Most recently tagged first: Match 2 at its later (Vegan) link only.
+		expect(await allIds(cursor => list('', f, false, page(20, cursor)))).toEqual([matching[2], matching[1], matching[0]]);
+	});
 });
 
 describe('filter access', () => {
@@ -372,5 +498,7 @@ describe('filter access', () => {
 		lensOverride.current = null;
 		await expect(list('', { birthdayMonth: 13 })).rejects.toThrow('Choose a birthday month from 1 to 12.');
 		await expect(list('', { tags: [tagId, tagId] })).rejects.toThrow('Choose each tag once.');
+		await expect(list('', { tiers: ['gold', 'silver', 'gold'] })).rejects.toThrow('Choose each tier once.');
+		await expect(values('byLastStay', { consent: ['email', 'email'] })).rejects.toThrow('Choose each consent channel once.');
 	});
 });

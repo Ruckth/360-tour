@@ -1,7 +1,7 @@
 import { mergeGuestBinding } from './guestIdentity';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { customerPhoneError, looksLikePhone, phoneEndingQuery, phoneLast4, phoneLookupDigits } from '../../shared/phone';
+import { customerPhoneError, looksLikePhone, maskContact, phoneEndingQuery, phoneLast4, phoneLookupDigits } from '../../shared/phone';
 import { stream } from 'convex-helpers/server/stream';
 import schema from '../../schema';
 import { internal } from '../../_generated/api';
@@ -95,8 +95,13 @@ export function customerCard(customer: Doc<'customers'>) {
 		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto };
 }
 
+/** A card with the contact masked as the directory shows it (shared/phone maskContact): no full phone or email. */
+export function maskedCustomerCard(customer: Doc<'customers'>) {
+	return { ...customerCard(customer), phone: undefined, email: undefined, contact: maskContact(customer.phone, customer.email) };
+}
+
 /** Rows a 5- or 6-digit ending may read past for one page (customers sharing the last 4 digits). */
-const ENDING_SCAN = 200;
+export const ENDING_SCAN = 200;
 
 /**
  * Customers whose phone ends in 4–6 typed digits: the last 4 are one index range (customers.phoneLast4);
@@ -113,8 +118,9 @@ async function customersByEnding(ctx: QueryCtx, ending: string, archived: boolea
 		const last4 = q.eq('phoneLast4', ending.slice(-4));
 		return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
 	}).order('desc').filterWith(async customer => Boolean(customer.phoneDigits?.endsWith(ending)))
-		.paginate({ numItems: paginationOpts.numItems, cursor: paginationOpts.cursor, maximumRowsRead: ENDING_SCAN });
-	return { page: result.page, isDone: result.isDone, continueCursor: result.continueCursor };
+		// endCursor keeps a reactive page's range fixed (usePaginatedQuery); splitCursor and pageStatus let it split a page that hit the row limit.
+		.paginate({ numItems: paginationOpts.numItems, cursor: paginationOpts.cursor, endCursor: paginationOpts.endCursor, maximumRowsRead: ENDING_SCAN });
+	return { page: result.page, isDone: result.isDone, continueCursor: result.continueCursor, splitCursor: result.splitCursor, pageStatus: result.pageStatus };
 }
 
 /**

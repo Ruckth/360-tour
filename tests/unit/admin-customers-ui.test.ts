@@ -297,7 +297,7 @@ describe("Customers directory", () => {
     expect(button("Add “Zed” as new customer")).toBeUndefined();
     expect(buttons("New customer")).toHaveLength(1);
     await search("0812");
-    expect(text()).toContain("Enter the full phone number");
+    expect(text()).toContain("Try the full phone number, or its last 4 to 6 digits.");
     await act(async () => button("Clear search")!.click());
     expect(searchInput().value).toBe("");
     expect(document.activeElement).toBe(searchInput());
@@ -428,7 +428,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     await search("081.234.5678");
-    expect(text()).toContain("Enter the full phone number");
+    expect(text()).toContain("Try the full phone number, or its last 4 to 6 digits.");
     await openNewCustomer();
     expect(document.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("081.234.5678");
     expect(document.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("");
