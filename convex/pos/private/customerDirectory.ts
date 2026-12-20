@@ -1,0 +1,185 @@
+import { mergedStream, stream } from 'convex-helpers/server/stream';
+import type { PaginationOptions } from 'convex/server';
+import { ConvexError } from 'convex/values';
+import type { Doc, Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
+import schema from '../../schema';
+import { birthdayInMonth, filterProblem, filterRefusal, filterSource, tagsMatch, type DirectoryFilters, type DirectoryScope } from '../../shared/customerFilters';
+import type { CustomerLens } from '../../shared/customerLens';
+import { TAGS_PER_CUSTOMER } from '../../shared/customerTags';
+import { addDays } from '../../shared/dates';
+import { maskContact } from '../../shared/phone';
+import { chaseRow } from './customerChaseQueue';
+import { findCustomers } from './customerModel';
+import { rowTags, tagReader } from './customerTagModel';
+import { valueSummary } from './customerValue';
+import { valueRow } from './customerValueQueue';
+
+/**
+ * The Customers directory with filters (Customers redesign PR 3). A filtered page starts from the
+ * narrowest index range its list has (shared/customerFilters filterSource) and checks the rest row by
+ * row with convex-helpers `filterWith`, reading at most FILTER_SCAN index rows a page. When that
+ * ceiling stops a page early it says so (`capped`), so the list never looks shorter than it is
+ * without a word. A search with filters checks the first SEARCH_CHECKED search hits and says when
+ * there were more (`searchLimited`): the search index takes equality filters only.
+ */
+
+/** Index rows one filtered page may read. */
+export const FILTER_SCAN = 300;
+/** Search hits a search with filters checks. */
+export const SEARCH_CHECKED = 50;
+
+type Metrics = Doc<'customerMetrics'>;
+type Link = Doc<'customerTagLinks'>;
+
+/** Whether a value row is in the view, as listCustomerValues reads each view's range. */
+function inView(metrics: Metrics, scope: DirectoryScope, today: string) {
+	if (!metrics.active) return false;
+	switch (scope) {
+		case 'inHouse': return metrics.houseUntil !== undefined && metrics.houseUntil >= today && (metrics.checkedIn || (metrics.heldIn !== undefined && metrics.heldIn < today));
+		case 'arriving': return metrics.nextIn === today;
+		case 'lapsed': return metrics.quietFrom !== undefined && metrics.quietFrom > '' && metrics.quietFrom < addDays(today, -365);
+		case 'vip': return metrics.vip;
+		default: return true;
+	}
+}
+
+/**
+ * The row check: each customer's records are read once per page, cheapest checks first, and only the
+ * ones a filter needs. With several tags read from their merged links, a customer carrying more than
+ * one of them is kept at its most recently added one only, so it is listed once.
+ */
+function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string) {
+	const customers = new Map<Id<'customers'>, Promise<Doc<'customers'> | null>>();
+	const metrics = new Map<Id<'customers'>, Promise<Metrics | null>>();
+	const once = <T>(cache: Map<Id<'customers'>, Promise<T>>, id: Id<'customers'>, read: () => Promise<T>) => {
+		let value = cache.get(id);
+		if (!value) {
+			value = read();
+			cache.set(id, value);
+		}
+		return value;
+	};
+	const tags = filters.tags ?? [];
+	const fromLinks = filterSource(scope, filters) === 'tags';
+	const selected = new Set<Id<'customerTags'>>(tags);
+	const latest = (links: Link[]) => links.filter(link => selected.has(link.tagId))
+		.reduce<Link | null>((best, link) => !best || link.addedAt > best.addedAt || (link.addedAt === best.addedAt && link._id > best._id) ? link : best, null);
+	const customer = (id: Id<'customers'>, known?: Doc<'customers'>) => once(customers, id, async () => known ?? await ctx.db.get(id));
+	const value = (id: Id<'customers'>, known?: Metrics) => once(metrics, id, async () => known ?? await valueRow(ctx, id));
+	return {
+		customer,
+		metrics: value,
+		async matches(id: Id<'customers'>, link?: Link) {
+			const profile = await customer(id);
+			if (!profile) return false;
+			if (scope === 'all' && profile.archivedAt !== undefined) return false;
+			if (scope === 'archived' && profile.archivedAt === undefined) return false;
+			if (filters.birthdayMonth !== undefined && !birthdayInMonth(profile.birthday, filters.birthdayMonth)) return false;
+			const valued = scope !== 'all' && scope !== 'archived';
+			// Merged profiles have no value of their own (it moved to the kept customer).
+			const row = (valued || filters.tiers?.length) && !profile.mergedInto ? await value(id) : null;
+			if (valued && (!row || !inView(row, scope, today))) return false;
+			if (filters.tiers?.length && (!row || !filters.tiers.includes(row.tier))) return false;
+			// One tag read from its own links needs no other check.
+			if (tags.length && !(fromLinks && tags.length === 1)) {
+				const links = await ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', id)).take(TAGS_PER_CUSTOMER + 1);
+				if (!tagsMatch(new Set(links.map(item => item.tagId)), tags, filters.tagMode)) return false;
+				if (fromLinks && link && filters.tagMode !== 'all' && latest(links)?._id !== link._id) return false;
+			}
+			if (filters.unpaid && !((await chaseRow(ctx, id))?.bills ?? 0)) return false;
+			for (const channel of filters.consent ?? []) {
+				const event = await ctx.db.query('customerConsents').withIndex('by_customerId_and_channel_and_at', q => q.eq('customerId', id).eq('channel', channel)).order('desc').first();
+				if (!event?.granted) return false;
+			}
+			return true;
+		},
+	};
+}
+
+type Checker = ReturnType<typeof rowChecker>;
+
+/** The index range a filtered page starts from, each row checked; the page holds customer ids. */
+async function filteredIds(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string, check: Checker, page: { numItems: number; cursor: string | null }) {
+	const opts = { ...page, maximumRowsRead: FILTER_SCAN };
+	const db = stream(ctx.db, schema);
+	if (filterSource(scope, filters) === 'tags') {
+		const tags = (await Promise.all((filters.tags ?? []).map(id => ctx.db.get(id)))).filter(tag => tag !== null);
+		const all = filters.tagMode === 'all' && (filters.tags?.length ?? 0) > 1;
+		// Has all: a customer missing a tag that no longer exists can't match. Start from the rarest tag.
+		if (!tags.length || (all && tags.length < (filters.tags?.length ?? 0))) return { page: [], isDone: true, continueCursor: '', capped: false };
+		const starts = all ? [tags.reduce((rarest, tag) => tag.customers < rarest.customers ? tag : rarest)] : tags;
+		const links = starts.map(tag => db.query('customerTagLinks').withIndex('by_tagId_and_addedAt', q => q.eq('tagId', tag._id)).order('desc'));
+		const source = links.length === 1 ? links[0] : mergedStream(links, ['addedAt']);
+		const result = await source.filterWith(link => check.matches(link.customerId, link)).paginate(opts);
+		return { ...result, ids: result.page.map(link => link.customerId) };
+	}
+	if (scope === 'all' || scope === 'archived') {
+		const result = await db.query('customers').withIndex('by_archivedAt', q => scope === 'archived' ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).order('desc')
+			.filterWith(async customer => { void check.customer(customer._id, customer); return await check.matches(customer._id); }).paginate(opts);
+		return { ...result, ids: result.page.map(customer => customer._id) };
+	}
+	const rows = db.query('customerMetrics');
+	const range = scope === 'inHouse' ? rows.withIndex('by_active_and_houseUntil', q => q.eq('active', true).gte('houseUntil', today))
+		: scope === 'arriving' ? rows.withIndex('by_active_and_nextIn', q => q.eq('active', true).eq('nextIn', today))
+		: scope === 'lapsed' ? rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', addDays(today, -365))).order('desc')
+		: scope === 'vip' ? rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc')
+		: scope === 'byLastStay' ? rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc')
+		: rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc');
+	const result = await range.filterWith(async row => { void check.metrics(row.customerId, row); return await check.matches(row.customerId); }).paginate(opts);
+	return { ...result, ids: result.page.map(row => row.customerId) };
+}
+
+/** Refuses filters this viewer may not use, or that are malformed, before anything is read. */
+export function checkFilters(lens: CustomerLens, filters: DirectoryFilters | undefined, scope: DirectoryScope) {
+	const refusal = filterRefusal(lens, filters, scope);
+	if (refusal) throw new ConvexError(refusal);
+	const problem = filters ? filterProblem(filters) : null;
+	if (problem) throw new ConvexError(problem);
+}
+
+/** A directory row, as listCustomers and listCustomerValues return them. `vip`: whether this viewer sees VIP. */
+async function directoryRows(ctx: QueryCtx, ids: Id<'customers'>[], check: Checker, today: string, options: { vip: boolean; tagsView: boolean }) {
+	const readTag = tagReader(ctx);
+	const rows = await Promise.all(ids.map(async id => {
+		const customer = await check.customer(id);
+		if (!customer) return null;
+		// Merged profiles have no value row: their value moved to the kept customer.
+		const value = customer.mergedInto ? null : await check.metrics(id);
+		return {
+			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
+			archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null,
+			value: value ? { ...valueSummary(value, today), vip: options.vip ? value.vip : null } : null,
+			tags: options.tagsView ? await rowTags(ctx, customer._id, readTag) : [],
+		};
+	}));
+	return rows.filter(row => row !== null);
+}
+
+/**
+ * One filtered directory page. `query` (2+ characters, All or Archived only) checks the first
+ * SEARCH_CHECKED search hits against the filters and returns the matches as one page.
+ */
+export async function filteredDirectoryPage(ctx: QueryCtx, args: {
+	scope: DirectoryScope; filters: DirectoryFilters; today: string; lens: CustomerLens; vip: boolean; query?: string; paginationOpts: PaginationOptions;
+}) {
+	const { scope, filters, today, lens } = args;
+	checkFilters(lens, filters, scope);
+	const check = rowChecker(ctx, scope, filters, today);
+	const options = { vip: args.vip, tagsView: lens.tagsView };
+	const query = args.query?.trim() ?? '';
+	if (query.length >= 2 && (scope === 'all' || scope === 'archived')) {
+		const hits = await findCustomers(ctx, query, scope === 'archived', { numItems: SEARCH_CHECKED, cursor: null });
+		const kept: Id<'customers'>[] = [];
+		for (const customer of hits.page) {
+			void check.customer(customer._id, customer);
+			if (await check.matches(customer._id)) kept.push(customer._id);
+		}
+		return { page: await directoryRows(ctx, kept, check, today, options), isDone: true, continueCursor: '', capped: false, searchLimited: !hits.isDone };
+	}
+	const result = await filteredIds(ctx, scope, filters, today, check, { numItems: args.paginationOpts.numItems, cursor: args.paginationOpts.cursor });
+	const ids = 'ids' in result ? result.ids : [];
+	// The read ceiling stopped this page before it filled: more may follow, and the page says so.
+	const capped = 'pageStatus' in result && result.pageStatus === 'SplitRequired' && ids.length < args.paginationOpts.numItems;
+	return { page: await directoryRows(ctx, ids, check, today, options), isDone: result.isDone, continueCursor: result.continueCursor, capped, searchLimited: false };
+}
