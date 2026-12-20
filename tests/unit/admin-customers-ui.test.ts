@@ -212,7 +212,7 @@ describe("Customers directory", () => {
     const cell = link("Nicha Sutham")!.closest("td")!;
     expect([...cell.querySelectorAll('ul[aria-label="Tags"] li')].map((li) => li.textContent)).toEqual(["Honeymoon", "Sea view", "+1 more: Vegan"]);
     expect(link("Daniel Weber")!.closest("td")!.querySelector('ul[aria-label="Tags"]')).toBeNull();
-    state.valueAccess = { finance: false, tagsView: true };
+    state.lens = ownerLens();
     await render();
     expect(document.querySelector('a[aria-label="Manage tags"]')?.getAttribute("href")).toBe("/admin/customers/tags");
   });
