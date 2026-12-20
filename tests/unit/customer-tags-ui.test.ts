@@ -126,6 +126,24 @@ describe("TagPicker", () => {
     expect(document.body.textContent).toContain("Keep tag names to 32 characters.");
   });
 
+  it("never offers Create for an archived tag's name, and says where to restore it", async () => {
+    state.archivedTags = [tag("t8", "Old promo", { archived: true })];
+    await render({ canCreate: true });
+    await open();
+    await type("old PROMO");
+    expect(optionNames()).toEqual([]);
+    expect(document.body.textContent).toContain("“Old promo” is archived. Restore it in Manage tags.");
+  });
+
+  it("ignores Enter while an input method is composing", async () => {
+    await render();
+    await open();
+    await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true })); });
+    expect(mutation("pos/customerTags:addTag")).not.toHaveBeenCalled();
+    await press("Enter");
+    expect(mutation("pos/customerTags:addTag")).toHaveBeenCalledWith({ customerId, tagId: "t2" });
+  });
+
   it("explains the 20-tag cap instead of offering tags", async () => {
     await render({ full: true });
     await open();

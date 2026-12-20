@@ -2,7 +2,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { authenticatedQuery, requireAdmin, requireMarketingPermission, requireOwner, requireStaff } from '../auth/model';
 import { canReadStockPolicyHistory, stockCountHistoryAccess } from '../commerce/model';
-import { canSeeCustomerStays, requireCustomerSection, withoutStayCounts } from '../pos/model';
+import { canSeeCustomerStays, canSeeCustomerTags, requireCustomerSection, withoutStayCounts, withoutTagNames } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
 import { refuse } from '../shared/refuse';
 
@@ -39,7 +39,10 @@ export const list = authenticatedQuery({
   }
   else await requireAdmin(ctx);
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
-  const hideStays = args.entityType === 'customer' && !canSeeCustomerStays(await requireStaff(ctx, 'operations'));
+  const viewer = args.entityType === 'customer' ? await requireStaff(ctx, 'operations') : null;
+  const hideStays = viewer !== null && !canSeeCustomerStays(viewer);
+  // Tag rows name tags, which are Customers data (the lens's tagsView).
+  const hideTags = viewer !== null && !canSeeCustomerTags(viewer);
   if (!Number.isInteger(args.paginationOpts.numItems) || args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 100) refuse('refused', 'Page size must be 1–100');
   const entityId = args.entityId;
   const page = entityId === undefined
@@ -50,7 +53,10 @@ export const list = authenticatedQuery({
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', args.entityType).eq('entityId', entityId))
     .order('desc').paginate(args.paginationOpts);
   if (!countPayloads) return { ...page, page: page.page.map(row => ({ ...row, before: undefined, after: undefined })) };
-  if (hideStays) return { ...page, page: page.page.map(row => ({ ...row, before: withoutStayCounts(row.before), after: withoutStayCounts(row.after) })) };
+  if (hideStays || hideTags) return { ...page, page: page.page.map(row => {
+   const shown = hideTags ? withoutTagNames(row) : row;
+   return hideStays ? { ...shown, before: withoutStayCounts(shown.before), after: withoutStayCounts(shown.after) } : shown;
+  }) };
   if (fullDetail) return page;
   return { ...page, page: page.page.map(row => ({
    ...row, actor: 'Staff', reason: undefined,

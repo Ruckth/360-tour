@@ -305,6 +305,8 @@ export const posTables = {
 		mergingInto: v.optional(v.id('customerTags')),
 		/** Who started the merge, for its history row when the last batch finishes. */
 		mergeActor: v.optional(v.string()),
+		/** The merge's next scheduled batch, so asking again resumes only a chain that stopped. */
+		mergeBatch: v.optional(v.id('_scheduled_functions')),
 		createdBy: v.string(),
 		createdAt: v.number(),
 		updatedAt: v.optional(v.number()),

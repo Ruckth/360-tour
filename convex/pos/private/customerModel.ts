@@ -162,6 +162,8 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         ctx.db.query('guestStayPreferences').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestDataRequests').withIndex('by_customerId_and_requestedAt', q => q.eq('customerId', sourceId)).first(),
         // Tags are Customers data too (the lens's tagsView): moving them needs the same access as seeing them.
+        // While only company-wide staff see tags, this matches the check above. When PR 6 gives branch staff
+        // tagsView, the tag condition should refuse only staff whose lens lacks tagsView.
         ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', sourceId)).first(),
     ]);
     if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || tag || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);

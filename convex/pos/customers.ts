@@ -12,7 +12,7 @@ import { valueSummary } from './private/customerValue';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
-import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCustomerSection, staffCustomerLens, withoutStayCounts } from './private/customerAccess';
+import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, pageSize, requireCustomerSection, staffCustomerLens, withoutStayCounts, withoutTagNames } from './private/customerAccess';
 import { rowTags, tagReader } from './private/customerTagModel';
 import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
@@ -247,8 +247,14 @@ export const customerHistory = adminQuery({
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
 		const result = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
-		if (canSeeCustomerStays(ctx.operationsAccess)) return result;
-		return { ...result, page: result.page.map(row => ({ ...row, before: withoutStayCounts(row.before), after: withoutStayCounts(row.after) })) };
+		const stays = canSeeCustomerStays(ctx.operationsAccess);
+		// Tags are Customers data too: a manager without company scope sees that a tag changed, not which.
+		const tags = canSeeCustomerTags(ctx.operationsAccess);
+		if (stays && tags) return result;
+		return { ...result, page: result.page.map(row => {
+			const shown = tags ? row : withoutTagNames(row);
+			return stays ? shown : { ...shown, before: withoutStayCounts(shown.before), after: withoutStayCounts(shown.after) };
+		}) };
 	}
 });
 

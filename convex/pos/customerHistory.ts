@@ -4,7 +4,7 @@ import { isCalendarDate } from '../shared/dates';
 import { resortMidnight } from '../shared/time';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { roundMoney } from '../shared/orderMath';
-import { requireCustomerSection } from './private/customerAccess';
+import { canSeeCustomerTags, requireCustomerSection } from './private/customerAccess';
 import { ledgerList, ledgerRows, ledgerSummary, ownedBenefits, ownedList, type LedgerRow, type Owner } from './private/customerLedger';
 import type { Doc } from '../_generated/dataModel';
 import { budgetedReads, mergedProfiles } from './private/customerReads';
@@ -27,7 +27,7 @@ export const customerTimeline = staffQuery({
 		const cursor = parseCursor(args.cursor);
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return { events: [], next: null, partial: false };
-		return await readTimeline(ctx, customer, cursor);
+		return await readTimeline(ctx, customer, cursor, { tags: canSeeCustomerTags(ctx.staff) });
 	}
 });
 

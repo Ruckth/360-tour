@@ -125,6 +125,11 @@ describe('tag access by lens flag', () => {
 		lensOverride.current = viewer => viewer.role === 'owner' ? { ...none, directory: true } : null;
 		const rows = await s.owner.query(api.pos.customers.listCustomers, { query: '', archived: false, paginationOpts: { numItems: 10, cursor: null } });
 		expect(rows.page.find(row => row._id === customerId)?.tags).toEqual([]);
+		// Nor does the timeline name the tag: the row says a tag was added, not which.
+		const timeline = await s.owner.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null });
+		const added = timeline.events.find(event => event.kind === 'profile' && event.change === 'tag_added');
+		expect(added).toBeDefined();
+		expect(added).not.toHaveProperty('tags');
 	});
 });
 
@@ -142,7 +147,10 @@ describe('tag caps', () => {
 		expect((await s.listed()).map(([name]) => name)).not.toContain('One more');
 	});
 
-	it('keeps the 20 cap when adds race it: of five adds at 18 tags, two land', async () => {
+	// convex-test runs these mutations one after another, so this checks the cap logic, not a live race.
+	// In production the guard is Convex's optimistic concurrency: each add reads the customer's link range,
+	// so two adds racing the cap conflict and one is retried, then sees 20 and is refused.
+	it('cap logic: of five adds at 18 tags, two land and three are refused', async () => {
 		const s = await setup();
 		const customerId = await s.customer('Mia');
 		const tags = await Promise.all(Array.from({ length: TAGS_PER_CUSTOMER + 3 }, (_, i) => s.tag(`Tag ${i}`)));
@@ -153,7 +161,9 @@ describe('tag caps', () => {
 		expect(await s.tagsOf(customerId)).toHaveLength(TAGS_PER_CUSTOMER);
 	});
 
-	it('holds 300 tags in all, archived ones included, when creates race the last place', async () => {
+	// As above: sequential in convex-test; in production every create reads the whole tag range, so creates
+	// racing the last place conflict and are retried one after the other.
+	it('cap logic: 300 tags in all, archived ones included; of three creates for the last place, one lands', async () => {
 		const s = await setup();
 		await s.t.run(async ctx => {
 			for (let i = 0; i < TAGS_TOTAL - 1; i++) {
@@ -180,6 +190,9 @@ describe('tag names', () => {
 		await s.owner.mutation(api.pos.customerTags.archiveTag, { tagId: seaView });
 		await expect(s.tag('sea view')).rejects.toThrow('“Sea View” already exists and is archived. Restore it on Manage tags.');
 		await expect(s.tag('   ')).rejects.toThrow('Enter a tag name.');
+		await expect(s.tag('\u200B\u200D\uFEFF')).rejects.toThrow('Enter a tag name.');
+		// Hidden characters don't make a second "Pool".
+		await expect(s.tag('Po\u200Bol')).rejects.toThrow('“Pool” already exists.');
 		await expect(s.tag('x'.repeat(33))).rejects.toThrow('Keep tag names to 32 characters.');
 		await expect(s.tag('x'.repeat(32))).resolves.toBeTruthy();
 	});
@@ -247,6 +260,30 @@ describe('adding and removing tags', () => {
 	});
 });
 
+describe('tag names in history for viewers without tags', () => {
+	it("shows a branch manager that a tag changed, never which, in Checkout's history and the history list", async () => {
+		const s = await setup();
+		const [kept, old] = [await s.customer('Mia'), await s.customer('Mia old')];
+		const tags = await Promise.all(Array.from({ length: TAGS_PER_CUSTOMER + 1 }, (_, i) => s.tag(`Secret ${i}`)));
+		for (const tagId of tags.slice(0, TAGS_PER_CUSTOMER)) await s.add(kept, tagId);
+		await s.owner.mutation(api.pos.customerTags.removeTag, { customerId: kept, tagId: tags[0] });
+		await s.add(old, tags[0]);
+		await s.add(old, tags[TAGS_PER_CUSTOMER]);
+		await s.merge(old, kept);
+		const paginationOpts = { numItems: 50, cursor: null };
+		const rows = [
+			...(await s.manager.query(api.pos.customers.customerHistory, { customerId: kept, paginationOpts })).page,
+			...(await s.manager.query(api.settings.recordHistory.list, { entityType: 'customer', entityId: kept, paginationOpts })).page,
+			...(await s.manager.query(api.settings.recordHistory.list, { entityType: 'customer', paginationOpts })).page,
+		];
+		expect(new Set(rows.map(row => row.kind))).toEqual(new Set(['created', 'merge_started', 'merged', 'tag_added', 'tag_removed', 'tags_not_moved']));
+		expect(JSON.stringify(rows)).not.toContain('Secret');
+		// Owners still read them in full.
+		const owned = await s.owner.query(api.pos.customers.customerHistory, { customerId: kept, paginationOpts });
+		expect(JSON.stringify(owned.page)).toContain('Secret 0');
+	});
+});
+
 describe('archive and restore', () => {
 	it('takes an archived tag out of the list and the picker but keeps it on customers, and Restore puts it back', async () => {
 		const s = await setup();
@@ -288,7 +325,7 @@ describe('merging tags', () => {
 		await expect(s.tag('Sea-view')).resolves.toBeTruthy();
 	});
 
-	it('moves links 100 at a time through scheduled batches, hiding the merging tag, and a repeat request resumes it', async () => {
+	it('moves links 100 at a time through scheduled batches, hiding the merging tag; asking again resumes only a stopped chain', async () => {
 		const s = await setup();
 		const customers = await s.bulkCustomers(250);
 		const [from, into] = [await s.tag('Corp'), await s.tag('Corporate')];
@@ -300,9 +337,19 @@ describe('merging tags', () => {
 		expect((await s.owner.query(api.pos.customerTags.listTags, {})).find(item => item.name === 'Corp')).toMatchObject({ mergingInto: 'Corporate', customers: 150 });
 		await expect(s.add(customers[0], from)).rejects.toThrow('This tag is being merged into another.');
 		await expect(s.owner.mutation(api.pos.customerTags.mergeTags, { fromId: into, intoId: from })).rejects.toThrow('“Corp” is being merged into another tag. Pick that one instead.');
-		// Asking again runs one more batch, safely beside the scheduled one.
+		// The next batch is scheduled, so asking again starts no second chain.
 		await s.owner.mutation(api.pos.customerTags.mergeTags, { fromId: from, intoId: into });
+		const remaining = () => s.t.run(async ctx => (await ctx.db.query('customerTagLinks').withIndex('by_tagId_and_addedAt', q => q.eq('tagId', from)).collect()).length);
+		expect(await remaining()).toBe(150);
+		// A chain that stopped (here: its batch cancelled) is resumed by asking again.
+		await s.t.run(async ctx => {
+			const batch = (await ctx.db.get(from))?.mergeBatch;
+			if (batch) await ctx.scheduler.cancel(batch);
+		});
+		await s.owner.mutation(api.pos.customerTags.mergeTags, { fromId: from, intoId: into });
+		expect(await remaining()).toBe(50);
 		await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect(await s.t.run(async ctx => (await ctx.db.system.query('_scheduled_functions').collect()).filter(job => job.name.includes('continueTagMerge') && job.state.kind === 'success').length)).toBe(1);
 		expect(await s.t.run(ctx => ctx.db.get(from))).toBeNull();
 		const links = await s.t.run(ctx => ctx.db.query('customerTagLinks').withIndex('by_tagId_and_addedAt', q => q.eq('tagId', into)).collect());
 		expect(links).toHaveLength(250);
@@ -322,6 +369,8 @@ describe('merging tags', () => {
 		await s.owner.mutation(api.pos.customerTags.mergeTags, { fromId: c, intoId: a });
 		await expect(s.owner.mutation(api.pos.customerTags.mergeTags, { fromId: a, intoId: b })).rejects.toThrow('Another tag is being merged into “A”. Wait for it to finish.');
 		await expect(s.owner.mutation(api.pos.customerTags.archiveTag, { tagId: c })).rejects.toThrow('This tag is being merged into another. Wait for it to finish.');
+		// Nor can the tag being merged into be archived while links still move onto it.
+		await expect(s.owner.mutation(api.pos.customerTags.archiveTag, { tagId: a })).rejects.toThrow('Another tag is being merged into “A”. Wait for it to finish.');
 		await s.t.finishAllScheduledFunctions(vi.runAllTimers);
 		expect(await s.listed()).toEqual([['A', 150], ['B', 0]]);
 	});

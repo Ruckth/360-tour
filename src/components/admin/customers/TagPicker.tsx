@@ -25,10 +25,12 @@ export function colorFor(name: string): TagColor {
 type ListedTag = { _id: string; name: string; mergingInto: string | null };
 
 /** Why the list is empty, in words that say what to do. */
-function emptyText(query: string, tags: readonly ListedTag[], current: ReadonlySet<string>, canCreate: boolean) {
+function emptyText(query: string, tags: readonly ListedTag[], archived: readonly ListedTag[], current: ReadonlySet<string>, canCreate: boolean) {
   const key = tagNameKey(query);
   if (!key) return tags.length ? "Every tag is already on this customer." : canCreate ? "No tags yet. Type a name to create one." : "No tags yet. Owners and managers add them.";
   if (tags.some((tag) => current.has(tag._id) && tagNameKey(tag.name) === key)) return "That tag is already on this customer.";
+  const retired = archived.find((tag) => tagNameKey(tag.name) === key);
+  if (retired) return `“${retired.name}” is archived. Restore it in Manage tags.`;
   if (canCreate) return tagNameProblem(query) ?? "That tag is being merged into another. Pick that one.";
   return "No tag matches. Owners and managers add new tags.";
 }
@@ -76,6 +78,8 @@ function PickerBody({ customerId, current, full, canCreate }: {
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const list = useQueryStatus(api.pos.customerTags.listTags, full ? "skip" : {});
+  // Archived names, so Create isn't offered for one (only staff who can create need them).
+  const archived = useQueryStatus(api.pos.customerTags.listTags, full || !canCreate ? "skip" : { archived: true });
   const addTag = useMutation(api.pos.customerTags.addTag);
   const createTag = useMutation(api.pos.customerTags.createTag);
 
@@ -87,10 +91,10 @@ function PickerBody({ customerId, current, full, canCreate }: {
       // Names that start with what was typed come first, then the rest by name (the server's order).
       .sort((a, b) => Number(tagNameKey(b.name).startsWith(key)) - Number(tagNameKey(a.name).startsWith(key)))
       .map((tag): Option => ({ kind: "tag", id: tag._id, name: tag.name, color: tag.color }));
-    const exists = (list.data ?? []).some((tag) => tagNameKey(tag.name) === key);
+    const exists = [...(list.data ?? []), ...(archived.data ?? [])].some((tag) => tagNameKey(tag.name) === key);
     const create: Option[] = canCreate && key && !exists && !tagNameProblem(query) ? [{ kind: "create", name: tagName(query), color: colorFor(query) }] : [];
     return [...matches, ...create];
-  }, [list.data, current, query, canCreate]);
+  }, [list.data, archived.data, current, query, canCreate]);
   const selected = Math.min(active, Math.max(options.length - 1, 0));
   const optionId = (index: number) => `${id}-option-${index}`;
 
@@ -124,6 +128,8 @@ function PickerBody({ customerId, current, full, canCreate }: {
       event.preventDefault();
       setActive(event.key === "Home" ? 0 : options.length - 1);
     } else if (event.key === "Enter") {
+      // Enter that confirms an input method's text (Thai, Japanese…) isn't a pick.
+      if (event.nativeEvent.isComposing) return;
       event.preventDefault();
       void pick(options[selected]);
     }
@@ -174,7 +180,7 @@ function PickerBody({ customerId, current, full, canCreate }: {
         ))}
       </ul>
       {list.status === "success" && !options.length ? (
-        <p className="px-2 py-1 text-sm text-muted-foreground">{emptyText(query, list.data ?? [], current, canCreate)}</p>
+        <p className="px-2 py-1 text-sm text-muted-foreground">{emptyText(query, list.data ?? [], archived.data ?? [], current, canCreate)}</p>
       ) : null}
       {error ? <p role="alert" className="px-2 py-1 text-sm text-destructive">{error}</p> : null}
       <p role="status" className="sr-only">{added}</p>
