@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
-import { api } from './_generated/api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from './_generated/api';
 import schema from './schema';
 import { CUSTOMER_SECTIONS } from './shared/customerLens';
 import { resortTodayIso } from './shared/time';
@@ -9,6 +9,22 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
+/** Endpoint sources, to list every requireCustomerSection call site. */
+const SOURCES = import.meta.glob<string>(['./*/*.ts', '!./_generated/**'], { query: '?raw', import: 'default', eager: true });
+
+/** Service finance off for the signed-in owner (no real owner lacks it: owners hold Marketing admin). */
+const financeSwitch = vi.hoisted(() => ({ off: false }));
+vi.mock('./auth/private/marketingAccess', async importOriginal => {
+	const actual = await importOriginal<typeof import('./auth/private/marketingAccess')>();
+	return {
+		...actual,
+		marketingAccess: async (ctx: Parameters<typeof actual.marketingAccess>[0]) => {
+			const access = await actual.marketingAccess(ctx);
+			return financeSwitch.off ? { ...access, capabilities: { ...access.capabilities, serviceFinance: false } } : access;
+		},
+	};
+});
+afterEach(() => { financeSwitch.off = false; });
 const COMPANY_WIDE = 'Customers is open to company-wide staff only until customers have branches.';
 const TODAY = resortTodayIso();
 const page = { numItems: 10, cursor: null };
@@ -25,73 +41,80 @@ async function setup() {
 		await client.mutation(api.auth.staffAccess.claimInvite, {});
 	}
 	const customerId = await owner.mutation(api.pos.customers.createCustomer, { name: 'Nicha Sutham', phone: '081 234 4821' });
-	const { bookingId, conversationId } = await t.run(async ctx => {
+	const { bookingId, conversationId, guestAccountId, changeId } = await t.run(async ctx => {
 		const propertyId = await ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: 'Pool', description: '', pricePerNight: 10000, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 30, images: ['/villa.jpg'], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' });
 		return {
 			bookingId: await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '0800000000', checkIn: TODAY, checkOut: TODAY, guests: 1, nights: 1, subtotal: 10000, discountAmount: 0, total: 10000, currency: 'THB', amountPaid: 0, paymentStatus: 'pending', status: 'confirmed', confirmationCode: 'LENS', createdAt: 1 }),
 			conversationId: await ctx.db.insert('conversations', { channel: 'web', visitorId: 'lens', createdAt: 1 }),
+			guestAccountId: await ctx.db.insert('guestAccounts', { tokenIdentifier: 'issuer|guest', subject: 'guest', customerId, emailNormalized: 'guest@example.com', linkedAt: 1 }),
+			changeId: await ctx.db.insert('recordChanges', { entityType: 'bookingCustomer', entityId: 'none', actor: 'owner@example.com', kind: 'linked', recordedAt: 1, effectiveAt: 1 }),
 		};
 	});
-	return { t, owner, manager, cashier, stranger, branchId, customerId, bookingId, conversationId };
+	return { t, owner, manager, cashier, stranger, branchId, customerId, bookingId, conversationId, guestAccountId, changeId };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 type Client = Setup['owner'];
-type Ids = Pick<Setup, 'branchId' | 'customerId' | 'bookingId' | 'conversationId'>;
+type Ids = Pick<Setup, 'branchId' | 'customerId' | 'bookingId' | 'conversationId' | 'guestAccountId' | 'changeId'>;
 
 /** Every endpoint that checked requireCompanyScope (or requireAdjuster) before the lens, with valid arguments. */
-const ENDPOINTS: [string, (client: Client, ids: Ids) => Promise<unknown>][] = [
+type Endpoint = [string, (client: Client, ids: Ids) => Promise<unknown>];
+const ENDPOINTS: Endpoint[] = [
 	// pos/customers
-	['listCustomers', c => c.query(api.pos.customers.listCustomers, { query: '', archived: false, paginationOpts: page })],
-	['customerMoney', (c, { customerId }) => c.query(api.pos.customers.customerMoney, { customerId })],
-	['customerOpenBills', (c, { customerId }) => c.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page })],
-	['contactMatches', c => c.query(api.pos.customers.contactMatches, { phone: '0812344821', email: '' })],
+	['pos/customers:listCustomers', c => c.query(api.pos.customers.listCustomers, { query: '', archived: false, paginationOpts: page })],
+	['pos/customers:customerMoney', (c, { customerId }) => c.query(api.pos.customers.customerMoney, { customerId })],
+	['pos/customers:customerOpenBills', (c, { customerId }) => c.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page })],
+	['pos/customers:contactMatches', c => c.query(api.pos.customers.contactMatches, { phone: '0812344821', email: '' })],
 	// pos/customerValue
-	['customerValueAccess', c => c.query(api.pos.customerValue.customerValueAccess, {})],
-	['customerValue', (c, { customerId }) => c.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })],
-	['listCustomerValues', c => c.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })],
+	['pos/customerValue:customerValueAccess', c => c.query(api.pos.customerValue.customerValueAccess, {})],
+	['pos/customerValue:customerValue', (c, { customerId }) => c.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })],
+	['pos/customerValue:listCustomerValues', c => c.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })],
 	// pos/customerHistory
-	['customerTimeline', (c, { customerId }) => c.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })],
-	['customerBalances', (c, { customerId }) => c.query(api.pos.customerHistory.customerBalances, { customerId, today: TODAY })],
-	['customerUnpaid', (c, { customerId }) => c.query(api.pos.customerHistory.customerUnpaid, { customerId, today: TODAY })],
+	['pos/customerHistory:customerTimeline', (c, { customerId }) => c.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })],
+	['pos/customerHistory:customerBalances', (c, { customerId }) => c.query(api.pos.customerHistory.customerBalances, { customerId, today: TODAY })],
+	['pos/customerHistory:customerUnpaid', (c, { customerId }) => c.query(api.pos.customerHistory.customerUnpaid, { customerId, today: TODAY })],
 	// pos/customerFollowUps
-	['chaseQueue', c => c.query(api.pos.customerFollowUps.chaseQueue, { filter: 'all', today: TODAY, paginationOpts: page })],
-	['customerChase', (c, { customerId }) => c.query(api.pos.customerFollowUps.customerChase, { customerId, today: TODAY })],
-	['chaseDueCount', c => c.query(api.pos.customerFollowUps.chaseDueCount, { today: TODAY })],
-	['addFollowUp', (c, { customerId }) => c.mutation(api.pos.customerFollowUps.addFollowUp, { customerId, title: 'Call back', due: TODAY, assignToMe: true })],
+	['pos/customerFollowUps:chaseQueue', c => c.query(api.pos.customerFollowUps.chaseQueue, { filter: 'all', today: TODAY, paginationOpts: page })],
+	['pos/customerFollowUps:customerChase', (c, { customerId }) => c.query(api.pos.customerFollowUps.customerChase, { customerId, today: TODAY })],
+	['pos/customerFollowUps:chaseDueCount', c => c.query(api.pos.customerFollowUps.chaseDueCount, { today: TODAY })],
+	['pos/customerFollowUps:updateChaseItem', (c, { customerId }) => c.mutation(api.pos.customerFollowUps.updateChaseItem, { customerId, item: { kind: 'balance' }, expected: null, action: { type: 'claim' } })],
+	['pos/customerFollowUps:addFollowUp', (c, { customerId }) => c.mutation(api.pos.customerFollowUps.addFollowUp, { customerId, title: 'Call back', due: TODAY, assignToMe: true })],
 	// pos/customerLinks (chats)
-	['customerConversations', (c, { customerId }) => c.query(api.pos.customerLinks.customerConversations, { customerId })],
-	['conversationChoices', (c, { customerId }) => c.query(api.pos.customerLinks.conversationChoices, { customerId })],
-	['conversationCustomer', (c, { conversationId }) => c.query(api.pos.customerLinks.conversationCustomer, { conversationId })],
-	['chatSuggestions', (c, { customerId }) => c.query(api.pos.customerLinks.chatSuggestions, { customerId })],
-	['linkConversation', (c, { conversationId, customerId }) => c.mutation(api.pos.customerLinks.linkConversation, { conversationId, customerId, expected: { customerId: null, source: null } })],
-	['confirmChatSuggestion', (c, { conversationId, customerId }) => c.mutation(api.pos.customerLinks.confirmChatSuggestion, { conversationId, customerId })],
-	['unlinkConversation', (c, { conversationId }) => c.mutation(api.pos.customerLinks.unlinkConversation, { conversationId, expected: { customerId: null, source: null } })],
+	['pos/customerLinks:customerConversations', (c, { customerId }) => c.query(api.pos.customerLinks.customerConversations, { customerId })],
+	['pos/customerLinks:conversationChoices', (c, { customerId }) => c.query(api.pos.customerLinks.conversationChoices, { customerId })],
+	['pos/customerLinks:conversationCustomer', (c, { conversationId }) => c.query(api.pos.customerLinks.conversationCustomer, { conversationId })],
+	['pos/customerLinks:chatSuggestions', (c, { customerId }) => c.query(api.pos.customerLinks.chatSuggestions, { customerId })],
+	['pos/customerLinks:linkConversation', (c, { conversationId, customerId }) => c.mutation(api.pos.customerLinks.linkConversation, { conversationId, customerId, expected: { customerId: null, source: null } })],
+	['pos/customerLinks:confirmChatSuggestion', (c, { conversationId, customerId }) => c.mutation(api.pos.customerLinks.confirmChatSuggestion, { conversationId, customerId })],
+	['pos/customerLinks:unlinkConversation', (c, { conversationId }) => c.mutation(api.pos.customerLinks.unlinkConversation, { conversationId, expected: { customerId: null, source: null } })],
 	// pos/customerConsent (consent and occasions)
-	['customerConsent', (c, { customerId }) => c.query(api.pos.customerConsent.customerConsent, { customerId })],
-	['recordConsent', (c, { customerId }) => c.mutation(api.pos.customerConsent.recordConsent, { customerId, channels: ['email'], source: 'in_person', wording: 'May we email you offers?' })],
-	['withdrawConsent', (c, { customerId }) => c.mutation(api.pos.customerConsent.withdrawConsent, { customerId, channel: 'email', source: 'in_person', wording: 'Stop emails' })],
-	['customerOccasions', (c, { customerId }) => c.query(api.pos.customerConsent.customerOccasions, { customerId })],
-	['setOccasions', (c, { customerId }) => c.mutation(api.pos.customerConsent.setOccasions, { customerId, expectedRevision: 0, birthday: null, anniversary: null })],
+	['pos/customerConsent:customerConsent', (c, { customerId }) => c.query(api.pos.customerConsent.customerConsent, { customerId })],
+	['pos/customerConsent:recordConsent', (c, { customerId }) => c.mutation(api.pos.customerConsent.recordConsent, { customerId, channels: ['email'], source: 'in_person', wording: 'May we email you offers?' })],
+	['pos/customerConsent:withdrawConsent', (c, { customerId }) => c.mutation(api.pos.customerConsent.withdrawConsent, { customerId, channel: 'email', source: 'in_person', wording: 'Stop emails' })],
+	['pos/customerConsent:customerOccasions', (c, { customerId }) => c.query(api.pos.customerConsent.customerOccasions, { customerId })],
+	['pos/customerConsent:setOccasions', (c, { customerId }) => c.mutation(api.pos.customerConsent.setOccasions, { customerId, expectedRevision: 0, birthday: null, anniversary: null })],
 	// pos/customerCredit (adjustCredit)
-	['creditOptions', (c, { customerId }) => c.query(api.pos.customerCredit.creditOptions, { customerId })],
-	['adjustCredit', (c, { customerId, branchId }) => c.mutation(api.pos.customerCredit.adjustCredit, { customerId, branchId, change: 'add', amount: 100, reasonCode: 'serviceRecovery', reasonText: 'Late', clientKey: 'lens' })],
+	['pos/customerCredit:creditOptions', (c, { customerId }) => c.query(api.pos.customerCredit.creditOptions, { customerId })],
+	['pos/customerCredit:adjustCredit', (c, { customerId, branchId }) => c.mutation(api.pos.customerCredit.adjustCredit, { customerId, branchId, change: 'add', amount: 100, reasonCode: 'serviceRecovery', reasonText: 'Late', clientKey: 'lens' })],
 	// guest account, privacy, profile options, memberships
-	['linkStatus', (c, { customerId }) => c.query(api.pos.guestAccount.linkStatus, { customerId })],
-	['requestsForCustomer', (c, { customerId }) => c.query(api.pos.guestPrivacy.requestsForCustomer, { customerId })],
-	['forCustomer', (c, { customerId }) => c.query(api.pos.guestProfileOptions.forCustomer, { customerId })],
-	['customerMembership', (c, { customerId }) => c.query(api.pos.memberships.customerMembership, { customerId })],
+	['pos/guestAccount:linkStatus', (c, { customerId }) => c.query(api.pos.guestAccount.linkStatus, { customerId })],
+	['pos/guestAccount:removeLink', (c, { customerId, guestAccountId }) => c.mutation(api.pos.guestAccount.removeLink, { customerId, expectedBinding: guestAccountId })],
+	['pos/guestPrivacy:requestsForCustomer', (c, { customerId }) => c.query(api.pos.guestPrivacy.requestsForCustomer, { customerId })],
+	['pos/guestProfileOptions:forCustomer', (c, { customerId }) => c.query(api.pos.guestProfileOptions.forCustomer, { customerId })],
+	['pos/memberships:customerMembership', (c, { customerId }) => c.query(api.pos.memberships.customerMembership, { customerId })],
 	// bookings/guestLinks (through pos/model)
-	['customerStays', (c, { customerId }) => c.query(api.bookings.guestLinks.customerStays, { customerId, range: 'upcoming', today: TODAY, paginationOpts: page })],
-	['staySuggestions', (c, { customerId }) => c.query(api.bookings.guestLinks.staySuggestions, { customerId })],
-	['bookingCustomer', (c, { bookingId }) => c.query(api.bookings.guestLinks.bookingCustomer, { bookingId })],
-	['linkReviewQueue', c => c.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page })],
-	['linkReviewCount', c => c.query(api.bookings.guestLinks.linkReviewCount, {})],
-	['todayCustomerLinks', (c, { bookingId }) => c.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })],
-	['linkGuestCustomer', (c, { bookingId, customerId }) => c.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId, customerId, expected: { customerId: null, source: null, review: false } })],
-	['unlinkGuestCustomer', (c, { bookingId }) => c.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: { customerId: null, source: null, review: false } })],
+	['bookings/guestLinks:customerStays', (c, { customerId }) => c.query(api.bookings.guestLinks.customerStays, { customerId, range: 'upcoming', today: TODAY, paginationOpts: page })],
+	['bookings/guestLinks:staySuggestions', (c, { customerId }) => c.query(api.bookings.guestLinks.staySuggestions, { customerId })],
+	['bookings/guestLinks:bookingCustomer', (c, { bookingId }) => c.query(api.bookings.guestLinks.bookingCustomer, { bookingId })],
+	['bookings/guestLinks:linkReviewQueue', c => c.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page })],
+	['bookings/guestLinks:linkReviewCount', c => c.query(api.bookings.guestLinks.linkReviewCount, {})],
+	['bookings/guestLinks:todayCustomerLinks', (c, { bookingId }) => c.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })],
+	['bookings/guestLinks:linkGuestCustomer', (c, { bookingId, customerId }) => c.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId, customerId, expected: { customerId: null, source: null, review: false } })],
+	['bookings/guestLinks:unlinkGuestCustomer', (c, { bookingId }) => c.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: { customerId: null, source: null, review: false } })],
+	['bookings/guestLinks:undoGuestLinkChange', (c, { bookingId, changeId }) => c.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId, changeId })],
 	// settings/recordHistory: Customers entity histories
-	['recordHistory (customerFollowUp)', (c, { customerId }) => c.query(api.settings.recordHistory.list, { entityType: 'customerFollowUp', entityId: customerId, paginationOpts: page })],
+	...(['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'] as const).map(entityType =>
+		[`settings/recordHistory:list (${entityType})`, (c: Client, { customerId }: Ids) => c.query(api.settings.recordHistory.list, { entityType, entityId: customerId, paginationOpts: page })] satisfies Endpoint),
 ];
 
 /** The access refusal a call ends in, or null when it got past access (a business refusal still counts as through). */
@@ -101,7 +124,8 @@ async function accessRefusal(call: Promise<unknown>) {
 		return null;
 	} catch (error) {
 		const text = String(error instanceof Error ? error.message : error);
-		const known = [COMPANY_WIDE, 'Not authorized', 'Not authenticated'].find(message => text.includes(message));
+		// Every refusal the lens or the builders give, so an owner wrongly kept out of a section fails too.
+		const known = [COMPANY_WIDE, 'Not authorized', 'Not authenticated', "can't open this part of a customer", 'needs a manager'].find(message => text.includes(message));
 		return known ?? null;
 	}
 }
@@ -118,8 +142,23 @@ describe('customer endpoints after the lens', () => {
 		expect(await accessRefusal(call(owner, ids))).toBeNull();
 	});
 
-	it('covers each endpoint once', () => {
-		expect(new Set(ENDPOINTS.map(([name]) => name)).size).toBe(ENDPOINTS.length);
+	it('covers each endpoint once, and every endpoint that calls requireCustomerSection', () => {
+		const names = ENDPOINTS.map(([name]) => name);
+		expect(new Set(names).size).toBe(names.length);
+		// Each requireCustomerSection call, named by the endpoint registration it sits in.
+		const callers = new Set<string>();
+		for (const [path, source] of Object.entries(SOURCES)) {
+			if (path.endsWith('.test.ts') || path.includes('/private/')) continue;
+			let endpoint: string | null = null;
+			for (const line of source.split('\n')) {
+				endpoint = /^export const (\w+) = \w+\(/.exec(line)?.[1] ?? endpoint;
+				if (/requireCustomerSection\(/.test(line) && !/^(import|export \{)/.test(line)) callers.add(`${path.slice(2, -3)}:${endpoint}`);
+			}
+		}
+		expect(callers.size).toBeGreaterThan(30);
+		expect([...new Set(names.map(name => name.replace(/ \(.*\)$/, '')))].sort()).toEqual([...callers].sort());
+		// recordHistory checks four Customers entity types in one branch; each is tested.
+		expect(SOURCES['./settings/recordHistory.ts']).toContain("['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCustomerSection");
 	});
 });
 
@@ -156,5 +195,18 @@ describe('pos.customers.customerLens', () => {
 		const read = async (client: Client) => (await client.query(api.pos.customers.customerHistory, { customerId, paginationOpts: page })).page.find(row => row.kind === 'merged');
 		expect((await read(owner))?.after).toEqual({ movedBookings: 2, stage: 'stays', note: 'kept' });
 		expect((await read(manager))?.after).toEqual({ note: 'kept' });
+	});
+
+	it('without service finance: the lens and customerValue drop finance, and the VIP view refuses', async () => {
+		const { t, owner, customerId } = await setup();
+		await t.mutation(internal.pos.customerValue.refreshOne, { customerId });
+		expect((await owner.query(api.pos.customerValue.customerValue, { customerId, today: TODAY }))?.finance).not.toBeNull();
+		financeSwitch.off = true;
+		const lens = await owner.query(api.pos.customers.customerLens, {});
+		expect(lens).toMatchObject({ directory: true, money: true, adjustCredit: true, finance: false });
+		expect(await owner.query(api.pos.customerValue.customerValueAccess, {})).toEqual({ finance: false });
+		expect(await owner.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })).toMatchObject({ counted: true, finance: null });
+		await expect(owner.query(api.pos.customerValue.listCustomerValues, { view: 'vip', today: TODAY, paginationOpts: page })).rejects.toThrow('The VIP view needs finance access.');
+		expect((await owner.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })).page).toBeDefined();
 	});
 });

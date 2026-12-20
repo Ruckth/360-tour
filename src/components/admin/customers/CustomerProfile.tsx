@@ -169,8 +169,11 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   const [justMerged, setJustMerged] = useState(false);
   const merged = Boolean(profile.mergedInto);
   const archived = Boolean(profile.archivedAt) && !merged;
-  // Adjusting credit is a manager's decision (Customers is company-wide, so owners today).
-  const canAdjustCredit = Boolean(useCustomerLens().lens?.adjustCredit);
+  // Adjusting credit is a manager's decision (Customers is company-wide, so owners today). Until the
+  // lens loads, or if it fails, the signed-in access decides as it did before, so owners see no flash.
+  const staffAccess = useStaffAccess();
+  const { lens } = useCustomerLens();
+  const canAdjustCredit = lens ? lens.adjustCredit : staffAccess.companyScope && staffAccess.capabilities.approve;
   const hasContact = Boolean(profile.phone || profile.email);
 
   useEffect(() => {

@@ -17,6 +17,7 @@ export function staffCustomerLens(staff: CustomerStaff, finance = false): Custom
  * company-wide data: only staff with company scope (owners today) may read them.
  */
 const COMPANY_WIDE_ONLY = 'Customers is open to company-wide staff only until customers have branches.';
+/** Section refusals for staff who do open Customers. Sections without one use the generic line (for sections later PRs open). */
 const SECTION_REFUSALS: Partial<Record<CustomerSection, string>> = {
 	adjustCredit: 'Adjusting credit needs a manager.',
 };

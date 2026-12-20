@@ -33,7 +33,8 @@ const state = vi.hoisted(() => ({
   staysError: false,
   bookingCustomer: undefined as unknown,
   value: undefined as unknown,
-  valueAccess: undefined as unknown,
+  /** pos/customers:customerLens: undefined while it loads (build loaded lenses with ownerLens). */
+  lens: undefined as unknown,
   valuePage: undefined as unknown,
   valueArgs: [] as unknown[],
   unpaid: undefined as unknown,
@@ -47,7 +48,7 @@ vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
     const name = getFunctionName(query);
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
-    if (name === "pos/customers:customerLens") return [key, state.valueAccess];
+    if (name === "pos/customers:customerLens") return [key, state.lens];
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -128,8 +129,15 @@ import { stayTiming } from "@/components/admin/customers/customer-stays";
 import { BookingGuestCustomer } from "@/components/admin/customers/GuestCustomer";
 import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
+import { customerLens } from "convex/shared/customerLens";
+import { staffCapabilities } from "convex/shared/staffTypes";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import type { StaffAccessView } from "@/components/admin/admin-access";
 
 const phoneContact = { kind: "phone", last4: "4821" };
+/** A full lens as the server builds it for an owner, with service finance unless `finance` is false. */
+const ownerLens = ({ finance = true, approve = true } = {}) =>
+  customerLens({ role: "owner", companyScope: true, capabilities: { ...staffCapabilities("owner"), approve }, finance });
 const value = (extra: Record<string, unknown> = {}) => ({ counted: true, tierSpend: 8640000, tier: "gold", tierAt: null, lifecycle: "active", stays: 2, autoStays: 0, lastStay: "2026-11-14", lastVisit: "2026-11-14", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false, vip: null, ...extra });
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, value: value(), ...extra });
 const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
@@ -154,7 +162,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, lens: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -951,6 +959,27 @@ describe("Customer profile", () => {
   const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
   const checkoutLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("a")].filter((a) => a.textContent?.includes("Open checkout"));
 
+  it("offers Adjust credit to an owner at once (signed-in access until the lens loads), and to approvers by the lens after", async () => {
+    await render();
+    expect(button("Adjust credit")).toBeDefined();
+    state.lens = ownerLens();
+    await render();
+    expect(button("Adjust credit")).toBeDefined();
+  });
+
+  it("hides Adjust credit from a viewer who can't approve, whether the lens has loaded or not", async () => {
+    state.lens = ownerLens({ approve: false });
+    await render();
+    expect(text()).toContain("Nicha Sutham");
+    expect(button("Adjust credit")).toBeUndefined();
+    state.lens = undefined;
+    const access = { email: "desk@example.com", role: "cashier", companyScope: false, branches: [], pendingInvitation: null, marketingInvitation: null, marketingRole: null,
+      cashierRules: { revision: 0 }, capabilities: { ...staffCapabilities("cashier"), marketing: false, staffPay: false } } as unknown as StaffAccessView;
+    await act(async () => root.render(createElement(StaffAccessProvider, { access }, createElement(CustomerProfile, { customerId: "cust_1" }))));
+    expect(text()).toContain("Nicha Sutham");
+    expect(button("Adjust credit")).toBeUndefined();
+  });
+
   it("masks contact until Show contact, then offers call and email links", async () => {
     await render();
     expect(document.querySelector("h2")?.textContent).toBe("Nicha Sutham");
@@ -1293,10 +1322,10 @@ describe("Customer profile", () => {
 
   it("shows the VIP breadcrumb only with current finance access", async () => {
     sessionStorage.setItem("admin:customers:origin", JSON.stringify({ owner: "", today, href: "/admin/customers?view=vip", label: "VIP", row: "cust_1", index: 0 }));
-    state.valueAccess = { finance: false };
+    state.lens = ownerLens({ finance: false });
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a[href*="vip"]')).toBeNull();
-    state.valueAccess = { finance: true };
+    state.lens = ownerLens({ finance: true });
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a[href*="vip"]')?.textContent?.trim()).toBe("VIP");
   });
@@ -1402,7 +1431,7 @@ describe("Customer value", () => {
     const renderVip = () => act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
     await renderVip();
     expect(state.valueArgs).toEqual([]);
-    state.valueAccess = { finance: true };
+    state.lens = ownerLens({ finance: true });
     await renderVip();
     expect(state.valueArgs.at(-1)).toMatchObject({ view: "vip", paginationOpts: { cursor: "vip-page-2" } });
     expect(document.activeElement).toBe(link("Nicha Sutham"));
@@ -1428,7 +1457,7 @@ describe("Customer value", () => {
   });
 
   it("sends a shared VIP link to All when this person has no finance access, so a view stays selected", async () => {
-    state.valueAccess = { finance: false };
+    state.lens = ownerLens({ finance: false });
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
     expect(state.push).toHaveBeenCalledWith("/admin/customers", { onlyWhileOn: "/admin/customers" });
@@ -1468,7 +1497,7 @@ describe("Customer value", () => {
     await openFilters();
     expect(viewOptions().map(viewLabel)).not.toContain("VIP");
     await act(async () => button("Done")!.click());
-    state.valueAccess = { finance: true };
+    state.lens = ownerLens({ finance: true });
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "arriving" })));
     expect(text()).toContain("No customers arrive today.");
