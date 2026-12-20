@@ -1,23 +1,43 @@
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
+import { customerLens, type CustomerLens, type CustomerSection, type CustomerViewer } from '../../shared/customerLens';
 
 /** Customer access and paging rules shared with other domains through pos/model (no ctx, no cycles). */
+
+type CustomerStaff = Omit<CustomerViewer, 'finance'>;
+
+/** The lens for this staff member. `finance`: whether they hold service finance access (readCustomerLens reads it). */
+export function staffCustomerLens(staff: CustomerStaff, finance = false): CustomerLens {
+	return customerLens({ role: staff.role, companyScope: staff.companyScope, capabilities: staff.capabilities, finance });
+}
 
 /**
  * Customers, orders and bookings carry no branch yet, so the standalone Customers pages are
  * company-wide data: only staff with company scope (owners today) may read them.
  */
-export function requireCompanyScope(staff: { companyScope: boolean }) {
-	if (!staff.companyScope) throw new ConvexError('Customers is open to company-wide staff only until customers have branches.');
+const COMPANY_WIDE_ONLY = 'Customers is open to company-wide staff only until customers have branches.';
+const SECTION_REFUSALS: Partial<Record<CustomerSection, string>> = {
+	adjustCredit: 'Adjusting credit needs a manager.',
+};
+
+/**
+ * Refuses unless the lens shows this section. Staff without the Customers pages get today's
+ * company-wide refusal; others get the section's own. Finance needs a Marketing read, so it is
+ * never required here: strip finance fields with readCustomerLens instead.
+ */
+export function requireCustomerSection(staff: CustomerStaff, section: Exclude<CustomerSection, 'finance'>) {
+	const lens = staffCustomerLens(staff);
+	if (lens[section]) return;
+	throw new ConvexError(lens.directory ? SECTION_REFUSALS[section] ?? 'Your role can\'t open this part of a customer.' : COMPANY_WIDE_ONLY);
 }
 
 /**
- * Who may see stays on a customer (linked stays, stay counts moved by a merge): company-wide staff
- * with the customers capability. Shared Checkout profile, merge progress and history hide them otherwise.
+ * Who may see stays on a customer (linked stays, stay counts moved by a merge): the lens's stays.
+ * Shared Checkout profile, merge progress and history hide them otherwise.
  */
-export function canSeeCustomerStays(access: { companyScope: boolean; capabilities: { customers: boolean } }) {
-	return access.companyScope && access.capabilities.customers;
+export function canSeeCustomerStays(access: CustomerStaff) {
+	return staffCustomerLens(access).stays;
 }
 
 /** A merge job or history value without its stay count, for staff who may not see stays. */

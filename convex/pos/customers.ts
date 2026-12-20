@@ -12,7 +12,9 @@ import { valueSummary } from './private/customerValue';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
-import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
+import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCustomerSection, withoutStayCounts } from './private/customerAccess';
+import { readCustomerLens } from './private/customerLensRead';
+import { customerLensValidator } from '../shared/customerLens';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
@@ -30,6 +32,17 @@ const OPEN_BILLS_LIMIT = 20;
 const ORDERS_PAGE_MAX = 50;
 /** Matches the New customer form lists for a typed phone or email. */
 const CONTACT_MATCHES = 10;
+
+/**
+ * Which parts of a customer the signed-in staff member may see (shared/customerLens): flags only, no
+ * customer data, so any desk role can read its own. The server checks the same lens on every read.
+ */
+export const customerLens = staffQuery({
+	capability: 'checkout',
+	args: {},
+	returns: customerLensValidator,
+	handler: async ctx => await readCustomerLens(ctx, ctx.staff),
+});
 
 /** Exact contact search or name search for Checkout, with full contact details. */
 export const browseCustomers = staffQuery({
@@ -51,7 +64,7 @@ export const listCustomers = staffQuery({
 	// `today`: the resort date stay status and lifecycle are worked out for (the directory sends it).
 	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const today = args.today ?? resortTodayIso();
 		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
@@ -84,7 +97,7 @@ export const customerMoney = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'money');
 		const orders = (status: 'paid' | 'void' | 'draft', limit: number) => ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', status).eq('hasItems', true)).order('desc').take(limit + 1);
 		const [paid, voided, open, merging] = await Promise.all([
@@ -123,7 +136,7 @@ export const customerOpenBills = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
@@ -152,7 +165,7 @@ export const contactMatches = staffQuery({
 	capability: 'customers',
 	args: { phone: v.string(), email: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const email = args.email.trim().toLowerCase();
 		const reads = [
 			...phoneLookupDigits(args.phone).map(digits => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', q => q.eq('phoneDigits', digits)).take(CONTACT_MATCHES)),

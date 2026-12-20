@@ -6,7 +6,7 @@ import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
-import { pageSize, requireCompanyScope } from './private/customerAccess';
+import { pageSize, requireCustomerSection } from './private/customerAccess';
 import { addManualFollowUp, chaseActionArg, chaseExpectedArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, staffName } from './private/customerChase';
 import { openTasks } from './private/followUpModel';
 import { CHASE_CLAIM_AFTER_MS, chaseRow, markChaseStale } from './private/customerChaseQueue';
@@ -47,7 +47,7 @@ export const chaseQueue = staffQuery({
 	capability: 'customers',
 	args: { filter: filterArg, today: v.string(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		checkDate(args.today);
 		// Never an end cursor: production Convex would ignore the row cap with one.
@@ -83,7 +83,7 @@ export const customerChase = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), today: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		checkDate(args.today);
 		const row = await chaseRow(ctx, args.customerId);
 		if (!row) return null;
@@ -101,7 +101,7 @@ export const chaseDueCount = staffQuery({
 	capability: 'customers',
 	args: { today: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		checkDate(args.today);
 		// Operational items only: outreach is marketing and doesn't count toward Today.
 		const rows = await ctx.db.query('customerChase').withIndex('by_active_and_opsDue', q => q.eq('active', true).gte('opsDue', '0').lte('opsDue', args.today)).take(COUNT_CAP + 1);
@@ -114,7 +114,7 @@ export const updateChaseItem = staffMutation({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), item: chaseItemArg, expected: chaseExpectedArg, action: chaseActionArg },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		return await changeChaseItem(ctx, await staffName(ctx, ctx.staff.email), args);
 	}
 });
@@ -124,7 +124,7 @@ export const addFollowUp = staffMutation({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), title: v.string(), due: v.string(), assignToMe: v.boolean() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		await addManualFollowUp(ctx, await staffName(ctx, ctx.staff.email), args);
 		return null;
 	}

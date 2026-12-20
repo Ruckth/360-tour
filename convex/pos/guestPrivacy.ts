@@ -12,7 +12,7 @@ import { pointsEntryKind } from '../shared/loyalty';
 import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
 import { resortTodayIso } from '../shared/time';
-import { requireCompanyScope } from './private/customerAccess';
+import { requireCustomerSection } from './private/customerAccess';
 import { syncChase } from './private/followUpModel';
 import { canSeeGuestStay, guestActor, guestOwners, guestPointsSource, linkedGuest, requireLinkedGuest, type LinkedGuest } from './private/guestSession';
 import { readPreferences } from './private/guestPreferences';
@@ -258,7 +258,7 @@ export const requestsForCustomer = staffQuery({
 	args: { customerId: v.id('customers') },
 	returns: v.array(requestView),
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const customer = await ctx.db.get(customerId);
 		if (!customer) return [];
 		const { owners } = await guestOwners(ctx, customer);

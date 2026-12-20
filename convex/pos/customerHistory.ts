@@ -4,7 +4,7 @@ import { isCalendarDate } from '../shared/dates';
 import { resortMidnight } from '../shared/time';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { roundMoney } from '../shared/orderMath';
-import { requireCompanyScope } from './private/customerAccess';
+import { requireCustomerSection } from './private/customerAccess';
 import { ledgerList, ledgerRows, ledgerSummary, ownedBenefits, ownedList, type LedgerRow, type Owner } from './private/customerLedger';
 import type { Doc } from '../_generated/dataModel';
 import { budgetedReads, mergedProfiles } from './private/customerReads';
@@ -23,7 +23,7 @@ export const customerTimeline = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), cursor: v.union(v.string(), v.null()) },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const cursor = parseCursor(args.cursor);
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return { events: [], next: null, partial: false };
@@ -47,7 +47,7 @@ export const customerBalances = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), today: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const now = startOfDay(args.today);
 		const customer = await ctx.db.get(args.customerId);
 		let partial = false;
@@ -96,7 +96,7 @@ export const customerUnpaid = staffQuery({
 	// `today`: the caller's resort date, which a coupon's dates are checked for, so a coupon ending tonight is flagged at midnight.
 	args: { customerId: v.id('customers'), today: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		startOfDay(args.today);
 		const { bills: read, more } = await readUnpaid(ctx, args.customerId, ctx.staff, args.today);
 		const bills = read.map(({ _id, title, due, currency, state, updatedAt }) => ({ _id, title, due, currency, state, updatedAt }));

@@ -47,7 +47,7 @@ vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
     const name = getFunctionName(query);
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
-    if (name === "pos/customerValue:customerValueAccess") return [key, state.valueAccess];
+    if (name === "pos/customers:customerLens") return [key, state.valueAccess];
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
