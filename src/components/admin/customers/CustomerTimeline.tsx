@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { BedDouble, Link2, MessageCircle, Package, Receipt, Sparkles, Ticket, TriangleAlert, UserRound, Wallet } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { orderPath } from "@/components/checkout/checkout-source";
 import { Badge } from "@/components/ui/badge";
@@ -30,14 +30,18 @@ function eventLink(event: TimelineEvent) {
  * A customer's history, newest first, grouped by month: stays, receipts, visits, packages and
  * vouchers, stay links, profile changes, linked chats, including profiles merged into this one. Fixed pages of
  * about 20 with Previous and Next; each page is its own server read below a cursor.
+ * `only="activity"`: profile changes, stay links and chats only (the money rows are on Transactions).
+ * `toolbar` sits beside the heading (the History card's view switch).
  */
-export function CustomerTimeline({ customerId, className, id }: { customerId: Id<"customers">; className?: string; id?: string }) {
+export function CustomerTimeline({ customerId, className, id, only, title = "Timeline", toolbar }: {
+  customerId: Id<"customers">; className?: string; id?: string; only?: "activity"; title?: string; toolbar?: ReactNode;
+}) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   // The cursors of the pages opened so far; the last one is on screen.
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const moved = useRef(false);
-  const page = useQuery(api.pos.customerHistory.customerTimeline, { customerId, cursor: cursors[cursors.length - 1] });
+  const page = useQuery(api.pos.customerHistory.customerTimeline, { customerId, cursor: cursors[cursors.length - 1], ...(only ? { only } : {}) });
   const pageNumber = cursors.length;
   useEffect(() => {
     if (!moved.current || page === undefined) return;
@@ -49,12 +53,15 @@ export function CustomerTimeline({ customerId, className, id }: { customerId: Id
   return (
     <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Timeline</h3>
-        {pageNumber > 1 ? <span className="text-sm text-muted-foreground">Page {pageNumber}</span> : null}
+        <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">{title}</h3>
+        <div className="flex flex-wrap items-center gap-3">
+          {pageNumber > 1 ? <span className="text-sm text-muted-foreground">Page {pageNumber}</span> : null}
+          {toolbar}
+        </div>
       </div>
       {page === undefined ? <SkeletonRows label="Loading history" rows={4} />
         : page.events.length === 0 ? (
-          <EmptyState compact>{pageNumber > 1 ? "Nothing more on this page." : "No history yet. Stays, receipts, visits and package or voucher use show here."}</EmptyState>
+          <EmptyState compact>{pageNumber > 1 ? "Nothing more on this page." : only ? "No activity yet. Profile changes, stay links and chats show here." : "No history yet. Stays, receipts, visits and package or voucher use show here."}</EmptyState>
         ) : (
           <div className="grid gap-4">
             {byMonth(page.events).map((group) => (
@@ -74,7 +81,7 @@ export function CustomerTimeline({ customerId, className, id }: { customerId: Id
         </p>
       ) : null}
       {pageNumber > 1 || page?.next ? (
-        <nav aria-label="Timeline pages" className="flex flex-wrap gap-2">
+        <nav aria-label={`${title} pages`} className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={pageNumber === 1} onClick={() => go(cursors.slice(0, -1))}>Newer</Button>
           <Button variant="outline" disabled={!page?.next} onClick={() => page?.next && go([...cursors, page.next])}>Older</Button>
         </nav>

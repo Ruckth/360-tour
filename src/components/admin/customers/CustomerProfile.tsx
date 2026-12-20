@@ -34,7 +34,7 @@ import { TierCard } from "./TierCard";
 import { CustomerInvites } from "./CustomerInvites";
 import { CustomerChats } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
-import { CustomerTimeline } from "./CustomerTimeline";
+import { CustomerHistoryCard } from "./CustomerHistoryCard";
 import { CustomerTagRow } from "./CustomerTags";
 import { type Balances, balancesHint, balancesText, billText, type Unpaid, unpaidHeadline, unpaidNotes } from "./customer-history";
 import { ValueCard } from "./customer-value";
@@ -301,7 +301,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <InlineErrorBoundary resetKey={profile._id} message="Couldn't load history." renderFallback={(retry) => <Failure className={cn(CARD, "lg:col-span-2")} message="Couldn't load this customer's history." retry={retry} />}>
-          <CustomerTimeline id="activity" key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
+          <CustomerHistoryCard id="activity" key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
         </InlineErrorBoundary>
         <div className="grid content-start gap-4">
           <Section title="Notes">

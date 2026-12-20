@@ -1,0 +1,514 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import type { MutationCtx } from './_generated/server';
+import schema from './schema';
+import { resolveCommerceSettings } from './commerce/model';
+import { trimTransaction, type TransactionRow } from './pos/private/customerTransactions';
+import { customerLens } from './shared/customerLens';
+import { staffCapabilities } from './shared/staffTypes';
+import { roundMoney } from './shared/money';
+import { resortMidnight, resortTodayIso } from './shared/time';
+import { insertFixture } from './testing/completeFixture.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+
+const modules = import.meta.glob('./**/*.ts');
+const DAY = 86_400_000;
+const resortDay = (days = 0) => resortTodayIso(Date.now() + days * DAY);
+const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
+void saleSwitches;
+void paymentsMode;
+const COMPANY_WIDE = 'Customers is open to company-wide staff only until customers have branches.';
+const NOT_THEIRS = 'This row isn\'t on this customer any more';
+
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+async function setup(options: { transactionLimits?: boolean } = {}) {
+	const t = convexTest({ schema, modules, ...options });
+	const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });
+	const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager' });
+	const branchId = await owner.run(ctx => seedTestBranch(ctx));
+	await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'manager@example.com', role: 'manager', branchIds: [branchId] });
+	await manager.mutation(api.auth.staffAccess.claimInvite, {});
+	const ids = await t.run(async ctx => ({
+		propertyId: await ctx.db.insert('properties', {
+			slug: 'pool-villa', name: 'Pool Villa', tagline: 'Private stay', description: '', pricePerNight: 1000000, currency: 'THB', maxGuests: 4,
+			bedrooms: 2, bathrooms: 2, area: 180, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+		}),
+		serviceId: await ctx.db.insert('services', { slug: 'spa', name: 'Spa', description: '', category: 'Spa', durationMin: 60, bufferMin: 0, price: 107000, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 }),
+		staffId: await ctx.db.insert('staff', { name: 'Nok', role: 'Therapist', color: '#abc', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 }),
+	}));
+	/** A customer written directly, so no recompute is queued; `mergedInto` makes it a merged-in profile. */
+	const customer = (name: string, fields: Partial<Doc<'customers'>> = {}) => t.run(ctx => ctx.db.insert('customers', { name, revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1, ...fields }));
+	const stay = (ctx: MutationCtx, customerId: Id<'customers'> | undefined, checkIn: string, fields: Partial<Doc<'bookings'>> = {}) => insertFixture(ctx, 'bookings', {
+		propertyId: ids.propertyId, guestName: 'Guest', guestPhone: '0812345678', checkIn, checkOut: checkIn, guests: 2, nights: 2, subtotal: 400000, discountAmount: 0, total: 400000,
+		currency: 'THB', paymentStatus: 'pending', amountPaid: 0, status: 'confirmed', createdAt: 0, ...(customerId ? { customerId, customerLink: { source: 'staff' as const, at: 1, by: 'owner@example.com' } } : {}), ...fields,
+	});
+	const receipt = (ctx: MutationCtx, customerId: Id<'customers'> | undefined, paidAt: number, fields: Partial<Doc<'orders'>> = {}) =>
+		insertFixture(ctx, 'orders', { ...(customerId ? { customerId } : {}), status: 'paid', hasItems: true, itemCount: 1, total: 100000, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: paidAt, updatedAt: paidAt, paidAt, ...fields });
+	const line = (ctx: MutationCtx, orderId: Id<'orders'>, fields: Partial<Doc<'orderLines'>> = {}) =>
+		insertFixture(ctx, 'orderLines', { orderId, kind: 'extra', name: 'Water', qty: 1, unitPrice: 100000, currency: 'THB', createdAt: 1, ...fields });
+	const tender = (ctx: MutationCtx, orderId: Id<'orders'>, amount: number, method: 'cash' | 'card' = 'cash') =>
+		ctx.db.insert('orderPayments', { orderId, method, amount, idempotencyKey: `${orderId}:${method}:${amount}`, createdBy: 'owner@example.com', createdAt: 1 });
+	/** An open bill of one extra row. */
+	const bill = async (ctx: MutationCtx, customerId: Id<'customers'>, price: number, qty = 1) => {
+		const orderId = await insertFixture(ctx, 'orders', { customerId, status: 'draft', hasItems: true, itemCount: qty, total: price * qty, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: Date.now(), updatedAt: Date.now() });
+		await line(ctx, orderId, { unitPrice: price, qty });
+		return orderId;
+	};
+	const stayPayment = (ctx: MutationCtx, bookingId: Id<'bookings'>, amount: number, fields: Partial<Doc<'bookingPayments'>> = {}) =>
+		ctx.db.insert('bookingPayments', { bookingId, origin: 'online', method: 'card', amount, currency: 'THB', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', refunded: 0, status: 'recorded', ...fields });
+	const visit = (ctx: MutationCtx, end: number, fields: Partial<Doc<'appointments'>>) => insertFixture(ctx, 'appointments', {
+		serviceId: ids.serviceId, staffId: ids.staffId, start: end - 3_600_000, end, blockedUntil: end, guestName: 'Guest', guestPhone: '0800000000', source: 'admin', status: 'completed',
+		paymentStatus: 'unpaid', price: 107000, currency: 'THB', confirmationCode: `APPT-${end}-${Math.random()}`, accessToken: 'test-only', createdAt: 1, ...fields,
+	});
+	const visitPayment = (ctx: MutationCtx, appointmentId: Id<'appointments'>, amount: number, refunded = 0) =>
+		ctx.db.insert('appointmentPayments', { appointmentId, amount, currency: 'THB', method: 'cash', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', idempotencyKey: `pay-${appointmentId}-${amount}`, status: 'recorded', refunded });
+	/** A package grant with one entry per time in `uses`, sold on a receipt at `soldAt`. */
+	const grant = async (ctx: MutationCtx, ownerId: Id<'customers'>, soldAt: number, uses: number[]) => {
+		const orderId = await receipt(ctx, ownerId, soldAt);
+		const lineId = await line(ctx, orderId, { kind: 'package', name: 'Spa 5', unitPrice: 500000 });
+		const packageId = await ctx.db.insert('packages', { name: 'Spa 5', status: 'active', sort: 0, revision: 0 });
+		const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Spa 5', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+		const expiresAt = Date.now() + 100 * DAY;
+		const grantId = await ctx.db.insert('sessionGrants', {
+			ownerId, packageVersionId, branchId, orderId, lineId, contentKey: 'massage', total: uses.length, used: 0, paidUnits: uses.length, goodwillUnits: 0,
+			paidShare: 500000, returnedUnits: 0, expiresAt, issuedTerms: { expiresAt, serviceIds: [], allowTransfer: true }, settingsRevision, terms, revision: 1, grantServiceIds: [],
+		});
+		for (const [index, at] of uses.entries()) {
+			await ctx.db.insert('sessionUses', { grantId, kind: index ? 'use' : 'issue', sourceKey: `u:${grantId}:${index}`, createdAt: at, actor: 'owner', guestFact: 'x', before: { paid: uses.length - index, goodwill: 0 }, after: { paid: uses.length - index - 1, goodwill: 0 } });
+		}
+		return grantId;
+	};
+	/** A gift voucher (or with `credit`, a credit account) with one entry per time in `entries`. */
+	const voucher = async (ctx: MutationCtx, customerId: Id<'customers'>, soldAt: number, entries: number[], credit = false) => {
+		const source = credit ? { kind: 'credit' as const } : await (async () => {
+			const orderId = await receipt(ctx, customerId, soldAt);
+			return { kind: 'sale' as const, orderId, lineId: await line(ctx, orderId, { kind: 'voucher', name: 'Gift voucher', unitPrice: 300000 }) };
+		})();
+		const voucherId = await ctx.db.insert('vouchers', {
+			faceValue: 300000, paidBalance: 300000, goodwillBalance: 0, status: 'active', branchId, customerId, source,
+			issuedExpiresAt: null, effectiveExpiresAt: null, revision: 1, settingsRevision, terms,
+		});
+		for (const [index, at] of entries.entries()) {
+			await ctx.db.insert('voucherEntries', { voucherId, kind: index ? 'spend' : 'issue', sourceKey: `v:${voucherId}:${index}`, createdAt: at, actor: 'owner', guestFact: 'x', before: { paid: 300000 - index, goodwill: 0 }, after: { paid: 299999 - index, goodwill: 0 } });
+		}
+		return voucherId;
+	};
+	type Page = { rows: TransactionRow[]; next: string | null; partial: boolean };
+	const transactions = (customerId: Id<'customers'>, cursor: string | null = null, kind: 'stays' | 'spa' | 'bills' | 'credit' | 'unpaid' | null = null, today = resortDay(0)): Promise<Page> =>
+		owner.query(api.pos.customerHistory.customerTransactions, { customerId, cursor, kind, today });
+	/** Every page, in order, and whether any was partial. */
+	const allRows = async (customerId: Id<'customers'>, kind: Parameters<typeof transactions>[2] = null, today = resortDay(0)) => {
+		const rows: TransactionRow[] = [];
+		let cursor: string | null = null;
+		let partial = false;
+		let pages = 0;
+		do {
+			const page: Page = await transactions(customerId, cursor, kind, today);
+			rows.push(...page.rows);
+			partial ||= page.partial;
+			cursor = page.next;
+			pages++;
+		} while (cursor !== null && pages < 50);
+		return { rows, partial, pages };
+	};
+	const payments = (customerId: Id<'customers'>, kind: 'stay' | 'visit' | 'receipt' | 'bill', id: string) =>
+		owner.query(api.pos.customerHistory.customerTransactionPayments, { customerId, kind, id });
+	return { t, owner, manager, branchId, ...ids, customer, stay, receipt, line, tender, bill, stayPayment, visit, visitPayment, grant, voucher, transactions, allRows, payments };
+}
+
+const moneyOf = (row: TransactionRow) => 'paid' in row ? row : null;
+
+describe('transactions', () => {
+	it('lists money rows newest first, upcoming on top, and leaves profile changes, links and chats to Activity', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const now = Date.now();
+		const seeded = await s.t.run(async ctx => {
+			const upcoming = await s.stay(ctx, mia, resortDay(30), { total: 900000, amountPaid: 270000 });
+			await s.stayPayment(ctx, upcoming, 270000);
+			const past = await s.stay(ctx, mia, resortDay(-10));
+			const soon = await s.visit(ctx, now + 5 * DAY, { reportCustomerId: mia, status: 'booked' });
+			const done = await s.visit(ctx, now - 2 * DAY, { reportCustomerId: mia, amountPaid: 107000, paymentStatus: 'paid' });
+			await s.visitPayment(ctx, done, 107000, 7000);
+			const openBill = await s.bill(ctx, mia, 45000, 2);
+			const paid = await s.receipt(ctx, mia, now - DAY, { receiptNumber: 12 });
+			await s.tender(ctx, paid, 100000);
+			await s.voucher(ctx, mia, now - 20 * DAY, [now - 20 * DAY, now - 3 * DAY]);
+			await ctx.db.insert('conversations', { channel: 'web', visitorId: 'v', createdAt: now, customerId: mia });
+			await ctx.db.insert('recordChanges', { entityType: 'customer', entityId: mia, kind: 'edited', recordedAt: now, effectiveAt: now, actor: 'owner@example.com' });
+			return { upcoming, past, soon, done, openBill, paid };
+		});
+		const { rows, partial } = await s.allRows(mia);
+		expect(partial).toBe(false);
+		const times = rows.map(row => row.at);
+		expect(times).toEqual([...times].sort((a, b) => b - a));
+		expect(rows[0]).toMatchObject({ kind: 'stay', key: seeded.upcoming, status: 'deposit', amount: 900000, paid: 270000, inSpend: true, onBill: null });
+		expect(rows[1]).toMatchObject({ kind: 'visit', key: seeded.soon, status: 'upcoming', visitStatus: 'booked', amount: 107000, paid: 0 });
+		expect(new Set(rows.map(row => row.kind))).toEqual(new Set(['stay', 'visit', 'bill', 'receipt', 'voucher']));
+		expect(rows.find(row => row.key === seeded.openBill)).toMatchObject({ kind: 'bill', amount: 90000, paid: 0, due: 90000, billState: 'due', inUnpaid: true, status: 'unpaid', inSpend: false });
+		expect(rows.find(row => row.key === seeded.paid)).toMatchObject({ kind: 'receipt', title: 'Receipt R-000012', amount: 100000, paid: 100000, status: 'paid', inSpend: true });
+		expect(rows.find(row => row.key === seeded.done)).toMatchObject({ kind: 'visit', status: 'partRefunded', paid: 100000, visitStatus: 'completed' });
+		expect(rows.find(row => row.key === seeded.past)).toMatchObject({ kind: 'stay', status: 'noPayment', amount: 400000, paid: 0 });
+		// Ledger rows carry no money: the sale is on its receipt.
+		const ledger = rows.filter(row => row.kind === 'voucher');
+		expect(ledger).toHaveLength(2);
+		for (const row of ledger) expect(Object.keys(row)).not.toEqual(expect.arrayContaining(['amount']));
+
+		// Activity is the rest of the timeline: no money rows.
+		const activity = await s.owner.query(api.pos.customerHistory.customerTimeline, { customerId: mia, cursor: null, only: 'activity' });
+		expect(new Set(activity.events.map(event => event.kind))).toEqual(new Set(['profile', 'chat']));
+		// Each filter shows its own rows.
+		const kinds = async (kind: Parameters<typeof s.transactions>[2]) => (await s.allRows(mia, kind)).rows.map(row => row.kind);
+		expect(await kinds('stays')).toEqual(['stay', 'stay']);
+		expect(await kinds('spa')).toEqual(['visit', 'visit']);
+		expect(new Set(await kinds('bills'))).toEqual(new Set(['bill', 'receipt']));
+		expect(await kinds('credit')).toEqual(['voucher', 'voucher']);
+		expect(await kinds('unpaid')).toEqual(['bill']);
+	});
+
+	it('follows the money rule: a stay on a bill carries none and names it, a bill with no payer gives the stay its share', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const other = await s.customer('Other payer');
+		const now = Date.now();
+		const seeded = await s.t.run(async ctx => {
+			// Paid on Mia's own receipt: the receipt carries it all.
+			const onMine = await s.stay(ctx, mia, resortDay(-20), { amountPaid: 400000 });
+			const mine = await s.receipt(ctx, mia, now - 19 * DAY, { total: 400000, receiptNumber: 1 });
+			await s.line(ctx, mine, { kind: 'booking', name: 'Stay', unitPrice: 400000, bookingId: onMine });
+			await s.tender(ctx, mine, 400000);
+			await s.stayPayment(ctx, onMine, 400000, { origin: 'pos', method: 'order', orderId: mine });
+			// Paid by another customer: neither row is Mia's money.
+			const byOther = await s.stay(ctx, mia, resortDay(-40), { amountPaid: 400000 });
+			const theirs = await s.receipt(ctx, other, now - 39 * DAY, { total: 400000, receiptNumber: 2 });
+			await s.line(ctx, theirs, { kind: 'booking', name: 'Stay', unitPrice: 400000, bookingId: byOther });
+			await s.tender(ctx, theirs, 400000);
+			await s.stayPayment(ctx, byOther, 400000, { origin: 'pos', method: 'order', orderId: theirs });
+			// A bill with no payer that paid only this stay: the stay gets its share and the bill's other money.
+			const payerless = await s.stay(ctx, mia, resortDay(-60), { amountPaid: 400000 });
+			const nobody = await s.receipt(ctx, undefined, now - 59 * DAY, { total: 450000, receiptNumber: 3 });
+			await s.line(ctx, nobody, { kind: 'booking', name: 'Stay', unitPrice: 400000, bookingId: payerless });
+			await s.line(ctx, nobody, { name: 'Dinner', unitPrice: 50000 });
+			await s.tender(ctx, nobody, 450000);
+			await s.stayPayment(ctx, payerless, 400000, { origin: 'pos', method: 'order', orderId: nobody });
+			return { onMine, mine, byOther, theirs, payerless, nobody };
+		});
+		const { rows } = await s.allRows(mia);
+		expect(rows.find(row => row.key === seeded.onMine)).toMatchObject({ kind: 'stay', status: 'onBill', amount: null, paid: null, onBill: { orderId: seeded.mine, title: 'Receipt R-000001' } });
+		expect(rows.find(row => row.key === seeded.mine)).toMatchObject({ kind: 'receipt', amount: 400000, paid: 400000, inSpend: true });
+		expect(rows.find(row => row.key === seeded.byOther)).toMatchObject({ status: 'onBill', amount: null, paid: null, onBill: { orderId: seeded.theirs } });
+		expect(rows.some(row => row.key === seeded.theirs)).toBe(false);
+		expect(rows.find(row => row.key === seeded.payerless)).toMatchObject({ status: 'onBill', amount: null, paid: 450000, inSpend: true, onBill: { orderId: seeded.nobody } });
+		await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
+		const spend = (await s.t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique()))!.spend;
+		expect(spend).toBe(850000);
+		expect(rows.reduce((sum, row) => sum + (row.kind !== 'bill' && 'inSpend' in row && row.inSpend ? row.paid ?? 0 : 0), 0)).toBe(spend);
+	});
+
+	it('shows other currencies without counting them, as the Money card does', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		await s.t.run(async ctx => {
+			const usd = await s.receipt(ctx, mia, Date.now() - DAY, { currency: 'USD', total: 5000 });
+			await s.tender(ctx, usd, 5000);
+		});
+		const { rows } = await s.allRows(mia);
+		expect(rows).toEqual([expect.objectContaining({ kind: 'receipt', currency: 'USD', amount: 5000, paid: 5000, inSpend: false })]);
+	});
+
+	it('pages across every source at one instant, each row once, none skipped', { timeout: 60_000 }, async () => {
+		const instant = resortMidnight(resortDay(-3));
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(instant - 3_600_000);
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		// Another customer's bill first, so the order counter exists and the next order is the first row written at the instant.
+		await s.t.run(async ctx => s.bill(ctx, await ctx.db.insert('customers', { name: 'Counter', createdBy: 'x', createdAt: 1, updatedAt: 1 }), 100));
+		// The open bill's time is its `_creationTime`: insert it exactly at the instant every other row shares.
+		vi.setSystemTime(instant);
+		const billId = await s.t.run(ctx => s.bill(ctx, mia, 10000));
+		await s.t.run(async ctx => {
+			const day = resortTodayIso(instant);
+			const times = Array.from({ length: 22 }, () => instant);
+			for (let i = 0; i < 22; i++) {
+				await s.stay(ctx, mia, day);
+				await s.receipt(ctx, mia, instant);
+				await s.visit(ctx, instant, { reportCustomerId: mia, status: i % 2 ? 'completed' : 'booked' });
+			}
+			await s.grant(ctx, mia, instant - 9 * DAY, times);
+			await s.voucher(ctx, mia, instant - 8 * DAY, times);
+			await s.voucher(ctx, mia, instant - 7 * DAY, times, true);
+		});
+		const all = await s.allRows(mia);
+		expect(all.partial).toBe(false);
+		const keys = all.rows.map(row => row.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		const at = (rows: TransactionRow[]) => rows.filter(row => row.at === instant);
+		// 22 stays, receipts, visits, package uses, voucher and credit entries, and the bill, all at the instant.
+		expect(at(all.rows)).toHaveLength(22 * 6 + 1);
+		expect(all.rows.find(row => row.key === billId)).toMatchObject({ kind: 'bill', at: instant });
+		// The two sale receipts are earlier.
+		expect(all.rows).toHaveLength(22 * 6 + 1 + 2);
+		expect(all.pages).toBeGreaterThanOrEqual(7);
+		for (const [kind, expected] of [['stays', ['stay']], ['spa', ['visit']], ['bills', ['bill', 'receipt']], ['credit', ['package', 'voucher', 'credit']], ['unpaid', ['bill']]] as const) {
+			const filtered = await s.allRows(mia, kind);
+			expect(filtered.partial).toBe(false);
+			expect(filtered.rows.map(row => row.key)).toEqual(all.rows.filter(row => (expected as readonly string[]).includes(row.kind)).map(row => row.key));
+		}
+	});
+
+	it('includes profiles merged in through the merge chain, naming them', async () => {
+		const s = await setup();
+		const kept = await s.customer('Mia');
+		const middle = await s.customer('Mia B', { mergedInto: kept, mergedAt: 1, archivedAt: 1 });
+		const first = await s.customer('Mia A', { mergedInto: middle, mergedAt: 1, archivedAt: 1 });
+		const visitId = await s.t.run(async ctx => {
+			const id = await s.visit(ctx, Date.now() - DAY, { attendeeId: first, amountPaid: 107000, paymentStatus: 'paid' });
+			await s.visitPayment(ctx, id, 107000);
+			return id;
+		});
+		const { rows } = await s.allRows(kept);
+		expect(rows).toEqual([expect.objectContaining({ kind: 'visit', key: visitId, from: 'Mia A', paid: 107000, inSpend: true })]);
+		expect((await s.payments(kept, 'visit', visitId)).payments).toEqual([expect.objectContaining({ type: 'payment', method: 'cash', amount: 107000 })]);
+		// The middle profile's chain holds the first one too, but not the kept profile's own rows.
+		expect((await s.payments(middle, 'visit', visitId)).payments).toHaveLength(1);
+	});
+
+	it("reads the kept profile's own rows first, so a merge tree that uses up the budget still shows them and says the page is partial", async () => {
+		const s = await setup();
+		const root = await s.customer('Kept');
+		const receiptId = await s.t.run(async ctx => {
+			const orderId = await s.receipt(ctx, root, Date.now() - DAY, { receiptNumber: 7 });
+			await s.tender(ctx, orderId, 100000);
+			const notes = 'x'.repeat(60_000);
+			const alias = (into: Id<'customers'>, i: number) => ctx.db.insert('customers', { name: `Alias ${i}`, notes, revision: 1, mergedInto: into, mergedAt: 1, archivedAt: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+			const first = await alias(root, 0);
+			for (let i = 1; i < 75; i++) await alias(root, i);
+			for (let i = 75; i < 150; i++) await alias(first, i);
+			return orderId;
+		});
+		const page = await s.transactions(root);
+		expect(page.partial).toBe(true);
+		// Discovery spent the budget, so the receipt is listed with its money unread and never counted.
+		expect(page.rows.find(row => row.key === receiptId)).toMatchObject({ kind: 'receipt', amount: 100000, paid: null, inSpend: false, status: 'unread' });
+	});
+
+	it('is for company-wide staff, and refuses a cursor from another view', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		await expect(s.manager.query(api.pos.customerHistory.customerTransactions, { customerId: mia, cursor: null, kind: null, today: resortDay(0) })).rejects.toThrow(COMPANY_WIDE);
+		await expect(s.manager.query(api.pos.customerHistory.customerTransactionPayments, { customerId: mia, kind: 'receipt', id: 'x' })).rejects.toThrow(COMPANY_WIDE);
+		await expect(s.t.query(api.pos.customerHistory.customerTransactions, { customerId: mia, cursor: null, kind: null, today: resortDay(0) })).rejects.toThrow();
+		await expect(s.transactions(mia, null, null, 'tomorrow')).rejects.toThrow('Invalid date');
+		// Transactions accept their own source names; the whole timeline still refuses them.
+		const bill = `[1,1,"c-bill:${mia}"]`, booked = `[1,1,"d-report:booked:${mia}"]`;
+		await expect(s.transactions(mia, bill)).resolves.toMatchObject({ rows: [] });
+		await expect(s.transactions(mia, booked)).resolves.toMatchObject({ rows: [] });
+		for (const cursor of [bill, booked]) await expect(s.owner.query(api.pos.customerHistory.customerTimeline, { customerId: mia, cursor })).rejects.toThrow('This page link is out of date');
+	});
+});
+
+describe('trimming', () => {
+	const head = { key: 'k', at: 1, from: null };
+	const money = { currency: 'THB', amount: 1000, paid: 400, inSpend: true, status: 'deposit' as const, onBill: null };
+	const rows: TransactionRow[] = [
+		{ kind: 'stay', ...head, ...money, bookingId: 'b' as Id<'bookings'>, property: 'Villa', checkIn: '2026-12-01', checkOut: '2026-12-03', nights: 2, bookingStatus: 'confirmed', stayStatus: null },
+		{ kind: 'bill', ...head, ...money, status: 'unpaid', inSpend: false, orderId: 'o' as Id<'orders'>, title: 'Order #4', due: 600, billState: 'due', inUnpaid: true },
+		{ kind: 'receipt', ...head, ...money, status: 'paid', orderId: 'o' as Id<'orders'>, title: 'Receipt R-000001', voided: false, noMoneyReceived: false, refunded: 0 },
+		{ kind: 'visit', ...head, ...money, appointmentId: 'a' as Id<'appointments'>, service: 'Massage', staff: 'Nok', visitStatus: 'completed' },
+		{ kind: 'credit', ...head, change: 'issue', label: 'Credit', before: 0, after: 500, reason: null },
+	];
+	// No role has the Customers pages without money today, so the lens is built with directory and without money.
+	const owner = customerLens({ role: 'owner', companyScope: true, capabilities: staffCapabilities('owner'), finance: false });
+	const frontDesk = { ...owner, money: false };
+
+	it('removes amount, paid and refunded entirely for a viewer without money, keeping what is due on open bills', () => {
+		expect(frontDesk).toMatchObject({ directory: true, money: false });
+		for (const row of rows) {
+			const trimmed = trimTransaction(row, frontDesk);
+			for (const field of ['amount', 'paid', 'refunded']) expect(field in trimmed).toBe(false);
+			expect(JSON.parse(JSON.stringify(trimmed))).toEqual(trimmed);
+		}
+		expect(trimTransaction(rows[1], frontDesk)).toMatchObject({ kind: 'bill', due: 600, status: 'unpaid', inUnpaid: true });
+		expect(trimTransaction(rows[0], frontDesk)).toMatchObject({ status: 'deposit', currency: 'THB' });
+	});
+
+	it('keeps every field for a viewer with money', () => {
+		expect(owner.money).toBe(true);
+		for (const row of rows) expect(trimTransaction(row, owner)).toBe(row);
+	});
+});
+
+describe('payments under a row', () => {
+	it("lists a row's payments and refunds, names voucher tenders only by method, and refuses rows of other customers", async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const other = await s.customer('Somebody else');
+		const now = Date.now();
+		const seeded = await s.t.run(async ctx => {
+			const orderId = await s.receipt(ctx, mia, now - DAY, { total: 150000 });
+			const lineId = await s.line(ctx, orderId, { unitPrice: 150000 });
+			await s.tender(ctx, orderId, 100000);
+			const voucherId = await s.voucher(ctx, mia, now - 30 * DAY, [now - 30 * DAY]);
+			await ctx.db.insert('orderPayments', { orderId, method: 'voucher', voucherId, amount: 50000, idempotencyKey: `${orderId}:voucher`, createdBy: 'owner@example.com', createdAt: 2 });
+			await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 20000, currency: 'THB', reason: 'Cold soup', idempotencyKey: `refund:${orderId}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 3, businessDate: resortDay(0) });
+			const bookingId = await s.stay(ctx, mia, resortDay(-5), { amountPaid: 120000 });
+			await s.stayPayment(ctx, bookingId, 120000, { refunded: 20000, effectiveAt: 5 });
+			await ctx.db.insert('bookingRefunds', { bookingId, amount: 20000, currency: 'THB', method: 'card', reason: 'Late check-in', context: 'credit', effectiveAt: 6, recordedAt: 6, recordedBy: 'seed', idempotencyKey: `r-${bookingId}`, netBefore: 120000, netAfter: 100000 });
+			const theirStay = await s.stay(ctx, other, resortDay(-5));
+			const theirVisit = await s.visit(ctx, now - DAY, { reportCustomerId: other });
+			const theirBill = await s.bill(ctx, other, 1000);
+			return { orderId, voucherId, bookingId, theirStay, theirVisit, theirBill };
+		});
+		const receipt = await s.payments(mia, 'receipt', seeded.orderId);
+		expect(receipt.payments.map(row => [row.type, row.method, row.amount])).toEqual([['payment', 'cash', 100000], ['payment', 'voucher', 50000], ['refund', 'cash', 20000]]);
+		expect(JSON.stringify(receipt)).not.toContain(seeded.voucherId);
+		expect(receipt.more).toBe(false);
+		const stay = await s.payments(mia, 'stay', seeded.bookingId);
+		expect(stay.payments).toEqual([
+			expect.objectContaining({ type: 'payment', method: 'card', amount: 120000, refunded: 20000, cancelled: false, onBill: null }),
+			expect.objectContaining({ type: 'refund', method: 'card', amount: 20000, note: 'Late check-in' }),
+		]);
+		// Another customer's rows, and ids of the wrong table, are refused before their money is read.
+		await expect(s.payments(mia, 'stay', seeded.theirStay)).rejects.toThrow(NOT_THEIRS);
+		await expect(s.payments(mia, 'visit', seeded.theirVisit)).rejects.toThrow(NOT_THEIRS);
+		await expect(s.payments(mia, 'bill', seeded.theirBill)).rejects.toThrow(NOT_THEIRS);
+		await expect(s.payments(mia, 'stay', seeded.orderId)).rejects.toThrow(NOT_THEIRS);
+		await expect(s.payments(mia, 'receipt', 'not-an-id')).rejects.toThrow(NOT_THEIRS);
+		// A merged-in profile's chain doesn't reach the profile it went into.
+		const alias = await s.customer('Mia old', { mergedInto: mia, mergedAt: 1, archivedAt: 1 });
+		await expect(s.payments(alias, 'receipt', seeded.orderId)).rejects.toThrow(NOT_THEIRS);
+	});
+});
+
+/** A small deterministic generator (mulberry32), so every run builds the same 200 histories. */
+function random(seed: number) {
+	let state = seed >>> 0;
+	const next = () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let value = state;
+		value = Math.imul(value ^ (value >>> 15), value | 1);
+		value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+		return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+	};
+	const int = (min: number, max: number) => min + Math.floor(next() * (max - min + 1));
+	const pick = <T>(items: readonly T[]) => items[int(0, items.length - 1)];
+	/** A whole-baht amount in satang. */
+	const money = (min: number, max: number) => int(min, max) * 100;
+	return { next, int, pick, money, chance: (odds: number) => next() < odds };
+}
+
+describe('adds up', () => {
+	it('Paid adds up to lifetime spend and open bills to Unpaid, on 200 seeded random histories', { timeout: 300_000 }, async () => {
+		const s = await setup();
+		const rng = random(20261220);
+		const now = Date.now();
+		const today = resortDay(0);
+		const VISIT_STATUSES = ['booked', 'arrived', 'in_service', 'completed', 'cancelled', 'no_show'] as const;
+		/** How many histories exercised each part of the rule, so the generator can't drift into testing nothing. */
+		const seen = { spend: 0, unpaid: 0, payerless: 0, onBill: 0, merged: 0, refunded: 0, voided: 0 };
+		for (let run = 0; run < 200; run++) {
+			const mia = await s.customer(`Guest ${run}`);
+			const other = await s.customer(`Payer ${run}`);
+			const alias = rng.chance(0.3) ? await s.customer(`Guest ${run} old`, { mergedInto: mia, mergedAt: 1, archivedAt: 1 }) : null;
+			await s.t.run(async ctx => {
+				// Stays: paid directly (with refunds), on Mia's bill, on another payer's bill, or on a bill with no payer.
+				for (let i = rng.int(0, 3); i > 0; i--) {
+					const total = rng.money(1000, 9000);
+					const checkIn = resortDay(rng.int(-300, 60));
+					const status = rng.chance(0.15) ? 'cancelled' as const : 'confirmed' as const;
+					const how = rng.pick(['direct', 'direct', 'mine', 'other', 'payerless', 'none'] as const);
+					const bookingId = await s.stay(ctx, mia, checkIn, { total, subtotal: total, status });
+					if (how === 'none') continue;
+					if (how === 'direct') {
+						let paid = 0, refunded = 0;
+						for (let p = rng.int(1, 2); p > 0; p--) {
+							const amount = rng.money(100, total / 200);
+							const back = rng.chance(0.3) ? rng.money(0, amount / 200) : 0;
+							await s.stayPayment(ctx, bookingId, amount, { refunded: back, origin: rng.pick(['online', 'manual'] as const), status: rng.chance(0.1) ? 'cancelled' : 'recorded' });
+							paid += amount;
+							refunded += back;
+						}
+						if (rng.chance(0.2)) {
+							const older = rng.money(0, 50);
+							await ctx.db.insert('bookingRefunds', { bookingId, amount: older, currency: 'THB', method: 'cash', reason: 'Old refund', context: 'cancellation', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', idempotencyKey: `old-${bookingId}`, netBefore: paid, netAfter: paid - older });
+							refunded += older;
+						}
+						await ctx.db.patch(bookingId, { amountPaid: paid, amountRefunded: refunded });
+						continue;
+					}
+					const extra = rng.chance(0.5) ? rng.money(100, 2000) : 0;
+					const payer = how === 'mine' ? mia : how === 'other' ? other : undefined;
+					const orderId = await s.receipt(ctx, payer, now - rng.int(1, 300) * DAY, { total: total + extra });
+					await s.line(ctx, orderId, { kind: 'booking', name: 'Stay', unitPrice: total, bookingId });
+					if (extra) await s.line(ctx, orderId, { name: 'Dinner', unitPrice: extra });
+					await s.tender(ctx, orderId, total + extra);
+					await s.stayPayment(ctx, bookingId, total, { origin: 'pos', method: 'order', orderId });
+					await ctx.db.patch(bookingId, { amountPaid: total });
+				}
+				// Receipts Mia paid: some partly refunded, some voided with or without money received.
+				for (let i = rng.int(0, 4); i > 0; i--) {
+					const total = rng.money(100, 5000);
+					const voided = rng.chance(0.15);
+					const orderId = await s.receipt(ctx, mia, now - rng.int(0, 300) * DAY - rng.int(0, DAY), { total, ...(voided ? { status: 'void' as const, voidUnreceived: rng.chance(0.5) } : {}) });
+					const lineId = await s.line(ctx, orderId, { unitPrice: total, kind: rng.pick(['extra', 'service'] as const) });
+					const card = rng.chance(0.5) ? rng.money(0, total / 200) : 0;
+					if (card) await s.tender(ctx, orderId, card, 'card');
+					await s.tender(ctx, orderId, total - card);
+					if (rng.chance(0.3)) {
+						await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: voided ? total : rng.money(1, total / 100), currency: 'THB', reason: 'Refund', idempotencyKey: `refund:${orderId}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 2, businessDate: today });
+					}
+				}
+				// Visits of every status, Mia's or her merged-in profile's: some paid at the desk (partly refunded), some on a bill.
+				for (let i = rng.int(0, 3); i > 0; i--) {
+					const price = rng.money(500, 3000);
+					const owner = alias && rng.chance(0.5) ? alias : mia;
+					const status = rng.pick(VISIT_STATUSES);
+					const end = now + rng.int(-200, 30) * DAY;
+					const who = rng.chance(0.5) ? { attendeeId: owner } : { reportCustomerId: owner };
+					const appointmentId = await s.visit(ctx, end, { ...who, status, price, paymentStatus: 'unpaid', amountPaid: 0 });
+					if (rng.chance(0.6)) {
+						const amount = rng.money(100, price / 100);
+						const back = rng.chance(0.3) ? rng.money(0, amount / 100) : 0;
+						await s.visitPayment(ctx, appointmentId, amount, back);
+						await ctx.db.patch(appointmentId, { amountPaid: amount, amountRefunded: back, paymentStatus: 'paid' });
+					} else if (rng.chance(0.4)) {
+						const orderId = await s.receipt(ctx, mia, end, { total: price });
+						await s.line(ctx, orderId, { kind: 'service', name: 'Massage', unitPrice: price, appointmentId });
+						await s.tender(ctx, orderId, price);
+					}
+				}
+				// Open bills.
+				for (let i = rng.int(0, 2); i > 0; i--) await s.bill(ctx, mia, rng.money(50, 3000), rng.int(1, 3));
+				// Package and voucher changes carry no money of their own.
+				if (rng.chance(0.2)) await s.voucher(ctx, mia, now - rng.int(1, 100) * DAY, [now - rng.int(1, 100) * DAY]);
+			});
+			await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
+			const metrics = (await s.t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique()))!;
+			const { rows, partial } = await s.allRows(mia, null, today);
+			const unpaid = await s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId: mia, today });
+			const context = `history ${run}`;
+			expect(partial, context).toBe(false);
+			expect(metrics.partial, context).toBe(false);
+			const paid = roundMoney(rows.reduce((sum, row) => sum + (row.kind !== 'bill' && 'inSpend' in row && row.inSpend ? moneyOf(row)?.paid ?? 0 : 0), 0));
+			expect(roundMoney(Math.max(0, paid)), context).toBe(metrics.spend);
+			const bills = rows.filter(row => row.kind === 'bill');
+			const owed = roundMoney(bills.reduce((sum, row) => sum + (row.kind === 'bill' && row.inUnpaid ? (row.amount ?? 0) - (row.paid ?? 0) : 0), 0));
+			expect(owed, context).toBe(unpaid.total);
+			expect(bills.length, context).toBe(unpaid.bills.length);
+			const statuses = new Set(rows.map(row => 'status' in row ? row.status : null));
+			if (metrics.spend > 0) seen.spend++;
+			if (unpaid.total > 0) seen.unpaid++;
+			if (rows.some(row => row.kind === 'stay' && row.onBill && row.paid)) seen.payerless++;
+			if (statuses.has('onBill')) seen.onBill++;
+			if (rows.some(row => row.from !== null)) seen.merged++;
+			if (statuses.has('partRefunded') || statuses.has('refunded')) seen.refunded++;
+			if (statuses.has('void')) seen.voided++;
+		}
+		for (const count of Object.values(seen)) expect(count).toBeGreaterThanOrEqual(10);
+	});
+});
