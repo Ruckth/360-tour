@@ -211,8 +211,8 @@ describe('adding and removing tags', () => {
 		expect(await s.listed()).toEqual([['Honeymoon', 0]]);
 		const rows = (await s.history(customerId)).filter(row => row.kind.startsWith('tag'));
 		expect(rows.map(row => [row.kind, row.actor, row.before, row.after])).toEqual([
-			['tag_added', 'owner@example.com', undefined, { tagId, name: 'Honeymoon' }],
-			['tag_removed', 'owner@example.com', { tagId, name: 'Honeymoon' }, undefined],
+			['tag_added', 'owner@example.com', undefined, { tagId, tag: 'Honeymoon' }],
+			['tag_removed', 'owner@example.com', { tagId, tag: 'Honeymoon' }, undefined],
 		]);
 		const timeline = await s.owner.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null });
 		expect(timeline.events.filter(event => event.kind === 'profile' && event.change.startsWith('tag'))).toEqual([
@@ -362,8 +362,8 @@ describe('customer merge and tags', () => {
 		const timeline = await s.owner.query(api.pos.customerHistory.customerTimeline, { customerId: kept, cursor: null });
 		expect(timeline.events.find(event => event.kind === 'profile' && event.change === 'tags_not_moved')).toMatchObject({ tags: (row.after.tags as { name: string }[]).map(item => item.name) });
 		// Counts follow: every tag is on exactly the customers that carry it.
-		const counts = Object.fromEntries(await s.listed());
-		expect(Object.values(counts).reduce((sum, count) => sum + Number(count), 0)).toBe(TAGS_PER_CUSTOMER);
+		const counts = (await s.owner.query(api.pos.customerTags.listTags, {})).map(item => item.customers);
+		expect(counts.reduce((sum, count) => sum + count, 0)).toBe(TAGS_PER_CUSTOMER);
 	});
 
 	it('resumes the tags stage in a later batch against the shrinking source index', async () => {

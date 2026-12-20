@@ -154,7 +154,7 @@ function businessFields(value: unknown, previous?: unknown): string {
   if (previous && typeof previous === "object") for (const key of ["phone", "email", "notes"]) {
     if (key in previous && !Object.hasOwn(record, key)) record[key] = null;
   }
-  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved", movedBookings: "Stays moved" };
+  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved", movedBookings: "Stays moved", tag: "Tag" };
   const fields = Object.entries(labels).filter(([key]) => Object.hasOwn(record, key)).map(([key, label]) => `${label}: ${record[key] === null || record[key] === undefined || record[key] === "" ? "Cleared" : typeof record[key] === "boolean" ? record[key] ? "Yes" : "No" : String(record[key])}`);
   for (const [key, label] of [["source", "Source"], ["destination", "Kept customer"]]) {
     const details = businessFields(record[key]);

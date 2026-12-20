@@ -35,6 +35,7 @@ import { CustomerInvites } from "./CustomerInvites";
 import { CustomerChats } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
+import { CustomerTagRow } from "./CustomerTags";
 import { type Balances, balancesHint, balancesText, billText, type Unpaid, unpaidHeadline, unpaidNotes } from "./customer-history";
 import { ValueCard } from "./customer-value";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, readOrigin, TOUCH, viewPath } from "./customer-ui";
@@ -231,6 +232,12 @@ function Profile({ profile }: { profile: CustomerDetail }) {
               </Button>
             ) : null}
           </div>
+          {/* Tags (Customers redesign PR 2); a merged profile's tags moved to the kept customer. */}
+          {merged ? null : (
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load tags." renderFallback={() => <p className="text-xs text-muted-foreground">Couldn&apos;t load tags.</p>}>
+              <CustomerTagRow customerId={profile._id} editable={!archived} toast={toast} className="mt-1" />
+            </InlineErrorBoundary>
+          )}
         </div>
         {merged ? null : (
           <div className="col-span-2 flex flex-wrap items-center gap-2 max-sm:contents lg:col-span-1 lg:justify-end">

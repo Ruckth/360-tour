@@ -48,6 +48,7 @@ import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$local
 import { Route as AdminCheckoutIndexRouteImport } from './routes/admin.checkout.index'
 import { Route as AdminCustomersIndexRouteImport } from './routes/admin.customers.index'
 import { Route as AdminCustomersIdRouteImport } from './routes/admin.customers.$id'
+import { Route as AdminCustomersTagsRouteImport } from './routes/admin.customers.tags'
 import { Route as AdminHotelIndexRouteImport } from './routes/admin.hotel.index'
 import { Route as AdminHotelStayAddonsRouteImport } from './routes/admin.hotel.stay-addons'
 import { Route as AdminMarketingIndexRouteImport } from './routes/admin.marketing.index'
@@ -303,6 +304,11 @@ const AdminCustomersIndexRoute = AdminCustomersIndexRouteImport.update({
 const AdminCustomersIdRoute = AdminCustomersIdRouteImport.update({
   id: '/customers/$id',
   path: '/customers/$id',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCustomersTagsRoute = AdminCustomersTagsRouteImport.update({
+  id: '/customers/tags',
+  path: '/customers/tags',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminHotelIndexRoute = AdminHotelIndexRouteImport.update({
@@ -634,6 +640,7 @@ export interface FileRoutesByFullPath {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -721,6 +728,7 @@ export interface FileRoutesByTo {
   '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -816,6 +824,7 @@ export interface FileRoutesById {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -912,6 +921,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -999,6 +1009,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment'
     | '/{-$locale}'
     | '/admin/customers/$id'
+    | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -1093,6 +1104,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -1456,6 +1468,13 @@ declare module '@tanstack/react-router' {
       path: '/customers/$id'
       fullPath: '/admin/customers/$id'
       preLoaderRoute: typeof AdminCustomersIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/customers/tags': {
+      id: '/admin/customers/tags'
+      path: '/customers/tags'
+      fullPath: '/admin/customers/tags'
+      preLoaderRoute: typeof AdminCustomersTagsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/hotel/': {
@@ -1944,6 +1963,7 @@ interface AdminRouteChildren {
   AdminTransfersRoute: typeof AdminTransfersRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCustomersIdRoute: typeof AdminCustomersIdRoute
+  AdminCustomersTagsRoute: typeof AdminCustomersTagsRoute
   AdminPropertiesIdRoute: typeof AdminPropertiesIdRoute
   AdminReceiptOrderIdRoute: typeof AdminReceiptOrderIdRoute
   AdminCheckoutIndexRoute: typeof AdminCheckoutIndexRoute
@@ -1966,6 +1986,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTransfersRoute: AdminTransfersRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCustomersIdRoute: AdminCustomersIdRoute,
+  AdminCustomersTagsRoute: AdminCustomersTagsRoute,
   AdminPropertiesIdRoute: AdminPropertiesIdRoute,
   AdminReceiptOrderIdRoute: AdminReceiptOrderIdRoute,
   AdminCheckoutIndexRoute: AdminCheckoutIndexRoute,

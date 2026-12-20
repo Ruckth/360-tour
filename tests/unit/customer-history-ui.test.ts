@@ -125,6 +125,15 @@ describe("Timeline", () => {
     expect(eventText({ ...merge, from: null }).title).toBe("Mia A merged into this profile");
   });
 
+  it("words tag changes with the tag's name, and names tags a merge couldn't move", () => {
+    const row = { kind: "profile" as const, key: "t1", at: at(1), from: null, other: null, movedOrders: null, movedStays: null };
+    expect(eventText({ ...row, change: "tag_added", tags: ["Honeymoon"] })).toEqual({ title: "Tag Honeymoon added", detail: "", amount: null });
+    expect(eventText({ ...row, change: "tag_removed", tags: ["Honeymoon"] }).title).toBe("Tag Honeymoon removed");
+    expect(eventText({ ...row, change: "tags_not_moved", tags: ["Vegan", "Allergy"] })).toEqual({
+      title: "2 tags not moved by the merge", detail: "Vegan, Allergy · the kept customer already had 20 tags", amount: null,
+    });
+  });
+
   it("words stay link changes by who made them", () => {
     const link = { kind: "link" as const, key: "c1", at: at(1), from: null, bookingId: "b1" as Id<"bookings">, property: "Pool Villa", checkIn: "2026-11-03", checkOut: "2026-11-05" };
     expect(eventText({ ...link, change: "linked", linkedHere: true, source: "auto" }).title).toBe("Stay linked from matching contact");

@@ -94,6 +94,7 @@ type RouteId = RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["id"];
 const ADMIN_PAGE_NAMES: Readonly<Record<string, string>> = {
   "/admin/receipt/$orderId": "Receipt",
   "/admin/customers/$id": "Customer",
+  "/admin/customers/tags": "Manage tags",
   "/admin/properties/$id": "Property",
   "/admin/staff/profile/$staffId": "Staff profile",
   "/admin/marketing/access": "Marketing access",
