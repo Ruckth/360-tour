@@ -27,7 +27,7 @@ export type ToolDef = {
     description: string;
     parameters: {
       type: 'object';
-      properties: Record<string, { type: string; description?: string; minimum?: number; maximum?: number; format?: string; pattern?: string; additionalProperties?: { type: string[] } }>;
+      properties: Record<string, { type: string; description?: string; minimum?: number; maximum?: number; format?: string; pattern?: string; additionalProperties?: { type: string[] }; items?: { type: string }; minItems?: number; maxItems?: number }>;
       required?: string[];
       additionalProperties?: boolean;
     };
@@ -69,12 +69,16 @@ export class InvalidAiResponseError extends Error {
   }
 }
 
-/** Reject the whole provider batch before any tool can execute. */
-function validateToolCalls(calls: ToolCall[], invalid: () => InvalidAiResponseError) {
+/**
+ * Reject the whole provider batch before any tool can execute. With `checkArgs` false (CallOptions.lenientToolArgs)
+ * a call whose arguments are not a JSON object passes through for the caller to refuse on its own.
+ */
+function validateToolCalls(calls: ToolCall[], invalid: () => InvalidAiResponseError, checkArgs = true) {
   const ids = new Set<string>();
   for (const call of calls) {
     if (!call.id.trim() || ids.has(call.id) || !call.function.name.trim()) throw invalid();
     ids.add(call.id);
+    if (!checkArgs) continue;
     let args: unknown;
     try {
       args = JSON.parse(call.function.arguments);
@@ -88,6 +92,11 @@ function validateToolCalls(calls: ToolCall[], invalid: () => InvalidAiResponseEr
 export type CallOptions = {
   timeoutMs?: number;
   maxOutputTokens?: number;
+  /**
+   * Keep a batch whose tool arguments are not a JSON object; the caller refuses each such call itself (the staff
+   * assistant's loop answers it with invalid_args). The guest concierge leaves this off and rejects the batch.
+   */
+  lenientToolArgs?: boolean;
   /** The account's Fast replies setting. Sent only to OpenAI, which bills Fast mode at 2x. */
   fast?: boolean;
 };
@@ -105,6 +114,12 @@ function tierTrace(data: { service_tier?: unknown }) {
   return typeof data?.service_tier === 'string' ? { serviceTier: data.service_tier } : {};
 }
 
+/** Models that need the Responses API (function calling with reasoning); every other model uses Chat Completions. */
+export function usesResponsesApi(model: string): boolean {
+  const modelId = model.replace(/^openai\//, '');
+  return modelId === 'gpt-6.1-sol' || modelId === 'gpt-6.2-sol';
+}
+
 export async function callAI(
   apiBase: string,
   apiKey: string,
@@ -115,7 +130,7 @@ export async function callAI(
   options: CallOptions = {}
 ): Promise<LlmResponse> {
   const modelId = model.replace(/^openai\//, '');
-  if (modelId === 'gpt-6.1-sol' || modelId === 'gpt-6.2-sol') {
+  if (usesResponsesApi(model)) {
     return callResponses(apiBase, apiKey, model, messages, tools, onResponse, options);
   }
   const serviceTier = fastTier(apiBase, options);
@@ -182,7 +197,7 @@ export async function callAI(
         !call || typeof call.id !== 'string' || call.type !== 'function' || typeof call.function?.name !== 'string' || typeof call.function?.arguments !== 'string')))) {
       throw invalid();
     }
-    validateToolCalls(message.tool_calls ?? [], invalid);
+    validateToolCalls(message.tool_calls ?? [], invalid, !options.lenientToolArgs);
     if (['length', 'content_filter'].includes(data.choices?.[0]?.finish_reason)) throw invalid();
     trace(data.choices?.[0]?.finish_reason);
     const choice = data.choices?.[0]?.message;
@@ -289,7 +304,7 @@ async function callResponses(
           (item.encrypted_content !== undefined && typeof item.encrypted_content !== 'string')) throw invalid();
       } else throw invalid();
     }
-    validateToolCalls(toolCalls, invalid);
+    validateToolCalls(toolCalls, invalid, !options.lenientToolArgs);
     // All incomplete output is unsafe for tools, even if the partial arguments parse.
     if (data.status === 'incomplete') throw invalid();
     const finishReason = toolCalls.length ? 'tool_calls' : 'stop';

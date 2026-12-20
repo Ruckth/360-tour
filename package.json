@@ -39,6 +39,7 @@
     "prod:deploy:resume": "node scripts/prod-deploy-toggle.mjs resume",
     "seed": "node scripts/cloud-dev.mjs seed",
     "eval:ai-booking": "node scripts/ai-booking-eval.ts",
+    "eval:staff-assistant": "node scripts/staff-assistant-eval.ts",
     "knip": "knip --include files,dependencies,unlisted,unresolved,exports,types,duplicates --treat-config-hints-as-errors",
     "audit:deps": "bash scripts/audit-deps.sh",
     "lint:types": "oxlint --type-aware -A all -D typescript/no-floating-promises",

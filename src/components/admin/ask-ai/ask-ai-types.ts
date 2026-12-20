@@ -64,6 +64,8 @@ export type AskAiChange = {
   typed: { fieldKey: string; expected: string } | null;
   /** What it was asked with (null on an undo card): Edit and Ask again pre-fill from it. */
   args: unknown;
+  /** The Ask AI chat it belongs to; null (or absent) when it is in none. */
+  threadId?: string | null;
 };
 
 /** A task this person may use, from the server. */
