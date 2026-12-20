@@ -9,10 +9,10 @@ import {
   type CardRow, type CardValue,
 } from '../../shared/staffTasks';
 import { limitPrepare } from './limits';
-import { resolveUnrun, settle, UNDO_REFUSAL_MESSAGES, type ChangeResolution } from './lifecycle';
+import { resolveUnrun, settle, UNDO_REFUSAL_MESSAGES } from './lifecycle';
 import { canRunTask, TASKS, taskByKind, type AnyStaffTask, type TaskPreview } from './registry';
 import { readOnlyCtx } from './task';
-import type { ChangeCard, ChangeInput, TaskArgs, TaskExpect } from './validators';
+import type { ChangeCard, ChangeInput, ChangeResolution, TaskArgs, TaskExpect } from './validators';
 
 /**
  * The Ask AI change engine: plain functions the endpoints (changes.ts), the AI turn and tests call.

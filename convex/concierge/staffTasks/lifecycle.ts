@@ -1,8 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../auth/model';
 import { refuse } from '../../shared/refuse';
-import { effectiveStatus, type CardRow, type StaffTaskStatus, type UndoRefusal } from '../../shared/staffTasks';
-import type { OutcomeKind, StaffTaskUndo, TaskExpect, TaskResult } from './validators';
+import { effectiveStatus, type CardRow, type UndoRefusal } from '../../shared/staffTasks';
+import type { ChangeResolution, OutcomeKind, StaffTaskUndo, TaskExpect, TaskResult } from './validators';
 
 /**
  * Change-row lifecycle writes shared by the engine and by tasks (a long task's continuation, a reverse that
@@ -27,7 +27,6 @@ export function refuseChangedSince(): never {
 }
 
 type Unrun = 'cancelled' | 'expired' | 'stale' | 'failed' | 'replaced';
-export type ChangeResolution = { status: StaffTaskStatus; replayed?: true; refusal?: string; result?: TaskResult };
 
 /** Ends a card that did not run (or stopped), with its reason key and the outcome the next AI turn reads. */
 export async function resolveUnrun(ctx: MutationCtx, change: Change, status: Unrun, fields: {

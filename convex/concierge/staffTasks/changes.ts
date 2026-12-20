@@ -1,4 +1,4 @@
-import { paginationOptsValidator } from 'convex/server';
+import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import {
@@ -9,6 +9,7 @@ import { refuse } from '../../shared/refuse';
 import { UNDO_WINDOW_MS } from '../../shared/staffTasks';
 import { cancelChange, confirmChange, prepareChange, prepareUndo as prepareUndoChange } from './engine';
 import { staffTaskRequest } from './registry';
+import { changeResolutionValidator, changeViewValidator, preparedCardValidator, type ChangeView } from './validators';
 
 /**
  * Ask AI card endpoints, owners only (manageTeam); each task also checks its own capability. The browser
@@ -44,13 +45,14 @@ function typedSpec(change: Doc<'staffTaskChanges'>) {
 }
 
 /**
- * Browser view: no identity tokens, emails, digests, undo payloads or continuation state. `requesterName` is
- * who asked (their display name, null when unknown). `args`: a forward card's stored args, so Edit and Ask
- * again can pre-fill the task form (null on an undo card, which links its original through `undoOf`).
- * Undo: the browser runs the shared undoEligibility on this view with `{ mine, isOwner }` and its own clock
- * to show the Undo action; the server enforces it again.
+ * Browser view, shaped by changeViewValidator (the endpoints' `returns`): no identity tokens, emails,
+ * digests, undo payloads or continuation state. `requesterName` is who asked (their display name, null when
+ * unknown). `args`: a forward card's stored args, so Edit and Ask again can pre-fill the task form (null on
+ * an undo card, which links its original through `undoOf`). Undo: the browser runs the shared
+ * undoEligibility on this view with `{ mine, isOwner }` and its own clock to show the Undo action; the
+ * server enforces it again.
  */
-async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, nameOf: ReturnType<typeof nameLookup>) {
+async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, nameOf: ReturnType<typeof nameLookup>): Promise<ChangeView> {
   return {
     _id: change._id, _creationTime: change._creationTime,
     threadId: change.threadId, kind: change.kind, op: change.op, source: change.source, card: change.card,
@@ -76,6 +78,7 @@ export const prepare = staffMutation({
     threadId: v.optional(v.id('staffAssistantThreads')),
     editOf: v.optional(v.id('staffTaskChanges')),
   },
+  returns: preparedCardValidator,
   handler: async (ctx, { request, threadId, editOf }) =>
     await prepareChange(ctx, ctx.staff, { ...request, source: 'menu', ...(threadId ? { threadId } : {}), ...(editOf ? { editOf } : {}) }),
 });
@@ -83,6 +86,7 @@ export const prepare = staffMutation({
 export const confirm = staffMutation({
   capability: 'manageTeam',
   args: { changeId: v.id('staffTaskChanges'), typed: v.optional(v.string()) },
+  returns: changeResolutionValidator,
   handler: async (ctx, { changeId, typed }) => {
     if (typed !== undefined && typed.length > MAX_TYPED_INPUT) refuse('typed_mismatch', 'Type the value exactly as shown on the card to confirm.');
     return await confirmChange(ctx, ctx.staff, { changeId, ...(typed !== undefined ? { typed } : {}) });
@@ -92,6 +96,7 @@ export const confirm = staffMutation({
 export const cancel = staffMutation({
   capability: 'manageTeam',
   args: { changeId: v.id('staffTaskChanges'), reason: v.optional(v.string()) },
+  returns: changeResolutionValidator,
   handler: async (ctx, { changeId, reason }) => {
     if (reason !== undefined && reason.length > MAX_REASON_INPUT) refuse('invalid_reason', 'Keep the reason to 500 characters or fewer.');
     return await cancelChange(ctx, ctx.staff, { changeId, ...(reason !== undefined ? { reason } : {}) });
@@ -102,6 +107,7 @@ export const cancel = staffMutation({
 export const prepareUndo = staffMutation({
   capability: 'manageTeam',
   args: { changeId: v.id('staffTaskChanges'), threadId: v.optional(v.id('staffAssistantThreads')) },
+  returns: preparedCardValidator,
   handler: async (ctx, { changeId, threadId }) => await prepareUndoChange(ctx, ctx.staff, { changeId, ...(threadId ? { threadId } : {}) }),
 });
 
@@ -109,6 +115,7 @@ export const prepareUndo = staffMutation({
 export const get = staffQuery({
   capability: 'manageTeam',
   args: { changeId: v.id('staffTaskChanges') },
+  returns: v.union(changeViewValidator, v.null()),
   handler: async (ctx, { changeId }) => {
     const change = await ctx.db.get(changeId);
     return change ? await changeView(change, ctx.staff, nameLookup(ctx)) : null;
@@ -124,6 +131,7 @@ export const get = staffQuery({
 export const recent = staffQuery({
   capability: 'manageTeam',
   args: { paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(changeViewValidator),
   handler: async (ctx, { paginationOpts }) => {
     const since = Date.now() - UNDO_WINDOW_MS;
     const result = await ctx.db.query('staffTaskChanges')

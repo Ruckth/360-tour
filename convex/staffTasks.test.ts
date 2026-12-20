@@ -12,7 +12,7 @@ import { finishRunning, refuseChangedSince } from './concierge/staffTasks/lifecy
 import { limitMessage } from './concierge/staffTasks/limits';
 import { TASKS, tasksFor } from './concierge/staffTasks/registry';
 import { defineStaffTask, type AnyStaffTask, type TaskReadCtx } from './concierge/staffTasks/task';
-import type { StaffTaskUndo } from './concierge/staffTasks/validators';
+import { changeViewValidator, type StaffTaskUndo } from './concierge/staffTasks/validators';
 import { createHarness, fixedClock } from './testing/harness';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import type schema from './schema';
@@ -180,6 +180,35 @@ describe('Ask AI cards: prepare and access', () => {
     expect(view).toMatchObject({ status: 'pending', mine: true, requesterName: 'Kai', undo: null, args: {}, typed: null });
     expect(view).not.toHaveProperty('requesterTokenIdentifier');
     expect(view).not.toHaveProperty('requesterEmail');
+  });
+
+  it('returns views without identity, digest, undo payload or continuation state', async () => {
+    const { t, owner } = await setup();
+    const { changeId } = await engine(owner).prepare({ percent: 2500 });
+    await engine(owner).confirm(changeId);
+    const confirmed = await change(t, changeId);
+    expect(confirmed.undo).toMatchObject({ targets: [expect.objectContaining({ revisionAfter: 2 })] });
+    const running = await engine(owner).prepare({ percent: 2600 });
+    await t.run(ctx => ctx.db.patch(running.changeId, {
+      status: 'running', claimedAt: Date.now(), progress: { step: 1, updatedAt: Date.now(), rows: [], state: { cursor: 'continuation-cursor' } },
+    }));
+    const views = [
+      await owner.query(api.concierge.staffTasks.changes.get, { changeId }),
+      await owner.query(api.concierge.staffTasks.changes.get, { changeId: running.changeId }),
+      ...(await owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 10, cursor: null } })).page,
+    ];
+    expect(views).toHaveLength(4);
+    const hidden = ['requesterEmail', 'requesterTokenIdentifier', 'argsDigest', 'input', 'expect'];
+    for (const view of views) {
+      for (const key of hidden) expect(view).not.toHaveProperty(key);
+      const text = JSON.stringify(view);
+      for (const secret of [OWNER.email, OWNER.tokenIdentifier, confirmed.argsDigest, 'continuation-cursor', 'targets', 'revisionAfter']) expect(text).not.toContain(secret);
+    }
+    // The returns validator is the allowlist: a new field must be added there before it can leave the server.
+    for (const key of hidden) expect(changeViewValidator.fields).not.toHaveProperty(key);
+    expect(Object.keys(changeViewValidator.fields.progress.fields).sort()).toEqual(['rows', 'step', 'updatedAt']);
+    expect(changeViewValidator.fields.undo.members.map(member => member.kind)).toEqual(['object', 'null']);
+    expect(Object.keys(changeViewValidator.fields.undo.members[0].fields)).toEqual(['until']);
   });
 
   it('refuses managers at every endpoint and a task whose capability the actor lacks', async () => {

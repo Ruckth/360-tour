@@ -77,7 +77,7 @@ export const staffTaskChangeFields = {
   source: changeSource,
   input: changeInput,
   expect: taskExpect,
-  /** SHA-256 hex of canonical JSON of { kind, input, expect }; Confirm recomputes it from the stored row. */
+  /** SHA-256 hex of canonical JSON of { kind, input, expect, undoOf }; Confirm recomputes it from the stored row. */
   argsDigest: v.string(),
   card: changeCard,
   requesterTokenIdentifier: v.string(),
@@ -99,3 +99,53 @@ export const staffTaskChangeFields = {
   replacedBy: v.optional(v.id('staffTaskChanges')),
   editedFrom: v.optional(v.id('staffTaskChanges')),
 };
+
+// ---------- What the owner endpoints return (their `returns` validators) ----------
+
+/**
+ * The browser's view of one change (changes.ts `get` and `recent`). Only these fields leave the server: no
+ * identity token, email, digest, undo payload or continuation state. `requesterName`: who asked, by display
+ * name. `args`: a forward card's stored args (null on an undo card). `typed`: a high-impact card's
+ * typed-confirmation spec. `undo`: whether, and until when, a confirmed change can be reversed.
+ */
+export const changeViewValidator = v.object({
+  _id: v.id('staffTaskChanges'),
+  _creationTime: v.number(),
+  threadId: v.optional(v.id('staffAssistantThreads')),
+  kind: v.string(),
+  op: staffTaskOp,
+  source: changeSource,
+  card: changeCard,
+  args: v.union(taskArgs, v.null()),
+  typed: v.union(v.object({ labelKey: v.string(), expected: v.string() }), v.null()),
+  status: staffTaskStatus,
+  createdAt: v.number(),
+  expiresAt: v.number(),
+  claimedAt: v.optional(v.number()),
+  resolvedAt: v.optional(v.number()),
+  refusal: v.optional(v.string()),
+  cancelReason: v.optional(v.string()),
+  outcome: changeOutcome,
+  result: v.optional(taskResult),
+  progress: v.optional(v.object({ step: v.number(), updatedAt: v.number(), rows: v.array(cardRow) })),
+  undoOf: v.optional(v.id('staffTaskChanges')),
+  undoneBy: v.optional(v.id('staffTaskChanges')),
+  replacedBy: v.optional(v.id('staffTaskChanges')),
+  editedFrom: v.optional(v.id('staffTaskChanges')),
+  requesterName: v.union(v.string(), v.null()),
+  mine: v.boolean(),
+  undo: v.union(v.object({ until: v.optional(v.number()) }), v.null()),
+});
+export type ChangeView = Infer<typeof changeViewValidator>;
+
+/** A card prepare or prepareUndo stored: its id, when it expires, and what it shows. */
+export const preparedCardValidator = v.object({ changeId: v.id('staffTaskChanges'), expiresAt: v.number(), card: changeCard });
+
+/** What Confirm and Cancel did. `replayed`: the card was already resolved, so nothing ran this time. */
+export const changeResolutionValidator = v.object({
+  status: staffTaskStatus,
+  replayed: v.optional(v.literal(true)),
+  refusal: v.optional(v.string()),
+  result: v.optional(taskResult),
+});
+export type ChangeResolution = Infer<typeof changeResolutionValidator>;
