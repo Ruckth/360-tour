@@ -1,5 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { staffTaskChangeFields } from './staffTasks/validators';
 
 // Owned by concierge; assembled only by convex/schema.ts.
 export const conciergeTables = {
@@ -49,5 +50,28 @@ export const conciergeTables = {
 		.index('by_propertyId_and_status_and_createdAt', ['propertyId', 'status', 'createdAt'])
 		.index('by_sessionId_and_normalizedQuestion', ['sessionId', 'normalizedQuestion'])
 		.index('by_sessionId', ['sessionId'])
-		.searchIndex('search_userQuestion', { searchField: 'userQuestion', filterFields: ['status'] })
+		.searchIndex('search_userQuestion', { searchField: 'userQuestion', filterFields: ['status'] }),
+
+	// Ask AI (owners' internal assistant). A thread belongs to the one person who started it.
+	staffAssistantThreads: defineTable({
+		tokenIdentifier: v.string(), email: v.string(), title: v.string(),
+		createdAt: v.number(), updatedAt: v.number()
+	}).index('by_tokenIdentifier_and_updatedAt', ['tokenIdentifier', 'updatedAt']),
+
+	staffAssistantMessages: defineTable({
+		threadId: v.id('staffAssistantThreads'),
+		role: v.union(v.literal('staff'), v.literal('assistant')),
+		text: v.string(),
+		changeId: v.optional(v.id('staffTaskChanges')),
+		createdAt: v.number()
+	}).index('by_threadId_and_createdAt', ['threadId', 'createdAt']),
+
+	// One row per card: prepared by the server, run only by its asker's Confirm. An undo is a new row (undoOf).
+	staffTaskChanges: defineTable(staffTaskChangeFields)
+		// The shared history: every owner sees every Ask AI change from the last 30 days.
+		.index('by_createdAt', ['createdAt'])
+		// One pending card per thread (threadId undefined: the person's cards from outside any thread).
+		.index('by_requesterTokenIdentifier_and_threadId_and_status', ['requesterTokenIdentifier', 'threadId', 'status'])
+		.index('by_threadId_and_createdAt', ['threadId', 'createdAt'])
+		.index('by_undoOf', ['undoOf'])
 };

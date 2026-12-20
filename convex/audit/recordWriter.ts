@@ -1,5 +1,6 @@
 import type { Infer } from 'convex/values';
 import type { appointmentAudit } from '../shared/appointmentAudit';
+import type { RecordOrigin } from '../shared/staffTasks';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { refuse } from '../shared/refuse';
 
@@ -8,6 +9,8 @@ export async function appendRecordHistory(ctx: MutationCtx, event: {
  entityType: string; entityId: string; actor: string; kind: string;
  appointmentAudit?: Infer<typeof appointmentAudit>;
  effectiveAt?: number; reason?: string; before?: unknown; after?: unknown;
+ /** The front door the change came through, e.g. { via: 'askAi', changeId }. */
+ origin?: RecordOrigin;
 }) {
  const recordedAt = Date.now();
  const effectiveAt = event.effectiveAt ?? recordedAt;
