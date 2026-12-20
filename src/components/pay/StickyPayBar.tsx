@@ -54,7 +54,7 @@ export function StickyPayBar({
           data-testid="guest-pay-submit"
           className="min-h-12 w-full sm:w-auto sm:min-w-48"
         >
-          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <LockKeyhole className="size-4" aria-hidden="true" />}
+          {busy ? <Loader2 className="size-4 motion-safe:animate-spin motion-reduce:animate-pulse" aria-hidden="true" /> : <LockKeyhole className="size-4" aria-hidden="true" />}
           {busy ? t("starting") : t("payNow", { amount: formatted })}
         </Button>
       </div>

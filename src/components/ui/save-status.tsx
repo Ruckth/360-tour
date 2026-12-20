@@ -504,7 +504,7 @@ export function SaveStatus({
         )}
       >
         {state === "saving" || state === "undoing" ? (
-          <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+          <Loader2 aria-hidden="true" className="size-3.5 shrink-0 motion-safe:animate-spin motion-reduce:animate-pulse" />
         ) : state === "saved" || state === "settled" ? (
           <Check aria-hidden="true" className="size-3.5 shrink-0" />
         ) : state === "error" ? (

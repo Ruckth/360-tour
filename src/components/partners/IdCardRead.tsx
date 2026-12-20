@@ -100,7 +100,7 @@ export function IdCardRead({ current, onDone, onType }: { current: PartnerMe["ta
         <>
           <Button size="sm" className="justify-self-start" disabled={state.step === "reading"} onClick={() => input.current?.click()}>
             {state.step === "reading"
-              ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ? <LoaderCircle className="size-4 motion-safe:animate-spin motion-reduce:animate-pulse" aria-hidden="true" />
               : <Camera className="size-4" aria-hidden="true" />}
             {state.step === "reading" ? t("scanReading") : t("scanTake")}
           </Button>

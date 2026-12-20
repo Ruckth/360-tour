@@ -197,7 +197,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         className="flex h-[100dvh] items-center justify-center bg-background text-foreground"
       >
         <div
-          className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-gold"
+          className="h-8 w-8 rounded-full border-2 border-border border-t-gold motion-safe:animate-spin motion-reduce:animate-pulse"
           role="status"
           aria-label="Loading"
         />

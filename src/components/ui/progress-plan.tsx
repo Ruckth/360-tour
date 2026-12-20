@@ -166,7 +166,7 @@ function Node({ status, index }: { status: ProgressStepStatus; index: number }) 
     >
       {index + 1}
       {status === "running" ? (
-        <span className="absolute -inset-px animate-spin rounded-full border-[1.5px] border-transparent border-t-gold [animation-duration:900ms] motion-reduce:animate-none" />
+        <span className="absolute -inset-px rounded-full border-[1.5px] border-transparent border-t-gold motion-safe:animate-spin motion-safe:[animation-duration:900ms] motion-reduce:animate-pulse" />
       ) : null}
     </span>
   );
