@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node scripts/local-dev.mjs",
+    "demo:customers": "node scripts/local-demo-customers.mjs",
     "dev:convex": "node scripts/cloud-dev.mjs dev",
     "worktree:setup": "node scripts/worktree-setup.mjs",
     "hooks:install": "lefthook install",

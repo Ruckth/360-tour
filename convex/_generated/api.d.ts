@@ -217,6 +217,7 @@ import type * as lib_maintenance from "../lib/maintenance.js";
 import type * as lib_readBudget from "../lib/readBudget.js";
 import type * as maintenance_aiEval from "../maintenance/aiEval.js";
 import type * as maintenance_chatEval from "../maintenance/chatEval.js";
+import type * as maintenance_demoCustomers from "../maintenance/demoCustomers.js";
 import type * as maintenance_scenarios from "../maintenance/scenarios.js";
 import type * as maintenance_seed from "../maintenance/seed.js";
 import type * as maintenance_seeds_aiEvalData from "../maintenance/seeds/aiEvalData.js";
@@ -912,6 +913,7 @@ declare const fullApi: ApiFromModules<{
   "lib/readBudget": typeof lib_readBudget;
   "maintenance/aiEval": typeof maintenance_aiEval;
   "maintenance/chatEval": typeof maintenance_chatEval;
+  "maintenance/demoCustomers": typeof maintenance_demoCustomers;
   "maintenance/scenarios": typeof maintenance_scenarios;
   "maintenance/seed": typeof maintenance_seed;
   "maintenance/seeds/aiEvalData": typeof maintenance_seeds_aiEvalData;
