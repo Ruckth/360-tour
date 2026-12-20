@@ -84,7 +84,10 @@ function TagLists({ manage, toast }: { manage: boolean; toast: ReturnType<typeof
       {manage ? <NewTag total={total} onCreated={(name) => toast.show(`Created tag ${name}.`)} /> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <section aria-labelledby="active-tags" className={CARD}>
-        <h3 id="active-tags" className="text-base font-semibold">Tags <span className="font-normal text-muted-foreground">· {active.data.length}</span></h3>
+        <div className="grid gap-1">
+          <h3 id="active-tags" className="text-base font-semibold">Tags <span className="font-normal text-muted-foreground">· {active.data.length}</span></h3>
+          <p className="text-xs text-muted-foreground">Customer counts include archived customers.</p>
+        </div>
         {active.data.length === 0 ? <p className="text-sm text-muted-foreground">{manage ? "No tags yet. Add one above, or from a customer's profile." : "No tags yet."}</p> : (
           <ul className="grid divide-y divide-border">
             {active.data.map((tag) => (

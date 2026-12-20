@@ -158,7 +158,8 @@ function movedCounts(row: Doc<'recordChanges'>) {
 }
 
 /** A page of a customer's timeline after `cursor` (null: the latest page). */
-export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cursor: Position | null) {
+/** `tags`: whether the viewer's lens shows tags (tagsView); without it, tag rows name no tag. */
+export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cursor: Position | null, view: { tags: boolean }) {
 	let partial = false;
 	const read = budgetedReads(ctx, () => { partial = true; });
 	const found: Found[] = [];
@@ -211,7 +212,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			within(q.eq('entityType', 'customer').eq('entityId', owner._id), 'recordedAt', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.recordedAt, row => {
 			const merge = row.kind === 'merge_started' || row.kind === 'merged';
 			if (owner.merged && merge && mergeRow(row).sourceId === owner._id) return null;
-			const tags = tagNames(row);
+			const tags = view.tags ? tagNames(row) : undefined;
 			return async () => ({
 				kind: 'profile' as const, key: row._id, at: row.recordedAt, from, change: row.kind,
 				other: merge ? mergeOther(row, owner._id) : null,

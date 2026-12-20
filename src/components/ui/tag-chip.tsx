@@ -6,17 +6,17 @@ import { cn } from "@/lib/utils";
 /**
  * The 8 tag colours (convex/shared/customerTags) as Tailwind palette tokens, the ones app.css's
  * calendar colours use: a 100 tint with 900 text in light (≥ 7:1), a 10% 400 wash with 200 text in
- * dark (≥ 7:1 on the card), and a solid swatch for pickers.
+ * dark (≥ 7:1 on the card), and a solid 600 swatch for pickers (≥ 3:1 on the light card).
  */
 export const TAG_TONES: Record<TagColor, { chip: string; swatch: string; label: string }> = {
-  grey: { chip: "bg-slate-100 text-slate-900 dark:bg-slate-400/15 dark:text-slate-200", swatch: "bg-slate-500", label: "Grey" },
-  rose: { chip: "bg-rose-100 text-rose-900 dark:bg-rose-400/15 dark:text-rose-200", swatch: "bg-rose-500", label: "Rose" },
-  orange: { chip: "bg-orange-100 text-orange-900 dark:bg-orange-400/15 dark:text-orange-200", swatch: "bg-orange-500", label: "Orange" },
-  amber: { chip: "bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200", swatch: "bg-amber-500", label: "Amber" },
-  green: { chip: "bg-emerald-100 text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-200", swatch: "bg-emerald-500", label: "Green" },
-  teal: { chip: "bg-teal-100 text-teal-900 dark:bg-teal-400/15 dark:text-teal-200", swatch: "bg-teal-500", label: "Teal" },
-  blue: { chip: "bg-sky-100 text-sky-900 dark:bg-sky-400/15 dark:text-sky-200", swatch: "bg-sky-500", label: "Blue" },
-  violet: { chip: "bg-violet-100 text-violet-900 dark:bg-violet-400/15 dark:text-violet-200", swatch: "bg-violet-500", label: "Violet" },
+  grey: { chip: "bg-slate-100 text-slate-900 dark:bg-slate-400/15 dark:text-slate-200", swatch: "bg-slate-600", label: "Grey" },
+  rose: { chip: "bg-rose-100 text-rose-900 dark:bg-rose-400/15 dark:text-rose-200", swatch: "bg-rose-600", label: "Rose" },
+  orange: { chip: "bg-orange-100 text-orange-900 dark:bg-orange-400/15 dark:text-orange-200", swatch: "bg-orange-600", label: "Orange" },
+  amber: { chip: "bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200", swatch: "bg-amber-600", label: "Amber" },
+  green: { chip: "bg-emerald-100 text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-200", swatch: "bg-emerald-600", label: "Green" },
+  teal: { chip: "bg-teal-100 text-teal-900 dark:bg-teal-400/15 dark:text-teal-200", swatch: "bg-teal-600", label: "Teal" },
+  blue: { chip: "bg-sky-100 text-sky-900 dark:bg-sky-400/15 dark:text-sky-200", swatch: "bg-sky-600", label: "Blue" },
+  violet: { chip: "bg-violet-100 text-violet-900 dark:bg-violet-400/15 dark:text-violet-200", swatch: "bg-violet-600", label: "Violet" },
 };
 
 /** A colour's round swatch (the picker's options, the Manage tags colour choice). */

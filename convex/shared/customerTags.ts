@@ -23,9 +23,14 @@ export const tagColorValidator = v.union(
 const sameColors: Infer<typeof tagColorValidator> extends TagColor ? TagColor extends Infer<typeof tagColorValidator> ? true : never : never = true;
 void sameColors;
 
-/** A tag name as staff typed it, tidied: trimmed, with runs of spaces made one. */
+/** Characters that never show: zero-width space, word joiner, byte order mark and soft hyphen. */
+const HIDDEN = /[\u200B\u2060\uFEFF\u00AD]/g;
+/** Joiners and variation selectors: kept inside an emoji, but a name made only of them is empty. */
+const JOINERS = /[\u200C\u200D\uFE00-\uFE0F]/g;
+
+/** A tag name as staff typed it, tidied: hidden characters dropped, trimmed, runs of spaces made one. */
 export function tagName(raw: string) {
-	return raw.normalize('NFC').trim().replace(/\s+/g, ' ');
+	return raw.normalize('NFC').replace(HIDDEN, '').trim().replace(/\s+/g, ' ');
 }
 
 /** What makes two names the same tag: "Sea view", " sea  VIEW " and "SEA VIEW" share one key. */
@@ -36,8 +41,9 @@ export function tagNameKey(raw: string) {
 /** Why this name can't be a tag, in words staff can act on; null when it can. */
 export function tagNameProblem(raw: string): string | null {
 	const name = tagName(raw);
-	if (!name) return 'Enter a tag name.';
-	// Code points, so an emoji or a Thai combining mark counts as the characters staff see it as.
+	if (!name.replace(JOINERS, '').trim()) return 'Enter a tag name.';
+	// Counted in code points, the same in the browser and on the server: a simple emoji is one, while a
+	// Thai vowel or tone mark, or each part of a joined emoji, counts on its own.
 	if ([...name].length > TAG_NAME_MAX) return `Keep tag names to ${TAG_NAME_MAX} characters.`;
 	return null;
 }

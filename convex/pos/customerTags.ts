@@ -152,6 +152,10 @@ export const updateTag = staffMutation({
 async function setArchived(ctx: MutationCtx & { staff: { email: string } }, tagId: Id<'customerTags'>, archived: boolean) {
 	const tag = await managedTag(ctx, tagId);
 	if ((tag.archivedAt !== undefined) === archived) return null;
+	// Links are still moving onto it: archiving now would hide the customers the merge just tagged.
+	if (archived && await ctx.db.query('customerTags').withIndex('by_mergingInto', q => q.eq('mergingInto', tag._id)).first()) {
+		refuse('tag_merging', `Another tag is being merged into “${tag.name}”. Wait for it to finish.`);
+	}
 	await ctx.db.patch(tag._id, { archivedAt: archived ? Date.now() : undefined, updatedAt: Date.now() });
 	await appendRecordHistory(ctx, { entityType: TAG_HISTORY, entityId: tag._id, actor: ctx.staff.email, kind: archived ? 'archived' : 'restored', before: { archived: !archived }, after: { archived } });
 	return null;
@@ -188,7 +192,8 @@ async function tagMergeBatch(ctx: MutationCtx, tagId: Id<'customerTags'>) {
 	if (!into) throw new Error('Tag merge target is missing'); // invariant-only: mergeTags never lets a merge target be merged away
 	const { done } = await moveTagLinks(ctx, from, into);
 	if (!done) {
-		await ctx.scheduler.runAfter(0, internal.pos.customerTags.continueTagMerge, { tagId });
+		const mergeBatch = await ctx.scheduler.runAfter(0, internal.pos.customerTags.continueTagMerge, { tagId });
+		await ctx.db.patch(from._id, { mergeBatch });
 		return;
 	}
 	await ctx.db.delete(from._id);
@@ -220,6 +225,9 @@ export const mergeTags = staffMutation({
 		const into = await ctx.db.get(args.intoId);
 		if (!from || !into) refuse('tag_not_found', 'One of these tags no longer exists.');
 		if (from.mergingInto === into._id) {
+			// Asking again resumes a merge whose batches stopped; one still scheduled or running carries on alone.
+			const next = from.mergeBatch ? await ctx.db.system.get(from.mergeBatch) : null;
+			if (next && (next.state.kind === 'pending' || next.state.kind === 'inProgress')) return null;
 			await tagMergeBatch(ctx, from._id);
 			return null;
 		}

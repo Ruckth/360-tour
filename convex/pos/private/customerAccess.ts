@@ -41,6 +41,26 @@ export function canSeeCustomerStays(access: CustomerStaff) {
 	return staffCustomerLens(access).stays;
 }
 
+/** Who may see customer tags, including the tag names history rows carry: the lens's tagsView. */
+export function canSeeCustomerTags(access: CustomerStaff) {
+	return staffCustomerLens(access).tagsView;
+}
+
+/** Customer history rows that name tags (pos/private/customerTagModel). */
+const TAG_ROW_KINDS = new Set(['tag_added', 'tag_removed', 'tags_not_moved']);
+
+/**
+ * A customer history row without the tags it names, for staff whose lens hides tags (branch
+ * managers reading Checkout's history today): the change stays listed, its before and after go.
+ */
+export function withoutTagNames<T extends { kind: string; before?: unknown; after?: unknown }>(row: T): T {
+	if (!TAG_ROW_KINDS.has(row.kind)) return row;
+	const rest: Record<string, unknown> = { ...row };
+	delete rest.before;
+	delete rest.after;
+	return rest as T;
+}
+
 /** A merge job or history value without its stay count, for staff who may not see stays. */
 export function withoutStayCounts<T>(value: T): T {
 	if (!value || typeof value !== 'object' || (!('movedBookings' in value) && !('stage' in value))) return value;
