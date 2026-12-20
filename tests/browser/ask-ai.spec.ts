@@ -38,6 +38,67 @@ test.describe("phone", () => {
     });
   }
 
+  // WCAG contrast of every line of text in every card, light and dark. The colours are resolved through a canvas, so
+  // whatever colour space the theme uses reads as sRGB, and each ancestor's opacity and background counts.
+  const lowContrast = (page: Page) => page.evaluate(() => {
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const rgba = (color: string): [number, number, number, number] => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "#000";
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const over = (top: number[], alpha: number, under: number[]) => top.slice(0, 3).map((c, i) => c * alpha + under[i] * (1 - alpha));
+    const luminance = ([r, g, b]: number[]) => {
+      const f = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const bad: string[] = [];
+    for (const card of document.querySelectorAll<HTMLElement>('[role="group"][data-state]')) {
+      const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const el = node.parentElement!;
+        if (!node.textContent?.trim() || el.offsetParent === null || el.closest("button:disabled, [disabled]")) continue;
+        const chain: HTMLElement[] = [];
+        for (let up: HTMLElement | null = el; up; up = up.parentElement) chain.unshift(up);
+        let background = [255, 255, 255];
+        let opacity = 1;
+        for (const layer of chain) {
+          const style = getComputedStyle(layer);
+          opacity *= Number(style.opacity);
+          const [r, g, b, a] = rgba(style.backgroundColor);
+          if (a > 0) background = over([r, g, b], a, background);
+        }
+        const [r, g, b, a] = rgba(getComputedStyle(el).color);
+        const text = over([r, g, b], a * opacity, background);
+        const [light, dark] = [luminance(text), luminance(background)].sort((x, y) => y - x);
+        const ratio = (light + 0.05) / (dark + 0.05);
+        if (ratio < 4.5) bad.push(`${card.dataset.state}: "${node.textContent.trim().slice(0, 40)}" ${ratio.toFixed(2)}:1`);
+      }
+    }
+    return bad;
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`every line of text on every card has at least 4.5:1 contrast, and no finished card is faded (${scheme})`, async ({ page }) => {
+      await open(page, "?scenario=states");
+      // No transitions, so a colour read right after the theme switch is its final one.
+      await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; }" });
+      await page.evaluate((mode) => document.documentElement.classList.toggle("dark", mode === "dark"), scheme);
+      expect(await lowContrast(page)).toEqual([]);
+      // A finished card shows it by its border and icon: nothing on it (or above it) is made see-through.
+      const faded = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[role="group"][data-state]')].flatMap((card) => {
+        const found: string[] = [];
+        for (let el: HTMLElement | null = card; el && el !== document.body; el = el.parentElement) if (Number(getComputedStyle(el).opacity) < 1) found.push(`${card.dataset.state}: ancestor ${el.tagName}`);
+        for (const el of card.querySelectorAll<HTMLElement>("p, h3, dt, dd, span:not([aria-hidden])")) if (Number(getComputedStyle(el).opacity) < 1) found.push(`${card.dataset.state}: ${el.textContent?.trim().slice(0, 30)}`);
+        return found;
+      }));
+      expect(faded).toEqual([]);
+    });
+  }
+
   /** Every visible control on the page (or in the open sheet) shorter than 40 px. */
   const shortControls = (page: Page, scope = "body") => page.evaluate((selector) =>
     // The dialog's own X is the shared component's (44 px on any touch screen via pointer-coarse), so it is left out.

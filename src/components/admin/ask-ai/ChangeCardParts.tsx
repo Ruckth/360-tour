@@ -17,7 +17,8 @@ import { TaskIcon } from "./task-meta";
  */
 
 /** How long a failure counts as having just happened. */
-const JUST_NOW_MS = 60_000;
+// A card that ended without running reads as finished by its dashed border and faded icon, never by fading its text (contrast).
+export const FINISHED: ReadonlySet<CardState> = new Set<CardState>(["undone", "output-denied", "expired", "replaced"]);
 
 const BADGES: Record<CardState, { tone: Tone; label: string }> = {
   "approval-requested": { tone: "neutral", label: "expires" },
@@ -48,7 +49,7 @@ export function CardHeader({ titleId, change, state, now, format }: {
       : state === "output-available" && change.undoOf ? t("badges.undone") : t(`badges.${badge.label}`);
   return (
     <div className="flex items-start gap-2.5 border-b border-border px-3 py-2.5">
-      <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground", state === "output-available" && "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300")}>
+      <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground", FINISHED.has(state) && "opacity-60", state === "output-available" && "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300")}>
         {state === "output-available" ? (change.undoOf ? <Undo2 className="size-4" /> : <CircleCheck className="size-4" />) : <TaskIcon kind={change.kind} className="size-4" />}
       </span>
       <div className="min-w-0 flex-1">
@@ -116,7 +117,9 @@ export function CardCancelReason({ id, value, onChange, disabled, format, inputR
  */
 export const CardBanner = forwardRef<HTMLDivElement, {
   change: AskAiChange; state: CardState; now: number; format: CardFormat; undoRefusal: AskAiRefusal | null; callError: string | null;
-}>(function CardBanner({ change, state, now, format, undoRefusal, callError }, ref) {
+  /** True when the card failed while it was on screen (a failure that was already there on load is not read out). */
+  announce: boolean;
+}>(function CardBanner({ change, state, now, format, undoRefusal, callError, announce }, ref) {
   const { t } = format;
   let tone: "info" | "warning" | "danger" = "info";
   let text: ReactNode = null;
@@ -125,7 +128,7 @@ export const CardBanner = forwardRef<HTMLDivElement, {
     case "stale":
       tone = "warning";
       // "Changed since" is what the banner already says; any other reason adds its line.
-      text = <>{t("banners.stale")}{change.refusal && change.refusal.reasonKey !== "changed_since" ? <span className="block opacity-80">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
+      text = <>{t("banners.stale")}{change.refusal && change.refusal.reasonKey !== "changed_since" ? <span className="mt-0.5 block">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
       break;
     case "expired":
       text = t("banners.expired", { time: formatWhen(change.expiresAt, format, now) });
@@ -138,11 +141,11 @@ export const CardBanner = forwardRef<HTMLDivElement, {
       break;
     case "output-error": {
       tone = "danger";
-      // Announced only when it happened while this page was open, not for every old failure on load.
-      alert = change.resolvedAt !== null && now - change.resolvedAt < JUST_NOW_MS;
+      // Announced only when it happened while this card was on screen, not for every old failure on load.
+      alert = announce;
       // A change that never started says why. One that started may have run in part, so no "nothing was changed" line follows.
       const reason = change.claimedAt === null && change.refusal ? reasonText(format, change.refusal.reasonKey) : null;
-      text = <>{t(change.claimedAt === null ? "banners.failed" : "banners.failedPartial")}{reason ? <span className="block opacity-80">{reason}</span> : null}</>;
+      text = <>{t(change.claimedAt === null ? "banners.failed" : "banners.failedPartial")}{reason ? <span className="mt-0.5 block">{reason}</span> : null}</>;
       break;
     }
     default:

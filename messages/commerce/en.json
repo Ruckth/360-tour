@@ -2316,6 +2316,7 @@
           "redo": "Redo"
         },
         "someoneElse": "another owner",
+        "waitingFor": "Waiting for {name} to confirm",
         "running": "It keeps going if you leave this page."
       },
       "receipt": {
@@ -2350,7 +2351,7 @@
         "default": "Nothing was changed. Try again.",
         "not_authorized": "Only owners can do this.",
         "inbound_off": "Inbound email is switched off.",
-        "maintenance_on": "Maintenance is on. Turn it off first.",
+        "maintenance_on": "Maintenance is on. Try again when it ends.",
         "changed_since": "This changed after the change was made. Check it by hand before trying again.",
         "window_passed": "The 30-day undo window has passed.",
         "already_undone": "This was already undone.",

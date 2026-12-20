@@ -2316,6 +2316,7 @@
           "redo": "重做"
         },
         "someoneElse": "另一位所有者",
+        "waitingFor": "等待 {name} 确认",
         "running": "即使离开此页面也会继续进行。"
       },
       "receipt": {
@@ -2350,7 +2351,7 @@
         "default": "未做任何更改。请重试。",
         "not_authorized": "只有所有者可以执行。",
         "inbound_off": "收件邮件已关闭。",
-        "maintenance_on": "维护已开启。请先将其关闭。",
+        "maintenance_on": "维护已开启。请在维护结束后重试。",
         "changed_since": "更改后此内容又发生了变化。请先手动检查再重试。",
         "window_passed": "已超过 30 天的撤销期限。",
         "already_undone": "此更改已被撤销。",

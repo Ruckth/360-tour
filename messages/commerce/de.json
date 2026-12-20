@@ -2316,6 +2316,7 @@
           "redo": "Wiederholen"
         },
         "someoneElse": "ein anderer Inhaber",
+        "waitingFor": "Wartet auf die Bestätigung von {name}",
         "running": "Es läuft auch weiter, wenn diese Seite geschlossen wird."
       },
       "receipt": {
@@ -2350,7 +2351,7 @@
         "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
         "not_authorized": "Das können nur Inhaber.",
         "inbound_off": "Der E-Mail-Eingang ist ausgeschaltet.",
-        "maintenance_on": "Die Wartung ist an. Schalten Sie sie zuerst aus.",
+        "maintenance_on": "Die Wartung ist an. Versuchen Sie es erneut, wenn sie beendet ist.",
         "changed_since": "Das hat sich nach der Änderung geändert. Bitte von Hand prüfen, bevor es erneut versucht wird.",
         "window_passed": "Die 30 Tage zum Rückgängigmachen sind vorbei.",
         "already_undone": "Das wurde schon rückgängig gemacht.",

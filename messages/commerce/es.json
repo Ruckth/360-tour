@@ -2316,6 +2316,7 @@
           "redo": "Rehacer"
         },
         "someoneElse": "otro propietario",
+        "waitingFor": "Esperando la confirmación de {name}",
         "running": "Sigue en marcha aunque salgas de esta página."
       },
       "receipt": {
@@ -2350,7 +2351,7 @@
         "default": "No se cambió nada. Inténtalo de nuevo.",
         "not_authorized": "Solo los propietarios pueden hacerlo.",
         "inbound_off": "El correo entrante está desactivado.",
-        "maintenance_on": "El mantenimiento está activado. Desactívalo primero.",
+        "maintenance_on": "El mantenimiento está activado. Inténtalo de nuevo cuando termine.",
         "changed_since": "Esto cambió después de hacer el cambio. Revísalo a mano antes de intentarlo de nuevo.",
         "window_passed": "Pasaron los 30 días para deshacer.",
         "already_undone": "Esto ya se deshizo.",

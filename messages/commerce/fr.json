@@ -2316,6 +2316,7 @@
           "redo": "Rétablir"
         },
         "someoneElse": "un autre propriétaire",
+        "waitingFor": "En attente de la confirmation de {name}",
         "running": "Elle continue même si vous quittez cette page."
       },
       "receipt": {
@@ -2350,7 +2351,7 @@
         "default": "Rien n’a été modifié. Réessayez.",
         "not_authorized": "Seuls les propriétaires peuvent le faire.",
         "inbound_off": "La réception des e-mails est désactivée.",
-        "maintenance_on": "La maintenance est activée. Désactivez-la d’abord.",
+        "maintenance_on": "La maintenance est activée. Réessayez quand elle sera terminée.",
         "changed_since": "Cela a changé après ce changement. Vérifiez à la main avant de réessayer.",
         "window_passed": "Le délai d’annulation de 30 jours est dépassé.",
         "already_undone": "Cela a déjà été annulé.",

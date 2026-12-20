@@ -3,7 +3,7 @@ import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
+import { askerName, reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
@@ -11,7 +11,7 @@ import { cardStateOf, type CardState } from "./card-state";
 import { canTakeFocus } from "./focus";
 import { ChangeRows } from "./ChangeRows";
 import {
-  CardBanner, CardCancelReason, CardHeader, CardReceipt, CardTypedField, CardUndoLine, hasReceipt, undoLineFor,
+  CardBanner, CardCancelReason, CardHeader, CardReceipt, CardTypedField, CardUndoLine, FINISHED, hasReceipt, undoLineFor,
 } from "./ChangeCardParts";
 
 export type ChangeCardProps = {
@@ -67,6 +67,9 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   const banner = useRef<HTMLDivElement>(null);
   const reasonInput = useRef<HTMLInputElement>(null);
   const decided = useRef(false);
+  const focusInside = useRef(false);
+  // Whether the card was already failed when it appeared: only a failure seen happening is read out.
+  const [startedFailed] = useState(state === "output-error");
   const releaseTimer = useRef<number | undefined>(undefined);
   const open = state === "approval-requested";
   const cancelOpen = cancelling && open;
@@ -92,6 +95,11 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
     if (decided.current) {
       decided.current = false;
       if (canTakeFocus()) (receipt.current ?? banner.current)?.focus();
+    } else if (focusInside.current && state !== "running" && (!document.activeElement || document.activeElement === document.body)) {
+      // The card left its open states (it expired, went stale or was replaced) while focus was on one of its buttons:
+      // the buttons are gone, so focus the message that says why, where a screen reader reads it.
+      focusInside.current = false;
+      (banner.current ?? root.current)?.focus();
     }
   }, [state]);
 
@@ -139,7 +147,8 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   const asker = change.mine;
   const undoLine = undoLineFor(change, state, format, shownUndoRefusal !== null);
   const hasButtons = (open && asker) || (state === "output-available" && Boolean(showUndo)) || ((state === "stale" || state === "expired") && asker && Boolean(onAskAgain));
-  const hasFooter = hasReceipt(change, state) || undoLine !== null || hasButtons;
+  const waitingOnOther = open && !asker;
+  const hasFooter = hasReceipt(change, state) || undoLine !== null || hasButtons || waitingOnOther;
 
   return (
     <div
@@ -151,13 +160,18 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       aria-busy={busy || state === "running"}
       data-state={state}
       data-change={change.id}
+      onFocus={() => { focusInside.current = true; }}
+      onBlur={(event) => {
+        // A button removed with the card's open states also blurs, with the element no longer in the page: that is not the person leaving.
+        if (event.target.isConnected && !root.current?.contains(event.relatedTarget as Node | null)) focusInside.current = false;
+      }}
       className={cn(
         "max-w-xl scroll-mt-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
         state === "output-available" && "border-emerald-200 dark:border-emerald-400/30",
         state === "stale" && "border-amber-200 dark:border-amber-400/30",
         state === "output-error" && "border-red-200 dark:border-red-400/30",
         open && change.impact === "high" && !change.undoOf && "border-red-200 dark:border-red-400/30",
-        (state === "undone" || state === "output-denied" || state === "expired" || state === "replaced") && "opacity-80",
+        FINISHED.has(state) && "border-dashed",
       )}
     >
       <CardHeader titleId={titleId} change={change} state={state} now={now} format={format} />
@@ -177,9 +191,10 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       {cancelOpen ? (
         <CardCancelReason id={`${id}-reason`} value={reason} onChange={setReason} disabled={busy} format={format} inputRef={reasonInput} />
       ) : null}
-      <CardBanner ref={banner} change={change} state={state} now={now} format={format} undoRefusal={shownUndoRefusal} callError={callError} />
+      <CardBanner ref={banner} change={change} state={state} now={now} format={format} undoRefusal={shownUndoRefusal} callError={callError} announce={state === "output-error" && !startedFailed} />
       {hasFooter ? <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border bg-muted/40 px-3 py-2.5">
         <div className="grid min-w-0 flex-1 basis-48 gap-1">
+          {waitingOnOther ? <p className="text-xs font-medium text-foreground [overflow-wrap:anywhere]">{t("card.waitingFor", { name: askerName(format, change.requesterName) })}</p> : null}
           <CardReceipt ref={receipt} change={change} state={state} now={now} format={format} />
           {undoLine ? <CardUndoLine line={undoLine} /> : null}
         </div>

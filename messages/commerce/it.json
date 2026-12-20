@@ -2316,6 +2316,7 @@
           "redo": "Ripeti"
         },
         "someoneElse": "un altro proprietario",
+        "waitingFor": "In attesa della conferma di {name}",
         "running": "Prosegue anche se esci da questa pagina."
       },
       "receipt": {
@@ -2350,7 +2351,7 @@
         "default": "Non è stato modificato nulla. Riprova.",
         "not_authorized": "Solo i titolari possono farlo.",
         "inbound_off": "Le email in entrata sono disattivate.",
-        "maintenance_on": "La manutenzione è attiva. Disattivala prima.",
+        "maintenance_on": "La manutenzione è attiva. Riprova quando sarà terminata.",
         "changed_since": "Questo è cambiato dopo la modifica. Controllalo a mano prima di riprovare.",
         "window_passed": "Sono passati i 30 giorni per annullare.",
         "already_undone": "È già stato annullato.",

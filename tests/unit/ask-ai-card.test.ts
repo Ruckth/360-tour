@@ -134,6 +134,34 @@ describe("card states", () => {
     expect(text()).toContain("Nothing was run");
   });
 
+  it("another owner's waiting card says who it waits for, with no buttons", async () => {
+    await card({ change: change({ mine: false, requesterName: "Nok" }), ...calls() });
+    expect(text()).toContain("Waiting for Nok to confirm");
+    expect(buttons()).toHaveLength(0);
+    await card({ change: change({ mine: false, requesterName: null }), ...calls() });
+    expect(text()).toContain("Waiting for another owner to confirm");
+  });
+
+  it("a card that expires under the person's focus moves focus to the message that says so", async () => {
+    await card({ change: change(), ...calls() });
+    const confirm = button("Confirm")!;
+    await act(async () => confirm.focus());
+    expect(document.activeElement).toBe(confirm);
+    // The clock passes the card's time: the buttons go away, and focus must not fall to the page.
+    await card({ change: change({ expiresAt: NOW - 1000 }), ...calls() });
+    expect(group().dataset.state).toBe("expired");
+    expect(document.activeElement?.getAttribute("role")).toBe("status");
+    expect(document.activeElement?.textContent).toContain("expired");
+  });
+
+  it("a card that expires while focus is elsewhere leaves focus alone", async () => {
+    await card({ change: change(), ...calls() });
+    const outside = document.body.appendChild(document.createElement("button"));
+    await act(async () => outside.focus());
+    await card({ change: change({ expiresAt: NOW - 1000 }), ...calls() });
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("stale: says what changed and offers Ask again", async () => {
     await card({ change: change({ status: "stale", refusal: { reasonKey: "changed_since" } }), ...calls() });
     expect(text()).toContain("This changed after the card was made. Nothing was run.");
@@ -145,9 +173,10 @@ describe("card states", () => {
   });
 
   it("failed before it started: an alert with the reason and the footer says nothing ran", async () => {
+    await card({ change: change(), ...calls() });
     await card({ change: change({ status: "failed", resolvedAt: NOW - 5000, refusal: { reasonKey: "inbound_off" } }), ...calls() });
     expect(group().dataset.state).toBe("output-error");
-    // It just happened, so it is announced.
+    // It happened while the card was on screen, so it is announced.
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Something went wrong. Nothing was run.");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Inbound email is switched off");
     expect(text()).toContain("Waiting emails37");
@@ -155,8 +184,8 @@ describe("card states", () => {
     expect(text()).toContain("Nothing was run");
   });
 
-  it("failed long ago: not announced again on load", async () => {
-    await card({ change: change({ status: "failed", resolvedAt: AT }) });
+  it("failed before the page opened, even seconds before: not announced on load", async () => {
+    await card({ change: change({ status: "failed", resolvedAt: NOW - 20_000 }) });
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(text()).toContain("Something went wrong. Nothing was run.");
   });
@@ -543,6 +572,7 @@ describe("Thai", () => {
   });
 
   it("an unknown task or reason from a newer server reads generically instead of as a key", async () => {
+    await card({ change: change({ kind: "some_new_task", rows: [] }) });
     await card({ change: change({ kind: "some_new_task", status: "failed", resolvedAt: NOW - 1000, refusal: { reasonKey: "brand_new" }, rows: [{ label: "someNewRow", value: { type: "text", text: "x" } }] }) });
     expect(text()).toContain("Task");
     expect(text()).toContain("Detail");
