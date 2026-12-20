@@ -1,7 +1,6 @@
 // invariant-only: plain Errors here are operator tooling (a missing model key). User-facing refusals use shared/refuse.
 import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
-import { env } from '../_generated/server';
 import { internalAction, staffCapabilities } from '../auth/model';
 import {
   ASSISTANT_LIMITS, aiTasksFor, assistantOutputTokens, buildToolset, callAI, historyMessages, refusedResult,
@@ -11,6 +10,7 @@ import {
 import { readEnv } from '../lib/env';
 import { cardRow, staffTaskOp, staffTaskStatus } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
+import { requireLocalBackend } from './localOnly';
 
 // Ask AI chat eval (scripts/staff-assistant-eval.ts): one owner message through the real prompt, history, tools, model
 // and loop, with every tool stubbed from the case. Nothing reads or writes the database and no card is made. It calls
@@ -94,16 +94,6 @@ function storedHistory(history: EvalHistory, now: number): { messages: HistoryMe
   return { messages, changes, recent };
 }
 
-/** Whether this deployment's own URL is a local backend (127.0.0.1, localhost or ::1): the eval never runs on a cloud one. */
-function onLocalBackend(url: string | undefined): boolean {
-  if (!url) return false;
-  try {
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-}
-
 export const evalCase = internalAction({
   args: {
     say: v.string(),
@@ -122,8 +112,7 @@ export const evalCase = internalAction({
     cards: v.number(),
   }),
   handler: async (_ctx, args) => {
-    // Deployed everywhere like every function, so it refuses before anything else unless this backend is local.
-    if (!onLocalBackend(env.CONVEX_CLOUD_URL)) throw new Error('The Ask AI eval runs only on a local backend; this deployment is not one.');
+    requireLocalBackend('The Ask AI eval');
     const apiKey = readEnv('AI_API_KEY');
     if (!apiKey) throw new Error('Set AI_API_KEY on this local deployment to run the Ask AI eval.');
     const { apiBase, model } = staffAssistantModel();

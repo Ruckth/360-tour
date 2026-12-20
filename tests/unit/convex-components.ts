@@ -14,3 +14,8 @@ vi.mock('convex-test', async importOriginal => {
  * (`QUIET_MS=0`, the old immediate scheduling). convex/messaging/burst.test.ts stubs the production window.
  */
 process.env.QUIET_MS ??= '0';
+/**
+ * convex-test runs every function in this process, so the test backend reports a local URL like `bun run dev` does.
+ * Eval and fixture commands refuse anywhere else (convex/maintenance/localOnly.ts); tests stub a cloud URL to check that.
+ */
+process.env.CONVEX_CLOUD_URL ??= 'http://127.0.0.1:3210';
