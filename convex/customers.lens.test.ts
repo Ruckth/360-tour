@@ -67,6 +67,8 @@ const ENDPOINTS: Endpoint[] = [
 	['pos/customers:customerMoney', (c, { customerId }) => c.query(api.pos.customers.customerMoney, { customerId })],
 	['pos/customers:customerOpenBills', (c, { customerId }) => c.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page })],
 	['pos/customers:contactMatches', c => c.query(api.pos.customers.contactMatches, { phone: '0812344821', email: '' })],
+	// pos/customerSearch (Customers redesign PR 3): the directory's suggestions, behind the same access as listCustomers.
+	['pos/customerSearch:customerSuggest', c => c.query(api.pos.customerSearch.customerSuggest, { query: 'emma' })],
 	// pos/customerValue
 	['pos/customerValue:customerValueAccess', c => c.query(api.pos.customerValue.customerValueAccess, {})],
 	['pos/customerValue:customerValue', (c, { customerId }) => c.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })],

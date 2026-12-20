@@ -6,27 +6,20 @@ import { SelectField } from "@/components/ui/select-field";
 import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { CHASE_FILTERS, chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
-import { DIRECTORY_SORTS, viewPath, type DirectorySort } from "./customer-ui";
+import { viewPath } from "./customer-ui";
 
-const SORT_LABELS = { lastStay: "Last stay", spend: "Lifetime spend" } satisfies Record<DirectorySort, string>;
-const SORT_OPTIONS = [
-  { value: "newest", label: "Newest first" },
-  ...DIRECTORY_SORTS.map(value => ({ value, label: SORT_LABELS[value] })),
-];
 const CHASE_OPTIONS = CHASE_FILTERS.map(value => ({ value, label: FILTER_LABELS[value] }));
 
-export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
+/** The view sheet: every list in one place (the phone's way to switch), and To chase's reason. Sort is its own menu. */
+export function DirectoryFilters({ views, currentView, chase }: {
   views: { value: string; label: string; href: AppHref }[];
   currentView: string;
-  canSort: boolean;
-  sort?: DirectorySort;
   chase?: ChaseFilter;
 }) {
   const router = useRouter();
   const viewGroup = useId();
-  const sortId = useId();
   const chaseId = useId();
-  const active = currentView !== "all" || Boolean(canSort && sort);
+  const active = currentView !== "all";
 
   return (
     <Dialog>
@@ -47,13 +40,6 @@ export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
             </label>
           ))}
         </fieldset>
-        {canSort ? (
-          <div className="grid gap-2 text-sm font-medium">
-            <label htmlFor={sortId}>Sort</label>
-            <SelectField id={sortId} value={sort ?? "newest"} options={SORT_OPTIONS}
-              onValueChange={chosen => router.replace(viewPath("all", DIRECTORY_SORTS.find(value => value === chosen)))} />
-          </div>
-        ) : null}
         {chase ? (
           <div className="grid gap-2 text-sm font-medium">
             <label htmlFor={chaseId}>To chase filter</label>

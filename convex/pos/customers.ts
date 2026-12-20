@@ -16,6 +16,8 @@ import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedP
 import { rowTags, tagReader } from './private/customerTagModel';
 import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
+import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
+import { filteredDirectoryPage } from './private/customerDirectory';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
@@ -59,20 +61,27 @@ export const browseCustomers = staffQuery({
 /**
  * The Customers directory: the same search, with a masked contact instead of full contact details,
  * and each customer's value summary (tier, stay status, last stay, spend; one indexed read a row).
+ * `filters` (Customers redesign PR 3): tags, tiers, has unpaid, birthday month and consent, combined
+ * with All or Archived (pos/private/customerDirectory); the lens refuses filters this viewer may not use.
  */
 export const listCustomers = staffQuery({
 	capability: 'customers',
 	// `today`: the resort date stay status and lifecycle are worked out for (the directory sends it).
-	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), paginationOpts: paginationOptsValidator },
+	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCustomerSection(ctx.staff, 'directory');
 		const today = args.today ?? resortTodayIso();
 		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
+		const lens = staffCustomerLens(ctx.staff);
+		if (hasFilters(args.filters)) {
+			pageSize(numItems);
+			return await filteredDirectoryPage(ctx, { scope: args.archived ? 'archived' : 'all', filters: args.filters, today, lens, vip: false, query: args.query, paginationOpts: { numItems, cursor } });
+		}
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
 		// Each row's active tags (≤ 20 links a row, each tag read once a page), when the lens shows tags.
-		const tagsView = staffCustomerLens(ctx.staff).tagsView;
+		const tagsView = lens.tagsView;
 		const readTag = tagReader(ctx);
 		const page = await Promise.all(result.page.map(async customer => {
 			// Merged profiles have no value row: their value moved to the kept customer.

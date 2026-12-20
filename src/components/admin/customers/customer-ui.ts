@@ -47,7 +47,7 @@ export function initials(name: string) {
  * saved together. Keep searches and their cursors in tab memory because either can contain private
  * contact information. Unsearched cursors can survive a reload in session storage.
  */
-export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string };
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string; filters?: string };
 
 const KEY = "admin:customers:directory";
 let searchState: DirectoryState | null = null;
@@ -85,7 +85,7 @@ const ORIGIN_KEY = "admin:customers:origin";
 export function readOrigin(owner: string, today: string): ListOrigin | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(ORIGIN_KEY) ?? "null") as ListOrigin | null;
-    if (!value || value.owner !== owner || value.today !== today || typeof value.href !== "string" || !/^\/admin\/customers(?:\?[a-zA-Z=&]+)?$/.test(value.href)) return null;
+    if (!value || value.owner !== owner || value.today !== today || typeof value.href !== "string" || !/^\/admin\/customers(?:\?[\w=&,-]+)?$/.test(value.href)) return null;
     return value;
   } catch {
     return null;
