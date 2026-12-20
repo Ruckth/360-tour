@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import Link from "@/platform/link";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { bookingPath } from "./customer-stays";
@@ -171,9 +172,10 @@ function TransactionRows({ row, money, columns, customerId, open, onToggle }: {
   );
 }
 
-/** One row's payments and refunds, read when the row opens. */
+/** One row's payments and refunds, read when the row opens. A refused read (the row moved to another customer) stays in the row. */
 function RowPayments({ customerId, row }: { customerId: Id<"customers">; row: Extract<TransactionRow, { kind: "stay" | "bill" | "receipt" | "visit" }> }) {
-  const result = useQuery(api.pos.customerHistory.customerTransactionPayments, { customerId, kind: row.kind, id: paymentsId(row) });
+  const { data: result, status } = useQueryStatus(api.pos.customerHistory.customerTransactionPayments, { customerId, kind: row.kind, id: paymentsId(row) });
+  if (status === "error") return <p role="alert" className="text-xs text-amber-900 dark:text-amber-200">Couldn&apos;t load the payments for this row. It may have moved to another customer: reload the profile.</p>;
   if (result === undefined) return <SkeletonRows label="Loading payments" rows={1} />;
   if (!result.payments.length) {
     return <p className="text-xs text-muted-foreground">{row.onBill ? `No payments on this row. Its money is on ${row.onBill.title}.` : "No payments or refunds recorded on this row."}</p>;

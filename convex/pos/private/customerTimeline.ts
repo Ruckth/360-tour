@@ -10,7 +10,7 @@ import { nameReader, ownedBenefits, voucherLabel, type Owner } from './customerL
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { openOrderReturn, readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
-import { classifyReceipt } from './orderNet';
+import { classifyReceipt, type ClassifiedReceipt } from './orderNet';
 import { rowsReturned } from './returnPlan';
 
 /**
@@ -74,6 +74,8 @@ export type TimelineView<M = unknown> = { only?: 'transactions' | 'activity'; ki
 
 /** Reads one row's money while the page is built, within the same read budget (customerTransactions). */
 export type TimelineMoney<M> = {
+	/** One classification per receipt for the page: the receipt row's refunds reuse its money's. */
+	classify?: (order: Doc<'orders'>) => Promise<ClassifiedReceipt>;
 	stay(booking: Doc<'bookings'>): Promise<M>;
 	bill(order: Doc<'orders'>): Promise<M>;
 	receipt(order: Doc<'orders'>): Promise<M>;
@@ -296,7 +298,7 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 			within(q.eq('customerId', owner._id), 'paidAt', bound, 0)).order('desc').take(TIMELINE_PAGE + 1), order => order.paidAt ?? 0,
 		order => order.status !== 'paid' && order.status !== 'void' ? null : withMoney(async () => ({
 			kind: 'receipt' as const, key: order._id, at: order.paidAt ?? 0, from, orderId: order._id, title: receiptTitle(order), total: order.total, currency: order.currency,
-			refunded: order.status === 'void' ? 0 : await receiptRefunded(ctx, order, () => { partial = true; }), voided: order.status === 'void', noMoneyReceived: order.voidUnreceived === true,
+			refunded: order.status === 'void' ? 0 : await receiptRefunded(ctx, order, () => { partial = true; }, pricing?.classify), voided: order.status === 'void', noMoneyReceived: order.voidUnreceived === true,
 		}), pricing && (() => pricing.receipt(order))));
 
 		// A visit is `attendeeId ?? reportCustomerId`'s: the attendee range shows those with an attendee,
@@ -408,9 +410,9 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
  * credits included) and an unfinished return's payouts already given. Null when those records
  * couldn't all be read (a capped read, or the budget): the receipt still shows, with its refunds unknown.
  */
-async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: () => void): Promise<number | null> {
+async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: () => void, classify = (receipt: Doc<'orders'>) => classifyReceipt(ctx, receipt)): Promise<number | null> {
 	try {
-		const money = await classifyReceipt(ctx, order);
+		const money = await classify(order);
 		// A capped read may have missed a refund: say the refunds couldn't be read rather than show a figure too low.
 		if (!money.complete) {
 			incomplete();

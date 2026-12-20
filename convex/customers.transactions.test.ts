@@ -209,6 +209,93 @@ describe('transactions', () => {
 		expect(rows.reduce((sum, row) => sum + (row.kind !== 'bill' && 'inSpend' in row && row.inSpend ? row.paid ?? 0 : 0), 0)).toBe(spend);
 	});
 
+	it('shows a deposit once: as Paid on its stay or visit, and taken off the open bill it sits on', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const seeded = await s.t.run(async ctx => {
+			const bookingId = await s.stay(ctx, mia, resortDay(1), { checkOut: resortDay(4), nights: 3, subtotal: 3000000, total: 3000000, amountPaid: 1000000, confirmationCode: 'CONF-MIA' });
+			await s.stayPayment(ctx, bookingId, 1000000);
+			const start = Date.now() + 3 * 3_600_000;
+			const appointmentId = await s.visit(ctx, start + 3_600_000, { reportCustomerId: mia, status: 'booked', amountPaid: 20000 });
+			await s.visitPayment(ctx, appointmentId, 20000);
+			return { bookingId, appointmentId };
+		});
+		const { orderId } = await s.owner.mutation(api.pos.commands.attach.attach, { bookingId: seeded.bookingId, customerId: mia });
+		await s.owner.mutation(api.pos.commands.attach.attach, { orderId, appointmentId: seeded.appointmentId });
+		const view = (await s.owner.query(api.pos.orders.getOrder, { orderId, view: 'checkout' }))!;
+		const { rows } = await s.allRows(mia);
+		const stay = rows.find(row => row.key === seeded.bookingId);
+		const visit = rows.find(row => row.kind === 'visit');
+		const bill = rows.find(row => row.key === orderId);
+		expect(stay).toMatchObject({ kind: 'stay', status: 'onBill', amount: null, paid: 1000000, inSpend: true, onBill: { orderId } });
+		expect(visit).toMatchObject({ kind: 'visit', status: 'onBill', amount: null, paid: 20000, inSpend: true, onBill: { orderId } });
+		// The bill shows what is left after the deposit, none of it paid on the bill itself: Amount − Paid is what Checkout takes.
+		expect(bill).toMatchObject({ kind: 'bill', amount: view.totals.due, paid: 0, deposits: 1000000, due: view.totals.due, inSpend: false });
+		expect(view.totals.due).toBe(3000000 + 107000 - 1000000);
+		// No baht is Paid on two rows: the rows' Paid adds up to what was taken, once.
+		expect(rows.reduce((total, row) => total + (moneyOf(row)?.paid ?? 0), 0)).toBe(1000000 + 20000);
+		await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
+		const spend = (await s.t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique()))!.spend;
+		expect(spend).toBe(1000000 + 20000);
+		const unpaid = await s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId: mia, today: resortDay(0) });
+		expect(unpaid.total).toBe((bill as { amount: number }).amount);
+	});
+
+	it('names only a live bill: a stay or visit whose bill was voided is "Bill voided" and unbilled, not settled', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const now = Date.now();
+		const seeded = await s.t.run(async ctx => {
+			const stayId = await s.stay(ctx, mia, resortDay(-20), { amountPaid: 400000 });
+			const voided = await s.receipt(ctx, mia, now - 19 * DAY, { total: 400000, status: 'void', voidUnreceived: true, receiptNumber: 4 });
+			await s.line(ctx, voided, { kind: 'booking', name: 'Stay', unitPrice: 400000, bookingId: stayId });
+			await s.stayPayment(ctx, stayId, 400000, { origin: 'pos', method: 'order', orderId: voided });
+			const visitId = await s.visit(ctx, now - 2 * DAY, { reportCustomerId: mia });
+			const voidBill = await s.receipt(ctx, mia, now - 2 * DAY, { status: 'void', voidUnreceived: true, receiptNumber: 5 });
+			await s.line(ctx, voidBill, { kind: 'service', name: 'Massage', unitPrice: 107000, appointmentId: visitId });
+			return { stayId, voided, visitId, voidBill };
+		});
+		const { rows } = await s.allRows(mia);
+		expect(rows.find(row => row.key === seeded.stayId)).toMatchObject({ kind: 'stay', status: 'billVoided', onBill: null, amount: 400000, paid: 0 });
+		expect(rows.find(row => row.kind === 'visit')).toMatchObject({ status: 'billVoided', onBill: null, amount: 107000, paid: 0 });
+		expect(rows.find(row => row.key === seeded.voided)).toMatchObject({ kind: 'receipt', status: 'void', paid: null, inSpend: false });
+	});
+
+	it('shows a visit with a deposit and its balance paid at Checkout as on its bill, Paid being the deposit', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const now = Date.now();
+		const seeded = await s.t.run(async ctx => {
+			const visitId = await s.visit(ctx, now - 2 * DAY, { reportCustomerId: mia, amountPaid: 30000, paymentStatus: 'paid' });
+			await s.visitPayment(ctx, visitId, 30000);
+			const receiptId = await s.receipt(ctx, mia, now - 2 * DAY, { total: 77000, receiptNumber: 6 });
+			await s.line(ctx, receiptId, { kind: 'service', name: 'Massage', unitPrice: 107000, appointmentId: visitId, deposit: 30000 });
+			await s.tender(ctx, receiptId, 77000);
+			return { visitId, receiptId };
+		});
+		const { rows } = await s.allRows(mia);
+		expect(rows.find(row => row.kind === 'visit')).toMatchObject({ status: 'onBill', amount: null, paid: 30000, onBill: { orderId: seeded.receiptId, title: 'Receipt R-000006' } });
+		expect(rows.find(row => row.key === seeded.receiptId)).toMatchObject({ kind: 'receipt', paid: 77000, inSpend: true });
+		await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
+		const spend = (await s.t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique()))!.spend;
+		expect(spend).toBe(107000);
+		expect(rows.reduce((total, row) => total + (moneyOf(row)?.inSpend ? moneyOf(row)?.paid ?? 0 : 0), 0)).toBe(spend);
+	});
+
+	it('lists open bills Unpaid leaves out under All only: other currencies and bills waiting on a check', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const seeded = await s.t.run(async ctx => {
+			const due = await s.bill(ctx, mia, 50000);
+			const usd = await s.bill(ctx, mia, 2000);
+			await ctx.db.patch(usd, { currency: 'USD' });
+			return { due, usd };
+		});
+		const all = (await s.allRows(mia)).rows;
+		expect(all.find(row => row.key === seeded.usd)).toMatchObject({ kind: 'bill', currency: 'USD', inUnpaid: false });
+		expect((await s.allRows(mia, 'unpaid')).rows.map(row => row.key)).toEqual([seeded.due]);
+	});
+
 	it('shows other currencies without counting them, as the Money card does', async () => {
 		const s = await setup();
 		const mia = await s.customer('Mia');
@@ -337,6 +424,13 @@ describe('trimming', () => {
 		expect(trimTransaction(rows[0], frontDesk)).toMatchObject({ status: 'deposit', currency: 'THB' });
 	});
 
+	it("removes an open bill's due for a viewer without the lens's open bills", () => {
+		const noDue = { ...owner, due: false };
+		expect('due' in trimTransaction(rows[1], noDue)).toBe(false);
+		expect(trimTransaction(rows[1], noDue)).toMatchObject({ kind: 'bill', amount: 1000, paid: 400 });
+		expect(trimTransaction(rows[0], noDue)).toBe(rows[0]);
+	});
+
 	it('keeps every field for a viewer with money', () => {
 		expect(owner.money).toBe(true);
 		for (const row of rows) expect(trimTransaction(row, owner)).toBe(row);
@@ -382,6 +476,46 @@ describe('payments under a row', () => {
 		// A merged-in profile's chain doesn't reach the profile it went into.
 		const alias = await s.customer('Mia old', { mergedInto: mia, mergedAt: 1, archivedAt: 1 });
 		await expect(s.payments(alias, 'receipt', seeded.orderId)).rejects.toThrow(NOT_THEIRS);
+	});
+
+	it('names the receipt a refund came off under a stay or visit, as the row leaves it out of Paid', async () => {
+		const s = await setup();
+		const mia = await s.customer('Mia');
+		const now = Date.now();
+		const refund = { currency: 'THB', method: 'cash' as const, reason: 'Changed plans', effectiveAt: 9, recordedAt: 9, recordedBy: 'seed' };
+		const seeded = await s.t.run(async ctx => {
+			const bookingId = await s.stay(ctx, mia, resortDay(-10), { amountPaid: 400000, amountRefunded: 50000 });
+			const orderId = await s.receipt(ctx, mia, now - 9 * DAY, { total: 400000, receiptNumber: 8 });
+			await s.line(ctx, orderId, { kind: 'booking', name: 'Stay', unitPrice: 400000, bookingId });
+			await s.tender(ctx, orderId, 400000);
+			const paymentId = await s.stayPayment(ctx, bookingId, 400000, { origin: 'pos', method: 'order', orderId, refunded: 50000 });
+			await ctx.db.insert('bookingRefunds', { ...refund, bookingId, paymentId, amount: 50000, context: 'credit', idempotencyKey: 'stay-refund', netBefore: 400000, netAfter: 350000 });
+			const appointmentId = await s.visit(ctx, now - 2 * DAY, { reportCustomerId: mia, amountPaid: 30000, paymentStatus: 'paid' });
+			await s.visitPayment(ctx, appointmentId, 30000);
+			const visitReceipt = await s.receipt(ctx, mia, now - 2 * DAY, { total: 77000, receiptNumber: 9 });
+			await s.line(ctx, visitReceipt, { kind: 'service', name: 'Massage', unitPrice: 107000, appointmentId, deposit: 30000 });
+			await s.tender(ctx, visitReceipt, 77000);
+			await ctx.db.insert('appointmentRefunds', { ...refund, appointmentId, orderId: visitReceipt, amount: 7000, idempotencyKey: 'visit-refund-bill', netBefore: 30000, netAfter: 30000 });
+			await ctx.db.insert('appointmentRefunds', { ...refund, appointmentId, amount: 1000, idempotencyKey: 'visit-refund-loose', effectiveAt: 10, recordedAt: 10, netBefore: 30000, netAfter: 29000 });
+			return { bookingId, orderId, appointmentId, visitReceipt };
+		});
+		const stay = await s.payments(mia, 'stay', seeded.bookingId);
+		expect(stay.payments).toEqual([
+			expect.objectContaining({ type: 'payment', amount: 400000, refunded: 50000, onBill: { orderId: seeded.orderId, title: 'Receipt R-000008' } }),
+			expect.objectContaining({ type: 'refund', amount: 50000, onBill: { orderId: seeded.orderId, title: 'Receipt R-000008' } }),
+		]);
+		const visit = await s.payments(mia, 'visit', seeded.appointmentId);
+		expect(visit.payments.map(row => [row.type, row.amount, row.onBill?.orderId ?? null, row.note])).toEqual([
+			['payment', 30000, null, null],
+			['refund', 7000, seeded.visitReceipt, 'Changed plans'],
+			['refund', 1000, null, 'Changed plans · not taken off Paid'],
+		]);
+		// The receipt lists the refund taken off it.
+		expect((await s.payments(mia, 'receipt', seeded.visitReceipt)).payments.map(row => [row.type, row.amount])).toEqual([['payment', 77000], ['refund', 7000]]);
+		// The rows' Paid agree: the stay carries none of the receipt's money, the visit its deposit.
+		const { rows } = await s.allRows(mia);
+		expect(rows.find(row => row.key === seeded.bookingId)).toMatchObject({ status: 'onBill', paid: null });
+		expect(rows.find(row => row.kind === 'visit')).toMatchObject({ status: 'onBill', paid: 30000 });
 	});
 });
 

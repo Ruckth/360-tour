@@ -44,7 +44,7 @@ export const customerTimeline = staffQuery({
  * paid and where it stands (private/customerTransactions has the money rule). `kind` narrows it to one
  * filter; `cursor` is the `next` of the page before, for the same `kind`. `today`: the caller's resort
  * date, which open bills are priced for. Amounts and Paid need the lens's `money`; without it they are
- * left out of each row (open bills keep `due`).
+ * left out of each row (open bills keep `due` for viewers with the lens's `due`). Stay rows need `stays`.
  */
 export const customerTransactions = staffQuery({
 	capability: 'customers',
@@ -62,7 +62,9 @@ export const customerTransactions = staffQuery({
 		const lens = staffCustomerLens(ctx.staff);
 		const rows = page.events.flatMap(event => {
 			const row = transactionRowOf(event, page.money.get(event.key), key => ctx.db.normalizeId('appointments', key));
-			return row ? [trimTransaction(row, lens)] : [];
+			// Stays follow the lens's stays; Unpaid lists the bills Unpaid adds up (blocked and other-currency ones show under All and Bills).
+			if (!row || (row.kind === 'stay' && !lens.stays) || (args.kind === 'unpaid' && row.kind === 'bill' && !row.inUnpaid)) return [];
+			return [trimTransaction(row, lens)];
 		});
 		return { rows, next: page.next, partial: page.partial || money.incomplete() };
 	}
