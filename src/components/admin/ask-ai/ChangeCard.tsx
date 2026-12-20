@@ -7,7 +7,7 @@ import { askerName, reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
-import { cardStateOf, type CardState } from "./card-state";
+import { cardStateOf, newestLink, undoRoleOf, type CardState } from "./card-state";
 import { canTakeFocus } from "./focus";
 import { ChangeRows } from "./ChangeRows";
 import {
@@ -27,6 +27,8 @@ export type ChangeCardProps = {
   onEdit?: () => void;
   /** Prepares a fresh card from this one's request. */
   onAskAgain?: () => Promise<void>;
+  /** Opens another change (an undone or put-back change's newest undo or redo), with the button that opened it. */
+  onOpen?: (changeId: string, opener: HTMLElement) => void;
   /** Move focus to this card (a card the person just made). `onFocused` tells the page it has. */
   autoFocus?: boolean;
   onFocused?: () => void;
@@ -46,7 +48,7 @@ const OPEN: ReadonlySet<CardState> = new Set<CardState>(["approval-requested", "
  * "Confirmed 14:03 by you" status. Buttons are disabled while a call is in flight, and a failed call leaves
  * them working again with the reason beside them.
  */
-export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, onAskAgain, autoFocus, onFocused }: ChangeCardProps) {
+export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, onAskAgain, onOpen, autoFocus, onFocused }: ChangeCardProps) {
   const format = useCardFormat();
   const { t } = format;
   const id = useId();
@@ -143,10 +145,13 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   // Why Undo is closed is said on the change itself; an undo card (or one with no undo) says nothing of the kind.
   const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable && change.undo.kind !== "none" && !change.undoOf ? change.undoRefusal : null);
   // What it did, once it ran; what it has done so far while it runs or when it stopped part-way.
-  const outcomeRows = state === "output-available" || state === "undone" ? change.result : change.claimedAt !== null && (state === "running" || state === "output-error") ? change.progress : null;
+  const outcomeRows = state === "output-available" || state === "put-back" || state === "undone" ? change.result : change.claimedAt !== null && (state === "running" || state === "output-error") ? change.progress : null;
   const asker = change.mine;
   const undoLine = undoLineFor(change, state, format, shownUndoRefusal !== null);
-  const hasButtons = (open && asker) || (state === "output-available" && Boolean(showUndo)) || ((state === "stale" || state === "expired") && asker && Boolean(onAskAgain));
+  const role = undoRoleOf(change);
+  // An undone or put-back change links its newest undo or redo, as Recent changes does.
+  const link = (state === "undone" || state === "put-back") && onOpen ? newestLink(change) : null;
+  const hasButtons = (open && asker) || (state === "output-available" && Boolean(showUndo)) || ((state === "stale" || state === "expired") && asker && Boolean(onAskAgain)) || link !== null;
   const waitingOnOther = open && !asker;
   const hasFooter = hasReceipt(change, state) || undoLine !== null || hasButtons || waitingOnOther;
 
@@ -167,7 +172,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       }}
       className={cn(
         "max-w-xl scroll-mt-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        state === "output-available" && "border-emerald-200 dark:border-emerald-400/30",
+        (state === "output-available" || state === "put-back") && "border-emerald-200 dark:border-emerald-400/30",
         state === "stale" && "border-amber-200 dark:border-amber-400/30",
         state === "output-error" && "border-red-200 dark:border-red-400/30",
         open && change.impact === "high" && !change.undoOf && "border-red-200 dark:border-red-400/30",
@@ -216,7 +221,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
                 }}
               >
                 {activeLock === "confirm" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
-                {change.undoOf ? t("card.actions.confirmUndo") : t("card.actions.confirm")}
+                {t(role === "redo" ? "card.actions.confirmRedo" : role === "undo" ? "card.actions.confirmUndo" : "card.actions.confirm")}
               </Button>
             </>
           ) : null}
@@ -250,7 +255,12 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
               }}
             >
               {activeLock === "undo" ? <Spinner aria-hidden className="size-3.5 text-current" /> : <Undo2 aria-hidden className="size-3.5" />}
-              {t(change.undoOf ? "card.actions.redo" : "card.actions.undo")}
+              {t(role === "undo" ? "card.actions.redo" : "card.actions.undo")}
+            </Button>
+          ) : null}
+          {link && onOpen ? (
+            <Button type="button" variant="ghost" size="sm" data-opens={link.changeId} className="whitespace-nowrap text-primary underline underline-offset-2 max-sm:h-10" onClick={(event) => onOpen(link.changeId, event.currentTarget)}>
+              {t(link.role === "redo" ? "recent.showRedo" : "recent.showUndo")}
             </Button>
           ) : null}
           {(state === "stale" || state === "expired") && asker && onAskAgain ? (

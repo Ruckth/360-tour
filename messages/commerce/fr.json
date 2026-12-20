@@ -2284,6 +2284,8 @@
         "working": "En cours…",
         "done": "Terminé",
         "undone": "Annulé",
+        "putBack": "Rétabli",
+        "redone": "Rétabli",
         "cancelled": "Abandonné",
         "expired": "Expirée",
         "replaced": "Remplacée",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "S’exécute au nom de {name} (propriétaire)",
         "titles": {
           "undo": "Annuler · {title}",
-          "undoDone": "Annulé · {title}"
+          "undoDone": "Annulé · {title}",
+          "redo": "Rétablir · {title}",
+          "redoDone": "Rétabli · {title}"
         },
         "typedLabel": "Saisissez pour confirmer : {field}",
         "typedMatches": "Correspond. Confirmer est activé.",
@@ -2310,6 +2314,7 @@
           "cancel": "Abandonner",
           "confirm": "Confirmer",
           "confirmUndo": "Confirmer l’annulation",
+          "confirmRedo": "Confirmer le rétablissement",
           "keepCard": "Garder la carte",
           "confirmCancel": "Confirmer l’abandon",
           "undo": "Annuler",
@@ -2343,7 +2348,10 @@
         "until": "Annulable jusqu’au {date}",
         "checkRecent": "Consultez « Changements récents » avant de réessayer.",
         "afterRun": "L’annulation sera possible à la fin",
-        "redo": "Rétablit le changement tant que rien n’a changé depuis"
+        "redo": "Rétablit le changement tant que rien n’a changé depuis",
+        "redoRecorded": "Le rétablissement est aussi enregistré et peut être annulé",
+        "putBackByRedo": "Annulé, puis rétabli",
+        "putBackByUndo": "Annulé, puis rétabli par une annulation"
       },
       "irreversible": {
         "resume_waiting_email": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "Terminé",
           "undone": "Annulé",
+          "putBack": "Rétabli",
           "noUndo": "Sans annulation",
           "cancelled": "Abandonné",
           "expired": "Expirée",
@@ -2397,7 +2406,8 @@
           "waiting": "Attend votre confirmation",
           "waitingOther": "En attente"
         },
-        "showUndo": "Voir l’annulation"
+        "showUndo": "Voir l’annulation",
+        "showRedo": "Voir le rétablissement"
       },
       "noUndo": {
         "default": "Ne peut pas être annulé",

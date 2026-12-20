@@ -2284,6 +2284,8 @@
         "working": "진행 중…",
         "done": "완료",
         "undone": "되돌림",
+        "putBack": "다시 적용됨",
+        "redone": "다시 실행됨",
         "cancelled": "취소됨",
         "expired": "만료됨",
         "replaced": "대체됨",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "{name}(소유자) 이름으로 실행",
         "titles": {
           "undo": "되돌리기 · {title}",
-          "undoDone": "되돌림 · {title}"
+          "undoDone": "되돌림 · {title}",
+          "redo": "다시 실행 · {title}",
+          "redoDone": "다시 실행됨 · {title}"
         },
         "typedLabel": "확인하려면 입력: {field}",
         "typedMatches": "일치합니다. 확인할 수 있습니다.",
@@ -2310,6 +2314,7 @@
           "cancel": "취소",
           "confirm": "확인",
           "confirmUndo": "되돌리기 확인",
+          "confirmRedo": "다시 실행 확인",
           "keepCard": "카드 유지",
           "confirmCancel": "취소 확인",
           "undo": "되돌리기",
@@ -2343,7 +2348,10 @@
         "until": "{date}까지 되돌릴 수 있음",
         "checkRecent": "다시 시도하기 전에 “최근 변경”을 확인하세요.",
         "afterRun": "끝나면 되돌릴 수 있습니다",
-        "redo": "그 뒤로 바뀐 것이 없는 동안 변경을 다시 적용합니다"
+        "redo": "그 뒤로 바뀐 것이 없는 동안 변경을 다시 적용합니다",
+        "redoRecorded": "다시 실행도 기록되며 되돌릴 수 있습니다",
+        "putBackByRedo": "되돌렸다가 다시 실행으로 다시 적용됨",
+        "putBackByUndo": "되돌렸다가 되돌리기로 다시 적용됨"
       },
       "irreversible": {
         "resume_waiting_email": "되돌릴 필요 없음: 대기 중인 이메일을 다시 시작할 뿐입니다."
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "완료",
           "undone": "되돌림",
+          "putBack": "다시 적용됨",
           "noUndo": "되돌리기 없음",
           "cancelled": "취소됨",
           "expired": "만료됨",
@@ -2397,7 +2406,8 @@
           "waiting": "확인 대기 중",
           "waitingOther": "대기 중"
         },
-        "showUndo": "되돌린 내용 보기"
+        "showUndo": "되돌린 내용 보기",
+        "showRedo": "다시 실행한 내용 보기"
       },
       "noUndo": {
         "default": "되돌릴 수 없음",

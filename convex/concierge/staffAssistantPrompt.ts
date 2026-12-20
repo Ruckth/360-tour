@@ -1,5 +1,6 @@
 import type { Doc } from '../_generated/dataModel';
 import type { AssistantNotice } from '../shared/staffAssistant';
+import type { UndoChain } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import type { ChatMessage } from './llm';
 import { outcomeNote } from './staffTasks/engine';
@@ -54,10 +55,11 @@ Today is ${date} (${WEEKDAYS[weekday]}) in resort time (Asia/Bangkok, UTC+7).`;
 
 /** A chat message as the history needs it. */
 export type HistoryMessage = Pick<Doc<'staffAssistantMessages'>, 'role' | 'text' | 'createdAt'> & { notice?: AssistantNotice; choices?: string[] };
-/** A card in the thread as the history needs it (its stored outcome feeds outcomeNote). */
+/** A card in the thread as the history needs it (its stored outcome and, once undone, its undo chain feed outcomeNote). */
 export type HistoryChange = Pick<Doc<'staffTaskChanges'>,
   '_id' | 'kind' | 'op' | 'source' | 'input' | 'undoOf' | 'editedFrom' | 'createdAt'
-  | 'status' | 'expiresAt' | 'claimedAt' | 'progress' | 'undoneBy' | 'outcome' | 'result' | 'cancelReason' | 'refusal'>;
+  | 'status' | 'expiresAt' | 'claimedAt' | 'progress' | 'undoneBy' | 'outcome' | 'result' | 'cancelReason' | 'refusal'>
+  & { undoChain?: Pick<UndoChain, 'latest' | 'inPlace'> };
 
 /** The tool call the card stands for: the task's write tool with its args, or undo_change for an undo card. */
 export function cardCall(change: Pick<HistoryChange, 'op' | 'kind' | 'input' | 'undoOf'>): { name: string; args: Record<string, unknown> } {

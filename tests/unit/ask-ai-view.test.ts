@@ -63,7 +63,7 @@ function change(over: Partial<AskAiChange> = {}): AskAiChange {
     rows: [{ label: "waitingEmails", value: { type: "count", count: 37 } }],
     result: null, progress: null, progressAt: null, claimedAt: null,
     createdAt: NOW - 60_000, expiresAt: NOW + 9 * 60_000, resolvedAt: null, requesterName: "Narin", mine: true, source: "menu",
-    undoOf: null, undoneBy: null, undo: { kind: "reverse" }, undoable: false, undoRefusal: null, cancelReason: null,
+    undoOf: null, undoneBy: null, undoChain: { role: null, latest: null, inPlace: true }, undo: { kind: "reverse" }, undoable: false, undoRefusal: null, cancelReason: null,
     refusal: null, typed: null, args: null, ...over,
   };
 }
@@ -312,6 +312,69 @@ describe("Recent changes", () => {
     await click("Back");
     expect(document.querySelector("[data-change='u1']")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  describe("after a redo (A ← B undo ← C redo ← D undo of the redo)", () => {
+    const at = { status: "confirmed" as const, resolvedAt: NOW, createdAt: NOW - 3 * 86_400_000, undo: { kind: "reverse" as const } };
+    /** A put back by the redo C: done again, linking the redo, with no Undo of its own. */
+    const putBack = change({ id: "A", ...at, undoneBy: "B", undoChain: { role: null, latest: { changeId: "C", role: "redo" }, inPlace: true } });
+    const B = change({ id: "B", ...at, undoOf: "A", undoneBy: "C", undoChain: { role: "undo", latest: { changeId: "C", role: "redo" }, inPlace: false } });
+    const C = change({ id: "C", ...at, undoOf: "B", undoable: true, undoChain: { role: "redo", latest: null, inPlace: true } });
+    const row = (id: string) => document.querySelector<HTMLElement>(`section[aria-labelledby="ask-ai-recent-title"] li[data-change="${id}"]`)!;
+    const rowButtons = (id: string) => [...row(id).querySelectorAll("button")].map((b) => b.textContent?.trim());
+
+    it("badges: put back (success) when its effect is in place again, undone again after D", () => {
+      expect(recentStatus(putBack, NOW)).toBe("putBack");
+      expect(recentStatus(change({ ...putBack, undoChain: { role: null, latest: { changeId: "D", role: "undo" }, inPlace: false } }), NOW)).toBe("undone");
+    });
+
+    it("A reads Put back with Show the redo and no Undo; the redo opens and reads Redone, with Undo", async () => {
+      mocks.changes = [putBack];
+      mocks.byId = { C, B };
+      await show();
+      expect(row("A").textContent).toContain("Put back");
+      expect(row("A").textContent).not.toContain("Undone");
+      expect(rowButtons("A")).toEqual(["Show the redo"]);
+      const badge = [...row("A").querySelectorAll("span")].find((el) => el.textContent?.trim() === "Put back")!;
+      expect(badge.className).toMatch(/emerald|success|green/);
+      await click("Show the redo");
+      const opened = document.querySelector<HTMLElement>("[role='group'][data-change='C']")!;
+      expect(opened.dataset.state).toBe("output-available");
+      expect(opened.textContent).toContain("Redone · Resume waiting email");
+      expect([...opened.querySelectorAll("button")].map((b) => b.textContent?.trim())).toContain("Undo");
+      await click("Back");
+      expect(document.activeElement).toBe(button("Show the redo"));
+    });
+
+    it("B, opened on its own, keeps Undone and links the redo; Show the redo moves on to C and Back returns to Recent changes", async () => {
+      mocks.changes = [change({ ...putBack, undoChain: { ...putBack.undoChain, latest: { changeId: "B", role: "undo" }, inPlace: false } })];
+      mocks.byId = { B, C };
+      await show();
+      const opener = button("Show the undo")!;
+      opener.focus();
+      await click("Show the undo");
+      const opened = document.querySelector<HTMLElement>("[role='group'][data-change='B']")!;
+      expect(opened.dataset.state).toBe("undone");
+      expect(opened.textContent).toContain("Undone");
+      await click("Show the redo");
+      expect(document.querySelector("[role='group'][data-change='C']")).not.toBeNull();
+      await click("Back");
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("A undone again by D reads Undone, and Show the undo opens D, the newest link", async () => {
+      mocks.changes = [change({ ...putBack, undoChain: { role: null, latest: { changeId: "D", role: "undo" }, inPlace: false } })];
+      mocks.byId = { D: change({ id: "D", ...at, undoOf: "C", undoable: true, undoChain: { role: "undo", latest: null, inPlace: true } }) };
+      await show();
+      expect(row("A").textContent).toContain("Undone");
+      expect(rowButtons("A")).toEqual(["Show the undo"]);
+      await click("Show the undo");
+      expect(document.querySelector<HTMLElement>("[role='group'][data-change='D']")?.textContent).toContain("Undone · Resume waiting email");
+    });
+
+    it("maps the server's chain onto the page's change", () => {
+      expect(toAskAiChange(serverView(putBack), OWNER, NOW).undoChain).toEqual(putBack.undoChain);
+    });
   });
 
   it("someone else's waiting card reads plain Waiting, not Waiting for you", async () => {

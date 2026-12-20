@@ -7,17 +7,20 @@ import { Spinner } from "@/components/ui/spinner";
 import { askerName, formatWhen, reasonText, taskText, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange } from "./ask-ai-types";
-import { cardStateOf } from "./card-state";
+import { cardStateOf, newestLink } from "./card-state";
 import { TaskIcon } from "./task-meta";
 
-type RecentStatus = "done" | "undone" | "noUndo" | "cancelled" | "expired" | "stale" | "failed" | "working" | "waiting" | "waitingOther";
+type RecentStatus = "done" | "undone" | "putBack" | "noUndo" | "cancelled" | "expired" | "stale" | "failed" | "working" | "waiting" | "waitingOther";
 
 const TONES: Record<RecentStatus, Tone> = {
-  done: "success", undone: "muted", noUndo: "neutral", cancelled: "muted", expired: "muted",
+  done: "success", undone: "muted", putBack: "success", noUndo: "neutral", cancelled: "muted", expired: "muted",
   stale: "warning", failed: "danger", working: "info", waiting: "neutral", waitingOther: "neutral",
 };
 
-/** The badge a change earns in the list. Undo cards are not listed: the change they undid reads "Undone". */
+/**
+ * The badge a change earns in the list. Undo cards are not listed: the change they undid reads "Undone", or "Put back"
+ * once a redo put its effect back (with no Undo of its own: the newest change is the one to undo).
+ */
 export function recentStatus(change: AskAiChange, now: number): RecentStatus {
   switch (cardStateOf(change, now)) {
     case "approval-requested": return change.mine ? "waiting" : "waitingOther";
@@ -26,6 +29,7 @@ export function recentStatus(change: AskAiChange, now: number): RecentStatus {
       // No undo, or its 30 days (or its own time limit) have passed.
       return change.undoable ? "done" : "noUndo";
     case "undone": return "undone";
+    case "put-back": return "putBack";
     case "output-denied": return "cancelled";
     case "replaced": return "cancelled";
     case "expired": return "expired";
@@ -50,7 +54,7 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
   canLoadMore: boolean;
   onLoadMore: () => void;
   onUndo: (change: AskAiChange) => Promise<void>;
-  /** Opens one change in a card above the list (the undo of an undone change). */
+  /** Opens one change in a card above the list (the newest undo or redo of an undone or put-back change). */
   onOpen: (changeId: string, opener: HTMLElement) => void;
 }) {
   const format = useCardFormat();
@@ -90,6 +94,7 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const status = recentStatus(change, now);
+  const link = newestLink(change);
   const title = taskText(format, change.kind, "title");
   const who = change.mine ? t("recent.byYou") : t("recent.byOther", { name: askerName(format, change.requesterName) });
   async function undo() {
@@ -113,9 +118,9 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{formatWhen(change.createdAt, format, now)} · {who}</p>
         <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
-          {change.undoneBy ? (
-            <Button type="button" variant="ghost" size="sm" className="h-6 whitespace-nowrap px-1.5 text-xs text-primary underline underline-offset-2 max-sm:-my-2 max-sm:h-10" onClick={(event) => onOpen(change.undoneBy!, event.currentTarget)}>
-              {t("recent.showUndo")}
+          {link ? (
+            <Button type="button" variant="ghost" size="sm" data-opens={link.changeId} className="h-6 whitespace-nowrap px-1.5 text-xs text-primary underline underline-offset-2 max-sm:-my-2 max-sm:h-10" onClick={(event) => onOpen(link.changeId, event.currentTarget)}>
+              {t(link.role === "redo" ? "recent.showRedo" : "recent.showUndo")}
             </Button>
           ) : null}
           <StatusBadge tone={TONES[status]} label={t(`recent.status.${status}`)} />

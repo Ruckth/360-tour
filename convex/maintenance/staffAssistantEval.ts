@@ -8,7 +8,7 @@ import {
   type ChatMessage, type HistoryChange, type HistoryMessage,
 } from '../concierge/model';
 import { readEnv } from '../lib/env';
-import { cardRow, staffTaskOp, staffTaskStatus } from '../shared/staffTasks';
+import { cardRow, staffTaskOp, staffTaskStatus, undoRole } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import { requireLocalBackend } from './localOnly';
 
@@ -29,6 +29,7 @@ const evalTask = v.object({
 const recentRow = v.object({
   change_id: v.string(), task: v.string(), op: v.string(), undoes: v.optional(v.string()), status: v.string(),
   when: v.string(), by: v.string(), in_this_conversation: v.boolean(), undo: v.string(), result: v.optional(v.array(v.any())),
+  newest_undo_or_redo: v.optional(v.object({ kind: undoRole, change_id: v.string() })),
 });
 
 /**

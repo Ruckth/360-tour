@@ -20,6 +20,9 @@ export function serverView(change: AskAiChange) {
     undoOf: (change.undoOf ?? undefined) as Id<"staffTaskChanges"> | undefined,
     undoneBy: (change.undoneBy ?? undefined) as Id<"staffTaskChanges"> | undefined,
     requesterName: change.requesterName, mine: change.mine,
+    undoChain: change.undoChain.latest
+      ? { ...change.undoChain, latest: { ...change.undoChain.latest, changeId: change.undoChain.latest.changeId as Id<"staffTaskChanges"> } }
+      : { role: change.undoChain.role, latest: null, inPlace: change.undoChain.inPlace },
     // The payload's presence and time limit, which the page runs through the shared undo rule (a refusal of "window_passed" is a limit already past).
     undo: change.undoable ? (change.undo.kind === "until" ? { until: change.undo.until } : {})
       : change.undoRefusal?.reasonKey === "window_passed" ? { until: 1 } : null,

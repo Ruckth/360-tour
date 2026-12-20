@@ -105,9 +105,9 @@ test.describe("phone", () => {
     return bad;
   });
 
-  for (const scheme of ["light", "dark"] as const) {
-    test(`every line of text on every card has at least 4.5:1 contrast, and no finished card is faded (${scheme})`, async ({ page }) => {
-      await open(page, "?scenario=states");
+  for (const [scheme, scenario] of [["light", "states"], ["dark", "states"], ["light", "redo"], ["dark", "redo"]] as const) {
+    test(`every line of text on every card has at least 4.5:1 contrast, and no finished card is faded (${scheme}${scenario === "redo" ? ", after a redo" : ""})`, async ({ page }) => {
+      await open(page, `?scenario=${scenario}`);
       // No transitions, so a colour read right after the theme switch is its final one.
       await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; }" });
       await page.evaluate((mode) => document.documentElement.classList.toggle("dark", mode === "dark"), scheme);
@@ -196,6 +196,69 @@ test.describe("phone", () => {
     await page.getByRole("button", { name: "การเปลี่ยนแปลงล่าสุด" }).click();
     expect(await overflow(page)).toBe(0);
     expect(await shortControls(page, "main")).toEqual([]);
+  });
+
+  // A ← B (undo) ← C (redo): A's effect is back, so A must never read "Undone", and Undo stays with the newest change.
+  for (const [lang, width] of [["en", 390], ["th", 390], ["en", 320], ["th", 320]] as const) {
+    test(`a change put back by a redo reads Put back with Show the redo and no Undo, and fits ${width} px (${lang})`, async ({ page }) => {
+      const th = lang === "th";
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, `?scenario=redo&lang=${lang}`);
+      const card = (id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+      await expect(card("fx-a")).toHaveAttribute("data-state", "put-back");
+      await expect(card("fx-a")).toContainText(th ? "ย้อนกลับแล้ว จากนั้นนำกลับมาด้วยการทำซ้ำ" : "Undone, then put back by a redo");
+      await expect(card("fx-a").getByRole("button")).toHaveText([th ? "ดูการทำซ้ำ" : "Show the redo"]);
+      // B, the undo the redo reversed, keeps Undone and links the redo; C is the one with the Undo.
+      await expect(card("fx-b")).toHaveAttribute("data-state", "undone");
+      await expect(card("fx-b").getByRole("button")).toHaveText([th ? "ดูการทำซ้ำ" : "Show the redo"]);
+      await expect(card("fx-c")).toContainText(th ? "ทำซ้ำแล้ว · ดึงอีเมลที่รอค้างต่อ" : "Redone · Resume waiting email");
+      await expect(card("fx-c").getByRole("button")).toHaveText([th ? "ย้อนกลับ" : "Undo"]);
+      expect(await overflow(page)).toBe(0);
+      expect(await shortControls(page, "main")).toEqual([]);
+      await page.getByRole("button", { name: th ? "การเปลี่ยนแปลงล่าสุด" : "Recent changes" }).click();
+      const row = page.locator("section[aria-labelledby='ask-ai-recent-title'] li[data-change='fx-a']");
+      await expect(row).toContainText(th ? "นำกลับมาแล้ว" : "Put back");
+      await expect(row).not.toContainText(th ? "ย้อนกลับแล้ว" : "Undone");
+      await expect(row.getByRole("button")).toHaveText([th ? "ดูการทำซ้ำ" : "Show the redo"]);
+      expect(await overflow(page)).toBe(0);
+      expect(await shortControls(page, "main")).toEqual([]);
+    });
+  }
+
+  test("a 320 px screen with wide Thai letters fits the redo chain's cards and its Recent changes row", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open(page, "?scenario=redo&lang=th");
+    await page.addStyleTag({ content: "* { letter-spacing: 0.3em !important; }" });
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page, "main")).toEqual([]);
+    await page.getByRole("button", { name: "การเปลี่ยนแปลงล่าสุด" }).click();
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page, "main")).toEqual([]);
+  });
+
+  test("undoing the redo makes the change read Undone again, and Show the undo opens that newest undo", async ({ page }) => {
+    await open(page, "?scenario=redo");
+    await page.locator('[role="group"][data-change="fx-c"]').getByRole("button", { name: "Undo" }).click();
+    const undo = page.locator('[role="group"][data-state="approval-requested"]');
+    await expect(undo).toContainText("Undo · Resume waiting email");
+    const undoId = await undo.getAttribute("data-change");
+    await undo.getByRole("button", { name: "Confirm undo" }).click();
+    const card = (id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+    await expect(card("fx-a")).toHaveAttribute("data-state", "undone");
+    await expect(card("fx-a")).toContainText("Undone. Nothing else to do.");
+    // B's effect (A taken off) is in place again, put back by that undo.
+    await expect(card("fx-b")).toHaveAttribute("data-state", "put-back");
+    await expect(card("fx-b")).toContainText("Undone, then put back by an undo");
+    await page.getByRole("button", { name: "Recent changes" }).click();
+    const row = page.locator("section[aria-labelledby='ask-ai-recent-title'] li[data-change='fx-a']");
+    await expect(row).toContainText("Undone");
+    const show = row.getByRole("button", { name: "Show the undo" });
+    expect(await show.getAttribute("data-opens")).toBe(undoId);
+    await show.click();
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(card(undoId!)).toContainText("Undone · Resume waiting email");
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(show).toBeFocused();
   });
 
   test("the Tasks menu is a bottom sheet that fits the screen", async ({ page }) => {

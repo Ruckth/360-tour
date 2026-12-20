@@ -65,6 +65,7 @@ export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, no
     source: view.source,
     undoOf: view.undoOf ?? null,
     undoneBy: view.undoneBy ?? null,
+    undoChain: view.undoChain,
     undo: undoPolicy(card.undo),
     undoable: eligibility.ok,
     undoRefusal: eligibility.ok ? null : { reasonKey: eligibility.reason },

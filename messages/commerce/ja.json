@@ -2284,6 +2284,8 @@
         "working": "実行中…",
         "done": "完了",
         "undone": "元に戻しました",
+        "putBack": "再適用済み",
+        "redone": "やり直し済み",
         "cancelled": "キャンセル済み",
         "expired": "期限切れ",
         "replaced": "置き換え済み",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "{name}（オーナー）として実行",
         "titles": {
           "undo": "元に戻す · {title}",
-          "undoDone": "元に戻しました · {title}"
+          "undoDone": "元に戻しました · {title}",
+          "redo": "やり直す · {title}",
+          "redoDone": "やり直しました · {title}"
         },
         "typedLabel": "確認のため入力：{field}",
         "typedMatches": "一致しました。確認できます。",
@@ -2310,6 +2314,7 @@
           "cancel": "キャンセル",
           "confirm": "確認",
           "confirmUndo": "元に戻すを確認",
+          "confirmRedo": "やり直すを確認",
           "keepCard": "カードを残す",
           "confirmCancel": "キャンセルを確認",
           "undo": "元に戻す",
@@ -2343,7 +2348,10 @@
         "until": "{date}まで元に戻せます",
         "checkRecent": "やり直す前に「最近の変更」を確認してください。",
         "afterRun": "完了後に元に戻せます",
-        "redo": "その後に何も変更されていない間は、変更をもう一度適用します"
+        "redo": "その後に何も変更されていない間は、変更をもう一度適用します",
+        "redoRecorded": "やり直す操作も記録され、元に戻せます",
+        "putBackByRedo": "元に戻した後、やり直しで再適用しました",
+        "putBackByUndo": "元に戻した後、元に戻す操作で再適用しました"
       },
       "irreversible": {
         "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "完了",
           "undone": "元に戻し済み",
+          "putBack": "再適用済み",
           "noUndo": "元に戻せない",
           "cancelled": "キャンセル済み",
           "expired": "期限切れ",
@@ -2397,7 +2406,8 @@
           "waiting": "確認待ち",
           "waitingOther": "待機中"
         },
-        "showUndo": "元に戻した内容を表示"
+        "showUndo": "元に戻した内容を表示",
+        "showRedo": "やり直した内容を表示"
       },
       "noUndo": {
         "default": "元に戻せません",

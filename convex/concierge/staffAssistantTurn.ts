@@ -10,12 +10,12 @@ import {
 import { flags, readEnv } from '../lib/env';
 import { refuse } from '../shared/refuse';
 import { assistantNotice, cleanChoices, MAX_MESSAGE_CHARS, ownsThread, SUPERSEDED_TURN } from '../shared/staffAssistant';
-import { effectiveStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
+import { effectiveStatus, shownStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import { callAI, type ChatMessage } from './llm';
 import { ASSISTANT_LIMITS, assistantOutputTokens, refusedResult, runAssistantLoop, staffAssistantModel, type ToolOutcome } from './staffAssistantLoop';
 import { historyMessages, staffAssistantSystemPrompt } from './staffAssistantPrompt';
-import { nameLookup } from './staffTasks/changes';
+import { nameLookup, undoChainLookup } from './staffTasks/changes';
 import { outcomeNote, prepareUndo } from './staffTasks/engine';
 import { taskByKind } from './staffTasks/registry';
 import { readOnlyCtx } from './staffTasks/task';
@@ -64,10 +64,13 @@ export const load = internalQuery({
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(HISTORY_MESSAGES);
     const changes = await ctx.db.query('staffTaskChanges')
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(HISTORY_CARDS);
+    // An undone card's note follows its undo chain: a redo may have put its effect back.
+    const chainOf = undoChainLookup(ctx);
+    const cards = await Promise.all(changes.reverse().map(async change => (change.undoneBy ? { ...change, undoChain: await chainOf(change) } : change)));
     return {
       state: 'ready' as const,
       access: { role: actor.role, capabilities: actor.capabilities },
-      history: historyMessages(messages.reverse(), changes.reverse(), Date.now()),
+      history: historyMessages(messages.reverse(), cards, Date.now()),
     };
   },
 });
@@ -119,7 +122,8 @@ function ran(row: Doc<'staffTaskChanges'>, now: number) {
 /**
  * list_recent_changes: up to 10 changes that ran in the last 30 days, newest first. By default only the thread owner's
  * own; with `everyone`, every owner's, with the maker's display name (never an email). Cards that never ran are skipped
- * before the limit, reading at most RECENT_SCAN rows.
+ * before the limit, reading at most RECENT_SCAN rows. A change's status follows its undo chain (shownStatus): one a
+ * redo put back reads `put_back`, and an undone one names its newest undo or redo.
  */
 export const recentChanges = internalQuery({
   args: { threadId: v.id('staffAssistantThreads'), everyone: v.optional(v.boolean()) },
@@ -141,13 +145,16 @@ export const recentChanges = internalQuery({
       if (shown.length === RECENT_SHOWN) break;
     }
     const nameOf = nameLookup(ctx);
+    const chainOf = undoChainLookup(ctx);
     const changes = await Promise.all(shown.map(async row => {
       const mine = row.requesterTokenIdentifier === actor.tokenIdentifier;
       const undo = undoEligibility(row, { mine, isOwner: actor.role === 'owner' }, now);
       const { date, time } = resortLocalParts(row.createdAt);
+      const chain = await chainOf(row);
       return {
         change_id: row._id, task: row.kind, op: row.op, ...(row.undoOf ? { undoes: row.undoOf } : {}),
-        status: effectiveStatus(row, now), when: `${date} ${time}`,
+        status: shownStatus(row, chain, now), when: `${date} ${time}`,
+        ...(chain.latest ? { newest_undo_or_redo: { kind: chain.latest.role, change_id: chain.latest.changeId } } : {}),
         by: mine ? 'you' : (await nameOf(row.requesterTokenIdentifier)) ?? 'another owner',
         in_this_conversation: row.threadId === threadId,
         undo: undo.ok ? 'available' : undo.reason,
