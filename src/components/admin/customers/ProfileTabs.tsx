@@ -21,7 +21,7 @@ const LABEL: Record<ProfileTab, string> = { transactions: "Transactions", balanc
  * drawn disabled: Transactions needs money, stays or due; Balances needs due. Activity and Details
  * always exist, and a merged profile has no balances.
  */
-export function visibleTabs(lens: CustomerLens, merged: boolean): ProfileTab[] {
+function visibleTabs(lens: CustomerLens, merged: boolean): ProfileTab[] {
   return [
     ...(lens.money || lens.stays || lens.due ? ["transactions" as const] : []),
     ...(lens.due && !merged ? ["balances" as const] : []),
@@ -31,7 +31,7 @@ export function visibleTabs(lens: CustomerLens, merged: boolean): ProfileTab[] {
 }
 
 /** The tab shown: the one asked for if this viewer has it, else the first they have. */
-export const shownTab = (tabs: readonly ProfileTab[], wanted: ProfileTab | undefined): ProfileTab => (wanted && tabs.includes(wanted) ? wanted : tabs[0]);
+const shownTab = (tabs: readonly ProfileTab[], wanted: ProfileTab | undefined): ProfileTab => (wanted && tabs.includes(wanted) ? wanted : tabs[0]);
 
 export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged, archived, wide, toast, pending, canAdjustCredit, onChoose, onEdit, onMerge }: {
   profile: CustomerDetail; lens: CustomerLens; data: ProfileData; tab: ProfileTab; onTab: (tab: ProfileTab) => void;

@@ -16,7 +16,7 @@ type Item = { label: string; value: ReactNode; sub?: string; tone?: "warn"; /** 
 const shortDay = (iso: string) => staffDate(resortMidnight(iso), { now: resortMidnight(iso) });
 
 /** Where the guest is, in a few words: "Arrives 9 Jan", "Leaves 12 Jan", "Arriving today". Null when no stay is on now or next. */
-export function nowNextLabel(value: { stayStatus: string; stayDate?: string | null } | null | undefined, today: string) {
+function nowNextLabel(value: { stayStatus: string; stayDate?: string | null } | null | undefined, today: string) {
   if (!value?.stayDate || value.stayStatus === "none") return null;
   if (value.stayStatus === "in_house") return value.stayDate === today ? "Departing today" : `Leaves ${shortDay(value.stayDate)}`;
   if (value.stayDate === today) return "Arriving today";
@@ -24,7 +24,7 @@ export function nowNextLabel(value: { stayStatus: string; stayDate?: string | nu
 }
 
 /** Credit, vouchers and sessions as a main amount and a small line under it: "฿1,500" over "credit · 3 sessions". */
-export function balanceParts(summary: Balances["summary"]): { value: string; sub: string } | null {
+function balanceParts(summary: Balances["summary"]): { value: string; sub: string } | null {
   const parts = [
     summary.voucherBalance ? { value: formatMoney(summary.voucherBalance), what: "in vouchers" } : null,
     summary.creditBalance ? { value: formatMoney(summary.creditBalance), what: "credit" } : null,
@@ -44,7 +44,7 @@ const COMPACT_ORDER = ["Lifetime spend", "Unpaid", "Credit & vouchers", "Now / n
  * needs `due`; the stay items need `stays`. An item the viewer can't see isn't drawn, and the others
  * close the gap. Loading shows "…".
  */
-export function profileStatItems(lens: CustomerLens, data: ProfileData): Item[] {
+function profileStatItems(lens: CustomerLens, data: ProfileData): Item[] {
   const { value, unpaid, balances, today } = data;
   const counted = value?.counted ? value : null;
   const pending = "…";

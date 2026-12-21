@@ -9,7 +9,7 @@ import { resortDateLabel } from "./customer-value";
 
 type Page = FunctionReturnType<typeof api.pos.customerHistory.customerTransactions>;
 export type TransactionRow = Page["rows"][number];
-export type TransactionKind = NonNullable<FunctionArgs<typeof api.pos.customerHistory.customerTransactions>["kind"]>;
+type TransactionKind = NonNullable<FunctionArgs<typeof api.pos.customerHistory.customerTransactions>["kind"]>;
 export type TransactionFilter = TransactionKind | "all";
 export type PaymentRow = FunctionReturnType<typeof api.pos.customerHistory.customerTransactionPayments>["payments"][number];
 type MoneyRow = Extract<TransactionRow, { kind: "stay" | "bill" | "receipt" | "visit" }>;

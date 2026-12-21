@@ -26,7 +26,7 @@ export function viewPath(view: ValueView | "all", sort?: DirectorySort): AppHref
 export const REVIEW_PATH: AppHref = "/admin/customers?view=review";
 
 /** The profile's tabs; `?tab=` keeps one in the URL (default Transactions). */
-export const PROFILE_TABS = ["transactions", "balances", "activity", "details"] as const;
+const PROFILE_TABS = ["transactions", "balances", "activity", "details"] as const;
 export type ProfileTab = (typeof PROFILE_TABS)[number];
 export const parseProfileTab = (value: unknown): ProfileTab | undefined => PROFILE_TABS.includes(value as ProfileTab) ? value as ProfileTab : undefined;
 
