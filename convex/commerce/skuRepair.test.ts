@@ -4,15 +4,15 @@ import { describe, expect, it } from 'vitest';
 import schema from '../schema';
 import { insertChangeId, seedDuplicateSku, seedHolders } from '../testing/skuRepair.test-support';
 import type { Id } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
 import { checkSkuRestore, clearDuplicateSku, findSkuConflicts, restoreClearedSku, type SkuUndo } from './model';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const OWNER = { tokenIdentifier: 'issuer|owner', email: 'owner@example.com' };
 const NONE = { ready: true, conflicts: [] };
-type Ctx = Parameters<Parameters<Awaited<ReturnType<typeof setup>>['t']['run']>[0]>[0];
 
 /** More variants than one search read holds: SKU'd imports the search backfill has not reached (no normalizedSku). */
-async function seedPendingImports(ctx: Ctx, productId: Id<'products'>, count = 51) {
+async function seedPendingImports(ctx: MutationCtx, productId: Id<'products'>, count = 51) {
   for (let i = 0; i < count; i += 1) {
     await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `Import ${i}`, sku: `IMP-${i}`, price: 100, status: 'active', revision: 1 });
   }
@@ -30,21 +30,21 @@ describe('duplicate SKU repair', () => {
   it('finds variants sharing a SKU, by the SKU in any form or by a product name, and nothing for a unique SKU', async () => {
     const { t, keep, dupA, dupB } = await setup();
     // dupA has no search key yet; the lookup by SKU still finds it.
-    const lookup = await t.run(ctx => findSkuConflicts(ctx, OWNER, { sku: '  ＲＯＢ-019' }));
+    const lookup = await t.run(ctx => findSkuConflicts(ctx, { sku: '  ＲＯＢ-019' }));
     expect(lookup.ready).toBe(true);
     const bySku = lookup.conflicts;
     expect(bySku).toHaveLength(1);
     expect(bySku[0]).toMatchObject({ more: false });
     expect(bySku[0].variants.map(row => row.variantId).sort()).toEqual([keep, dupA, dupB].sort());
     expect(bySku[0].variants.find(row => row.variantId === dupA)).toMatchObject({
-      productName: 'Robe import', variantLabel: 'Medium (import)', sku: ' Ｒｏｂ-019 ', variantRevision: 5, productRevision: 7, variantStatus: 'active',
+      productName: 'Robe import', variantLabel: 'Medium (import)', sku: ' Ｒｏｂ-019 ', variantRevision: 5, productRevision: 7, archived: false,
     });
-    expect(await t.run(ctx => findSkuConflicts(ctx, OWNER, { sku: 'TOW-1' }))).toEqual(NONE);
-    expect(await t.run(ctx => findSkuConflicts(ctx, OWNER, { query: '   ' }))).toEqual(NONE);
+    expect(await t.run(ctx => findSkuConflicts(ctx, { sku: 'TOW-1' }))).toEqual(NONE);
+    expect(await t.run(ctx => findSkuConflicts(ctx, { query: '   ' }))).toEqual(NONE);
     const indexed = await setup({ indexAll: true });
-    const byName = (await indexed.t.run(ctx => findSkuConflicts(ctx, OWNER, { query: 'handwoven' }))).conflicts;
+    const byName = (await indexed.t.run(ctx => findSkuConflicts(ctx, { query: 'handwoven' }))).conflicts;
     expect(byName.map(conflict => conflict.variants.length)).toEqual([3]);
-    expect(await indexed.t.run(ctx => findSkuConflicts(ctx, OWNER, { query: 'towel' }))).toEqual(NONE);
+    expect(await indexed.t.run(ctx => findSkuConflicts(ctx, { query: 'towel' }))).toEqual(NONE);
   });
 
   it('clears the SKU from the chosen variants as the real actor, with search fields and one product bump each', async () => {
@@ -81,7 +81,7 @@ describe('duplicate SKU repair', () => {
     }
     expect(after.history.find(row => row.targetId === dupA)).toMatchObject({ before: { sku: ' Ｒｏｂ-019 ' }, after: { sku: null }, revisionBefore: 5, revisionAfter: 6 });
     expect(after.history.find(row => row.targetId === imported)).toMatchObject({ before: {}, after: {}, revisionBefore: 7, revisionAfter: 8 });
-    expect(await t.run(ctx => findSkuConflicts(ctx, OWNER, { sku: 'ROB-019' }))).toEqual(NONE);
+    expect(await t.run(ctx => findSkuConflicts(ctx, { sku: 'ROB-019' }))).toEqual(NONE);
   });
 
   it('refuses a clear whose SKU or revision moved, or that names the keeper or too many variants', async () => {
@@ -118,7 +118,7 @@ describe('duplicate SKU repair', () => {
     expect(restored).not.toHaveProperty('normalizedSku');
     expect(restored).not.toHaveProperty('searchText');
     expect(restored.revision).toBe(7);
-    expect((await t.run(ctx => findSkuConflicts(ctx, OWNER, { sku: 'rob-019' }))).conflicts[0].variants).toHaveLength(3);
+    expect((await t.run(ctx => findSkuConflicts(ctx, { sku: 'rob-019' }))).conflicts[0].variants).toHaveLength(3);
     const history = await t.run(ctx => ctx.db.query('commerceAdjustments').collect());
     expect(history.find(row => row.clientKey === `ask-ai:${changeId}:variant:${dupA}`)).toMatchObject({
       actor: OWNER.tokenIdentifier, before: { sku: null }, after: { sku: ' Ｒｏｂ-019 ' }, origin: { via: 'askAi', changeId },
@@ -214,8 +214,8 @@ describe('duplicate SKU repair', () => {
       keepVariantId: keep, clearVariantIds: [dupA], expected: [{ variantId: dupA, sku: ' Ｒｏｂ-019 ', productRevision: 7 }],
     }));
     await t.run(ctx => seedPendingImports(ctx, imported));
-    expect(await t.run(ctx => findSkuConflicts(ctx, OWNER, { sku: 'ROB-019' }))).toEqual({ ready: false, conflicts: [] });
-    expect(await t.run(ctx => findSkuConflicts(ctx, OWNER, { query: 'robe' }))).toEqual({ ready: false, conflicts: [] });
+    expect(await t.run(ctx => findSkuConflicts(ctx, { sku: 'ROB-019' }))).toEqual({ ready: false, conflicts: [] });
+    expect(await t.run(ctx => findSkuConflicts(ctx, { query: 'robe' }))).toEqual({ ready: false, conflicts: [] });
     expect(await t.run(ctx => checkSkuRestore(ctx, undo))).toEqual({ ok: false, reason: 'search_not_ready' });
     await expect(t.run(ctx => restoreClearedSku(ctx, OWNER, undo))).rejects.toMatchObject({ data: { code: 'PRODUCT_SEARCH_NOT_READY' } });
   });
@@ -280,11 +280,11 @@ describe('duplicate SKU repair', () => {
     // Four archived holders sort before dupB in the index, and the keeper is archived too: 7 holders in all.
     const archived = await t.run(ctx => seedHolders(ctx, robe, 'ROB-019', 4, 'archived'));
     await t.run(ctx => ctx.db.patch(keep, { status: 'archived' }));
-    const [conflict] = (await t.run(ctx => findSkuConflicts(ctx, OWNER, { sku: 'ROB-019' }))).conflicts;
+    const [conflict] = (await t.run(ctx => findSkuConflicts(ctx, { sku: 'ROB-019' }))).conflicts;
     expect(conflict.more).toBe(true);
     expect(conflict.variants).toHaveLength(6);
-    expect(conflict.variants.slice(0, 2).map(row => row.variantStatus)).toEqual(['active', 'active']);
-    expect(conflict.variants.slice(2).every(row => row.variantStatus === 'archived')).toBe(true);
+    expect(conflict.variants.slice(0, 2).map(row => row.archived)).toEqual([false, false]);
+    expect(conflict.variants.slice(2).every(row => row.archived)).toBe(true);
     expect(conflict.variants.map(row => row.variantId)).toContain(dupB);
     expect(archived).toHaveLength(4);
   });

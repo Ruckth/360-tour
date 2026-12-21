@@ -11,7 +11,7 @@ export {
 } from './private/adjustments';
 export { writeStockMovement } from './private/stockLedger';
 export {
-  checkSkuRestore, clearDuplicateSku, findSkuConflicts, MAX_SKU_CLEAR, restoreClearedSku,
+  checkSkuRestore, clearDuplicateSku, findSkuConflicts, restoreClearedSku,
   type SkuBefore, type SkuConflict, type SkuConflictLookup, type SkuConflictVariant, type SkuRestoreRefusal, type SkuUndo,
 } from './private/skuRepair';
 export { normalizeStockSku } from './private/stockCatalog';

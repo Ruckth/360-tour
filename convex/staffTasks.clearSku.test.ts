@@ -46,10 +46,19 @@ const catalogue = (t: T, ids: Seed) => t.run(async ctx => {
 });
 const change = (t: T, id: Id<'staffTaskChanges'>) => t.run(async ctx => (await ctx.db.get(id))!);
 const history = (t: T) => t.run(ctx => ctx.db.query('commerceAdjustments').collect());
+/** The edit-log rows one Ask AI change wrote (keys ask-ai:<changeId>:<product|variant>:<id>). */
+const keysFor = async (t: T, changeId: Id<'staffTaskChanges'>) => (await history(t)).filter(row => row.clientKey.startsWith(`ask-ai:${changeId}:`));
+type Owner = Awaited<ReturnType<typeof setup>>['owner'];
+/** A card prepared and confirmed. */
+async function confirmed(owner: Owner, req: ReturnType<typeof request>) {
+  const card = await owner.mutation(changes.prepare, { request: req });
+  await owner.mutation(changes.confirm, { changeId: card.changeId });
+  return card;
+}
 const refusal = (code: string) => expect.objectContaining({ data: expect.objectContaining({ code }) });
 
 describe('Ask AI task: clear a duplicate SKU', () => {
-  it('shows each variant on the card, clears on Confirm as the owner, and Undo puts everything back as it was', async () => {
+  it('shows each variant on the card and writes nothing while it waits', async () => {
     const { t, owner, ...ids } = await setup();
     const before = await catalogue(t, ids);
     const card = await owner.mutation(changes.prepare, { request: request(ids) });
@@ -64,23 +73,29 @@ describe('Ask AI task: clear a duplicate SKU', () => {
         { label: 'sku', before: { type: 'sku', sku: 'rob-019' }, value: { type: 'sku', sku: null } },
       ],
     });
-    // Preparing writes nothing.
     expect(await catalogue(t, ids)).toEqual(before);
     expect(await history(t)).toEqual([]);
+  });
 
+  it('clears on Confirm as the owner, under its own keys, and a second Confirm runs nothing', async () => {
+    const { t, owner, ...ids } = await setup();
+    const card = await owner.mutation(changes.prepare, { request: request(ids) });
     expect(await owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({
       status: 'confirmed', result: { rows: [{ label: 'skusCleared', value: { type: 'count', count: 2 } }] },
     });
     expect(await t.run(async ctx => [(await ctx.db.get(ids.dupA))!.sku ?? null, (await ctx.db.get(ids.dupB))!.sku ?? null])).toEqual([null, null]);
     const forward = await history(t);
     expect(forward).toHaveLength(3);
-    for (const row of forward) {
-      expect(row).toMatchObject({ actor: OWNER.tokenIdentifier, actorLabel: OWNER.email, origin: { via: 'askAi', changeId: card.changeId } });
-      expect(row.clientKey.startsWith(`ask-ai:${card.changeId}:`)).toBe(true);
-    }
-    // Confirm again replays; nothing runs twice.
+    for (const row of forward) expect(row).toMatchObject({ actor: OWNER.tokenIdentifier, actorLabel: OWNER.email, origin: { via: 'askAi', changeId: card.changeId } });
+    expect(await keysFor(t, card.changeId)).toHaveLength(3);
     expect(await owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({ status: 'confirmed', replayed: true });
     expect(await history(t)).toHaveLength(3);
+  });
+
+  it('Undo puts everything back as it was, and the undo of the undo clears the SKUs again', async () => {
+    const { t, owner, ...ids } = await setup();
+    const before = await catalogue(t, ids);
+    const card = await confirmed(owner, request(ids));
 
     const undoCard = await owner.mutation(changes.prepareUndo, { changeId: card.changeId });
     expect(undoCard.card.rows).toEqual([
@@ -92,20 +107,19 @@ describe('Ask AI task: clear a duplicate SKU', () => {
     expect(await owner.mutation(changes.confirm, { changeId: undoCard.changeId })).toEqual({
       status: 'confirmed', result: { rows: [{ label: 'skusRestored', value: { type: 'count', count: 2 } }] },
     });
-    // Equal to before: SKUs, search fields, labels, prices and status; only the revision counters moved on.
+    // Equal to before: SKUs, search fields (none on the import), labels, prices and status; only revisions moved on.
     expect(await catalogue(t, ids)).toEqual(before);
     expect(await change(t, card.changeId)).toMatchObject({ undoneBy: undoCard.changeId });
-    const back = (await history(t)).slice(3);
+    const back = await keysFor(t, undoCard.changeId);
     expect(back).toHaveLength(3);
     for (const row of back) expect(row).toMatchObject({ actor: OWNER.tokenIdentifier, origin: { via: 'askAi', changeId: undoCard.changeId } });
 
-    // Redo (undo of the undo) clears them again, under its own keys.
     const redo = await owner.mutation(changes.prepareUndo, { changeId: undoCard.changeId });
     expect(await owner.mutation(changes.confirm, { changeId: redo.changeId })).toEqual({
       status: 'confirmed', result: { rows: [{ label: 'skusCleared', value: { type: 'count', count: 2 } }] },
     });
     expect(await t.run(async ctx => (await ctx.db.get(ids.dupA))!.sku ?? null)).toBeNull();
-    expect((await history(t)).filter(row => row.clientKey.startsWith(`ask-ai:${redo.changeId}:`))).toHaveLength(3);
+    expect(await keysFor(t, redo.changeId)).toHaveLength(3);
   });
 
   it('goes stale on Confirm when a variant changed after the card was made', async () => {
@@ -135,8 +149,7 @@ describe('Ask AI task: clear a duplicate SKU', () => {
 
   it('refuses the undo once the product was edited since, at prepare and at Confirm', async () => {
     const { t, owner, ...ids } = await setup();
-    const card = await owner.mutation(changes.prepare, { request: request(ids, [ids.dupA]) });
-    await owner.mutation(changes.confirm, { changeId: card.changeId });
+    const card = await confirmed(owner, request(ids, [ids.dupA]));
     const undoCard = await owner.mutation(changes.prepareUndo, { changeId: card.changeId });
     await t.run(async ctx => ctx.db.patch(ids.imported, { name: 'Robe import (renamed)', revision: (await ctx.db.get(ids.imported))!.revision + 1 }));
     expect(await owner.mutation(changes.confirm, { changeId: undoCard.changeId })).toEqual({ status: 'stale', refusal: 'changed_since' });
@@ -147,15 +160,13 @@ describe('Ask AI task: clear a duplicate SKU', () => {
   it('refuses the undo with its own reason when more variants kept the SKU than the change recorded', async () => {
     const { t, owner, ...ids } = await setup();
     await t.run(ctx => seedHolders(ctx, ids.robe, 'ROB-019', 20));
-    const card = await owner.mutation(changes.prepare, { request: request(ids) });
-    await owner.mutation(changes.confirm, { changeId: card.changeId });
+    const card = await confirmed(owner, request(ids));
     await expect(owner.mutation(changes.prepareUndo, { changeId: card.changeId })).rejects.toEqual(refusal('sku_too_many_holders'));
   });
 
   it('refuses the undo once another variant has taken the SKU', async () => {
     const { t, owner, ...ids } = await setup();
-    const card = await owner.mutation(changes.prepare, { request: request(ids) });
-    await owner.mutation(changes.confirm, { changeId: card.changeId });
+    const card = await confirmed(owner, request(ids));
     await t.run(async ctx => {
       await ctx.db.patch(ids.keep, { sku: 'ROB-020', normalizedSku: 'rob-020' });
       await ctx.db.patch(ids.towelVariant, { sku: 'ROB-019', normalizedSku: 'rob-019' });
@@ -236,8 +247,7 @@ describe('Ask AI task: clear a duplicate SKU', () => {
 
   it('refuses to clear the duplicates again once the variant that kept the SKU changed it', async () => {
     const { t, owner, ...ids } = await setup();
-    const card = await owner.mutation(changes.prepare, { request: request(ids) });
-    await owner.mutation(changes.confirm, { changeId: card.changeId });
+    const card = await confirmed(owner, request(ids));
     const undoCard = await owner.mutation(changes.prepareUndo, { changeId: card.changeId });
     await owner.mutation(changes.confirm, { changeId: undoCard.changeId });
     // The keeper's SKU changes ROB-019 → ROB-999, bumping its revision and its product's.
@@ -251,8 +261,7 @@ describe('Ask AI task: clear a duplicate SKU', () => {
 
     // Prepared while the keeper still had it, then the keeper changes before Confirm: stale, nothing cleared.
     const fresh = await setup();
-    const first = await fresh.owner.mutation(changes.prepare, { request: request(fresh) });
-    await fresh.owner.mutation(changes.confirm, { changeId: first.changeId });
+    const first = await confirmed(fresh.owner, request(fresh));
     const back = await fresh.owner.mutation(changes.prepareUndo, { changeId: first.changeId });
     await fresh.owner.mutation(changes.confirm, { changeId: back.changeId });
     const redo = await fresh.owner.mutation(changes.prepareUndo, { changeId: back.changeId });
@@ -340,8 +349,7 @@ describe('Ask AI task: clear a duplicate SKU', () => {
 
   it('refuses the undo card while imports wait for the backfill, as a refusal and not a crash', async () => {
     const { t, owner, ...ids } = await setup();
-    const card = await owner.mutation(changes.prepare, { request: request(ids) });
-    await owner.mutation(changes.confirm, { changeId: card.changeId });
+    const card = await confirmed(owner, request(ids));
     await t.run(async ctx => {
       for (let i = 0; i < 51; i += 1) {
         await ctx.db.insert('productVariants', { productId: ids.towel, optionValueIds: [], label: `Import ${i}`, sku: `IMP-${i}`, price: 100, status: 'active', revision: 1 });

@@ -2,9 +2,10 @@ import type { GenericDatabaseReader } from 'convex/server';
 import type { DataModel, Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
+import { MAX_SKU_CLEAR } from '../../shared/commerce/skuRepair';
 import type { RecordOrigin } from '../../shared/staffTasks';
 import { catalogueFields, recordCatalogueEditAs } from './adjustments';
-import { normalizeStockSku, stockSearchFields } from './stockCatalog';
+import { loadPendingStockSkus, normalizeStockSku, stockSearchFields } from './stockCatalog';
 import { stockError, stockRead } from './stockReads';
 
 /**
@@ -12,26 +13,20 @@ import { stockError, stockRead } from './stockReads';
  * cleared SKUs back. Two front doors use it: the operator command stock:clearConflictingSku (as SKU_REPAIR_ACTOR,
  * with its original history keys) and Ask AI's "Clear a duplicate SKU" card (as the owner who confirmed it, with
  * origin { via: 'askAi', changeId } and ask-ai:<changeId> keys). Every write bumps the product and variant
- * revisions through the catalogue edit log, so staff History shows who cleared or restored each SKU.
+ * revisions through the catalogue edit log, so staff History shows who cleared or restored each SKU. Every read
+ * counts against the invocation's read budget (stockRead).
  */
 
 type Reader = { db: GenericDatabaseReader<DataModel> };
 type SkuActor = Pick<StaffActor, 'tokenIdentifier' | 'email'>;
 type Variant = Doc<'productVariants'>;
-/** Runs one read: as is, or within the invocation's read budget (stockRead) on the operator command's path. */
-type Read = <T>(read: () => Promise<T>) => Promise<T>;
-const direct: Read = read => read();
 
-/** Ask AI clears a SKU from at most this many variants at once. */
-export const MAX_SKU_CLEAR = 5;
 /** Variants a lookup shows for one SKU: the variant that keeps it and five to clear. */
 const GROUP_SHOW = MAX_SKU_CLEAR + 1;
 /** Variants a lookup reads for one SKU: more than it shows, so active ones (that may keep it) come first. */
 const GROUP_READ = GROUP_SHOW * 2;
 /** Variants a repair records as still having the SKU (SkuUndo.keptBy). Past this many, its Undo refuses (keptByCut). */
 const KEPT_READ = 20;
-/** Imported rows that have a SKU but no search key yet (as stockCatalog's pending range). */
-const PENDING_LIMIT = 50;
 /** A name search reads this many variants, then looks each distinct SKU up. */
 const SEARCH_READ = 20;
 const SEARCH_SKUS = 8;
@@ -39,27 +34,26 @@ const SEARCH_SKUS = 8;
 export type SkuConflictVariant = {
   variantId: Id<'productVariants'>; productId: Id<'products'>;
   productName: string; variantLabel: string; sku: string;
-  variantStatus: Variant['status']; productStatus: Doc<'products'>['status'];
+  /** The variant or its product is archived: it may lose the SKU, but never keep it. */
+  archived: boolean;
   variantRevision: number; productRevision: number;
 };
 /** Variants that share one SKU (compared NFKC, trimmed, case-insensitive). `more`: further variants share it too. */
 export type SkuConflict = { sku: string; variants: SkuConflictVariant[]; more: boolean };
 
 /**
- * Variants with a SKU but no search key: an import the backfill has not reached. Their SKUs still count, so one
- * lookup reads them once. `ready` is false while more are pending than one read holds: a lookup that must see every
- * holder then says so instead of answering, and the repair (which unblocks that backfill) takes what the read holds.
+ * Variants with a SKU but no search key (loadPendingStockSkus): an import the backfill has not reached. Their SKUs
+ * still count, so one lookup reads them once. `ready` is false while more are pending than one read holds: a lookup
+ * that must see every holder then says so instead of answering, and the repair (which unblocks that backfill) takes
+ * what the read holds.
  */
-type Pending = { rows: Variant[]; ready: boolean };
-async function loadPending(ctx: Reader, read: Read = direct): Promise<Pending> {
-  const rows = await read(() => ctx.db.query('productVariants').withIndex('by_normalizedSku_and_sku', q => q.eq('normalizedSku', undefined).gt('sku', '')).take(PENDING_LIMIT + 1));
-  return { rows: rows.slice(0, PENDING_LIMIT), ready: rows.length <= PENDING_LIMIT };
-}
+type Pending = Awaited<ReturnType<typeof loadPendingStockSkus>>;
+const get = <T extends 'products' | 'productVariants'>(ctx: Reader, id: Id<T>) => stockRead(ctx, () => ctx.db.get(id));
 
 /** Variants whose SKU normalizes to `key`, at most `limit` of them, the pending ones included. */
-async function variantsWithSku(ctx: Reader, key: string, pending: Pending, limit = GROUP_READ, read: Read = direct): Promise<Variant[]> {
+async function variantsWithSku(ctx: Reader, key: string, pending: Pending, limit: number): Promise<Variant[]> {
   if (!key) return [];
-  const indexed = await read(() => ctx.db.query('productVariants').withIndex('by_normalizedSku_and_sku', q => q.eq('normalizedSku', key)).take(limit));
+  const indexed = await stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_normalizedSku_and_sku', q => q.eq('normalizedSku', key)).take(limit));
   return [...indexed, ...pending.rows.filter(row => row.sku !== undefined && normalizeStockSku(row.sku) === key)].slice(0, limit);
 }
 
@@ -67,17 +61,16 @@ async function conflictFor(ctx: Reader, key: string, pending: Pending): Promise<
   const rows = await variantsWithSku(ctx, key, pending, GROUP_READ);
   if (rows.length < 2) return null;
   const products = new Map<Id<'products'>, Doc<'products'> | null>();
-  for (const row of rows) if (!products.has(row.productId)) products.set(row.productId, await ctx.db.get(row.productId));
+  for (const row of rows) if (!products.has(row.productId)) products.set(row.productId, await get(ctx, row.productId));
   const variants = rows.flatMap((row): SkuConflictVariant[] => {
     const product = products.get(row.productId);
     return product && row.sku ? [{
       variantId: row._id, productId: product._id, productName: product.name, variantLabel: row.label, sku: row.sku,
-      variantStatus: row.status, productStatus: product.status, variantRevision: row.revision, productRevision: product.revision,
+      archived: row.status !== 'active' || product.status !== 'active', variantRevision: row.revision, productRevision: product.revision,
     }] : [];
   });
   // Active variants first (only they may keep the SKU), otherwise in index order.
-  const active = (row: SkuConflictVariant) => row.variantStatus === 'active' && row.productStatus === 'active';
-  const shown = [...variants.filter(active), ...variants.filter(row => !active(row))].slice(0, GROUP_SHOW);
+  const shown = [...variants.filter(row => !row.archived), ...variants.filter(row => row.archived)].slice(0, GROUP_SHOW);
   if (shown.length < 2) return null;
   // Name the SKU as one of its variants writes it already tidy (NFKC, no outer spaces), else the first one, trimmed.
   const tidy = shown.find(row => row.sku.normalize('NFKC').trim() === row.sku)?.sku ?? shown[0].sku.trim();
@@ -94,8 +87,8 @@ export type SkuConflictLookup = { ready: true; conflicts: SkuConflict[] } | { re
  * Duplicate SKUs: by `sku` (that one SKU, if more than one variant has it), or by `query` (a product or variant name,
  * or part of a SKU: the matching variants' SKUs that more than one variant shares). Reads a bounded number of rows.
  */
-export async function findSkuConflicts(ctx: Reader, _actor: SkuActor, search: { sku: string } | { query: string }): Promise<SkuConflictLookup> {
-  const pending = await loadPending(ctx);
+export async function findSkuConflicts(ctx: Reader, search: { sku: string } | { query: string }): Promise<SkuConflictLookup> {
+  const pending = await loadPendingStockSkus(ctx);
   if (!pending.ready) return { ready: false, conflicts: [] };
   if ('sku' in search) {
     const conflict = await conflictFor(ctx, normalizeStockSku(search.sku), pending);
@@ -103,7 +96,7 @@ export async function findSkuConflicts(ctx: Reader, _actor: SkuActor, search: { 
   }
   const term = search.query.normalize('NFKC').trim().slice(0, 100);
   if (!term) return { ready: true, conflicts: [] };
-  const matches = await ctx.db.query('productVariants').withSearchIndex('search_stock', q => q.search('searchText', term)).take(SEARCH_READ);
+  const matches = await stockRead(ctx, () => ctx.db.query('productVariants').withSearchIndex('search_stock', q => q.search('searchText', term)).take(SEARCH_READ));
   const exact = normalizeStockSku(term);
   const keys = [...new Set([exact, ...matches.flatMap(row => (row.sku ? [normalizeStockSku(row.sku)] : []))])].filter(Boolean).slice(0, SEARCH_SKUS);
   const conflicts: SkuConflict[] = [];
@@ -207,18 +200,16 @@ export async function clearDuplicateSku(ctx: MutationCtx, actor: SkuActor, reque
   if (clearVariantIds.length < 1 || clearVariantIds.length > MAX_SKU_CLEAR || new Set(clearVariantIds).size !== clearVariantIds.length) {
     stockError('INVALID_SKU_REPAIR', `Choose 1 to ${MAX_SKU_CLEAR} different variants to clear.`);
   }
-  // Every read counts against the invocation's read budget, as the operator command always has.
-  const read: Read = fn => stockRead(ctx, fn);
-  const keep = await read(() => ctx.db.get(keepVariantId));
+  const keep = await get(ctx, keepVariantId);
   const writes: SkuWrite[] = [];
   for (const variantId of clearVariantIds) {
-    const variant = await read(() => ctx.db.get(variantId));
+    const variant = await get(ctx, variantId);
     const seen = expected.find(row => row.variantId === variantId);
     if (!variant || !variant.sku || !seen || variant.sku !== seen.sku || !keep?.sku || variantId === keepVariantId ||
         normalizeStockSku(variant.sku) !== normalizeStockSku(keep.sku) || (seen.variantRevision !== undefined && seen.variantRevision !== variant.revision)) {
       stockError('STOCK_SKU_CONFLICT_CHANGED', 'Review both variants and their current SKUs before clearing the duplicate.');
     }
-    const product = writes.find(row => row.product._id === variant.productId)?.product ?? await read(() => ctx.db.get(variant.productId));
+    const product = writes.find(row => row.product._id === variant.productId)?.product ?? await get(ctx, variant.productId);
     if (!product || product.revision !== seen.productRevision) {
       stockError('STALE_STOCK_PRODUCT', 'Review the current product revision before clearing its duplicate SKU.');
     }
@@ -232,7 +223,7 @@ export async function clearDuplicateSku(ctx: MutationCtx, actor: SkuActor, reque
   // The variants that keep the SKU, read before the clear (the cleared ones are skipped). One more than KEPT_READ
   // tells keptBy is cut. The repair also unblocks an import's backfill (stock:clearConflictingSku), so it never
   // waits for that backfill here.
-  const holders = await variantsWithSku(ctx, normalizeStockSku(writes[0].variant.sku!), await loadPending(ctx, read), KEPT_READ + clearVariantIds.length + 1, read);
+  const holders = await variantsWithSku(ctx, normalizeStockSku(writes[0].variant.sku!), await loadPendingStockSkus(ctx), KEPT_READ + clearVariantIds.length + 1);
   const kept = [keepVariantId, ...holders.map(row => row._id).filter(id => id !== keepVariantId && !clearVariantIds.includes(id))];
   return { keptBy: kept.slice(0, KEPT_READ), keptByCut: kept.length > KEPT_READ, ...await writeSkus(ctx, actor, writes, writeOptions) };
 }
@@ -257,14 +248,14 @@ export async function checkSkuRestore(ctx: Reader, undo: SkuUndo): Promise<{ ok:
   if (restoring && undo.keptByCut) return { ok: false, reason: 'too_many_holders' };
   const products = new Map<Id<'products'>, Doc<'products'>>();
   for (const { productId, revisionAfter } of undo.products) {
-    const product = await ctx.db.get(productId);
+    const product = await get(ctx, productId);
     if (!product || product.revision !== revisionAfter) return { ok: false, reason: 'changed_since' };
     products.set(productId, product);
   }
   let keptKey: string | null = null;
   if (undo.variants.some(row => row.before.sku === null)) {
-    const keeper = undo.keptBy[0] ? await ctx.db.get(undo.keptBy[0]) : null;
-    const keeperProduct = keeper && await ctx.db.get(keeper.productId);
+    const keeper = undo.keptBy[0] ? await get(ctx, undo.keptBy[0]) : null;
+    const keeperProduct = keeper && await get(ctx, keeper.productId);
     if (!keeper?.sku || keeper.status !== 'active' || keeperProduct?.status !== 'active') return { ok: false, reason: 'changed_since' };
     keptKey = normalizeStockSku(keeper.sku);
   }
@@ -274,13 +265,13 @@ export async function checkSkuRestore(ctx: Reader, undo: SkuUndo): Promise<{ ok:
   const taken = new Map<string, boolean>();
   const writes: SkuWrite[] = [];
   for (const { variantId, before, revisionAfter } of undo.variants) {
-    const variant = await ctx.db.get(variantId);
+    const variant = await get(ctx, variantId);
     const product = variant && (products.get(variant.productId) ?? null);
     if (!variant || !product || variant.revision !== revisionAfter) return { ok: false, reason: 'changed_since' };
     if (before.sku === null) {
       if (!variant.sku || normalizeStockSku(variant.sku) !== keptKey) return { ok: false, reason: 'changed_since' };
     } else {
-      pending ??= await loadPending(ctx);
+      pending ??= await loadPendingStockSkus(ctx);
       if (!pending.ready) return { ok: false, reason: 'search_not_ready' };
       const key = normalizeStockSku(before.sku);
       if (!taken.has(key)) {

@@ -1,6 +1,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import { MAX_SKU_CLEAR, skuVariantName } from "convex/shared/commerce/skuRepair";
 import { Search } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -13,9 +14,8 @@ import type { TaskFormProps } from "./task-forms";
 
 type Lookup = FunctionReturnType<typeof api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts>;
 type Conflict = Lookup["conflicts"][number];
+type ConflictVariant = Conflict["variants"][number];
 
-/** The server clears a SKU from at most this many variants in one card (commerce MAX_SKU_CLEAR). */
-const MAX_CLEAR = 5;
 const SEARCH_DELAY_MS = 300;
 
 /** The card's own request, when the form opens to edit one: the shared SKU and the variant that keeps it. */
@@ -24,10 +24,6 @@ function initialRequest(initial: unknown): { sku: string; keep: string } | null 
   const { sku, keep_variant_id: keep } = initial as Record<string, unknown>;
   return typeof sku === "string" && typeof keep === "string" ? { sku, keep } : null;
 }
-
-/** How the variant reads: its product, then its own label when it has one. */
-const variantName = (row: Conflict["variants"][number]) =>
-  row.variantLabel.trim() && row.variantLabel !== row.productName ? `${row.productName} · ${row.variantLabel}` : row.productName;
 
 /**
  * Clear a duplicate SKU: search a SKU (or a product name), then pick the variant that keeps it. The others lose the
@@ -52,7 +48,7 @@ export function ClearDuplicateSkuForm({ initial, onChange }: TaskFormProps) {
 
   // The request as text, so a fresh copy of the same lookup result reports nothing new.
   const request = chosen && keep
-    ? JSON.stringify({ sku: chosen.sku, keep_variant_id: keep, clear_variant_ids: chosen.variants.filter((row) => row.variantId !== keep).slice(0, MAX_CLEAR).map((row) => row.variantId) })
+    ? JSON.stringify({ sku: chosen.sku, keep_variant_id: keep, clear_variant_ids: chosen.variants.filter((row) => row.variantId !== keep).slice(0, MAX_SKU_CLEAR).map((row) => row.variantId) })
     : null;
   useEffect(() => {
     onChange(request === null ? null : (JSON.parse(request) as unknown));
@@ -118,45 +114,54 @@ function ConflictGroup({ conflict, keep, onKeep }: { conflict: Conflict; keep: s
       </legend>
       {conflict.variants.map((row) => {
         const checked = row.variantId === keep && !row.archived;
-        const cleared = mine && !checked;
-        const hintId = `${name}-${row.variantId}-archived`;
-        return (
-          <label
-            key={row.variantId}
-            className={cn(
-              "flex min-h-11 items-start gap-3 rounded-lg border border-border bg-background p-3 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-              row.archived ? "cursor-not-allowed bg-muted/30" : "cursor-pointer hover:bg-muted/40",
-              checked && "border-primary bg-primary/5",
-            )}
-          >
-            <input
-              type="radio"
-              name={name}
-              value={row.variantId}
-              checked={checked}
-              disabled={row.archived}
-              aria-describedby={row.archived ? hintId : undefined}
-              onChange={() => onKeep(row.variantId)}
-              className="mt-0.5 size-4 shrink-0 accent-primary disabled:opacity-50"
-            />
-            <span className="grid min-w-0 flex-1 gap-1">
-              <span className="text-sm font-medium [overflow-wrap:anywhere]">{variantName(row)}</span>
-              <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.sku}</span>
-              {checked || cleared || row.archived ? (
-                <span className="flex flex-wrap gap-1.5">
-                  {checked ? <StatusBadge tone="success" label={t("forms.duplicateSku.keeps")} /> : null}
-                  {cleared ? <StatusBadge tone="neutral" label={t("forms.duplicateSku.clears")} /> : null}
-                  {row.archived ? <StatusBadge tone="neutral" label={t("forms.duplicateSku.archived")} /> : null}
-                </span>
-              ) : null}
-              {row.archived ? <span id={hintId} className="text-xs text-muted-foreground">{t("forms.duplicateSku.archivedCannotKeep")}</span> : null}
-            </span>
-          </label>
-        );
+        return <VariantChoice key={row.variantId} row={row} group={name} checked={checked} cleared={mine && !checked} onKeep={onKeep} />;
       })}
       {conflict.more ? (
-        <p className="text-xs text-muted-foreground">{t("forms.duplicateSku.more", { max: MAX_CLEAR })}</p>
+        <p className="text-xs text-muted-foreground">{t("forms.duplicateSku.more", { max: MAX_SKU_CLEAR })}</p>
       ) : null}
     </fieldset>
+  );
+}
+
+/**
+ * One variant of a shared SKU: a radio to make it the one that keeps the SKU, and what happens to it. An archived
+ * variant's radio is off, with the reason under it.
+ */
+function VariantChoice({ row, group, checked, cleared, onKeep }: {
+  row: ConflictVariant; group: string; checked: boolean; cleared: boolean; onKeep: (variantId: string) => void;
+}) {
+  const { t } = useCardFormat();
+  const hintId = `${group}-${row.variantId}-archived`;
+  return (
+    <label
+      className={cn(
+        "flex min-h-11 items-start gap-3 rounded-lg border border-border bg-background p-3 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+        row.archived ? "cursor-not-allowed bg-muted/30" : "cursor-pointer hover:bg-muted/40",
+        checked && "border-primary bg-primary/5",
+      )}
+    >
+      <input
+        type="radio"
+        name={group}
+        value={row.variantId}
+        checked={checked}
+        disabled={row.archived}
+        aria-describedby={row.archived ? hintId : undefined}
+        onChange={() => onKeep(row.variantId)}
+        className="mt-0.5 size-4 shrink-0 accent-primary disabled:opacity-50"
+      />
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="text-sm font-medium [overflow-wrap:anywhere]">{skuVariantName(row.productName, row.variantLabel)}</span>
+        <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.sku}</span>
+        {checked || cleared || row.archived ? (
+          <span className="flex flex-wrap gap-1.5">
+            {checked ? <StatusBadge tone="success" label={t("forms.duplicateSku.keeps")} /> : null}
+            {cleared ? <StatusBadge tone="neutral" label={t("forms.duplicateSku.clears")} /> : null}
+            {row.archived ? <StatusBadge tone="neutral" label={t("forms.duplicateSku.archived")} /> : null}
+          </span>
+        ) : null}
+        {row.archived ? <span id={hintId} className="text-xs text-muted-foreground">{t("forms.duplicateSku.archivedCannotKeep")}</span> : null}
+      </span>
+    </label>
   );
 }

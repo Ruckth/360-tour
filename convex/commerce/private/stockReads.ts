@@ -11,7 +11,7 @@ export function stockError(code: string, message: string, data: Record<string, s
 }
 
 /** One index range or get within the invocation's read budget; its documents count too. */
-export async function stockRead<T>(ctx: QueryCtx, read: () => Promise<T>) {
+export async function stockRead<T>(ctx: Pick<QueryCtx, 'db'>, read: () => Promise<T>) {
   const budget = readBudget(ctx);
   budget.range();
   budget.assert();
