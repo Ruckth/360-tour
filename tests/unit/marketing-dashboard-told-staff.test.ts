@@ -113,11 +113,18 @@ describe("Told staff", () => {
     expect(top.rows.map((r) => [r[0], r[1]])).toEqual([["tracked", "Facebook"], ["told staff", "Told staff"], ["not tracked", "Staff-entered"], ["total", "Tracked total"], ["total", "Business total"]]);
     const drilled = summaryCsvModel(withTold, "All properties", buildBreakdown(withTold, "source", TOLD_PATH, BY_NET), "Told staff");
     expect(drilled.rows.map((r) => [r[0], r[1]])).toEqual([["told staff", "Phone"], ["told staff", "Walk-in"], ["told staff", "Instagram"], ["total", "Total for Told staff"]]);
-    const sales = salesCsvModel(withTold, "All properties", { identifiable: false });
-    const tracking = sales.header.indexOf("Tracking");
-    const evidence = sales.header.indexOf("Evidence");
-    expect(sales.rows.map((r) => [r[tracking], r[evidence]])).toEqual([
-      ["tracked", "tracked"], ["told", "heard from Phone"], ["told", "heard from Phone"], ["told", "heard from Walk-in"], ["told", "heard from Instagram"], ["staff", ""],
-    ]);
+    // The answer gets its own column at the end, so every existing column keeps its position and
+    // Evidence keeps holding only tracking evidence.
+    for (const identifiable of [true, false]) {
+      const sales = salesCsvModel(withTold, "All properties", { identifiable });
+      expect(sales.header.slice(-2)).toEqual(["Net", "Heard from"]);
+      const tracking = sales.header.indexOf("Tracking");
+      const evidence = sales.header.indexOf("Evidence");
+      expect(sales.rows.map((r) => [r[tracking], r[evidence], r.at(-1)])).toEqual([
+        ["tracked", "tracked", ""], ["told", "", "Phone"], ["told", "", "Phone"], ["told", "", "Walk-in"], ["told", "", "Instagram"], ["staff", "", ""],
+      ]);
+    }
+    const cash = salesCsvModel({ ...withTold, cash: true }, "All properties");
+    expect(cash.header.slice(-2)).toEqual(["Net", "Heard from"]);
   });
 });

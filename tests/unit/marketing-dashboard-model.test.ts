@@ -413,8 +413,8 @@ describe("sales CSV numbers", () => {
       ],
     });
     const lines = salesCsv(prepareReport(r, LAST), "All properties").split("\r\n");
-    expect(lines.find((line) => line.includes(`,${refunded.id},`))).toMatch(/,0,1000,0,-1000$/);
-    expect(lines.find((line) => line.includes(`,${small.id},`))).toMatch(/,99\.5,0,0,99\.5$/);
+    expect(lines.find((line) => line.includes(`,${refunded.id},`))).toMatch(/,0,1000,0,-1000,$/); // then an empty Heard from (last column)
+    expect(lines.find((line) => line.includes(`,${small.id},`))).toMatch(/,99\.5,0,0,99\.5,$/);
     expect(lines.some((line) => line.includes("'-"))).toBe(false);
   });
 });

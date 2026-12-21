@@ -88,6 +88,8 @@ export function salesCsvModel(p: Prepared, propertyName: string, { lines = p.lin
   const header = [
     "Kind", ...(identifiable ? ["Id", "Reference", "Guest or customer"] : []), "Property", "Channel", "Tracking", "Evidence", "Source", "Medium", "Campaign",
     "Link", "Coupon", "Custom price", "Current-link only", "Created day", "Paid day", p.cash ? "First payment in range" : "Paid", ...(p.cash ? ["Settlement day", "Coupon-only settlement"] : []), "Collected", "Refunds", "Discount", "Net",
+    // Last, so every existing column keeps its position: what the guest told staff (no tracked link).
+    "Heard from",
   ];
   const rows = lines.map(({ sale, touch, group, paid, paidOther, couponOnlySettlements, collected, refunded, discount }) => [
     sale.kind,
@@ -95,7 +97,7 @@ export function salesCsvModel(p: Prepared, propertyName: string, { lines = p.lin
     sale.propertyId ? (properties.get(sale.propertyId) ?? "") : "",
     sale.channel,
     group,
-    sale.evidence ?? (sale.heardFrom ? `heard from ${heardFromLabel(sale.heardFrom)}` : ""),
+    sale.evidence ?? "",
     touch?.source ?? "",
     touch?.medium ?? "",
     touch?.campaignName ?? "",
@@ -111,6 +113,7 @@ export function salesCsvModel(p: Prepared, propertyName: string, { lines = p.lin
     amount(refunded),
     amount(discount),
     amount(collected - refunded),
+    sale.heardFrom ? heardFromLabel(sale.heardFrom) : "",
   ]);
   const metadata = [...csvMeta(p, propertyName, stale), [`# Sales scope: ${path || "All filtered sales"}`], [`# Record detail: ${identifiable ? "Identifiers and guest/customer names" : "Operational fields only"}`]];
   return { metadata, header, rows };
