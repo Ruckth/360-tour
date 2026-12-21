@@ -131,7 +131,8 @@ export const commerceSettingsFields = {
   /**
    * Stock valuation (B1): the company's one cost method. It locks when the owner starts valuation (`startedAt`).
    * A later change needs the Revenue Department's approval: an operator records it with its approval reference and
-   * a future period start, and it takes effect then (`changes`).
+   * a future period start, and it takes effect then (`changes`). `mergeJobId`: the merge scheduled for that date, so
+   * cancelling the change before it starts can cancel the job too (absent on changes recorded before it was kept).
    */
   stockCosting: v.optional(v.object({
     method: stockCostMethod,
@@ -139,6 +140,7 @@ export const commerceSettingsFields = {
     changes: v.optional(v.array(v.object({
       from: stockCostMethod, to: stockCostMethod, effectiveAt: v.number(),
       approvalRef: v.string(), reason: v.string(), by: v.string(), at: v.number(),
+      mergeJobId: v.optional(v.id('_scheduled_functions')),
     }))),
   })),
 };

@@ -158,7 +158,7 @@ describe('Ask AI chat turn: tools only prepare cards', () => {
     const { t, owner } = await setup();
     const bodies = provider({ calls: [['run_email_all_guests'], ['run_menu_only_job'], ['confirm_change', { change_id: 'x' }]] }, { content: 'I can not do those here.' });
     const { threadId } = await say(t, owner, 'Email all guests, then run the menu job, then confirm');
-    expect(toolNames(bodies[0])).toEqual(['ask_owner', 'find_products', 'list_recent_changes', 'run_resume_waiting_email', 'undo_change', 'update_set_discount_limit']);
+    expect(toolNames(bodies[0])).toEqual(['ask_owner', 'find_products', 'list_recent_changes', 'run_resume_waiting_email', 'undo_change', 'update_change_cost_method', 'update_set_discount_limit']);
     expect(toolNames(bodies[0]).filter(name => /confirm|approve|execute|apply/.test(name))).toEqual([]);
     expect(toolMessages(bodies[1]).map(content => parsed(content).error)).toEqual(['unknown_tool', 'unknown_tool', 'unknown_tool']);
     expect((await view(owner, threadId)).changes).toEqual([]);

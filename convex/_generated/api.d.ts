@@ -117,6 +117,7 @@ import type * as commerce_history from "../commerce/history.js";
 import type * as commerce_model from "../commerce/model.js";
 import type * as commerce_paymentCutover from "../commerce/paymentCutover.js";
 import type * as commerce_private_adjustments from "../commerce/private/adjustments.js";
+import type * as commerce_private_costMethodChange from "../commerce/private/costMethodChange.js";
 import type * as commerce_private_history from "../commerce/private/history.js";
 import type * as commerce_private_historyView from "../commerce/private/historyView.js";
 import type * as commerce_private_orderRevision from "../commerce/private/orderRevision.js";
@@ -201,6 +202,7 @@ import type * as concierge_staffTasks_lifecycle from "../concierge/staffTasks/li
 import type * as concierge_staffTasks_limits from "../concierge/staffTasks/limits.js";
 import type * as concierge_staffTasks_registry from "../concierge/staffTasks/registry.js";
 import type * as concierge_staffTasks_task from "../concierge/staffTasks/task.js";
+import type * as concierge_staffTasks_tasks_changeCostMethod from "../concierge/staffTasks/tasks/changeCostMethod.js";
 import type * as concierge_staffTasks_tasks_resumeWaitingEmail from "../concierge/staffTasks/tasks/resumeWaitingEmail.js";
 import type * as concierge_staffTasks_tools from "../concierge/staffTasks/tools.js";
 import type * as concierge_staffTasks_validators from "../concierge/staffTasks/validators.js";
@@ -824,6 +826,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/model": typeof commerce_model;
   "commerce/paymentCutover": typeof commerce_paymentCutover;
   "commerce/private/adjustments": typeof commerce_private_adjustments;
+  "commerce/private/costMethodChange": typeof commerce_private_costMethodChange;
   "commerce/private/history": typeof commerce_private_history;
   "commerce/private/historyView": typeof commerce_private_historyView;
   "commerce/private/orderRevision": typeof commerce_private_orderRevision;
@@ -908,6 +911,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/limits": typeof concierge_staffTasks_limits;
   "concierge/staffTasks/registry": typeof concierge_staffTasks_registry;
   "concierge/staffTasks/task": typeof concierge_staffTasks_task;
+  "concierge/staffTasks/tasks/changeCostMethod": typeof concierge_staffTasks_tasks_changeCostMethod;
   "concierge/staffTasks/tasks/resumeWaitingEmail": typeof concierge_staffTasks_tasks_resumeWaitingEmail;
   "concierge/staffTasks/tools": typeof concierge_staffTasks_tools;
   "concierge/staffTasks/validators": typeof concierge_staffTasks_validators;

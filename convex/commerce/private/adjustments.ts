@@ -11,6 +11,7 @@ import { cashierRules } from '../../settings/model';
 import { addIssuingOrder } from '../../shared/commerce/credit';
 import { editReasons, stockReasons } from '../../shared/commerce/reasons';
 import { sha256 } from '../../shared/displayTokens';
+import type { RecordOrigin } from '../../shared/staffTasks';
 import { assertSatang } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
 import { resortTodayIso } from '../../shared/time';
@@ -35,6 +36,8 @@ export type AdjustmentCommand = {
   clientKey: string;
   reasonCode?: string;
   reasonText?: string;
+  /** The front door the edit came through (an Ask AI card), kept on the audit row. Not part of the replay fingerprint. */
+  origin?: RecordOrigin;
 };
 
 export type AppliedAdjustment = {
@@ -152,7 +155,8 @@ function validateCommand(command: AdjustmentCommand) {
   };
   const serialized = JSON.stringify(convexToJson(normalized));
   if (encoder.encode(serialized).length > MAX_AUDIT_BYTES) refuse('ADJUSTMENT_TOO_LARGE', 'The edit exceeds 8 KiB.');
-  return { command: normalized, serialized };
+  // The origin is kept on the audit row but left out of the fingerprint: the same edit is the same edit by either door.
+  return { command: { ...normalized, ...(command.origin ? { origin: command.origin } : {}) }, serialized };
 }
 
 async function assertRevisions(ctx: MutationCtx, command: AdjustmentCommand) {
@@ -272,6 +276,7 @@ async function applyChange(
     ...(change.consent ? { consent: { ...change.consent, evidence: maskVoucherCodes(change.consent.evidence) } } : {}),
     actor: actor.tokenIdentifier, actorLabel: actor.email,
     requesterKey, clientKey, fingerprint, recordedAt, businessDate: resortTodayIso(recordedAt),
+    ...(command.origin ? { origin: command.origin } : {}),
   };
   if (!Number.isSafeInteger(audit.quantityDelta)) refuse('INVALID_ADJUSTMENT_QUANTITY', 'The quantity change must be a whole number.');
   assertAuditSize(audit);

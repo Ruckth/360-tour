@@ -25,6 +25,7 @@ const FACT_ARGS: { [K in GuestFactKey]: Record<string, "string" | "number"> } = 
   stockAdjusted: {}, roomCharge: { room: "string" }, takenBack: {}, published: {}, updated: {},
   rulesChanged: {}, paymentsSwitched: {}, checkoutPaused: {}, checkoutResumed: {},
   valuationStarted: { method: "string" }, valuationMethodChanged: { method: "string", date: "number" },
+  valuationMethodChangeCancelled: { method: "string", date: "number" },
 };
 const EDIT_REASONS = new Set<string>(editReasons);
 const STOCK_REASONS = new Set<string>(stockReasons);

@@ -586,7 +586,8 @@
         "checkoutPaused": "Caisse suspendue",
         "checkoutResumed": "Caisse reprise",
         "valuationStarted": "Valorisation démarrée ({method})",
-        "valuationMethodChanged": "Méthode de valorisation changée pour {method} à partir du {date}"
+        "valuationMethodChanged": "Méthode de valorisation changée pour {method} à partir du {date}",
+        "valuationMethodChangeCancelled": "Changement de méthode de valorisation pour {method} à partir du {date} annulé"
       },
       "showStaff": "Vue équipe",
       "close": "Fermer",

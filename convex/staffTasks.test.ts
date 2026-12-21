@@ -45,15 +45,21 @@ async function writeLimit(ctx: MutationCtx, actor: StaffActor, percent: number, 
   return { result: { rows: limitRow(row.discountLimitPercent, percent) }, undo: fieldsUndo(row._id, revision, row.discountLimitPercent) };
 }
 
+/** The fixture task's own undo payload (record revisions and before-values); other kinds belong to real tasks. */
+function fieldTargets(undo: StaffTaskUndo) {
+  if (undo.type !== 'fields') throw new Error('Expected a fields undo payload');
+  return undo.targets;
+}
+
 const limitReverse = {
   async preview(ctx: TaskReadCtx, _actor: StaffActor, undo: StaffTaskUndo) {
-    const [target] = undo.targets;
+    const [target] = fieldTargets(undo);
     const row = await readRules(ctx);
     if (!row || row._id !== target.id || row.revision !== target.revisionAfter) refuseChangedSince();
     return { rows: limitRow(row.discountLimitPercent, Number(target.before.discountLimitPercent)), expect: { revision: row.revision } };
   },
   async run(ctx: MutationCtx, actor: StaffActor, undo: StaffTaskUndo, _expect: unknown, { changeId }: { changeId: Id<'staffTaskChanges'> }) {
-    return await writeLimit(ctx, actor, Number(undo.targets[0].before.discountLimitPercent), changeId);
+    return await writeLimit(ctx, actor, Number(fieldTargets(undo)[0].before.discountLimitPercent), changeId);
   },
 };
 

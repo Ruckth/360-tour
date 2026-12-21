@@ -586,7 +586,8 @@
         "checkoutPaused": "Касса приостановлена",
         "checkoutResumed": "Касса возобновлена",
         "valuationStarted": "Оценка запасов начата ({method})",
-        "valuationMethodChanged": "Метод оценки запасов изменён на «{method}» с {date}"
+        "valuationMethodChanged": "Метод оценки запасов изменён на «{method}» с {date}",
+        "valuationMethodChangeCancelled": "Переход на метод оценки запасов «{method}» с {date} отменён"
       },
       "showStaff": "Вид для персонала",
       "close": "Закрыть",

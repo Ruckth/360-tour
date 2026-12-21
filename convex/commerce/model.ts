@@ -17,3 +17,7 @@ export { canReadStockPolicyHistory, readSellMode } from './private/stockAccess';
 export { readCountPause, type CountPause } from './private/stockCount';
 export { recordOversell } from './private/stockExceptions';
 export { readServiceUse, readSupplyItem, recordServiceUse, reverseServiceUse } from './private/serviceUse';
+export {
+  APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, cancelCostMethodChange, changeCostMethod, costCancelProblem, costChangeProblem, pendingCostChange, readStockCosting,
+  type CostCancelProblem, type CostChangeProblem,
+} from './private/costMethodChange';

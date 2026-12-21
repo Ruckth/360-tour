@@ -1,4 +1,5 @@
 import { v, type Infer } from 'convex/values';
+import { stockCostMethod } from '../../shared/commerce/stockCost';
 import { cardRow, staffTaskOp, staffTaskStatus, undoLine, undoRole } from '../../shared/staffTasks';
 
 export { cardRow, cardValue, staffTaskOp, staffTaskStatus, undoLine } from '../../shared/staffTasks';
@@ -30,6 +31,16 @@ export const staffTaskUndo = v.union(
     targets: v.array(undoTarget),
     createdIds: v.optional(v.array(v.string())),
     until: v.optional(v.number()),
+  }),
+  /**
+   * A stock cost method change (tasks/changeCostMethod.ts): `cancel` takes the waiting change back (the undo), `reapply`
+   * records it again (the redo). Either works only until the change starts (`until` = its effective date).
+   */
+  v.object({
+    type: v.literal('costMethodChange'),
+    action: v.union(v.literal('cancel'), v.literal('reapply')),
+    from: stockCostMethod, to: stockCostMethod, effectiveAt: v.number(), approvalRef: v.string(), reason: v.string(),
+    until: v.number(),
   }),
 );
 export type StaffTaskUndo = Infer<typeof staffTaskUndo>;

@@ -586,7 +586,8 @@
         "checkoutPaused": "चेकआउट रोका गया",
         "checkoutResumed": "चेकआउट फिर शुरू हुआ",
         "valuationStarted": "मूल्यांकन शुरू हुआ ({method})",
-        "valuationMethodChanged": "मूल्यांकन पद्धति {date} से बदलकर {method} हुई"
+        "valuationMethodChanged": "मूल्यांकन पद्धति {date} से बदलकर {method} हुई",
+        "valuationMethodChangeCancelled": "{date} से मूल्यांकन पद्धति {method} में बदलना रद्द किया गया"
       },
       "showStaff": "स्टाफ़ व्यू",
       "close": "बंद करें",

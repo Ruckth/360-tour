@@ -586,7 +586,8 @@
         "checkoutPaused": "결제 일시 중지",
         "checkoutResumed": "결제 재개",
         "valuationStarted": "재고 평가 시작: {method}",
-        "valuationMethodChanged": "{date}부터 재고 평가 방법을 {method}(으)로 변경"
+        "valuationMethodChanged": "{date}부터 재고 평가 방법을 {method}(으)로 변경",
+        "valuationMethodChangeCancelled": "{date}부터 재고 평가 방법을 {method}(으)로 바꾸는 변경을 취소"
       },
       "showStaff": "직원 화면",
       "close": "닫기",

@@ -586,7 +586,8 @@
         "checkoutPaused": "Caja en pausa",
         "checkoutResumed": "Caja reanudada",
         "valuationStarted": "Valoración iniciada ({method})",
-        "valuationMethodChanged": "Método de valoración cambiado a {method} desde el {date}"
+        "valuationMethodChanged": "Método de valoración cambiado a {method} desde el {date}",
+        "valuationMethodChangeCancelled": "Cancelado el cambio del método de valoración a {method} desde el {date}"
       },
       "showStaff": "Vista del personal",
       "close": "Cerrar",

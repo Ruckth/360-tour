@@ -586,7 +586,8 @@
         "checkoutPaused": "Checkout paused",
         "checkoutResumed": "Checkout resumed",
         "valuationStarted": "Valuation started ({method})",
-        "valuationMethodChanged": "Valuation method changed to {method} from {date}"
+        "valuationMethodChanged": "Valuation method changed to {method} from {date}",
+        "valuationMethodChangeCancelled": "Valuation method change to {method} from {date} cancelled"
       },
       "showStaff": "Staff view",
       "close": "Close",

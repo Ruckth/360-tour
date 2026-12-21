@@ -586,7 +586,8 @@
         "checkoutPaused": "结账已暂停",
         "checkoutResumed": "结账已恢复",
         "valuationStarted": "已开始库存计价：{method}",
-        "valuationMethodChanged": "自 {date} 起库存计价方法改为{method}"
+        "valuationMethodChanged": "自 {date} 起库存计价方法改为{method}",
+        "valuationMethodChangeCancelled": "已取消自 {date} 起将库存计价方法改为{method}"
       },
       "showStaff": "员工视图",
       "close": "关闭",

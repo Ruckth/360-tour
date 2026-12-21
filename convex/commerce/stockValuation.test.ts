@@ -971,6 +971,34 @@ it('records an approved method change for the start of a month, then merges each
   expect(await fx.cost(use)).toBe(-71_000);
 });
 
+it('a method change cancelled before it starts (Ask AI undo) leaves every item on its method: the merge does nothing', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  await twoOilReceipts(fx);
+  const today = resortLocalParts(Date.now()).date;
+  const [year, month] = today.split('-').map(Number);
+  const nextMonth = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, '0')}-01`;
+  const approvalRef = 'RD-2026-077';
+  const card = await fx.owner.mutation(api.concierge.staffTasks.changes.prepare, {
+    request: { kind: 'change_cost_method', args: { method: 'average', startDate: nextMonth, approvalRef, reason: 'Approved' } },
+  });
+  await fx.owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId: card.changeId, typed: approvalRef });
+  const undo = await fx.owner.mutation(api.concierge.staffTasks.changes.prepareUndo, { changeId: card.changeId });
+  expect(await fx.owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId: undo.changeId })).toMatchObject({ status: 'confirmed' });
+  const before = { values: await fx.values(fx.beach, fx.oil), rows: await fx.openRows(fx.beach, fx.oil) };
+  expect(before.values).toMatchObject({ method: 'fifo' });
+  // The start date comes and a merge runs anyway (one scheduled before the job id was kept): nothing moves.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(resortMidnight(nextMonth) + 60_000);
+  try {
+    await fx.t.mutation(internal.commerce.stockValuation.mergeMethod, { cursor: null });
+  } finally {
+    clock.mockRestore();
+  }
+  expect(await fx.values(fx.beach, fx.oil)).toEqual(before.values);
+  expect(await fx.openRows(fx.beach, fx.oil)).toEqual(before.rows);
+  expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ method: 'fifo', pendingChange: null });
+});
+
 it('values a real checkout sale once valuation runs, and a retried settle adds nothing', async () => {
   const fx = await setup();
   await fx.start('average');

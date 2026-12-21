@@ -586,7 +586,8 @@
         "checkoutPaused": "会計を一時停止",
         "checkoutResumed": "会計を再開",
         "valuationStarted": "在庫評価を開始：{method}",
-        "valuationMethodChanged": "{date}から在庫評価の方法を{method}に変更"
+        "valuationMethodChanged": "{date}から在庫評価の方法を{method}に変更",
+        "valuationMethodChangeCancelled": "{date}からの在庫評価方法の{method}への変更を取り消し"
       },
       "showStaff": "スタッフ表示",
       "close": "閉じる",

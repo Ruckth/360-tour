@@ -586,7 +586,8 @@
         "checkoutPaused": "Cassa sospesa",
         "checkoutResumed": "Cassa ripresa",
         "valuationStarted": "Valorizzazione avviata ({method})",
-        "valuationMethodChanged": "Metodo di valorizzazione cambiato in {method} dal {date}"
+        "valuationMethodChanged": "Metodo di valorizzazione cambiato in {method} dal {date}",
+        "valuationMethodChangeCancelled": "Annullato il cambio del metodo di valorizzazione in {method} dal {date}"
       },
       "showStaff": "Vista staff",
       "close": "Chiudi",

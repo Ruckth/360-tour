@@ -7,10 +7,10 @@ import { findStaffGrantByEmail, internalMutation, staffCapabilities, staffMutati
 import { budgetPage } from '../lib/readBudget';
 import { type PurchasePack } from '../shared/commerce/stock';
 import { methodAt, movementValue, stockCostMethod, type CostMethod } from '../shared/commerce/stockCost';
-import { resortLocalParts, resortMidnight } from '../shared/time';
 import { PURCHASING_MAX_UNIT_COST } from './purchasingTables';
 import { readCommerceSettings } from './private/readSettings';
-import { editCommerceSettings, type AuditValues } from './private/settings';
+import { changeCostMethod, stockCostingAudit } from './private/costMethodChange';
+import { editCommerceSettings } from './private/settings';
 import { canReadStockCost, readStockAccess, requireCostReader } from './private/stockAccess';
 import { stockItemReader } from './private/stockAvailability';
 import { stockSearchTerm } from './private/stockCatalog';
@@ -33,17 +33,6 @@ const scopeArgs = { ...branchIdArg, allBranches: v.optional(v.boolean()) };
 /** Running totals one summary reads; past this it reports a partial total. */
 const TOTALS_LIMIT = 4000;
 const SEARCH_LIMIT = 20;
-
-const stockCostingAudit: AuditValues = {
-  stockCosting: costing => {
-    const latest = costing.changes?.[costing.changes.length - 1];
-    // The latest approved change is kept so History can say which method it moved to and from when.
-    return {
-      method: costing.method, startedAt: costing.startedAt ?? null, startedBy: costing.startedBy ?? null, changes: costing.changes?.length ?? 0,
-      changeTo: latest?.to ?? null, changeEffectiveAt: latest?.effectiveAt ?? null,
-    };
-  },
-};
 
 /** What the Valuation view needs before any cost: who may do what, the method and the backfill's progress. */
 export const overview = staffQuery({
@@ -310,33 +299,15 @@ export const fillDeficits = internalMutation({
 export const changeMethod = internalMutation({
   args: { ownerEmail: v.string(), to: stockCostMethod, effectiveAt: v.number(), approvalRef: v.string(), reason: v.string() },
   returns: v.null(),
-  handler: async (ctx, args) => {
-    const grant = await findStaffGrantByEmail(ctx, args.ownerEmail.trim().toLowerCase());
+  handler: async (ctx, { ownerEmail, ...args }) => {
+    const grant = await findStaffGrantByEmail(ctx, ownerEmail.trim().toLowerCase());
     if (grant?.role !== 'owner' || !grant.tokenIdentifier) stockError('STOCK_FORBIDDEN', 'Name a company owner.');
     const actor: StaffActor = {
       email: grant.email, tokenIdentifier: grant.tokenIdentifier, grantId: grant._id, role: 'owner', companyScope: true,
       branchIds: grant.branchIds, capabilities: staffCapabilities('owner'), pendingInvitation: null,
     };
-    const settings = await readCommerceSettings(ctx);
-    const costing = settings.stockCosting;
-    if (costing?.startedAt === undefined) stockError('STOCK_VALUATION_NOT_STARTED', 'Valuation has not started.');
-    const now = Date.now();
-    const day = resortLocalParts(args.effectiveAt).date;
-    if (args.effectiveAt <= now || !day.endsWith('-01') || resortMidnight(day) !== args.effectiveAt) {
-      stockError('INVALID_EFFECTIVE_DATE', 'A method change takes effect at the start of a future month.');
-    }
-    if (costing.changes?.some(change => change.effectiveAt > now)) stockError('STOCK_COSTING_CHANGE_PENDING', 'A method change is already waiting to take effect.');
-    const from = methodAt(costing, args.effectiveAt);
-    if (from === args.to) stockError('SETTINGS_UNCHANGED', 'The company already uses this method.');
-    const approvalRef = stockText(args.approvalRef, 'Approval reference', 100, true)!;
-    const reason = stockText(args.reason, 'Reason', 500, true)!;
-    const change = { from, to: args.to, effectiveAt: args.effectiveAt, approvalRef, reason, by: actor.email, at: now };
-    await editCommerceSettings(ctx, actor, {
-      kind: 'updateSettings', expectedRevision: settings.revision, clientKey: `stock-costing-change:${approvalRef}`, reason,
-      input: { operation: 'stockCostMethodChange', from, to: args.to, effectiveAt: args.effectiveAt, approvalRef },
-    }, async current => ({ stockCosting: { ...costing, ...current.stockCosting, changes: [...current.stockCosting?.changes ?? [], change] } }), async () => {
-      await ctx.scheduler.runAt(args.effectiveAt, internal.commerce.stockValuation.mergeMethod, { cursor: null });
-    }, stockCostingAudit);
+    // The operator's own request key, as before: the same approval reference replays its first receipt.
+    await changeCostMethod(ctx, actor, args, { clientKey: `stock-costing-change:${args.approvalRef.trim()}` });
     return null;
   },
 });

@@ -586,7 +586,8 @@
         "checkoutPaused": "Kasse pausiert",
         "checkoutResumed": "Kasse wieder geöffnet",
         "valuationStarted": "Bewertung gestartet ({method})",
-        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt"
+        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt",
+        "valuationMethodChangeCancelled": "Umstellung der Bewertungsmethode auf {method} ab {date} storniert"
       },
       "showStaff": "Personalansicht",
       "close": "Schließen",

@@ -586,7 +586,8 @@
         "checkoutPaused": "หยุดรับชำระชั่วคราว",
         "checkoutResumed": "เปิดรับชำระต่อ",
         "valuationStarted": "เริ่มตีมูลค่าสต็อก: {method}",
-        "valuationMethodChanged": "เปลี่ยนวิธีตีมูลค่าสต็อกเป็น {method} ตั้งแต่ {date}"
+        "valuationMethodChanged": "เปลี่ยนวิธีตีมูลค่าสต็อกเป็น {method} ตั้งแต่ {date}",
+        "valuationMethodChangeCancelled": "ยกเลิกการเปลี่ยนวิธีตีมูลค่าสต็อกเป็น {method} ตั้งแต่ {date}"
       },
       "showStaff": "มุมมองพนักงาน",
       "close": "ปิด",

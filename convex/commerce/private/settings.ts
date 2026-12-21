@@ -26,7 +26,7 @@ function audited(values: AuditValues | undefined, key: string, value: unknown): 
   return value !== null && summarize ? summarize(value) : value as AuditValue;
 }
 
-type SettingsEdit = Pick<AdjustmentCommand, 'expectedRevision' | 'clientKey' | 'input' | 'kind'> & { reason: string };
+type SettingsEdit = Pick<AdjustmentCommand, 'expectedRevision' | 'clientKey' | 'input' | 'kind' | 'origin'> & { reason: string };
 
 export async function editCommerceSettings(
   ctx: MutationCtx, actor: StaffActor, { reason, ...edit }: SettingsEdit,
