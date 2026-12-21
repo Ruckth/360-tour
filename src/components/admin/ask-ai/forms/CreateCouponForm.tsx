@@ -113,7 +113,7 @@ export function CreateCouponForm({ initial, onChange }: TaskFormProps) {
               key={preset.label}
               type="button"
               onClick={() => { setAmount(preset.value.replace(/,/g, "")); setUnit(preset.kind === "percent" ? "percent" : "baht"); }}
-              className="min-h-9 rounded-full border border-border px-3 text-xs font-medium transition-colors duration-150 ease-out hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-10 rounded-full border border-border px-3 text-xs font-medium transition-colors duration-150 ease-out hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {preset.label}
             </button>
