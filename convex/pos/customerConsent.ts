@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMonthDay, WITHDRAWAL_WORDING } from '../shared/customerConsent';
-import { requireCompanyScope } from './private/customerAccess';
+import { requireCustomerSection } from './private/customerAccess';
 import { staffName } from './private/customerChase';
 import { consentCustomer, consentHistory, consentState, recordConsent as writeConsent } from './private/consentModel';
 import { markChaseStale } from './private/customerChaseQueue';
@@ -24,7 +24,7 @@ export const customerConsent = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'consent');
 		const [state, history] = await Promise.all([consentState(ctx, customerId), consentHistory(ctx, customerId, HISTORY)]);
 		const view = (event: NonNullable<(typeof state)[number]['event']>) => ({ granted: event.granted, source: event.source, at: event.at, by: event.byName, wording: event.wording });
 		return {
@@ -45,7 +45,7 @@ export const recordConsent = staffMutation({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), channels: v.array(consentChannel), source: consentSource, wording: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'consent');
 		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { ...args, granted: true }) };
 	}
 });
@@ -55,7 +55,7 @@ export const withdrawConsent = staffMutation({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), channel: consentChannel, source: consentSource, wording: v.string() },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'consent');
 		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { customerId: args.customerId, channels: [args.channel], granted: false, source: args.source, wording: args.wording }) };
 	}
 });
@@ -65,7 +65,7 @@ export const customerOccasions = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const customer = await ctx.db.get(customerId);
 		return customer ? { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null, revision: customer.occasionsRevision ?? 0 } : null;
 	}
@@ -83,7 +83,7 @@ export const setOccasions = staffMutation({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), expectedRevision: v.number(), birthday: occasionArg, anniversary: occasionArg },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const customer = consentCustomer(await ctx.db.get(args.customerId));
 		const revision = customer.occasionsRevision ?? 0;
 		if (args.expectedRevision !== revision) throw new ConvexError('Someone changed this. Review it again.');

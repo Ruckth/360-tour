@@ -4,7 +4,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
-import { cappedPage, customerTiers, pageSize, requireCompanyScope } from '../pos/model';
+import { cappedPage, customerTiers, pageSize, requireCustomerSection } from '../pos/model';
 import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
 import { applyGuestRule, confirmsGuest, guestCandidates, linkableStay, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
 
@@ -63,7 +63,7 @@ export const customerStays = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), range: v.union(v.literal('upcoming'), v.literal('earlier')), today: v.string(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(args.today)) throw new ConvexError('Invalid date');
 		const result = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => args.range === 'upcoming'
@@ -85,7 +85,7 @@ export const staySuggestions = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const customer = await ctx.db.get(customerId);
 		if (!customer) return [];
 		const email = customer.emailNormalized;
@@ -113,7 +113,7 @@ export const bookingCustomer = staffQuery({
 	capability: 'customers',
 	args: { bookingId: v.id('bookings') },
 	handler: async (ctx, { bookingId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const booking = await ctx.db.get(bookingId);
 		if (!booking) return null;
 		const customer = booking.customerId ? await ctx.db.get(booking.customerId) : null;
@@ -151,7 +151,7 @@ export const linkReviewQueue = staffQuery({
 	capability: 'customers',
 	args: { today: v.string(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(args.today)) throw new ConvexError('Invalid date');
 		const at = reviewCursor(args.paginationOpts.cursor);
@@ -183,7 +183,7 @@ export const linkReviewCount = staffQuery({
 	capability: 'customers',
 	args: {},
 	handler: async ctx => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const rows = await ctx.db.query('bookings').withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending')).take(REVIEW_COUNT_MAX);
 		return { count: rows.length, more: rows.length >= REVIEW_COUNT_MAX };
 	}
@@ -194,7 +194,7 @@ export const todayCustomerLinks = staffQuery({
 	capability: 'customers',
 	args: { bookingIds: v.array(v.id('bookings')) },
 	handler: async (ctx, { bookingIds }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		if (bookingIds.length > TODAY_LINKS_MAX) throw new ConvexError(`Ask about at most ${TODAY_LINKS_MAX} stays at once.`);
 		const bookings = await Promise.all(bookingIds.map(id => ctx.db.get(id)));
 		const linked = bookings.flatMap(booking => booking?.customerId ? [{ bookingId: booking._id, customerId: booking.customerId }] : []);
@@ -225,7 +225,7 @@ export const linkGuestCustomer = staffMutation({
 	args: { bookingId: v.id('bookings'), customerId: v.id('customers'), expected: linkStateValidator },
 	returns: v.object({ ...changeResult.fields, customer: customerResult }),
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const booking = await loadBooking(ctx, args.bookingId);
 		const { state, changeId, customer } = await staffLinkGuest(ctx, booking, await ctx.db.get(args.customerId), args.expected, ctx.staff.email);
 		return { state, changeId, customer: { _id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email) } };
@@ -238,7 +238,7 @@ export const unlinkGuestCustomer = staffMutation({
 	args: { bookingId: v.id('bookings'), expected: linkStateValidator },
 	returns: changeResult,
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		return await staffUnlinkGuest(ctx, await loadBooking(ctx, args.bookingId), args.expected, ctx.staff.email);
 	}
 });
@@ -252,7 +252,7 @@ export const undoGuestLinkChange = staffMutation({
 	args: { bookingId: v.id('bookings'), changeId: v.id('recordChanges') },
 	returns: v.object({ state: linkStateValidator }),
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const { state } = await undoGuestLink(ctx, await loadBooking(ctx, args.bookingId), args.changeId, ctx.staff.email);
 		return { state };
 	}

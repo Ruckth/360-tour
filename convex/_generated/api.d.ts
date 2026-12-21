@@ -420,6 +420,7 @@ import type * as pos_private_customerChase from "../pos/private/customerChase.js
 import type * as pos_private_customerChaseQueue from "../pos/private/customerChaseQueue.js";
 import type * as pos_private_customerCredit from "../pos/private/customerCredit.js";
 import type * as pos_private_customerLedger from "../pos/private/customerLedger.js";
+import type * as pos_private_customerLensRead from "../pos/private/customerLensRead.js";
 import type * as pos_private_customerModel from "../pos/private/customerModel.js";
 import type * as pos_private_customerReads from "../pos/private/customerReads.js";
 import type * as pos_private_customerTimeline from "../pos/private/customerTimeline.js";
@@ -605,6 +606,7 @@ import type * as shared_commerce_vat from "../shared/commerce/vat.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
 import type * as shared_customerConsent from "../shared/customerConsent.js";
+import type * as shared_customerLens from "../shared/customerLens.js";
 import type * as shared_customerMerge from "../shared/customerMerge.js";
 import type * as shared_customerValue from "../shared/customerValue.js";
 import type * as shared_dates from "../shared/dates.js";
@@ -1116,6 +1118,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerChaseQueue": typeof pos_private_customerChaseQueue;
   "pos/private/customerCredit": typeof pos_private_customerCredit;
   "pos/private/customerLedger": typeof pos_private_customerLedger;
+  "pos/private/customerLensRead": typeof pos_private_customerLensRead;
   "pos/private/customerModel": typeof pos_private_customerModel;
   "pos/private/customerReads": typeof pos_private_customerReads;
   "pos/private/customerTimeline": typeof pos_private_customerTimeline;
@@ -1301,6 +1304,7 @@ declare const fullApi: ApiFromModules<{
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/conciergeLocale": typeof shared_conciergeLocale;
   "shared/customerConsent": typeof shared_customerConsent;
+  "shared/customerLens": typeof shared_customerLens;
   "shared/customerMerge": typeof shared_customerMerge;
   "shared/customerValue": typeof shared_customerValue;
   "shared/dates": typeof shared_dates;

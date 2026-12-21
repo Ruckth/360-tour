@@ -3,7 +3,7 @@ import { authenticatedMutation, authenticatedQuery, staffQuery } from '../auth/m
 import {
 	DIETARY_MAX, OCCASION_MAX, preferenceText, stayPreferencesInput, stayPreferencesView,
 } from '../shared/guestProfileOptions';
-import { requireCompanyScope } from './private/customerAccess';
+import { requireCustomerSection } from './private/customerAccess';
 import { ownPreferencesRow, readPreferences } from './private/guestPreferences';
 import { guestActor, linkedGuest, requireLinkedGuest } from './private/guestSession';
 import { appendRecordHistory } from '../audit/model';
@@ -64,7 +64,7 @@ export const forCustomer = staffQuery({
 	args: { customerId: v.id('customers') },
 	returns: v.object({ preferences: stayPreferencesView, set: v.boolean(), byGuest: v.boolean() }),
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const read = await readPreferences(ctx, customerId);
 		return { preferences: read.preferences, set: read.set, byGuest: read.by === 'guest' };
 	},

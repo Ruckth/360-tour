@@ -15,7 +15,7 @@ import { roundMoney } from '../shared/orderMath';
 import { bookingHoldExpiresAt } from '../shared/siteSettings';
 import { stayMoney } from '../shared/stayMoney';
 import { resortMidnight, resortTodayIso } from '../shared/time';
-import { cappedPage, requireCompanyScope } from './private/customerAccess';
+import { cappedPage, requireCustomerSection } from './private/customerAccess';
 import { markChaseStale } from './private/customerChaseQueue';
 import { ledgerRows, orderedLedgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from './private/customerLedger';
 import { NAME_MAX } from './private/customerModel';
@@ -533,7 +533,7 @@ export const linkStatus = staffQuery({
 	args: { customerId: v.id('customers') },
 	returns: v.union(v.null(), v.object({ id: v.id('guestAccounts'), linkedAt: v.number(), email: v.string() })),
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const binding = await ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', customerId)).first();
 		return binding ? { id: binding._id, linkedAt: binding.linkedAt, email: binding.emailNormalized } : null;
 	},
@@ -545,7 +545,7 @@ export const removeLink = staffMutation({
 	args: { customerId: v.id('customers'), expectedBinding: v.id('guestAccounts') },
 	returns: v.object({ removed: v.boolean() }),
 	handler: async (ctx, { customerId, expectedBinding }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		const binding = await ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', customerId)).first();
 		if (!binding) return { removed: false };
 		if (binding._id !== expectedBinding) throw new ConvexError({ code: 'STALE', message: 'The sign-in link changed. Review the current link.' });

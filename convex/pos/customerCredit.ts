@@ -4,7 +4,7 @@ import { staffMutation, staffQuery } from '../auth/model';
 import { listBranchesForAccess } from '../branches/model';
 import { adjust } from '../commerce/model';
 import { editReasons } from '../shared/commerce/reasons';
-import { requireCompanyScope } from './private/customerAccess';
+import { requireCustomerSection } from './private/customerAccess';
 import { maskVoucherCodes } from '../shared/voucherCode';
 import { CREDIT_ACCOUNTS_ALL, creditAccounts, creditAt, creditUsable, creditWriter, openCreditAccount } from './private/customerCredit';
 
@@ -14,11 +14,6 @@ import { CREDIT_ACCOUNTS_ALL, creditAccounts, creditAt, creditUsable, creditWrit
  * Customers; adjusting also needs `approve` (a manager or owner, so the adjustment is manager-approved
  * as made). No credit account id reaches the browser: the account is found by customer and branch.
  */
-
-function requireAdjuster(staff: { companyScope: boolean; capabilities: { approve: boolean } }) {
-	requireCompanyScope(staff);
-	if (!staff.capabilities.approve) throw new ConvexError('Adjusting credit needs a manager.');
-}
 
 /**
  * The adjustment dialog: each branch credit can be held at (every branch that isn't archived) with the
@@ -31,7 +26,7 @@ export const creditOptions = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), branchId: v.optional(v.id('branches')) },
 	handler: async (ctx, { customerId, branchId }) => {
-		requireAdjuster(ctx.staff);
+		requireCustomerSection(ctx.staff, 'adjustCredit');
 		const [branches, accounts] = await Promise.all([listBranchesForAccess(ctx, ctx.staff), creditAccounts(ctx, customerId)]);
 		const chosen = branchId && branches.some(branch => branch._id === branchId) ? branchId : branches.length === 1 ? branches[0]._id : null;
 		const selected = chosen ? await creditAt(ctx, customerId, chosen) : null;
@@ -63,7 +58,7 @@ export const adjustCredit = staffMutation({
 		amount: v.number(), reasonCode: v.string(), reasonText: v.string(), clientKey: v.string(),
 	},
 	handler: async (ctx, args) => {
-		requireAdjuster(ctx.staff);
+		requireCustomerSection(ctx.staff, 'adjustCredit');
 		const reasonText = args.reasonText.trim();
 		if (!editReasons.some(reason => reason === args.reasonCode) || !reasonText) throw new ConvexError('Choose a reason and describe it.');
 		const customer = await ctx.db.get(args.customerId);

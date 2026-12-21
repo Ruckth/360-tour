@@ -1,19 +1,19 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
-import type { QueryCtx } from '../_generated/server';
-import { internalMutation, marketingAccess, staffQuery } from '../auth/model';
+import { internalMutation, staffQuery } from '../auth/model';
 import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
-import { pageSize, requireCompanyScope } from './private/customerAccess';
+import { pageSize, requireCustomerSection } from './private/customerAccess';
+import { readCustomerLens } from './private/customerLensRead';
 import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 
 /**
  * Customer value for the Customers pages (company-wide staff, as the rest of Customers): earned
  * tier, lifecycle and stays for everyone; VIP, the score, its components and margin only for staff
- * with company scope and service finance access (marketingAccess `serviceFinance`), enforced here.
+ * with company scope and service finance access (the customer lens's finance), enforced here.
  * Anything that depends on the day is worked out for the caller's resort date (`today`).
  */
 
@@ -33,17 +33,13 @@ function checkDate(today: string) {
 	if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 }
 
-async function canSeeFinance(ctx: QueryCtx, staff: { companyScope: boolean }) {
-	return staff.companyScope && (await marketingAccess(ctx)).capabilities.serviceFinance;
-}
-
 /** Whether this person sees value scores, margin and VIP (for the VIP view and the score panel). */
 export const customerValueAccess = staffQuery({
 	capability: 'customers',
 	args: {},
 	handler: async ctx => {
-		requireCompanyScope(ctx.staff);
-		return { finance: await canSeeFinance(ctx, ctx.staff) };
+		requireCustomerSection(ctx.staff, 'directory');
+		return { finance: (await readCustomerLens(ctx, ctx.staff)).finance };
 	}
 });
 
@@ -52,11 +48,11 @@ export const customerValue = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), today: dateArg },
 	handler: async (ctx, { customerId, today }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		checkDate(today);
 		const row = await valueRow(ctx, customerId);
 		if (!row) return null;
-		return { ...valueSummary(row, today), finance: row.computedAt > 0 && await canSeeFinance(ctx, ctx.staff) ? valueFinance(row, today) : null };
+		return { ...valueSummary(row, today), finance: row.computedAt > 0 && (await readCustomerLens(ctx, ctx.staff)).finance ? valueFinance(row, today) : null };
 	}
 });
 
@@ -74,10 +70,10 @@ export const listCustomerValues = staffQuery({
 	capability: 'customers',
 	args: { view: viewValidator, today: dateArg, paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		checkDate(args.today);
-		const finance = await canSeeFinance(ctx, ctx.staff);
+		const finance = (await readCustomerLens(ctx, ctx.staff)).finance;
 		if (args.view === 'vip' && !finance) throw new ConvexError('The VIP view needs finance access.');
 		const rows = ctx.db.query('customerMetrics');
 		const { today } = args;

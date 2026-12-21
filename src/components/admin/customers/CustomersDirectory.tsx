@@ -28,6 +28,7 @@ import { chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
 import { spendQualifiers } from "./customer-value";
 import { useListReturn } from "./useListReturn";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useCustomerLens } from "./use-customer-lens";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -72,8 +73,8 @@ export function CustomersDirectory({ view: requested, ...props }: DirectoryProps
   const router = useRouter();
   // A failed count or access read only drops it from the view options; the directory keeps working.
   const { data: reviewCount } = useQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
-  const access = useQueryStatus(api.pos.customerValue.customerValueAccess, {});
-  const finance = Boolean(access.data?.finance);
+  const access = useCustomerLens();
+  const finance = Boolean(access.lens?.finance);
   // VIP shows only once finance access is confirmed; until then the page is All, so All is selected and no
   // query is sent that the server would refuse. Without access, a shared VIP link goes to All.
   const view = requested === "vip" && !finance ? undefined : requested;
