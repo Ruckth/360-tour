@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "../ConfirmDialog";
 import { StatusBadge } from "../StatusBadge";
-import { Callout, FieldError, FieldHint, NoticeBar, RowMenu, useConfirmedChange, useNotice, type Notice } from "./MarketingBits";
+import { Callout, FieldError, FieldHint, NoticeBar, useConfirmedChange, useNotice, type Notice } from "./MarketingBits";
 import { CouponLedger } from "./CouponLedger";
 import { CouponQrDialog, type CouponQrActions } from "./CouponQrDialog";
 import { MenuButton, SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
@@ -43,6 +43,7 @@ import {
   discountFieldText,
   discountFromTyping,
   duplicateCouponForm,
+  duplicateNote,
   mergeSavedForm,
   rulesChanged,
   type CouponForm,
@@ -116,6 +117,8 @@ export function CouponEditor({ detail, isNew, coupons, campaigns, properties, to
   }
   if (!campaigns || !properties || !coupons) return <EditorSkeleton />;
   const source = !detail && fromCouponId ? coupons.find((coupon) => coupon._id === fromCouponId) : undefined;
+  // Duplicate leaves out branches that have closed, so it waits for the open ones.
+  if (source?.rules.branchIds?.length && !scopeOptions) return <EditorSkeleton />;
   return (
     <CouponBuilder
       key={detail?._id ?? `new:${source?._id ?? ""}`}
@@ -209,7 +212,10 @@ function CouponBuilder({
   const show = useCallback((text: string, tone: Notice["tone"] = "success") => (tone === "danger" ? showNotice(text, tone) : showToast(text)), [showNotice, showToast]);
   const savedForm = detail ? couponFormFrom(detail) : null;
   const savedKey = savedForm ? couponFormKey(savedForm) : "";
-  const [baseline, setBaseline] = useState(() => savedForm ?? (source ? duplicateCouponForm(source) : EMPTY_COUPON_FORM));
+  // Duplicate: the source's rules without past dates or closed branches, and a note saying so.
+  const [copied] = useState(() => (!detail && source ? duplicateCouponForm(source, today, scopeOptions?.branches.map((branch) => branch._id)) : null));
+  const copyNote = copied ? duplicateNote(copied) : "";
+  const [baseline, setBaseline] = useState(() => savedForm ?? copied?.form ?? EMPTY_COUPON_FORM);
   const [form, setForm] = useState<CouponForm>(baseline);
   // The discount as typed ("20%" or "500"); the form keeps its kind and number.
   const [discountText, setDiscountText] = useState(() => discountFieldText(baseline));
@@ -477,7 +483,7 @@ function CouponBuilder({
           {headerActions()}
         </div>
       </div>
-      {source ? <p className="mt-1 text-sm text-muted-foreground">Based on <span className="font-mono font-semibold text-foreground">{source.code}</span>. Give it a new code.</p> : null}
+      {source ? <p className="mt-1 text-sm text-muted-foreground">Based on <span className="font-mono font-semibold text-foreground">{source.code}</span>. Give it a new code.{copyNote ? ` ${copyNote}.` : ""}</p> : null}
 
       {detail && hasQuick ? (
         <div role="group" aria-label={`Quick changes to ${detail.code}`} className="mt-3 flex flex-wrap items-center gap-2">
@@ -506,7 +512,7 @@ function CouponBuilder({
               QR card
             </Button>
           ) : null}
-          <RowMenu label={`More actions for ${detail.code}`} actions={moreMenu} className="size-9 pointer-coarse:size-11" />
+          <MenuButton iconOnly label={`More actions for ${detail.code}`} actions={moreMenu} className="size-9 pointer-coarse:size-11" />
         </div>
       ) : null}
 
@@ -578,11 +584,12 @@ function CouponBuilder({
                   value={discountText}
                   onChange={(event) => {
                     const text = event.target.value;
-                    const next = discountFromTyping(text, form.kind);
+                    // While "Switched to ฿" shows, the unit was ours, not theirs: keep reading the text as %,
+                    // so 150 → backspace → 15 is 15% again (and the hint goes).
+                    const next = discountFromTyping(text, unitSwitched ? "percent" : form.kind);
                     setDiscountText(text);
                     setForm((current) => ({ ...current, kind: next.kind, value: next.value }));
-                    if (next.switched) setUnitSwitched(true);
-                    else if (!text.trim()) setUnitSwitched(false);
+                    setUnitSwitched(next.switched);
                   }}
                   className="money h-11 pointer-coarse:h-12 min-w-0 font-semibold placeholder:font-normal placeholder:text-muted-foreground"
                 />

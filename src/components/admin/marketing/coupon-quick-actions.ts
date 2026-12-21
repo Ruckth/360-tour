@@ -47,6 +47,8 @@ export type CouponQuick = {
   resume: boolean;
   /** Extend 7 / 30 days: only a coupon with a close date. */
   extend: boolean;
+  /** Its stay window has ended: Extend is shown but off ("Stay dates ended"), as more booking days would sell nothing. */
+  stayEnded: boolean;
   /** End today: a live or paused coupon that has opened and closes after today. */
   endToday: boolean;
   duplicate: boolean;
@@ -62,15 +64,25 @@ export function couponQuick(coupon: CouponRow, links: readonly LinkRow[], today:
   const open = coupon.status !== "archived";
   const editable = open && can.draft && (can.publish || coupon.status === "draft");
   const card = couponCardLink(links.filter((link) => link.couponId === coupon._id));
-  const { bookFrom, bookTo } = coupon.rules;
+  const { bookFrom, bookTo, stayTo } = coupon.rules;
   return {
     liveLink: card?.status === "active" ? card : undefined,
     qr: coupon.status === "active" && (card?.status === "active" || (can.draft && can.publish)),
     pause: can.publish && coupon.status === "active",
     resume: can.publish && coupon.status === "paused",
     extend: editable && Boolean(bookTo),
+    stayEnded: Boolean(stayTo && stayTo < today),
     endToday: editable && (coupon.status === "active" || coupon.status === "paused") && (!bookFrom || bookFrom <= today) && (!bookTo || bookTo > today),
     duplicate: can.draft,
     archive: can.publish && open,
   };
+}
+
+/**
+ * The coupons the list asks Net · 30 d for (at most 500, the query's limit; the rest show "—"),
+ * as a stable key so the list reads again only when coupons are added or removed. `null` while the
+ * list loads; `""` for an empty list, which needs no read at all.
+ */
+export function couponNetKey(coupons: readonly Pick<CouponRow, "_id">[] | undefined): string | null {
+  return coupons ? coupons.map((coupon) => coupon._id).sort().slice(0, 500).join(",") : null;
 }

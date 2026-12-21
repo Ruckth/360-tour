@@ -1,7 +1,7 @@
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { Archive, CalendarPlus, CalendarX2, ChevronDown, Copy, CopyPlus, Link2, Pause, Play, QrCode, type LucideIcon } from "lucide-react";
+import { Archive, CalendarPlus, CalendarX2, ChevronDown, Copy, CopyPlus, Link2, MoreHorizontal, Pause, Play, QrCode, type LucideIcon } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { useRef, useState, type ReactNode } from "react";
@@ -30,7 +30,10 @@ export type CouponQuickApi = {
   changeCouponEnd?: (args: FunctionArgs<ChangeCouponEnd>) => Promise<FunctionReturnType<ChangeCouponEnd>>;
 };
 
-type Coupon = Pick<CouponRow, "_id" | "code" | "currentVersion">;
+type Coupon = Pick<CouponRow, "_id" | "code" | "currentVersion"> & { rules?: Pick<CouponRow["rules"], "stayTo"> };
+
+/** A menu item, with an optional short reason under a disabled one ("Stay dates ended"). */
+export type CouponAction = RowAction & { hint?: string };
 
 const undo = (failed: string, work: () => Promise<unknown>) => ({
   label: "Undo",
@@ -44,6 +47,9 @@ const undo = (failed: string, work: () => Promise<unknown>) => ({
 });
 
 const closes = (bookTo?: string) => (bookTo ? `now closes ${formatDate(bookTo)}` : "has no close date");
+/** Extending books more days, not more nights: say so when the stay window still ends first. */
+const extended = (coupon: Coupon, bookTo?: string) =>
+  bookTo && coupon.rules?.stayTo ? `${coupon.code}: Book until ${formatDate(bookTo)} · stays still end ${formatDate(coupon.rules.stayTo)}` : `${coupon.code} ${closes(bookTo)}`;
 
 /** The quick changes, the toast they report in (render `<Toast {...quick.toast} />`) and the coupon being changed. */
 export function useCouponQuickActions(api: CouponQuickApi) {
@@ -94,7 +100,7 @@ export function useCouponQuickActions(api: CouponQuickApi) {
     pending,
     pause: (coupon: Coupon) => status(coupon, "paused"),
     resume: (coupon: Coupon) => status(coupon, "active"),
-    extend: (coupon: Coupon, days: 7 | 30) => end(coupon, { kind: "extend", days }, (bookTo) => `${coupon.code} ${closes(bookTo)}`),
+    extend: (coupon: Coupon, days: 7 | 30) => end(coupon, { kind: "extend", days }, (bookTo) => extended(coupon, bookTo)),
     async endToday(coupon: Coupon) {
       const ok = await confirm({
         title: `End ${coupon.code} today?`,
@@ -139,40 +145,50 @@ export function couponMenu(
   actions: CouponQuickActions,
   extra: { shareUrl?: string; shareLabel?: string; onQr?: () => void; onDuplicate?: () => void; extendable: boolean },
   only?: readonly ("copyLink" | "qr" | "copyCode" | "status" | "extend" | "endToday" | "duplicate" | "archive")[],
-): RowAction[] {
+): CouponAction[] {
   const busy = actions.pending === coupon._id;
   const want = (key: NonNullable<typeof only>[number]) => !only || only.includes(key);
-  const list: (RowAction | false)[] = [
+  const stayEnded = quick.stayEnded ? { disabled: true, hint: "Stay dates ended" } : {};
+  const list: (CouponAction | false)[] = [
     want("copyLink") && quick.liveLink && extra.shareUrl ? { label: "Copy link", icon: Link2, onSelect: () => void actions.copy(extra.shareUrl!, extra.shareLabel ?? "the link") } : false,
     want("qr") && quick.qr && extra.onQr ? { label: "QR card", icon: QrCode, onSelect: extra.onQr } : false,
     want("copyCode") ? { label: "Copy code", icon: Copy, onSelect: () => void actions.copy(coupon.code, coupon.code) } : false,
     want("status") && quick.pause ? { label: "Pause", icon: Pause, onSelect: () => void actions.pause(coupon), disabled: busy } : false,
     want("status") && quick.resume ? { label: "Resume", icon: Play, onSelect: () => void actions.resume(coupon), disabled: busy } : false,
-    want("extend") && quick.extend && extra.extendable ? { label: "Extend 7 days", icon: CalendarPlus, onSelect: () => void actions.extend(coupon, 7), disabled: busy } : false,
-    want("extend") && quick.extend && extra.extendable ? { label: "Extend 30 days", icon: CalendarPlus, onSelect: () => void actions.extend(coupon, 30), disabled: busy } : false,
+    want("extend") && quick.extend && extra.extendable ? { label: "Extend 7 days", icon: CalendarPlus, onSelect: () => void actions.extend(coupon, 7), disabled: busy, ...stayEnded } : false,
+    want("extend") && quick.extend && extra.extendable ? { label: "Extend 30 days", icon: CalendarPlus, onSelect: () => void actions.extend(coupon, 30), disabled: busy, ...stayEnded } : false,
     want("endToday") && quick.endToday && extra.extendable ? { label: "End today", icon: CalendarX2, onSelect: () => void actions.endToday(coupon), destructive: true, disabled: busy } : false,
     want("duplicate") && quick.duplicate && extra.onDuplicate ? { label: "Duplicate", icon: CopyPlus, onSelect: extra.onDuplicate } : false,
     want("archive") && quick.archive ? { label: "Archive", icon: Archive, onSelect: () => void actions.archive(coupon), destructive: true, disabled: busy } : false,
   ];
-  return list.filter((item): item is RowAction => item !== false);
+  return list.filter((item): item is CouponAction => item !== false);
 }
 
-/** A labelled button that opens a short menu, e.g. Extend ▾. Same list styling as the row menu. */
-export function MenuButton({ label, icon: Icon, actions, className }: { label: string; icon?: LucideIcon; actions: RowAction[]; className?: string }) {
+/**
+ * A coupon's menu: a labelled button (Extend ▾), or with `iconOnly` the row's ⋯ (same look as
+ * MarketingBits' RowMenu). Items can carry a short reason under them when they're off.
+ */
+export function MenuButton({ label, icon: Icon, actions, className, iconOnly = false }: { label: string; icon?: LucideIcon; actions: CouponAction[]; className?: string; iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!actions.length) return null;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className={className}>
-          {Icon ? <Icon aria-hidden className="size-4" /> : null}
-          {label}
-          <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
-        </Button>
+        {iconOnly ? (
+          <Button type="button" variant="ghost" size="icon" aria-label={label} title={label} className={cn("text-muted-foreground hover:text-foreground", className)}>
+            <MoreHorizontal aria-hidden className="size-4" />
+          </Button>
+        ) : (
+          <Button type="button" size="sm" variant="outline" className={className}>
+            {Icon ? <Icon aria-hidden className="size-4" /> : null}
+            {label}
+            <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+          </Button>
+        )}
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-52 p-1">
+      <PopoverContent align={iconOnly ? "end" : "start"} className="w-52 p-1">
         <ul className="grid">
-          {actions.map(({ label: text, icon: ItemIcon, onSelect, destructive, disabled }) => (
+          {actions.map(({ label: text, icon: ItemIcon, onSelect, destructive, disabled, hint }) => (
             <li key={text}>
               <button
                 type="button"
@@ -187,7 +203,10 @@ export function MenuButton({ label, icon: Icon, actions, className }: { label: s
                 )}
               >
                 <ItemIcon aria-hidden className={cn("size-4 shrink-0", destructive ? "text-destructive" : "text-muted-foreground")} />
-                {text}
+                <span className="grid min-w-0">
+                  {text}
+                  {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+                </span>
               </button>
             </li>
           ))}

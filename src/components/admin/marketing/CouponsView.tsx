@@ -13,9 +13,9 @@ import { Toast } from "@/components/ui/toast";
 import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox, SkeletonRows } from "../admin-bulk";
 import { useMarketingAccess } from "./MarketingAccess";
-import { FirstRunEmpty, RowMenu, UsageBar, countTabs } from "./MarketingBits";
+import { FirstRunEmpty, UsageBar, countTabs } from "./MarketingBits";
 import { CouponQrDialog, type CouponQrActions } from "./CouponQrDialog";
-import { SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
+import { MenuButton, SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
 import { ALL_CAMPAIGNS, DEFAULT_COUPON_FILTERS, NO_CAMPAIGN, couponQuick, type CouponFilters, type CouponTab } from "./coupon-quick-actions";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { COUPON_STATE, benefitLabel, couponState, scopeLabel, shortUrl, usageLabel, type CouponState } from "./marketing-format";
@@ -27,7 +27,7 @@ const TAB_ORDER: CouponState[] = ["active", "scheduled", "sold_out", "budget_use
 export type CouponNet =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; from: string; to: string; truncated: boolean; rows: readonly { couponId: Id<"coupons">; paidUses: number; net: number }[] };
+  | { status: "ready"; from: string; to: string; truncated: boolean; rows: readonly { couponId: Id<"coupons">; paidStays: number; net: number }[] };
 
 type CouponsViewProps = {
   coupons?: CouponRow[];
@@ -97,18 +97,18 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
   const netRows = net?.status === "ready" && !net.truncated ? new Map(net.rows.map((row) => [row.couponId as string, row])) : null;
   const netTip = (
     <InfoTip label="About Net · 30 d">
-      Collected less refunds on paid uses booked in the last 30 days{net?.status === "ready" ? ` (${formatDateRange(net.from, net.to)})` : ""}, as on the Dashboard’s Coupon tab.
+      Collected less refunds on stays and checkout orders that used the code, made in the 30 days before today{net?.status === "ready" ? ` (${formatDateRange(net.from, net.to)})` : ""}. “Paid” counts paid stays. As on the Dashboard’s Coupon tab for Last 30 days.
       {net?.status === "ready" && net.truncated ? " Too many sales to total here: see the Dashboard." : ""}
     </InfoTip>
   );
   const netCell = (coupon: CouponRow, inline = false) => {
     if (!net || net.status === "loading") return <Skeleton className="ms-auto h-4 w-14" />;
     const row = netRows?.get(coupon._id);
-    if (!row) return <span className="text-muted-foreground" title={netRows ? "No paid uses in 30 days" : "Not available"}>—</span>;
+    if (!row) return <span className="text-muted-foreground" title={netRows ? "No sales with this code in the last 30 days" : "Not available"}>—</span>;
     return (
-      <SwapIn swapKey={`${row.net}:${row.paidUses}`} className={inline ? "gap-1" : "grid justify-items-end"}>
+      <SwapIn swapKey={`${row.net}:${row.paidStays}`} className={inline ? "gap-1" : "grid justify-items-end"}>
         <span className="font-semibold tabular-nums text-foreground">{formatMoney(row.net)}</span>
-        <span className="text-xs tabular-nums text-muted-foreground">{row.paidUses.toLocaleString("en-US")} paid</span>
+        <span className="text-xs tabular-nums text-muted-foreground">{row.paidStays.toLocaleString("en-US")} paid</span>
       </SwapIn>
     );
   };
@@ -260,7 +260,7 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
                               </td>
                               <td className="py-2 pe-3 text-right">
                                 <div className="inline-flex items-center gap-1">
-                                  <RowMenu label={`More actions for ${coupon.code}`} actions={menu(coupon)} className="size-9" />
+                                  <MenuButton iconOnly label={`More actions for ${coupon.code}`} actions={menu(coupon)} className="size-9" />
                                   <ButtonLink
                                     href={couponHref(coupon._id)}
                                     variant="ghost"
@@ -310,7 +310,7 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
                               </span>
                             </span>
                           </Link>
-                          <RowMenu label={`More actions for ${coupon.code}`} actions={menu(coupon)} className="me-2 mt-2 size-11" />
+                          <MenuButton iconOnly label={`More actions for ${coupon.code}`} actions={menu(coupon)} className="me-2 mt-2 size-11" />
                         </li>
                       );
                     })}

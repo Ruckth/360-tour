@@ -11,7 +11,8 @@ import { CouponEditor } from "./CouponEditor";
 import { CouponRefusalsCard } from "./CouponRefusalsCard";
 import { CouponsView, type CouponNet } from "./CouponsView";
 import type { CouponQuickApi } from "./CouponQuickActions";
-import { readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
+import { couponNetKey, readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
+import { listResultsRange } from "convex/shared/couponListRange";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
@@ -95,13 +96,13 @@ function useCouponQuickApi(): Required<CouponQuickApi> {
  * Net · 30 d for the listed coupons: one read when the list opens, again only when coupons are
  * added or removed (a pause or an extend doesn't change the money).
  */
-function useCouponNet(coupons: CouponRow[] | undefined): CouponNet {
+function useCouponNet(coupons: CouponRow[] | undefined, today: string): CouponNet {
   const convex = useConvex();
-  // The server takes up to 500 ids; a longer list shows "—" for the rest.
-  const key = coupons ? coupons.map((coupon) => coupon._id).sort().slice(0, 500).join(",") : null;
+  const key = couponNetKey(coupons);
   const [result, setResult] = useState<{ key: string; net: CouponNet } | null>(null);
   useEffect(() => {
-    if (key === null) return;
+    // Loading, or no coupons: nothing to read.
+    if (!key) return;
     let live = true;
     const couponIds = (key ? key.split(",") : []) as Id<"coupons">[];
     convex.query(api.marketing.couponResults.couponNet, { couponIds }).then(
@@ -116,6 +117,7 @@ function useCouponNet(coupons: CouponRow[] | undefined): CouponNet {
       live = false;
     };
   }, [convex, key]);
+  if (key === "") return { status: "ready", ...listResultsRange(today), truncated: false, rows: [] };
   return result && result.key === key ? result.net : { status: "loading" };
 }
 
@@ -217,13 +219,15 @@ export function MarketingCouponsScreen() {
   const marketing = useMarketingActions();
   const quick = useCouponQuickApi();
   const actions = useMemo(() => ({ ...marketing, ...quick }), [marketing, quick]);
+  const today = useToday();
+  const net = useCouponNet(coupons, today);
   return (
     <CouponsView
       coupons={coupons}
       links={links}
       campaigns={campaigns}
       properties={properties}
-      today={useToday()}
+      today={today}
       origin={useOrigin()}
       brand={profile?.businessName ?? ""}
       couponHref={couponPath}
@@ -233,7 +237,7 @@ export function MarketingCouponsScreen() {
       onFiltersChange={(next) => {
         router.replace(withSearch(adminMarketingPath("coupons"), writeCouponFilters(next)), { scroll: false });
       }}
-      net={useCouponNet(coupons)}
+      net={net}
       actions={actions}
     />
   );

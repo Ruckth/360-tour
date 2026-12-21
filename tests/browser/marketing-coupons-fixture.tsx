@@ -15,6 +15,7 @@ import "@/app.css";
  * scenario opened straight on its state. ?scenario=
  *   list           the coupons list with Net · 30 d (default)
  *   menu           the list with SONGKRAN-15's row menu open
+ *   stay-ended     LOYKRATHONG-12's row menu: its stay dates ended, so Extend is off and says why
  *   undo           the list right after Pause, with the Undo toast
  *   results        SONGKRAN-15's page on the Results tab (summary, ledger, refusals)
  *   test           SONGKRAN-15's page on the Test tab
@@ -51,7 +52,7 @@ function coupon(id: string, code: string, status: CouponRow["status"], rules: Pa
   return { _id: couponId, _creationTime: 0, code, status, currentVersion: 2, used: 0, discountGranted: 0, ...audit, rules: version, versions: [version, first], links: [], redemptions: [], ...extra };
 }
 
-const songkran = coupon("songkran15", "SONGKRAN-15", "active", { benefit: { kind: "percent", percent: 1500 }, scope: "accommodation", bookFrom: "2026-12-01", bookTo: "2027-01-15", minNights: 2, maxSaving: 500000, usageLimit: 40 }, {
+const songkran = coupon("songkran15", "SONGKRAN-15", "active", { benefit: { kind: "percent", percent: 1500 }, scope: "accommodation", bookFrom: "2026-12-01", bookTo: "2027-01-15", stayTo: "2027-04-30", minNights: 2, maxSaving: 500000, usageLimit: 40 }, {
   campaignId: campaigns[0]!._id, campaignName: campaigns[0]!.name, used: 12, held: 2, discountGranted: 1_860_000, heldDiscount: 255_000,
 });
 const coupons: CouponDetail[] = [
@@ -62,7 +63,7 @@ const coupons: CouponDetail[] = [
   coupon("rainy20", "RAINY-20", "draft", { benefit: { kind: "percent", percent: 2000 }, scope: "accommodation", bookFrom: "2027-05-01", bookTo: "2027-09-30", stayFrom: "2027-05-01", stayTo: "2027-10-31" }, {
     campaignId: campaigns[1]!._id, campaignName: campaigns[1]!.name,
   }),
-  coupon("loykrathong", "LOYKRATHONG-12", "active", { benefit: { kind: "percent", percent: 1200 }, scope: "accommodation", bookTo: "2026-11-30" }, { used: 7, discountGranted: 712_000 }),
+  coupon("loykrathong", "LOYKRATHONG-12", "active", { benefit: { kind: "percent", percent: 1200 }, scope: "accommodation", bookTo: "2026-11-30", stayFrom: "2026-11-01", stayTo: "2026-12-15" }, { used: 7, discountGranted: 712_000 }),
 ];
 
 const link = (id: string, name: string, slug: string, couponId: string, status: LinkRow["status"], entry: LinkRow["entry"]): LinkRow =>
@@ -92,11 +93,11 @@ songkran.redemptions = [
 ];
 const refusals = { since: "2026-11-22", total: 7, byProblem: [{ problem: "min_nights" as const, count: 4 }, { problem: "expired" as const, count: 2 }, { problem: "wrong_property" as const, count: 1 }, { problem: "coupon_worse" as const, count: 3 }], bySurface: [{ surface: "booking" as const, count: 6 }, { surface: "admin_booking" as const, count: 1 }] };
 const net: CouponNet = {
-  status: "ready", from: "2026-11-22", to: TODAY, truncated: false,
+  status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: false,
   rows: [
-    { couponId: songkran._id, paidUses: 10, net: 18_450_000 },
-    { couponId: "spa500" as Id<"coupons">, paidUses: 9, net: 2_360_000 },
-    { couponId: "loykrathong" as Id<"coupons">, paidUses: 2, net: 3_920_000 },
+    { couponId: songkran._id, paidStays: 10, net: 18_450_000 },
+    { couponId: "spa500" as Id<"coupons">, paidStays: 9, net: 2_360_000 },
+    { couponId: "loykrathong" as Id<"coupons">, paidStays: 2, net: 3_920_000 },
   ],
 };
 
@@ -200,6 +201,7 @@ function Fixture() {
   useEffect(() => {
     const steps: Record<string, (() => HTMLElement | null | undefined)[]> = {
       menu: [byLabel("More actions for SONGKRAN-15")],
+      "stay-ended": [byLabel("More actions for LOYKRATHONG-12")],
       undo: [byLabel("More actions for SONGKRAN-15"), byText("Pause")],
       test: [byText("Test")],
       history: [byText("History")],

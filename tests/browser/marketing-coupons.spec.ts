@@ -53,6 +53,14 @@ for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 
+test("Extend is off with its reason once the stay dates have ended", async ({ page }) => {
+  await open(page, "stay-ended", PHONE);
+  const menu = page.locator("[data-radix-popper-content-wrapper]").last();
+  for (const item of ["Extend 7 days", "Extend 30 days"]) await expect(menu.getByRole("button", { name: new RegExp(`^${item}`) })).toBeDisabled();
+  await expect(menu.getByText("Stay dates ended").first()).toBeVisible();
+  await shot(page, "coupons-stay-ended");
+});
+
 test("Pause from the list undoes from the toast, without a confirm", async ({ page }) => {
   await open(page, "undo");
   const toast = page.getByTestId("toast");
@@ -89,7 +97,8 @@ test("Extend from the coupon page moves the close date and Undo restores it", as
   const header = page.getByRole("group", { name: "Quick changes to SONGKRAN-15" });
   await header.getByRole("button", { name: "Extend", exact: true }).click();
   await page.getByRole("button", { name: "Extend 7 days" }).click();
-  await expect(page.getByTestId("toast")).toContainText("SONGKRAN-15 now closes");
+  // Its stays end Apr 30: the toast says booking moved, stays didn't.
+  await expect(page.getByTestId("toast")).toHaveText(/SONGKRAN-15: Book until .*2027 · stays still end .*2027/);
   await expect(page.getByText("v3", { exact: true })).toBeVisible();
   await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("v4", { exact: true })).toBeVisible();
@@ -114,6 +123,8 @@ test("Duplicate opens the builder prefilled, the code empty and focused", async 
   await open(page, "duplicate");
   await expect(page.getByRole("heading", { name: "New coupon" })).toBeVisible();
   await expect(page.getByText("Based on SONGKRAN-15")).toBeVisible();
+  // Its Dec 1 opening date has passed, so it isn't copied; the close date is.
+  await expect(page.getByText(/Past dates cleared/)).toBeVisible();
   const code = page.getByRole("textbox", { name: "Code", exact: true });
   await expect(code).toHaveValue("");
   await expect(code).toBeFocused();

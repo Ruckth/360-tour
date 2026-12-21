@@ -10,7 +10,7 @@ import { auditFields, couponRules, currentRules, getOrThrow, validateRules, vers
 const change = v.union(
 	v.object({ kind: v.literal('extend'), days: v.union(v.literal(7), v.literal(30)) }),
 	v.object({ kind: v.literal('end_today') }),
-	/** Undo: the close date before the last change, or none. */
+	/** Undo: the close date before the last change, or none. Needs `expectedVersion`: the version that change made. */
 	v.object({ kind: v.literal('restore'), bookTo: v.optional(v.string()) }),
 );
 
@@ -21,7 +21,7 @@ const change = v.union(
  * Extending starts from the later of the close date and today (Asia/Bangkok), so an expired coupon
  * runs again for the days chosen. Ending today closes it at the end of today; it isn't archived.
  * `expectedVersion` refuses a change to a coupon edited since the caller read it, so an Undo never
- * overwrites someone else's edit.
+ * overwrites someone else's edit; a restore (Undo) must send it.
  */
 export const changeCouponEnd = marketingMutation({
 	permission: 'draft',
@@ -32,6 +32,9 @@ export const changeCouponEnd = marketingMutation({
 		const coupon = await getOrThrow(ctx, 'coupons', args.couponId);
 		if (coupon.status === 'archived') throw new ConvexError({ code: 'coupon_archived', message: 'Archived coupons can’t change. Create a new coupon instead.' });
 		requireEditableDraft(admin, coupon);
+		if (args.change.kind === 'restore' && args.expectedVersion === undefined) {
+			throw new ConvexError({ code: 'expected_version_required', message: 'Undo needs the version it undoes. Refresh and try again.' });
+		}
 		if (args.expectedVersion !== undefined && args.expectedVersion !== coupon.currentVersion) {
 			throw new ConvexError({ code: 'coupon_changed', message: 'This coupon changed since you opened it. Refresh and try again.' });
 		}
@@ -41,6 +44,8 @@ export const changeCouponEnd = marketingMutation({
 		let bookTo: string | undefined;
 		if (args.change.kind === 'extend') {
 			if (!previousBookTo) throw new ConvexError({ code: 'coupon_no_end', message: 'This coupon has no close date to extend.' });
+			// More booking days would sell nothing once every stay date has passed.
+			if (current.stayTo && current.stayTo < today) throw new ConvexError({ code: 'coupon_stay_ended', message: 'Its stay dates have ended. Change the stay dates first.' });
 			bookTo = addDays(previousBookTo > today ? previousBookTo : today, args.change.days);
 		} else if (args.change.kind === 'end_today') {
 			if (current.bookFrom && current.bookFrom > today) throw new ConvexError({ code: 'coupon_not_started', message: 'This coupon hasn’t opened yet. Pause it or change its dates instead.' });
@@ -52,17 +57,18 @@ export const changeCouponEnd = marketingMutation({
 		}
 		if (bookTo === previousBookTo) return { version: coupon.currentVersion, ...(bookTo ? { bookTo } : {}), ...(previousBookTo ? { previousBookTo } : {}) };
 
-		// The current version's rules with only the close date changed.
-		const rules = Object.fromEntries((Object.keys(couponRules) as (keyof RuleFields)[])
-			.filter(key => key !== 'bookTo' && current[key] !== undefined)
+		// The current version's rules, then the same with only the close date changed.
+		const previous = Object.fromEntries((Object.keys(couponRules) as (keyof RuleFields)[])
+			.filter(key => current[key] !== undefined)
 			.map(key => [key, current[key]])) as RuleFields;
+		const rules = Object.fromEntries(Object.entries(previous).filter(([key]) => key !== 'bookTo')) as RuleFields;
 		if (bookTo) rules.bookTo = bookTo;
 		validateRules(rules);
 		const audit = auditFields(admin);
 		const version = coupon.currentVersion + 1;
 		await ctx.db.insert('couponVersions', { ...rules, couponId: coupon._id, version, createdAt: audit.updatedAt, createdByEmail: admin.email });
 		const reason = args.change.kind === 'extend' ? `Extended ${args.change.days} days` : args.change.kind === 'end_today' ? 'Ended today' : 'Close date restored';
-		await appendRecordHistory(ctx, { entityType: 'coupon', entityId: coupon._id, actor: admin.email, kind: 'version_added', reason, before: { bookTo: previousBookTo ?? null }, after: { ...await versionHistory(ctx, rules), version } });
+		await appendRecordHistory(ctx, { entityType: 'coupon', entityId: coupon._id, actor: admin.email, kind: 'version_added', reason, before: { ...await versionHistory(ctx, previous), version: coupon.currentVersion }, after: { ...await versionHistory(ctx, rules), version } });
 		await ctx.db.patch(coupon._id, { currentVersion: version, ...audit });
 		return { version, ...(bookTo ? { bookTo } : {}), ...(previousBookTo ? { previousBookTo } : {}) };
 	},

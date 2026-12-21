@@ -91,10 +91,34 @@ export const DISCOUNT_PRESETS: readonly { label: string; kind: CouponForm["kind"
 
 /**
  * The builder's starting form for "Duplicate": the source coupon's current rules and campaign, with
- * the code left empty for a new one.
+ * the code left empty for a new one. Booking and stay dates already in the past (before `today`,
+ * Asia/Bangkok) are cleared and future ones kept; branches that are no longer open (not in
+ * `openBranchIds`, when known) are left out, and the counts say so under the title.
  */
-export function duplicateCouponForm(source: { code: string; campaignId?: CouponDetail["campaignId"]; rules: CouponRules }): CouponForm {
-  return { ...couponFormFrom(source), code: "" };
+export function duplicateCouponForm(
+  source: { code: string; campaignId?: CouponDetail["campaignId"]; rules: CouponRules },
+  today: string,
+  openBranchIds?: readonly string[],
+): { form: CouponForm; pastDates: number; closedBranches: number } {
+  const form = { ...couponFormFrom(source), code: "" };
+  let pastDates = 0;
+  for (const key of ["bookFrom", "bookTo", "stayFrom", "stayTo"] as const) {
+    if (form[key] && form[key] < today) {
+      form[key] = "";
+      pastDates += 1;
+    }
+  }
+  const open = openBranchIds ? new Set(openBranchIds) : null;
+  const branches = open ? form.branches.filter((id) => open.has(id)) : form.branches;
+  return { form: { ...form, branches }, pastDates, closedBranches: form.branches.length - branches.length };
+}
+
+/** "Past dates cleared · 1 closed branch left out": what Duplicate didn't copy, or "". */
+export function duplicateNote({ pastDates, closedBranches }: { pastDates: number; closedBranches: number }): string {
+  return [
+    pastDates ? "Past dates cleared" : "",
+    closedBranches ? `${closedBranches} closed ${closedBranches === 1 ? "branch" : "branches"} left out` : "",
+  ].filter(Boolean).join(" · ");
 }
 
 /**

@@ -9,11 +9,12 @@ import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import { CouponsView } from "@/components/admin/marketing/CouponsView";
 import {
   DEFAULT_COUPON_FILTERS,
+  couponNetKey,
   couponQuick,
   readCouponFilters,
   writeCouponFilters,
 } from "@/components/admin/marketing/coupon-quick-actions";
-import { EMPTY_COUPON_FORM, couponFormFrom, discountFromTyping, duplicateCouponForm, mergeSavedForm } from "@/components/admin/marketing/coupon-form";
+import { EMPTY_COUPON_FORM, couponFormFrom, discountFromTyping, duplicateCouponForm, duplicateNote, mergeSavedForm } from "@/components/admin/marketing/coupon-form";
 import type { CampaignOption, CouponDetail, CouponRow, LinkRow } from "@/components/admin/marketing/types";
 
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -72,6 +73,19 @@ describe("what a coupon offers from its row and page", () => {
     expect(couponQuick(row({ status: "archived" }), [], TODAY, admin)).toMatchObject({ extend: false, endToday: false, archive: false, duplicate: true });
   });
 
+  it("keeps Extend off once the stay dates have ended", () => {
+    expect(couponQuick(row({ rules: { ...rules, stayTo: "2026-12-20" } }), [], TODAY, admin)).toMatchObject({ extend: true, stayEnded: true });
+    expect(couponQuick(row({ rules: { ...rules, stayTo: TODAY } }), [], TODAY, admin).stayEnded).toBe(false);
+    expect(couponQuick(row({}), [], TODAY, admin).stayEnded).toBe(false);
+  });
+
+  it("reads Net · 30 d only for a list that has coupons", () => {
+    expect(couponNetKey(undefined)).toBeNull();
+    expect(couponNetKey([])).toBe("");
+    expect(couponNetKey([{ _id: "k2" as Id<"coupons"> }, { _id: "k1" as Id<"coupons"> }])).toBe("k1,k2");
+    expect(couponNetKey(Array.from({ length: 600 }, (_, i) => ({ _id: `k${String(i).padStart(3, "0")}` as Id<"coupons"> })))?.split(",")).toHaveLength(500);
+  });
+
   it("copies only a published link that suggests this coupon", () => {
     expect(couponQuick(row({}), [link({ status: "draft" })], TODAY, admin).liveLink).toBeUndefined();
     expect(couponQuick(row({}), [link({ couponId: "k2" as Id<"coupons"> })], TODAY, admin).liveLink).toBeUndefined();
@@ -92,10 +106,25 @@ describe("discount typing and Duplicate", () => {
     expect(discountFromTyping("500", "fixed")).toMatchObject({ kind: "fixed", switched: false });
   });
 
-  it("copies the rules and campaign with an empty code", () => {
-    const copy = duplicateCouponForm({ code: coupon.code, campaignId: "c1" as CampaignOption["_id"], rules });
-    expect(copy).toEqual({ ...couponFormFrom({ code: coupon.code, campaignId: "c1" as CampaignOption["_id"], rules }), code: "" });
-    expect(copy).toMatchObject({ value: "15", kind: "percent", bookTo: "2026-12-31", minNights: "2" });
+  it("copies the rules and campaign with an empty code, and clears dates already past", () => {
+    const copy = duplicateCouponForm({ code: coupon.code, campaignId: "c1" as CampaignOption["_id"], rules }, TODAY);
+    // bookFrom (Dec 1) has passed; bookTo (Dec 31) is still ahead.
+    expect(copy.form).toEqual({ ...couponFormFrom({ code: coupon.code, campaignId: "c1" as CampaignOption["_id"], rules }), code: "", bookFrom: "" });
+    expect(copy.form).toMatchObject({ value: "15", kind: "percent", bookTo: "2026-12-31", minNights: "2" });
+    expect(copy).toMatchObject({ pastDates: 1, closedBranches: 0 });
+    expect(duplicateNote(copy)).toBe("Past dates cleared");
+    const ended = duplicateCouponForm({ code: "X", rules: { ...rules, bookTo: "2026-12-10", stayFrom: "2026-12-22", stayTo: "2026-12-20" } }, TODAY);
+    expect(ended.form).toMatchObject({ bookFrom: "", bookTo: "", stayFrom: "2026-12-22", stayTo: "" });
+  });
+
+  it("leaves out branches that have closed and says how many", () => {
+    const spa = { ...rules, scope: "services", eligibleKinds: ["service"], branchIds: ["b1", "b2", "b3"] } as unknown as CouponDetail["rules"];
+    const copy = duplicateCouponForm({ code: "SPA", rules: spa }, TODAY, ["b1", "b9"]);
+    expect(copy.form).toMatchObject({ allBranches: false, branches: ["b1"] });
+    expect(duplicateNote(copy)).toBe("Past dates cleared · 2 closed branches left out");
+    expect(duplicateNote({ pastDates: 0, closedBranches: 1 })).toBe("1 closed branch left out");
+    // Open branches not known yet: keep them all.
+    expect(duplicateCouponForm({ code: "SPA", rules: spa }, TODAY).form.branches).toEqual(["b1", "b2", "b3"]);
   });
 
   it("takes a new saved close date unless the field was edited", () => {
@@ -164,6 +193,30 @@ describe("coupon quick changes", () => {
     expect(actions.changeCouponEnd).toHaveBeenNthCalledWith(2, { couponId: "k1", change: { kind: "restore", bookTo: "2026-12-31" }, expectedVersion: 4 });
   });
 
+  it("says the stay window still ends first after an Extend", async () => {
+    const withStay = { ...coupon, rules: { ...rules, stayTo: "2027-02-28" } } as CouponDetail;
+    await render(
+      createElement(CouponEditor, {
+        detail: withStay, isNew: false, coupons: [withStay], campaigns: [], properties: [], today: TODAY, listHref: unsafeHref("/c"), origin: "https://book.example", brand: "Auralis",
+        actions: { ...api(), saveCoupon: vi.fn(), testQuote: vi.fn() }, onCreated: vi.fn(),
+      }),
+    );
+    await click(button("Extend"));
+    await click(button("Extend 7 days"));
+    expect(document.querySelector('[data-testid="toast"]')?.textContent).toMatch(/^SAMUI-15: Book until .*2027 · stays still end .*2027/);
+  });
+
+  it("keeps Extend off with the reason once the stay dates have ended", async () => {
+    const actions = api();
+    const ended = row({ rules: { ...rules, stayTo: "2026-12-20" } });
+    await render(createElement(CouponsView, { coupons: [ended], campaigns: [], properties: [], today: TODAY, couponHref: (id) => unsafeHref(`/c/${id}`), newCouponHref: unsafeHref("/c/new"), actions }));
+    await click(labelled("More actions for SAMUI-15"));
+    const extend = [...document.querySelectorAll("button")].filter((el) => el.textContent?.startsWith("Extend"));
+    expect(extend.map((el) => [el.textContent, el.disabled])).toEqual([["Extend 7 daysStay dates ended", true], ["Extend 30 daysStay dates ended", true]]);
+    await click(extend[0]);
+    expect(actions.changeCouponEnd).not.toHaveBeenCalled();
+  });
+
   it("asks before End today", async () => {
     const actions = { ...api(), saveCoupon: vi.fn(), testQuote: vi.fn() };
     await render(
@@ -196,13 +249,32 @@ describe("the builder", () => {
     expect(code()?.value).toBe("");
     expect(document.activeElement).toBe(code());
     expect(discount()?.value).toBe("15%");
+    // Dec 1 opening has passed, so it isn't copied.
+    expect(document.body.textContent).toContain("Give it a new code. Past dates cleared.");
+  });
+
+  it("goes back to % when a switched number is shortened: 150 → 15", async () => {
+    await render(builder());
+    const baht = () => document.querySelector('[aria-label="Baht"]');
+    await type(discount(), "150");
+    expect(document.body.textContent).toContain("Switched to ฿");
+    expect(baht()?.getAttribute("aria-checked")).toBe("true");
+    await type(discount(), "15");
+    expect(document.body.textContent).not.toContain("Switched to ฿");
+    expect(document.querySelector('[aria-label="Percent"]')?.getAttribute("aria-checked")).toBe("true");
+    expect(button("15%")?.getAttribute("aria-pressed")).toBe("true");
+    // A ฿ the user picked stays: 15 then 150 with ฿ chosen is ฿150, no hint.
+    await click(baht());
+    await type(discount(), "150");
+    expect(baht()?.getAttribute("aria-checked")).toBe("true");
+    expect(document.body.textContent).not.toContain("Switched to ฿");
   });
 
   it("says when a big number switched the unit to baht, and fills amounts from the chips", async () => {
     await render(builder());
     await type(discount(), "500");
     expect(document.body.textContent).toContain("Switched to ฿");
-    expect(document.querySelector('[aria-label="Baht"]')?.getAttribute("aria-checked") ?? document.querySelector('[aria-label="Baht"]')?.getAttribute("data-state")).toMatch(/true|on/);
+    expect(document.querySelector('[aria-label="Baht"]')?.getAttribute("aria-checked")).toBe("true");
     await click(button("15%"));
     expect(discount()?.value).toBe("15%");
     expect(document.body.textContent).not.toContain("Switched to ฿");
