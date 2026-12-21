@@ -115,8 +115,8 @@ export const FLAG_LABEL: Record<string, string> = {
   referral_claimed_slug: "Link name typed, no visit",
   device_limit: "Busy device",
 };
-export const SELF_INVITE_CHIPS = ["Same phone number", "Same card", "Guest confirmed a friend"] as const;
-export const OVER_LIMIT_CHIPS = ["Checked the booking", "Agreed with the partner"] as const;
+const SELF_INVITE_CHIPS = ["Same phone number", "Same card", "Guest confirmed a friend"] as const;
+const OVER_LIMIT_CHIPS = ["Checked the booking", "Agreed with the partner"] as const;
 export const MONEY_CHIPS = ["Season change", "Match a competitor", "Partners asked", "Fix a mistake"] as const;
 
 /** A review row's flag (shared/referralReview), named as its badge: the words come from FLAG_LABEL. */

@@ -197,4 +197,7 @@ function Fixture() {
     </ConfirmProvider>
   );
 }
-createRoot(document.getElementById("root")!).render(<Fixture />);
+// scenario=…: the whole Affiliates screen on one state (marketing-affiliates-screen.tsx lists them).
+const scenario = params.get("scenario");
+if (scenario) void import("./marketing-affiliates-screen").then(({ renderScenario }) => renderScenario(scenario));
+else createRoot(document.getElementById("root")!).render(<Fixture />);
