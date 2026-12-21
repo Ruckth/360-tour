@@ -13,6 +13,7 @@ import { editReasons, stockReasons } from '../../shared/commerce/reasons';
 import { sha256 } from '../../shared/displayTokens';
 import { assertSatang } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
+import type { RecordOrigin } from '../../shared/staffTasks';
 import { resortTodayIso } from '../../shared/time';
 import type { adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTarget } from '../validators';
 import { transferHistorySourceKey } from './history';
@@ -35,6 +36,8 @@ export type AdjustmentCommand = {
   clientKey: string;
   reasonCode?: string;
   reasonText?: string;
+  /** The front door the edit came through (an Ask AI card), written to the edit log. */
+  origin?: RecordOrigin;
 };
 
 export type AppliedAdjustment = {
@@ -272,6 +275,7 @@ async function applyChange(
     ...(change.consent ? { consent: { ...change.consent, evidence: maskVoucherCodes(change.consent.evidence) } } : {}),
     actor: actor.tokenIdentifier, actorLabel: actor.email,
     requesterKey, clientKey, fingerprint, recordedAt, businessDate: resortTodayIso(recordedAt),
+    ...(command.origin ? { origin: command.origin } : {}),
   };
   if (!Number.isSafeInteger(audit.quantityDelta)) refuse('INVALID_ADJUSTMENT_QUANTITY', 'The quantity change must be a whole number.');
   assertAuditSize(audit);
@@ -354,22 +358,27 @@ export async function recordCatalogueEdit(
   await recordCatalogueChange(ctx, { tokenIdentifier: identity.tokenIdentifier, email: actorLabel }, target, revision, change);
 }
 
-/** The internal SKU repair command runs under deployment credentials, without a staff session. */
-export function recordSkuRepairEdit(
-  ctx: MutationCtx, target: Extract<CatalogueTarget, { targetType: 'product' | 'variant' }>,
-  revision: number, change: AdjustmentChange,
+/** Who the internal SKU repair command (stock:clearConflictingSku) records: it runs under deployment credentials, without a staff session. */
+export const SKU_REPAIR_ACTOR: Pick<StaffActor, 'tokenIdentifier' | 'email'> = { tokenIdentifier: 'system:stock-sku-repair', email: 'Stock SKU repair' };
+
+/**
+ * A catalogue edit recorded for a named actor: the person who confirmed it (an Ask AI card) or SKU_REPAIR_ACTOR.
+ * `clientKey` replaces the default `catalogue:<id>:<revision + 1>` key; `origin` names the front door in the edit log.
+ */
+export function recordCatalogueEditAs(
+  ctx: MutationCtx, actor: Pick<StaffActor, 'tokenIdentifier' | 'email'>, target: Extract<CatalogueTarget, { targetType: 'product' | 'variant' }>,
+  revision: number, change: AdjustmentChange, options: { clientKey?: string; origin?: RecordOrigin } = {},
 ) {
-  return recordCatalogueChange(ctx, { tokenIdentifier: 'system:stock-sku-repair', email: 'Stock SKU repair' }, target, revision, change);
+  return recordCatalogueChange(ctx, actor, target, revision, change, options);
 }
 
 async function recordCatalogueChange(
   ctx: MutationCtx, actor: Pick<StaffActor, 'tokenIdentifier' | 'email'>, target: CatalogueTarget,
-  revision: number, change: AdjustmentChange,
+  revision: number, change: AdjustmentChange, { clientKey = `catalogue:${target.targetId}:${revision + 1}`, origin }: { clientKey?: string; origin?: RecordOrigin } = {},
 ) {
-  const clientKey = `catalogue:${target.targetId}:${revision + 1}`;
   const fingerprint = await sha256(JSON.stringify(convexToJson([target, revision, change.before, change.after])));
   await applyChange(ctx, actor, {
-    target, kind: 'editCatalogue', input: {}, expectedRevision: revision, clientKey,
+    target, kind: 'editCatalogue', input: {}, expectedRevision: revision, clientKey, ...(origin ? { origin } : {}),
   }, change, actor.tokenIdentifier, fingerprint, { orderIds: new Set(), handoverIds: [] });
 }
 

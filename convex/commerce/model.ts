@@ -10,6 +10,11 @@ export {
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
 export { writeStockMovement } from './private/stockLedger';
+export {
+  checkSkuRestore, clearDuplicateSku, findSkuConflicts, MAX_SKU_CLEAR, restoreClearedSku,
+  type SkuConflict, type SkuConflictVariant, type SkuRestoreRefusal, type SkuUndo,
+} from './private/skuRepair';
+export { normalizeStockSku } from './private/stockCatalog';
 export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, releaseStock, extendPaidPickupHold } from './private/stockReservations';
 export { allocateStockLots, maxActiveReservations, readStockAvailability } from './private/stockAvailability';
 export { readStockReturnLots } from './private/stockExpansionLedger';
