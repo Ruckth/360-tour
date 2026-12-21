@@ -2,22 +2,25 @@ import { type Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { marketingQuery } from '../auth/model';
-import { flags } from '../lib/env';
-import { campaignMatches, codeMatches, couponEndsWithin, couponShareableOn, linkMatches, marketingSearchText } from '../shared/marketingShare';
+import {
+	campaignMatches, codeMatches, couponEndsWithin, couponShareableOn, linkMatches, marketingSearchText, staffMaySendCoupon, staffMaySendLink,
+} from '../shared/marketingShare';
 import { refuse } from '../shared/refuse';
 import { campaignStatus, publishStatus } from './catalogModel';
+import { reviewWaitingCount } from './private/reviewQueue';
 import { marketingTables } from './tables';
 
 /**
  * Marketing where staff already are: what a chat reply or a To chase row can hand a guest, the
  * sidebar's marketing search, and the Today line. Every read is bounded and needs the marketing
- * `view` permission, like the lists these replace a trip to. Partner coupons and links are left
- * out of what staff can send: a guest who books through one would credit that partner.
+ * `view` permission, like the lists these replace a trip to. Partner coupons, partner links and links
+ * carrying a partner's coupon are left out of what staff can send: a guest who books through one would
+ * credit that partner.
  */
 
 /** Active coupons and links read for the Insert menu and Copy offer link. */
 const SHARE_READ = 100;
-/** Links read per coupon to find its live short link. */
+/** Links read per coupon (newest first) to find its live short link. */
 const COUPON_LINKS_READ = 20;
 /** Rows each search source returns. */
 const SEARCH_SHOWN = 5;
@@ -25,9 +28,7 @@ const SEARCH_SHOWN = 5;
 const SEARCH_SCAN = 500;
 /** Coupons read by code prefix per search, before invite-programme coupons are dropped. */
 const SEARCH_CODES = 20;
-/** Review credits counted for Today, as Affiliates › Overview counts "need a decision". */
-const DECISIONS_READ = 1000;
-/** Active coupons read for "coupons end in 2 days". */
+/** Active coupons read (newest first) for "coupons end in 2 days"; past it the count shows as N+. */
 const ENDING_READ = 200;
 
 const isoDate = (value: string) => {
@@ -41,9 +42,9 @@ async function rulesOf(ctx: QueryCtx, coupon: Doc<'coupons'>) {
 		q.eq('couponId', coupon._id).eq('version', coupon.currentVersion)).unique();
 }
 
-/** The coupon's own published short link, newest first; null when it has none. */
+/** The coupon's own published short link, the newest changed; null when it has none. */
 async function liveLinkOf(ctx: QueryCtx, couponId: Id<'coupons'>): Promise<Doc<'marketingLinks'> | null> {
-	const links = await ctx.db.query('marketingLinks').withIndex('by_couponId', q => q.eq('couponId', couponId)).take(COUPON_LINKS_READ);
+	const links = await ctx.db.query('marketingLinks').withIndex('by_couponId', q => q.eq('couponId', couponId)).order('desc').take(COUPON_LINKS_READ);
 	return links.filter(link => link.status === 'active' && !link.affiliateId).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
 }
 
@@ -75,7 +76,7 @@ export const shareables = marketingQuery({
 		const activeCoupons = await ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(SHARE_READ);
 		const coupons: Infer<typeof shareCoupon>[] = [];
 		for (const coupon of activeCoupons) {
-			if (coupon.system || coupon.affiliateId) continue;
+			if (!staffMaySendCoupon(coupon)) continue;
 			const rules = await rulesOf(ctx, coupon);
 			if (!rules || !couponShareableOn(coupon, rules, today)) continue;
 			const link = await liveLinkOf(ctx, coupon._id);
@@ -83,18 +84,21 @@ export const shareables = marketingQuery({
 		}
 		const activeLinks = await ctx.db.query('marketingLinks').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(SHARE_READ);
 		const campaigns = new Map<Id<'marketingCampaigns'>, Doc<'marketingCampaigns'> | null>();
-		const codes = new Map<Id<'coupons'>, string | null>();
+		const couponRows = new Map<Id<'coupons'>, Doc<'coupons'> | null>();
 		const links: Infer<typeof shareLink>[] = [];
 		for (const link of activeLinks) {
 			if (link.affiliateId) continue;
+			let coupon: Doc<'coupons'> | null = null;
+			if (link.couponId) {
+				if (!couponRows.has(link.couponId)) couponRows.set(link.couponId, await ctx.db.get(link.couponId));
+				coupon = couponRows.get(link.couponId) ?? null;
+			}
+			if (!staffMaySendLink(link, coupon)) continue;
 			if (!campaigns.has(link.campaignId)) campaigns.set(link.campaignId, await ctx.db.get(link.campaignId));
 			const campaign = campaigns.get(link.campaignId);
-			let couponCode: string | null = null;
-			if (link.couponId) {
-				if (!codes.has(link.couponId)) codes.set(link.couponId, (await ctx.db.get(link.couponId))?.code ?? null);
-				couponCode = codes.get(link.couponId) ?? null;
-			}
-			links.push({ _id: link._id, slug: link.slug, name: link.name, campaignName: campaign?.name ?? '', source: campaign?.source ?? '', couponCode });
+			links.push({
+				_id: link._id, slug: link.slug, name: link.name, campaignName: campaign?.name ?? '', source: campaign?.source ?? '', couponCode: coupon?.code ?? null,
+			});
 		}
 		return { coupons, links };
 	},
@@ -133,25 +137,25 @@ export const search = marketingQuery({
 });
 
 /**
- * Today's marketing line: referrals waiting for a decision (the count Affiliates › Overview shows as
- * "N bookings need a decision", nothing while the programme is off) and shareable coupons whose last
- * booking day is within two days. `today` is the resort date the page shows.
+ * Today's marketing line: referrals waiting for a decision (`reviewWaitingCount`, the same count as
+ * Affiliates › Overview's "needs a decision", zero while the programme is off) and shareable coupons
+ * whose last booking day is within two days, from the newest active coupons (`couponsCapped` when there
+ * were more to read). `today` is the resort date the page shows.
  */
 export const todayLine = marketingQuery({
 	permission: 'view',
 	args: { today: v.string() },
-	returns: v.object({ referralsToDecide: v.number(), referralsCapped: v.boolean(), couponsEnding: v.number() }),
+	returns: v.object({ referralsToDecide: v.number(), referralsCapped: v.boolean(), couponsEnding: v.number(), couponsCapped: v.boolean() }),
 	handler: async (ctx, args) => {
 		const today = isoDate(args.today);
-		const review = flags.affiliateProgramme()
-			? await ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'review')).take(DECISIONS_READ + 1)
-			: [];
+		const review = await reviewWaitingCount(ctx);
+		const active = await ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(ENDING_READ + 1);
 		let couponsEnding = 0;
-		for (const coupon of await ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).take(ENDING_READ)) {
+		for (const coupon of active.slice(0, ENDING_READ)) {
 			if (coupon.system) continue;
 			const rules = await rulesOf(ctx, coupon);
 			if (rules && couponEndsWithin(coupon, rules, today)) couponsEnding += 1;
 		}
-		return { referralsToDecide: Math.min(review.length, DECISIONS_READ), referralsCapped: review.length > DECISIONS_READ, couponsEnding };
+		return { referralsToDecide: review.count, referralsCapped: review.more, couponsEnding, couponsCapped: active.length > ENDING_READ };
 	},
 });

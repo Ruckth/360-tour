@@ -36,6 +36,21 @@ export function couponShareableOn(coupon: ShareCoupon, rules: ShareRules, today:
 	return true;
 }
 
+/**
+ * Whether staff may hand this coupon to a guest at all: not an invite-programme coupon, and not a
+ * partner's (a booking with a partner's coupon credits that partner, so it is theirs to share).
+ */
+export const staffMaySendCoupon = (coupon: { system?: 'invite'; affiliateId?: string }) => !coupon.system && !coupon.affiliateId;
+
+/**
+ * Whether staff may send this short link: not a partner's own link, and not one carrying a partner's
+ * coupon (opening it adds `?coupon=<code>`, and that coupon's partner becomes a credit candidate).
+ * `coupon` is the link's coupon row, or null when it has none (or it was removed).
+ */
+export function staffMaySendLink(link: { affiliateId?: string }, coupon: { system?: 'invite'; affiliateId?: string } | null) {
+	return !link.affiliateId && (coupon === null || staffMaySendCoupon(coupon));
+}
+
 /** Days ahead the Today line looks for coupons that stop taking bookings. */
 export const COUPON_ENDING_DAYS = 2;
 

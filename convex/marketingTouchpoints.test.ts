@@ -3,9 +3,13 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { reviewWaitingCount } from './marketing/private/reviewQueue';
 import schema from './schema';
-import { codeMatches, couponEndsWithin, couponShareableOn, linkMatches, marketingSearchText } from './shared/marketingShare';
+import {
+	codeMatches, couponEndsWithin, couponShareableOn, linkMatches, marketingSearchText, staffMaySendCoupon, staffMaySendLink,
+} from './shared/marketingShare';
 import { googleReviewWriteLink } from './shared/googleReviews';
+import { PROGRAMME_DEFAULTS } from './shared/referralProgram';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -78,6 +82,18 @@ describe('shared share rules', () => {
 		expect(couponEndsWithin({ ...live, status: 'paused' }, { bookTo: TODAY }, TODAY)).toBe(false);
 	});
 
+	it('never lets staff send a partner coupon, a partner link or a link carrying a partner coupon', () => {
+		const partner = 'affiliate1';
+		expect(staffMaySendCoupon({})).toBe(true);
+		expect(staffMaySendCoupon({ affiliateId: partner })).toBe(false);
+		expect(staffMaySendCoupon({ system: 'invite' })).toBe(false);
+		expect(staffMaySendLink({}, null)).toBe(true);
+		expect(staffMaySendLink({}, {})).toBe(true);
+		expect(staffMaySendLink({ affiliateId: partner }, null)).toBe(false);
+		// An ordinary link that opens with a partner's coupon (`?coupon=`) credits that partner.
+		expect(staffMaySendLink({}, { affiliateId: partner })).toBe(false);
+	});
+
 	it('matches codes from their start, slugs from their start and names anywhere', () => {
 		expect(marketingSearchText(' S ')).toBe('');
 		expect(marketingSearchText('  Song   Kran ')).toBe('song kran');
@@ -98,8 +114,10 @@ describe('marketing touchpoints', () => {
 		await s.coupon('EXPIRED20', { rules: { bookTo: '2027-03-31' } });
 		await s.coupon('SOLDOUT5', { used: 5, rules: { usageLimit: 5 } });
 		await s.coupon('__invite_stay', { system: 'invite' });
-		await s.coupon('DRIVER10', { affiliateId: s.affiliateId });
+		const driver = await s.coupon('DRIVER10', { affiliateId: s.affiliateId });
 		await s.link('songkran', 'Songkran LINE post', s.songkran, { couponId: songkran });
+		// An ordinary LINE link that opens with the partner's coupon: sending it would credit the partner.
+		await s.link('line-promo', 'LINE promo', s.songkran, { couponId: driver });
 		await s.link('songkran-old', 'Old Songkran post', s.songkran, { couponId: songkran, status: 'paused' });
 		await s.link('ig-bio', 'Instagram bio', s.instagram);
 		await s.link('drivers', 'Driver cards', s.partners, { affiliateId: s.affiliateId });
@@ -114,6 +132,15 @@ describe('marketing touchpoints', () => {
 			{ _id: expect.any(String), slug: 'songkran', name: 'Songkran LINE post', campaignName: 'Songkran spa week', source: 'line', couponCode: 'SONGKRAN15' },
 		]);
 		await expect(s.viewer.query(api.marketing.touchpoints.shareables, { today: '2 April' })).rejects.toThrow('YYYY-MM-DD');
+	});
+
+	it("finds a coupon's live link among its newest links", async () => {
+		const s = await setup();
+		const summer = await s.coupon('SUMMER10');
+		for (let index = 0; index < 20; index++) await s.link(`summer-old-${index}`, 'Old summer post', s.songkran, { couponId: summer, status: 'paused' });
+		await s.link('summer', 'Summer LINE post', s.songkran, { couponId: summer });
+		const result = await s.viewer.query(api.marketing.touchpoints.shareables, { today: TODAY });
+		expect(result.coupons).toMatchObject([{ code: 'SUMMER10', linkSlug: 'summer' }]);
 	});
 
 	it('needs Marketing access for coupons, links, search and the Today line', async () => {
@@ -160,12 +187,28 @@ describe('marketing touchpoints', () => {
 		await credit('tracked', 'booking:3');
 
 		const line = await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY });
-		expect(line).toEqual({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 2 });
+		expect(line).toEqual({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 2, couponsCapped: false });
 		const overview = await s.owner.query(api.marketing.affiliateOverview.overview, { month: '2027-04' });
 		expect(overview.enabled && overview.needsDecision.review).toBe(line.referralsToDecide);
+		// One helper for both: past its limit it says there are more.
+		expect(await s.t.run(ctx => reviewWaitingCount(ctx))).toEqual({ count: 2, more: false });
+		expect(await s.t.run(ctx => reviewWaitingCount(ctx, 1))).toEqual({ count: 1, more: true });
 
 		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
 		expect(await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY })).toMatchObject({ referralsToDecide: 0 });
+		expect(await s.t.run(ctx => reviewWaitingCount(ctx))).toEqual({ count: 0, more: false });
+	});
+
+	it('reads the newest active coupons for "coupons ending" and says when there were more', async () => {
+		const s = await setup();
+		await s.t.run(async ctx => {
+			for (let index = 0; index < 200; index++) {
+				const couponId = await ctx.db.insert('coupons', { code: `OLD${index}`, status: 'active', currentVersion: 1, used: 0, discountGranted: 0, createdAt: 0, updatedAt: 0, updatedByEmail: 'owner@example.com' });
+				await ctx.db.insert('couponVersions', { couponId, version: 1, benefit: { kind: 'percent', percent: 1000 }, scope: 'accommodation_and_services', createdAt: 0, createdByEmail: 'owner@example.com' });
+			}
+		});
+		await s.coupon('ENDSTODAY', { rules: { bookTo: TODAY } });
+		expect(await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY })).toMatchObject({ couponsEnding: 1, couponsCapped: true });
 	});
 
 	it('gives desk staff the saved write-review link, whether or not guest pages show reviews', async () => {
@@ -178,5 +221,53 @@ describe('marketing touchpoints', () => {
 		await expect(s.t.query(api.settings.googleReviews.reviewRequestLink, {})).rejects.toThrow('Not authenticated');
 		// Marketing access alone opens no desk page.
 		await expect(s.viewer.query(api.settings.googleReviews.reviewRequestLink, {})).rejects.toThrow('Not authorized');
+	});
+});
+
+describe("a guest's invite link on the staff profile", () => {
+	async function invites() {
+		vi.stubEnv('GUEST_INVITES_ENABLED', 'true');
+		const s = await setup();
+		const now = Date.now();
+		const { customerId, inviterId } = await s.t.run(async ctx => {
+			const customerId = await ctx.db.insert('customers', {
+				name: 'Nicha Wong', email: 'nicha@example.com', emailNormalized: 'nicha@example.com', revision: 0, createdBy: 'owner@example.com', createdAt: now, updatedAt: now,
+			});
+			const inviterId = await ctx.db.insert('referralInviters', { customerId, code: 'NICHA7K', status: 'active', opens: 0, createdAt: now, updatedAt: now });
+			return { customerId, inviterId };
+		});
+		const linkLive = async () => (await s.owner.query(api.marketing.invites.forCustomer, { customerId }))?.linkLive;
+		return { ...s, customerId, inviterId, linkLive };
+	}
+
+	it('is live only while the /i/ page opens: invites on, code active, profile not archived', async () => {
+		const s = await invites();
+		expect(await s.linkLive()).toBe(true);
+		expect(await s.t.query(api.marketing.invites.resolve, { code: 'NICHA7K' })).not.toBeNull();
+
+		await s.t.run(ctx => ctx.db.patch(s.inviterId, { status: 'paused' }));
+		expect(await s.linkLive()).toBe(false);
+		await s.t.run(ctx => ctx.db.patch(s.inviterId, { status: 'active' }));
+
+		await s.t.run(ctx => ctx.db.patch(s.customerId, { archivedAt: Date.now() }));
+		expect(await s.linkLive()).toBe(false);
+		expect(await s.t.query(api.marketing.invites.resolve, { code: 'NICHA7K' })).toBeNull();
+		await s.t.run(ctx => ctx.db.patch(s.customerId, { archivedAt: undefined }));
+		expect(await s.linkLive()).toBe(true);
+
+		// The programme switched off (rewards can't be recorded): the page shows nothing.
+		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
+		expect(await s.linkLive()).toBe(false);
+		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'true');
+	});
+
+	it('is not live while invites are switched off in the programme settings', async () => {
+		const s = await invites();
+		await s.t.run(ctx => ctx.db.insert('affiliateProgramVersions', {
+			version: 1, settings: { ...PROGRAMME_DEFAULTS, invites: { ...PROGRAMME_DEFAULTS.invites, on: false } },
+			effectiveAt: 0, effectiveFrom: '2026-01-01', status: 'active', changes: [], money: false, savedAt: 0, savedByEmail: 'owner@example.com',
+		}));
+		expect(await s.linkLive()).toBe(false);
+		expect(await s.t.query(api.marketing.invites.resolve, { code: 'NICHA7K' })).toBeNull();
 	});
 });
