@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
 import { DEFAULT_REQUEST, type ReportRequest } from "@/components/admin/marketing/dashboard/DashboardView";
 import { buildBreakdown, prepareReport, presetRange, stepName, TOLD } from "@/components/admin/marketing/dashboard/report-model";
+import { resultsHref } from "@/components/admin/marketing/ListResults";
 import { dashboardReport, FIXTURE_TODAY } from "../browser/marketing-dashboard-data";
 
 // Links from other pages open the routed dashboard already drilled: the route keeps the address's scope
@@ -65,5 +66,17 @@ describe("dashboard deep links on the route", () => {
     const link = await routed(`preset=last30&from=${from}&to=${to}&breakdown=link&link=l-a1`);
     expect(link.request).toMatchObject({ range: { preset: "last30", from, to }, breakdown: "link", path: [], link: "l-a1" });
     expect(base.links.some((row) => row.id === "l-a1")).toBe(true);
+  });
+
+  it("B's real Results links (resultsHref) open the same drilled views", async () => {
+    const { from, to } = presetRange("last30", FIXTURE_TODAY);
+    const query = (href: string) => href.slice(href.indexOf("?") + 1);
+    const campaign = await routed(query(resultsHref("campaign", FIXTURE_TODAY, "c-fb-nov")));
+    expect(campaign.scope).toEqual({ breakdown: "campaign", campaign: "c-fb-nov", preset: "last30", from, to });
+    expect(open(withTold, campaign.request).path).toEqual([{ level: "campaign", id: "c-fb-nov" }]);
+    const link = await routed(query(resultsHref("link", FIXTURE_TODAY, "l-a1")));
+    expect(link.request).toMatchObject({ range: { preset: "last30", from, to }, breakdown: "link", path: [], link: "l-a1" });
+    // The list's heading link opens the breakdown itself, undrilled.
+    expect((await routed(query(resultsHref("campaign", FIXTURE_TODAY)))).request).toMatchObject({ breakdown: "campaign", path: [] });
   });
 });
