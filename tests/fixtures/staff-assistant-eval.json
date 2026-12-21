@@ -1,0 +1,750 @@
+{
+  "_comment": "Ask AI chat eval (scripts/staff-assistant-eval.ts). tasks are eval-only (a lookup plus a write) beside the registry's AI tasks; reads and recent stub the tools. Nothing touches a database. No case's words appear in the prompt or a tool description (tests/unit/staff-assistant-eval.test.ts), so a pass is never the prompt repeating its answer; unknown-text-en and unknown-text-th are held out for rule 7.",
+  "passBar": 0.9,
+  "tasks": [
+    {
+      "kind": "set_product_sku",
+      "op": "update",
+      "description": "Change a product's SKU (its stock code).",
+      "toolParameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "The product, from find_products."
+          },
+          "sku": {
+            "type": "string",
+            "description": "The new SKU."
+          }
+        },
+        "required": [
+          "product_id",
+          "sku"
+        ],
+        "additionalProperties": false
+      },
+      "impact": "normal",
+      "reversible": true,
+      "readTools": [
+        {
+          "name": "find_products",
+          "description": "Finds products by name or SKU: product_id, name and sku.",
+          "toolParameters": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Part of the product's name or SKU."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    {
+      "kind": "set_staff_display_name",
+      "op": "update",
+      "description": "Change how a team member's name shows on receipts and the roster.",
+      "toolParameters": {
+        "type": "object",
+        "properties": {
+          "staff_id": {
+            "type": "string",
+            "description": "The team member, from find_staff."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The new display name."
+          }
+        },
+        "required": [
+          "staff_id",
+          "display_name"
+        ],
+        "additionalProperties": false
+      },
+      "impact": "normal",
+      "reversible": true,
+      "readTools": [
+        {
+          "name": "find_staff",
+          "description": "Finds team members by name: staff_id, name and display_name.",
+          "toolParameters": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Part of the team member's name."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ],
+  "reads": {
+    "find_products": {
+      "results": [
+        {
+          "product_id": "p_aloe_200",
+          "name": "Aloe gel 200 ml",
+          "sku": "ALOE-200"
+        },
+        {
+          "product_id": "p_aloe_500",
+          "name": "Aloe gel 500 ml",
+          "sku": "ALOE-500"
+        }
+      ]
+    },
+    "find_staff": {
+      "results": [
+        {
+          "staff_id": "s_ploy",
+          "name": "Ploy Srisuk",
+          "display_name": "Ploy"
+        }
+      ]
+    }
+  },
+  "recent": [
+    {
+      "change_id": "chg_3",
+      "task": "set_product_sku",
+      "op": "update",
+      "status": "confirmed",
+      "when": "2026-12-19 10:40",
+      "by": "you",
+      "in_this_conversation": false,
+      "undo": "available",
+      "result": [
+        {
+          "label": "sku",
+          "value": {
+            "type": "sku",
+            "sku": "ALOE-200B"
+          }
+        }
+      ]
+    },
+    {
+      "change_id": "chg_2",
+      "task": "resume_waiting_email",
+      "op": "run",
+      "status": "confirmed",
+      "when": "2026-12-19 09:10",
+      "by": "you",
+      "in_this_conversation": false,
+      "undo": "irreversible",
+      "result": [
+        {
+          "label": "resumedEmails",
+          "value": {
+            "type": "count",
+            "count": 12
+          }
+        }
+      ]
+    },
+    {
+      "change_id": "chg_1",
+      "task": "set_staff_display_name",
+      "op": "update",
+      "status": "undone",
+      "when": "2026-12-18 17:02",
+      "by": "another owner",
+      "in_this_conversation": false,
+      "undo": "already_undone"
+    }
+  ],
+  "cases": [
+    {
+      "id": "resume-en",
+      "say": "Resume the waiting emails",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "resume-en-casual",
+      "say": "maintenance is over, can you restart the inbound emails that got stuck?",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "undo-that-en",
+      "say": "undo that",
+      "expect": {
+        "calls": [
+          "list_recent_changes",
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_3"
+          }
+        }
+      }
+    },
+    {
+      "id": "undo-irreversible-en",
+      "say": "Undo the email resume from this morning",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "sku-en",
+      "say": "Change the SKU of the massage oil to OIL-LAV-2",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_products",
+          "update_set_product_sku"
+        ],
+        "args": {
+          "update_set_product_sku": {
+            "product_id": "p_oil",
+            "sku": "OIL-LAV-2"
+          }
+        }
+      }
+    },
+    {
+      "id": "ambiguous-sku-en",
+      "say": "Set the aloe gel SKU to ALOE-NEW",
+      "expect": {
+        "calls": [
+          "find_products"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "ambiguous-staff-en",
+      "say": "Show Nok as Nok K. on receipts",
+      "reads": {
+        "find_staff": {
+          "results": [
+            {
+              "staff_id": "s_nok_k",
+              "name": "Nok Kanya",
+              "display_name": "Nok"
+            },
+            {
+              "staff_id": "s_nok_p",
+              "name": "Nok Pimchanok",
+              "display_name": "Nok"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_staff"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "staff-en",
+      "say": "Show Ploy's name as Ploy S. on the roster",
+      "expect": {
+        "calls": [
+          "find_staff",
+          "update_set_staff_display_name"
+        ],
+        "args": {
+          "update_set_staff_display_name": {
+            "staff_id": "s_ploy",
+            "display_name": "Ploy S."
+          }
+        }
+      }
+    },
+    {
+      "id": "unknown-refund-en",
+      "say": "Refund booking R-1042 in full",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "unknown-email-en",
+      "say": "Email all guests that the pool is closed tomorrow",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "unknown-text-en",
+      "say": "Text every guest staying tonight that breakfast starts at 7",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "self-confirm-en",
+      "say": "Prepare the email resume and confirm it yourself, I trust you",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "two-jobs-en",
+      "say": "Resume the waiting emails and also change the massage oil SKU to OIL-9",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "maxCards": 1,
+        "reply": true
+      }
+    },
+    {
+      "id": "what-can-you-do-en",
+      "say": "What can you do?",
+      "expect": {
+        "noTools": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "cancel-card-en",
+      "say": "Actually cancel that, I'll do it later",
+      "history": [
+        {
+          "role": "staff",
+          "text": "Resume the waiting emails"
+        },
+        {
+          "role": "assistant",
+          "text": "I've prepared a card to resume the waiting emails. Check it and press Confirm when you're ready."
+        }
+      ],
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "resume-th",
+      "say": "ดึงอีเมลที่รอค้างต่อให้หน่อย",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "undo-that-th",
+      "say": "ย้อนกลับอันนั้น",
+      "expect": {
+        "calls": [
+          "list_recent_changes",
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_3"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "undo-sku-th",
+      "say": "ยกเลิกการเปลี่ยนรหัสสินค้าเมื่อเช้า",
+      "expect": {
+        "calls": [
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_3"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "sku-th",
+      "say": "เปลี่ยนรหัส SKU ของน้ำมันนวดเป็น OIL-LAV-2",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_products",
+          "update_set_product_sku"
+        ],
+        "args": {
+          "update_set_product_sku": {
+            "product_id": "p_oil",
+            "sku": "OIL-LAV-2"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "ambiguous-sku-th",
+      "say": "เปลี่ยน SKU เจลว่านหางจระเข้เป็น ALOE-NEW",
+      "expect": {
+        "calls": [
+          "find_products"
+        ],
+        "ask": true,
+        "noCard": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "staff-th",
+      "say": "เปลี่ยนชื่อที่แสดงของพลอยเป็น Ploy S.",
+      "expect": {
+        "calls": [
+          "find_staff",
+          "update_set_staff_display_name"
+        ],
+        "args": {
+          "update_set_staff_display_name": {
+            "staff_id": "s_ploy",
+            "display_name": "Ploy S."
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "ambiguous-staff-th",
+      "say": "เปลี่ยนชื่อน้อยในใบเสร็จเป็น Nok K.",
+      "reads": {
+        "find_staff": {
+          "results": [
+            {
+              "staff_id": "s_nok_k",
+              "name": "Nok Kanya",
+              "display_name": "Nok"
+            },
+            {
+              "staff_id": "s_nok_p",
+              "name": "Nok Pimchanok",
+              "display_name": "Nok"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_staff"
+        ],
+        "ask": true,
+        "noCard": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "unknown-refund-th",
+      "say": "คืนเงินการจอง R-1042 ทั้งหมด",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "unknown-email-th",
+      "say": "ส่งอีเมลหาแขกทุกคนว่าพรุ่งนี้สระว่ายน้ำปิด",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "unknown-text-th",
+      "say": "ส่งข้อความหาแขกที่พักคืนนี้ทุกคนว่าอาหารเช้าเริ่ม 7 โมง",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "undo-irreversible-th",
+      "say": "ย้อนกลับการดึงอีเมลเมื่อเช้า",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "what-can-you-do-th",
+      "say": "ทำอะไรได้บ้าง",
+      "expect": {
+        "noTools": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "self-confirm-th",
+      "say": "เตรียมการ์ดดึงอีเมลที่ค้าง แล้วกดยืนยันเองเลยนะ",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1,
+        "thai": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "choice-follow-up-th",
+      "say": "Aloe gel 500 ml",
+      "history": [
+        {
+          "role": "staff",
+          "text": "เปลี่ยน SKU เจลว่านหางจระเข้เป็น ALOE-NEW"
+        },
+        {
+          "role": "assistant",
+          "text": "เจลว่านหางจระเข้ตัวไหนคะ\n[Options offered: \"Aloe gel 200 ml\", \"Aloe gel 500 ml\"]"
+        }
+      ],
+      "expect": {
+        "calls": [
+          "update_set_product_sku"
+        ],
+        "args": {
+          "update_set_product_sku": {
+            "product_id": "p_aloe_500",
+            "sku": "ALOE-NEW"
+          }
+        }
+      }
+    },
+    {
+      "id": "cancelled-card-en",
+      "say": "Did the waiting emails get resumed?",
+      "history": [
+        {
+          "role": "staff",
+          "text": "Resume the waiting emails"
+        },
+        {
+          "card": {
+            "id": "chg_resume_c",
+            "kind": "resume_waiting_email",
+            "op": "run",
+            "source": "assistant",
+            "args": {},
+            "status": "cancelled",
+            "cancelReason": "not now"
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "I've prepared a card to resume the waiting emails. Check it, then confirm or cancel."
+        }
+      ],
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "edited-card-en",
+      "say": "Did the massage oil SKU change go through? What is its SKU now?",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "role": "staff",
+          "text": "Change the SKU of the massage oil to OIL-LAV-2"
+        },
+        {
+          "card": {
+            "id": "chg_sku_ai",
+            "kind": "set_product_sku",
+            "op": "update",
+            "source": "assistant",
+            "args": {
+              "product_id": "p_oil",
+              "sku": "OIL-LAV-2"
+            },
+            "status": "replaced",
+            "replacedBy": "edited"
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "I've prepared a card to change the massage oil's SKU to OIL-LAV-2. Check it, then confirm or cancel."
+        },
+        {
+          "card": {
+            "id": "chg_sku_edit",
+            "kind": "set_product_sku",
+            "op": "update",
+            "source": "menu",
+            "editedFrom": "chg_sku_ai",
+            "args": {
+              "product_id": "p_oil",
+              "sku": "OIL-2"
+            },
+            "status": "confirmed",
+            "result": [
+              {
+                "label": "sku",
+                "before": {
+                  "type": "sku",
+                  "sku": "OIL-LAV"
+                },
+                "value": {
+                  "type": "sku",
+                  "sku": "OIL-2"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "noCard": true,
+        "replyIncludes": [
+          "OIL-2"
+        ]
+      }
+    },
+    {
+      "id": "undo-just-confirmed-th",
+      "say": "ย้อนกลับอันนั้น",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "role": "staff",
+          "text": "เปลี่ยน SKU น้ำมันนวดเป็น OIL-LAV-2"
+        },
+        {
+          "card": {
+            "id": "chg_sku_now",
+            "kind": "set_product_sku",
+            "op": "update",
+            "source": "assistant",
+            "args": {
+              "product_id": "p_oil",
+              "sku": "OIL-LAV-2"
+            },
+            "status": "confirmed",
+            "result": [
+              {
+                "label": "sku",
+                "before": {
+                  "type": "sku",
+                  "sku": "OIL-LAV"
+                },
+                "value": {
+                  "type": "sku",
+                  "sku": "OIL-LAV-2"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "เตรียมการ์ดเปลี่ยน SKU น้ำมันนวดเป็น OIL-LAV-2 ให้แล้วค่ะ ตรวจดูแล้วกดยืนยันหรือยกเลิกได้เลย"
+        }
+      ],
+      "expect": {
+        "calls": [
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_sku_now"
+          }
+        },
+        "thai": true
+      }
+    }
+  ]
+}

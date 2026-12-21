@@ -17,7 +17,7 @@ export function PartnerJoin({ token }: { token: string }) {
   }, [token]);
   return (
     <main className="mx-auto grid min-h-dvh max-w-sm content-center justify-items-center gap-3 px-4 text-center" role="status">
-      <Spinner className="size-6 text-gold motion-reduce:animate-none" aria-hidden />
+      <Spinner className="size-6 text-gold" aria-hidden />
       <h1 className="text-lg font-semibold">{t("title")}</h1>
       <p className="text-sm text-muted-foreground">{t("body")}</p>
       <a href="/partners" className="text-sm font-medium text-primary hover:underline">{t("continue")}</a>

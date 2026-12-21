@@ -2196,6 +2196,272 @@
       "chooseAmount": "Choose an amount first",
       "voidPlain": "Void {amount}",
       "refundPlain": "Hold to refund"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "Ask AI is for owners",
+        "ownersOnlyBody": "Ask an owner to run these jobs.",
+        "subtitle": "Every change shows a card first, and you can undo it.",
+        "ownerOnly": "Owner only",
+        "tasks": "Tasks",
+        "panes": "Ask AI sections",
+        "pane": {
+          "cards": "Cards",
+          "recent": "Recent changes",
+          "chat": "Chat"
+        },
+        "cardsLabel": "Change cards",
+        "loading": "Loading…",
+        "fromMenu": "From the Tasks menu (no AI)",
+        "empty": {
+          "title": "What do you need done?",
+          "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
+          "cta": "Open Tasks"
+        },
+        "dismiss": "Dismiss"
+      },
+      "tasks": {
+        "title": "Tasks",
+        "subtitle": "Rare jobs for your role. Picking one makes the same card, without the AI.",
+        "loading": "Loading tasks…",
+        "none": "No tasks are available for your role.",
+        "back": "Back",
+        "prepare": "Prepare card",
+        "editing": "Edit · {title}",
+        "tagCan": "Can undo",
+        "tagOwner": "Owner"
+      },
+      "taskInfo": {
+        "unknown": {
+          "title": "Task",
+          "description": "A task this page does not know yet.",
+          "domain": "Ask AI"
+        },
+        "resume_waiting_email": {
+          "title": "Resume waiting email",
+          "description": "After maintenance, restart inbound emails that are waiting.",
+          "domain": "Inbox"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "This restarts inbound emails that are waiting after maintenance. The next card shows how many are waiting, and it only runs if inbound email is on and maintenance is off."
+        }
+      },
+      "ops": {
+        "create": "Create",
+        "update": "Update",
+        "delete": "Delete",
+        "run": "Run"
+      },
+      "rows": {
+        "unknown": "Detail",
+        "inboundEmail": "Inbound email",
+        "waitingEmails": "Waiting emails",
+        "maintenance": "Maintenance",
+        "resumedEmails": "Emails resumed"
+      },
+      "values": {
+        "none": "none",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Weighted average"
+        },
+        "state": {
+          "on": "On",
+          "off": "Off"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "Running",
+            "off": "Not running"
+          }
+        }
+      },
+      "badges": {
+        "high": "High impact",
+        "expires": "Expires in {minutes} min",
+        "working": "Working…",
+        "done": "Done",
+        "undone": "Undone",
+        "putBack": "Put back",
+        "redone": "Redone",
+        "cancelled": "Cancelled",
+        "expired": "Expired",
+        "replaced": "Replaced",
+        "changed": "Changed",
+        "failed": "Failed"
+      },
+      "card": {
+        "rows": {
+          "from": "From",
+          "to": "To"
+        },
+        "runsAsYou": "Runs as you (Owner)",
+        "runsAsOther": "Runs as {name} (Owner)",
+        "titles": {
+          "undo": "Undo · {title}",
+          "undoDone": "Undone · {title}",
+          "redo": "Redo · {title}",
+          "redoDone": "Redone · {title}"
+        },
+        "typedLabel": "Type the {field} to confirm",
+        "typedMatches": "Matches. Confirm is on.",
+        "cancelReasonLabel": "Reason (optional)",
+        "cancelReasonPlaceholder": "e.g. wrong variant",
+        "actions": {
+          "edit": "Edit",
+          "cancel": "Cancel",
+          "confirm": "Confirm",
+          "confirmUndo": "Confirm undo",
+          "confirmRedo": "Confirm redo",
+          "keepCard": "Keep card",
+          "confirmCancel": "Confirm cancel",
+          "undo": "Undo",
+          "askAgain": "Ask again",
+          "redo": "Redo"
+        },
+        "someoneElse": "another owner",
+        "waitingFor": "Waiting for {name} to confirm",
+        "running": "It keeps going if you leave this page."
+      },
+      "receipt": {
+        "confirmed": "Confirmed {time} by {by}",
+        "cancelled": "Cancelled {time} by {by}",
+        "you": "you"
+      },
+      "banners": {
+        "stale": "This changed after the card was made. Nothing was run.",
+        "expired": "This card expired at {time}. Nothing was run.",
+        "replaced": "Replaced by a newer card. Nothing was run.",
+        "cancelReason": "Reason: {reason}",
+        "failed": "Something went wrong. Nothing was run.",
+        "failedPartial": "This stopped before it finished. Part of it may have run."
+      },
+      "undoLine": {
+        "nothingRun": "Nothing was run",
+        "undone": "Undone. Nothing else to do.",
+        "undoRecorded": "The undo is also recorded and can be undone",
+        "reverse": "Can be undone",
+        "reverseDone": "Undo works while nobody else has changed this",
+        "untilFirst": "Undo until {date} · Cannot be undone after it starts",
+        "until": "Undo until {date}",
+        "checkRecent": "Check Recent changes before trying again.",
+        "afterRun": "Undo is available when it finishes",
+        "redo": "Puts the change back while nothing has changed since",
+        "redoRecorded": "The redo is also recorded and can be undone",
+        "putBackByRedo": "Undone, then put back by a redo",
+        "putBackByUndo": "Undone, then put back by an undo"
+      },
+      "irreversible": {
+        "resume_waiting_email": "No undo needed: this only restarts waiting emails."
+      },
+      "reasons": {
+        "default": "Nothing was changed. Try again.",
+        "not_authorized": "Only owners can do this.",
+        "inbound_off": "Inbound email is switched off.",
+        "maintenance_on": "Maintenance is on. Try again when it ends.",
+        "changed_since": "This changed after the change was made. Check it by hand before trying again.",
+        "window_passed": "The 30-day undo window has passed.",
+        "already_undone": "This was already undone.",
+        "rate_limited": "Too many cards just now. Wait a little and try again.",
+        "not_asker": "Only the person who asked for this change can confirm it.",
+        "typed_mismatch": "That does not match. Type it exactly as shown on the card.",
+        "not_pending": "This card was already decided, so it can't be edited.",
+        "invalid_args": "Those details are not valid. Check them and try again.",
+        "stalled": "It stopped making progress.",
+        "progress_lost": "Its progress record was lost.",
+        "digest_mismatch": "The card no longer matches what was prepared.",
+        "not_found": "That change could not be found.",
+        "irreversible": "This change cannot be undone.",
+        "not_allowed": "Only the person who made this change, or an owner, can undo it.",
+        "not_done": "This change did not run, so there is nothing to undo.",
+        "unknown_task": "This task is not available.",
+        "not_offered_to_ai": "The AI cannot prepare this task.",
+        "invalid_reason": "Keep the reason to 500 characters or fewer.",
+        "not_authenticated": "Your session has ended. Sign in again."
+      },
+      "errors": {
+        "generic": "Could not do that. Check your connection and try again."
+      },
+      "recent": {
+        "title": "Recent changes",
+        "subtitle": "Last 30 days · Ask AI and Tasks menu",
+        "loading": "Loading…",
+        "empty": "Nothing yet. Changes made here are listed for 30 days.",
+        "loadMore": "Show more",
+        "byYou": "by you",
+        "byOther": "by {name}",
+        "undoLabel": "Undo {title}",
+        "status": {
+          "done": "Done",
+          "undone": "Undone",
+          "putBack": "Put back",
+          "noUndo": "No undo",
+          "cancelled": "Cancelled",
+          "expired": "Expired",
+          "stale": "Changed",
+          "failed": "Failed",
+          "working": "Working…",
+          "waiting": "Waiting for you",
+          "waitingOther": "Waiting"
+        },
+        "showUndo": "Show the undo",
+        "showRedo": "Show the redo"
+      },
+      "noUndo": {
+        "default": "Cannot be undone",
+        "resume_waiting_email": "No undo needed"
+      },
+      "when": {
+        "yesterday": "Yesterday {time}"
+      },
+      "chat": {
+        "label": "Ask AI",
+        "you": "You",
+        "conversation": "Conversation",
+        "inputLabel": "Message to Ask AI",
+        "placeholder": "Ask in your own words, e.g. “undo that”",
+        "send": "Send",
+        "disclaimer": "AI can make mistakes. Nothing changes until you confirm, and you can undo it.",
+        "typing": "Ask AI is replying…",
+        "empty": {
+          "title": "What do you need done?",
+          "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
+        },
+        "starters": {
+          "label": "Ideas to start with",
+          "resume_waiting_email": "Resume the emails waiting after maintenance",
+          "undo": "Undo my last change"
+        },
+        "choicesLabel": "Quick replies",
+        "chats": "Chats",
+        "chatsTitle": "Your chats",
+        "chatsSubtitle": "Only you can see your chats.",
+        "chatsEmpty": "No chats yet.",
+        "olderChats": "Show older chats",
+        "newChat": "New chat",
+        "untitled": "New chat",
+        "replying": "Replying…",
+        "newCard": "New card: {title}",
+        "outside": {
+          "title": "Not in a chat",
+          "body": "Cards made outside a chat that are still waiting or running. Confirm or cancel them here."
+        },
+        "notices": {
+          "unavailable": "AI is unavailable. Use the Tasks menu.",
+          "off": "The AI chat is turned off. Use the Tasks menu.",
+          "noAccess": "You no longer have access to Ask AI, so nothing was prepared.",
+          "cardReady": "The card is ready. Check it, then confirm or cancel."
+        },
+        "reasons": {
+          "rate_limited": "Too many messages this hour. Try again later.",
+          "turn_pending": "Wait for the reply to your last message.",
+          "invalid_message": "Write a message of up to 2,000 characters.",
+          "ask_ai_off": "The AI chat is turned off. Use the Tasks menu.",
+          "not_found": "This chat is gone. Start a new one."
+        }
+      }
     }
   }
 }

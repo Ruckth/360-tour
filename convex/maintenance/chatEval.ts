@@ -5,8 +5,13 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { generateConciergeReply, type GenerateConciergeReplyArgs } from '../concierge/model';
+import { requireLocalBackend } from './localOnly';
 
-// Eval-only helpers for the AI booking eval (scripts/ai-booking-eval.ts). Internal: CLI/admin only.
+// Eval-only helpers for the AI booking eval (scripts/ai-booking-eval.ts). They write test conversations and the turn
+// calls the paid model, so every handler refuses unless this deployment is a LOCAL backend (production included, they
+// deploy everywhere like every function). Internal: run them through the eval against a local or anonymous backend:
+//   bun run eval:ai-booking [runs=1] [scenario-filter]
+const EVAL = 'The AI booking eval';
 
 export const createSession = internalMutation({
 	args: {
@@ -16,6 +21,7 @@ export const createSession = internalMutation({
 		visitorName: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
+    requireLocalBackend(EVAL);
     const now = Date.now();
     const fields = {
       channel: args.channel, visitorId: `eval:${args.channel}:${crypto.randomUUID()}`,
@@ -32,6 +38,7 @@ export const createSession = internalMutation({
 export const writeMessage = internalMutation({
   args: { sessionId: v.id('conversations'), role: v.union(v.literal('user'), v.literal('assistant')), content: v.string() },
   handler: async (ctx, args) => {
+    requireLocalBackend(EVAL);
     const session = await ctx.db.get(args.sessionId);
     if (!session?.visitorId?.startsWith('eval:')) throw new Error('Requires an eval session');
     if (args.content.length > 2000 && args.role === 'user') throw new Error('Message is too long');
@@ -51,6 +58,7 @@ export const writeMessage = internalMutation({
 export const messagingTurn = internalAction({
 	args: { sessionId: v.id('conversations'), userMessage: v.string(), siteUrl: v.optional(v.string()) },
 	handler: async (ctx, args) => {
+		requireLocalBackend(EVAL);
 		const session: Doc<'conversations'> | null = await ctx.runQuery(internal.messaging.chat.getSessionInternal, {
 			sessionId: args.sessionId
 		});

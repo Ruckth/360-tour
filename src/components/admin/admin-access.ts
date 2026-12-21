@@ -46,6 +46,8 @@ export function adminPageAllowed(pathname: string, tab: string | null, caps: Sta
   if (section === "/admin/hotel") return caps.bookings;
   if (section === "/admin/stock/balances") return caps.operations || caps.stock === true;
   if (section.startsWith("/admin/marketing")) return caps.marketing;
+  // Ask AI runs owner-only tasks (convex/concierge/staffTasks): `manageTeam` is the owner's capability.
+  if (section === "/admin/ask-ai") return caps.manageTeam;
   if (section === "/admin/settings") return caps.operations && (!isOwnerOnlySettingsTab(adminSettingsTab(tab)) || caps.manageTeam);
   return caps.operations;
 }
