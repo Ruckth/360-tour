@@ -168,6 +168,16 @@ describe("Customers search box", () => {
     expect(state.push).not.toHaveBeenCalled();
   });
 
+  it("offers only direct matches when the list has no customer matches", async () => {
+    state.suggest = { ...suggestions, customers: [] };
+    await render();
+    await type("CONF-2026-ABC123");
+    expect(options()).toHaveLength(2);
+    await key("ArrowUp");
+    await key("Enter");
+    expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_kenji");
+  });
+
   it("keeps the listbox to options and groups: Show all is an option of its own", async () => {
     await render();
     await type("4821");
