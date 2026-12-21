@@ -3,7 +3,7 @@ import { ArrowLeft, CalendarRange, SlidersHorizontal } from 'lucide-react';
 import { useRouter as useStartRouter, useRouterState } from '@tanstack/react-router';
 import { Overview } from './ProfitOverview';
 import { Details } from './ProfitRecords';
-import { box, path, type Href, type Report, type Request } from './report-model';
+import { box, financeEntryMonth, path, type Href, type Report, type Request } from './report-model';
 import { useConvex, useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import { emptyFilters, metricNames, profitMetrics } from 'convex/shared/profitability';
@@ -278,8 +278,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
     if (financeInputs.current) void financeInputs.current.changeContext(open);
     else open();
   }
-  // Finance inputs opens where work is waiting: the latest month in range without accounts.
-  const missingMonth = shown?.missingMonths.at(-1);
+  // Finance inputs opens where work is waiting: the latest month in range that has ended without accounts.
+  const missingMonth = financeEntryMonth(shown?.missingMonths, monthOf(today));
   const unmappedMonths = shown?.summary.unmappedSpend ? (shown.unmappedMonths?.length ? shown.unmappedMonths : [monthOf(to)]) : [];
   function submitSearch(term: string) {
     update({ lookup: term ? String(Number(params.get('lookup') ?? 0) + 1) : null }, term.trim());

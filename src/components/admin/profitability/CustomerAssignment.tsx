@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import Link from '@/platform/link';
+import { canOpenCustomers } from '../admin-access';
+import { useStaffAccess } from '../staff-access';
 import { cn } from '@/lib/utils';
 import { errorText } from '@/shared/format/errors';
 
@@ -14,6 +16,7 @@ type Suggestion = FunctionReturnType<typeof api.marketing.profitability.suggestC
 type Choice = { id: Id<'customers'>; name: string; phoneEnding: string; match?: Suggestion['match'] };
 
 const MATCH_LABEL: Record<Suggestion['match'], string> = {
+  current: 'Current',
   phone: 'Same phone',
   email: 'Same email',
   name: 'Same name',
@@ -21,8 +24,18 @@ const MATCH_LABEL: Record<Suggestion['match'], string> = {
 };
 
 /**
- * Who received a visit, edited inside its record row: the visit guest's likely profiles first (same
- * phone, email or name, the best one already chosen), a search for anyone else, then Confirm.
+ * The profile chosen when the editor opens: the current customer when there is one; otherwise the
+ * only profile with the guest's phone or email. Two such profiles, or a name alone, are for a person to pick.
+ */
+export function defaultCustomer(suggestions: readonly Pick<Suggestion, 'id' | 'match'>[] | undefined, expected: Id<'customers'> | null) {
+  if (expected) return expected;
+  const contact = (suggestions ?? []).filter((s) => s.match === 'phone' || s.match === 'email');
+  return contact.length === 1 ? contact[0].id : null;
+}
+
+/**
+ * Who received a visit, edited inside its record row: the current customer and the visit guest's likely
+ * profiles first (same phone, email or name), a search for anyone else, then Confirm.
  */
 export function CustomerAssignment({
   visit,
@@ -57,8 +70,8 @@ export function CustomerAssignment({
     name.trim().length >= 2 ? { name } : 'skip',
   );
   const save = useMutation(api.marketing.profitability.identifyCustomer);
-  // A strong match (same phone, email or name) is chosen for you; a similar name never is.
-  const best = suggestions?.find((s) => s.match !== 'similar' && s.id !== expected)?.id ?? null;
+  const best = defaultCustomer(suggestions, expected);
+  const customersPage = canOpenCustomers(useStaffAccess());
   const choices: Choice[] = [...(suggestions ?? [])];
   for (const match of matches ?? []) if (!choices.some((c) => c.id === match.id)) choices.push(match);
   const chosen = picked === undefined ? best : picked;
@@ -116,7 +129,7 @@ export function CustomerAssignment({
                     <span className="block font-medium wrap-anywhere">{choice.name}</span>
                     {choice.phoneEnding && <span className="block text-xs text-muted-foreground">Phone ends {choice.phoneEnding}</span>}
                   </span>
-                  {choice.id === expected ? (
+                  {choice.id === expected || choice.match === 'current' ? (
                     <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Current</span>
                   ) : choice.match ? (
                     <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', choice.match === 'similar' ? 'bg-muted text-muted-foreground' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300')}>
@@ -142,9 +155,13 @@ export function CustomerAssignment({
       {nobody && (
         <p className="text-sm">
           No matching profile.{' '}
-          <Link href="/admin/customers" target="_blank" className="font-medium text-primary underline underline-offset-2">
-            Add the profile in Customers
-          </Link>
+          {customersPage ? (
+            <Link href="/admin/customers" target="_blank" className="font-medium text-primary underline underline-offset-2">
+              Add the profile in Customers
+            </Link>
+          ) : (
+            'Add the profile in Customers'
+          )}
           , then search here.
         </p>
       )}

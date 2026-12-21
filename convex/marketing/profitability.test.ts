@@ -1028,6 +1028,15 @@ it('suggests the visit guest’s profile first: same phone, then email, then nam
     [similar, 'similar'],
   ]);
   expect(suggestions[0]).toMatchObject({ name: 'Nok Saelim', phoneEnding: '5678' });
+  // Once a customer is assigned, that profile comes first as the current one, matching or not.
+  await user.mutation(finance.identifyCustomer, { appointmentId: visit, expected: null, customerId: similar });
+  const edited = await user.query(finance.suggestCustomers, { appointmentId: visit });
+  expect(edited.map((s) => [s.id, s.match])).toEqual([
+    [similar, 'current'],
+    [phoneMatch, 'phone'],
+    [emailMatch, 'email'],
+    [nameMatch, 'name'],
+  ]);
   // A visit with a known attendee needs no suggestion, and staff without finance can't ask.
   const attended = await t.run((ctx) => deliver(ctx, ids, nov + day));
   expect(await user.query(finance.suggestCustomers, { appointmentId: attended })).toEqual([]);

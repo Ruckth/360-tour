@@ -502,13 +502,14 @@ export const findCustomers = marketingQuery({
   },
 });
 /** Why a profile is suggested for a visit, strongest first. */
-const matchRank = { phone: 0, email: 1, name: 2, similar: 3 } as const;
+const matchRank = { current: -1, phone: 0, email: 1, name: 2, similar: 3 } as const;
 type CustomerMatch = keyof typeof matchRank;
 const sameName = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
- * Active profiles that look like the visit's guest, best match first: the same phone, the same email,
- * the same name, then similar names. Bounded: at most 8 phone forms, one email and one name search of 5 rows each.
+ * The visit's current reporting customer first, then active profiles that look like the visit's guest,
+ * best match first: the same phone, the same email, the same name, then similar names. Bounded: one get,
+ * at most 8 phone forms, one email and one name search of 5 rows each.
  */
 export const suggestCustomers = marketingQuery({
   permission: 'serviceFinance',
@@ -518,7 +519,7 @@ export const suggestCustomers = marketingQuery({
       id: v.id('customers'),
       name: v.string(),
       phoneEnding: v.string(),
-      match: v.union(v.literal('phone'), v.literal('email'), v.literal('name'), v.literal('similar')),
+      match: v.union(v.literal('current'), v.literal('phone'), v.literal('email'), v.literal('name'), v.literal('similar')),
     }),
   ),
   handler: async (ctx, { appointmentId }) => {
@@ -526,7 +527,8 @@ export const suggestCustomers = marketingQuery({
     if (!visit || visit.status !== 'completed' || visit.attendeeId) return [];
     const guestName = visit.guestName.trim();
     const email = visit.guestEmailNormalized;
-    const [byPhone, byEmail, byName] = await Promise.all([
+    const [current, byPhone, byEmail, byName] = await Promise.all([
+      visit.reportCustomerId ? ctx.db.get(visit.reportCustomerId) : null,
       Promise.all(
         phoneLookupDigits(visit.guestPhone).map((digits) =>
           ctx.db
@@ -558,6 +560,8 @@ export const suggestCustomers = marketingQuery({
           found.set(c._id, { id: c._id, name: c.name, phoneEnding: c.phoneDigits?.slice(-4) ?? '', match: next });
       }
     };
+    // The customer already assigned is listed even if it no longer matches, so it can be kept.
+    if (current) found.set(current._id, { id: current._id, name: current.name, phoneEnding: current.phoneDigits?.slice(-4) ?? '', match: 'current' });
     add(byPhone, () => 'phone');
     add(byEmail, () => 'email');
     add(byName, (name) => (sameName(name, guestName) ? 'name' : 'similar'));
