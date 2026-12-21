@@ -2345,7 +2345,8 @@
         "villaPage": "哪栋别墅",
         "linkCoupon": "推荐优惠券",
         "linkStatus": "链接状态",
-        "whyDraft": "为何是草稿"
+        "whyDraft": "为何是草稿",
+        "campaignStatus": "营销活动状态"
       },
       "values": {
         "none": "无",
@@ -2379,7 +2380,8 @@
           "villaPage": "别墅页面",
           "spaMenu": "水疗菜单",
           "noPublishRight": "你的营销权限只能保存草稿",
-          "villaHidden": "这栋别墅尚未在网站上线"
+          "villaHidden": "这栋别墅尚未在网站上线",
+          "ended": "已结束"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "原值",
-          "to": "新值"
+          "to": "新值",
+          "copy": "复制 {value}",
+          "copied": "链接已复制",
+          "copyFailed": "无法复制。请选中链接手动复制。"
         },
         "runsAsYou": "以你的身份执行（所有者）",
         "runsAsOther": "以 {name} 的身份执行（所有者）",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "已撤销，之后通过重做恢复",
         "putBackByUndo": "已撤销，之后通过撤销恢复",
         "byTask": {
-          "create_coupon": "撤销时,若无人使用则归档,否则暂停",
+          "create_coupon": "撤销时归档(优惠码仍被占用),若已被使用则暂停",
           "change_coupon": "在无人再次更改之前可撤销恢复",
           "record_ad_spend": "撤销会删除这条花费记录",
           "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销"
@@ -2515,7 +2520,9 @@
         "property_not_found": "找不到这栋别墅。请从列表中选择。",
         "invalid_transition": "当前状态下无法进行此更改。",
         "stale_link": "有人刚刚更改了这个链接。请检查后重试。",
-        "window_closed": "撤销的时间已过。"
+        "window_closed": "撤销的时间已过。",
+        "campaign_archived": "该营销活动已归档。请选择未归档的营销活动。",
+        "link_archived": "已归档的链接无法更改。请改为创建新链接。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

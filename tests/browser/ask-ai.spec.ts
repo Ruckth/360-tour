@@ -510,7 +510,7 @@ test.describe("marketing tasks", () => {
   const cardStates = (page: Page) => page.locator('[role="group"][data-state]').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.state));
 
   const SCENARIOS = [
-    { scenario: "mq-coupon-create", title: "Create a coupon", shows: ["SONGKRAN15", "15%", "Villa stays", "15 Apr 2027", "Songkran 2027"], undoLine: "Undo archives it while nobody has used it, else pauses it" },
+    { scenario: "mq-coupon-create", title: "Create a coupon", shows: ["SONGKRAN15", "15%", "Villa stays", "15 Apr 2027", "Songkran 2027"], undoLine: "Undo archives it (its code stays reserved), or pauses it if already used" },
     { scenario: "mq-coupon-change", title: "Change a coupon", shows: ["LONGSTAY20", "31 Jan 2027", "2 Mar 2027"], undoLine: "Undo puts it back while nobody has changed it since" },
     { scenario: "mq-ad-spend", title: "Record ad spend", shows: ["Songkran 2027", "฿18,450", "12 Dec 2026", "18 Dec 2026", "Meta ads"], undoLine: "Undo deletes this spend entry" },
     { scenario: "mq-tracking-link", title: "Make a tracking link", shows: ["/instagram-bio-songkran", "Mossbell Pool Villa", "SONGKRAN15"], undoLine: "Undo available for 10 min, until someone opens the link" },
@@ -526,12 +526,36 @@ test.describe("marketing tasks", () => {
           const card = page.getByRole("group", { name: title, exact: true });
           for (const value of shows) await expect(card).toContainText(value);
           if (state !== "undone") await expect(card).toContainText(undoLine);
+          // Copying the link is the point of the task: a done card has the Links list's Copy button on its live link.
+          const copy = page.getByRole("button", { name: "Copy /instagram-bio-songkran" });
+          await expect(copy).toHaveCount(scenario === "mq-tracking-link" && state === "done" ? 1 : 0);
+          // An undo that archived (the coupon's) has no Redo: archived is final.
+          if (state === "undone") await expect(page.getByRole("button", { name: "Redo", exact: true })).toHaveCount(scenario === "mq-coupon-create" ? 0 : 1);
           expect(await overflow(page)).toBe(0);
           expect(await shortControls(page)).toEqual([]);
         }
       }
     });
   }
+
+  test("a card whose campaign was archived before Confirm goes stale and says why, in light and dark", async ({ page }) => {
+    for (const theme of ["light", "dark"]) {
+      await open(page, `?scenario=mq-tracking-link&state=refused-archived&theme=${theme}`);
+      const card = page.getByRole("group", { name: "Make a tracking link", exact: true });
+      await expect(card).toHaveAttribute("data-state", "stale");
+      for (const value of ["Loy Krathong 2026", "Campaign status", "Ended", "This campaign is archived. Choose an open campaign."]) await expect(card).toContainText(value);
+      expect(await overflow(page)).toBe(0);
+      expect(await shortControls(page)).toEqual([]);
+    }
+  });
+
+  test("the done tracking link card copies the link's full address", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, "?scenario=mq-tracking-link&state=done");
+    await page.getByRole("button", { name: "Copy /instagram-bio-songkran" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/instagram-bio-songkran`);
+  });
 
   test("Create a coupon from the Tasks menu: the form's request makes the card, Confirm, then Undo archives it", async ({ page }) => {
     await open(page, "?scenario=mq-coupon-create&state=done");
@@ -560,6 +584,8 @@ test.describe("marketing tasks", () => {
     await expect(undoCard).toContainText("Archived");
     await undoCard.getByRole("button", { name: "Confirm undo" }).click();
     await expect(page.locator('[data-state="undone"]')).toHaveCount(1);
+    // The coupon is archived for good, so its undo card offers no Redo.
+    await expect(undoCard.getByRole("button", { name: "Redo", exact: true })).toHaveCount(0);
   });
 
   test("Change a coupon offers only that coupon's changes, and Extend is off once its stay dates ended", async ({ page }) => {

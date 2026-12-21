@@ -1,4 +1,7 @@
 import { ArrowRight } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { CopyButton } from "@/components/admin/marketing/MarketingBits";
+import { shortUrl } from "@/components/admin/marketing/marketing-format";
 import { cn } from "@/lib/utils";
 import { formatCardValue, rowLabel, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
 import type { CardRow, CardValue } from "./ask-ai-types";
@@ -6,11 +9,14 @@ import type { CardRow, CardValue } from "./ask-ai-types";
 /**
  * A card's before → after rows, in ChangeConfirmDialog's look: the old value struck through, then the new one in
  * bold. Dates, money and counts never break mid-value on a phone; free text and SKUs break only when one alone is wider than the card.
- * Rows come from the server's dry run, never from the AI's text.
+ * Rows come from the server's dry run, never from the AI's text. With `copyLink` (what a change did, on a done card), a
+ * short link the same rows call live gets the Links list's Copy button for its full address.
  */
-export function ChangeRows({ rows }: { rows: readonly CardRow[] }) {
+export function ChangeRows({ rows, copyLink = false }: { rows: readonly CardRow[]; copyLink?: boolean }) {
   const format = useCardFormat();
+  const origin = useSyncExternalStore(noSubscribe, siteOrigin, serverOrigin);
   if (!rows.length) return null;
+  const live = copyLink && rows.some((row) => row.label === "linkStatus" && row.value.type === "choice" && row.value.choice === "active");
   return (
     <dl className="m-0 grid px-3 py-1.5 text-sm">
       {rows.map((row, index) => (
@@ -20,13 +26,30 @@ export function ChangeRows({ rows }: { rows: readonly CardRow[] }) {
         >
           <dt className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{rowLabel(format, row.label)}</dt>
           <dd className="m-0 min-w-0">
-            <RowValue row={row} format={format} />
+            {live && row.label === "shortLink" && row.value.type === "text" ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <RowValue row={row} format={format} />
+                <CopyButton
+                  text={shortUrl(origin, row.value.text).full}
+                  label={format.t("card.rows.copy", { value: row.value.text })}
+                  status={{ copied: format.t("card.rows.copied"), failed: format.t("card.rows.copyFailed") }}
+                  className="-my-1 size-8 shrink-0 max-sm:size-10 [&_svg]:size-3.5"
+                />
+              </span>
+            ) : (
+              <RowValue row={row} format={format} />
+            )}
           </dd>
         </div>
       ))}
     </dl>
   );
 }
+
+// Short links live on the site the admin is served from, as on the Links screen; none during server render.
+const noSubscribe = () => () => {};
+const siteOrigin = () => window.location.origin;
+const serverOrigin = () => "";
 
 function RowValue({ row, format }: { row: CardRow; format: CardFormat }) {
   if (row.before) {

@@ -6,7 +6,7 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { refuseChangedSince } from '../lifecycle';
 import { readOnlyCtx, type RunMeta, type TaskPreview, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { askAiOrigin, choice, count, date, marketingActorFor, storedId, text } from './marketingParts';
+import { askAiOrigin, choice, closedRedo, count, date, marketingActorFor, storedId, text } from './marketingParts';
 
 /*
  * Undo for the coupon tasks (createCoupon, changeCoupon), through the screens' own setCouponStatus and changeCouponEnd
@@ -15,7 +15,8 @@ import { askAiOrigin, choice, count, date, marketingActorFor, storedId, text } f
  *   - status (before.status): its status goes back; revisionAfter is the coupon's updatedAt after the change;
  *   - last booking day (before.bookTo, null for none): restored with expectedVersion = revisionAfter, the version the
  *     change made, so an Undo never overwrites an edit made since.
- * Each step returns the payload that reverses it (redo).
+ * Each step returns the payload that reverses it (redo). An archived coupon can't change again, so an Undo that archived
+ * returns its redo payload closed from the start (closedRedo): the card offers no Redo.
  */
 
 type Status = Doc<'coupons'>['status'];
@@ -112,9 +113,10 @@ export const couponReverse = {
     const admin = await marketingActorFor(ctx, actor, 'publish');
     await setCouponStatusFor(ctx, admin, { couponId: coupon._id, status: reviewed.to, expectedStatus: coupon.status }, origin);
     const after = await getMarketingRecord(ctx, 'coupons', coupon._id);
+    const redo = statusUndo(after, coupon.status);
     return {
       result: { rows: [{ label: 'couponCode', value: text(coupon.code) }, { label: 'couponStatus', value: choice(reviewed.to) }] },
-      undo: statusUndo(after, coupon.status),
+      undo: reviewed.to === 'archived' ? closedRedo(redo) : redo,
     };
   },
 };

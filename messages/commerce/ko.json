@@ -2345,7 +2345,8 @@
         "villaPage": "어느 빌라",
         "linkCoupon": "추천 쿠폰",
         "linkStatus": "링크 상태",
-        "whyDraft": "초안인 이유"
+        "whyDraft": "초안인 이유",
+        "campaignStatus": "캠페인 상태"
       },
       "values": {
         "none": "없음",
@@ -2379,7 +2380,8 @@
           "villaPage": "빌라 페이지",
           "spaMenu": "스파 메뉴",
           "noPublishRight": "내 마케팅 권한으로는 초안만 저장할 수 있습니다",
-          "villaHidden": "이 빌라는 아직 웹사이트에 없습니다"
+          "villaHidden": "이 빌라는 아직 웹사이트에 없습니다",
+          "ended": "종료됨"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "변경 전",
-          "to": "변경 후"
+          "to": "변경 후",
+          "copy": "{value} 복사",
+          "copied": "링크를 복사했습니다",
+          "copyFailed": "복사하지 못했습니다. 링크를 선택해 직접 복사하세요."
         },
         "runsAsYou": "내 이름(소유자)으로 실행",
         "runsAsOther": "{name}(소유자) 이름으로 실행",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "되돌렸다가 다시 실행으로 다시 적용됨",
         "putBackByUndo": "되돌렸다가 되돌리기로 다시 적용됨",
         "byTask": {
-          "create_coupon": "되돌리면 아무도 쓰지 않았을 때는 보관하고, 아니면 일시 중지합니다",
+          "create_coupon": "되돌리면 보관합니다(코드는 계속 예약됨). 이미 사용됐다면 일시 중지합니다",
           "change_coupon": "그 뒤 아무도 바꾸지 않았다면 원래대로 되돌립니다",
           "record_ad_spend": "되돌리면 이 비용 기록을 삭제합니다",
           "make_tracking_link": "10분 동안, 누군가 링크를 열기 전까지 되돌릴 수 있습니다"
@@ -2515,7 +2520,9 @@
         "property_not_found": "이 빌라를 찾을 수 없습니다. 목록에서 빌라를 선택하세요.",
         "invalid_transition": "현재 상태에서는 이 변경을 할 수 없습니다.",
         "stale_link": "방금 누군가 이 링크를 변경했습니다. 확인한 뒤 다시 시도하세요.",
-        "window_closed": "되돌릴 수 있는 시간이 지났습니다."
+        "window_closed": "되돌릴 수 있는 시간이 지났습니다.",
+        "campaign_archived": "이 캠페인은 보관되었습니다. 보관되지 않은 캠페인을 선택하세요.",
+        "link_archived": "보관된 링크는 변경할 수 없습니다. 대신 새 링크를 만드세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."

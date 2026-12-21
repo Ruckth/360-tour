@@ -2345,7 +2345,8 @@
         "villaPage": "Qué villa",
         "linkCoupon": "Cupón sugerido",
         "linkStatus": "Estado del enlace",
-        "whyDraft": "Por qué un borrador"
+        "whyDraft": "Por qué un borrador",
+        "campaignStatus": "Estado de la campaña"
       },
       "values": {
         "none": "ninguno",
@@ -2379,7 +2380,8 @@
           "villaPage": "Página de una villa",
           "spaMenu": "Menú del spa",
           "noPublishRight": "Tu acceso de marketing solo guarda borradores",
-          "villaHidden": "La villa aún no está en la web"
+          "villaHidden": "La villa aún no está en la web",
+          "ended": "Finalizada"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "De",
-          "to": "A"
+          "to": "A",
+          "copy": "Copiar {value}",
+          "copied": "Enlace copiado",
+          "copyFailed": "No se pudo copiar. Selecciona el enlace y cópialo a mano."
         },
         "runsAsYou": "Se ejecuta como tú (propietario)",
         "runsAsOther": "Se ejecuta como {name} (propietario)",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "Deshecho y luego restablecido al rehacer",
         "putBackByUndo": "Deshecho y luego restablecido al deshacer",
         "byTask": {
-          "create_coupon": "Deshacer lo archiva si nadie lo ha usado; si no, lo pausa",
+          "create_coupon": "Deshacer lo archiva (el código sigue reservado) o lo pausa si ya se usó",
           "change_coupon": "Deshacer lo restablece mientras nadie lo haya cambiado desde entonces",
           "record_ad_spend": "Deshacer elimina este registro de gasto",
           "make_tracking_link": "Se puede deshacer durante 10 min, hasta que alguien abra el enlace"
@@ -2515,7 +2520,9 @@
         "property_not_found": "No se encontró esa villa. Elige una villa de la lista.",
         "invalid_transition": "Ese cambio no es posible desde su estado actual.",
         "stale_link": "Alguien acaba de cambiar este enlace. Revísalo y vuelve a intentarlo.",
-        "window_closed": "Ya pasó el plazo para deshacer esto."
+        "window_closed": "Ya pasó el plazo para deshacer esto.",
+        "campaign_archived": "Esta campaña está archivada. Elige una campaña sin archivar.",
+        "link_archived": "Los enlaces archivados no se pueden cambiar. Crea un enlace nuevo."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."

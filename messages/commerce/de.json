@@ -2345,7 +2345,8 @@
         "villaPage": "Welche Villa",
         "linkCoupon": "Vorgeschlagener Gutschein",
         "linkStatus": "Linkstatus",
-        "whyDraft": "Warum ein Entwurf"
+        "whyDraft": "Warum ein Entwurf",
+        "campaignStatus": "Kampagnenstatus"
       },
       "values": {
         "none": "keine",
@@ -2379,7 +2380,8 @@
           "villaPage": "Eine Villenseite",
           "spaMenu": "Spa-Menü",
           "noPublishRight": "Dein Marketing-Zugang speichert nur Entwürfe",
-          "villaHidden": "Die Villa ist noch nicht auf der Website"
+          "villaHidden": "Die Villa ist noch nicht auf der Website",
+          "ended": "Beendet"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "Von",
-          "to": "Zu"
+          "to": "Zu",
+          "copy": "{value} kopieren",
+          "copied": "Link kopiert",
+          "copyFailed": "Kopieren fehlgeschlagen. Markiere den Link und kopiere ihn von Hand."
         },
         "runsAsYou": "Läuft als Sie (Inhaber)",
         "runsAsOther": "Läuft als {name} (Inhaber)",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "Rückgängig gemacht, dann durch Wiederholen wiederhergestellt",
         "putBackByUndo": "Rückgängig gemacht, dann durch Rückgängigmachen wiederhergestellt",
         "byTask": {
-          "create_coupon": "Rückgängig archiviert ihn, solange ihn niemand genutzt hat, sonst wird er pausiert",
+          "create_coupon": "Rückgängig archiviert ihn (der Code bleibt vergeben) oder pausiert ihn, wenn er schon genutzt wurde",
           "change_coupon": "Rückgängig stellt ihn wieder her, solange ihn niemand seitdem geändert hat",
           "record_ad_spend": "Rückgängig löscht diesen Ausgabeneintrag",
           "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet"
@@ -2515,7 +2520,9 @@
         "property_not_found": "Diese Villa wurde nicht gefunden. Wähle eine Villa aus der Liste.",
         "invalid_transition": "Diese Änderung ist im aktuellen Status nicht möglich.",
         "stale_link": "Jemand hat diesen Link gerade geändert. Prüfe ihn und versuche es erneut.",
-        "window_closed": "Die Zeit zum Rückgängigmachen ist abgelaufen."
+        "window_closed": "Die Zeit zum Rückgängigmachen ist abgelaufen.",
+        "campaign_archived": "Diese Kampagne ist archiviert. Wähle eine Kampagne, die nicht archiviert ist.",
+        "link_archived": "Archivierte Links lassen sich nicht ändern. Erstelle stattdessen einen neuen Link."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

@@ -2345,7 +2345,8 @@
         "villaPage": "Which villa",
         "linkCoupon": "Suggested coupon",
         "linkStatus": "Link status",
-        "whyDraft": "Why a draft"
+        "whyDraft": "Why a draft",
+        "campaignStatus": "Campaign status"
       },
       "values": {
         "none": "none",
@@ -2379,7 +2380,8 @@
           "villaPage": "A villa page",
           "spaMenu": "Spa menu",
           "noPublishRight": "Your Marketing access saves drafts only",
-          "villaHidden": "The villa isn’t on the website yet"
+          "villaHidden": "The villa isn’t on the website yet",
+          "ended": "Ended"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "From",
-          "to": "To"
+          "to": "To",
+          "copy": "Copy {value}",
+          "copied": "Link copied",
+          "copyFailed": "Couldn’t copy. Select the link and copy it by hand."
         },
         "runsAsYou": "Runs as you (Owner)",
         "runsAsOther": "Runs as {name} (Owner)",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "Undone, then put back by a redo",
         "putBackByUndo": "Undone, then put back by an undo",
         "byTask": {
-          "create_coupon": "Undo archives it while nobody has used it, else pauses it",
+          "create_coupon": "Undo archives it (its code stays reserved), or pauses it if already used",
           "change_coupon": "Undo puts it back while nobody has changed it since",
           "record_ad_spend": "Undo deletes this spend entry",
           "make_tracking_link": "Undo available for 10 min, until someone opens the link"
@@ -2515,7 +2520,9 @@
         "property_not_found": "That villa wasn’t found. Choose a villa from the list.",
         "invalid_transition": "That change isn’t possible from its current status.",
         "stale_link": "Someone changed this link just now. Check it and try again.",
-        "window_closed": "The time to undo this has passed."
+        "window_closed": "The time to undo this has passed.",
+        "campaign_archived": "This campaign is archived. Choose an open campaign.",
+        "link_archived": "Archived links can’t change. Make a new link instead."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

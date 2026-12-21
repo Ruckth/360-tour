@@ -1,13 +1,14 @@
 import { v } from 'convex/values';
 import type { Doc, Id, TableNames } from '../../../_generated/dataModel';
 import { marketingAccessForStaff, type StaffActor } from '../../../auth/model';
-import { currentRules, type MarketingActor } from '../../../marketing/model';
+import { currentRules, getMarketingRecord, type MarketingActor } from '../../../marketing/model';
 import type { MarketingPermission } from '../../../shared/marketingAccess';
 import { basisPointsToPercent, satangToBaht } from '../../../shared/money';
 import { normalizeCouponCode } from '../../../shared/offers';
 import { refuse } from '../../../shared/refuse';
-import type { CardValue, RecordOrigin } from '../../../shared/staffTasks';
-import type { StaffReadTool, TaskReadCtx } from '../task';
+import type { CardRow, CardValue, RecordOrigin } from '../../../shared/staffTasks';
+import { writeToolName, type StaffReadTool, type TaskReadCtx } from '../task';
+import type { StaffTaskUndo } from '../validators';
 
 /*
  * What the four Ask AI marketing tasks share (createCoupon, changeCoupon, recordAdSpend, makeTrackingLink): the person's
@@ -25,6 +26,28 @@ export async function marketingActorFor(ctx: Pick<TaskReadCtx, 'db'>, actor: Sta
   return access;
 }
 
+/** The coupon tasks' tool names as the AI sees them, for descriptions that point from one task to the other. */
+export const COUPON_TOOLS = {
+  create: writeToolName({ op: 'create', kind: 'create_coupon' }),
+  change: writeToolName({ op: 'update', kind: 'change_coupon' }),
+};
+
+/**
+ * The campaign a task names, refusing an archived one: every campaign picker on the Marketing screens hides those.
+ * Called at preview and again at Confirm, so a campaign archived in between refuses the card too.
+ */
+export async function openCampaign(ctx: Pick<TaskReadCtx, 'db'>, campaignId: Id<'marketingCampaigns'>): Promise<Doc<'marketingCampaigns'>> {
+  const campaign = await getMarketingRecord(ctx, 'marketingCampaigns', campaignId);
+  if (campaign.status === 'archived') refuse('campaign_archived', 'This campaign is archived. Choose an open campaign.');
+  return campaign;
+}
+
+/** A card's campaign row, and its status when it isn't live (a draft campaign, say). */
+export const campaignRows = (campaign: Doc<'marketingCampaigns'> | null): CardRow[] => [
+  { label: 'campaign', value: campaign ? text(campaign.name) : choice('none') },
+  ...(campaign && campaign.status !== 'active' ? [{ label: 'campaignStatus', value: choice(campaign.status) }] : []),
+];
+
 /** History written for a card names it: the record's change history links back to Ask AI. */
 export const askAiOrigin = (changeId: Id<'staffTaskChanges'>): RecordOrigin => ({ via: 'askAi', changeId });
 
@@ -37,6 +60,12 @@ export const count = (value: number): CardValue => ({ type: 'count', count: valu
 /** A coupon's discount as a card value: basis points or satang, as stored. */
 export const discountValue = (benefit: Doc<'couponVersions'>['benefit']): CardValue =>
   benefit.kind === 'percent' ? { type: 'percent', basisPoints: benefit.percent } : money(benefit.amount);
+
+/**
+ * The redo payload of an Undo that archived its coupon or link. Archived is final, so its time limit is the moment the
+ * Undo ran: undoEligibility reads that as no undo at all, and the card offers no Redo.
+ */
+export const closedRedo = (undo: StaffTaskUndo): StaffTaskUndo => ({ ...undo, until: Date.now() });
 
 /** An id the payload stored as text, for its table; refuses one that isn't (a payload never written by this task). */
 export function storedId<T extends TableNames>(ctx: Pick<TaskReadCtx, 'db'>, table: T, id: string): Id<T> {
@@ -53,7 +82,7 @@ const MAX_ROWS = 10;
 /** Campaigns read to find a name in: the newest few hundred, the same window as the campaign pickers. */
 const CAMPAIGN_SCAN = 200;
 const VILLA_SCAN = 100;
-/** Links read to find a name or short link in: the newest few hundred. */
+/** Staff links read to find a name or short link in: the newest few hundred (an exact short link is found however old). */
 const LINK_SCAN = 200;
 
 const queryArg = (search: Record<string, unknown>) => (typeof search.query === 'string' ? search.query.trim().slice(0, MAX_QUERY) : '');
@@ -82,13 +111,13 @@ async function findCoupons(ctx: TaskReadCtx, query: string) {
   };
 }
 
-/** Campaigns whose name, source or medium has the query, open ones first; all recent ones with no query. */
+/** Campaigns whose name, source or medium has the query, open ones first; all recent ones with no query. Never archived ones (the pickers hide them). */
 async function findCampaigns(ctx: TaskReadCtx, query: string) {
   const needle = query.toLowerCase();
   const rows = await ctx.db.query('marketingCampaigns').order('desc').take(CAMPAIGN_SCAN);
   const rank = (status: Doc<'marketingCampaigns'>['status']) => (status === 'active' ? 0 : status === 'draft' || status === 'paused' ? 1 : 2);
   const matches = rows
-    .filter(row => !needle || [row.name, row.source, row.medium].some(field => field.toLowerCase().includes(needle)))
+    .filter(row => row.status !== 'archived' && (!needle || [row.name, row.source, row.medium].some(field => field.toLowerCase().includes(needle))))
     .sort((a, b) => rank(a.status) - rank(b.status));
   return {
     more: matches.length > MAX_ROWS,
@@ -104,11 +133,22 @@ async function findVillas(ctx: TaskReadCtx, query: string) {
   return { villas: matches.slice(0, MAX_ROWS).map(row => ({ villa_slug: row.slug, name: row.name, public: row.status === 'active' })) };
 }
 
-/** Links whose name or short link has the query, newest first; the newest with no query. Says what each opens and suggests. */
+/** A query that could be a whole short link: lower-case letters, digits and hyphens, with or without its slash. */
+const SLUG_LIKE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Staff links (never partners') whose name or short link has the query, newest first; the newest with no query. A
+ * query that is a whole short link is also looked up exactly, however old the link. Says what each opens and suggests.
+ */
 async function findLinks(ctx: TaskReadCtx, query: string) {
   const needle = query.toLowerCase().replace(/^\//, '');
-  const rows = await ctx.db.query('marketingLinks').order('desc').take(LINK_SCAN);
-  const matches = rows.filter(row => !row.affiliateId && (!needle || row.name.toLowerCase().includes(needle) || row.slug.includes(needle)));
+  const exact = SLUG_LIKE.test(needle) ? await ctx.db.query('marketingLinks').withIndex('by_slug', q => q.eq('slug', needle)).unique() : null;
+  // Partner links have an affiliateId; reading only the ones without keeps many new partner links from hiding staff ones.
+  const recent = await ctx.db.query('marketingLinks').withIndex('by_affiliateId', q => q.eq('affiliateId', undefined)).order('desc').take(LINK_SCAN);
+  const matches = [
+    ...(exact && !exact.affiliateId ? [exact] : []),
+    ...recent.filter(row => row._id !== exact?._id && (!needle || row.name.toLowerCase().includes(needle) || row.slug.includes(needle))),
+  ];
   return {
     more: matches.length > MAX_ROWS,
     links: await Promise.all(matches.slice(0, MAX_ROWS).map(async row => {
@@ -142,7 +182,7 @@ export const findCouponsTool: StaffReadTool = {
 
 export const findCampaignsTool: StaffReadTool = {
   name: 'find_campaigns',
-  description: 'Finds marketing campaigns by name, source or medium (part of a word is enough), live ones first; with no query, the newest. Each row: campaign_id, name, status (draft, active = live, paused, ended, archived), source and medium. Up to 10; more true means there are others.',
+  description: 'Finds marketing campaigns by name, source or medium (part of a word is enough), live ones first; with no query, the newest. Each row: campaign_id, name, status (draft, active = live, paused, ended), source and medium. Archived campaigns are never listed. Up to 10; more true means there are others.',
   annotations: READ_FLAGS,
   args: searchArgs,
   toolParameters: searchParameters('Part of a campaign name, source or medium, e.g. Songkran or instagram.'),
@@ -166,7 +206,7 @@ export const findVillasTool: StaffReadTool = {
 
 export const findLinksTool: StaffReadTool = {
   name: 'find_links',
-  description: 'Finds tracking links by name or short link (part of it is enough), newest first; with no query, the newest. Each row: short_link, name, status (draft, active = live, paused, archived), campaign, opens, coupon and times_opened. Up to 10; more true means there are others. Use it to see whether a link already exists before making one.',
+  description: 'Finds tracking links by name or short link (part of it is enough), newest first; with no query, the newest. A whole short link (e.g. /songkran-ig) is found however old. Partner links are never listed. Each row: short_link, name, status (draft, active = live, paused, archived), campaign, opens, coupon and times_opened. Up to 10; more true means there are others. Use it to see whether a link already exists before making one.',
   annotations: READ_FLAGS,
   args: searchArgs,
   toolParameters: searchParameters('Part of a link name or short link, e.g. instagram.'),

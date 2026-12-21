@@ -2345,7 +2345,8 @@
         "villaPage": "Quale villa",
         "linkCoupon": "Coupon suggerito",
         "linkStatus": "Stato del link",
-        "whyDraft": "Perché una bozza"
+        "whyDraft": "Perché una bozza",
+        "campaignStatus": "Stato della campagna"
       },
       "values": {
         "none": "nessuno",
@@ -2379,7 +2380,8 @@
           "villaPage": "Pagina di una villa",
           "spaMenu": "Menù della spa",
           "noPublishRight": "Il tuo accesso marketing salva solo bozze",
-          "villaHidden": "La villa non è ancora sul sito"
+          "villaHidden": "La villa non è ancora sul sito",
+          "ended": "Terminata"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "Da",
-          "to": "A"
+          "to": "A",
+          "copy": "Copia {value}",
+          "copied": "Link copiato",
+          "copyFailed": "Impossibile copiare. Seleziona il link e copialo a mano."
         },
         "runsAsYou": "Viene eseguita a tuo nome (titolare)",
         "runsAsOther": "Viene eseguita a nome di {name} (titolare)",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "Annullato, poi ripristinato con una ripetizione",
         "putBackByUndo": "Annullato, poi ripristinato con un annullamento",
         "byTask": {
-          "create_coupon": "Annulla lo archivia se nessuno l’ha usato, altrimenti lo mette in pausa",
+          "create_coupon": "Annulla lo archivia (il codice resta riservato) o lo mette in pausa se è già stato usato",
           "change_coupon": "Annulla lo ripristina finché nessuno l’ha modificato da allora",
           "record_ad_spend": "Annulla elimina questa voce di spesa",
           "make_tracking_link": "Annullabile per 10 min, finché qualcuno non apre il link"
@@ -2515,7 +2520,9 @@
         "property_not_found": "Villa non trovata. Scegli una villa dall’elenco.",
         "invalid_transition": "Questa modifica non è possibile dallo stato attuale.",
         "stale_link": "Qualcuno ha appena modificato questo link. Controllalo e riprova.",
-        "window_closed": "Il tempo per annullare è scaduto."
+        "window_closed": "Il tempo per annullare è scaduto.",
+        "campaign_archived": "Questa campagna è archiviata. Scegli una campagna non archiviata.",
+        "link_archived": "I link archiviati non si possono modificare. Crea invece un nuovo link."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."

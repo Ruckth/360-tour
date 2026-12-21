@@ -10,6 +10,9 @@ import { registerFixtureFunctions } from "./convex-mock";
  *   scenario=mq-ad-spend        "Record ad spend": ฿18,450 of Meta ads for Songkran 2027, last 7 days
  *   scenario=mq-tracking-link   "Make a tracking link": Instagram bio · Songkran, opening Mossbell Pool Villa with SONGKRAN15
  *   state=waiting|done|undone   the card waiting for Confirm (default), done with Undo on, or undone with its undo card
+ *                               (an undo that archived, as the coupon's does, has no Redo: archived is final)
+ *   state=refused-archived      (mq-coupon-create, mq-ad-spend, mq-tracking-link) the card for Loy Krathong 2026, an ended
+ *                               campaign archived before Confirm: it went stale with the archived-campaign refusal
  * The Tasks menu lists the four tasks with their forms on the Marketing lists below; Prepare, Confirm and Undo answer
  * with each task's own rows, so a capture can go waiting → Confirm → Undo → Confirm. With chat=1 a sent message gets
  * the scenario's card.
@@ -147,12 +150,20 @@ export function setUpMarketingScenario(scenario: string | null, state: string | 
   const task = TASKS.find((candidate) => candidate.kind === script.kind)!;
   const card = (over: Partial<AskAiChange>) => make({ kind: script.kind, op: task.op, undo: { kind: "reverse" }, rows: script.rows, args: script.args, ...over });
   const at = now - 6 * MIN;
-  if (state === "done") {
+  // Archived is final: the server leaves an Undo that archived no Redo (its payload is closed from the moment it ran).
+  const noRedo = script.undoResult.some((row) => row.value.type === "choice" && row.value.choice === "archived");
+  const redo = noRedo ? { undoable: false, undoRefusal: { reasonKey: "irreversible" } } : { undoable: true };
+  const campaignAt = script.rows.findIndex((row) => row.label === "campaign");
+  if (state === "refused-archived" && campaignAt >= 0) {
+    const rows = [...script.rows];
+    rows.splice(campaignAt, 1, { label: "campaign", value: text("Loy Krathong 2026") }, { label: "campaignStatus", value: choice("ended") });
+    store.push(card({ id: "fx-mq-refused", status: "stale", createdAt: now - 4 * MIN, expiresAt: now + 6 * MIN, resolvedAt: now - MIN, rows, refusal: { reasonKey: "campaign_archived" } }));
+  } else if (state === "done") {
     store.push(card({ id: "fx-mq-done", status: "confirmed", createdAt: at - MIN, resolvedAt: at, result: script.result, undoable: true }));
   } else if (state === "undone") {
     store.push(
       card({ id: "fx-mq-undone", status: "confirmed", createdAt: at - 3 * MIN, resolvedAt: at - 2 * MIN, result: script.result, undoneBy: "fx-mq-undo" }),
-      card({ id: "fx-mq-undo", status: "confirmed", createdAt: at - MIN, resolvedAt: at, undoOf: "fx-mq-undone", rows: script.undoRows, args: null, result: script.undoResult, undoable: true }),
+      card({ id: "fx-mq-undo", status: "confirmed", createdAt: at - MIN, resolvedAt: at, undoOf: "fx-mq-undone", rows: script.undoRows, args: null, result: script.undoResult, ...redo }),
     );
   } else {
     store.push(card({ id: "fx-mq-waiting", status: "pending", createdAt: now - MIN, expiresAt: now + 9 * MIN }));
@@ -188,7 +199,7 @@ export function setUpMarketingScenario(scenario: string | null, state: string | 
         const target = store.find((change) => change.id === changeId)!;
         const result = target.kind !== script.kind ? [{ label: "resumedEmails", value: { type: "count" as const, count: 37 } }]
           : target.undoOf ? script.undoResult : script.result;
-        settle(changeId, "confirmed", { resolvedAt: Date.now(), result, undoable: target.undo.kind === "reverse" });
+        settle(changeId, "confirmed", { resolvedAt: Date.now(), result, ...(target.undoOf && target.kind === script.kind ? redo : { undoable: target.undo.kind === "reverse" }) });
         if (target.undoOf) settle(target.undoOf, "confirmed", { undoneBy: changeId, undoable: false });
         return null;
       },

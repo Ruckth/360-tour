@@ -31,11 +31,6 @@ function undoPolicy(undo: ChangeView["card"]["undo"]): UndoPolicy {
   }
 }
 
-/** A task's own shorter Undo window (a tracking link's 10 minutes) reads as that, not as the 30-day window. */
-function undoRefusalKey(reason: string, view: Pick<ChangeView, "undo">, now: number): string {
-  return reason === "window_passed" && view.undo?.until !== undefined && now >= view.undo.until ? "window_closed" : reason;
-}
-
 /**
  * One change as the server shows it to this person, as the page's view-model. Whether Undo is open is the shared
  * `undoEligibility` rule run here on the server's fields and the browser's clock (the server enforces it again).
@@ -73,7 +68,7 @@ export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, no
     undoChain: view.undoChain,
     undo: undoPolicy(card.undo),
     undoable: eligibility.ok,
-    undoRefusal: eligibility.ok ? null : { reasonKey: undoRefusalKey(eligibility.reason, view, now) },
+    undoRefusal: eligibility.ok ? null : { reasonKey: eligibility.reason },
     cancelReason: view.cancelReason ?? null,
     refusal: view.refusal ? { reasonKey: view.refusal } : null,
     typed: view.typed ? { fieldKey: view.typed.labelKey, expected: view.typed.expected } : null,

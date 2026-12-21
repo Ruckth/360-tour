@@ -12,13 +12,14 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import { couponReverse, lastDay, takeDownUndo } from './couponUndo';
-import { askAiOrigin, choice, discountValue, findCampaignsTool, marketingActorFor, text } from './marketingParts';
+import { askAiOrigin, campaignRows, choice, COUPON_TOOLS, discountValue, findCampaignsTool, marketingActorFor, openCampaign, text } from './marketingParts';
 
 /**
  * Ask AI task: create a coupon with a code, a % or ฿ discount, what it applies to, an optional last booking day and an
  * optional campaign. It is the coupon builder's own save (saveCoupon), then its publish (setCouponStatus → live) for a
  * person with the publish right, as "Save & publish" does; without it the coupon is saved as a draft and the card says
- * so. Undo archives it while nobody has used it, else pauses it (couponUndo.ts), and the undo card says which.
+ * so. Undo archives it while nobody has used it (its code stays taken), else pauses it (couponUndo.ts), and the undo
+ * card says which.
  */
 
 const KIND = 'create_coupon';
@@ -58,7 +59,7 @@ async function review(ctx: TaskReadCtx, actor: StaffActor, request: Args): Promi
   const rules = normalizeRuleTargets({ benefit, scope: SCOPES[request.applies_to], ...(bookTo ? { bookTo } : {}) });
   validateRules(rules);
   await requireFreeCouponCode(ctx, code);
-  const campaign = request.campaign_id ? await getMarketingRecord(ctx, 'marketingCampaigns', request.campaign_id) : null;
+  const campaign = request.campaign_id ? await openCampaign(ctx, request.campaign_id) : null;
   return { code, rules, campaign, publish: admin.capabilities.publish };
 }
 
@@ -68,7 +69,7 @@ function previewRows({ code, rules, campaign, publish }: Reviewed, appliesTo: Ar
     { label: 'discount', value: discountValue(rules.benefit) },
     { label: 'appliesTo', value: choice(appliesTo) },
     { label: 'couponEnds', value: lastDay(rules.bookTo) },
-    { label: 'campaign', value: campaign ? text(campaign.name) : choice('none') },
+    ...campaignRows(campaign),
     { label: 'couponStatus', value: choice(publish ? 'active' : 'draft') },
   ];
 }
@@ -85,7 +86,7 @@ export const createCoupon = defineStaffTask({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   offeredToAi: true,
   description: 'Create a coupon code guests type at booking: a percent or baht discount on stays, spa or both, with an optional last booking day and campaign (find it with find_campaigns). It goes live at once. A percent over 100 is read as baht.',
-  notFor: 'Only makes a new coupon; to pause, resume, extend or end an existing one use change_coupon.',
+  notFor: `Only makes a new coupon; to pause, resume, extend or end an existing one use ${COUPON_TOOLS.change}.`,
   args,
   toolParameters: {
     type: 'object',

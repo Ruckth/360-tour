@@ -2345,7 +2345,8 @@
         "villaPage": "Quelle villa",
         "linkCoupon": "Coupon suggéré",
         "linkStatus": "Statut du lien",
-        "whyDraft": "Pourquoi un brouillon"
+        "whyDraft": "Pourquoi un brouillon",
+        "campaignStatus": "Statut de la campagne"
       },
       "values": {
         "none": "aucun",
@@ -2379,7 +2380,8 @@
           "villaPage": "Page d’une villa",
           "spaMenu": "Carte du spa",
           "noPublishRight": "Votre accès marketing n’enregistre que des brouillons",
-          "villaHidden": "La villa n’est pas encore sur le site"
+          "villaHidden": "La villa n’est pas encore sur le site",
+          "ended": "Terminée"
         }
       },
       "badges": {
@@ -2399,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "De",
-          "to": "À"
+          "to": "À",
+          "copy": "Copier {value}",
+          "copied": "Lien copié",
+          "copyFailed": "Copie impossible. Sélectionnez le lien et copiez-le à la main."
         },
         "runsAsYou": "S’exécute en votre nom (propriétaire)",
         "runsAsOther": "S’exécute au nom de {name} (propriétaire)",
@@ -2457,7 +2462,7 @@
         "putBackByRedo": "Annulé, puis rétabli",
         "putBackByUndo": "Annulé, puis rétabli par une annulation",
         "byTask": {
-          "create_coupon": "Annuler l’archive tant que personne ne l’a utilisé, sinon le met en pause",
+          "create_coupon": "Annuler l’archive (son code reste réservé), ou le met en pause s’il a déjà servi",
           "change_coupon": "Annuler le rétablit tant que personne ne l’a modifié depuis",
           "record_ad_spend": "Annuler supprime cette entrée de dépense",
           "make_tracking_link": "Annulation possible pendant 10 min, jusqu’à ce que quelqu’un ouvre le lien"
@@ -2515,7 +2520,9 @@
         "property_not_found": "Cette villa est introuvable. Choisissez une villa dans la liste.",
         "invalid_transition": "Ce changement n’est pas possible depuis son statut actuel.",
         "stale_link": "Quelqu’un vient de modifier ce lien. Vérifiez-le et réessayez.",
-        "window_closed": "Le délai pour annuler est passé."
+        "window_closed": "Le délai pour annuler est passé.",
+        "campaign_archived": "Cette campagne est archivée. Choisissez une campagne non archivée.",
+        "link_archived": "Un lien archivé ne peut pas changer. Créez plutôt un nouveau lien."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."

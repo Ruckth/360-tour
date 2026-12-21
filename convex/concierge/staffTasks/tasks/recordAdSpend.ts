@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, StaffActor } from '../../../auth/model';
-import { deleteSpendEntry, getMarketingRecord, saveSpendEntry } from '../../../marketing/model';
+import { deleteSpendEntry, saveSpendEntry } from '../../../marketing/model';
 import { MAX_SPEND_AMOUNT, validateSpend } from '../../../shared/marketingReport';
 import { bahtToSatang } from '../../../shared/money';
 import { refuse } from '../../../shared/refuse';
@@ -11,7 +11,7 @@ import { resortTodayIso } from '../../../shared/time';
 import { refuseChangedSince } from '../lifecycle';
 import { defineStaffTask, readOnlyCtx, type RunMeta, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { askAiOrigin, choice, date, marketingActorFor, money, storedId, text } from './marketingParts';
+import { askAiOrigin, campaignRows, choice, date, findCampaignsTool, marketingActorFor, money, openCampaign, storedId, text } from './marketingParts';
 
 /**
  * Ask AI task: record what an ad campaign cost, for a date range: the spend dialog's own write (saveSpend) with its
@@ -36,7 +36,7 @@ type Entry = { campaign: Doc<'marketingCampaigns'>; amount: number; from: string
 /** The entry the card would record, checked by the dialog's own rule (validateSpend). */
 async function review(ctx: TaskReadCtx, actor: StaffActor, request: Args): Promise<Entry> {
   await marketingActorFor(ctx, actor, 'spend');
-  const campaign = await getMarketingRecord(ctx, 'marketingCampaigns', request.campaign_id);
+  const campaign = await openCampaign(ctx, request.campaign_id);
   // validateSpend has the last word; this only keeps the satang conversion in range.
   if (!Number.isFinite(request.amount_baht) || request.amount_baht <= 0) refuse('invalid_spend', 'Enter a positive amount with at most two decimals.');
   if (request.amount_baht > MAX_SPEND_AMOUNT / 100) refuse('invalid_spend', 'That amount is too large.');
@@ -55,12 +55,15 @@ async function review(ctx: TaskReadCtx, actor: StaffActor, request: Args): Promi
 }
 
 const entryRows = (entry: Pick<Entry, 'amount' | 'from' | 'to' | 'note'>, campaign: Doc<'marketingCampaigns'> | null): CardRow[] => [
-  { label: 'campaign', value: campaign ? text(campaign.name) : choice('none') },
+  ...campaignRows(campaign),
   { label: 'adSpend', value: money(entry.amount) },
   { label: 'spendFrom', value: date(entry.from) },
   { label: 'spendTo', value: date(entry.to) },
   ...(entry.note ? [{ label: 'spendNote', value: text(entry.note) }] : []),
 ];
+
+/** What a done card keeps of an entry: its campaign and amount. */
+const doneRows = (rows: CardRow[]) => rows.filter(row => row.label === 'campaign' || row.label === 'adSpend');
 
 const expectOf = (entry: Entry): TaskExpect => ({ campaignId: entry.campaign._id, amount: entry.amount, from: entry.from, to: entry.to });
 
@@ -93,8 +96,8 @@ async function reviewUndo(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUn
   const kind = undo.createdIds?.includes(target.id) ? 'delete' : 'recordAgain';
   // Delete an entry still as recorded; record again one still deleted (its campaign must still be there).
   if ((kind === 'delete') !== (row.deletedAt === undefined)) refuseChangedSince();
-  const campaign = await ctx.db.get(row.campaignId);
-  if (kind === 'recordAgain' && !campaign) refuse('campaign_not_found', 'Campaign not found. Refresh and choose an existing campaign.');
+  // Recording again needs the campaign still open, as a new entry would.
+  const campaign = kind === 'recordAgain' ? await openCampaign(ctx, row.campaignId) : await ctx.db.get(row.campaignId);
   return { kind, row, campaign };
 }
 
@@ -128,7 +131,7 @@ export const recordAdSpend = defineStaffTask({
     required: ['campaign_id', 'amount_baht', 'range'],
     additionalProperties: false,
   },
-  readTools: [],
+  readTools: [findCampaignsTool],
   async preview(ctx, actor, request) {
     const entry = await review(ctx, actor, request);
     return { rows: entryRows(entry, entry.campaign), expect: expectOf(entry) };
@@ -139,7 +142,7 @@ export const recordAdSpend = defineStaffTask({
   async run(ctx, actor, request, _expect, { changeId }) {
     const { campaign, ...entry } = await review(readOnlyCtx(ctx), actor, request);
     const row = await record(ctx, actor, { ...entry, campaignId: campaign._id }, changeId);
-    return { result: { rows: entryRows(row, campaign).slice(0, 2) }, undo: deleteUndo(row) };
+    return { result: { rows: doneRows(entryRows(row, campaign)) }, undo: deleteUndo(row) };
   },
   reverse: {
     async preview(ctx, actor, undo) {
@@ -154,10 +157,10 @@ export const recordAdSpend = defineStaffTask({
         await deleteSpendEntry(ctx, admin, row._id, askAiOrigin(changeId));
         const deleted = await ctx.db.get(row._id);
         if (!deleted) refuse('not_found', 'Spend entry not found.');
-        return { result: { rows: stepRows(step).slice(0, 2).concat({ label: 'spendEntry', value: choice('deleted') }) }, undo: recordAgainUndo(deleted) };
+        return { result: { rows: doneRows(stepRows(step)).concat({ label: 'spendEntry', value: choice('deleted') }) }, undo: recordAgainUndo(deleted) };
       }
       const again = await record(ctx, actor, { campaignId: row.campaignId, amount: row.amount, from: row.from, to: row.to, ...(row.note ? { note: row.note } : {}) }, changeId);
-      return { result: { rows: entryRows(again, campaign).slice(0, 2).concat({ label: 'spendEntry', value: choice('recorded') }) }, undo: deleteUndo(again) };
+      return { result: { rows: doneRows(entryRows(again, campaign)).concat({ label: 'spendEntry', value: choice('recorded') }) }, undo: deleteUndo(again) };
     },
   },
 });

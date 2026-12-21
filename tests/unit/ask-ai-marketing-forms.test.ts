@@ -208,11 +208,16 @@ describe("marketing cards", () => {
     expect(text()).toContain("Discount12.5%");
     expect(text()).toContain("Applies toVilla stays");
     expect(text()).toContain("Coupon statusLive");
-    expect(text()).toContain("Undo archives it while nobody has used it, else pauses it");
+    expect(text()).toContain("Undo archives it (its code stays reserved), or pauses it if already used");
     await card(change({}), th, "th");
     expect(text()).toContain("สร้างคูปอง");
     expect(text()).toContain("ใช้งานอยู่");
-    expect(text()).toContain("ย้อนกลับจะเก็บถาวรถ้ายังไม่มีใครใช้");
+    expect(text()).toContain("ย้อนกลับจะเก็บถาวร (โค้ดนี้ยังถูกจองไว้)");
+  });
+
+  it("says a campaign's status when it isn't live", async () => {
+    await card(change({ rows: [{ label: "campaign", value: { type: "text", text: "Loy Krathong 2026" } }, { label: "campaignStatus", value: { type: "choice", choice: "ended" } }] }));
+    expect(text()).toContain("Campaign statusEnded");
   });
 
   it("a tracking link says its 10 minutes, and once they pass says so instead of the 30-day window", async () => {
@@ -222,5 +227,24 @@ describe("marketing cards", () => {
     await card({ ...link, status: "confirmed", resolvedAt: NOW - 11 * 60_000, undoRefusal: { reasonKey: "window_closed" } });
     expect(text()).toContain("The time to undo this has passed.");
     expect(text()).not.toContain("30-day");
+  });
+
+  it("a done tracking link card copies the live link's full address; a waiting or draft one has nothing to copy", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const rows = (status: string) => [{ label: "shortLink", value: { type: "text" as const, text: "/instagram-bio-songkran" } }, { label: "linkStatus", value: { type: "choice" as const, choice: status } }];
+    const link = change({ kind: "make_tracking_link", rows: rows("active") });
+    const copy = () => document.querySelector<HTMLButtonElement>('button[aria-label="Copy /instagram-bio-songkran"]');
+    await card(link);
+    expect(copy()).toBeNull();
+    await card({ ...link, status: "confirmed", resolvedAt: NOW - 60_000, undoable: true, result: rows("active") });
+    await act(async () => copy()!.click());
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/instagram-bio-songkran`);
+    expect(text()).toContain("Link copied");
+    await card({ ...link, status: "confirmed", resolvedAt: NOW - 60_000, undoable: true, result: rows("draft") });
+    expect(copy()).toBeNull();
+    // Thai words for the button and what a screen reader hears.
+    await card({ ...link, status: "confirmed", resolvedAt: NOW - 60_000, undoable: true, result: rows("active") }, th, "th");
+    expect(document.querySelector('button[aria-label="คัดลอก /instagram-bio-songkran"]')).not.toBeNull();
   });
 });

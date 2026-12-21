@@ -7,7 +7,7 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import type { TaskExpect } from '../validators';
 import { bookToUndo, couponReverse, lastDay, statusUndo } from './couponUndo';
-import { askAiOrigin, choice, findCouponsTool, marketingActorFor, text } from './marketingParts';
+import { askAiOrigin, choice, COUPON_TOOLS, findCouponsTool, marketingActorFor, text } from './marketingParts';
 
 /**
  * Ask AI task: pause, resume, extend (7 or 30 days) or end today one coupon: the Coupons list's quick actions, through
@@ -67,7 +67,7 @@ export const changeCoupon = defineStaffTask({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   offeredToAi: true,
   description: 'Change one coupon: pause it, resume it, extend its last booking day by 7 or 30 days (from today if it already closed), or end it today. Find the coupon with find_coupons first. If more than one coupon matches, ask the owner which.',
-  notFor: 'Never changes a coupon\'s discount, code or other rules, and never makes a new coupon (create_coupon does).',
+  notFor: `Never changes a coupon's discount, code or other rules, and never makes a new coupon (${COUPON_TOOLS.create} does).`,
   args,
   toolParameters: {
     type: 'object',

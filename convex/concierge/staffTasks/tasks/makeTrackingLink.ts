@@ -10,7 +10,9 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { refuseChangedSince, UNDO_REFUSAL_MESSAGES } from '../lifecycle';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { askAiOrigin, choice, findLinksTool, findVillasTool, marketingActorFor, storedId, text } from './marketingParts';
+import {
+  askAiOrigin, campaignRows, choice, closedRedo, findCampaignsTool, findCouponsTool, findLinksTool, findVillasTool, marketingActorFor, openCampaign, storedId, text,
+} from './marketingParts';
 
 /**
  * Ask AI task: make a tracking link for an existing campaign that opens the booking page, a villa page or the spa menu,
@@ -18,7 +20,8 @@ import { askAiOrigin, choice, findLinksTool, findVillasTool, marketingActorFor, 
  * person with the publish right, otherwise a draft, and the card says which and why. Its short link comes from its
  * name, numbered -2, -3 … when taken (shared/linkSlugs, the form's rule; the server's slug check decides).
  * Undo takes a live link back to draft by the Links screen's own rule (setLinkStatus, undoToDraft.wentLive): within
- * 10 minutes, with no change since and before anyone opened it. A draft link is archived instead.
+ * 10 minutes, with no change since and before anyone opened it. A draft link is archived instead, and an archived link
+ * can't change again, so that Undo has no Redo.
  */
 
 const KIND = 'make_tracking_link';
@@ -67,7 +70,7 @@ async function review(ctx: TaskReadCtx, actor: StaffActor, request: Args): Promi
   const admin = await marketingActorFor(ctx, actor, 'draft');
   const name = request.name.trim();
   if (!name || name.length > MAX_NAME) refuse('invalid_args', `Give the link a name staff will recognise, up to ${MAX_NAME} characters.`);
-  const campaign = await getMarketingRecord(ctx, 'marketingCampaigns', request.campaign_id);
+  const campaign = await openCampaign(ctx, request.campaign_id);
   const coupon = request.coupon_id ? await getMarketingRecord(ctx, 'coupons', request.coupon_id) : null;
   let villa: Doc<'properties'> | null = null;
   let destination: Reviewed['destination'] = request.opens === 'booking' ? { kind: 'booking' } : { kind: 'services' };
@@ -91,7 +94,7 @@ function previewRows(reviewed: Reviewed, opens: Args['opens']): CardRow[] {
   return [
     { label: 'linkName', value: text(reviewed.name) },
     { label: 'shortLink', value: text(`/${reviewed.slug}`) },
-    { label: 'campaign', value: text(reviewed.campaign.name) },
+    ...campaignRows(reviewed.campaign),
     { label: 'linkOpens', value: choice(OPENS[opens]) },
     ...(reviewed.villa ? [{ label: 'villaPage', value: text(reviewed.villa.name) }] : []),
     { label: 'linkCoupon', value: reviewed.coupon ? text(reviewed.coupon.code) : choice('none') },
@@ -115,13 +118,14 @@ async function reviewUndo(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUn
   if (undo.targets.length !== 1 || target.table !== 'marketingLinks') refuse('invalid_args', 'This undo does not match its change.');
   const link = await ctx.db.get(storedId(ctx, 'marketingLinks', target.id));
   if (!link || link.updatedAt !== target.revisionAfter) refuseChangedSince();
+  if (link.status === 'archived') refuse('link_archived', 'Archived links can’t change. Make a new link instead.');
   const created = undo.createdIds?.includes(target.id) === true;
   const before = target.before.status;
   const to = created ? (link.status === 'draft' ? 'archived' : 'draft')
     : before === 'draft' || before === 'active' || before === 'paused' || before === 'archived' ? before : refuse('invalid_args', 'This undo does not match its change.');
   if (to === 'draft' && link.status !== 'draft' && !await linkBackToDraft(ctx, link, Date.now())) {
     if (link.opens > 0) refuse('link_opened', 'Someone already opened this link, so it stays live. Pause or archive it instead.');
-    if (created) refuse('window_passed', UNDO_REFUSAL_MESSAGES.window_passed);
+    if (created) refuse('window_closed', UNDO_REFUSAL_MESSAGES.window_closed);
     refuse('link_stays_live', 'A link cannot return to draft once it was published this way. Pause or archive it instead.');
   }
   if (to === 'active') await validateLinkDestination(ctx, link.destination, true);
@@ -158,7 +162,7 @@ export const makeTrackingLink = defineStaffTask({
     required: ['name', 'campaign_id', 'opens'],
     additionalProperties: false,
   },
-  readTools: [findVillasTool, findLinksTool],
+  readTools: [findCampaignsTool, findVillasTool, findCouponsTool, findLinksTool],
   async preview(ctx, actor, request) {
     const reviewed = await review(ctx, actor, request);
     return { rows: previewRows(reviewed, request.opens), expect: expectOf(reviewed) };
@@ -190,9 +194,10 @@ export const makeTrackingLink = defineStaffTask({
       const admin = await marketingActorFor(ctx, actor, 'publish');
       await setLinkStatusFor(ctx, admin, { linkId: step.link._id, status: step.to, expectedStatus: step.link.status }, askAiOrigin(changeId));
       const after = await getMarketingRecord(ctx, 'marketingLinks', step.link._id);
+      const redo: StaffTaskUndo = { type: 'fields', targets: [{ table: 'marketingLinks', id: after._id, revisionAfter: after.updatedAt, before: { status: step.link.status } }] };
       return {
         result: { rows: [{ label: 'shortLink', value: text(`/${after.slug}`) }, { label: 'linkStatus', value: choice(after.status) }] },
-        undo: { type: 'fields', targets: [{ table: 'marketingLinks', id: after._id, revisionAfter: after.updatedAt, before: { status: step.link.status } }] },
+        undo: after.status === 'archived' ? closedRedo(redo) : redo,
       };
     },
   },

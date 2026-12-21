@@ -182,7 +182,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       <CardHeader titleId={titleId} change={change} state={state} now={now} format={format} />
       <div id={messageId}>
         <ChangeRows rows={change.rows} />
-        {outcomeRows?.length ? <div className="border-t border-border"><ChangeRows rows={outcomeRows} /></div> : null}
+        {outcomeRows?.length ? <div className="border-t border-border"><ChangeRows rows={outcomeRows} copyLink={state === "output-available"} /></div> : null}
         {state === "running" ? (
           <p ref={working} tabIndex={-1} role="status" className="flex items-center gap-2 rounded px-3 pb-2.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Spinner aria-hidden className="size-3.5" />

@@ -48,6 +48,8 @@ async function setup() {
   await villa('mossbell', 'Mossbell Pool Villa', 'active');
   await villa('teak-house', 'Teak House', 'draft');
   const campaignId = await owner.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'Songkran 2027', source: 'instagram', medium: 'social' });
+  // Live, as a campaign being promoted is; the cards say a campaign's status only when it isn't.
+  await owner.mutation(api.marketing.commands.setCampaignStatus.setCampaignStatus, { campaignId, status: 'active' });
   const prepare = (kind: string, args: Record<string, unknown>) =>
     owner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind, args } as never });
   const confirm = (changeId: Id<'staffTaskChanges'>) => owner.mutation(api.concierge.staffTasks.changes.confirm, { changeId });
@@ -110,8 +112,10 @@ describe('Ask AI marketing: create_coupon', () => {
     expect(back.card.rows).toEqual([{ label: 'couponCode', value: text('SONGKRAN15') }, { label: 'couponStatus', before: choice('active'), value: choice('archived') }]);
     expect(await s.confirm(back.changeId)).toMatchObject({ status: 'confirmed' });
     expect((await s.t.run(ctx => ctx.db.get(coupon._id)))?.status).toBe('archived');
-    // An archived coupon can't come back: the redo says why.
-    await expect(s.undo(back.changeId)).rejects.toEqual(refusal('coupon_archived'));
+    // An archived coupon can't come back, so that Undo offers no Redo: its payload is closed from the moment it ran.
+    const undone = (await s.owner.query(api.concierge.staffTasks.changes.get, { changeId: back.changeId }))!;
+    expect(undone.undo?.until).toBe(undone.resolvedAt);
+    await expect(s.undo(back.changeId)).rejects.toEqual(refusal('irreversible'));
   });
 
   it('pauses a new coupon guests already used instead of archiving it, says why, and a redo resumes it', async () => {
@@ -313,7 +317,7 @@ describe('Ask AI marketing: make_tracking_link', () => {
     await expect(s.undo(opened.changeId)).rejects.toEqual(refusal('link_opened'));
     const late = await s.run('make_tracking_link', { ...linkArgs(s.campaignId), name: 'LINE OA · Songkran' });
     vi.setSystemTime(NOW + UNDO_TO_DRAFT_MS + 1);
-    await expect(s.undo(late.changeId)).rejects.toEqual(refusal('window_passed'));
+    await expect(s.undo(late.changeId)).rejects.toEqual(refusal('window_closed'));
   });
 
   it('opens a villa or the spa menu with a coupon, and saves a draft for a hidden villa or without the publish right', async () => {
@@ -342,6 +346,21 @@ describe('Ask AI marketing: make_tracking_link', () => {
     expect(preview.rows.slice(-2)).toEqual([{ label: 'linkStatus', value: choice('draft') }, { label: 'whyDraft', value: choice('noPublishRight') }]);
     const finance = await s.staffWith('finance');
     await expect(s.read(ctx => makeTrackingLink.preview(ctx, finance, linkArgs(s.campaignId) as never))).rejects.toEqual(refusal('not_authorized'));
+  });
+
+  it('archives a draft link on Undo with no Redo after it, and refuses to move an archived link', async () => {
+    const s = await setup();
+    const hidden = await s.run('make_tracking_link', { name: 'Teak House launch', campaign_id: s.campaignId, opens: 'villa', villa_slug: 'teak-house' });
+    const back = await s.undo(hidden.changeId);
+    expect(await s.confirm(back.changeId)).toMatchObject({ status: 'confirmed', result: { rows: [expect.anything(), { label: 'linkStatus', value: choice('archived') }] } });
+    // Archived is final: the Undo's own payload is closed from the moment it ran, so there is no Redo to offer.
+    const undone = (await s.owner.query(api.concierge.staffTasks.changes.get, { changeId: back.changeId }))!;
+    expect(undone.undo?.until).toBe(undone.resolvedAt);
+    await expect(s.undo(back.changeId)).rejects.toEqual(refusal('irreversible'));
+    // Were that payload used anyway, the archived link refuses by name, not as a link that stays live.
+    const payload = (await s.t.run(ctx => ctx.db.get(back.changeId)))!.undo!;
+    const reverse = makeTrackingLink.reverse!;
+    await expect(s.read(ctx => reverse.preview(ctx, s.ownerActor, payload))).rejects.toEqual(refusal('link_archived'));
   });
 
   it('gives a Thai name a fallback short link that stays the same between preview and Confirm', async () => {
@@ -379,5 +398,88 @@ describe('Ask AI marketing: read tools', () => {
     await expect(s.read(ctx => lookup(findCouponsTool)(ctx, viewer, {}))).resolves.toMatchObject({ coupons: expect.any(Array) });
     const noGrant = { ...s.ownerActor, role: 'manager', tokenIdentifier: 'issuer|nobody' } as StaffActor;
     await expect(s.read(ctx => lookup(findCampaignsTool)(ctx, noGrant, {}))).rejects.toEqual(refusal('not_authorized'));
+  });
+});
+
+describe('Ask AI marketing: campaigns', () => {
+  const requests = [
+    ['create_coupon', (id: Id<'marketingCampaigns'>) => couponArgs(id)],
+    ['record_ad_spend', (id: Id<'marketingCampaigns'>) => ({ campaign_id: id, amount_baht: 900, range: 'yesterday' })],
+    ['make_tracking_link', (id: Id<'marketingCampaigns'>) => ({ name: 'Loy Krathong FB', campaign_id: id, opens: 'booking' })],
+  ] as const;
+
+  it('says a campaign\'s status when it is not live', async () => {
+    const s = await setup();
+    const draftId = await s.owner.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'Loy Krathong 2027', source: 'facebook', medium: 'paid' });
+    for (const [kind, args] of requests) {
+      const { card } = await s.prepare(kind, args(draftId));
+      const at = card.rows.findIndex(row => row.label === 'campaign');
+      expect(card.rows.slice(at, at + 2), kind).toEqual([{ label: 'campaign', value: text('Loy Krathong 2027') }, { label: 'campaignStatus', value: choice('draft') }]);
+    }
+    // A live campaign needs no word about it.
+    const { card } = await s.prepare('record_ad_spend', requests[1][1](s.campaignId));
+    expect(card.rows.map(row => row.label)).not.toContain('campaignStatus');
+  });
+
+  it('refuses an archived campaign at preview, and at Confirm when it was archived after the card', async () => {
+    const s = await setup();
+    const status = (campaignId: Id<'marketingCampaigns'>, to: 'active' | 'ended' | 'archived') =>
+      s.owner.mutation(api.marketing.commands.setCampaignStatus.setCampaignStatus, { campaignId, status: to });
+    const loyId = await s.owner.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'Loy Krathong 2026', source: 'facebook', medium: 'paid' });
+    await status(loyId, 'active');
+    await status(loyId, 'ended');
+    for (const [kind, args] of requests) {
+      // Ended is still open (the card says so); archived between the card and Confirm, it goes stale and nothing is written.
+      const { changeId, card } = await s.prepare(kind, args(loyId));
+      expect(card.rows, kind).toContainEqual({ label: 'campaignStatus', value: choice('ended') });
+      await status(loyId, 'archived');
+      expect(await s.confirm(changeId), kind).toEqual({ status: 'stale', refusal: 'campaign_archived' });
+      await expect(s.prepare(kind, args(loyId)), kind).rejects.toEqual(refusal('campaign_archived'));
+      await status(loyId, 'ended');
+    }
+    expect(await s.t.run(ctx => ctx.db.query('coupons').collect())).toEqual([]);
+    expect(await s.t.run(ctx => ctx.db.query('marketingSpend').collect())).toEqual([]);
+    expect(await s.t.run(ctx => ctx.db.query('marketingLinks').collect())).toEqual([]);
+    // find_campaigns never lists an archived campaign, as the pickers don't.
+    await status(loyId, 'archived');
+    const found = await s.read(ctx => lookup(findCampaignsTool)(ctx, s.ownerActor, {})) as { campaigns: { name: string }[] };
+    expect(found.campaigns.map(row => row.name)).toEqual(['Songkran 2027']);
+  });
+
+  it('refuses a redo that would record spend again on a campaign archived since', async () => {
+    const s = await setup();
+    const { changeId } = await s.run('record_ad_spend', requests[1][1](s.campaignId));
+    const back = await s.undo(changeId);
+    await s.confirm(back.changeId);
+    for (const to of ['ended', 'archived'] as const) await s.owner.mutation(api.marketing.commands.setCampaignStatus.setCampaignStatus, { campaignId: s.campaignId, status: to });
+    await expect(s.undo(back.changeId)).rejects.toEqual(refusal('campaign_archived'));
+  });
+});
+
+describe('Ask AI marketing: find_links reads staff links only', () => {
+  const link = (campaignId: Id<'marketingCampaigns'>, slug: string, affiliateId?: Id<'marketingAffiliates'>) => ({
+    ...(affiliateId ? { affiliateId } : {}), slug, name: slug, campaignId, destination: { kind: 'booking' as const }, entry: 'link' as const,
+    status: 'active' as const, opens: 0, createdAt: NOW, updatedAt: NOW, updatedByEmail: OWNER.email,
+  });
+
+  it('finds a staff link behind 250 newer partner links, and an old one by its exact short link', async () => {
+    const s = await setup();
+    await s.run('make_tracking_link', { name: 'Instagram bio · Songkran', campaign_id: s.campaignId, opens: 'booking' });
+    await s.t.run(async ctx => {
+      const affiliateId = await ctx.db.insert('marketingAffiliates', { name: 'Koh Samui Tours', slug: 'koh-samui-tours', campaignId: s.campaignId, status: 'active', createdAt: NOW, updatedAt: NOW, updatedByEmail: OWNER.email });
+      for (let n = 0; n < 250; n += 1) await ctx.db.insert('marketingLinks', link(s.campaignId, `partner-${n}`, affiliateId));
+    });
+    type Found = { more: boolean; links: { short_link: string }[] };
+    const find = (query?: string) => s.read(ctx => lookup(findLinksTool)(ctx, s.ownerActor, query === undefined ? {} : { query })) as Promise<Found>;
+    expect((await find()).links.map(row => row.short_link)).toEqual(['/instagram-bio-songkran']);
+    expect((await find('instagram')).links.map(row => row.short_link)).toEqual(['/instagram-bio-songkran']);
+    // A partner's short link is never listed, even asked for exactly.
+    expect((await find('/partner-7')).links).toEqual([]);
+
+    // 200 newer staff links push it out of the newest few hundred; its exact short link still finds it.
+    await s.t.run(async ctx => { for (let n = 0; n < 200; n += 1) await ctx.db.insert('marketingLinks', link(s.campaignId, `line-oa-${n}`)); });
+    expect((await find('instagram')).links).toEqual([]);
+    const exact = await find('/instagram-bio-songkran');
+    expect(exact.links.map(row => row.short_link)).toEqual(['/instagram-bio-songkran']);
   });
 });

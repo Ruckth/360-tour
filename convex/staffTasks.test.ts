@@ -531,7 +531,9 @@ describe('Ask AI cards: undo', () => {
     expect(undoEligibility(view, { mine: true, isOwner: false }, view.resolvedAt! + 1)).toEqual({ ok: true });
     expect(undoEligibility(view, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: false, reason: 'window_passed' });
     expect(undoEligibility({ ...view, undo: null }, { mine: true, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'irreversible' });
-    expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! + 10 } }, { mine: true, isOwner: true }, view.resolvedAt! + 10)).toEqual({ ok: false, reason: 'window_passed' });
+    // A payload's own shorter time limit closes with its own reason; one closed from the moment it ran means no undo.
+    expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! + 10 } }, { mine: true, isOwner: true }, view.resolvedAt! + 10)).toEqual({ ok: false, reason: 'window_closed' });
+    expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! } }, { mine: true, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'irreversible' });
   });
 
   it('refuses to undo an irreversible task or a change that did not run', async () => {

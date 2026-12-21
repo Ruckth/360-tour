@@ -26,7 +26,7 @@ import "@/app.css";
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
  *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
  *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
- *   scenario=mq-coupon-create|mq-coupon-change|mq-ad-spend|mq-tracking-link  (with state=waiting|done|undone) the Ask AI
+ *   scenario=mq-coupon-create|mq-coupon-change|mq-ad-spend|mq-tracking-link  (with state=waiting|done|undone|refused-archived) the Ask AI
  *                  marketing tasks, their cards and Tasks forms (ask-ai-marketing-scenarios.ts)
  *   theme=dark     the dark theme
  */
