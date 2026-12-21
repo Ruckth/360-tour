@@ -6,9 +6,9 @@ import { enableLiveNavigation } from "./navigation-mock";
 
 /*
  * The whole Affiliates screen (tabs, header, sheets) on fixture data, opened straight on one state:
- *   scenario=review-badge     Review with the count badge on its tab and five referrals to decide
- *   scenario=review-bulk      two "Busy device" rows ticked, the bulk bar over the list
- *   scenario=review-undo      those two allowed together: the Toast with Undo, the badge down to 3
+ *   scenario=review-badge     Review with the count badge on its tab and six referrals to decide
+ *   scenario=review-bulk      two "Busy device" rows ticked, the bulk bar over the list naming who they credit
+ *   scenario=review-undo      those two allowed together: the Toast with Undo, the badge down to 4
  *   scenario=overview-search  Overview's partner search with "van" typed: one partner of six
  *   scenario=invite           the Invite partner sheet with a name typed and "Active now" on
  *   scenario=payouts          November's payout run, each partner linking to its own statement

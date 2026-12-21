@@ -32,7 +32,9 @@ const UNDOABLE_APPROVAL = new Set(['tracked', 'on_hold', 'tracked_only']);
 /**
  * Sends a decided programme credit back to Review. Always: a Nobody or No credit decision. With
  * `approvals` (the Review batch Undo, at the exact revision it decided): an approval too, while the credit
- * is only tracked or on hold, so no earn line was written for it.
+ * is only tracked or on hold. A batch only takes credits that held no ledger line and had not completed
+ * (decideCredits), and its Undo refuses once a line exists, so the completion and release date the
+ * approval set are cleared and the credit is back as it was.
  */
 export async function reopenDecision(
   ctx: MutationCtx,
@@ -73,7 +75,7 @@ export async function reopenDecision(
     expected: terms.expected, parts: terms.parts, prepicked: false,
     // A reopened credit carries no decision; its history keeps the earlier one and this reason.
     reason: undefined, revision: row.revision + 1, updatedAt: now,
-    // An undone approval waits in Review again: nothing goes on hold until it is approved again.
+    // An undone batch approval waits in Review again, as before it: the approval set these, nothing earlier did.
     ...(approval ? { completedAt: undefined, releaseAt: undefined } : {}),
   };
   await ctx.db.patch(row._id, fields);

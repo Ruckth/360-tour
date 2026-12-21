@@ -10,7 +10,7 @@ import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { GuestsTab } from "./affiliates/GuestsTab";
 import { InvitePartnerSheet } from "./affiliates/InvitePartnerSheet";
 import { MediaKitButton, MediaKitSheet } from "./affiliates/MediaKitSheet";
-import { OverviewTab } from "./affiliates/OverviewTab";
+import { ADD_PARTNER_HREF, OverviewTab } from "./affiliates/OverviewTab";
 import { PayoutsTab } from "./affiliates/PayoutsTab";
 import { monthLabel, plural, resortMonth } from "./affiliates/programme-copy";
 import { CountBadge, useNeedsDecision } from "./affiliates/ReviewCountBadge";
@@ -101,6 +101,11 @@ export function AffiliatesScreen() {
           partnerTypes={programme?.enabled ? programme.settings.partners.types.map((type) => ({ value: type.id, label: type.name || "Unnamed type" })) : undefined}
           onCreateCampaign={capabilities.draft ? saveCampaign : undefined}
           onInvited={() => toast.show("Invite link ready")}
+          // The full New partner form (link name, properties, dates, notes), on Overview.
+          onAddWithoutInvite={() => {
+            setInviting(false);
+            router.replace(ADD_PARTNER_HREF, { scroll: false });
+          }}
         />
       ) : null}
       <MediaKitSheet />

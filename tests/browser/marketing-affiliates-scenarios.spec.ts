@@ -18,8 +18,12 @@ for (const width of [390, 1180]) {
   test(`review-badge: the Review tab counts the referrals to decide, the first one open ${width}`, async ({ page }) => {
     await open(page, "review-badge", width);
     await expect(reviewTab(page)).toHaveAttribute("aria-selected", "true");
-    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toHaveAttribute("data-count", "5");
+    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toHaveAttribute("data-count", "6");
     await expect(page.getByRole("button", { name: /BK-24117/ })).toHaveAttribute("aria-expanded", "true");
+    // A two-claim row names its frozen pick; a row with money moved on it can't be ticked.
+    await expect(page.getByRole("button", { name: /BK-24130/ })).toContainText("→ Somchai Tours");
+    await expect(page.getByRole("button", { name: /BK-24102/ })).toContainText("Money moved");
+    await expect(page.getByRole("checkbox", { name: "Select BK-24102" })).toHaveCount(0);
     // Folded below: the pre-picked credits and every credit.
     await expect(page.getByTestId("prepicked")).not.toHaveAttribute("open", "");
     await settled(page, width);
@@ -32,6 +36,7 @@ for (const width of [390, 1180]) {
     await expect(bar).toContainText("Busy device");
     await expect(bar.getByRole("button", { name: "Select all 3" })).toBeVisible();
     await expect(bar.getByRole("button", { name: "Allow 2 credits" })).toBeEnabled();
+    await expect(bar.getByTestId("bulk-picks")).toHaveText("Allow 2 credits: Kata Beach Taxi ×2");
     // The third Busy device row can join; Select all takes it.
     await expect(page.getByRole("checkbox", { name: "Select BK-24126" })).not.toBeChecked();
     await settled(page, width);
@@ -43,14 +48,14 @@ for (const width of [390, 1180]) {
     await open(page, "review-undo", width);
     const toast = page.locator('[data-slot="toast"]').filter({ hasText: "2 credits allowed" });
     await expect(toast).toBeVisible();
-    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toHaveAttribute("data-count", "3");
+    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toHaveAttribute("data-count", "4");
     expect(JSON.parse((await page.locator("body").getAttribute("data-decided"))!)).toEqual({
       items: [{ creditId: "credit-24117", expectedRevision: 3 }, { creditId: "credit-24121", expectedRevision: 3 }],
       group: "device_limit", decision: "approved", reason: "Different guests",
     });
     await settled(page, width);
     await toast.getByRole("button", { name: "Undo" }).click();
-    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toHaveAttribute("data-count", "5");
+    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toHaveAttribute("data-count", "6");
     await expect(page.getByRole("button", { name: /BK-24121/ })).toBeVisible();
   });
 
@@ -70,6 +75,8 @@ for (const width of [390, 1180]) {
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("switch", { name: "Active now" })).toBeChecked();
     await expect(sheet).toContainText("Their link works and sales earn from today.");
+    // The full form stays one tap away: link name, properties, dates, notes.
+    await expect(sheet.getByRole("button", { name: "Add without invite" })).toBeVisible();
     await settled(page, width);
     await sheet.getByRole("button", { name: "Make invite link" }).click();
     await expect(sheet.getByTestId("partner-invite-link")).toContainText("/partners/join/fixture-invite");

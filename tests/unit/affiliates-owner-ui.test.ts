@@ -319,7 +319,8 @@ const selfInvite = (id: string, ref: string, over: Record<string, unknown> = {})
 it("Review: rows with the same flag are ticked and decided together with one reason, and Undo sends them all back", async () => {
   const rows = [
     credit({}),
-    credit({ _id: "credit4", ref: "BK-1004", revision: 2 }),
+    // Frozen to Ben (his code came first).
+    credit({ _id: "credit4", ref: "BK-1004", revision: 2, payee: { kind: "partner", affiliateId: ben }, affiliateId: ben }),
     selfInvite("credit5", "BK-2005"),
     selfInvite("credit6", "BK-2006"),
   ];
@@ -329,6 +330,9 @@ it("Review: rows with the same flag are ticked and decided together with one rea
   mutation("marketing/commands/decideCredits:undoDecisions").mockResolvedValue({ done, failed: [] });
   await show("tab=review");
   expect(bulkBar()).toBeNull();
+  // Each two-claim row says who its claim order picked: the one a batch approval credits.
+  expect(rowFor("BK-1001").textContent).toContain("Ben (code), Anna (link) → Anna");
+  expect(rowFor("BK-1004").textContent).toContain("→ Ben");
   await click(tickBox("BK-1001"));
   expect(bulkBar()!.textContent).toContain("1 selected");
   expect(bulkBar()!.textContent).toContain("Two claim it");
@@ -338,6 +342,7 @@ it("Review: rows with the same flag are ticked and decided together with one rea
   await click(button("Select all 2"));
   expect(bulkBar()!.textContent).toContain("2 selected");
   expect(tickBox("BK-1004").checked).toBe(true);
+  expect(bulkBar()!.querySelector('[data-testid="bulk-picks"]')!.textContent).toBe("Credit 2 picks: Anna ×1, Ben ×1");
 
   await click(button("Credit 2 picks"));
   expect(bulkBar()!.textContent).toContain("Add a reason");
@@ -388,6 +393,35 @@ it("Review: a ticked row with nobody picked can't be approved in a batch, only r
   expect(bulkBar()!.textContent).toContain("Nobody is picked on BK-1001: decide it on its own.");
   expect(button("Allow 2 credits")!.disabled).toBe(true);
   expect(button("No credit for 2")!.disabled).toBe(false);
+});
+
+it("Review: a row with two reasons, or money moved on it, is decided on its own; the bar drops its reason when it closes", async () => {
+  const device = (id: string, ref: string, over: Record<string, unknown> = {}) => credit({
+    _id: id, ref, flags: ["device_limit"], candidates: [{ affiliateId: anna, name: "Anna", slug: "anna", origin: "link", eligible: true }],
+    snapshot: { capturedAt: 0, flags: ["device_limit"], affiliateId: anna, candidates: [] }, ...over,
+  });
+  screenData({ lists: { review: [
+    device("credit1", "BK-1001"),
+    device("credit2", "BK-1002"),
+    device("credit3", "BK-1003", { moneyMoved: true }),
+    device("credit4", "BK-1004", { flags: ["device_limit", "referral_claimed_slug"] }),
+    credit({ _id: "credit5", ref: "BK-1005", flags: [], candidates: [{ affiliateId: anna, name: "Anna", slug: "anna", origin: "link", eligible: true }], moneyMoved: true }),
+  ] } });
+  await show("tab=review");
+  expect(rowFor("BK-1003").textContent).toContain("Busy device · Money moved");
+  expect(rowFor("BK-1004").textContent).toContain("Link name typed, no visit · Busy device");
+  expect(rowFor("BK-1005").textContent).toContain("Money moved");
+  for (const ref of ["BK-1003", "BK-1004", "BK-1005"]) expect(document.querySelector(`input[aria-label="Select ${ref}"]`)).toBeNull();
+  await click(tickBox("BK-1001"));
+  // Only the one other plain Busy device row can join.
+  expect(button("Select all 2")).toBeDefined();
+  await click(button("Different guests"));
+  expect(document.querySelector<HTMLInputElement>("#bulk-reason")!.value).toBe("Different guests");
+  expect(bulkBar()!.querySelector('[data-testid="bulk-picks"]')!.textContent).toBe("Allow 1 credit: Anna ×1");
+  await click(tickBox("BK-1001"));
+  expect(bulkBar()).toBeNull();
+  await click(tickBox("BK-1002"));
+  expect(document.querySelector<HTMLInputElement>("#bulk-reason")!.value).toBe("");
 });
 
 it("Review tab counts the referrals that need a decision", async () => {

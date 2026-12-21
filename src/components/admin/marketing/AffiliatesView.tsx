@@ -4,7 +4,7 @@ import { formatMoney } from "@/shared/format";
 
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
@@ -27,6 +27,7 @@ import {
   useNotice,
 } from "./MarketingBits";
 import { useConfirm } from "../ConfirmDialog";
+import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
 import { SearchBox } from "../admin-bulk";
 import { CampaignPicker } from "./CampaignPicker";
 import { errorText } from "@/shared/format/errors";
@@ -95,6 +96,7 @@ export function AffiliatesView({
   partnerTypes,
   lead,
   invitesInHeader = false,
+  newPartner,
   children,
 }: {
   partners: AffiliateRow[] | undefined;
@@ -113,6 +115,8 @@ export function AffiliatesView({
   lead?: (openPartner: (id: string) => void) => ReactNode;
   /** Partners are invited from the page header (partner sign-in on), so the list has no second New partner form. */
   invitesInHeader?: boolean;
+  /** The New partner form opened from Invite partner › Add without invite (`?add=partner`); `onClose` drops it. */
+  newPartner?: { open: boolean; onClose: () => void };
   selectedPartner: string;
   focusedPartner?: string;
   missingPartner?: boolean;
@@ -121,6 +125,14 @@ export function AffiliatesView({
 }) {
   const confirm = useConfirm();
   const sheet = useEditorSheet<{ partner?: AffiliateRow }>();
+  // Opened by the page address rather than a button here, so it keeps its own unsaved-changes guard.
+  const adding = Boolean(newPartner?.open) && canManage && sheet.editing === null;
+  const addingDirty = useRef(false);
+  async function closeAdding(saved: boolean) {
+    if (!saved && addingDirty.current && !(await confirm(DISCARD_CHANGES))) return;
+    addingDirty.current = false;
+    newPartner?.onClose();
+  }
   const { notice, show, clear } = useNotice();
   const [busy, setBusy] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -310,8 +322,8 @@ export function AffiliatesView({
       )}
       {typeof children === "function" ? children(partnerFilter) : <>{partnerFilter}{children}</>}
       <EditorSheet
-        open={sheet.editing !== null}
-        onClose={() => void sheet.close()}
+        open={sheet.editing !== null || adding}
+        onClose={() => void (adding ? closeAdding(false) : sheet.close())}
         header={
           <>
             <SheetTitle>
@@ -325,12 +337,13 @@ export function AffiliatesView({
           </>
         }
       >
-        {sheet.editing && campaigns && coupons && properties && (
+        {(sheet.editing || adding) && campaigns && coupons && properties && (
           <PartnerEditor
-            key={sheet.editing.key}
+            key={sheet.editing?.key ?? "add"}
             partner={
-              partners?.find((p) => p._id === sheet.editing?.partner?._id) ??
-              sheet.editing.partner
+              sheet.editing
+                ? partners?.find((p) => p._id === sheet.editing?.partner?._id) ?? sheet.editing.partner
+                : undefined
             }
             campaigns={campaigns}
             coupons={coupons}
@@ -338,10 +351,11 @@ export function AffiliatesView({
             actions={actions}
             portalEnabled={portalEnabled}
             partnerTypes={partnerTypes}
-            onDirtyChange={sheet.setDirty}
-            onCancel={() => void sheet.close()}
+            onDirtyChange={adding ? (dirty) => { addingDirty.current = dirty; } : sheet.setDirty}
+            onCancel={() => void (adding ? closeAdding(false) : sheet.close())}
             onDone={() => {
-              sheet.done();
+              if (adding) void closeAdding(true);
+              else sheet.done();
               show("Partner saved");
             }}
           />

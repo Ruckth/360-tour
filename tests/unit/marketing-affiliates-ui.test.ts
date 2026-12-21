@@ -424,6 +424,44 @@ it("sends a phone number to the phone field and keeps a Thai name's link name re
   expect(document.querySelector("#invite-active")).toBeNull();
 });
 
+it("says plainly when the partner saved but the link didn't, and Retry makes the link only", async () => {
+  screenData();
+  await showScreen();
+  await act(async () => button("Invite partner").click());
+  const save = backend.mutations.get("marketing/commands/saveAffiliate:saveAffiliate")!;
+  save.mockResolvedValueOnce("new3");
+  const invite = backend.mutations.get("marketing/commands/createPartnerInvite:createPartnerInvite")!;
+  invite.mockRejectedValueOnce(new ConvexError("Partner sign-in is busy, try again")).mockResolvedValueOnce({ url: "/partners/join/tok7", expiresAt: 0 });
+  await typeInto("#invite-name", "Phuket Tours");
+  await act(async () => button("Make invite link").click());
+  const alert = document.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain("Phuket Tours is saved, but the invite link wasn’t made");
+  expect(alert.textContent).toContain("Partner sign-in is busy, try again");
+  // The saved details are fixed now: Retry won't save them again.
+  expect(document.querySelector("#invite-name")!.closest("fieldset")!.disabled).toBe(true);
+  expect(button("Add without invite")).toBeUndefined();
+  await act(async () => button("Retry invite link").click());
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(invite).toHaveBeenLastCalledWith({ affiliateId: "new3" });
+  expect(document.querySelector('[data-testid="partner-invite-link"]')?.textContent).toContain("/partners/join/tok7");
+});
+
+it("Add without invite opens the full New partner form on Overview, which closes back to the list", async () => {
+  screenData();
+  await showScreen();
+  await act(async () => button("Invite partner").click());
+  await act(async () => button("Add without invite").click());
+  expect(backend.replace).toHaveBeenLastCalledWith("/admin/marketing/affiliates?add=partner", { scroll: false });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  backend.search = "add=partner";
+  await showScreen();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("New partner");
+  expect(dialog.textContent).toContain("Permanent link name");
+  await act(async () => button("Cancel").click());
+  expect(backend.replace).toHaveBeenLastCalledWith("/admin/marketing/affiliates", { scroll: false });
+});
+
 it("has one way to add a partner: Invite partner while sign-in is on, New partner while it is off", async () => {
   screenData(true);
   await showScreen();

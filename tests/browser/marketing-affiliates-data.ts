@@ -49,7 +49,7 @@ function credit(id: string, ref: string, guest: string, net: number, flags: stri
     _id: `credit-${id}` as Id<"affiliateCredits">, _creationTime: 0, sourceKey: `booking:${id}`, state: "pending", eligible: true,
     eligibleNet: net, approvedNet: 0, revision: 3, createdAt: Date.UTC(2026, 11, 12), updatedAt: Date.UTC(2026, 11, 12),
     label: guest, ref, stage: "review", payeeKind: "partner", expected: 0, releaseAt: null, completedAt: null, parts: [],
-    prepicked: false, autoApproved: false, programVersion: 3,
+    prepicked: false, autoApproved: false, programVersion: 3, moneyMoved: false,
     snapshot: { capturedAt: Date.UTC(2026, 11, 12), flags, candidates: [] },
     candidates: [], flags,
     ...over,
@@ -71,6 +71,11 @@ const initialReview = (): LedgerRow[] => [
   credit("24130", "BK-24130", "Kittipong Rattanakul", 1_520_000, ["affiliate_conflict"], {
     affiliateId: pid("somchai-tours"), affiliateName: "Somchai Tours", payee: { kind: "partner", affiliateId: pid("somchai-tours") },
     candidates: [candidate("somchai-tours", "link"), candidate("lotus-travel", "coupon")],
+  }),
+  // Back in Review after a paid order row moved money to another sale: decided on its own, never in a batch.
+  credit("24102", "BK-24102", "Somsak Prasert", 1_160_000, [], {
+    affiliateId: pid("anna"), affiliateName: "Anna Krüger", payee: { kind: "partner", affiliateId: pid("anna") },
+    candidates: [candidate("anna", "link")], moneyMoved: true, completedAt: Date.UTC(2026, 11, 8),
   }),
   credit("24134", "BK-24134", "Mali Srisuk", 620_000, ["self_referral"], {
     payeeKind: "guest", payee: { kind: "guest", customerId: "cust-mali" as Id<"customers"> },

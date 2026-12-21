@@ -16,6 +16,7 @@ import { syncProgrammeInvites } from './inviteCoupons';
 import { issueGuestCredit, referralCommerce } from './private/guestCredit';
 import { settleTo } from './private/ledgerLines';
 import { paidInYearByPartner, partnerOwed } from './private/partnerOwed';
+import { moneyMoved } from './private/reviewFacts';
 
 /**
  * The referral money sweep and reads. Hourly: a scheduled programme version that has started
@@ -149,7 +150,10 @@ export const stages = marketingQuery({
   },
 });
 
-/** Credits in one stage, newest release date first, with the same privacy as the credit review list. */
+/**
+ * Credits in one stage, newest release date first, with the same privacy as the credit review list. A
+ * credit waiting in Review says whether money already moved on it (decided on its own, never in a batch).
+ */
 export const list = marketingQuery({
   permission: 'view',
   args: { stage: stageValidator },
@@ -171,6 +175,7 @@ export const list = marketingQuery({
         prepicked: row.prepicked ?? false,
         autoApproved: row.autoApproved ?? false,
         programVersion: row.programVersion ?? null,
+        moneyMoved: row.stage === 'review' ? await moneyMoved(ctx, row) : false,
       }))),
       partial: rows.length > LIMIT,
     };

@@ -126,7 +126,8 @@ export const GROUP_LABEL: Record<ReviewGroup, string> = {
   staff: FLAG_LABEL.staff_order!,
   referral_claimed_slug: FLAG_LABEL.referral_claimed_slug!,
   device_limit: FLAG_LABEL.device_limit!,
-  check: "Check",
+  money_moved: "Money moved",
+  over_limit: "Over limit",
 };
 
 /** Preset reasons for a decision on rows of one flag, one at a time or together. */
@@ -136,7 +137,8 @@ export const GROUP_CHIPS: Record<ReviewGroup, readonly string[]> = {
   staff: ["Staff booked for the partner", "Not the partner's guest"],
   referral_claimed_slug: ["Guest named the partner", "Partner confirmed"],
   device_limit: ["Different guests", "Shared lobby device"],
-  check: OVER_LIMIT_CHIPS,
+  money_moved: ["Checked both sales", "Agreed with the partner"],
+  over_limit: OVER_LIMIT_CHIPS,
 };
 
 /** Preset reasons in the older review sheet (programme off). */

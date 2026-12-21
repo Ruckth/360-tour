@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
 import type { CreditRow } from "convex/shared/marketingAffiliateTypes";
 import type { Claimant } from "convex/shared/referralProgram";
-import { REVIEW_BATCH_LIMIT, reviewGroup, type ReviewGroup } from "convex/shared/referralReview";
+import { REVIEW_BATCH_LIMIT, bulkGroup, reviewGroups, type BulkGroup, type ReviewGroup } from "convex/shared/referralReview";
 import { AlertTriangle, Check, X } from "lucide-react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
@@ -58,8 +58,22 @@ function frozenValue(credit: Credit) {
   return credit.payee?.kind === "partner" ? credit.payee.affiliateId : credit.payee?.kind === "guest" ? "guest" : null;
 }
 
-/** The flag a waiting row shows: also the rows it may be decided with (shared/referralReview). */
-const groupOf = (credit: Credit): ReviewGroup => reviewGroup({ flags: credit.flags, candidates: credit.candidates, invite: credit.snapshot.invite });
+/** Every reason a waiting row shows, the first one leading (shared/referralReview). */
+const groupsOf = (credit: Credit): ReviewGroup[] =>
+  reviewGroups({ flags: credit.flags, candidates: credit.candidates, invite: credit.snapshot.invite, moneyMoved: credit.moneyMoved });
+/** The batch a waiting row may join: one reason only, no money moved on it; else it is decided on its own. */
+const bulkOf = (credit: Credit): BulkGroup | null =>
+  bulkGroup({ flags: credit.flags, candidates: credit.candidates, invite: credit.snapshot.invite, moneyMoved: credit.moneyMoved });
+
+/** "Khun Somchai ×2, Phuket Tours ×1": who a batch approval credits, by each row's frozen pick. */
+function picksText(rows: readonly Credit[], order: readonly Claimant[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const name = claimants(row, order).find((o) => o.value === frozenValue(row))?.name ?? "Nobody";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => `${name} ×${count}`).join(", ");
+}
 
 /**
  * Marketing › Affiliates › Review: the credits that wait for a decision, each a warning row that opens in
@@ -127,8 +141,17 @@ function Decisions() {
   const partial = [review, tracked, onHold, payable].some((list) => list?.partial);
   // Rows that left the list (decided elsewhere) drop out of the selection.
   const selected = waiting.filter((row) => ticked.has(row._id));
-  const selectedGroup = selected[0] ? groupOf(selected[0]) : null;
-  const sameGroup = (group: ReviewGroup) => waiting.filter((row) => groupOf(row) === group);
+  const selectedGroup = selected[0] ? bulkOf(selected[0]) : null;
+  const sameGroup = (group: BulkGroup) => waiting.filter((row) => bulkOf(row) === group);
+  // The bar closing (last row unticked, or decided elsewhere) drops its reason, so the next batch starts empty.
+  const [barOpen, setBarOpen] = useState(false);
+  if (barOpen !== (selectedGroup !== null)) {
+    setBarOpen(selectedGroup !== null);
+    if (selectedGroup === null) {
+      setBulkReason("");
+      setBulkError(null);
+    }
+  }
   const open = chosenOpen === undefined ? (canReview && !selected.length ? waiting[0]?._id ?? null : null) : chosenOpen;
 
   function toggle(id: string) {
@@ -285,9 +308,13 @@ function Decisions() {
     const pick = chosen(row, options);
     const payee = options.find((o) => o.value === frozenValue(row)) ?? options[0];
     const flags = row.flags.filter((flag) => FLAG_LABEL[flag]);
-    const group = groupOf(row);
-    // A row can join a batch when another row shows its flag and no other flag is ticked.
-    const joinable = canReview && sameGroup(group).length > 1;
+    const groups = groupsOf(row);
+    const group = groups[0]!;
+    const batch = bulkOf(row);
+    // The frozen pick: who "Allow" and a batch approval credit.
+    const frozen = options.find((o) => o.value === frozenValue(row));
+    // A row can join a batch when another row has its one reason and no other reason is ticked.
+    const joinable = canReview && batch !== null && sameGroup(batch).length > 1;
     const isTicked = ticked.has(row._id);
     const actions = canReview ? (
       <div className="flex flex-wrap justify-end gap-2">
@@ -322,12 +349,12 @@ function Decisions() {
         onClick={() => toggle(row._id)}
         leading={<AlertTriangle className="size-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />}
         title={`${row.ref} · ${formatMoney(row.eligibleNet)}`}
-        subtitle={`${row.label} · ${options.map((o) => o.label).join(", ") || "No eligible claimant"}`}
-        meta={<StatusBadge tone={self ? "danger" : "warning"} label={GROUP_LABEL[group]} />}
+        subtitle={`${row.label} · ${options.map((o) => o.label).join(", ") || "No eligible claimant"}${conflict ? ` → ${frozen?.name ?? "nobody picked"}` : ""}`}
+        meta={<StatusBadge tone={self || group === "money_moved" ? "danger" : "warning"} label={groups.map((item) => GROUP_LABEL[item]).join(" · ")} />}
         trailing={joinable ? (
           <TickBox
             checked={isTicked}
-            disabled={busy || (selectedGroup !== null && selectedGroup !== group)}
+            disabled={busy || (selectedGroup !== null && selectedGroup !== batch)}
             onChange={() => tick(row)}
             label={`Select ${row.ref}`}
           />
@@ -406,6 +433,7 @@ function Decisions() {
       }}
       busy={busy}
       approveBlocked={nobodyPicked[0] ? `Nobody is picked on ${nobodyPicked[0].ref}: decide it on its own.` : null}
+      picks={picksText(selected, order)}
       onDecide={(decision) => void decideSelected(decision)}
       onClear={clearSelection}
     />
@@ -464,9 +492,9 @@ function TickBox({ checked, disabled, label, onChange }: { checked: boolean; dis
  * The bar over ticked rows: how many and their flag, Select all, one reason (preset buttons for that
  * flag) and the two decisions, named by what they do. It slides in when the first row is ticked.
  */
-function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason, busy, approveBlocked, onDecide, onClear }: {
+function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason, busy, approveBlocked, picks, onDecide, onClear }: {
   count: number;
-  group: ReviewGroup;
+  group: BulkGroup;
   onSelectAll?: () => void;
   allCount: number;
   reason: string;
@@ -475,12 +503,15 @@ function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason,
   busy: boolean;
   /** Why the approval can't run for every ticked row (one has nobody picked). */
   approveBlocked: string | null;
+  /** Who the approval credits, by frozen pick: "Khun Somchai ×2, Phuket Tours ×1". */
+  picks: string;
   onDecide: (decision: "approved" | "rejected") => void;
   onClear: () => void;
 }) {
   const reduce = useReducedMotion();
   const ready = useMotionReady();
   const conflict = group === "two_claim";
+  const approve = conflict ? `Credit ${plural(count, "pick")}` : `Allow ${plural(count, "credit")}`;
   return (
     <m.div
       key="bulk"
@@ -505,6 +536,8 @@ function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason,
         compact id="bulk-reason" label="Reason for all" value={reason} chips={[...GROUP_CHIPS[group]]} maxLength={1000} error={error}
         onChange={onReason}
       />
+      {/* Who the approval credits, row by row their frozen pick, before anyone presses it. */}
+      <p className="text-xs text-muted-foreground" data-testid="bulk-picks">{approve}: {picks}</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {approveBlocked ? <span className="me-auto text-xs text-muted-foreground">{approveBlocked}</span> : null}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide("rejected")}>
@@ -512,7 +545,7 @@ function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason,
         </Button>
         <Button size="sm" disabled={busy || approveBlocked !== null} onClick={() => onDecide("approved")}>
           <Check className="size-4" aria-hidden="true" />
-          {conflict ? `Credit ${plural(count, "pick")}` : `Allow ${plural(count, "credit")}`}
+          {approve}
         </Button>
       </div>
     </m.div>

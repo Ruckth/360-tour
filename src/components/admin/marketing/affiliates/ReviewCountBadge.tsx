@@ -44,7 +44,7 @@ export function CountBadge({ count, more = false, label = "to decide" }: { count
                 initial={animate ? { y: "-70%", opacity: 0 } : false}
                 animate={{ y: 0, opacity: 1 }}
                 exit={animate ? { y: "70%", opacity: 0 } : { opacity: 0, transition: { duration: 0 } }}
-                transition={{ duration: 0.11, ease: EASE_OUT }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
               >
                 {text}
               </m.span>

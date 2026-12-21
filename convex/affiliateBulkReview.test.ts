@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { UNLINKED_REVIEW } from './marketing/affiliateCredits';
 import schema from './schema';
 import { asTestOwner } from './testing/staff.test-support';
 
@@ -64,7 +65,16 @@ async function setup() {
     const row = await credit(id);
     return { creditId: row._id, expectedRevision: row.revision };
   }));
-  return { t, admin, campaignId, partner, book, credit, changes, items };
+  const lines = (creditId: Id<'affiliateCredits'>) =>
+    t.run(async ctx => (await ctx.db.query('referralLedger').withIndex('by_creditId', q => q.eq('creditId', creditId)).take(20)).map(line => [line.kind, line.amount, line.note ?? null]));
+  /** Money a release would have written: an earn line for the credit's partner. */
+  const earn = (bookingId: Id<'bookings'>, amount: number) => t.run(async ctx => {
+    const row = (await ctx.db.query('affiliateCredits').withIndex('by_sourceKey', q => q.eq('sourceKey', `booking:${bookingId}`)).unique())!;
+    await ctx.db.insert('referralLedger', {
+      creditId: row._id, payeeKind: 'partner', affiliateId: row.affiliateId!, kind: 'earn', amount, programVersion: row.programVersion!, createdAt: clock, actor: 'system:release',
+    });
+  });
+  return { t, admin, campaignId, partner, book, credit, changes, items, lines, earn };
 }
 
 describe('Review in bulk', () => {
@@ -147,6 +157,71 @@ describe('Review in bulk', () => {
       items: await s.items(fourth), group: 'referral_claimed_slug', decision: 'approved', reason: 'Checked the booking',
     });
     expect(changed.failed).toEqual([{ creditId: row._id, message: 'Sale changed; refresh the credit before reviewing' }]);
+  });
+
+  it('keeps a credit whose money already moved out of a batch, approving or rejecting, and writes no line', async () => {
+    const s = await setup();
+    await s.partner('anna');
+    const [earned, completed, unlinked, twoFlags, clean] = [await s.book('r/anna'), await s.book('r/anna'), await s.book('r/anna'), await s.book('r/anna'), await s.book('r/anna')];
+    // Back in Review after it earned: its earn line stays.
+    await s.earn(earned, 5_000);
+    // Back in Review after it completed (it was on hold).
+    const done = await s.credit(completed);
+    await s.t.run(ctx => ctx.db.patch(done._id, { completedAt: clock - 1_000, releaseAt: clock + 1_000 }));
+    // Back in Review because a paid order row moved money between its sale and another.
+    const moved = await s.credit(unlinked);
+    await s.t.run(ctx => ctx.db.insert('affiliateCreditChanges', {
+      creditId: moved._id, revision: moved.revision, actor: 'system:affiliate', kind: 'review_required', reason: UNLINKED_REVIEW,
+      state: 'pending', eligibleNet: moved.eligibleNet, approvedNet: 0, recordedAt: clock,
+    }));
+    // Two reasons: a typed link name and a busy device.
+    const both = await s.credit(twoFlags);
+    await s.t.run(ctx => ctx.db.patch(both._id, { snapshot: { ...both.snapshot, flags: ['referral_claimed_slug', 'device_limit'] } }));
+
+    const listed = (await s.admin.query(api.marketing.referralLedger.list, { stage: 'review' })).rows;
+    const movedIds = listed.filter(row => row.moneyMoved).map(row => row._id).sort();
+    expect(movedIds).toEqual([(await s.credit(earned))._id, done._id, moved._id].sort());
+
+    const refused = 'Money already moved on this credit: decide it on its own';
+    for (const decision of ['approved', 'rejected'] as const) {
+      const result = await s.admin.mutation(api.marketing.commands.decideCredits.decideCredits, {
+        items: await s.items(earned, completed, unlinked, twoFlags), group: 'referral_claimed_slug', decision, reason: 'Checked the booking',
+      });
+      expect(result.done).toEqual([]);
+      expect(result.failed.map(item => item.message)).toEqual([refused, refused, refused, 'Only credits with the same flag can be decided together']);
+      for (const id of [earned, completed, unlinked, twoFlags]) expect(await s.credit(id)).toMatchObject({ stage: 'review', state: 'pending' });
+      // No reversal, no settle: only the line it already had.
+      expect(await s.lines((await s.credit(earned))._id)).toEqual([['earn', 5_000, null]]);
+      expect(await s.credit(completed)).toMatchObject({ completedAt: clock - 1_000, releaseAt: clock + 1_000 });
+    }
+    // The clean one still goes through, and its Undo writes no line either.
+    const ok = await s.admin.mutation(api.marketing.commands.decideCredits.decideCredits, {
+      items: await s.items(clean), group: 'referral_claimed_slug', decision: 'approved', reason: 'Checked the booking',
+    });
+    expect(ok.failed).toEqual([]);
+    expect((await s.admin.mutation(api.marketing.commands.decideCredits.undoDecisions, { items: ok.done })).failed).toEqual([]);
+    expect(await s.lines((await s.credit(clean))._id)).toEqual([]);
+  });
+
+  it('refuses an Undo once a line was written for the credit since, approved or rejected, and changes nothing', async () => {
+    const s = await setup();
+    await s.partner('anna');
+    const [approved, rejected] = [await s.book('r/anna'), await s.book('r/anna')];
+    const approve = await s.admin.mutation(api.marketing.commands.decideCredits.decideCredits, {
+      items: await s.items(approved), group: 'referral_claimed_slug', decision: 'approved', reason: 'Checked the booking',
+    });
+    const reject = await s.admin.mutation(api.marketing.commands.decideCredits.decideCredits, {
+      items: await s.items(rejected), group: 'referral_claimed_slug', decision: 'rejected', reason: 'Booked on their own',
+    });
+    // A line lands for each before the Undo (a release that earned, a correction), with no new revision.
+    await s.earn(approved, 5_000);
+    await s.earn(rejected, 5_000);
+    const before = [await s.credit(approved), await s.credit(rejected)];
+    const undone = await s.admin.mutation(api.marketing.commands.decideCredits.undoDecisions, { items: [...approve.done, ...reject.done] });
+    expect(undone.done).toEqual([]);
+    expect(undone.failed.map(item => item.message)).toEqual(['Money moved on this credit since: change it on its own', 'Money moved on this credit since: change it on its own']);
+    expect([await s.credit(approved), await s.credit(rejected)]).toEqual(before);
+    for (const row of before) expect(await s.lines(row._id)).toEqual([['earn', 5_000, null]]);
   });
 
   it('refuses bad batches and roles that do not review credits', async () => {

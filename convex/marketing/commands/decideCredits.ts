@@ -5,22 +5,26 @@ import type { MutationCtx } from '../../_generated/server';
 import { internalMutation, marketingMutation } from '../../auth/model';
 import { flags } from '../../lib/env';
 import type { Payee } from '../../shared/referralLedger';
-import { REVIEW_BATCH_LIMIT, reviewGroup, type ReviewGroup } from '../../shared/referralReview';
+import { REVIEW_BATCH_LIMIT, bulkGroup } from '../../shared/referralReview';
 import { refuse } from '../../shared/refuse';
 import { decideCredit } from './reviewCredit';
 import { reopenDecision } from './reopenCredit';
+import { hasLedgerLines, moneyMoved } from '../private/reviewFacts';
 
 /**
  * Affiliates › Review in bulk (owner decision D4): credits waiting in Review that show the same flag,
  * decided together with one reason, and the Undo for that batch. Each credit runs the single path's
  * code (reviewCredit / reopenCredit) in its own sub-transaction, so one that fails (decided by someone
  * else, the sale changed) leaves no partial write and the others still go through. The result names
- * every credit that went through and every one that didn't, with why.
+ * every credit that went through and every one that didn't, with why. Only a credit with one review reason
+ * and no money moved on it can be in a batch (shared/referralReview), so a decision and its Undo never
+ * write or reverse a ledger line.
  */
 
+/** shared/referralReview BulkGroup: every review reason but money moved. */
 const group = v.union(
   v.literal('self_referral'), v.literal('two_claim'), v.literal('staff'),
-  v.literal('referral_claimed_slug'), v.literal('device_limit'), v.literal('check'),
+  v.literal('referral_claimed_slug'), v.literal('device_limit'), v.literal('over_limit'),
 );
 const item = v.object({ creditId: v.id('affiliateCredits'), expectedRevision: v.number() });
 const outcome = v.object({
@@ -97,7 +101,10 @@ export const undoDecisions = marketingMutation({
   },
 });
 
-/** One credit of a batch: in Review, in the batch's group, then the single path's decision. Returns its new revision. */
+/**
+ * One credit of a batch: in Review, no money moved on it, the batch's one reason, then the single path's
+ * decision. Returns its new revision.
+ */
 export const decideOne = internalMutation({
   args: {
     creditId: v.id('affiliateCredits'),
@@ -113,7 +120,8 @@ export const decideOne = internalMutation({
     if (!row) refuse('NOT_FOUND', 'Credit not found');
     if (row.revision !== args.expectedRevision) refuse('STALE_CREDIT', 'Credit changed; refresh before reviewing');
     if (row.stage !== 'review') refuse('refused', 'This credit no longer waits for a decision');
-    const shown: ReviewGroup = reviewGroup({ flags: row.snapshot.flags, candidates: row.snapshot.candidates, invite: row.snapshot.invite });
+    if (await moneyMoved(ctx, row)) refuse('refused', 'Money already moved on this credit: decide it on its own');
+    const shown = bulkGroup({ flags: row.snapshot.flags, candidates: row.snapshot.candidates, invite: row.snapshot.invite });
     if (shown !== args.group) refuse('refused', 'Only credits with the same flag can be decided together');
     const pick = args.decision === 'approved' ? approvedPick(row.payee) : {};
     await decideCredit(ctx, args.actor, {
@@ -123,11 +131,15 @@ export const decideOne = internalMutation({
   },
 });
 
-/** One credit of an Undo: the batch's decision taken back (reopenCredit's rules, approvals included). */
+/**
+ * One credit of an Undo: the batch's decision taken back (reopenCredit's rules, approvals included), only
+ * while no ledger line was written for it since (a release that earned, a rejection that reversed).
+ */
 export const undoOne = internalMutation({
   args: { creditId: v.id('affiliateCredits'), expectedRevision: v.number(), actor: v.string() },
   returns: v.number(),
   handler: async (ctx, args) => {
+    if (await hasLedgerLines(ctx, args.creditId)) refuse('refused', 'Money moved on this credit since: change it on its own');
     await reopenDecision(ctx, args.actor, { creditId: args.creditId, expectedRevision: args.expectedRevision, reason: 'Undo' }, { approvals: true });
     return args.expectedRevision + 1;
   },
