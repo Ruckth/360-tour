@@ -23,6 +23,22 @@ export function slugFromName(name: string): string {
   return (dash > 0 ? cut.slice(0, dash) : cut.slice(0, LINK_SLUG_MAX)).replace(/-+$/, "");
 }
 
+/** `base`, then base-2, base-3 …, cut so the number still fits the slug limit. */
+export function numberedSlug(base: string, n: number): string {
+  if (n <= 1) return base;
+  const suffix = `-${n}`;
+  return `${base.slice(0, LINK_SLUG_MAX - suffix.length).replace(/-+$/, "")}${suffix}`;
+}
+
+/** The first of base, base-2, base-3 … that isn't `taken`; the base itself after 99 tries, for the slug check to report. */
+export function freeSlug(base: string, taken: (slug: string) => boolean): string {
+  for (let n = 1; n <= 99; n += 1) {
+    const slug = numberedSlug(base, n);
+    if (!taken(slug)) return slug;
+  }
+  return base;
+}
+
 /** A short slug for a name slugFromName can't spell (e.g. Thai), like "link-k3q7". */
 export function fallbackSlug(random: () => number = Math.random): string {
   const letters = "abcdefghjkmnpqrstuvwxyz23456789";

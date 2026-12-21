@@ -15,6 +15,8 @@ import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
 import type { ListResultsState } from "./ListResults";
+import { cachedListResults, sharedListResults } from "./list-results-cache";
+import { useMarketingAccess } from "./MarketingAccess";
 import { campaignPage } from "./marketing-format";
 import { resortTodayIso } from "convex/shared/time";
 import type { CampaignRow, CampaignTab, MarketingActions } from "./types";
@@ -90,28 +92,33 @@ function useToday() {
 }
 
 /**
- * Bookings and net per campaign and link for the lists, read once per visit and day: a report read
- * is too large to keep subscribed. `undefined` while loading, `null` when it failed.
+ * Bookings and net per campaign and link for the lists: a report read is too large to keep
+ * subscribed, so it is read once and shared by Links and Campaigns for five minutes. Nothing is read
+ * while the list is empty (`enabled` false). `undefined` while loading, `null` when it failed.
  */
-function useListResults(): ListResultsState {
+function useListResults(enabled: boolean): ListResultsState {
   const convex = useConvex();
-  const today = useToday();
-  const [results, setResults] = useState<ListResults | null | undefined>(undefined);
+  const { email } = useMarketingAccess();
+  const { from, to } = listResultsRange(useToday());
+  const key = `${email}|${from}|${to}`;
+  const [loaded, setLoaded] = useState<{ key: string; value: ListResults | null } | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
-    convex.query(api.marketing.listResults.listResults, listResultsRange(today)).then(
-      (next) => {
-        if (active) setResults(next);
+    sharedListResults(key, () => convex.query(api.marketing.listResults.listResults, { from, to })).then(
+      (value) => {
+        if (active) setLoaded({ key, value });
       },
       () => {
-        if (active) setResults(null);
+        if (active) setLoaded({ key, value: null });
       },
     );
     return () => {
       active = false;
     };
-  }, [convex, today]);
-  return results;
+  }, [convex, enabled, key, from, to]);
+  if (!enabled) return undefined;
+  return loaded?.key === key ? loaded.value : cachedListResults(key);
 }
 
 const noSubscribe = () => () => {};
@@ -155,7 +162,7 @@ export function MarketingLinksScreen() {
       campaignsHref={adminMarketingPath("campaigns")}
       actions={useMarketingActions()}
       history={linkHistory}
-      results={useListResults()}
+      results={useListResults(links !== undefined && links.length > 0)}
       startNew={params.get("new") === "1"}
       onStartedNew={startedNew}
     />
@@ -199,7 +206,7 @@ export function MarketingCampaignsScreen() {
       actions={useMarketingActions()}
       history={campaignHistory}
       spend={campaignSpend}
-      results={useListResults()}
+      results={useListResults(options !== undefined && options.length > 0)}
       onSaveSpend={async (draft) => {
         await saveSpend(draft);
       }}

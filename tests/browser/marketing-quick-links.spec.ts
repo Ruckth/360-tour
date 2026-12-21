@@ -12,7 +12,9 @@ async function audit(page: Page, width: number, name: string) {
   if (process.env.CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: false });
 }
 
-const SCENARIOS = ["new-link", "link-live", "picker-new", "new-campaign", "campaign-menu", "spend-chips", "links-results"] as const;
+const SCENARIOS = ["new-link", "link-live", "picker-new", "new-campaign", "campaign-menu", "spend-chips", "links-results", "links-partial"] as const;
+/** The column's own 30 days (fixture today 2026-11-09), as every Results link names them. */
+const DAYS = "preset=last30&from=2026-10-10&to=2026-11-08";
 const SHOWS: Record<(typeof SCENARIOS)[number], (page: Page, width: number) => Promise<void>> = {
   "new-link": async (page) => {
     const sheet = page.getByRole("dialog", { name: "New link" });
@@ -53,9 +55,16 @@ const SHOWS: Record<(typeof SCENARIOS)[number], (page: Page, width: number) => P
   "links-results": async (page, width) => {
     // A table column on wide screens; on phones and tablets each card links its own results.
     if (width >= 1024) await expect(page.getByRole("columnheader", { name: /Bookings · Net · 30 d/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^Results for \/f: 4 bookings/ })).toHaveAttribute("href", "/admin/marketing/dashboard?breakdown=link&link=l-f&preset=last30");
+    await expect(page.getByRole("link", { name: /^Results for \/f: 4 bookings/ })).toHaveAttribute("href", `/admin/marketing/dashboard?breakdown=link&link=l-f&${DAYS}`);
     await expect(page.getByRole("button", { name: "Publish /spa-week first" }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy auraliscove.co/spa-week" })).toHaveCount(0);
+    await expect(page.getByText("Partial")).toHaveCount(0);
+  },
+  "links-partial": async (page) => {
+    await expect(page.getByText("Partial").filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Why the figures are partial" }).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Results for /f: at least 4 bookings, at least ฿86,400 net, last 30 days" }).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Results for /songkran-reel: not counted, the read stopped early" }).filter({ visible: true })).toHaveCount(1);
   },
 };
 
@@ -84,10 +93,31 @@ test("Create & copy saves the link live, copies it and offers Undo back to draft
   expect(await recorded(page, "saveLink")).toMatchObject({ slug: "instagram-story-songkran", campaignId: "c-sk", publish: true });
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://auraliscove.co/instagram-story-songkran");
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(() => recorded(page, "setStatus")).toEqual({ linkId: "l-new", status: "draft" });
+  await expect.poll(() => recorded(page, "setStatus")).toEqual({ linkId: "l-new", status: "draft", expectedStatus: "active" });
   // The next new link starts on the campaign this one used.
   await page.getByRole("button", { name: "New link" }).click();
   await expect(page.getByRole("dialog", { name: "New link" }).getByRole("combobox", { name: "Campaign" })).toContainText("Songkran 2027 · Instagram");
+});
+
+test("Create & copy starts a campaign made in the form along with the link", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
+  await open(page, "picker-new");
+  const sheet = page.getByRole("dialog", { name: "New link" });
+  await sheet.getByRole("textbox", { name: "Name", exact: true }).fill("LINE broadcast · Songkran");
+  await expect(sheet.getByRole("textbox", { name: /^New campaign name/ })).toHaveValue("LINE broadcast · Songkran");
+  await sheet.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(sheet.getByText("New draft. Create & copy starts it too.")).toBeVisible();
+  await sheet.getByRole("button", { name: "Create & copy" }).click();
+  await expect.poll(() => recorded(page, "saveLink")).toMatchObject({ campaignId: "c-new", publish: true, startCampaign: true });
+  await expect.poll(() => recorded(page, "done")).toMatchObject({ made: { live: true, campaignStarted: true } });
+});
+
+test("a slug that follows the name skips one already used", async ({ page }) => {
+  await open(page, "new-link");
+  const sheet = page.getByRole("dialog", { name: "New link" });
+  await sheet.getByRole("textbox", { name: "Name" }).fill("Spa week");
+  await expect(sheet.getByText("auraliscove.co/spa-week-2")).toBeVisible();
+  await expect(sheet.getByText("is free")).toBeVisible();
 });
 
 test("a slug typed by hand stops following the name", async ({ page }) => {

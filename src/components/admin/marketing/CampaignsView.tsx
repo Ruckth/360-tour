@@ -2,7 +2,7 @@ import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
 import { Archive, ChevronRight, CircleStop, MapPin, Megaphone, Pause, Pencil, Play, Plus, ReceiptText, Send, Undo2 } from "lucide-react";
 import Link from "@/platform/link";
-import { useId, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -37,7 +37,7 @@ import {
 } from "./MarketingBits";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { CreateSheetForm, type CreateMode } from "./CreateSheetForm";
-import { ResultsCell, ResultsHeading, resultsHref, type ListResultsState } from "./ListResults";
+import { PartialResults, ResultsCell, ResultsHeading, resultsHref, type ListResultsState } from "./ListResults";
 import { SpendDialog, type SpendDialogProps } from "./SpendDialog";
 import { parseWhole, wholeText } from "./coupon-form";
 import { formatDateRange, formatMoney } from "@/shared/format";
@@ -132,6 +132,8 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
   const sheet = useEditorSheet<{ campaign?: CampaignRow; preset?: (typeof PRESETS)[number] }>();
   const [spendFor, setSpendFor] = useState<CampaignRow | null>(null);
   const [switching, setSwitching] = useState<Id<"marketingCampaigns"> | null>(null);
+  // Set at once, before the disabled buttons render: a double tap starts one change, not two.
+  const inFlight = useRef(false);
   const editing = sheet.editing;
   const [localTab, setLocalTab] = useState<CampaignTab>("all");
   const [localQuery, setLocalQuery] = useState("");
@@ -178,6 +180,8 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
     // Start, Pause and Resume go straight through with Undo; End, Archive and Unarchive still ask.
     const quick = status === "active" || (status === "paused" && campaign.status === "active");
     if (quick) {
+      if (inFlight.current) return;
+      inFlight.current = true;
       setSwitching(campaign._id);
       try {
         const changedAt = await actions.setCampaignStatus({ campaignId: campaign._id, status, expectedUpdatedAt: campaign.updatedAt });
@@ -185,6 +189,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
       } catch (error) {
         show(errorText(error, "Couldn’t change the campaign."), "danger");
       } finally {
+        inFlight.current = false;
         setSwitching(null);
       }
       return;
@@ -354,7 +359,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                             Opens
                           </th>
                           <th scope="col" className="px-4 py-3 text-right">
-                            <ResultsHeading className="justify-end" />
+                            <ResultsHeading results={results} className="justify-end" />
                           </th>
                           <th scope="col" className="py-3 pe-3">
                             <span className="sr-only">Actions</span>
@@ -385,7 +390,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                             </td>
                             <td className="px-4 py-3 text-right font-semibold tabular-nums">{countLabel(campaign.opens, campaign.countsCapped)}</td>
                             <td className="px-4 py-2 text-right">
-                              <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} />
+                              <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} today={today} />
                             </td>
                             <td className="py-2 pe-3 text-right">
                               <RowMenu label={`Actions for ${campaign.name}`} actions={menu(campaign)} className="size-9" />
@@ -395,6 +400,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                       </tbody>
                     </table>
                   </div>
+                  <PartialResults results={results} className="flex border-b border-border px-4 py-2 md:hidden" />
                   <ul className="divide-y divide-border md:hidden">
                     {shown.map((campaign) => (
                       <Row
@@ -425,7 +431,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                         controls={
                           <span className="flex items-center gap-2 text-xs text-muted-foreground">
                             Bookings · Net · 30 d
-                            <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} align="start" className="ms-auto" />
+                            <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} today={today} align="start" className="ms-auto" />
                           </span>
                         }
                       />
@@ -443,7 +449,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
             ) : null}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground">
               <span>Opens count visits to its short links, bots excluded.</span>
-              <Link href={resultsHref("campaign")} className="inline-flex min-h-9 items-center gap-0.5 font-semibold text-foreground underline-offset-2 hover:underline">
+              <Link href={resultsHref("campaign", today)} className="inline-flex min-h-9 items-center gap-0.5 font-semibold text-foreground underline-offset-2 hover:underline">
                 Results by campaign
                 <ChevronRight aria-hidden className="size-3.5" />
               </Link>
@@ -477,7 +483,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
             today={today}
             linksHref={linksHref}
             couponHref={couponHref}
-            pending={pending !== null}
+            pending={pending !== null || switching !== null}
             actions={actions}
             history={history}
             spend={spend}
@@ -658,7 +664,7 @@ export function CampaignEditor({
               {label}
             </Button>
           ))}
-          <Link href={resultsHref("campaign", campaign._id)} className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
+          <Link href={resultsHref("campaign", today, campaign._id)} className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
             Results
             <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
           </Link>

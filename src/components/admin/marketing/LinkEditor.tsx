@@ -17,7 +17,8 @@ import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { CampaignPicker } from "./CampaignPicker";
 import { CreateSheetForm, type CreateMode } from "./CreateSheetForm";
 import { Callout, ChoiceGroup, CopyButton, CouponChip, FactList, FieldError, FieldHint, SheetForm, useEditorForm } from "./MarketingBits";
-import { copyWhenSaved, defaultCampaignId, fallbackSlug, guessChannel, rememberCampaign, rememberedCampaign, settleWithin, slugFromName } from "./link-quick";
+import { copyWhenSaved, defaultCampaignId, fallbackSlug, freeSlug, guessChannel, rememberCampaign, rememberedCampaign, settleWithin, slugFromName } from "./link-quick";
+import { reservedMarketingSlugs } from "convex/shared/marketingSlugs";
 import {
   COUPON_STATE,
   DESTINATION_KINDS,
@@ -32,14 +33,22 @@ import {
   shortUrl,
   slugCheckMessage,
 } from "./marketing-format";
-import { errorText } from "@/shared/format/errors";
+import { errorText, refusalData } from "@/shared/format/errors";
 import type { CampaignOption, CouponRow, LinkDestination, LinkEntry, LinkRow, MarketingActions, MarketingProperty, SlugCheck } from "./types";
 
 /** Starting values for a new link: a quick-start preset or a duplicate. */
 export type LinkPreset = { name?: string; slug?: string; placement?: string; from?: LinkRow };
 
 /** What the list needs after a new link is saved, to say so and offer Undo. */
-export type LinkCreated = { linkId: Id<"marketingLinks">; path: string; url: string; live: boolean; copied: boolean };
+export type LinkCreated = {
+  linkId: Id<"marketingLinks">;
+  path: string;
+  url: string;
+  live: boolean;
+  copied: boolean;
+  /** Create & copy also started the campaign made in the form; Undo of the link puts it back too. */
+  campaignStarted: boolean;
+};
 
 type Form = {
   name: string;
@@ -64,14 +73,24 @@ const DEST_ICONS = { home: Home, booking: CalendarDays, villa: BedDouble, experi
 /** What a campaign made from this form reports as when the link's name doesn't say. */
 const OTHER_CHANNEL = { source: "other", medium: "referral" };
 
-function initialForm(link: LinkRow | undefined, preset: LinkPreset | undefined, campaigns: readonly CampaignOption[]): Form {
+/**
+ * The slug a name gives, moved past any that `taken` reports: "Instagram bio" → instagram-bio, or
+ * instagram-bio-2 when that one is used. A name with no Latin letters gets `spare`.
+ */
+function slugForName(name: string, spare: string, taken: (slug: string) => boolean): string {
+  const base = slugFromName(name) || (name.trim() ? spare : "");
+  return base ? freeSlug(base, taken) : "";
+}
+
+function initialForm(link: LinkRow | undefined, preset: LinkPreset | undefined, campaigns: readonly CampaignOption[], links: readonly LinkRow[], spare: string): Form {
   const source = link ?? preset?.from;
   const destination = source?.destination;
   const name = link?.name ?? (preset?.from ? `${preset.from.name} (copy)` : (preset?.name ?? ""));
   const typed = link?.slug ?? preset?.slug;
+  const used = (slug: string) => reservedMarketingSlugs.has(slug) || links.some((other) => other.slug === slug);
   return {
     name,
-    slug: typed ?? (slugFromName(name) || (name.trim() ? fallbackSlug() : "")),
+    slug: typed ?? slugForName(name, spare, used),
     slugTyped: typed !== undefined,
     campaignId: source?.campaignId ?? defaultCampaignId(campaigns, rememberedCampaign()),
     placement: source?.placement ?? preset?.placement ?? "",
@@ -167,15 +186,19 @@ export function LinkEditor({
   const canEdit = canEditMarketing(access, link) && !canonicalPartnerLink && (!link?.affiliateId || access.capabilities.partners);
   const affiliateId = access.capabilities.partners ? (link?.affiliateId ?? preset?.from?.affiliateId) : undefined;
   const id = useId();
-  const { form, set, submitted, saving, saveError, submit } = useEditorForm<Form>(() => initialForm(link, preset, campaigns), onDirtyChange);
   // A name with no Latin letters (say, Thai) still gets a short slug, made once per form.
   const [spare] = useState(() => fallbackSlug());
+  const { form, set, submitted, saving, saveError, submit } = useEditorForm<Form>(() => initialForm(link, preset, campaigns, links, spare), onDirtyChange);
   const [more, setMore] = useState(false);
   const focusOnOpen = useRef<string | null>(null);
   const [mode, setMode] = useState<CreateMode>("draft");
+  // Slugs the server reported taken or reserved, so a slug that follows the name moves on past them.
+  const [clashes, setClashes] = useState<ReadonlySet<string>>(() => new Set());
+  const slugTaken = (slug: string, known: ReadonlySet<string> = clashes) =>
+    known.has(slug) || reservedMarketingSlugs.has(slug) || links.some((other) => other.slug === slug && other._id !== link?._id);
   const rename = (name: string) => {
     set("name", name);
-    if (!form.slugTyped) set("slug", slugFromName(name) || (name.trim() ? spare : ""));
+    if (!form.slugTyped) set("slug", slugForName(name, spare, slugTaken));
   };
   const editSlug = (slug: string) => {
     set("slug", slug);
@@ -194,11 +217,28 @@ export function LinkEditor({
   const slugLocked = link !== undefined && link.status !== "draft";
   const unchangedSlug = link !== undefined && form.slug === link.slug;
   const [slugAttempt, setSlugAttempt] = useState(0);
+  // The server's answer on save (a slug taken since the check, say), by the slug field until it changes.
+  const [slugRefused, setSlugRefused] = useState<{ slug: string; message: string } | null>(null);
   const slugState = useSlugCheck(form.slug, link?._id, !canEdit || slugLocked || unchangedSlug, actions.checkSlug, slugAttempt);
-  const slugOk = slugLocked || unchangedSlug || (slugState.status === "done" && slugState.check.ok);
+  // A slug that follows the name and turns out used (say, by a link this list doesn't show) takes the next number.
+  if (
+    !form.slugTyped &&
+    slugState.status === "done" &&
+    !slugState.check.ok &&
+    (slugState.check.reason === "taken" || slugState.check.reason === "reserved") &&
+    slugState.check.slug === form.slug &&
+    !clashes.has(form.slug)
+  ) {
+    const known = new Set(clashes).add(form.slug);
+    setClashes(known);
+    set("slug", slugForName(form.name, spare, (slug) => slugTaken(slug, known)));
+  }
+  const refused = slugRefused && slugRefused.slug === form.slug ? slugRefused.message : null;
+  const slugOk = !refused && (slugLocked || unchangedSlug || (slugState.status === "done" && slugState.check.ok));
   const takenBy = (slug: string) => links.find((other) => other.slug === slug && other._id !== link?._id)?.name;
   const slugMessage =
-    slugState.status === "done" ? slugCheckMessage(slugState.check, takenBy(slugState.check.slug)) : slugState.status === "error" ? slugState.message : null;
+    refused ??
+    (slugState.status === "done" ? slugCheckMessage(slugState.check, takenBy(slugState.check.slug)) : slugState.status === "error" ? slugState.message : null);
 
   const liveCampaigns = campaigns.filter((campaign) => campaign.status !== "archived" || campaign._id === form.campaignId);
   const usableCoupons = coupons.filter((coupon) => coupon.status !== "archived" || coupon._id === form.couponId);
@@ -212,12 +252,27 @@ export function LinkEditor({
   const errors = {
     name: form.name.trim() ? "" : "Give the link a name staff will recognise",
     // Only a known problem blocks; while the check is still running the server checks again on save.
-    slug: !slugLocked && !unchangedSlug && slugState.status === "done" && !slugState.check.ok ? (slugMessage ?? "Check the short link") : "",
+    slug: !slugLocked && !unchangedSlug && (refused || (slugState.status === "done" && !slugState.check.ok)) ? (slugMessage ?? "Check the short link") : "",
     campaign: form.campaignId ? "" : "Choose a campaign",
     villa: form.destKind === "villa" && !form.villa ? "Choose the villa this link opens" : "",
   };
   const firstError = (Object.keys(errors) as (keyof typeof errors)[]).find((key) => errors[key]);
   const show = (key: keyof typeof errors) => (submitted ? errors[key] : "");
+
+  const canCreateCampaign = access.capabilities.draft && actions.saveCampaign ? actions.saveCampaign : undefined;
+  // A campaign made with "+ New campaign" in this form: Create & copy starts it with the link.
+  const [madeHere, setMadeHere] = useState<string | null>(null);
+  const createCampaign: MarketingActions["saveCampaign"] | undefined = canCreateCampaign
+    ? async (args) => {
+        const made = await canCreateCampaign(args);
+        setMadeHere(made);
+        return made;
+      }
+    : undefined;
+  // Publishing needs the rights, and a villa guests can see.
+  const canGoLive = !link && access.capabilities.publish && !villaHidden;
+  const startsCampaign =
+    canGoLive && madeHere !== null && form.campaignId === madeHere && (campaigns.find((campaign) => campaign._id === madeHere)?.status ?? "draft") === "draft";
 
   const save = (event: FormEvent, how: CreateMode = "draft") => {
     // The slug field lives under "More": open it first, then focus it.
@@ -238,21 +293,34 @@ export function LinkEditor({
         entry: form.entry,
         ...(affiliateId ? { affiliateId } : {}),
         ...(live ? { publish: true } : {}),
+        ...(live && startsCampaign ? { startCampaign: true } : {}),
       });
       // Started inside the click, so the browser lets it write once the save is done.
       const copying = live ? copyWhenSaved(url.full, saved) : null;
-      const linkId = await saved;
+      let linkId: Id<"marketingLinks">;
+      try {
+        linkId = await saved;
+      } catch (error) {
+        const code = refusalData(error)?.code;
+        if (typeof code === "string" && code.startsWith("slug_")) {
+          // Taken since the check, say: the answer goes by the slug field, in "More".
+          setSlugRefused({ slug: form.slug, message: errorText(error, "Choose another short link.") });
+          reveal(`${id}-slug`);
+          throw new Error("Choose another short link.", { cause: error });
+        }
+        throw error;
+      }
       rememberCampaign(form.campaignId);
       // A browser that holds the write (say, behind a prompt) doesn't hold the form: Copy stays in the list.
       const copied = copying ? await settleWithin(copying, 2500, false) : false;
-      onDone(link ? `Saved /${link.slug}` : live ? `/${form.slug} is live` : `Saved /${form.slug} as a draft`, link ? undefined : { linkId, path: `/${form.slug}`, url: url.full, live, copied });
+      onDone(
+        link ? `Saved /${link.slug}` : live ? `/${form.slug} is live` : `Saved /${form.slug} as a draft`,
+        link ? undefined : { linkId, path: `/${form.slug}`, url: url.full, live, copied, campaignStarted: live && startsCampaign },
+      );
     }, "Couldn’t save the link.");
   };
 
   const couponLive = coupon ? couponState(coupon, today) : null;
-  const canCreateCampaign = access.capabilities.draft && actions.saveCampaign ? actions.saveCampaign : undefined;
-  // Publishing needs the rights, and a villa guests can see.
-  const canGoLive = !link && access.capabilities.publish && !villaHidden;
   const moreSummary = [
     form.locale === AUTO_LOCALE ? "Guest’s language" : localeLabel(form.locale),
     coupon ? coupon.code : "No coupon",
@@ -308,13 +376,14 @@ export function LinkEditor({
             value={form.campaignId}
             onChange={(value) => set("campaignId", value)}
             campaigns={liveCampaigns}
-            onCreate={canCreateCampaign}
+            onCreate={createCampaign}
             defaults={{ name: form.name.trim() || "New campaign", ...guessChannel(form.name, OTHER_CHANNEL) }}
             startCreating={liveCampaigns.length === 0}
             invalid={!!show("campaign")}
             describedBy={`${id}-campaign-error`}
           />
           <FieldError id={`${id}-campaign-error`}>{show("campaign")}</FieldError>
+          {startsCampaign ? <FieldHint>New draft. Create & copy starts it too.</FieldHint> : null}
           {liveCampaigns.length === 0 && !canCreateCampaign ? (
             <FieldHint>
               No campaigns yet.{" "}
@@ -482,7 +551,11 @@ export function LinkEditor({
               </div>
               <div className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 flex-1 break-all font-mono text-base font-semibold text-foreground">{url.display}</span>
-                {link && link.status !== "draft" ? <CopyButton text={url.full} label={`Copy ${url.display}`} /> : <span className="text-xs text-muted-foreground">Publish first</span>}
+                {link && link.status !== "draft" ? (
+                  <CopyButton text={url.full} label={`Copy ${url.display}`} />
+                ) : link ? (
+                  <span className="text-xs text-muted-foreground">Publish first</span>
+                ) : null}
               </div>
               <FactList
                 rows={[

@@ -24,6 +24,7 @@ import "@/app.css";
  *   scenario=campaign-menu     Campaigns list with a row menu open on Add spend
  *   scenario=spend-chips       Add spend with the date chips
  *   scenario=links-results     Links list with Bookings · Net · 30 d and Results links (the default)
+ *   scenario=links-partial     the same after a read that stopped early: Partial, ≥ figures, — for rows not counted
  *   theme=dark                 dark app theme
  * Saves are recorded on document.body.dataset (saveLink, saveCampaign, setStatus, spend, copied).
  */
@@ -185,11 +186,14 @@ function CampaignsList({ openMenu = false }: { openMenu?: boolean }) {
   );
 }
 
-function LinksList({ live = false }: { live?: boolean }) {
+// The read stopped at its budget before it reached the Songkran reel and the Maps link.
+const partial: ListResults = { ...results, truncated: true, links: results.links.filter((row) => row.id !== "l-sk" && row.id !== "l-m") };
+
+function LinksList({ live = false, cut = false }: { live?: boolean; cut?: boolean }) {
   const list = live ? [link("l-new", "instagram-story-songkran", "Instagram story · Songkran", "c-sk", "active", 0), ...links] : links;
   return (
     <>
-      <LinksView {...common} brand="Auralis Cove" links={list} campaigns={campaigns} actions={actions} results={results} />
+      <LinksView {...common} brand="Auralis Cove" links={list} campaigns={campaigns} actions={actions} results={cut ? partial : results} />
       {/* What Create & copy leaves on screen: the shared toast with Undo (LinksView shows it after the save). */}
       {live ? (
         <Toast
@@ -212,6 +216,8 @@ function Page() {
       return <><LinksList /><NewLinkSheet none /></>;
     case "link-live":
       return <LinksList live />;
+    case "links-partial":
+      return <LinksList cut />;
     case "new-campaign":
       return <><CampaignsList /><NewCampaignSheet /></>;
     case "campaign-menu":

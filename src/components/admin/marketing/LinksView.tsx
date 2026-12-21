@@ -17,7 +17,7 @@ import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox } from "../admin-bulk";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { LinkEditor, type LinkCreated, type LinkPreset } from "./LinkEditor";
-import { ResultsCell, ResultsHeading, type ListResultsState } from "./ListResults";
+import { PartialResults, ResultsCell, ResultsHeading, type ListResultsState } from "./ListResults";
 import { Callout, CopyButton, CouponChip, EditorSheet, NoticeBar, RowMenu, SlugChip, countTabs, useConfirmedChange, useEditorSheet, useNotice, type RowAction } from "./MarketingBits";
 import { QrCardDialog } from "./QrCardDialog";
 import { COUPON_STATE, LINK_STATUS, benefitLabel, couponState, destinationLabel, shortUrl } from "./marketing-format";
@@ -199,13 +199,14 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
     const back = link.status;
     setSwitching(link._id);
     try {
-      await actions.setLinkStatus({ linkId: link._id, status });
+      await actions.setLinkStatus({ linkId: link._id, status, expectedStatus: back });
       clear();
       toast.show(done, {
         label: "Undo",
         run: async () => {
           try {
-            await actions.setLinkStatus({ linkId: link._id, status: back });
+            // Only while it is still as this change left it: never over a later archive or pause.
+            await actions.setLinkStatus({ linkId: link._id, status: back, expectedStatus: status });
           } catch (error) {
             throw new Error(errorText(error, "Couldn’t undo that."));
           }
@@ -218,18 +219,22 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
     }
   }
 
-  /** After the New link form: a link made live says so and offers Undo (back to draft). */
+  /**
+   * After the New link form: a link made live says so and offers Undo (back to draft). When Create &
+   * copy also started the campaign made in the form, the same Undo puts the campaign back too.
+   */
   function created(message: string, made?: LinkCreated) {
     if (!made?.live) {
       show(message);
       return;
     }
     clear();
-    toast.show(made.copied ? "Link live · Copied" : "Link live · Copy it from the list", {
+    const live = made.campaignStarted ? "Link and campaign live" : "Link live";
+    toast.show(`${live} · ${made.copied ? "Copied" : "Copy it from the list"}`, {
       label: "Undo",
       run: async () => {
         try {
-          await actions.setLinkStatus({ linkId: made.linkId, status: "draft" });
+          await actions.setLinkStatus({ linkId: made.linkId, status: "draft", expectedStatus: "active" });
         } catch (error) {
           throw new Error(errorText(error, "Couldn’t undo. Pause the link instead."));
         }
@@ -426,7 +431,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                       Opens
                     </th>
                     <th scope="col" className="px-4 py-3 text-right">
-                      <ResultsHeading className="justify-end" />
+                      <ResultsHeading results={results} className="justify-end" />
                     </th>
                     <th scope="col" className="py-3 pe-3">
                       <span className="sr-only">Actions</span>
@@ -482,7 +487,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                         </td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">{link.opens.toLocaleString("en-US")}</td>
                         <td className="px-4 py-2 text-right">
-                          <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} />
+                          <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} today={today} />
                         </td>
                         <td className="py-2.5 pe-3 text-right">
                           <div className="inline-flex items-center gap-1">
@@ -509,6 +514,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
               </table>
             </div>
 
+            <PartialResults results={results} className="flex border-b border-border px-4 py-2 lg:hidden" />
             <ul className="divide-y divide-border md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-4 lg:hidden">
               {shown.map((link) => {
                 const url = shortUrl(origin, link.shortUrlPath);
@@ -554,7 +560,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                       <StatusNote link={link} inline />
                       <span className="ms-auto inline-flex items-center gap-2 text-xs text-muted-foreground">
                         30 d
-                        <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} />
+                        <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} today={today} />
                       </span>
                     </div>
                     <div className="flex gap-2">

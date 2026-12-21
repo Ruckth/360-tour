@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import { copyWhenSaved, defaultCampaignId, fallbackSlug, guessChannel, settleWithin, slugFromName } from "@/components/admin/marketing/link-quick";
+import { copyWhenSaved, defaultCampaignId, fallbackSlug, freeSlug, guessChannel, numberedSlug, settleWithin, slugFromName } from "@/components/admin/marketing/link-quick";
+import { cachedListResults, clearListResultsCache, LIST_RESULTS_TTL_MS, sharedListResults } from "@/components/admin/marketing/list-results-cache";
+import { presetRange } from "@/components/admin/marketing/dashboard/report-model";
 import { chipFor, spendChipRange } from "@/components/admin/marketing/spend-chips";
 import { figuresFor, resultsHref } from "@/components/admin/marketing/ListResults";
 import type { CampaignOption } from "@/components/admin/marketing/types";
@@ -24,6 +26,26 @@ describe("slug from the link's name", () => {
     expect(slugFromName("โปรสงกรานต์")).toBe("");
     expect(fallbackSlug(() => 0)).toBe("link-aaaa");
     expect(fallbackSlug()).toMatch(/^link-[a-z2-9]{4}$/);
+  });
+});
+
+describe("numbered slugs, for a name whose slug is used", () => {
+  it("adds -2, -3 … and still fits 32 characters", () => {
+    expect(numberedSlug("spa-week", 1)).toBe("spa-week");
+    expect(numberedSlug("spa-week", 2)).toBe("spa-week-2");
+    const long = "facebook-november-escape-boosted";
+    expect(numberedSlug(long, 12)).toBe("facebook-november-escape-boos-12");
+    expect(numberedSlug(long, 12).length).toBe(32);
+    expect(numberedSlug("facebook-november-escape-b-xxxxx", 2)).toBe("facebook-november-escape-b-xxx-2");
+    // No double dash where the cut lands on one.
+    expect(numberedSlug("aaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bb", 2)).toBe("aaaaaaaaaaaaaaaaaaaaaaaaaaaaa-2");
+  });
+
+  it("takes the first one free, and gives the base back when none is", () => {
+    const used = new Set(["ig-bio", "ig-bio-2"]);
+    expect(freeSlug("ig-bio", (slug) => used.has(slug))).toBe("ig-bio-3");
+    expect(freeSlug("fb", (slug) => used.has(slug))).toBe("fb");
+    expect(freeSlug("all", () => true)).toBe("all");
   });
 });
 
@@ -149,10 +171,13 @@ describe("spend date chips", () => {
 });
 
 describe("results link and figures", () => {
-  it("links to the Dashboard breakdown, on one campaign or link when given", () => {
-    expect(resultsHref("campaign", "c1")).toBe("/admin/marketing/dashboard?breakdown=campaign&campaign=c1&preset=last30");
-    expect(resultsHref("link", "l1")).toBe("/admin/marketing/dashboard?breakdown=link&link=l1&preset=last30");
-    expect(resultsHref("campaign")).toBe("/admin/marketing/dashboard?breakdown=campaign&preset=last30");
+  it("links to the Dashboard breakdown on the column's own 30 Bangkok days, on one campaign or link when given", () => {
+    const days = "preset=last30&from=2026-10-10&to=2026-11-08";
+    expect(resultsHref("campaign", "2026-11-09", "c1")).toBe(`/admin/marketing/dashboard?breakdown=campaign&campaign=c1&${days}`);
+    expect(resultsHref("link", "2026-11-09", "l1")).toBe(`/admin/marketing/dashboard?breakdown=link&link=l1&${days}`);
+    expect(resultsHref("campaign", "2026-11-09")).toBe(`/admin/marketing/dashboard?breakdown=campaign&${days}`);
+    // The Dashboard's own Last 30 days, so it opens with that preset chosen.
+    expect(presetRange("last30", "2026-11-09")).toEqual({ from: "2026-10-10", to: "2026-11-08" });
   });
 
   it("reads a row with no tracked sales as zero, and passes loading and failure through", () => {
@@ -161,9 +186,45 @@ describe("results link and figures", () => {
       campaigns: [{ id: "c1" as Id<"marketingCampaigns">, bookings: 2, net: 1800000 }],
       links: [],
     };
-    expect(figuresFor(results, "campaign", "c1")).toEqual({ id: "c1", bookings: 2, net: 1800000 });
-    expect(figuresFor(results, "link", "l9")).toEqual({ bookings: 0, net: 0 });
+    expect(figuresFor(results, "campaign", "c1")).toEqual({ bookings: 2, net: 1800000, atLeast: false });
+    expect(figuresFor(results, "link", "l9")).toEqual({ bookings: 0, net: 0, atLeast: false });
     expect(figuresFor(undefined, "link", "l9")).toBeUndefined();
     expect(figuresFor(null, "link", "l9")).toBeNull();
+  });
+
+  it("after a read that stopped early: counted rows are lower bounds, missing rows unknown, never zero", () => {
+    const results = {
+      from: "2026-10-08", to: "2026-11-06", truncated: true,
+      campaigns: [{ id: "c1" as Id<"marketingCampaigns">, bookings: 2, net: 1800000 }],
+      links: [],
+    };
+    expect(figuresFor(results, "campaign", "c1")).toEqual({ bookings: 2, net: 1800000, atLeast: true });
+    expect(figuresFor(results, "link", "l9")).toBe("unknown");
+  });
+});
+
+describe("shared list figures", () => {
+  afterEach(() => clearListResultsCache());
+  const figures = { from: "2026-10-10", to: "2026-11-08", truncated: false, campaigns: [], links: [] };
+
+  it("reads once per person and range for five minutes, then again", async () => {
+    const read = vi.fn(() => Promise.resolve(figures));
+    const at = 1_000_000;
+    expect(await sharedListResults("a@x|2026-10-10|2026-11-08", read, at)).toBe(figures);
+    expect(await sharedListResults("a@x|2026-10-10|2026-11-08", read, at + LIST_RESULTS_TTL_MS - 1)).toBe(figures);
+    expect(cachedListResults("a@x|2026-10-10|2026-11-08", at + 1)).toBe(figures);
+    expect(read).toHaveBeenCalledTimes(1);
+    await sharedListResults("b@x|2026-10-10|2026-11-08", read, at);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(cachedListResults("a@x|2026-10-10|2026-11-08", at + LIST_RESULTS_TTL_MS)).toBeUndefined();
+    await sharedListResults("a@x|2026-10-10|2026-11-08", read, at + LIST_RESULTS_TTL_MS);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("forgets a failed read, so the next visit tries again", async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(figures);
+    await expect(sharedListResults("k", read, 1)).rejects.toThrow("offline");
+    expect(await sharedListResults("k", read, 2)).toBe(figures);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
