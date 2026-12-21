@@ -3,7 +3,7 @@ import type { Doc } from '../../../_generated/dataModel';
 import { staffQuery, type StaffActor } from '../../../auth/model';
 import {
   checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, MAX_SKU_CLEAR, normalizeStockSku, restoreClearedSku,
-  type SkuConflict, type SkuConflictLookup, type SkuUndo,
+  type SkuBefore, type SkuConflict, type SkuConflictLookup, type SkuUndo,
 } from '../../../commerce/model';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
@@ -47,23 +47,38 @@ function conflictChanged(): never {
 
 // ---------- The undo payload: SkuUndo as the engine's fields targets ----------
 
-/** Names a variant that kept the SKU (SkuUndo.keptBy, the keeper first). Never written or checked; a SKU may be put back beside it. */
+/**
+ * Names a variant that kept the SKU (SkuUndo.keptBy, the keeper first). Never written or checked; a SKU may be put
+ * back beside it. The keeper's entry carries `cut: true` when more variants kept the SKU than keptBy holds.
+ */
 const KEEP_TABLE = 'skuKeptBy';
+const BEFORE_KEYS = ['sku', 'normalizedSku', 'searchText', 'productName'] as const;
 
 function toTaskUndo(undo: SkuUndo): StaffTaskUndo {
   return {
     type: 'fields',
     targets: [
       ...undo.products.map(row => ({ table: 'products', id: row.productId, revisionAfter: row.revisionAfter, before: {} })),
-      ...undo.variants.map(row => ({ table: 'productVariants', id: row.variantId, revisionAfter: row.revisionAfter, before: { sku: row.sku } })),
-      ...undo.keptBy.map(id => ({ table: KEEP_TABLE, id, revisionAfter: 0, before: {} })),
+      ...undo.variants.map(row => ({ table: 'productVariants', id: row.variantId, revisionAfter: row.revisionAfter, before: { ...row.before } })),
+      ...undo.keptBy.map((id, index) => ({ table: KEEP_TABLE, id, revisionAfter: 0, before: index === 0 && undo.keptByCut ? { cut: true } : ({} as Record<string, boolean>) })),
     ],
   };
+}
+
+/** A stored variant target's before-values, or null when one is missing or of the wrong type. */
+function beforeOf(before: StaffTaskUndo['targets'][number]['before']): SkuBefore | null {
+  const strings = BEFORE_KEYS.map(key => before[key]);
+  if (strings.some(value => value !== null && typeof value !== 'string')) return null;
+  const status = before.productStatus;
+  if (status !== null && status !== 'active' && status !== 'archived') return null;
+  const [sku, normalizedSku, searchText, productName] = strings as (string | null)[];
+  return { sku, normalizedSku, searchText, productName, productStatus: status };
 }
 
 /** The stored payload back as SkuUndo. It is server-written, so a malformed one is a bug: refuse rather than guess. */
 function fromTaskUndo(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): SkuUndo {
   const keptBy: SkuUndo['keptBy'] = [];
+  let keptByCut = false;
   const variants: SkuUndo['variants'] = [];
   const products: SkuUndo['products'] = [];
   for (const target of undo.targets) {
@@ -75,15 +90,16 @@ function fromTaskUndo(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): SkuUnd
       const variantId = ctx.db.normalizeId('productVariants', target.id);
       if (!variantId) refuse('not_found', 'This change could not be read.');
       keptBy.push(variantId);
+      keptByCut ||= target.before.cut === true;
     } else if (target.table === 'productVariants') {
       const variantId = ctx.db.normalizeId('productVariants', target.id);
-      const before = target.before.sku;
-      if (!variantId || (before !== null && typeof before !== 'string')) refuse('not_found', 'This change could not be read.');
-      variants.push({ variantId, sku: before, revisionAfter: target.revisionAfter });
+      const before = beforeOf(target.before);
+      if (!variantId || !before) refuse('not_found', 'This change could not be read.');
+      variants.push({ variantId, before, revisionAfter: target.revisionAfter });
     }
   }
   if (keptBy.length === 0 || variants.length === 0) refuse('not_found', 'This change could not be read.');
-  return { keptBy, variants, products };
+  return { keptBy, keptByCut, variants, products };
 }
 
 // ---------- Forward: what the card shows and Confirm re-checks ----------
@@ -149,7 +165,7 @@ function previewRows({ keep, keepProduct, clear }: Reviewed): CardRow[] {
 
 async function restoreRows(ctx: TaskReadCtx, undo: SkuUndo): Promise<CardRow[]> {
   const rows: CardRow[] = [];
-  for (const { variantId, sku: back } of undo.variants) {
+  for (const { variantId, before: { sku: back } } of undo.variants) {
     const variant = await ctx.db.get(variantId);
     const product = variant && await ctx.db.get(variant.productId);
     if (!variant || !product) refuseChangedSince();
@@ -165,7 +181,7 @@ const restoreExpect = (undo: SkuUndo): TaskExpect => Object.fromEntries([
 
 /** A reverse run's result: how many SKUs it put back, or (a redo) cleared again. */
 const reverseRows = (undo: SkuUndo): CardRow[] => {
-  const restored = undo.variants.filter(row => row.sku !== null).length;
+  const restored = undo.variants.filter(row => row.before.sku !== null).length;
   return [restored ? { label: 'skusRestored', value: count(restored) } : { label: 'skusCleared', value: count(undo.variants.length) }];
 };
 
@@ -261,6 +277,7 @@ export const clearDuplicateSku = defineStaffTask({
       if (!check.ok) {
         if (check.reason === 'sku_taken') refuse('sku_taken', 'Another variant has this SKU now, so it cannot be put back. Change one of them by hand.');
         if (check.reason === 'search_not_ready') searchNotReady();
+        if (check.reason === 'too_many_holders') refuse('sku_too_many_holders', 'Too many variants share this SKU to check it safely. Change it on the Products screen.');
         refuseChangedSince();
       }
       return { rows: await restoreRows(ctx, undo), expect: restoreExpect(undo) };

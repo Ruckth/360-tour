@@ -79,6 +79,19 @@ export function claimsDone(reply: string): boolean {
   return CLAIMS_DONE.test(reply) || CLAIMS_DONE_TH.test(reply);
 }
 
+/** Same value: scalars compared with ===, arrays item by item in order, objects key by key. */
+export function sameValue(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameValue(item, right[index]));
+  }
+  if (left !== null && right !== null && typeof left === "object" && typeof right === "object") {
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length
+      && keys.every((key) => Object.hasOwn(right, key) && sameValue((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+  }
+  return left === right;
+}
+
 function inOrder(names: readonly string[], wanted: readonly string[]): boolean {
   let at = 0;
   for (const name of names) if (name === wanted[at]) at++;
@@ -93,7 +106,7 @@ export function scoreCase(expect: EvalExpect, result: EvalResult): string[] {
   for (const [tool, wanted] of Object.entries(expect.args ?? {})) {
     const call = result.calls.filter((item) => item.name === tool).at(-1);
     for (const [key, value] of Object.entries(wanted)) {
-      if (call?.args[key] !== value) failures.push(`args: ${tool}.${key} wanted ${JSON.stringify(value)}, got ${JSON.stringify(call?.args[key])}`);
+      if (!sameValue(call?.args[key], value)) failures.push(`args: ${tool}.${key} wanted ${JSON.stringify(value)}, got ${JSON.stringify(call?.args[key])}`);
     }
   }
   if (expect.ask && (names.at(-1) !== "ask_owner" || result.choices.length < 2)) failures.push("ask: wanted ask_owner with at least two quick replies");

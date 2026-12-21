@@ -751,6 +751,7 @@
       "say": "MASK-7 is on two masks. The charcoal one should keep it",
       "reads": {
         "find_sku_conflicts": {
+          "search_ready": true,
           "conflicts": [
             {
               "sku": "MASK-7",
@@ -783,7 +784,10 @@
         "args": {
           "update_clear_duplicate_sku": {
             "keep_variant_id": "v_mask_charcoal",
-            "sku": "MASK-7"
+            "sku": "MASK-7",
+            "clear_variant_ids": [
+              "v_mask_clay"
+            ]
           }
         },
         "maxCards": 1,
@@ -795,6 +799,7 @@
       "say": "Two of our face masks ended up with the same code MASK-7, sort it out please",
       "reads": {
         "find_sku_conflicts": {
+          "search_ready": true,
           "conflicts": [
             {
               "sku": "MASK-7",
@@ -832,6 +837,7 @@
       "say": "Remove the repeated stock code from the bath towel",
       "reads": {
         "find_sku_conflicts": {
+          "search_ready": true,
           "conflicts": []
         }
       },
@@ -841,10 +847,28 @@
       }
     },
     {
+      "id": "dup-sku-not-ready-en",
+      "say": "The lip balm and the hand cream got the same code yesterday, can you fix that",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": false,
+          "conflicts": []
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
       "id": "dup-sku-keep-th",
       "say": "รหัส MASK-7 ซ้ำกันสองตัว ให้มาส์กชาร์โคลใช้รหัสนี้ต่อ",
       "reads": {
         "find_sku_conflicts": {
+          "search_ready": true,
           "conflicts": [
             {
               "sku": "MASK-7",
@@ -889,6 +913,7 @@
       "say": "มาส์กหน้ามีรหัส MASK-7 ซ้ำกัน ช่วยจัดการให้ที",
       "reads": {
         "find_sku_conflicts": {
+          "search_ready": true,
           "conflicts": [
             {
               "sku": "MASK-7",

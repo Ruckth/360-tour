@@ -841,7 +841,7 @@ export const clearConflictingSku = internalMutation({
   handler: async (ctx, { variantId, keepVariantId, expectedSku, expectedProductRevision }) => {
     await clearDuplicateSku(ctx, SKU_REPAIR_ACTOR, {
       keepVariantId, clearVariantIds: [variantId], expected: [{ variantId, sku: expectedSku, productRevision: expectedProductRevision }],
-    });
+    }, { undo: false });
     return null;
   },
 });

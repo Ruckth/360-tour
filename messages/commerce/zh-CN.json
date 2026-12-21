@@ -2385,6 +2385,7 @@
         "sku_conflict_changed": "这些规格已不再共用此 SKU。请重新搜索。",
         "sku_taken": "此 SKU 现在属于另一个规格，无法恢复。请手动修改其中一个。",
         "sku_keeper_archived": "保留 SKU 的规格已归档。请选择一个在用的规格来保留它。",
+        "sku_too_many_holders": "共用此 SKU 的规格太多，无法安全检查。请在商品页面中修改。",
         "PRODUCT_SEARCH_NOT_READY": "商品搜索仍在准备中。请稍后再试。",
         "default": "未做任何更改。请重试。",
         "not_authorized": "只有所有者可以执行。",

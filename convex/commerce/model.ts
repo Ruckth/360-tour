@@ -12,7 +12,7 @@ export {
 export { writeStockMovement } from './private/stockLedger';
 export {
   checkSkuRestore, clearDuplicateSku, findSkuConflicts, MAX_SKU_CLEAR, restoreClearedSku,
-  type SkuConflict, type SkuConflictLookup, type SkuConflictVariant, type SkuRestoreRefusal, type SkuUndo,
+  type SkuBefore, type SkuConflict, type SkuConflictLookup, type SkuConflictVariant, type SkuRestoreRefusal, type SkuUndo,
 } from './private/skuRepair';
 export { normalizeStockSku } from './private/stockCatalog';
 export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, releaseStock, extendPaidPickupHold } from './private/stockReservations';

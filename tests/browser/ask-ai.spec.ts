@@ -545,8 +545,15 @@ test.describe("clear a duplicate SKU", () => {
       expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
       await dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" }).click();
       await expect(dialog).toBeHidden();
-      // The new card replaces nothing else and fits the screen too.
-      await expect(page.locator('[role="group"][data-state="approval-requested"]')).toHaveCount(2);
+      // The form sent the SKU, the chosen keeper and every other variant (the archived one may lose it).
+      expect(await page.evaluate(() => (window as unknown as { __skuPrepared?: unknown }).__skuPrepared)).toEqual({
+        sku: "COCONUT-OIL-LAVENDER-250ML-GIFT-0042", keep_variant_id: "fx-v-keep", clear_variant_ids: ["fx-v-dup1", "fx-v-dup2"],
+      });
+      // The new card replaces nothing else, lists both variants losing the SKU, and fits the screen too.
+      const waiting = page.locator('[role="group"][data-state="approval-requested"]');
+      await expect(waiting).toHaveCount(2);
+      const fresh = page.locator('[role="group"][data-state="approval-requested"]:not([data-change="fx-sku-waiting"])');
+      await expect(fresh.locator("dt").filter({ hasText: th ? /^ตัวเลือกสินค้า$/ : /^Variant$/ })).toHaveCount(2);
       expect(await overflow(page)).toBe(0);
     });
   }

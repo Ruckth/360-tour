@@ -2385,6 +2385,7 @@
         "sku_conflict_changed": "These variants no longer share this SKU. Search it again.",
         "sku_taken": "Another variant has this SKU now, so it can't be put back. Change one of them by hand.",
         "sku_keeper_archived": "The variant that keeps the SKU is archived. Choose an active variant to keep it.",
+        "sku_too_many_holders": "Too many variants share this SKU to check it safely. Change it on the Products screen.",
         "PRODUCT_SEARCH_NOT_READY": "Product search is still being prepared. Try again later.",
         "default": "Nothing was changed. Try again.",
         "not_authorized": "Only owners can do this.",

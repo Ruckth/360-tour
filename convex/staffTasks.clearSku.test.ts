@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { requireStaff } from './auth/model';
-import { clearDuplicateSku as clearSku } from './commerce/model';
+import { clearDuplicateSku as clearSku, normalizeStockSku } from './commerce/model';
 import { SKU_REPAIR_ACTOR } from './commerce/private/adjustments';
 import { prepareChange } from './concierge/staffTasks/engine';
 import { readOnlyCtx } from './concierge/staffTasks/task';
 import { clearDuplicateSku } from './concierge/staffTasks/tasks/clearDuplicateSku';
 import type schema from './schema';
 import { createHarness } from './testing/harness';
-import { seedDuplicateSku } from './testing/skuRepair.test-support';
+import { seedDuplicateSku, seedHolders } from './testing/skuRepair.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 type T = TestConvex<typeof schema>;
@@ -24,10 +24,11 @@ const findConflicts = api.concierge.staffTasks.tasks.clearDuplicateSku.findConfl
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-async function setup() {
+/** dupA is an import the search backfill has not reached; `indexAll` indexes it too (for a name search, see the seed). */
+async function setup(options: { indexAll?: boolean } = {}) {
   const t = createHarness(convexTest);
   const owner = await asTestOwner(t, OWNER);
-  const ids = await t.run(seedDuplicateSku);
+  const ids = await t.run(ctx => seedDuplicateSku(ctx, options));
   return { t, owner, ...ids };
 }
 
@@ -100,7 +101,9 @@ describe('Ask AI task: clear a duplicate SKU', () => {
 
     // Redo (undo of the undo) clears them again, under its own keys.
     const redo = await owner.mutation(changes.prepareUndo, { changeId: undoCard.changeId });
-    expect(await owner.mutation(changes.confirm, { changeId: redo.changeId })).toMatchObject({ status: 'confirmed' });
+    expect(await owner.mutation(changes.confirm, { changeId: redo.changeId })).toEqual({
+      status: 'confirmed', result: { rows: [{ label: 'skusCleared', value: { type: 'count', count: 2 } }] },
+    });
     expect(await t.run(async ctx => (await ctx.db.get(ids.dupA))!.sku ?? null)).toBeNull();
     expect((await history(t)).filter(row => row.clientKey.startsWith(`ask-ai:${redo.changeId}:`))).toHaveLength(3);
   });
@@ -114,15 +117,20 @@ describe('Ask AI task: clear a duplicate SKU', () => {
     expect(await history(t)).toEqual([]);
   });
 
-  it('refuses a card for variants that do not share the SKU, the keeper itself, or more than five', async () => {
-    const { owner, ...ids } = await setup();
+  it('refuses a card for variants that do not share the SKU, the keeper itself, more than five, or a SKU over 100 characters', async () => {
+    const { t, owner, ...ids } = await setup();
     const prepare = (args: Record<string, unknown>) => owner.mutation(changes.prepare, { request: { kind: 'clear_duplicate_sku', args: { sku: 'ROB-019', keep_variant_id: ids.keep, clear_variant_ids: [ids.dupA], ...args } } as never });
     await expect(prepare({ clear_variant_ids: [ids.towelVariant] })).rejects.toEqual(refusal('sku_conflict_changed'));
     await expect(prepare({ sku: 'TOW-1' })).rejects.toEqual(refusal('sku_conflict_changed'));
     await expect(prepare({ clear_variant_ids: [ids.keep] })).rejects.toEqual(refusal('invalid_args'));
     await expect(prepare({ clear_variant_ids: [] })).rejects.toEqual(refusal('invalid_args'));
     await expect(prepare({ clear_variant_ids: [ids.dupA, ids.dupA] })).rejects.toEqual(refusal('invalid_args'));
-    await expect(prepare({ clear_variant_ids: Array.from({ length: 6 }, () => ids.dupA) })).rejects.toEqual(refusal('invalid_args'));
+    // Six distinct variants that all share the SKU: refused for the count alone.
+    const six = await t.run(ctx => seedHolders(ctx, ids.robe, 'ROB-019', 6));
+    await expect(prepare({ clear_variant_ids: six })).rejects.toEqual(refusal('invalid_args'));
+    await expect(prepare({ clear_variant_ids: six.slice(0, 5) })).resolves.toMatchObject({ changeId: expect.any(String) });
+    await expect(prepare({ sku: `ROB-019${' '.repeat(94)}` })).rejects.toEqual(refusal('invalid_args'));
+    await expect(prepare({ sku: `ROB-019${' '.repeat(93)}` })).resolves.toMatchObject({ changeId: expect.any(String) });
   });
 
   it('refuses the undo once the product was edited since, at prepare and at Confirm', async () => {
@@ -134,6 +142,14 @@ describe('Ask AI task: clear a duplicate SKU', () => {
     expect(await owner.mutation(changes.confirm, { changeId: undoCard.changeId })).toEqual({ status: 'stale', refusal: 'changed_since' });
     await expect(owner.mutation(changes.prepareUndo, { changeId: card.changeId })).rejects.toEqual(refusal('changed_since'));
     expect(await t.run(async ctx => (await ctx.db.get(ids.dupA))!.sku ?? null)).toBeNull();
+  });
+
+  it('refuses the undo with its own reason when more variants kept the SKU than the change recorded', async () => {
+    const { t, owner, ...ids } = await setup();
+    await t.run(ctx => seedHolders(ctx, ids.robe, 'ROB-019', 20));
+    const card = await owner.mutation(changes.prepare, { request: request(ids) });
+    await owner.mutation(changes.confirm, { changeId: card.changeId });
+    await expect(owner.mutation(changes.prepareUndo, { changeId: card.changeId })).rejects.toEqual(refusal('sku_too_many_holders'));
   });
 
   it('refuses the undo once another variant has taken the SKU', async () => {
@@ -148,7 +164,7 @@ describe('Ask AI task: clear a duplicate SKU', () => {
   });
 
   it('finds conflicts for the AI and for the Tasks form, read only', async () => {
-    const { t, owner, ...ids } = await setup();
+    const { t, owner, ...ids } = await setup({ indexAll: true });
     const [tool] = clearDuplicateSku.readTools;
     const read = await owner.run(async ctx => await tool.read!(readOnlyCtx(ctx), await requireStaff(ctx, 'manageTeam'), { query: 'robe' }));
     expect(read).toEqual({
@@ -166,7 +182,31 @@ describe('Ask AI task: clear a duplicate SKU', () => {
     expect(found.conflicts).toHaveLength(1);
     expect(found.conflicts[0].variants.map(row => row.variantId).sort()).toEqual([ids.keep, ids.dupA, ids.dupB].sort());
     expect(await owner.query(findConflicts, { search: 'TOW-1' })).toEqual({ ready: true, conflicts: [] });
+    // By a product name: the robe's SKU and its three variants.
+    const byName = await owner.query(findConflicts, { search: 'handwoven' });
+    expect(byName.conflicts.map(conflict => [conflict.sku, conflict.variants.length])).toEqual([['ROB-019', 3]]);
     expect(await history(t)).toEqual([]);
+  });
+
+  it('marks archived variants, and every variant of an archived product, for the form and the AI', async () => {
+    const { t, owner, ...ids } = await setup();
+    const [tool] = clearDuplicateSku.readTools;
+    const archivedOf = async () => {
+      const form = (await owner.query(findConflicts, { search: 'ROB-019' })).conflicts[0].variants;
+      const ai = (await owner.run(async ctx => await tool.read!(readOnlyCtx(ctx), await requireStaff(ctx, 'manageTeam'), { sku: 'ROB-019' }))) as {
+        conflicts: { variants: { variant_id: string; archived: boolean }[] }[];
+      };
+      return {
+        form: Object.fromEntries(form.map(row => [row.variantId, row.archived])),
+        ai: Object.fromEntries(ai.conflicts[0].variants.map(row => [row.variant_id, row.archived])),
+      };
+    };
+    await t.run(ctx => ctx.db.patch(ids.dupA, { status: 'archived' }));
+    const variantOnly = { [ids.keep]: false, [ids.dupA]: true, [ids.dupB]: false };
+    expect(await archivedOf()).toEqual({ form: variantOnly, ai: variantOnly });
+    await t.run(ctx => ctx.db.patch(ids.robe, { status: 'archived' }));
+    const withProduct = { [ids.keep]: true, [ids.dupA]: true, [ids.dupB]: false };
+    expect(await archivedOf()).toEqual({ form: withProduct, ai: withProduct });
   });
 
   it('runs the same helper as the operator command: the CLI keeps its system actor and keys', async () => {
@@ -186,6 +226,12 @@ describe('Ask AI task: clear a duplicate SKU', () => {
       ['system:stock-sku-repair', 'Stock SKU repair', 'variant', `catalogue:${cli.dupA}:6`, false],
     ]);
     expect(await catalogue(cli.t, cli)).toEqual(await catalogue(direct.t, direct));
+
+    // Bad input is refused with the CLI's own code: a keeper that no longer exists.
+    const gone = await setup();
+    await gone.t.run(ctx => ctx.db.delete(gone.keep));
+    await expect(gone.t.mutation(internal.commerce.stock.clearConflictingSku, args(gone))).rejects.toEqual(refusal('STOCK_SKU_CONFLICT_CHANGED'));
+    expect(await history(gone.t)).toEqual([]);
   });
 
   it('refuses to clear the duplicates again once the variant that kept the SKU changed it', async () => {
@@ -223,7 +269,7 @@ describe('Ask AI task: clear a duplicate SKU', () => {
     });
     const ids = await t.run(async ctx => {
       const keep = (await ctx.db.query('productVariants').collect()).find(row => row.sku === 'ROB-019')!;
-      const others = (await ctx.db.query('productVariants').collect()).filter(row => row._id !== keep._id && row.normalizedSku === 'rob-019');
+      const others = (await ctx.db.query('productVariants').collect()).filter(row => row._id !== keep._id && normalizeStockSku(row.sku ?? '') === 'rob-019');
       return { keep: keep._id, dupA: others[0]._id, dupB: others[1]._id };
     });
     const manager = t.withIdentity(MANAGER);

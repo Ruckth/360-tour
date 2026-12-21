@@ -2385,6 +2385,7 @@
         "sku_conflict_changed": "이 옵션들은 더 이상 이 SKU를 함께 쓰지 않습니다. 다시 검색하세요.",
         "sku_taken": "다른 옵션이 지금 이 SKU를 쓰고 있어 되돌릴 수 없습니다. 둘 중 하나를 직접 바꾸세요.",
         "sku_keeper_archived": "SKU를 유지할 옵션이 보관되었습니다. 활성 옵션을 선택하세요.",
+        "sku_too_many_holders": "이 SKU를 공유하는 옵션이 너무 많아 안전하게 확인할 수 없습니다. 상품 화면에서 변경하세요.",
         "PRODUCT_SEARCH_NOT_READY": "상품 검색을 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
         "default": "아무것도 바뀌지 않았습니다. 다시 시도하세요.",
         "not_authorized": "소유자만 할 수 있습니다.",

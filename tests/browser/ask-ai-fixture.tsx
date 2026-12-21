@@ -332,6 +332,8 @@ if (params.get("scenario") === "sku") {
         if (editOf) settle(editOf, "replaced");
         const createdAt = Date.now();
         if (request.kind !== skuTask.kind) return prepared(make({ createdAt, expiresAt: createdAt + 10 * MIN }));
+        // What the form sent, for the spec to check.
+        (window as unknown as { __skuPrepared?: unknown }).__skuPrepared = request.args;
         const clearIds = request.args.clear_variant_ids ?? [];
         return prepared(skuCard({ createdAt, expiresAt: createdAt + 10 * MIN, rows: clearRows(request.args.keep_variant_id ?? "", clearIds), args: request.args }));
       },

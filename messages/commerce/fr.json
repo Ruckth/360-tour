@@ -2385,6 +2385,7 @@
         "sku_conflict_changed": "Ces variantes ne partagent plus ce SKU. Recherchez-le à nouveau.",
         "sku_taken": "Une autre variante a maintenant ce SKU, il ne peut donc pas être rétabli. Modifiez l'une d'elles à la main.",
         "sku_keeper_archived": "La variante qui garde le SKU est archivée. Choisissez une variante active pour le garder.",
+        "sku_too_many_holders": "Trop de variantes partagent ce SKU pour le vérifier en toute sécurité. Modifiez-le dans l’écran Produits.",
         "PRODUCT_SEARCH_NOT_READY": "La recherche de produits est encore en préparation. Réessayez plus tard.",
         "default": "Rien n’a été modifié. Réessayez.",
         "not_authorized": "Seuls les propriétaires peuvent le faire.",
