@@ -10,6 +10,7 @@ import { FieldLabel } from "@/components/ui/label";
 import { readPhoto } from "@/lib/intake/capture-document";
 import { errorText } from "@/shared/format/errors";
 import type { PartnerMe } from "./PartnerSetupForms";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 type Step = { step: "idle" } | { step: "reading" } | { step: "failed" } | { step: "found"; taxId: string };
 
@@ -100,7 +101,7 @@ export function IdCardRead({ current, onDone, onType }: { current: PartnerMe["ta
         <>
           <Button size="sm" className="justify-self-start" disabled={state.step === "reading"} onClick={() => input.current?.click()}>
             {state.step === "reading"
-              ? <LoaderCircle className="size-4 motion-safe:animate-spin motion-reduce:animate-pulse" aria-hidden="true" />
+              ? <LoaderCircle className={`size-4 ${SPIN_CLASSES}`} aria-hidden="true" />
               : <Camera className="size-4" aria-hidden="true" />}
             {state.step === "reading" ? t("scanReading") : t("scanTake")}
           </Button>

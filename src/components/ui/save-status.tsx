@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 /** Circumference for the r=8 countdown circle in a 20×20 viewBox (2 * π * 8 ≈ 50.27). */
 const RING_RADIUS = 8;
@@ -504,7 +505,7 @@ export function SaveStatus({
         )}
       >
         {state === "saving" || state === "undoing" ? (
-          <Loader2 aria-hidden="true" className="size-3.5 shrink-0 motion-safe:animate-spin motion-reduce:animate-pulse" />
+          <Loader2 aria-hidden="true" className={`size-3.5 shrink-0 ${SPIN_CLASSES}`} />
         ) : state === "saved" || state === "settled" ? (
           <Check aria-hidden="true" className="size-3.5 shrink-0" />
         ) : state === "error" ? (

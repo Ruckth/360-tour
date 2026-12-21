@@ -4,7 +4,7 @@ import path from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { Spinner } from "@/components/ui/spinner";
+import { SPIN_CLASSES, Spinner } from "@/components/ui/spinner";
 
 // Spinners turn only when the person allows motion; with reduced motion they fade, so activity still shows.
 const SPIN = "motion-safe:animate-spin";
@@ -49,20 +49,24 @@ describe("every spinner in src", () => {
   const files = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.(ts|tsx)$/.test(file) && !file.split(path.sep).join("/").startsWith("components/reui/"));
 
-  it("uses the motion-safe spin with a reduced-motion fade, never a bare spin", () => {
-    const spins: string[] = [];
+  it("spins only through SPIN_CLASSES: the motion-safe spin with a reduced-motion fade", () => {
+    expect(SPIN_CLASSES.split(" ")).toEqual([SPIN, FADE]);
+    // The one definition (and its doc comment) lives in the Spinner's file.
+    const home = path.join("components", "ui", "spinner.tsx");
+    let users = 0;
     const problems: string[] = [];
     for (const file of files) {
-      readFileSync(path.join(src, file), "utf8").split("\n").forEach((line, index) => {
-        if (!line.includes("animate-spin")) return;
+      const text = readFileSync(path.join(src, file), "utf8");
+      if (file !== home && text.includes("SPIN_CLASSES")) users++;
+      text.split("\n").forEach((line, index) => {
         const where = `${file}:${index + 1}`;
-        spins.push(where);
-        if (/(^|[^\w:-])animate-spin/.test(line)) problems.push(`${where}: bare animate-spin`);
-        if (!line.includes(FADE)) problems.push(`${where}: no ${FADE}`);
-        if (/motion-reduce:animate-none/.test(line)) problems.push(`${where}: motion-reduce:animate-none hides the activity`);
+        // A spinner that stops under reduced motion hides the activity (a still skeleton is fine: it is not a spinner).
+        if (/animate-spin|SPIN_CLASSES/.test(line) && line.includes("motion-reduce:animate-none")) problems.push(`${where}: motion-reduce:animate-none hides the activity`);
+        if (line.includes("animate-spin") && file !== home) problems.push(`${where}: use SPIN_CLASSES or <Spinner> instead of animate-spin`);
       });
     }
-    expect(spins.length).toBeGreaterThanOrEqual(9);
+    // The scan reads real files: the direct spinners (outside <Spinner>) all use the constant.
+    expect(users).toBeGreaterThanOrEqual(8);
     expect(problems).toEqual([]);
   });
 

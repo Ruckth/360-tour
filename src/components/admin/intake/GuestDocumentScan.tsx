@@ -25,6 +25,7 @@ import type { DocumentKind, DocumentRead } from "@/lib/intake/document-fields";
 import { scanProblem, type ScanProblem } from "@/lib/camera-problem";
 import { reconcileDocumentRead, type ReviewedDocument } from "@/lib/intake/review-document";
 import { DocumentViewfinder } from "./DocumentViewfinder";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 interface Props {
   guestContext?: string;
@@ -459,7 +460,7 @@ function ScanSession({
         {result ? <Button type="button" className="min-h-11 w-full" onClick={apply}>Use details for this guest</Button> : !busy && !stream &&
           <Button type="button" className="min-h-12 w-full rounded-full bg-lime-100 text-emerald-950 hover:bg-lime-200" disabled={phase.step === "starting"}
             onClick={() => void startCamera()}>
-            {phase.step === "starting" ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin motion-reduce:animate-pulse" /> : <Camera aria-hidden="true" />}
+            {phase.step === "starting" ? <LoaderCircle aria-hidden="true" className={SPIN_CLASSES} /> : <Camera aria-hidden="true" />}
             {phase.step === "starting" ? "Opening camera…" : "Use camera"}
           </Button>}
         <div className={cn("grid items-center gap-1", stream || result ? "grid-cols-3" : !busy && "grid-cols-2")}>

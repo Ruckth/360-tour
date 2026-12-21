@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { useLocale, useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 /**
  * Mobile-first sticky pay bar (W1b-3). Fixed to the bottom on narrow viewports (390px) with
@@ -54,7 +55,7 @@ export function StickyPayBar({
           data-testid="guest-pay-submit"
           className="min-h-12 w-full sm:w-auto sm:min-w-48"
         >
-          {busy ? <Loader2 className="size-4 motion-safe:animate-spin motion-reduce:animate-pulse" aria-hidden="true" /> : <LockKeyhole className="size-4" aria-hidden="true" />}
+          {busy ? <Loader2 className={`size-4 ${SPIN_CLASSES}`} aria-hidden="true" /> : <LockKeyhole className="size-4" aria-hidden="true" />}
           {busy ? t("starting") : t("payNow", { amount: formatted })}
         </Button>
       </div>
