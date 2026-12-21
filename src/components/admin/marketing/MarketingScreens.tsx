@@ -1,7 +1,8 @@
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { listResultsRange, type ListResults } from "convex/shared/marketingResults";
 import { useNow } from "@/lib/staff-bookings";
 import { adminCouponPath as couponPath, adminMarketingPath } from "../admin-routes";
 import { HistoryDisclosure, RecordHistoryPanel } from "../RecordHistoryPanel";
@@ -13,6 +14,7 @@ import { CouponsView } from "./CouponsView";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
+import type { ListResultsState } from "./ListResults";
 import { campaignPage } from "./marketing-format";
 import { resortTodayIso } from "convex/shared/time";
 import type { CampaignRow, CampaignTab, MarketingActions } from "./types";
@@ -87,6 +89,31 @@ function useToday() {
   return resortTodayIso(useNow());
 }
 
+/**
+ * Bookings and net per campaign and link for the lists, read once per visit and day: a report read
+ * is too large to keep subscribed. `undefined` while loading, `null` when it failed.
+ */
+function useListResults(): ListResultsState {
+  const convex = useConvex();
+  const today = useToday();
+  const [results, setResults] = useState<ListResults | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    convex.query(api.marketing.listResults.listResults, listResultsRange(today)).then(
+      (next) => {
+        if (active) setResults(next);
+      },
+      () => {
+        if (active) setResults(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [convex, today]);
+  return results;
+}
+
 const noSubscribe = () => () => {};
 
 /** Short links live on the site the admin is served from. Empty during server render. */
@@ -100,7 +127,13 @@ function useOrigin() {
 
 export function MarketingLinksScreen() {
   const router = useRouter();
-  const filters = readLinkFilters(useSearchParams());
+  const params = useSearchParams();
+  const filters = readLinkFilters(params);
+  const filterQuery = writeLinkFilters(filters).toString();
+  // `?new=1` opens the New link sheet once; the address then drops it, so Back or a reload doesn't reopen it.
+  const startedNew = useCallback(() => {
+    router.replace(withSearch("/admin/marketing/links", filterQuery), { scroll: false });
+  }, [router, filterQuery]);
   const links = useQuery(api.marketing.queries.listLinks, {});
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, { projection: "attribution" });
   const coupons = useQuery(api.marketing.queries.listCoupons, {});
@@ -122,6 +155,9 @@ export function MarketingLinksScreen() {
       campaignsHref={adminMarketingPath("campaigns")}
       actions={useMarketingActions()}
       history={linkHistory}
+      results={useListResults()}
+      startNew={params.get("new") === "1"}
+      onStartedNew={startedNew}
     />
   );
 }
@@ -136,6 +172,7 @@ function LiveCampaignEditor({ refreshCampaign, ...props }: ComponentProps<typeof
 }
 
 export function MarketingCampaignsScreen() {
+  const saveSpend = useMutation(api.marketing.report.saveSpend);
   const [tab, setTab] = useState<CampaignTab>("all");
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(0);
@@ -162,6 +199,10 @@ export function MarketingCampaignsScreen() {
       actions={useMarketingActions()}
       history={campaignHistory}
       spend={campaignSpend}
+      results={useListResults()}
+      onSaveSpend={async (draft) => {
+        await saveSpend(draft);
+      }}
     />
   );
 }

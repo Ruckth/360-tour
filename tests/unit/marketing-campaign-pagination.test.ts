@@ -9,7 +9,12 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MarketingCampaignsScreen } from "@/components/admin/marketing/MarketingScreens";
 import type { CampaignRow } from "@/components/admin/marketing/types";
 
-const mocks = vi.hoisted(() => ({ useQuery: vi.fn(), mutation: vi.fn(), client: {} }));
+// The list's 30-day results are a one-off read (client.query), not a subscription.
+const mocks = vi.hoisted(() => ({
+  useQuery: vi.fn(),
+  mutation: vi.fn(),
+  client: { query: vi.fn(async () => ({ from: "2026-10-08", to: "2026-11-06", truncated: false, campaigns: [], links: [] })) },
+}));
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),
   useQuery: mocks.useQuery,

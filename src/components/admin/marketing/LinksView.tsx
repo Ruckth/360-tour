@@ -3,19 +3,24 @@ import { Archive, CopyPlus, Facebook, Instagram, Link2, MapPin, MessageCircle, P
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { type Href, withSearch } from "@/platform/href";
-import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { Toast, useToast } from "@/components/ui/toast";
+import { errorText } from "@/shared/format/errors";
 import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox } from "../admin-bulk";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
-import { LinkEditor, type LinkPreset } from "./LinkEditor";
+import { LinkEditor, type LinkCreated, type LinkPreset } from "./LinkEditor";
+import { ResultsCell, ResultsHeading, type ListResultsState } from "./ListResults";
 import { Callout, CopyButton, CouponChip, EditorSheet, NoticeBar, RowMenu, SlugChip, countTabs, useConfirmedChange, useEditorSheet, useNotice, type RowAction } from "./MarketingBits";
 import { QrCardDialog } from "./QrCardDialog";
 import { COUPON_STATE, LINK_STATUS, benefitLabel, couponState, destinationLabel, shortUrl } from "./marketing-format";
+import { cn } from "@/lib/utils";
 import type { CampaignOption, CouponRow, LinkRow, LinkStatus, MarketingActions, MarketingProperty } from "./types";
 
 type Tab = "all" | LinkStatus;
@@ -72,18 +77,26 @@ type LinksViewProps = {
   /** YYYY-MM-DD in Asia/Bangkok. */
   today: string;
   campaignsHref: Href;
-  actions: Pick<MarketingActions, "saveLink" | "setLinkStatus" | "checkSlug">;
+  /** `saveCampaign` lets the New link form make a campaign in place. */
+  actions: Pick<MarketingActions, "saveLink" | "setLinkStatus" | "checkSlug"> & Partial<Pick<MarketingActions, "saveCampaign">>;
   /** Renders the change history of a saved record (MarketingScreens passes RecordHistoryPanel). */
   history?: (linkId: Id<"marketingLinks">) => ReactNode;
+  /** Bookings and net per link over the last 30 days (`undefined` while loading, `null` if it failed). */
+  results?: ListResultsState;
+  /** Opens the New link sheet once (`?new=1`), then reports it so the address can drop the flag. */
+  startNew?: boolean;
+  onStartedNew?: () => void;
 };
 
-export function LinksView({ links, campaigns, coupons, properties, origin, brand, today, campaignsHref, actions, history, filters, onFiltersChange }: LinksViewProps) {
+export function LinksView({ links, campaigns, coupons, properties, origin, brand, today, campaignsHref, actions, history, filters, onFiltersChange, results, startNew = false, onStartedNew }: LinksViewProps) {
   const access = useMarketingAccess();
   const router = useRouter();
   const canonicalPartnerLink = (link: LinkRow) => !!link.affiliateId && link.slug.startsWith("r/");
   const editable = (link: LinkRow) => canEditMarketing(access, link) && !canonicalPartnerLink(link) && (!link.affiliateId || access.capabilities.partners);
   const { notice, show, clear } = useNotice();
   const { pending, run } = useConfirmedChange<Id<"marketingLinks">>(show);
+  const toast = useToast();
+  const [switching, setSwitching] = useState<Id<"marketingLinks"> | null>(null);
   const sheet = useEditorSheet<{ link?: LinkRow; preset?: LinkPreset }>();
   const [localFilters, setLocalFilters] = useState(defaultFilters);
   const currentFilters = filters ?? localFilters;
@@ -123,6 +136,14 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
   }
 
   const openNew = (preset?: LinkPreset) => { if (access.capabilities.draft) sheet.open({ preset }); };
+  // `?new=1` (from Today, the command menu or a bookmark) opens the form once.
+  const startedNew = useRef(false);
+  useEffect(() => {
+    if (!startNew || startedNew.current) return;
+    startedNew.current = true;
+    if (access.capabilities.draft) sheet.open({});
+    onStartedNew?.();
+  }, [startNew, access.capabilities.draft, sheet, onStartedNew]);
   const partnerHref = (link: LinkRow) => withSearch("/admin/marketing/affiliates", new URLSearchParams({ partner: link.affiliateId ?? "" }));
   const openEdit = (link: LinkRow) => { if (canonicalPartnerLink(link)) router.push(partnerHref(link)); else sheet.open({ link }); };
   function openQr(event: MouseEvent<HTMLButtonElement>, link: LinkRow) {
@@ -154,7 +175,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
       },
       archived: {
         title: `Archive ${link.shortUrlPath}?`,
-        description: `It leaves the active list and can’t be edited. Anyone with the link still reaches ${destination}, without the offer. Results stay in reports.`,
+        description: `It leaves the list and can’t be edited. The link still opens ${destination}, without the offer. Results stay.`,
         confirmLabel: "Archive link",
         done: `Archived ${link.shortUrlPath}`,
         destructive: true,
@@ -162,6 +183,8 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
       draft: { title: "", description: "", confirmLabel: "", done: "" },
     };
     const text = copy[status];
+    // Pause and Resume go straight through with Undo; Publish and Archive still ask first.
+    if ((status === "paused" && link.status === "active") || (status === "active" && link.status === "paused")) return switchStatus(link, status, text.done);
     return run(
       link._id,
       { title: text.title, description: text.description, confirmLabel: text.confirmLabel, destructive: text.destructive },
@@ -171,8 +194,53 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
     );
   }
 
+  async function switchStatus(link: LinkRow, status: "active" | "paused", done: string) {
+    const back = link.status;
+    setSwitching(link._id);
+    try {
+      await actions.setLinkStatus({ linkId: link._id, status });
+      clear();
+      toast.show(done, {
+        label: "Undo",
+        run: async () => {
+          try {
+            await actions.setLinkStatus({ linkId: link._id, status: back });
+          } catch (error) {
+            throw new Error(errorText(error, "Couldn’t undo that."));
+          }
+        },
+      });
+    } catch (error) {
+      show(errorText(error, "Couldn’t change the link."), "danger");
+    } finally {
+      setSwitching(null);
+    }
+  }
+
+  /** After the New link form: a link made live says so and offers Undo (back to draft). */
+  function created(message: string, made?: LinkCreated) {
+    if (!made?.live) {
+      show(message);
+      return;
+    }
+    clear();
+    toast.show(made.copied ? "Link live · Copied" : "Link live · Copy it from the list", {
+      label: "Undo",
+      run: async () => {
+        try {
+          await actions.setLinkStatus({ linkId: made.linkId, status: "draft" });
+        } catch (error) {
+          throw new Error(errorText(error, "Couldn’t undo. Pause the link instead."));
+        }
+      },
+    });
+  }
+
+  /** A draft has nothing to copy yet; a publisher can publish it from the row. */
+  const publishFirst = access.capabilities.publish ? (link: LinkRow) => void changeStatus(link, "active") : undefined;
+
   function rowActions(link: LinkRow): RowAction[] {
-    const busy = pending === link._id;
+    const busy = pending === link._id || switching === link._id;
     const list: RowAction[] = [];
     if (canonicalPartnerLink(link)) {
       list.push({ label: access.capabilities.partners ? "Manage partner" : "View partner", icon: Pencil, onSelect: () => openEdit(link) });
@@ -227,9 +295,9 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
           campaignsHref={campaignsHref}
           actions={actions}
           history={history}
-          onDone={(message) => {
+          onDone={(message, made) => {
             sheet.done();
-            show(message);
+            created(message, made);
           }}
           onCancel={() => void sheet.close()}
           onDirtyChange={sheet.setDirty}
@@ -243,6 +311,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
     return (
       <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-4 px-4 py-4 sm:px-6">
         <NoticeBar notice={notice} onClose={clear} />
+        <Toast {...toast} />
         <FirstRun origin={origin} onNew={openNew} canDraft={access.capabilities.draft} />
         {editorSheet}
       </div>
@@ -251,10 +320,13 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
 
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-4 px-4 py-4 sm:px-6">
+      <Toast {...toast} />
       <div className="flex flex-wrap items-center gap-3">
-        <p className="hidden min-w-60 flex-1 text-sm text-muted-foreground sm:block">
-          One short link for each place you share. It records where guests came from and can suggest a coupon. Published links never change
-          address, so printed QR codes keep working.
+        <p className="hidden min-w-60 flex-1 items-center gap-1 text-sm text-muted-foreground sm:flex">
+          One link per place you share.
+          <InfoTip label="About short links">
+            Each link records where guests came from and can suggest a coupon. Live links never change address, so printed QR codes keep working.
+          </InfoTip>
         </p>
         {access.capabilities.draft ? <Button size="sm" onClick={() => openNew()} className="max-sm:min-h-11">
           <Plus aria-hidden className="size-4" />
@@ -352,6 +424,9 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                     <th scope="col" className="px-4 py-3 text-right">
                       Opens
                     </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      <ResultsHeading className="justify-end" />
+                    </th>
                     <th scope="col" className="py-3 pe-3">
                       <span className="sr-only">Actions</span>
                     </th>
@@ -377,7 +452,11 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                               {canonicalPartnerLink(link) ? <Link href={partnerHref(link)} className="block text-xs font-semibold underline underline-offset-2">{access.capabilities.partners ? "Manage partner" : "View partner"}</Link> : null}
                               <div className="flex min-w-0 items-center gap-0.5">
                                 <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">{url.display}</span>
-                                <CopyButton text={url.full} label={`Copy ${url.display}`} className="size-7 [&_svg]:size-3.5" />
+                                {link.status === "draft" ? (
+                                  <PublishFirst link={link} onPublish={publishFirst} className="ms-1.5" />
+                                ) : (
+                                  <CopyButton text={url.full} label={`Copy ${url.display}`} className="size-7 [&_svg]:size-3.5" />
+                                )}
                               </div>
                             </div>
                           </div>
@@ -401,6 +480,9 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                           <StatusNote link={link} />
                         </td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">{link.opens.toLocaleString("en-US")}</td>
+                        <td className="px-4 py-2 text-right">
+                          <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} />
+                        </td>
                         <td className="py-2.5 pe-3 text-right">
                           <div className="inline-flex items-center gap-1">
                             {link.status !== "archived" ? (
@@ -463,15 +545,23 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                         <EntryLabel link={link} />
                       </dd>
                     </dl>
-                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
                       <span>
                         <span className="font-semibold tabular-nums text-foreground">{link.opens.toLocaleString("en-US")}</span>{" "}
                         <span className="text-muted-foreground">opens</span>
                       </span>
                       <StatusNote link={link} inline />
+                      <span className="ms-auto inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        30 d
+                        <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} />
+                      </span>
                     </div>
                     <div className="flex gap-2">
-                      <CopyButton text={url.full} label={`Copy ${url.display}`} showLabel variant="outline" className="flex-1" />
+                      {link.status === "draft" ? (
+                        <PublishFirst link={link} onPublish={publishFirst} button className="flex-1" />
+                      ) : (
+                        <CopyButton text={url.full} label={`Copy ${url.display}`} showLabel variant="outline" className="flex-1" />
+                      )}
                       {link.status !== "archived" ? (
                         <Button type="button" variant="outline" className="flex-1" onClick={(event) => openQr(event, link)}>
                           <QrCode aria-hidden className="size-4" />
@@ -487,9 +577,11 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
           </>
         )}
         {loading ? null : (
-          <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
-            Opens count every visit to a short link, bots excluded. A link reports where it was placed, not where it travelled: a Facebook link
-            pasted into LINE still counts as Facebook.
+          <p className="flex items-center gap-1 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+            Opens count every visit, bots excluded.
+            <InfoTip label="About opens">
+              A link reports where it was placed, not where it travelled: a Facebook link pasted into LINE still counts as Facebook.
+            </InfoTip>
           </p>
         )}
       </section>
@@ -535,6 +627,29 @@ function CouponCell({ link, coupon, today }: { link: LinkRow; coupon?: CouponRow
         )
       ) : null}
     </div>
+  );
+}
+
+/** In place of Copy on a draft row: there is no live address to share yet. */
+function PublishFirst({ link, onPublish, button = false, className }: { link: LinkRow; onPublish?: (link: LinkRow) => void; button?: boolean; className?: string }) {
+  if (!onPublish) return <span className={cn("whitespace-nowrap text-xs text-muted-foreground", button && "inline-flex min-h-11 items-center justify-center rounded-lg border border-dashed border-border text-sm", className)}>Publish first</span>;
+  if (button) {
+    return (
+      <Button type="button" variant="outline" className={className} onClick={() => onPublish(link)} aria-label={`Publish ${link.shortUrlPath} first`}>
+        <Send aria-hidden className="size-4" />
+        Publish first
+      </Button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onPublish(link)}
+      aria-label={`Publish ${link.shortUrlPath} first`}
+      className={cn("whitespace-nowrap rounded-sm text-xs font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
+    >
+      Publish first
+    </button>
   );
 }
 
