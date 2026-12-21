@@ -1,5 +1,6 @@
 import { toCsv } from "@/lib/admin/csv";
 import { formatDateTime } from "@/shared/format";
+import { heardFromLabel } from "../../heard-from";
 import { slugPath, type Breakdown, type BreakdownRow, type Prepared, type Roas, type TotalRow } from "./report-model";
 
 // The dashboard's CSV export, built in the browser from the same read. Amounts are plain numbers in
@@ -71,8 +72,8 @@ export function summaryCsvModel(p: Prepared, propertyName: string, table: Breakd
     ...(table.view === "coupon" ? [[`# Coupons regroup the same sales: never add this table to the source table`]] : []),
   ];
   const rows = [
-    ...table.rows.map((row) => line("tracked", row, row.sub ?? "")),
-    ...table.pinned.map((row) => line(row.kind === "none" ? "no coupon" : "not tracked", row, row.sub ?? "")),
+    ...table.rows.map((row) => line(row.kind === "told" ? "told staff" : "tracked", row, row.sub ?? "")),
+    ...table.pinned.map((row) => line(row.kind === "none" ? "no coupon" : row.kind === "told" ? "told staff" : "not tracked", row, row.sub ?? "")),
     ...table.totals.map((row) => line("total", row, row.note ?? "")),
   ];
   return { metadata, header, rows };
@@ -94,7 +95,7 @@ export function salesCsvModel(p: Prepared, propertyName: string, { lines = p.lin
     sale.propertyId ? (properties.get(sale.propertyId) ?? "") : "",
     sale.channel,
     group,
-    sale.evidence ?? "",
+    sale.evidence ?? (sale.heardFrom ? `heard from ${heardFromLabel(sale.heardFrom)}` : ""),
     touch?.source ?? "",
     touch?.medium ?? "",
     touch?.campaignName ?? "",
