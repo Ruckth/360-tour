@@ -19,6 +19,7 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 - Never run `npx convex dev`, `bun run dev:convex` or `bun run seed` against the cloud deployment; use `bun run dev`.
 - Never run a full unit suite, build or E2E outside `scripts/heavy.mjs`, or use more than two Vitest workers locally (`export VITEST_MAX_WORKERS=2`).
 - Never leave a dev server, Vite or Chromium running.
+- Vercel Previews are opt-in: put `[preview]` in the head commit message when a PR needs one. Production always builds.
 - Never hand-resolve `convex/_generated` or `bun.lock` conflicts: take either side, then run `bun run convex codegen` / `bun install --lockfile-only`. Only one agent at a time changes dependencies.
 
 ## Verification gates

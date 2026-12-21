@@ -21,7 +21,7 @@
     "typecheck:convex": "node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p convex/tsconfig.json",
     "check": "bun run typecheck && bun run lint",
     "lint": "bun run lint:eslint && bun run lint:types",
-    "lint:eslint": "eslint . --max-warnings 0",
+    "lint:eslint": "eslint . --max-warnings 0 --concurrency 4",
     "lint:layout-report": "node scripts/layout-lint-report.mjs",
     "lint:layout-limit": "node scripts/layout-suppressions-limit.mjs",
     "test:unit": "node scripts/heavy.mjs vitest run",
