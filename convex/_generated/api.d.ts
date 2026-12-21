@@ -47,6 +47,7 @@ import type * as bookings_commands_recordPayment from "../bookings/commands/reco
 import type * as bookings_commands_recordRefund from "../bookings/commands/recordRefund.js";
 import type * as bookings_commands_reopenBooking from "../bookings/commands/reopenBooking.js";
 import type * as bookings_commands_resendBookingEmails from "../bookings/commands/resendBookingEmails.js";
+import type * as bookings_commands_setHeardFrom from "../bookings/commands/setHeardFrom.js";
 import type * as bookings_commands_updateBooking from "../bookings/commands/updateBooking.js";
 import type * as bookings_commands_updateNotes from "../bookings/commands/updateNotes.js";
 import type * as bookings_emails from "../bookings/emails.js";
@@ -634,6 +635,7 @@ import type * as shared_guestPolicy from "../shared/guestPolicy.js";
 import type * as shared_guestPolicyValidators from "../shared/guestPolicyValidators.js";
 import type * as shared_guestProfileOptions from "../shared/guestProfileOptions.js";
 import type * as shared_handoffCopy from "../shared/handoffCopy.js";
+import type * as shared_heardFrom from "../shared/heardFrom.js";
 import type * as shared_holdingReplyCopy from "../shared/holdingReplyCopy.js";
 import type * as shared_ical from "../shared/ical.js";
 import type * as shared_imageUploads from "../shared/imageUploads.js";
@@ -754,6 +756,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/commands/recordRefund": typeof bookings_commands_recordRefund;
   "bookings/commands/reopenBooking": typeof bookings_commands_reopenBooking;
   "bookings/commands/resendBookingEmails": typeof bookings_commands_resendBookingEmails;
+  "bookings/commands/setHeardFrom": typeof bookings_commands_setHeardFrom;
   "bookings/commands/updateBooking": typeof bookings_commands_updateBooking;
   "bookings/commands/updateNotes": typeof bookings_commands_updateNotes;
   "bookings/emails": typeof bookings_emails;
@@ -1341,6 +1344,7 @@ declare const fullApi: ApiFromModules<{
   "shared/guestPolicyValidators": typeof shared_guestPolicyValidators;
   "shared/guestProfileOptions": typeof shared_guestProfileOptions;
   "shared/handoffCopy": typeof shared_handoffCopy;
+  "shared/heardFrom": typeof shared_heardFrom;
   "shared/holdingReplyCopy": typeof shared_holdingReplyCopy;
   "shared/ical": typeof shared_ical;
   "shared/imageUploads": typeof shared_imageUploads;

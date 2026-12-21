@@ -16,6 +16,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingPriceOverride, gatewayTender, paymentProvider, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
+import { heardFromValidator } from '../shared/heardFrom';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { transferTables } from './transferTables';
@@ -205,6 +206,8 @@ export const bookingsTables = {
 		})),
 		/** Release 3a: which marketing link brought a web or web-chat booking. Set once at creation; never on admin bookings. */
 		marketingAttribution: v.optional(marketingAttributionValidator),
+		/** What the guest told staff about how they found us (shared/heardFrom). Staff-set; never on a stay with a tracked link. */
+		heardFrom: v.optional(heardFromValidator),
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
 		policySnapshot: v.optional(policySnapshotValidator),
