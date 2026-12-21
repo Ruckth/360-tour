@@ -10,6 +10,7 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
+import { ChaseShareAction } from "./ChaseShare";
 import { chasePath, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
 import { clearCursors, contactLabel, customerPath, initials, readCursors, saveCursors, TOUCH } from "./customer-ui";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -139,6 +140,7 @@ function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) 
       <td className={STACKED_TABLE.cell}>
         <div className="flex flex-wrap items-center gap-2">
           {action.href ? <ButtonLink data-return-link href={action.href} variant={item.kind === "balance" ? "default" : "outline"} aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
+          <ChaseShareAction item={item} name={row.name} onCopied={onSaved} />
           <ChaseItemActions customerId={row.customerId} item={item} name={row.name} onSaved={onSaved} outcomeButton={!action.href} />
         </div>
       </td>
