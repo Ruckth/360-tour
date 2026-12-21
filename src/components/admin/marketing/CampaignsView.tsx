@@ -355,7 +355,8 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                           <th scope="col" className="hidden px-4 py-3 text-right lg:table-cell">
                             Budget
                           </th>
-                          <th scope="col" className="px-4 py-3 text-right">
+                          {/* With Bookings · Net · 30 d the tablet table has room for one count less: Opens, like Budget, from lg (rows keep it). */}
+                          <th scope="col" className="hidden px-4 py-3 text-right lg:table-cell">
                             Opens
                           </th>
                           <th scope="col" className="px-4 py-3 text-right">
@@ -388,7 +389,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                             <td className="hidden whitespace-nowrap px-4 py-3 text-right tabular-nums lg:table-cell">
                               {campaign.budget !== undefined ? formatMoney(campaign.budget) : <span className="text-muted-foreground">—</span>}
                             </td>
-                            <td className="px-4 py-3 text-right font-semibold tabular-nums">{countLabel(campaign.opens, campaign.countsCapped)}</td>
+                            <td className="hidden px-4 py-3 text-right font-semibold tabular-nums lg:table-cell">{countLabel(campaign.opens, campaign.countsCapped)}</td>
                             <td className="px-4 py-2 text-right">
                               <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} today={today} />
                             </td>
