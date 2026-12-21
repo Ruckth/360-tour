@@ -154,16 +154,16 @@ describe("Links list", () => {
     await render(links(linkActions()));
     expect(labelled("Copy book.example/f1")).not.toBeNull();
     expect(labelled("Copy book.example/spa-week")).toBeNull();
-    expect(labelled("Publish /spa-week first")).not.toBeNull();
+    expect(button("Publish /spa-week first")).toBeDefined();
   });
 
   it("shows 30-day bookings and net, linked to the Dashboard breakdown", async () => {
     await render(links(linkActions()));
     expect(text()).toContain("Bookings · Net · 30 d");
-    const cell = document.querySelector<HTMLAnchorElement>('a[href="/admin/marketing/dashboard?breakdown=link&link=l1"]');
-    expect(cell?.getAttribute("aria-label")).toContain("2 bookings");
+    const cell = document.querySelector<HTMLAnchorElement>('a[href="/admin/marketing/dashboard?breakdown=link&link=l1&preset=last30"]');
+    expect(cell?.textContent).toContain("Results for /f1: 2 bookings,");
     // A link without tracked sales still links to its results, at zero.
-    expect(document.querySelector('a[href="/admin/marketing/dashboard?breakdown=link&link=l2"]')?.getAttribute("aria-label")).toContain("0 bookings");
+    expect(document.querySelector('a[href="/admin/marketing/dashboard?breakdown=link&link=l2&preset=last30"]')?.textContent).toContain("0 bookings");
   });
 
   it("pauses without asking and offers Undo", async () => {
@@ -204,8 +204,8 @@ describe("Campaigns list", () => {
 
   it("links each campaign to its results, and the list to results by campaign", async () => {
     await render(view());
-    expect(document.querySelector('a[href="/admin/marketing/dashboard?breakdown=campaign&campaign=c1"]')?.getAttribute("aria-label")).toContain("3 bookings");
-    expect(document.querySelector('a[href="/admin/marketing/dashboard?breakdown=campaign"]')?.textContent).toContain("Results by campaign");
+    expect(document.querySelector('a[href="/admin/marketing/dashboard?breakdown=campaign&campaign=c1&preset=last30"]')?.textContent).toContain("3 bookings");
+    expect(document.querySelector('a[href="/admin/marketing/dashboard?breakdown=campaign&preset=last30"]')?.textContent).toContain("Results by campaign");
   });
 
   it("adds spend from the row menu with a date chip, and remembers the chip", async () => {

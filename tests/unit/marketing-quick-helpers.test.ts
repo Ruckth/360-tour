@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import { copyWhenSaved, defaultCampaignId, fallbackSlug, guessChannel, slugFromName } from "@/components/admin/marketing/link-quick";
+import { copyWhenSaved, defaultCampaignId, fallbackSlug, guessChannel, settleWithin, slugFromName } from "@/components/admin/marketing/link-quick";
 import { chipFor, spendChipRange } from "@/components/admin/marketing/spend-chips";
 import { figuresFor, resultsHref } from "@/components/admin/marketing/ListResults";
 import type { CampaignOption } from "@/components/admin/marketing/types";
@@ -93,6 +93,35 @@ describe("copying a link once it is saved", () => {
     expect(items).toHaveLength(1);
   });
 
+  it("writes plainly after the save when the browser holds the promised item", async () => {
+    vi.useFakeTimers();
+    try {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { clipboard: { write: vi.fn(() => new Promise(() => {})), writeText } });
+      vi.stubGlobal("ClipboardItem", class { constructor(readonly data: unknown) {} });
+      const copied = copyWhenSaved("https://book.example/ig", Promise.resolve("l1"));
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(copied).resolves.toBe(true);
+      expect(writeText).toHaveBeenCalledWith("https://book.example/ig");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up waiting on a clipboard that never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const waiting = settleWithin(new Promise<boolean>(() => {}), 2000, false);
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(waiting).resolves.toBe(false);
+      await expect(settleWithin(Promise.resolve(true), 2000, false)).resolves.toBe(true);
+      await expect(settleWithin(Promise.reject(new Error("denied")), 2000, false)).resolves.toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says so when there is no clipboard", async () => {
     vi.stubGlobal("navigator", {});
     await expect(copyWhenSaved("x", Promise.resolve())).resolves.toBe(false);
@@ -121,9 +150,9 @@ describe("spend date chips", () => {
 
 describe("results link and figures", () => {
   it("links to the Dashboard breakdown, on one campaign or link when given", () => {
-    expect(resultsHref("campaign", "c1")).toBe("/admin/marketing/dashboard?breakdown=campaign&campaign=c1");
-    expect(resultsHref("link", "l1")).toBe("/admin/marketing/dashboard?breakdown=link&link=l1");
-    expect(resultsHref("campaign")).toBe("/admin/marketing/dashboard?breakdown=campaign");
+    expect(resultsHref("campaign", "c1")).toBe("/admin/marketing/dashboard?breakdown=campaign&campaign=c1&preset=last30");
+    expect(resultsHref("link", "l1")).toBe("/admin/marketing/dashboard?breakdown=link&link=l1&preset=last30");
+    expect(resultsHref("campaign")).toBe("/admin/marketing/dashboard?breakdown=campaign&preset=last30");
   });
 
   it("reads a row with no tracked sales as zero, and passes loading and failure through", () => {

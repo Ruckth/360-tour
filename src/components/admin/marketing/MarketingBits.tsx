@@ -461,7 +461,7 @@ export function RowMenu({ label, actions, className }: { label: string; actions:
           <MoreHorizontal aria-hidden className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-52 p-1">
+      <PopoverContent align="end" className="w-52 p-1" aria-label={label}>
         <ul className="grid">
           {actions.map(({ label: text, icon: Icon, onSelect, destructive, disabled }) => (
             <li key={text}>

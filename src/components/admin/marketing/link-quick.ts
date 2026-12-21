@@ -87,27 +87,46 @@ export function guessChannel(name: string, fallback: { source: string; medium: s
 }
 
 /**
- * Copies `text` once `saved` resolves, starting the clipboard write now, inside the click, so
- * Safari still treats it as the user's gesture. Resolves false when the save fails or the
- * browser refuses; the caller then offers a plain Copy button.
+ * Copies `text` once `saved` resolves. The clipboard write starts now, inside the click, so Safari
+ * still treats it as the user's gesture; a browser that holds or refuses that promised write gets a
+ * plain write after the save. Resolves false when the save fails or the browser refuses both; the
+ * caller then points to the Copy button in the list.
  */
 export async function copyWhenSaved(text: string, saved: Promise<unknown>): Promise<boolean> {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (!clipboard) return false;
+  let promised: Promise<boolean> | null = null;
   if (typeof ClipboardItem !== "undefined" && typeof clipboard.write === "function") {
     try {
       const blob = saved.then(() => new Blob([text], { type: "text/plain" }));
-      await clipboard.write([new ClipboardItem({ "text/plain": blob })]);
-      return true;
+      promised = clipboard.write([new ClipboardItem({ "text/plain": blob })]).then(() => true, () => false);
     } catch {
-      // Fall through: some browsers reject a promised item; try a plain write after the save.
+      promised = null;
     }
   }
   try {
     await saved;
+  } catch {
+    return false;
+  }
+  if (promised && (await settleWithin(promised, 1000, false))) return true;
+  try {
     await clipboard.writeText(text);
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The promise's value, or `fallback` if it hasn't settled within `ms` (or rejects). */
+export async function settleWithin<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  try {
+    return await Promise.race([promise.catch(() => fallback), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }

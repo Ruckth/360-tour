@@ -16,9 +16,13 @@ export type ResultsKind = "campaign" | "link";
 /** `undefined` while loading, `null` when the figures couldn't load. */
 export type ListResultsState = ListResults | null | undefined;
 
-/** The Dashboard broken down by campaign or link, opened on this one when `id` is given. */
+/**
+ * The Dashboard broken down by campaign or link, opened on this one when `id` is given. It asks for
+ * Last 30 days too, so the Dashboard shows the same days as the list's column whatever range this
+ * device remembers.
+ */
 export function resultsHref(kind: ResultsKind, id?: string): Href {
-  return withSearch(adminMarketingPath("dashboard"), new URLSearchParams({ breakdown: kind, ...(id ? { [kind]: id } : {}) }));
+  return withSearch(adminMarketingPath("dashboard"), new URLSearchParams({ breakdown: kind, ...(id ? { [kind]: id } : {}), preset: "last30" }));
 }
 
 /** One row's figures; a campaign or link with no tracked sales reads as zero. */
@@ -62,11 +66,10 @@ export function ResultsCell({
   const figures = figuresFor(results, kind, id);
   if (figures === undefined) return <Skeleton className={cn("h-4 w-20", align === "end" && "ms-auto", className)} />;
   const empty = figures === null || (figures.bookings === 0 && figures.net === 0);
-  const label = figures === null ? `Results for ${name}` : `Results for ${name}: ${figures.bookings} ${figures.bookings === 1 ? "booking" : "bookings"}, ${formatMoney(figures.net)} net, last 30 days`;
+  // The visible figures are part of the link's name, so speech and sight say the same thing.
   return (
     <Link
       href={resultsHref(kind, id)}
-      aria-label={label}
       title="Results"
       className={cn(
         "group inline-flex min-h-9 items-center gap-1 rounded-md text-sm tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11",
@@ -76,12 +79,17 @@ export function ResultsCell({
       )}
     >
       {figures === null ? (
-        <span>Results</span>
+        <span>
+          Results<span className="sr-only"> for {name}</span>
+        </span>
       ) : (
         <>
+          <span className="sr-only">Results for {name}: </span>
           <span className="font-semibold">{figures.bookings}</span>
+          <span className="sr-only">{figures.bookings === 1 ? " booking," : " bookings,"}</span>
           <span aria-hidden className="text-muted-foreground">·</span>
           <span className="whitespace-nowrap">{formatMoney(figures.net)}</span>
+          <span className="sr-only"> net, last 30 days</span>
         </>
       )}
       <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />

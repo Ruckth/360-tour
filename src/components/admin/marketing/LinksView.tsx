@@ -1,5 +1,6 @@
 import type { Id } from "convex/_generated/dataModel";
-import { Archive, CopyPlus, Facebook, Instagram, Link2, MapPin, MessageCircle, Pause, Pencil, Play, Plus, QrCode, Send, TriangleAlert } from "lucide-react";
+import { Archive, CopyPlus, Link2, MapPin, Pause, Pencil, Play, Plus, QrCode, Send, TriangleAlert } from "lucide-react";
+import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { type Href, withSearch } from "@/platform/href";
@@ -33,10 +34,10 @@ const TABS: { value: Tab; label: string }[] = [
 ];
 
 const QUICK_STARTS = [
-  { name: "Facebook page", slug: "f", hint: "Page button and pinned posts", icon: Facebook },
-  { name: "Google Maps", slug: "m", hint: "Business profile website link", icon: MapPin },
-  { name: "Instagram bio", slug: "ig", hint: "The one link in your profile", icon: Instagram },
-  { name: "LINE official account", slug: "l", hint: "Rich menu or broadcasts", icon: MessageCircle },
+  { name: "Facebook page", slug: "f", hint: "Page button and pinned posts", app: "facebook" },
+  { name: "Google Maps", slug: "m", hint: "Business profile website link", app: null },
+  { name: "Instagram bio", slug: "ig", hint: "The one link in your profile", app: "instagram" },
+  { name: "LINE official account", slug: "l", hint: "Rich menu or broadcasts", app: "line" },
 ] as const;
 
 const ALL_CAMPAIGNS = "all";
@@ -635,9 +636,9 @@ function PublishFirst({ link, onPublish, button = false, className }: { link: Li
   if (!onPublish) return <span className={cn("whitespace-nowrap text-xs text-muted-foreground", button && "inline-flex min-h-11 items-center justify-center rounded-lg border border-dashed border-border text-sm", className)}>Publish first</span>;
   if (button) {
     return (
-      <Button type="button" variant="outline" className={className} onClick={() => onPublish(link)} aria-label={`Publish ${link.shortUrlPath} first`}>
+      <Button type="button" variant="outline" className={className} onClick={() => onPublish(link)}>
         <Send aria-hidden className="size-4" />
-        Publish first
+        Publish<span className="sr-only"> {link.shortUrlPath}</span> first
       </Button>
     );
   }
@@ -645,10 +646,9 @@ function PublishFirst({ link, onPublish, button = false, className }: { link: Li
     <button
       type="button"
       onClick={() => onPublish(link)}
-      aria-label={`Publish ${link.shortUrlPath} first`}
       className={cn("whitespace-nowrap rounded-sm text-xs font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
     >
-      Publish first
+      Publish<span className="sr-only"> {link.shortUrlPath}</span> first
     </button>
   );
 }
@@ -707,7 +707,7 @@ function FirstRun({ origin, onNew, canDraft }: { origin: string; onNew: (preset?
           </p>
         </div>
         {canDraft ? <><div className="grid w-full gap-2 text-left sm:grid-cols-2" aria-label="Quick start">
-          {QUICK_STARTS.map(({ name, slug, hint, icon: Icon }) => (
+          {QUICK_STARTS.map(({ name, slug, hint, app }) => (
             <button
               key={slug}
               type="button"
@@ -715,7 +715,7 @@ function FirstRun({ origin, onNew, canDraft }: { origin: string; onNew: (preset?
               className="flex min-h-14 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-sm transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-                <Icon aria-hidden className="size-4" />
+                {app ? <ContactAppBrandIcon app={app} /> : <MapPin aria-hidden className="size-4" />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-medium text-foreground">{name}</span>

@@ -17,7 +17,7 @@ import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { CampaignPicker } from "./CampaignPicker";
 import { CreateSheetForm, type CreateMode } from "./CreateSheetForm";
 import { Callout, ChoiceGroup, CopyButton, CouponChip, FactList, FieldError, FieldHint, SheetForm, useEditorForm } from "./MarketingBits";
-import { copyWhenSaved, defaultCampaignId, fallbackSlug, guessChannel, rememberCampaign, rememberedCampaign, slugFromName } from "./link-quick";
+import { copyWhenSaved, defaultCampaignId, fallbackSlug, guessChannel, rememberCampaign, rememberedCampaign, settleWithin, slugFromName } from "./link-quick";
 import {
   COUPON_STATE,
   DESTINATION_KINDS,
@@ -71,7 +71,7 @@ function initialForm(link: LinkRow | undefined, preset: LinkPreset | undefined, 
   const typed = link?.slug ?? preset?.slug;
   return {
     name,
-    slug: typed ?? slugFromName(name),
+    slug: typed ?? (slugFromName(name) || (name.trim() ? fallbackSlug() : "")),
     slugTyped: typed !== undefined,
     campaignId: source?.campaignId ?? defaultCampaignId(campaigns, rememberedCampaign()),
     placement: source?.placement ?? preset?.placement ?? "",
@@ -175,7 +175,7 @@ export function LinkEditor({
   const [mode, setMode] = useState<CreateMode>("draft");
   const rename = (name: string) => {
     set("name", name);
-    if (!form.slugTyped) set("slug", slugFromName(name) || spare);
+    if (!form.slugTyped) set("slug", slugFromName(name) || (name.trim() ? spare : ""));
   };
   const editSlug = (slug: string) => {
     set("slug", slug);
@@ -243,7 +243,8 @@ export function LinkEditor({
       const copying = live ? copyWhenSaved(url.full, saved) : null;
       const linkId = await saved;
       rememberCampaign(form.campaignId);
-      const copied = copying ? await copying : false;
+      // A browser that holds the write (say, behind a prompt) doesn't hold the form: Copy stays in the list.
+      const copied = copying ? await settleWithin(copying, 2500, false) : false;
       onDone(link ? `Saved /${link.slug}` : live ? `/${form.slug} is live` : `Saved /${form.slug} as a draft`, link ? undefined : { linkId, path: `/${form.slug}`, url: url.full, live, copied });
     }, "Couldn’t save the link.");
   };

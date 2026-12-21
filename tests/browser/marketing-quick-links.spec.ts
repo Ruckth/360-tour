@@ -3,7 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Marketing "frequent tasks, fewer clicks" on Links & QR and Campaigns (marketing-links.html).
 const open = (page: Page, scenario: string, theme = "light") => page.goto(`/tests/browser/marketing-links.html?scenario=${scenario}&theme=${theme}`);
-const recorded = async (page: Page, key: string) => JSON.parse((await page.locator("body").getAttribute(`data-${key}`)) ?? "null");
+// The fixture records calls on document.body.dataset (so `saveLink` is the data-save-link attribute).
+const recorded = async (page: Page, key: string) => JSON.parse((await page.evaluate((name) => document.body.dataset[name], key)) ?? "null");
 
 async function audit(page: Page, width: number, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), "no sideways scroll").toBeLessThanOrEqual(width);
@@ -46,13 +47,13 @@ const SHOWS: Record<(typeof SCENARIOS)[number], (page: Page, width: number) => P
   },
   "spend-chips": async (page) => {
     const dialog = page.getByRole("dialog", { name: "Add spend" });
-    await expect(dialog.getByRole("group", { name: "Quick dates" })).toBeVisible();
+    await expect(dialog.getByRole("radiogroup", { name: "Quick dates" })).toBeVisible();
     await expect(dialog.getByRole("radio", { name: "This month" })).toHaveAttribute("aria-checked", "true");
   },
   "links-results": async (page, width) => {
     // A table column on wide screens; on phones and tablets each card links its own results.
     if (width >= 1024) await expect(page.getByRole("columnheader", { name: /Bookings · Net · 30 d/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^Results for \/f: 4 bookings/ })).toHaveAttribute("href", "/admin/marketing/dashboard?breakdown=link&link=l-f");
+    await expect(page.getByRole("link", { name: /^Results for \/f: 4 bookings/ })).toHaveAttribute("href", "/admin/marketing/dashboard?breakdown=link&link=l-f&preset=last30");
     await expect(page.getByRole("button", { name: "Publish /spa-week first" }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy auraliscove.co/spa-week" })).toHaveCount(0);
   },
@@ -69,12 +70,24 @@ for (const theme of ["light", "dark"]) for (const width of [390, 1280]) for (con
 
 test("Create & copy saves the link live, copies it and offers Undo back to draft", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
-  await open(page, "new-link");
+  // The whole list, so the sheet closes and the list shows its toast, as on the real page.
+  await open(page, "links-results");
+  await page.getByRole("button", { name: "New link" }).click();
   const sheet = page.getByRole("dialog", { name: "New link" });
+  await sheet.getByRole("textbox", { name: "Name" }).fill("Instagram story · Songkran");
+  // Three campaigns are active and this device has none remembered, so choose one.
+  await sheet.getByRole("combobox", { name: "Campaign" }).click();
+  await page.getByRole("option", { name: "Songkran 2027 · Instagram" }).click();
   await sheet.getByRole("button", { name: "Create & copy" }).click();
   await expect(page.getByText("Link live · Copied")).toBeVisible();
+  await expect(sheet).toBeHidden();
   expect(await recorded(page, "saveLink")).toMatchObject({ slug: "instagram-story-songkran", campaignId: "c-sk", publish: true });
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://auraliscove.co/instagram-story-songkran");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => recorded(page, "setStatus")).toEqual({ linkId: "l-new", status: "draft" });
+  // The next new link starts on the campaign this one used.
+  await page.getByRole("button", { name: "New link" }).click();
+  await expect(page.getByRole("dialog", { name: "New link" }).getByRole("combobox", { name: "Campaign" })).toContainText("Songkran 2027 · Instagram");
 });
 
 test("a slug typed by hand stops following the name", async ({ page }) => {
