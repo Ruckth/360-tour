@@ -25,6 +25,14 @@ export function viewPath(view: ValueView | "all", sort?: DirectorySort): AppHref
 /** Stays whose guest contact matched more than one customer (Customers › Needs review). */
 export const REVIEW_PATH: AppHref = "/admin/customers?view=review";
 
+/** The profile's tabs; `?tab=` keeps one in the URL (default Transactions). */
+const PROFILE_TABS = ["transactions", "balances", "activity", "details"] as const;
+export type ProfileTab = (typeof PROFILE_TABS)[number];
+export const parseProfileTab = (value: unknown): ProfileTab | undefined => PROFILE_TABS.includes(value as ProfileTab) ? value as ProfileTab : undefined;
+
+/** `?qv=`: the customer whose quick view is open, an opaque Convex id (anything else is dropped). */
+export const parseQuickView = (value: unknown): string | undefined => typeof value === "string" && /^[a-z0-9]{8,64}$/.test(value) ? value : undefined;
+
 /** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
 export const TOUCH = "pointer-coarse:min-h-11";
 

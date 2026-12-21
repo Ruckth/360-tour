@@ -36,7 +36,7 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
       </div>
       {balances === undefined ? <SkeletonRows label="Loading packages and vouchers" rows={2} />
         : balances.items.length === 0 ? <EmptyState compact>No packages, vouchers or credit on this profile.</EmptyState>
-        : <ul className="grid gap-2">{balances.items.map((item) => <LedgerRow key={item.id} item={item} creditUsable={balances.summary.creditUsable} />)}</ul>}
+        : <ul className="grid divide-y divide-border">{balances.items.map((item) => <LedgerRow key={item.id} item={item} creditUsable={balances.summary.creditUsable} />)}</ul>}
       {balances?.partial ? (
         <p className={cn("flex gap-1.5 rounded-lg border p-2 text-xs", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
           <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
@@ -57,7 +57,7 @@ function LedgerRow({ item, creditUsable }: { item: LedgerItem; creditUsable: boo
   const Icon = item.kind === "credit" ? Wallet : item.kind === "voucher" ? Ticket : Package;
   const usable = item.state === "active";
   return (
-    <li className={cn("grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-border p-3 text-sm", !usable && "text-muted-foreground")}>
+    <li className={cn("grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-3 text-sm", !usable && "text-muted-foreground")}>
       <Icon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
       <div className="grid min-w-0 gap-1">
         <div className="flex flex-wrap items-center gap-2">

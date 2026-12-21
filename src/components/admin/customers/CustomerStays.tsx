@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { bookingPath, linkSourceText, stayDates, stayStatusText, stayTiming, type StayRow } from "./customer-stays";
 import { contactLabel, customerPath } from "./customer-ui";
@@ -17,6 +18,7 @@ import { LINK_TARGET, RowError, useGuestLinks } from "./GuestCustomer";
 import { useRowFocus } from "./useRowFocus";
 
 const PAGE = 10;
+const CARD = "rounded-xl border border-border bg-card p-4 sm:p-6";
 type Suggestion = FunctionReturnType<typeof api.bookings.guestLinks.staySuggestions>[number];
 type Write = ReturnType<typeof useGuestLinks>;
 
@@ -26,8 +28,8 @@ type Write = ReturnType<typeof useGuestLinks>;
  * soonest first; stays in progress and past ones from another, latest first.
  * `canLink`: false for archived and merged profiles.
  */
-export function CustomerStays({ customerId, canLink, readOnly, toast, id }: {
-  customerId: Id<"customers">; canLink: boolean; readOnly: boolean; toast: ReturnType<typeof useToast>; id?: string;
+export function CustomerStays({ customerId, canLink, readOnly, toast, id, className = CARD }: {
+  customerId: Id<"customers">; canLink: boolean; readOnly: boolean; toast: ReturnType<typeof useToast>; id?: string; className?: string;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -59,10 +61,10 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id }: {
     { label: "Past", rows: past, more: earlier },
   ];
   return (
-    <section id={id} aria-labelledby={headingId} className="grid scroll-mt-16 content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+    <section id={id} aria-labelledby={headingId} className={cn("grid scroll-mt-16 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Stays</h3>
-        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay…</Button> : null}
+        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay</Button> : null}
       </div>
       {loading ? <SkeletonRows label="Loading stays" rows={2} />
         : order.length === 0 && upcoming.status === "Exhausted" && earlier.status === "Exhausted" ? (

@@ -73,7 +73,7 @@ export function spendQualifiers(value: Pick<ValueSummary, "partial" | "otherCurr
 }
 
 /** Why the spend (and so the tier) may be low, in plain words. */
-function valueNotes(value: ValueSummary) {
+export function valueNotes(value: ValueSummary) {
   return [
     value.partial && "Counts the latest 100 receipts, stays and visits only.",
     value.otherCurrency && "Money in other currencies isn't counted.",

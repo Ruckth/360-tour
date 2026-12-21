@@ -2,7 +2,7 @@ import { api } from "../../convex/_generated/api";
 import { signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
-test("staff can return to the searched guest after using the mobile profile section links", async ({ page }) => {
+test("staff can open a searched guest in the quick view, then the full profile on a phone, and return to the same search", async ({ page }) => {
   const owner = await signedInBackend(page);
   const name = `Guest ${crypto.randomUUID()}`;
   const email = `${crypto.randomUUID()}@example.com`;
@@ -13,10 +13,26 @@ test("staff can return to the searched guest after using the mobile profile sect
   const search = page.getByPlaceholder("Search customers", { exact: true });
   await search.fill(email);
   const row = page.getByRole("link", { name, exact: true });
+
+  // A plain click opens the quick view (a bottom sheet on a phone); Esc closes it and focus returns to the row.
   await row.click();
-  const sections = page.getByRole("navigation", { name: "Profile sections" });
-  await sections.getByRole("link", { name: "Consent", exact: true }).press("Enter");
-  await expect(page.locator("#consent")).toBeFocused();
+  const quick = page.getByTestId("customer-quick-view");
+  await expect(quick).toHaveAccessibleName(name);
+  await expect(page).toHaveURL(/[?&]qv=[a-z0-9]+/);
+  await page.keyboard.press("Escape");
+  await expect(quick).toBeHidden();
+  await expect(row).toBeFocused();
+
+  // Open full profile, switch tabs and reach Consent under Details.
+  await row.click();
+  await expect(quick).toHaveAccessibleName(name);
+  await quick.getByRole("link", { name: "Open full profile" }).click();
+  await expect(page).toHaveURL(/\/admin\/customers\/[a-z0-9]+$/);
+  const tabs = page.getByRole("tablist", { name: "Customer profile" });
+  await expect(tabs.getByRole("tab", { name: "Transactions" })).toHaveAttribute("aria-selected", "true");
+  await tabs.getByRole("tab", { name: "Details" }).click();
+  await expect(page).toHaveURL(/[?&]tab=details/);
+  await expect(page.locator("#consent")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 
   const back = page.getByRole("link", { name: /search results/i }).first();
@@ -26,9 +42,11 @@ test("staff can return to the searched guest after using the mobile profile sect
   await expect(search).toHaveValue(email);
   await expect(row).toBeFocused();
 
+  // On a wide screen the keyboard path is the same: Enter opens the panel, Esc closes it.
   await page.setViewportSize({ width: 1280, height: 800 });
   await row.press("Enter");
-  await expect(sections).toBeVisible();
-  await page.goBack();
+  await expect(quick).toHaveAccessibleName(name);
+  await page.keyboard.press("Escape");
+  await expect(quick).toBeHidden();
   await expect(row).toBeFocused();
 });
