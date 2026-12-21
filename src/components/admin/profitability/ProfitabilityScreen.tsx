@@ -13,7 +13,7 @@ import { MAX_REPORT_DAYS, reportDayCount } from 'convex/shared/marketingReport';
 import Link from '@/platform/link';
 import { useSearchParams } from '@/platform/navigation';
 import { withSearch } from '@/platform/href';
-import { staffDateTime } from '@/shared/format/dates';
+import { isoMonthShort, staffDateTime } from '@/shared/format/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
@@ -267,6 +267,20 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
   // Keep the previous render mounted for a correction draft while a new scope loads,
   // but hide its figures until the snapshot and applied scope match again.
   const shown = report ?? (state?.dataAccessKey === accessKey && Boolean(state.data?.detail) === detailPage ? state?.data : undefined);
+  /** Finance inputs › Monthly accounts for `month`, asking first if an open entry has unsaved edits. */
+  function openMonth(month: string) {
+    const open = () =>
+      setFinanceEntry((previous) => ({
+        mode: 'month',
+        date: month + '-01',
+        instance: (previous?.instance ?? 0) + 1,
+      }));
+    if (financeInputs.current) void financeInputs.current.changeContext(open);
+    else open();
+  }
+  // Finance inputs opens where work is waiting: the latest month in range without accounts.
+  const missingMonth = shown?.missingMonths.at(-1);
+  const unmappedMonths = shown?.summary.unmappedSpend ? (shown.unmappedMonths?.length ? shown.unmappedMonths : [monthOf(to)]) : [];
   function submitSearch(term: string) {
     update({ lookup: term ? String(Number(params.get('lookup') ?? 0) + 1) : null }, term.trim());
   }
@@ -322,7 +336,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
               aria-expanded={Boolean(financeEntry)}
               onClick={() => {
                 if (financeEntry) void financeInputs.current?.changeContext(() => setFinanceEntry(null));
-                else setFinanceEntry({ mode: 'cost', date: to });
+                else setFinanceEntry(missingMonth ? { mode: 'month', date: missingMonth + '-01' } : { mode: 'cost', date: to });
               }}
             >
               <SlidersHorizontal size={16} />
@@ -515,26 +529,24 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
               report={shown}
               href={href}
               narrowed={overview.rules.length > 0}
-              openMonth={
-                canWrite
-                  ? (month) => {
-                      const open = () =>
-                        setFinanceEntry((previous) => ({
-                          mode: 'month',
-                          date: month + '-01',
-                          instance: (previous?.instance ?? 0) + 1,
-                        }));
-                      if (financeInputs.current) void financeInputs.current.changeContext(open);
-                      else open();
-                    }
-                  : undefined
-              }
+              openMonth={canWrite ? openMonth : undefined}
             />
           )}
           {!!shown.summary.unmappedSpend && (
-            <p role="status">
-              Unclassified campaign spend of {formatMoney(shown.summary.unmappedSpend)}. Finance can classify it in
-              monthly accounts.
+            <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm">
+              <span>Unclassified campaign spend {formatMoney(shown.summary.unmappedSpend)}</span>
+              {canWrite && !detailPage
+                ? unmappedMonths.map((month) => (
+                    <button
+                      key={month}
+                      type="button"
+                      className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-2"
+                      onClick={() => openMonth(month)}
+                    >
+                      Classify in {isoMonthShort(month + '-01', 'en', { year: true })}
+                    </button>
+                  ))
+                : <span className="text-muted-foreground">Finance classifies it in monthly accounts.</span>}
             </p>
           )}
           {!!shown.excludedCurrency && (

@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useConvex } from 'convex/react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -111,6 +111,26 @@ function AuthorizedDetails({
   const detail = report.detail,
     metric = request.metric;
   if (!detail || !metric) return null;
+  const assignmentEditor = assignment?.appointmentId ? (
+    <CustomerAssignment
+      key={assignment.id}
+      onDirty={() => setDirty(true)}
+      onSaving={setSaving}
+      visit={assignment.appointmentId}
+      expected={assignment.currentCustomer ?? null}
+      reference={assignment.ref}
+      close={() => {
+        setAssignment(null);
+        setDirty(false);
+      }}
+      done={() => {
+        setAssignment(null);
+        setDirty(false);
+        refresh();
+      }}
+    />
+  ) : null;
+  const assignmentInRows = !!assignment && detail.rows.some((r) => r.id === assignment.id);
   async function download() {
     if (!canWrite || !metric || !request.viewId || !preparedViewId || busy || activeExport.current) return;
     const attempt = new AbortController();
@@ -328,25 +348,8 @@ function AuthorizedDetails({
           }}
         />
       )}
-      {assignment?.appointmentId && (
-        <CustomerAssignment
-          key={assignment.id}
-          onDirty={() => setDirty(true)}
-          onSaving={setSaving}
-          visit={assignment.appointmentId}
-          expected={assignment.currentCustomer ?? null}
-          reference={assignment.ref}
-          close={() => {
-            setAssignment(null);
-            setDirty(false);
-          }}
-          done={() => {
-            setAssignment(null);
-            setDirty(false);
-            refresh();
-          }}
-        />
-      )}
+      {/* The customer editor opens inside its row; above the table only while that row is off this page. */}
+      {assignmentEditor && !assignmentInRows && <div className="border-y border-border">{assignmentEditor}</div>}
       {detail.count ? (
         <div className="overflow-x-auto">
           <table role="table" className="w-full text-left text-sm max-sm:block">
@@ -370,10 +373,10 @@ function AuthorizedDetails({
             </thead>
             <tbody role="rowgroup" className="divide-y divide-border max-sm:block">
               {detail.rows.map((r) => (
+                <Fragment key={r.id}>
                 <tr
                   role="row"
-                  key={r.id}
-                  className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-1 max-sm:p-4"
+                  className={'max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-1 max-sm:p-4' + (assignment?.id === r.id ? ' bg-muted/40' : '')}
                 >
                   <td
                     role="cell"
@@ -408,6 +411,7 @@ function AuthorizedDetails({
                       <button
                         type="button"
                         className="block min-h-11 text-sm text-primary underline"
+                        aria-expanded={assignment?.id === r.id}
                         disabled={busy}
                         onClick={() => {
                           const open = () => {
@@ -444,6 +448,14 @@ function AuthorizedDetails({
                     )}
                   </td>
                 </tr>
+                {assignment?.id === r.id && assignmentEditor && (
+                  <tr role="row" className="max-sm:block">
+                    <td role="cell" colSpan={5} className="p-0 max-sm:block">
+                      {assignmentEditor}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

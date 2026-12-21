@@ -280,19 +280,28 @@ export function useQueries(requests: Record<string, { query: Parameters<typeof g
     }
   }));
 }
+/** One function per registered mutation, as Convex's own hook returns, so an effect that depends on it runs once. */
+const registeredMutations = new Map<string, (args: unknown) => Promise<unknown>>();
+function registeredMutation(name: string) {
+  let call = registeredMutations.get(name);
+  if (!call) {
+    call = async (args: unknown) => {
+      document.body.dataset.submission = JSON.stringify(args);
+      try {
+        return await mutationHandlers.get(name)!(args);
+      } finally {
+        notifyFixtureStore();
+      }
+    };
+    registeredMutations.set(name, call);
+  }
+  return call;
+}
 export function useMutation(mutation?: Parameters<typeof getFunctionName>[0]) {
   const provided = useContext(Provided);
   const backend = mutation ? backendFor(getFunctionName(mutation), mutationHandlers, provided) : undefined;
   if (backend) return (args: Record<string, unknown>) => backend.write(getFunctionName(mutation!), args);
-  const handler = mutation ? mutationHandlers.get(getFunctionName(mutation)) : undefined;
-  if (handler) return async (args: unknown) => {
-    document.body.dataset.submission = JSON.stringify(args);
-    try {
-      return await handler(args);
-    } finally {
-      notifyFixtureStore();
-    }
-  };
+  if (mutation && mutationHandlers.has(getFunctionName(mutation))) return registeredMutation(getFunctionName(mutation));
   return async (args: unknown) => {
     document.body.dataset.submission = JSON.stringify(args);
     window.dispatchEvent(new CustomEvent("fixture-mutation", { detail: args }));
