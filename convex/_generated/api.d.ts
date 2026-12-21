@@ -245,6 +245,7 @@ import type * as marketing_catalogModel from "../marketing/catalogModel.js";
 import type * as marketing_commands_assignCoupon from "../marketing/commands/assignCoupon.js";
 import type * as marketing_commands_changeCreditPick from "../marketing/commands/changeCreditPick.js";
 import type * as marketing_commands_createPartnerInvite from "../marketing/commands/createPartnerInvite.js";
+import type * as marketing_commands_decideCredits from "../marketing/commands/decideCredits.js";
 import type * as marketing_commands_refreshCredit from "../marketing/commands/refreshCredit.js";
 import type * as marketing_commands_reopenCredit from "../marketing/commands/reopenCredit.js";
 import type * as marketing_commands_reviewCredit from "../marketing/commands/reviewCredit.js";
@@ -273,6 +274,7 @@ import type * as marketing_private_ledgerLines from "../marketing/private/ledger
 import type * as marketing_private_partnerOwed from "../marketing/private/partnerOwed.js";
 import type * as marketing_private_profitViews from "../marketing/private/profitViews.js";
 import type * as marketing_private_programme from "../marketing/private/programme.js";
+import type * as marketing_private_reviewFacts from "../marketing/private/reviewFacts.js";
 import type * as marketing_private_reviewQueue from "../marketing/private/reviewQueue.js";
 import type * as marketing_private_serviceFinanceFacts from "../marketing/private/serviceFinanceFacts.js";
 import type * as marketing_private_statementModel from "../marketing/private/statementModel.js";
@@ -673,6 +675,7 @@ import type * as shared_profitability from "../shared/profitability.js";
 import type * as shared_rangedPrice from "../shared/rangedPrice.js";
 import type * as shared_referralLedger from "../shared/referralLedger.js";
 import type * as shared_referralProgram from "../shared/referralProgram.js";
+import type * as shared_referralReview from "../shared/referralReview.js";
 import type * as shared_refuse from "../shared/refuse.js";
 import type * as shared_replyCards from "../shared/replyCards.js";
 import type * as shared_resortBranch from "../shared/resortBranch.js";
@@ -957,6 +960,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/commands/assignCoupon": typeof marketing_commands_assignCoupon;
   "marketing/commands/changeCreditPick": typeof marketing_commands_changeCreditPick;
   "marketing/commands/createPartnerInvite": typeof marketing_commands_createPartnerInvite;
+  "marketing/commands/decideCredits": typeof marketing_commands_decideCredits;
   "marketing/commands/refreshCredit": typeof marketing_commands_refreshCredit;
   "marketing/commands/reopenCredit": typeof marketing_commands_reopenCredit;
   "marketing/commands/reviewCredit": typeof marketing_commands_reviewCredit;
@@ -985,6 +989,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/private/partnerOwed": typeof marketing_private_partnerOwed;
   "marketing/private/profitViews": typeof marketing_private_profitViews;
   "marketing/private/programme": typeof marketing_private_programme;
+  "marketing/private/reviewFacts": typeof marketing_private_reviewFacts;
   "marketing/private/reviewQueue": typeof marketing_private_reviewQueue;
   "marketing/private/serviceFinanceFacts": typeof marketing_private_serviceFinanceFacts;
   "marketing/private/statementModel": typeof marketing_private_statementModel;
@@ -1385,6 +1390,7 @@ declare const fullApi: ApiFromModules<{
   "shared/rangedPrice": typeof shared_rangedPrice;
   "shared/referralLedger": typeof shared_referralLedger;
   "shared/referralProgram": typeof shared_referralProgram;
+  "shared/referralReview": typeof shared_referralReview;
   "shared/refuse": typeof shared_refuse;
   "shared/replyCards": typeof shared_replyCards;
   "shared/resortBranch": typeof shared_resortBranch;

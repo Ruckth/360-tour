@@ -26,6 +26,9 @@ type Settings = ProgrammeSettings;
 const noSubscribe = () => () => {};
 const LIST = "divide-y divide-border rounded-lg border border-border";
 const REVIEW = "/admin/marketing/affiliates?tab=review";
+const PATH = "/admin/marketing/affiliates";
+/** Invite partner › Add without invite: Overview with the full New partner form open. */
+export const ADD_PARTNER_HREF = "/admin/marketing/affiliates?add=partner";
 
 /** "Paid 5 Jan" for a monthly payday; the rule itself every two weeks. */
 function paydayHint(payouts: Settings["payouts"]) {
@@ -38,13 +41,22 @@ function paydayHint(payouts: Settings["payouts"]) {
 /**
  * Marketing › Affiliates › Overview: the month in numbers, what waits for a
  * decision and the top partners, above today's partner list. While AFFILIATE_PROGRAMME_ENABLED is off:
- * the partner list only. View referrals opens the Review tab for that partner.
+ * the partner list only. View referrals opens the Review tab for that partner. `invites`: new partners
+ * come from the header's Invite partner (partner sign-in on), so the list has no second button; its
+ * "Add without invite" opens the full New partner form here (`?add=partner`).
  */
-export function OverviewTab() {
+export function OverviewTab({ invites = false }: { invites?: boolean }) {
   const origin = useSyncExternalStore(noSubscribe, () => window.location.origin, () => "");
   const router = useRouter();
   const { capabilities } = useMarketingAccess();
-  const requestedPartner = usePageSearchParams().get("partner");
+  const params = usePageSearchParams();
+  const requestedPartner = params.get("partner");
+  const closeAdding = () => {
+    const query = new URLSearchParams(params.toString());
+    query.delete("add");
+    const search = query.toString();
+    router.replace(search ? `${PATH}?${search}` : PATH, { scroll: false });
+  };
   const [period, setPeriod] = useState<Period>("this_month");
   const partners = useQuery(api.marketing.affiliates.listAffiliates, {});
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
@@ -71,6 +83,8 @@ export function OverviewTab() {
       canManage={capabilities.partners}
       actions={{ save, status, coupon, saveCampaign: capabilities.draft ? saveCampaign : undefined }}
       partnerTypes={current?.enabled ? current.settings.partners.types.map((type) => ({ value: type.id, label: type.name || "Unnamed type" })) : undefined}
+      invitesInHeader={invites}
+      newPartner={{ open: params.get("add") === "partner", onClose: closeAdding }}
       lead={programme ? (openPartner) => (
         <ProgrammeOverview
           overview={programme.overview}

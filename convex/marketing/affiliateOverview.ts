@@ -40,6 +40,26 @@ function monthRange(month: string) {
 /** A partner's share of the period: what their guests paid (collected, net of refunds) and how many sales. */
 type PartnerTotals = { sales: number; bookings: number };
 
+/** The badge counts this many at most ("99+"): it shows on every Marketing page. */
+const BADGE_CAP = 99;
+
+/**
+ * How many referrals wait for a decision: the Overview's "N bookings need a decision", small enough for
+ * the Marketing nav and the Review tab badge. With the programme on, credits in Review; off, today's
+ * pending credits. `more`: at least `count` + 1.
+ */
+export const needsDecision = marketingQuery({
+  permission: 'view',
+  args: {},
+  returns: v.object({ count: v.number(), more: v.boolean() }),
+  handler: async ctx => {
+    const rows = flags.affiliateProgramme()
+      ? await ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'review')).take(BADGE_CAP + 1)
+      : await ctx.db.query('affiliateCredits').withIndex('by_state', q => q.eq('state', 'pending')).take(BADGE_CAP + 1);
+    return { count: Math.min(rows.length, BADGE_CAP), more: rows.length > BADGE_CAP };
+  },
+});
+
 export const overview = marketingQuery({
   permission: 'view',
   args: { month: v.string() },

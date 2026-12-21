@@ -19,7 +19,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   CATEGORY_LABEL, CHANNEL, LANGUAGE, METHOD, PAYEE, SIGN_IN, baht, capital, listText, offerLine, ordinal, orderLine, paydayText,
-  percentText, plural, rateText, ratesLine, rewardLine, usableText,
+  percentText, plural, rateText, ratesLine, rewardLine, usableText, WITHHOLDING_402,
 } from "../programme-copy";
 import { AmountEditor, Chips, Field, MessageEditor, Num, OrderEditor, RateEditor, Unavailable } from "./editors";
 
@@ -506,7 +506,7 @@ export function settingSections(s: P, ctx: RowsContext): Section[] {
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-muted-foreground">Rates follow the payee type a partner picks in their portal. A Thai individual’s commission is 40(2) income, taxed at progressive rates; finance enters it on each statement.</p>
+              <p className="text-xs text-muted-foreground">Rates follow the payee type a partner picks in their portal. {WITHHOLDING_402}</p>
             </div>
           ),
         }),
