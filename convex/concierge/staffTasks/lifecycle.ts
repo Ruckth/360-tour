@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../auth/model';
 import { refuse } from '../../shared/refuse';
-import { effectiveStatus, type CardRow, type UndoRefusal } from '../../shared/staffTasks';
+import { effectiveStatus, UNDO_WINDOW_MS, type CardRow, type UndoRefusal } from '../../shared/staffTasks';
 import type { ChangeResolution, OutcomeKind, StaffTaskUndo, TaskExpect, TaskResult } from './validators';
 
 /**
@@ -47,9 +47,31 @@ export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'und
     throw new Error('A reversible task finished without its undo payload.'); // invariant-only: a task bug; rolls the run back
   }
   const at = Date.now();
-  await ctx.db.patch(change._id, { status: 'confirmed', resolvedAt: at, result, ...(undo ? { undo } : {}), outcome: { kind: 'confirmed', at } });
-  // An undo marks what it reversed; undoing an undo (redo) marks the undo.
-  if (change.undoOf) await ctx.db.patch(change.undoOf, { undoneBy: change._id, outcome: { kind: 'undone', at } });
+  // Only a limit past the 30-day list needs the index; a nearer one is in that list for as long as it is open.
+  const undoUntil = undo?.until !== undefined && undo.until > at + UNDO_WINDOW_MS ? undo.until : undefined;
+  // An undo takes its original off, so its own undo puts it back; a redo (undo of an undo) puts the effect back in place.
+  const original = change.undoOf ? await ctx.db.get(change.undoOf) : null;
+  const undoPutsBack = original !== null && original.undoPutsBack === undefined;
+  await ctx.db.patch(change._id, {
+    status: 'confirmed', resolvedAt: at, result, ...(undo ? { undo } : {}), ...(undoUntil !== undefined ? { undoUntil } : {}),
+    ...(undoPutsBack ? { undoPutsBack } : {}), outcome: { kind: 'confirmed', at },
+  });
+  // An undo marks what it reversed (whose own undo is then closed); undoing an undo (redo) marks the undo.
+  if (change.undoOf) await ctx.db.patch(change.undoOf, { undoneBy: change._id, undoUntil: undefined, outcome: { kind: 'undone', at } });
+}
+
+/**
+ * Closes a confirmed change's Undo from outside Ask AI: what it did was taken back another way (an operator command
+ * cancelled the waiting cost method change), so an undo now would only meet `changed_since`. Its undo limit becomes now,
+ * so the shared undo rule reads `window_passed` on the server, in the browser and in the AI's list, and it leaves the
+ * open-undo index. Does nothing to a change that is not confirmed, was undone, or has no undo.
+ */
+export async function closeUndo(ctx: MutationCtx, changeId: Id<'staffTaskChanges'>) {
+  const change = await ctx.db.get(changeId);
+  if (!change?.undo || change.undoneBy || change.status !== 'confirmed') return;
+  const at = Date.now();
+  if (change.undo.until !== undefined && change.undo.until <= at) return;
+  await ctx.db.patch(change._id, { undo: { ...change.undo, until: at }, undoUntil: undefined });
 }
 
 // ---------- Long runs: a task's own scheduled continuation reports through these ----------

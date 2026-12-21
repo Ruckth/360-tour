@@ -48,6 +48,7 @@ vi.mock("convex/react", () => ({
     if (name.endsWith("staffAssistant:status")) return mocks.chatEnabled === undefined ? undefined : { chatEnabled: mocks.chatEnabled };
     if (name.endsWith("staffAssistant:thread")) return mocks.threadById[args.threadId] ?? null;
     if (name.endsWith(":get")) return undefined;
+    if (name.endsWith(":openPastWindow")) return [];
     return [task];
   },
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {

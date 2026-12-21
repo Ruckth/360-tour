@@ -14,8 +14,10 @@ import type { StaffTaskUndo } from '../validators';
  */
 const KEEP_TABLE = 'skuKeptBy';
 const BEFORE_KEYS = ['sku', 'normalizedSku', 'searchText', 'productName'] as const;
+/** The engine's field-by-field undo, the only kind this task writes. */
+type FieldsUndo = Extract<StaffTaskUndo, { type: 'fields' }>;
 
-export function toTaskUndo(undo: SkuUndo): StaffTaskUndo {
+export function toTaskUndo(undo: SkuUndo): FieldsUndo {
   return {
     type: 'fields',
     targets: [
@@ -27,7 +29,7 @@ export function toTaskUndo(undo: SkuUndo): StaffTaskUndo {
 }
 
 /** A stored variant target's before-values, or null when one is missing or of the wrong type. */
-function beforeOf(before: StaffTaskUndo['targets'][number]['before']): SkuBefore | null {
+function beforeOf(before: FieldsUndo['targets'][number]['before']): SkuBefore | null {
   const strings = BEFORE_KEYS.map(key => before[key]);
   if (strings.some(value => value !== null && typeof value !== 'string')) return null;
   const status = before.productStatus;
@@ -47,6 +49,7 @@ export function fromTaskUndo(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo):
   let keptByCut = false;
   const variants: SkuUndo['variants'] = [];
   const products: SkuUndo['products'] = [];
+  if (undo.type !== 'fields') unreadable();
   for (const target of undo.targets) {
     if (target.table === 'products') {
       const productId = ctx.db.normalizeId('products', target.id);

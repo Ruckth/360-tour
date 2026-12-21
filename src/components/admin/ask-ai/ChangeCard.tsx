@@ -139,7 +139,8 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   }
 
   const busy = activeLock !== null;
-  const needsTyped = change.typed !== null && !change.undoOf;
+  // A forward high-impact card, or a redo that puts one back (the server sends `typed` for no other card).
+  const needsTyped = change.typed !== null;
   const matches = !needsTyped || (change.typed !== null && typedMatches(change.typed.expected, typed));
   const showUndo = state === "output-available" && change.undoable && onUndo;
   // Why Undo is closed is said on the change itself; an undo card (or one with no undo) says nothing of the kind.

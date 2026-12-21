@@ -532,6 +532,7 @@
         "guestRequest": "Wunsch des Gastes",
         "staffMistake": "Fehler des Personals",
         "priceChange": "Preisänderung",
+        "cancelledBeforeStart": "Vor dem Beginn zurückgenommen",
         "other": "Sonstiges"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "Kasse pausiert",
         "checkoutResumed": "Kasse wieder geöffnet",
         "valuationStarted": "Bewertung gestartet ({method})",
-        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt"
+        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt",
+        "valuationMethodChangeCancelled": "Umstellung der Bewertungsmethode auf {method} ab {date} storniert"
       },
       "showStaff": "Personalansicht",
       "close": "Schließen",
@@ -2246,6 +2248,11 @@
           "title": "Wartende E-Mails fortsetzen",
           "description": "Nach der Wartung wartende eingehende E-Mails neu starten.",
           "domain": "Posteingang"
+        },
+        "change_cost_method": {
+          "title": "Bestandsbewertungsmethode ändern",
+          "description": "Nach Genehmigung durch das Finanzamt (Revenue Department) ab dem 1. eines kommenden Monats auf FIFO oder gewichteten Durchschnitt umstellen.",
+          "domain": "Lager"
         }
       },
       "forms": {
@@ -2266,6 +2273,17 @@
         },
         "resumeEmail": {
           "intro": "Das startet eingehende E-Mails neu, die nach der Wartung warten. Die nächste Karte zeigt, wie viele warten, und läuft nur, wenn der E-Mail-Eingang an und die Wartung aus ist."
+        },
+        "costMethod": {
+          "intro": "Nur verwenden, wenn das Revenue Department die Änderung genehmigt hat. Ab dem Startdatum wird jeder Artikel im Bestand nach der neuen Methode bewertet. Bis dahin lässt es sich rückgängig machen; danach bleibt es.",
+          "method": "Neue Methode",
+          "start": "Beginnt am",
+          "startHint": "Der 1. eines Monats, der noch nicht begonnen hat (Resortzeit).",
+          "approvalRef": "Genehmigungsnummer",
+          "approvalRefHint": "Wie auf der Genehmigung des Revenue Department angegeben. Zur Bestätigung tippen Sie sie erneut ein.",
+          "reason": "Grund",
+          "reasonPlaceholder": "z. B. Umstellung auf gewichteten Durchschnitt genehmigt",
+          "choose": "Auswählen…"
         }
       },
       "ops": {
@@ -2284,7 +2302,14 @@
         "inboundEmail": "E-Mail-Eingang",
         "waitingEmails": "Wartende E-Mails",
         "maintenance": "Wartung",
-        "resumedEmails": "Fortgesetzte E-Mails"
+        "resumedEmails": "Fortgesetzte E-Mails",
+        "costMethod": "Bewertungsmethode",
+        "startsOn": "Beginnt am",
+        "approvalRef": "Genehmigungsnummer",
+        "costChange": "Methodenänderung",
+        "cancelsChangeTo": "Zurückgenommene Umstellung auf",
+        "plannedStart": "Sollte beginnen am",
+        "staysOn": "Bleibt bei"
       },
       "values": {
         "none": "keine",
@@ -2300,6 +2325,10 @@
           "maintenance": {
             "on": "Läuft",
             "off": "Läuft nicht"
+          },
+          "costChange": {
+            "on": "Wartet auf Beginn",
+            "off": "Storniert"
           }
         }
       },
@@ -2409,7 +2438,16 @@
         "unknown_task": "Diese Aufgabe ist nicht verfügbar.",
         "not_offered_to_ai": "Die KI kann diese Aufgabe nicht vorbereiten.",
         "invalid_reason": "Der Grund darf höchstens 500 Zeichen lang sein.",
-        "not_authenticated": "Die Sitzung ist abgelaufen. Bitte erneut anmelden."
+        "not_authenticated": "Die Sitzung ist abgelaufen. Bitte erneut anmelden.",
+        "valuation_not_started": "Die Bestandsbewertung hat noch nicht begonnen, daher gibt es noch keine Methode zu ändern.",
+        "cost_start_passed": "Dieser Monat hat bereits begonnen. Wählen Sie einen späteren Monat.",
+        "cost_start_not_month_start": "Eine neue Bewertungsmethode beginnt am 1. eines Monats.",
+        "cost_change_pending": "Eine Methodenänderung wartet bereits auf ihren Beginn. Machen Sie sie zuerst rückgängig oder warten Sie, bis sie beginnt.",
+        "same_cost_method": "Das Unternehmen verwendet diese Methode ab diesem Monat bereits.",
+        "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen.",
+        "typed_not_given": "Schreiben Sie den Wert zuerst selbst in den Chat. Die KI verwendet nur Werte, die Sie angegeben haben.",
+        "cost_start_too_far": "Eine neue Methode kann höchstens 12 Monate im Voraus beginnen. Wählen Sie einen Monat innerhalb der nächsten 12.",
+        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -2463,7 +2501,8 @@
           "clear_duplicate_sku": "Doppelte SKU entfernen",
           "label": "Ideen zum Start",
           "resume_waiting_email": "Setze die wartenden E-Mails nach der Wartung fort",
-          "undo": "Mach meine letzte Änderung rückgängig"
+          "undo": "Mach meine letzte Änderung rückgängig",
+          "change_cost_method": "Bestandsbewertungsmethode ab nächstem Monat ändern"
         },
         "choicesLabel": "Schnellantworten",
         "chats": "Chats",

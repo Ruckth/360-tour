@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import type { StaffActor } from '../../auth/model';
 import { canRunTask, type AnyStaffTask } from './task';
 import { clearDuplicateSku } from './tasks/clearDuplicateSku';
+import { changeCostMethodTask } from './tasks/changeCostMethod';
 import { resumeWaitingEmail } from './tasks/resumeWaitingEmail';
 
 export { canRunTask, type AnyStaffTask, type StaffReadTool, type StaffTask, type TaskAnnotations, type TaskPreview, type TaskRun } from './task';
@@ -10,6 +11,7 @@ export { canRunTask, type AnyStaffTask, type StaffReadTool, type StaffTask, type
 export const TASKS: readonly AnyStaffTask[] = [
   resumeWaitingEmail,
   clearDuplicateSku,
+  changeCostMethodTask,
 ];
 
 export function taskByKind(kind: string, tasks: readonly AnyStaffTask[] = TASKS) {
@@ -25,4 +27,5 @@ export function tasksFor(actor: Pick<StaffActor, 'capabilities' | 'role'>, tasks
 export const staffTaskRequest = v.union(
   v.object({ kind: v.literal(resumeWaitingEmail.kind), args: resumeWaitingEmail.args }),
   v.object({ kind: v.literal(clearDuplicateSku.kind), args: clearDuplicateSku.args }),
+  v.object({ kind: v.literal(changeCostMethodTask.kind), args: changeCostMethodTask.args }),
 );

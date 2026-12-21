@@ -70,6 +70,9 @@ export const conciergeTables = {
 		notice: v.optional(assistantNotice),
 		// Quick replies the AI offered with a question (which record, …); picking one sends it as the next message.
 		choices: v.optional(v.array(v.string())),
+		// A staff message that is exactly one of the quick replies the AI offered just before: the AI wrote those words,
+		// so they never count as the owner writing a value themselves (an approval reference, staffTasks/engine.ts).
+		fromChoice: v.optional(v.boolean()),
 		createdAt: v.number()
 	}).index('by_threadId_and_createdAt', ['threadId', 'createdAt']),
 
@@ -83,4 +86,7 @@ export const conciergeTables = {
 		.index('by_requesterTokenIdentifier_and_threadId_and_status', ['requesterTokenIdentifier', 'threadId', 'status'])
 		.index('by_threadId_and_createdAt', ['threadId', 'createdAt'])
 		.index('by_undoOf', ['undoOf'])
+		// Changes whose own undo limit reaches past the 30-day list (a cost method change until it starts): those in place
+		// (undoPutsBack missing) apart from open redos (true).
+		.index('by_undoPutsBack_and_undoUntil', ['undoPutsBack', 'undoUntil'])
 };

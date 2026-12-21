@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { ClearDuplicateSkuForm } from "./ClearDuplicateSkuForm";
+import { CostMethodForm } from "./CostMethodForm";
 import { ResumeEmailForm } from "./ResumeEmailForm";
 
 /**
@@ -18,4 +19,5 @@ export type TaskFormProps = {
 export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps> }> = {
   clear_duplicate_sku: { Form: ClearDuplicateSkuForm },
   resume_waiting_email: { Form: ResumeEmailForm },
+  change_cost_method: { Form: CostMethodForm },
 };

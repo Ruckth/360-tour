@@ -16,7 +16,7 @@ import { changeViewValidator, type StaffTaskUndo } from './concierge/staffTasks/
 import { createHarness, fixedClock } from './testing/harness';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import type schema from './schema';
-import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
+import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, ownerWroteValue, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
 import { refuse } from './shared/refuse';
 
 type T = TestConvex<typeof schema>;
@@ -45,15 +45,21 @@ async function writeLimit(ctx: MutationCtx, actor: StaffActor, percent: number, 
   return { result: { rows: limitRow(row.discountLimitPercent, percent) }, undo: fieldsUndo(row._id, revision, row.discountLimitPercent) };
 }
 
+/** The fixture task's own undo payload (record revisions and before-values); other kinds belong to real tasks. */
+function fieldTargets(undo: StaffTaskUndo) {
+  if (undo.type !== 'fields') throw new Error('Expected a fields undo payload');
+  return undo.targets;
+}
+
 const limitReverse = {
   async preview(ctx: TaskReadCtx, _actor: StaffActor, undo: StaffTaskUndo) {
-    const [target] = undo.targets;
+    const [target] = fieldTargets(undo);
     const row = await readRules(ctx);
     if (!row || row._id !== target.id || row.revision !== target.revisionAfter) refuseChangedSince();
     return { rows: limitRow(row.discountLimitPercent, Number(target.before.discountLimitPercent)), expect: { revision: row.revision } };
   },
   async run(ctx: MutationCtx, actor: StaffActor, undo: StaffTaskUndo, _expect: unknown, { changeId }: { changeId: Id<'staffTaskChanges'> }) {
-    return await writeLimit(ctx, actor, Number(undo.targets[0].before.discountLimitPercent), changeId);
+    return await writeLimit(ctx, actor, Number(fieldTargets(undo)[0].before.discountLimitPercent), changeId);
   },
 };
 
@@ -309,6 +315,52 @@ describe('Ask AI cards: confirm', () => {
     expect(await limit(t)).toBe(2500);
   });
 
+  it('asks for the same typed value on the redo of a high-impact change, but not on its undo', async () => {
+    const { t, owner } = await setup();
+    const typedTask = { kind: 'set_discount_limit_typed' };
+    const forward = await engine(owner).prepare({ percent: 2500, reference: 'RD-2026-1182' }, typedTask);
+    await engine(owner).confirm(forward.changeId, 'RD-2026-1182');
+    const undo = await engine(owner).undo(forward.changeId);
+    expect(undo.card.typedLabel).toBeUndefined();
+    expect(await engine(owner).confirm(undo.changeId)).toMatchObject({ status: 'confirmed' });
+    // The redo puts the high-impact change back: the forward card's typed value again, shown as a hint for this task.
+    const redo = await engine(owner).undo(undo.changeId);
+    expect(redo.card).toMatchObject({ typedLabel: 'reference', typedValue: 'RD-2026-1182' });
+    expect((await owner.query(api.concierge.staffTasks.changes.get, { changeId: redo.changeId }))!.typed).toEqual({ labelKey: 'reference', expected: 'RD-2026-1182' });
+    await expect(engine(owner).confirm(redo.changeId)).rejects.toEqual(refusal('typed_mismatch'));
+    // Confirm works the value out from the chain again, so editing the card's copy changes nothing.
+    await t.run(ctx => ctx.db.patch(redo.changeId, { card: { ...redo.card, typedValue: 'X' } }));
+    await expect(engine(owner).confirm(redo.changeId, 'X')).rejects.toEqual(refusal('typed_mismatch'));
+    expect(await engine(owner).confirm(redo.changeId, 'RD-2026-1182')).toMatchObject({ status: 'confirmed' });
+    expect(await limit(t)).toBe(2500);
+    // Undoing the redo takes it off again: no typed value.
+    expect((await engine(owner).undo(redo.changeId)).card.typedLabel).toBeUndefined();
+  });
+
+  it('refuses the undo of a high-impact change past UNDO_CHAIN_MAX links with its own code, not "cannot be undone"', async () => {
+    const { t, owner } = await setup();
+    const a = (await engine(owner).prepare({ percent: 2500, reference: 'RD-2026-1182' }, { kind: 'set_discount_limit_typed' })).changeId;
+    await engine(owner).confirm(a, 'RD-2026-1182');
+    // Links below A, each the confirmed undo of the one above (written directly: 22 real undo cards would hit the limit).
+    const links: Id<'staffTaskChanges'>[] = [];
+    const extend = (count: number) => t.run(async ctx => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(a))!;
+      void _id; void _creationTime;
+      for (let index = 0; index < count; index++) {
+        const above = links[links.length - 1] ?? a;
+        const link = await ctx.db.insert('staffTaskChanges', { ...base, undoOf: above, undoneBy: undefined });
+        await ctx.db.patch(above, { undoneBy: link });
+        links.push(link);
+      }
+    });
+    // UNDO_CHAIN_MAX + 1 links (odd): the last one's undo is a redo, read whole, so it asks for the reference.
+    await extend(UNDO_CHAIN_MAX + 1);
+    expect((await engine(owner).undo(links[UNDO_CHAIN_MAX])).card).toMatchObject({ typedLabel: 'reference', typedValue: 'RD-2026-1182' });
+    // One more: the root is out of reach, so the redo's typed value can't be worked out.
+    await extend(1);
+    await expect(engine(owner).undo(links[UNDO_CHAIN_MAX + 1])).rejects.toEqual(refusal('undo_chain_too_long'));
+  });
+
   it('fails a card whose stored args were tampered with (digest mismatch) and runs nothing', async () => {
     const { t, owner } = await setup();
     const { changeId } = await engine(owner).prepare({ percent: 2500 });
@@ -532,6 +584,11 @@ describe('Ask AI cards: undo', () => {
     expect(undoEligibility(view, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: false, reason: 'window_passed' });
     expect(undoEligibility({ ...view, undo: null }, { mine: true, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'irreversible' });
     expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! + 10 } }, { mine: true, isOwner: true }, view.resolvedAt! + 10)).toEqual({ ok: false, reason: 'window_passed' });
+    // A task's own limit replaces the 30 days, however far off: open up to it, closed from it.
+    const far = { ...view, undo: { until: view.resolvedAt! + 2 * UNDO_WINDOW_MS } };
+    expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: true });
+    expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + 2 * UNDO_WINDOW_MS - 1)).toEqual({ ok: true });
+    expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + 2 * UNDO_WINDOW_MS)).toEqual({ ok: false, reason: 'window_passed' });
   });
 
   it('refuses to undo an irreversible task or a change that did not run', async () => {
@@ -688,6 +745,18 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
     expect(typedMatches('RD-65', 'rd-65')).toBe(false);
     expect(typedMatches('', '')).toBe(false);
     expect(typedMatches('RD-65', undefined)).toBe(false);
+  });
+
+  it('finds a value the owner wrote only as a whole value with a digit, never part of a longer one', () => {
+    const said = 'The Revenue Department approved it: ref RD 0702/2569-118. It starts 1 January.';
+    expect(ownerWroteValue(said, 'RD 0702/2569-118')).toBe(true);
+    expect(ownerWroteValue(said, ' RD  0702/2569-118 ')).toBe(true);
+    expect(ownerWroteValue('(RD-65/2026)', 'RD-65/2026')).toBe(true);
+    // No digit, too short, or joined to more letters, digits or a reference's own separators.
+    for (const value of ['approved', '1', 'RD 0702/2569-11', 'RD 0702/2569', '0702', '2569-118', 'D 0702/2569-118']) {
+      expect(ownerWroteValue(said, value), value).toBe(false);
+    }
+    expect(ownerWroteValue('ref RD-65/2026', 'rd-65/2026')).toBe(false);
   });
 });
 

@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx, StaffActor } from '../../auth/model';
 import { sha256 } from '../../shared/displayTokens';
 import { refuse } from '../../shared/refuse';
 import {
-  CHANGE_TTL_MS, canonicalJson, effectiveStatus, shownStatus, typedForm, typedMatches, undoEligibility,
+  CHANGE_TTL_MS, UNDO_CHAIN_MAX, canonicalJson, effectiveStatus, ownerWroteValue, shownStatus, typedForm, typedMatches, undoEligibility,
   type CardRow, type CardValue, type UndoChain,
 } from '../../shared/staffTasks';
 import { undoChainLookup } from './chain';
@@ -92,9 +92,9 @@ export async function replacePending(ctx: MutationCtx, requesterTokenIdentifier:
 
 async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTask, card: {
   threadId?: Id<'staffAssistantThreads'>; source: Source; input: ChangeInput; preview: TaskPreview;
-  undoOf?: Id<'staffTaskChanges'>; editedFrom?: Id<'staffTaskChanges'>;
+  undoOf?: Id<'staffTaskChanges'>; editedFrom?: Id<'staffTaskChanges'>; redoTyped?: string | null;
 }) {
-  const { threadId, source, input, preview, undoOf, editedFrom } = card;
+  const { threadId, source, input, preview, undoOf, editedFrom, redoTyped } = card;
   const createdAt = Date.now();
   const expiresAt = createdAt + CHANGE_TTL_MS;
   const shown: ChangeCard = {
@@ -103,7 +103,9 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
     undo: input.direction === 'reverse' ? { type: 'undoable' }
       : !task.reverse ? { type: 'irreversible' }
         : preview.undoUntil === undefined ? { type: 'undoable' } : { type: 'until', at: preview.undoUntil },
-    ...(task.impact === 'high' && input.direction === 'forward' ? { typedLabel: task.typedField } : {}),
+    // A forward high-impact card types its own arg; a redo puts that change back, so it asks for the same value again.
+    ...(task.impact === 'high' && (input.direction === 'forward' || typeof redoTyped === 'string')
+      ? { typedLabel: task.typedField, ...(typeof redoTyped === 'string' ? { typedValue: redoTyped } : {}) } : {}),
   };
   const changeId = await ctx.db.insert('staffTaskChanges', {
     ...(threadId ? { threadId } : {}),
@@ -117,6 +119,70 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
   });
   await replacePending(ctx, actor.tokenIdentifier, threadId, changeId, editedFrom);
   return { changeId, expiresAt, card: shown };
+}
+
+/** How many of the thread's newest messages are searched for a value the owner must have written. */
+const OWNER_WORDS_SCAN = 100;
+
+/**
+ * A typedFromOwner value the chat put on a card must appear, as a whole value (ownerWroteValue), in one of the owner's own
+ * messages in this thread: the AI may copy an approval reference, never make one up. A tapped quick reply (fromChoice)
+ * holds the AI's words, not the owner's, so it does not count. Refused with `typed_not_given` so it asks instead.
+ */
+async function requireOwnerWrote(ctx: QueryCtx, threadId: Id<'staffAssistantThreads'> | undefined, field: string, value: string) {
+  const messages = threadId
+    ? await ctx.db.query('staffAssistantMessages').withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(OWNER_WORDS_SCAN)
+    : [];
+  if (!messages.some(message => message.role === 'staff' && !message.fromChoice && ownerWroteValue(message.text, value))) {
+    refuse('typed_not_given', `The owner has not written this ${field} in the conversation. Ask them for it in a reply and prepare no card; never make one up.`);
+  }
+}
+
+/**
+ * The value a redo card asks to be typed again: the typed arg of the forward change at the root of the chain. Null for
+ * an undo card (one that takes a change off) and for tasks without a typed field. A redo reverses an undo, so the
+ * change it reverses sits an odd number of links below the forward change. A chain longer than UNDO_CHAIN_MAX is
+ * refused with its own code: the change can still be made again by hand.
+ */
+async function redoTypedValue(ctx: QueryCtx, task: AnyStaffTask, original: Change): Promise<string | null> {
+  if (task.impact !== 'high' || !original.undoOf) return null;
+  let row: Change | null = original;
+  let links = 0;
+  while (row?.undoOf && links <= UNDO_CHAIN_MAX) {
+    row = await ctx.db.get(row.undoOf);
+    links++;
+  }
+  if (row?.undoOf) refuse('undo_chain_too_long', 'This change was undone and put back too many times. Make it again by hand instead.');
+  if (!row || row.input.direction !== 'forward') refuse('irreversible', UNDO_REFUSAL_MESSAGES.irreversible);
+  if (links % 2 === 0) return null;
+  const value = row.input.args[task.typedField];
+  return typeof value === 'string' ? value : null;
+}
+
+/**
+ * The value Confirm must see typed for this card, worked out again from stored rows (never the card's own copy): a
+ * forward card's own arg, or for a redo the forward change it puts back. Null when none is asked (an undo card, a task
+ * that is not high impact).
+ */
+async function typedExpectation(ctx: QueryCtx, task: AnyStaffTask, change: Pick<Change, 'input' | 'undoOf'>): Promise<string | null> {
+  if (task.impact !== 'high') return null;
+  if (change.input.direction === 'forward') {
+    const value = change.input.args[task.typedField];
+    // Checked to be a non-empty string when the card was prepared; a stored row that is not one can never be confirmed.
+    return typeof value === 'string' ? value : '';
+  }
+  const original = change.undoOf ? await ctx.db.get(change.undoOf) : null;
+  return original && await redoTypedValue(ctx, task, original);
+}
+
+/** A high-impact card's typed value, checked: a non-empty string of at most MAX_TYPED characters (typed form). */
+function requireTypedArg(task: AnyStaffTask, args: TaskArgs): string | null {
+  if (task.impact !== 'high') return null;
+  const typedValue = args[task.typedField];
+  if (typeof typedValue !== 'string' || typedForm(typedValue) === '') refuse('invalid_args', 'Fill in the value you will type to confirm.');
+  // Confirm takes at most MAX_TYPED characters, so a longer value could never be confirmed.
+  if (typedForm(typedValue).length > MAX_TYPED) refuse('invalid_args', 'Keep the value you will type to confirm to 200 characters or fewer.');
+  return typedValue;
 }
 
 export type PrepareRequest = {
@@ -133,12 +199,7 @@ export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request
   requireSourceAllowed(task, request.source);
   if (!validArgs(task, request.args)) refuse('invalid_args', 'These details are not valid for this task.');
   const args = request.args;
-  if (task.impact === 'high') {
-    const typedValue = args[task.typedField];
-    if (typeof typedValue !== 'string' || typedForm(typedValue) === '') refuse('invalid_args', 'Fill in the value you will type to confirm.');
-    // Confirm takes at most MAX_TYPED characters, so a longer value could never be confirmed.
-    if (typedForm(typedValue).length > MAX_TYPED) refuse('invalid_args', 'Keep the value you will type to confirm to 200 characters or fewer.');
-  }
+  const typedValue = requireTypedArg(task, args);
   let threadId = request.threadId;
   if (request.editOf) {
     const edited = await ctx.db.get(request.editOf);
@@ -150,6 +211,9 @@ export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request
     threadId = edited.threadId;
   }
   if (threadId) await requireOwnThread(ctx, actor, threadId);
+  if (typedValue !== null && task.impact === 'high' && task.typedFromOwner && request.source === 'assistant') {
+    await requireOwnerWrote(ctx, threadId, task.typedField, typedValue);
+  }
   await limitPrepare(ctx, actor, request.source);
   const preview = await task.preview(readOnlyCtx(ctx), actor, args);
   return await insertCard(ctx, actor, task, { threadId, source: request.source, input: { direction: 'forward', args }, preview, editedFrom: request.editOf });
@@ -198,11 +262,9 @@ export async function confirmChange(ctx: MutationCtx, actor: StaffActor, { chang
   if (effectiveStatus(change, Date.now()) === 'expired') return await resolveUnrun(ctx, change, 'expired', { refusal: 'expired' });
   if (await changeDigest(change.kind, change.input, change.expect, change.undoOf) !== change.argsDigest) return await resolveUnrun(ctx, change, 'failed', { refusal: 'digest_mismatch' });
   if (change.input.direction === 'forward' && !validArgs(task, change.input.args)) return await resolveUnrun(ctx, change, 'failed', { refusal: 'invalid_args' });
-  if (task.impact === 'high' && change.input.direction === 'forward') {
-    const expected = change.input.args[task.typedField];
-    if ((typed?.length ?? 0) > MAX_TYPED || typeof expected !== 'string' || !typedMatches(expected, typed)) {
-      refuse('typed_mismatch', 'Type the value exactly as shown on the card to confirm.');
-    }
+  const expected = await typedExpectation(ctx, task, change);
+  if (expected !== null && ((typed?.length ?? 0) > MAX_TYPED || !typedMatches(expected, typed))) {
+    refuse('typed_mismatch', 'Type the value exactly as shown on the card to confirm.');
   }
   const check = await freshExpect(ctx, actor, task, change);
   if ('refusal' in check) return await resolveUnrun(ctx, change, 'stale', { refusal: check.refusal });
@@ -260,7 +322,10 @@ export async function prepareUndo(ctx: MutationCtx, actor: StaffActor,
   else if (original.threadId && (await ctx.db.get(original.threadId))?.tokenIdentifier === actor.tokenIdentifier) scope = original.threadId;
   await limitPrepare(ctx, actor, source);
   const preview = await task.reverse.preview(readOnlyCtx(ctx), actor, original.undo);
-  return await insertCard(ctx, actor, task, { threadId: scope, source, input: { direction: 'reverse', undo: original.undo }, preview, undoOf: original._id });
+  const input: ChangeInput = { direction: 'reverse', undo: original.undo };
+  // The same value Confirm will ask for: for a redo, the forward change's typed arg.
+  const redoTyped = await typedExpectation(ctx, task, { input, undoOf: original._id });
+  return await insertCard(ctx, actor, task, { threadId: scope, source, input, preview, undoOf: original._id, redoTyped });
 }
 
 /**

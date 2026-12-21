@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import type { CardValue } from "convex/shared/staffTasks";
+import { resortLocalParts } from "convex/shared/time";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/shared/format";
 import { staffTime } from "@/shared/format/dates";
 
@@ -51,6 +52,15 @@ export function formatCardValue(value: CardValue, format: CardFormat, label?: st
 /** A moment in resort (Bangkok) time, for "Undo until …". */
 export function formatInstant(at: number, format: Pick<CardFormat, "locale">): string {
   return formatDateTime(at, { locale: dateLocale(format.locale) });
+}
+
+/**
+ * An undo limit. One at resort midnight (a cost method change starting on the 1st) reads as the last whole day it is
+ * open, "31 Dec 2026", not "1 Jan 2027, 00:00", which reads as if the 1st were still included. Any other time keeps it.
+ */
+export function formatUndoLimit(at: number, format: Pick<CardFormat, "locale">): string {
+  if (resortLocalParts(at).time !== "00:00") return formatInstant(at, format);
+  return formatDate(resortLocalParts(at - 1).date, { locale: dateLocale(format.locale) });
 }
 
 const DAY = 86_400_000;

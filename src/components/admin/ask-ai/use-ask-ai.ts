@@ -14,6 +14,7 @@ import type { AskAiChange, AskAiTask, UndoPolicy } from "./ask-ai-types";
 
 // Spelled out in full so the endpoint-reference guard (tests/unit/architecture-guards.test.ts) sees each one is called.
 const recent = api.concierge.staffTasks.changes.recent;
+const openPastWindow = api.concierge.staffTasks.changes.openPastWindow;
 const get = api.concierge.staffTasks.changes.get;
 const prepare = api.concierge.staffTasks.changes.prepare;
 const confirm = api.concierge.staffTasks.changes.confirm;
@@ -71,22 +72,38 @@ export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, no
     undoRefusal: eligibility.ok ? null : { reasonKey: eligibility.reason },
     cancelReason: view.cancelReason ?? null,
     refusal: view.refusal ? { reasonKey: view.refusal } : null,
-    typed: view.typed ? { fieldKey: view.typed.labelKey, expected: view.typed.expected } : null,
+    typed: view.typed ? { fieldKey: view.typed.labelKey, expected: view.typed.expected, ...(view.typed.hideHint ? { hideHint: true } : {}) } : null,
     args: view.args,
     threadId: view.threadId ?? null,
   };
 }
 
 /**
- * Every owner's changes from the last 30 days, newest first; undefined while the first page loads. The query's
+ * The 30-day list with the changes whose undo stays open past it, each once (by id: a change can be in both while it is
+ * newer than 30 days), newest first.
+ */
+function mergeOpenUndos<View extends { _id: string; createdAt: number }>(listed: readonly View[], open: readonly View[]): View[] {
+  const ids = new Set(listed.map((view) => view._id));
+  const extra = open.filter((view) => !ids.has(view._id));
+  return extra.length ? [...listed, ...extra].sort((a, b) => b.createdAt - a.createdAt) : [...listed];
+}
+
+/**
+ * Every owner's changes from the last 30 days, newest first, merged with those whose undo is still open past it;
+ * undefined while the first page loads. The query's
  * arguments never change, so "Show more" continues the same list (the server carries its cutoff in the cursor).
  * `now` re-checks which changes can still be undone as time passes.
  */
 export function useAskAiChanges(now: number) {
   const isOwner = useStaffAccess().role === "owner";
   const page = usePaginatedQuery(recent, {}, { initialNumItems: 30 });
+  // Older than 30 days but still undoable (a cost method change waiting to start): after the list, so it stays in reach.
+  const older = useQuery(openPastWindow, {});
   const { results, status, loadMore } = page;
-  const changes = useMemo(() => (status === "LoadingFirstPage" ? undefined : results.map((view) => toAskAiChange(view, { isOwner }, now))), [results, status, isOwner, now]);
+  const changes = useMemo(() => {
+    if (status === "LoadingFirstPage") return undefined;
+    return mergeOpenUndos(results, older ?? []).map((view) => toAskAiChange(view, { isOwner }, now));
+  }, [results, older, status, isOwner, now]);
   return {
     changes,
     canLoadMore: status === "CanLoadMore",

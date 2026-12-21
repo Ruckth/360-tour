@@ -15,3 +15,4 @@ export { callAI, type ChatMessage } from './llm';
 export { ASSISTANT_LIMITS, assistantOutputTokens, refusedResult, runAssistantLoop, staffAssistantModel } from './staffAssistantLoop';
 export { historyMessages, staffAssistantSystemPrompt, type HistoryChange, type HistoryMessage } from './staffAssistantPrompt';
 export { aiTasksFor, buildToolset, toolTask, type ToolTask } from './staffTasks/tools';
+export { closeUndo } from './staffTasks/lifecycle';

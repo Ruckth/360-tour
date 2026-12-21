@@ -1,5 +1,5 @@
 import type { api } from "convex/_generated/api";
-import { editReasons, stockReasons } from "convex/shared/commerce/reasons";
+import { editReasons, stockReasons, systemEditReasons } from "convex/shared/commerce/reasons";
 import type { FunctionReturnType } from "convex/server";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
 import { COMMERCE_REFUSAL_MESSAGES } from "./commerce-refusals";
@@ -25,8 +25,9 @@ const FACT_ARGS: { [K in GuestFactKey]: Record<string, "string" | "number"> } = 
   stockAdjusted: {}, roomCharge: { room: "string" }, takenBack: {}, published: {}, updated: {},
   rulesChanged: {}, paymentsSwitched: {}, checkoutPaused: {}, checkoutResumed: {},
   valuationStarted: { method: "string" }, valuationMethodChanged: { method: "string", date: "number" },
+  valuationMethodChangeCancelled: { method: "string", date: "number" },
 };
-const EDIT_REASONS = new Set<string>(editReasons);
+const EDIT_REASONS = new Set<string>([...editReasons, ...systemEditReasons]);
 const STOCK_REASONS = new Set<string>(stockReasons);
 
 function guestFact({ key, args = {} }: HistoryRow["fact"]): GuestFact {

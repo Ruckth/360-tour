@@ -9,7 +9,7 @@ import { listAssignedBranches } from '../../branches/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { cashierRules } from '../../settings/model';
 import { addIssuingOrder } from '../../shared/commerce/credit';
-import { editReasons, stockReasons } from '../../shared/commerce/reasons';
+import { editReasons, stockReasons, systemEditReasons } from '../../shared/commerce/reasons';
 import { sha256 } from '../../shared/displayTokens';
 import { assertSatang } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
@@ -36,7 +36,7 @@ export type AdjustmentCommand = {
   clientKey: string;
   reasonCode?: string;
   reasonText?: string;
-  /** The front door the edit came through (an Ask AI card), written to the edit log. */
+  /** The front door the edit came through (an Ask AI card), kept on the audit row. Not part of the replay fingerprint. */
   origin?: RecordOrigin;
 };
 
@@ -94,7 +94,8 @@ function refuse(code: string, message: string): never {
 }
 
 function assertKnownReasonCode({ target, reasonCode }: AdjustmentCommand) {
-  const reasons = target.targetType === 'stock' ? stockReasons : editReasons;
+  const reasons: readonly string[] = target.targetType === 'stock' ? stockReasons
+    : target.targetType === 'settings' ? [...editReasons, ...systemEditReasons] : editReasons;
   if (reasonCode && !reasons.some(reason => reason === reasonCode)) {
     refuse('INVALID_ADJUSTMENT_REASON', 'Choose a valid reason for this edit.');
   }
@@ -155,7 +156,8 @@ function validateCommand(command: AdjustmentCommand) {
   };
   const serialized = JSON.stringify(convexToJson(normalized));
   if (encoder.encode(serialized).length > MAX_AUDIT_BYTES) refuse('ADJUSTMENT_TOO_LARGE', 'The edit exceeds 8 KiB.');
-  return { command: normalized, serialized };
+  // The origin is kept on the audit row but left out of the fingerprint: the same edit is the same edit by either door.
+  return { command: { ...normalized, ...(command.origin ? { origin: command.origin } : {}) }, serialized };
 }
 
 async function assertRevisions(ctx: MutationCtx, command: AdjustmentCommand) {

@@ -123,6 +123,12 @@ export const newThread = staffMutation({
   },
 });
 
+/** Whether `text` is one of the quick replies on the thread's newest message (the AI's question): a tapped chip. */
+async function pickedChoice(ctx: MutationCtx, threadId: Id<'staffAssistantThreads'>, text: string) {
+  const [latest] = await ctx.db.query('staffAssistantMessages').withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(1);
+  return latest?.role === 'assistant' && (latest.choices ?? []).some(choice => choice.trim() === text);
+}
+
 /**
  * Sends a message to the assistant: one message per turn, 30 an hour. Without `threadId` it starts a thread.
  * The reply arrives in the thread; the turn behind it can only prepare cards.
@@ -145,7 +151,8 @@ export const send = staffMutation({
     await limitMessage(ctx, ctx.staff);
     const threadId: Id<'staffAssistantThreads'> = thread?._id
       ?? await ctx.db.insert('staffAssistantThreads', { tokenIdentifier: ctx.staff.tokenIdentifier, email: ctx.staff.email, title: '', createdAt: now, updatedAt: now });
-    const messageId = await ctx.db.insert('staffAssistantMessages', { threadId, role: 'staff', text, createdAt: now });
+    const fromChoice = thread ? await pickedChoice(ctx, thread._id, text) : false;
+    const messageId = await ctx.db.insert('staffAssistantMessages', { threadId, role: 'staff', text, createdAt: now, ...(fromChoice ? { fromChoice } : {}) });
     await ctx.db.patch(threadId, {
       pendingTurn: { messageId, startedAt: now }, updatedAt: now,
       ...(thread?.title ? {} : { title: threadTitle(text) }),

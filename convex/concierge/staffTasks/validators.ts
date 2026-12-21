@@ -1,4 +1,5 @@
 import { v, type Infer } from 'convex/values';
+import { stockCostMethod } from '../../shared/commerce/stockCost';
 import { cardRow, staffTaskOp, staffTaskStatus, undoLine, undoRole } from '../../shared/staffTasks';
 
 export { cardRow, cardValue, staffTaskOp, staffTaskStatus, undoLine } from '../../shared/staffTasks';
@@ -31,6 +32,16 @@ export const staffTaskUndo = v.union(
     createdIds: v.optional(v.array(v.string())),
     until: v.optional(v.number()),
   }),
+  /**
+   * A stock cost method change (tasks/changeCostMethod.ts): `cancel` takes the waiting change back (the undo), `reapply`
+   * records it again (the redo). Either works only until the change starts (`until` = its effective date).
+   */
+  v.object({
+    type: v.literal('costMethodChange'),
+    action: v.union(v.literal('cancel'), v.literal('reapply')),
+    from: stockCostMethod, to: stockCostMethod, effectiveAt: v.number(), approvalRef: v.string(), reason: v.string(),
+    until: v.number(),
+  }),
 );
 export type StaffTaskUndo = Infer<typeof staffTaskUndo>;
 
@@ -46,6 +57,11 @@ export const changeCard = v.object({
   undo: undoLine,
   /** High impact: the label of the row whose value must be typed before Confirm turns on. */
   typedLabel: v.optional(v.string()),
+  /**
+   * A redo card of a high-impact task: the value to type again, from the forward change it puts back (a forward card
+   * reads it from its own args). Confirm works it out again from the chain and never trusts this copy.
+   */
+  typedValue: v.optional(v.string()),
 });
 export type ChangeCard = Infer<typeof changeCard>;
 
@@ -94,6 +110,17 @@ export const staffTaskChangeFields = {
   result: v.optional(taskResult),
   progress: v.optional(changeProgress),
   undo: v.optional(staffTaskUndo),
+  /**
+   * The undo payload's own limit (`undo.until`), copied here only when it reaches past the 30-day list (more than 30 days
+   * after the run), so `by_undoPutsBack_and_undoUntil` finds it while it is open; cleared when the change is undone or
+   * its undo is closed (closeUndo).
+   */
+  undoUntil: v.optional(v.number()),
+  /**
+   * Set on a change that took another one off (an undo): its own undo puts that change back (a redo). The open-undo
+   * read lists changes whose effect is in place first, so redos left open can never crowd them out.
+   */
+  undoPutsBack: v.optional(v.literal(true)),
   undoOf: v.optional(v.id('staffTaskChanges')),
   undoneBy: v.optional(v.id('staffTaskChanges')),
   replacedBy: v.optional(v.id('staffTaskChanges')),
@@ -119,7 +146,8 @@ export const changeViewValidator = v.object({
   source: changeSource,
   card: changeCard,
   args: v.union(taskArgs, v.null()),
-  typed: v.union(v.object({ labelKey: v.string(), expected: v.string() }), v.null()),
+  // hideHint: the task's value is one only the owner has (an approval reference), so the field never shows it as a hint.
+  typed: v.union(v.object({ labelKey: v.string(), expected: v.string(), hideHint: v.optional(v.literal(true)) }), v.null()),
   status: staffTaskStatus,
   createdAt: v.number(),
   expiresAt: v.number(),

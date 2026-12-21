@@ -532,6 +532,7 @@
         "guestRequest": "客人要求",
         "staffMistake": "员工失误",
         "priceChange": "价格变更",
+        "cancelledBeforeStart": "开始前已取消",
         "other": "其他"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "结账已暂停",
         "checkoutResumed": "结账已恢复",
         "valuationStarted": "已开始库存计价：{method}",
-        "valuationMethodChanged": "自 {date} 起库存计价方法改为{method}"
+        "valuationMethodChanged": "自 {date} 起库存计价方法改为{method}",
+        "valuationMethodChangeCancelled": "已取消自 {date} 起将库存计价方法改为{method}"
       },
       "showStaff": "员工视图",
       "close": "关闭",
@@ -2246,6 +2248,11 @@
           "title": "恢复等待中的邮件",
           "description": "维护结束后，重新处理等待中的收件邮件。",
           "domain": "收件箱"
+        },
+        "change_cost_method": {
+          "title": "更改库存成本计价方法",
+          "description": "经税务厅（Revenue Department）批准后，自未来某月 1 日起改为先进先出（FIFO）或加权平均。",
+          "domain": "库存"
         }
       },
       "forms": {
@@ -2266,6 +2273,17 @@
         },
         "resumeEmail": {
           "intro": "这会重新处理维护后仍在等待的收件邮件。下一张卡片会显示等待的数量，仅在收件邮件已开启且维护已关闭时才会执行。"
+        },
+        "costMethod": {
+          "intro": "仅在税务厅批准变更后使用。自开始日起，库存中的每件商品都按新方法计价。在此之前可以撤销；开始后将无法撤销。",
+          "method": "新方法",
+          "start": "开始日期",
+          "startHint": "尚未开始的月份的 1 日（度假村时间）。",
+          "approvalRef": "批准文号",
+          "approvalRefHint": "按税务厅批准文件上的写法填写。确认时需要再输入一次。",
+          "reason": "原因",
+          "reasonPlaceholder": "例如：已批准改为加权平均",
+          "choose": "请选择…"
         }
       },
       "ops": {
@@ -2284,7 +2302,14 @@
         "inboundEmail": "收件邮件",
         "waitingEmails": "等待中的邮件",
         "maintenance": "维护",
-        "resumedEmails": "已恢复的邮件"
+        "resumedEmails": "已恢复的邮件",
+        "costMethod": "成本计价方法",
+        "startsOn": "开始日期",
+        "approvalRef": "批准文号",
+        "costChange": "方法变更",
+        "cancelsChangeTo": "取消改为",
+        "plannedStart": "原定开始日期",
+        "staysOn": "继续使用"
       },
       "values": {
         "none": "无",
@@ -2300,6 +2325,10 @@
           "maintenance": {
             "on": "进行中",
             "off": "未进行"
+          },
+          "costChange": {
+            "on": "等待开始",
+            "off": "已取消"
           }
         }
       },
@@ -2409,7 +2438,16 @@
         "unknown_task": "此任务不可用。",
         "not_offered_to_ai": "AI 无法准备此任务。",
         "invalid_reason": "原因不能超过 500 个字符。",
-        "not_authenticated": "会话已结束，请重新登录。"
+        "not_authenticated": "会话已结束，请重新登录。",
+        "valuation_not_started": "库存计价尚未开始，因此还没有可更改的成本计价方法。",
+        "cost_start_passed": "该月份已经开始。请选择更晚的月份。",
+        "cost_start_not_month_start": "新的成本计价方法从每月 1 日开始。",
+        "cost_change_pending": "已有一项计价方法变更在等待开始。请先撤销它，或等它开始。",
+        "same_cost_method": "公司从该月起已在使用此方法。",
+        "cost_change_started": "此变更已经开始，无法再撤销。",
+        "typed_not_given": "请先在聊天中亲自写出这个值。AI 只使用你提供的值。",
+        "cost_start_too_far": "新的计价方法最多只能在 12 个月后开始。请选择未来 12 个月内的月份。",
+        "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -2463,7 +2501,8 @@
           "clear_duplicate_sku": "清除重复的 SKU",
           "label": "试试这样说",
           "resume_waiting_email": "维护结束后恢复等待中的邮件",
-          "undo": "撤销我上一次的更改"
+          "undo": "撤销我上一次的更改",
+          "change_cost_method": "从下个月起更改库存成本计价方法"
         },
         "choicesLabel": "快捷回复",
         "chats": "对话列表",

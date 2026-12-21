@@ -532,6 +532,7 @@
         "guestRequest": "Petición del cliente",
         "staffMistake": "Error del personal",
         "priceChange": "Cambio de precio",
+        "cancelledBeforeStart": "Cancelado antes de empezar",
         "other": "Otro"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "Caja en pausa",
         "checkoutResumed": "Caja reanudada",
         "valuationStarted": "Valoración iniciada ({method})",
-        "valuationMethodChanged": "Método de valoración cambiado a {method} desde el {date}"
+        "valuationMethodChanged": "Método de valoración cambiado a {method} desde el {date}",
+        "valuationMethodChangeCancelled": "Cancelado el cambio del método de valoración a {method} desde el {date}"
       },
       "showStaff": "Vista del personal",
       "close": "Cerrar",
@@ -2246,6 +2248,11 @@
           "title": "Reanudar correos en espera",
           "description": "Tras el mantenimiento, reinicia los correos entrantes que están en espera.",
           "domain": "Bandeja de entrada"
+        },
+        "change_cost_method": {
+          "title": "Cambiar el método de valoración del stock",
+          "description": "Tras la aprobación del Revenue Department, pasar a FIFO o promedio ponderado desde el día 1 de un próximo mes.",
+          "domain": "Inventario"
         }
       },
       "forms": {
@@ -2266,6 +2273,17 @@
         },
         "resumeEmail": {
           "intro": "Reinicia los correos entrantes que esperan tras el mantenimiento. La siguiente tarjeta muestra cuántos esperan y solo se ejecuta si el correo entrante está activado y el mantenimiento desactivado."
+        },
+        "costMethod": {
+          "intro": "Úsalo solo cuando el Revenue Department haya aprobado el cambio. Desde la fecha de inicio, cada artículo en stock se valora con el nuevo método. Puedes deshacerlo hasta entonces; una vez que empieza, se queda.",
+          "method": "Nuevo método",
+          "start": "Empieza el",
+          "startHint": "El día 1 de un mes que aún no ha empezado, en hora del resort.",
+          "approvalRef": "Referencia de aprobación",
+          "approvalRefHint": "Tal como figura en la aprobación del Revenue Department. La escribirás de nuevo para confirmar.",
+          "reason": "Motivo",
+          "reasonPlaceholder": "p. ej., aprobado el cambio a promedio ponderado",
+          "choose": "Elegir…"
         }
       },
       "ops": {
@@ -2284,7 +2302,14 @@
         "inboundEmail": "Correo entrante",
         "waitingEmails": "Correos en espera",
         "maintenance": "Mantenimiento",
-        "resumedEmails": "Correos reanudados"
+        "resumedEmails": "Correos reanudados",
+        "costMethod": "Método de coste",
+        "startsOn": "Empieza el",
+        "approvalRef": "Referencia de aprobación",
+        "costChange": "Cambio de método",
+        "cancelsChangeTo": "Cancela el cambio a",
+        "plannedStart": "Iba a empezar el",
+        "staysOn": "Se mantiene"
       },
       "values": {
         "none": "ninguno",
@@ -2300,6 +2325,10 @@
           "maintenance": {
             "on": "En curso",
             "off": "No está en curso"
+          },
+          "costChange": {
+            "on": "En espera de empezar",
+            "off": "Cancelado"
           }
         }
       },
@@ -2409,7 +2438,16 @@
         "unknown_task": "Esta tarea no está disponible.",
         "not_offered_to_ai": "La IA no puede preparar esta tarea.",
         "invalid_reason": "El motivo debe tener 500 caracteres o menos.",
-        "not_authenticated": "Tu sesión terminó. Inicia sesión de nuevo."
+        "not_authenticated": "Tu sesión terminó. Inicia sesión de nuevo.",
+        "valuation_not_started": "La valoración del stock no ha empezado, así que aún no hay método que cambiar.",
+        "cost_start_passed": "Ese mes ya ha empezado. Elige un mes posterior.",
+        "cost_start_not_month_start": "Un nuevo método de coste empieza el día 1 de un mes.",
+        "cost_change_pending": "Ya hay un cambio de método esperando a empezar. Deshazlo primero o espera a que empiece.",
+        "same_cost_method": "La empresa ya usa este método desde ese mes.",
+        "cost_change_started": "Este cambio ya ha empezado, así que ya no se puede deshacer.",
+        "typed_not_given": "Escribe tú primero el valor en el chat. La IA solo usa valores que tú le hayas dado.",
+        "cost_start_too_far": "Un nuevo método puede empezar como máximo dentro de 12 meses. Elige un mes de los próximos 12.",
+        "undo_chain_too_long": "Este cambio se deshizo y se volvió a aplicar demasiadas veces. Hazlo de nuevo a mano."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -2463,7 +2501,8 @@
           "clear_duplicate_sku": "Quitar un SKU duplicado",
           "label": "Ideas para empezar",
           "resume_waiting_email": "Reanuda los correos en espera tras el mantenimiento",
-          "undo": "Deshaz mi último cambio"
+          "undo": "Deshaz mi último cambio",
+          "change_cost_method": "Cambiar el método de valoración del stock desde el mes que viene"
         },
         "choicesLabel": "Respuestas rápidas",
         "chats": "Chats",

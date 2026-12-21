@@ -5,7 +5,8 @@ import type { CardRow, CardValue } from "./ask-ai-types";
 
 /**
  * A card's before → after rows, in ChangeConfirmDialog's look: the old value struck through, then the new one in
- * bold. Dates, money and counts never break mid-value on a phone; free text and SKUs break only when one alone is wider than the card.
+ * bold. Dates, money and counts never break mid-value on a phone; a method's name ("FIFO (เข้าก่อนออกก่อน)") wraps between its
+ * words; free text and SKUs break only when one alone is wider than the card.
  * Rows come from the server's dry run, never from the AI's text.
  */
 export function ChangeRows({ rows }: { rows: readonly CardRow[] }) {
@@ -46,8 +47,11 @@ function RowValue({ row, format }: { row: CardRow; format: CardFormat }) {
 }
 
 function Value({ value, label, format, className }: { value: CardValue; label: string; format: CardFormat; className?: string }) {
+  // Free text and SKUs break anywhere; method names wrap between words (Thai at 320 px); other values stay on one line.
+  const breaksAnywhere = value.type === "text" || value.type === "sku";
+  const oneLine = !breaksAnywhere && value.type !== "method";
   return (
-    <span className={cn(value.type === "text" || value.type === "sku" ? "[overflow-wrap:anywhere]" : "whitespace-nowrap", className)}>
+    <span className={cn(breaksAnywhere && "[overflow-wrap:anywhere]", oneLine && "whitespace-nowrap", className)}>
       {formatCardValue(value, format, label)}
     </span>
   );
