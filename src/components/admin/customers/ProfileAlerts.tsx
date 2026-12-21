@@ -11,7 +11,7 @@ import type { ProfileData } from "./use-profile-data";
 const alertText = (headline: { value: string; hint: string }) =>
   headline.value === "To check" ? headline.hint : /^\d+ open bills?$/.test(headline.value) ? `${headline.value} · ${headline.hint}` : `${headline.value} unpaid · ${headline.hint}`;
 
-const LINE = "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm";
+const LINE = "flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-sm";
 const ACTION = cn("h-auto min-h-0 p-0 font-semibold", TOUCH);
 
 /**
@@ -30,18 +30,18 @@ export function ProfileAlerts({ lens, data, onCollect, onOpenFollowUp, className
   const followUp = chase?.items.find((item) => item.kind === "manual" && (item.dueState === "today" || item.dueState === "overdue"));
   if (!headline && !followUp) return null;
   return (
-    <div role="group" aria-label="Needs attention" className={cn("grid gap-2", className)}>
+    <div role="group" aria-label="Needs attention" className={cn("grid max-w-3xl divide-y divide-border overflow-hidden rounded-lg border border-border", className)}>
       {headline ? (
-        <div className={cn(LINE, "border-destructive/30 bg-destructive/5")}>
+        <div className={cn(LINE, "bg-destructive/5")}>
           <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
-          <p className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{alertText(headline)}</p>
+          <p className="min-w-0 font-medium [overflow-wrap:anywhere]">{alertText(headline)}</p>
           <Button variant="link" className={ACTION} onClick={onCollect}>Collect</Button>
         </div>
       ) : null}
       {followUp ? (
-        <div className={cn(LINE, "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-100")}>
+        <div className={cn(LINE, "bg-amber-50 text-amber-950 dark:bg-amber-400/10 dark:text-amber-100")}>
           <Clock aria-hidden className="size-4 shrink-0" />
-          <p className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
+          <p className="min-w-0 font-medium [overflow-wrap:anywhere]">
             Follow-up {followUp.dueState === "overdue" ? "overdue" : "due today"}: {followUp.reason}
             {followUp.dueState === "overdue" ? <span className="font-normal"> · {dueText(followUp)}</span> : null}
           </p>

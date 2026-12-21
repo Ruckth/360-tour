@@ -41,6 +41,8 @@ export function CustomerProfile({ customerId, tab, onTab }: { customerId: string
 function ProfileLoader({ customerId, tab, onTab }: { customerId: CustomerId; tab?: ProfileTab; onTab?: (tab: ProfileTab) => void }) {
   const profile = useQuery(api.pos.customers.getCustomer, { customerId });
   const [own, setOwn] = useState<ProfileTab | undefined>(undefined);
+  // An old `#packages` link also scrolls to the ledger once Balances has drawn.
+  const [scrollTo] = useState<"packages" | undefined>(() => (typeof window !== "undefined" && window.location.hash === "#packages" ? "packages" : undefined));
   // A link made before the tabs (`#packages`) lands on the tab that holds that section.
   useEffect(() => {
     const wanted = HASH_TAB[window.location.hash];
@@ -53,7 +55,7 @@ function ProfileLoader({ customerId, tab, onTab }: { customerId: CustomerId; tab
   return (
     <>
       <Breadcrumb customerId={profile._id} name={profile.name} />
-      <ProfileView profile={profile} mode="page" tab={tab ?? own} onTab={onTab ?? setOwn} />
+      <ProfileView profile={profile} mode="page" tab={tab ?? own} onTab={onTab ?? setOwn} scrollTo={scrollTo} />
     </>
   );
 }
@@ -97,7 +99,7 @@ function Breadcrumb({ customerId, name }: { customerId: string; name?: string })
           <li aria-hidden className="max-sm:hidden">/</li>
           <li className="min-w-0"><Link href={back.href} className={cn(CRUMB, "[overflow-wrap:anywhere]")}><ChevronLeft aria-hidden className="size-4 shrink-0 sm:hidden" /> {back.label}</Link></li>
         </> : null}
-        {name ? <><li aria-hidden className="max-sm:hidden">/</li><li aria-current="page" className="truncate text-foreground max-sm:hidden">{name}</li></> : null}
+        {name ? <><li aria-hidden className="max-sm:hidden">/</li><li aria-current="page" title={name} className="max-w-[40ch] truncate text-foreground max-sm:hidden">{name}</li></> : null}
       </ol>
     </nav>
   );

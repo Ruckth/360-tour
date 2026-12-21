@@ -64,7 +64,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
     <section id={id} aria-labelledby={headingId} className={cn("grid scroll-mt-16 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Stays</h3>
-        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay…</Button> : null}
+        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay</Button> : null}
       </div>
       {loading ? <SkeletonRows label="Loading stays" rows={2} />
         : order.length === 0 && upcoming.status === "Exhausted" && earlier.status === "Exhausted" ? (

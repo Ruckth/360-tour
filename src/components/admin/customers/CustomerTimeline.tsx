@@ -33,8 +33,10 @@ function eventLink(event: TimelineEvent) {
  * `only="activity"`: profile changes, stay links and chats only (the money rows are on Transactions).
  * `toolbar` sits beside the heading (the History card's view switch).
  */
-export function CustomerTimeline({ customerId, className, id, only, title = "Timeline", toolbar }: {
+export function CustomerTimeline({ customerId, className, id, only, title = "Timeline", hideTitle = false, toolbar }: {
   customerId: Id<"customers">; className?: string; id?: string; only?: "activity"; title?: string; toolbar?: ReactNode;
+  /** The tab above already carries the name: keep the heading for screen readers and paging focus only. */
+  hideTitle?: boolean;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -53,7 +55,7 @@ export function CustomerTimeline({ customerId, className, id, only, title = "Tim
   return (
     <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">{title}</h3>
+        <h3 ref={heading} id={headingId} tabIndex={-1} className={cn("text-lg font-semibold outline-none", hideTitle && "sr-only")}>{title}</h3>
         <div className="flex flex-wrap items-center gap-3">
           {pageNumber > 1 ? <span className="text-sm text-muted-foreground">Page {pageNumber}</span> : null}
           {toolbar}

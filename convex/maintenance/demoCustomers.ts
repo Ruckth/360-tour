@@ -14,6 +14,10 @@ import { tagNameKey, type TagColor } from '../shared/customerTags';
  * Refuses on any deployment whose URL is not 127.0.0.1 or localhost, and refuses to run twice (every row
  * it writes is created by `system:demo-customers`). It needs the demo resort seed (a branch and villas).
  * Value tiers and To chase rows fill in a few seconds, once the queued recomputes have run.
+ *
+ * Demo only: the raw inserts below skip the real write paths (revisions, audit rows, idempotency keys), so
+ * this is a way to fill the screens, not a fixture for how customers, orders or merges are really written.
+ * Tests of those paths go through their own endpoints.
  */
 const ACTOR = 'system:demo-customers';
 const DAY = 86_400_000;
@@ -137,6 +141,14 @@ export const addDemoCustomers = internalMutation({
         ...(mergedDuplicate && keeper ? { mergedInto: keeper, mergedAt: now - 3 * DAY, archivedAt: now - 3 * DAY, mergeReason: 'Same person saved twice' } : {}),
       });
       if (demo.name === 'Nicha Sutham') keeper = customerId;
+      // The merge job a real merge leaves, finished, so the merged profile reads as a completed merge.
+      if (mergedDuplicate && keeper) {
+        await ctx.db.insert('customerMergeJobs', {
+          sourceId: customerId, destinationId: keeper, reason: 'Same person saved twice', actor: ACTOR, status: 'completed', movedOrders: 0, movedBookings: 0,
+          before: { sourceId: customerId, destinationId: keeper, source: { name: demo.name, ...(demo.phone ? { phone: demo.phone } : {}) }, destination: { name: 'Nicha Sutham' } },
+          createdAt: now - 3 * DAY, updatedAt: now - 3 * DAY, completedAt: now - 3 * DAY,
+        });
+      }
       made.push(customerId);
       for (const name of demo.tags ?? []) {
         const tagId = tags.get(name);

@@ -1,7 +1,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import type { CustomerId } from "@/components/checkout/types";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -11,6 +11,9 @@ import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { customerPath, TOUCH, type ProfileTab } from "./customer-ui";
 import { ProfileView } from "./ProfileView";
+
+/** The customer read the quick view and its profile share. */
+const useCustomerDetail = (customerId: CustomerId) => useQuery(api.pos.customers.getCustomer, { customerId });
 
 /**
  * A customer's quick view (Customers redesign PR 5): the profile's header, numbers, alert lines and tabs
@@ -27,12 +30,22 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   returnFocus?: () => HTMLElement | null | undefined;
 }) {
   const [tab, setTab] = useState<ProfileTab | undefined>(undefined);
+  const headingId = useId();
+  const profile = useCustomerDetail(customerId as CustomerId);
+  // Named for the customer once loaded (their h2); until then, and if not found, by a plain title.
+  const named = Boolean(profile);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         panel
         data-testid="customer-quick-view"
+        aria-labelledby={named ? headingId : undefined}
         className="md:w-[34rem] max-md:max-h-[92dvh] max-md:p-4 md:p-5"
+        // First focus goes to Close, not to the first control inside (Show contact).
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          document.querySelector<HTMLElement>('[data-testid="customer-quick-view"] [data-slot="dialog-close"]')?.focus();
+        }}
         onCloseAutoFocus={(event) => {
           const target = returnFocus?.();
           if (!target) return;
@@ -40,7 +53,7 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
           target.focus({ preventScroll: true });
         }}
       >
-        <DialogTitle className="sr-only">Customer quick view</DialogTitle>
+        {named ? null : <DialogTitle className="sr-only">Customer quick view</DialogTitle>}
         <DialogDescription className="sr-only">A summary of this customer with tabs for transactions, balances, activity and details.</DialogDescription>
         <div className="flex min-h-9 items-center gap-3 pr-10">
           <span className="admin-eyebrow">Quick view</span>
@@ -50,16 +63,15 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
           </Link>
         </div>
         <InlineErrorBoundary message="Couldn't load this customer." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load this customer. Try again." retry={retry} />}>
-          <QuickProfile customerId={customerId as CustomerId} tab={tab} onTab={setTab} />
+          <QuickProfile profile={profile} headingId={headingId} tab={tab} onTab={setTab} />
         </InlineErrorBoundary>
       </DialogContent>
     </Dialog>
   );
 }
 
-function QuickProfile({ customerId, tab, onTab }: { customerId: CustomerId; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void }) {
-  const profile = useQuery(api.pos.customers.getCustomer, { customerId });
+function QuickProfile({ profile, headingId, tab, onTab }: { profile: ReturnType<typeof useCustomerDetail>; headingId: string; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void }) {
   if (profile === undefined) return <SkeletonRows label="Loading customer" rows={5} />;
   if (profile === null) return <EmptyState compact>Customer not found. It may have been removed.</EmptyState>;
-  return <ProfileView profile={profile} mode="drawer" tab={tab} onTab={onTab} />;
+  return <ProfileView profile={profile} mode="drawer" tab={tab} onTab={onTab} headingId={headingId} />;
 }

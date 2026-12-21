@@ -37,7 +37,7 @@ function OpenCheckoutButton({ customerId, onChoose }: { customerId: CustomerId; 
   const hasBills = useHasOpenBills(customerId);
   const icon = <CreditCard aria-hidden className="size-4" />;
   if (hasBills === undefined) return <Button disabled>{icon} Open checkout</Button>;
-  if (hasBills) return <Button onClick={onChoose}>{icon} Open checkout…</Button>;
+  if (hasBills) return <Button onClick={onChoose}>{icon} Open checkout</Button>;
   return <ButtonLink href={customerCheckoutPath(customerId)}>{icon} Open checkout</ButtonLink>;
 }
 
@@ -67,12 +67,12 @@ export function OpenBills({ customerId, canStart }: { customerId: CustomerId; ca
 export function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: () => void }) {
   return (
     <div className="grid gap-1">
-      <ul aria-label="Open bills" className="grid max-h-48 gap-1 overflow-y-auto">
+      <ul aria-label="Open bills" className="grid max-h-48 divide-y divide-border overflow-y-auto">
         {unpaid.bills.map((bill) => {
           const text = billText(bill);
           return (
             <li key={bill._id}>
-              <Link href={orderPath(bill._id)} className={cn("flex items-center justify-between gap-2 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", TOUCH, "min-h-9")}>
+              <Link href={orderPath(bill._id)} className={cn("flex items-center justify-between gap-2 px-1 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", TOUCH, "min-h-10")}>
                 <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{bill.title}{text.note ? ` · ${text.note}` : ""}</span>
                 <span className="tabular-nums">{text.amount}</span>
               </Link>

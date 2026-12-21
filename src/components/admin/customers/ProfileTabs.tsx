@@ -1,9 +1,7 @@
 import type { CustomerLens } from "convex/shared/customerLens";
-import { useId, type ReactNode } from "react";
-import { pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { CustomerDetail } from "@/components/checkout/types";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
-import { Badge } from "@/components/ui/badge";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import type { useToast } from "@/components/ui/toast";
 import { ChaseCard } from "./ChaseCard";
@@ -13,7 +11,6 @@ import { CustomerTransactions } from "./CustomerTransactions";
 import { ProfileDetails } from "./ProfileDetails";
 import { UnpaidBills } from "./ProfileBills";
 import { Failure } from "./customer-parts";
-import { balancesHint, balancesText } from "./customer-history";
 import type { ProfileTab } from "./customer-ui";
 import type { ProfileData } from "./use-profile-data";
 
@@ -36,8 +33,10 @@ export function visibleTabs(lens: CustomerLens, merged: boolean): ProfileTab[] {
 /** The tab shown: the one asked for if this viewer has it, else the first they have. */
 export const shownTab = (tabs: readonly ProfileTab[], wanted: ProfileTab | undefined): ProfileTab => (wanted && tabs.includes(wanted) ? wanted : tabs[0]);
 
-export function ProfileTabs({ profile, lens, data, tab, onTab, merged, archived, wide, toast, pending, canAdjustCredit, onChoose, onEdit, onMerge }: {
+export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged, archived, wide, toast, pending, canAdjustCredit, onChoose, onEdit, onMerge }: {
   profile: CustomerDetail; lens: CustomerLens; data: ProfileData; tab: ProfileTab; onTab: (tab: ProfileTab) => void;
+  /** A section to scroll to once its tab has drawn: an old `#packages` link. */
+  scrollTo?: "packages";
   merged: boolean; archived: boolean; wide: boolean; toast: ReturnType<typeof useToast>; pending: boolean; canAdjustCredit: boolean;
   onChoose: () => void; onEdit: () => void; onMerge: () => void;
 }) {
@@ -45,11 +44,21 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, merged, archived,
   const tabs = visibleTabs(lens, merged);
   const current = shownTab(tabs, tab);
   const due = data.chase?.items.filter((item) => item.kind === "manual" && (item.dueState === "today" || item.dueState === "overdue")).length ?? 0;
+  // A follow-up due shows as a small dot on Activity, named for screen readers.
   const items = tabs.map((value) => ({
     value,
-    label: value === "activity" && due ? <>{LABEL[value]} <Badge variant="muted" className="ml-1">{due} due</Badge></> : LABEL[value],
+    label: value === "activity" && due
+      ? <>{LABEL[value]}<span aria-hidden className="size-2 rounded-full bg-amber-500" /><span className="sr-only">, {due} due</span></> : LABEL[value],
   }));
   const customerId = profile._id;
+  // "View ledger" (To chase) and old `#packages` links open Balances, then scroll to the ledger once it is drawn.
+  const ledgerWanted = useRef(scrollTo === "packages");
+  const viewLedger = () => { ledgerWanted.current = true; onTab("balances"); };
+  useEffect(() => {
+    if (current !== "balances" || !ledgerWanted.current) return;
+    ledgerWanted.current = false;
+    document.getElementById("packages")?.scrollIntoView?.({ block: "start" });
+  }, [current]);
   let body: ReactNode;
   if (current === "transactions") {
     body = (
@@ -59,15 +68,12 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, merged, archived,
     );
   } else if (current === "balances") {
     const { unpaid, balances } = data;
+    // The strip already says the amounts; only what it can't say is told here.
+    const caveat = balances?.summary.incomplete ? "May be more: not every package or voucher could be read."
+      : balances?.summary.creditBalance && !balances.summary.creditUsable ? "Recorded credit can't be used at Checkout yet." : null;
     body = (
       <div className="grid gap-5">
-        {balances ? (
-          <p className="text-sm text-muted-foreground">
-            {balancesText(balances.summary) ? <span className="font-medium text-foreground">{balancesText(balances.summary)}. </span> : null}
-            {balances.summary.incomplete ? "May be more: not every package or voucher could be read"
-              : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days` : balancesHint(balances.summary)}.
-          </p>
-        ) : <SkeletonRows label="Loading balances" rows={1} />}
+        {caveat ? <p className="text-sm text-muted-foreground">{caveat}</p> : null}
         {unpaid?.bills.length ? (
           <section aria-label="Unpaid bills" className="grid gap-2">
             <h3 className="text-lg font-semibold">Unpaid</h3>
@@ -84,11 +90,11 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, merged, archived,
       <div className="grid gap-6">
         {lens.due && !merged ? (
           <InlineErrorBoundary resetKey={customerId} message="Couldn't load To chase." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load what to chase for this customer." retry={retry} />}>
-            <ChaseCard id="chase" customerId={customerId} name={profile.name} canAdd={!archived} onSaved={(message) => toast.show(message)} />
+            <ChaseCard id="chase" customerId={customerId} name={profile.name} canAdd={!archived} onSaved={(message) => toast.show(message)} onViewLedger={lens.due ? viewLedger : undefined} />
           </InlineErrorBoundary>
         ) : null}
         <InlineErrorBoundary resetKey={customerId} message="Couldn't load history." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load this customer's history." retry={retry} />}>
-          <CustomerTimeline id="activity" customerId={customerId} only="activity" title="Activity" className="grid content-start gap-3" />
+          <CustomerTimeline id="activity" customerId={customerId} only="activity" title="Activity" hideTitle className="grid content-start gap-3" />
         </InlineErrorBoundary>
       </div>
     );
@@ -97,7 +103,8 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, merged, archived,
   }
   return (
     <div className="grid gap-4">
-      <SegmentedTabs label="Customer profile" id={id} tabs={items} value={current} onValueChange={onTab} />
+      {/* Four equal tabs fit a phone; from 640px they size to their labels. */}
+      <SegmentedTabs label="Customer profile" id={id} tabs={items} value={current} onValueChange={onTab} fill className="sm:w-fit sm:gap-6 sm:[&>*]:flex-none" />
       <div {...tabPanelProps(id, current)} tabIndex={-1} className="min-w-0 outline-none">{body}</div>
     </div>
   );

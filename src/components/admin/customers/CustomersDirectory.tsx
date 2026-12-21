@@ -109,6 +109,9 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
     money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters} />;
 }
 
+/** The customer whose quick view this tab opened with a push (not a refresh or link); lasts across the profile and back. */
+let pushedQuickView: string | null = null;
+
 function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
@@ -209,8 +212,20 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   }, [canSearch]);
   // The quick view: ?qv=<id> keeps it open on refresh; a plain row click opens it, a ⌘/Ctrl or middle click
   // opens the profile (the row stays a real link). Closing returns to the same list URL.
-  const openQuick = (customerId: string) => router.push(withSearch(listHref, `qv=${customerId}`));
-  const closeQuick = () => router.replace(listHref);
+  // The panel opens with a push, so Close goes Back over that entry rather than adding a duplicate list
+  // entry; a panel that came from a refresh or a shared link has nothing to go back to, so it replaces.
+  const openQuick = (customerId: string) => {
+    pushedQuickView = customerId;
+    router.push(withSearch(listHref, `qv=${customerId}`), { scroll: false });
+  };
+  const closeQuick = () => {
+    if (pushedQuickView !== null && pushedQuickView === qv) {
+      pushedQuickView = null;
+      window.history.back();
+    } else router.replace(listHref, { scroll: false });
+  };
+  // Once the panel is closed (even by Back) nothing is left to go back over.
+  useEffect(() => { if (!qv) pushedQuickView = null; }, [qv]);
   const remember = useRef<(id: string) => void>(() => undefined);
   const onSuggestOpen = useCallback((open: boolean) => setSuggesting(open), []);
 
@@ -314,7 +329,8 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
       )}
       {quickView && qv && !chase && !review ? (
         <CustomerQuickView key={qv} customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
-          returnFocus={() => [...document.querySelectorAll<HTMLElement>("[data-return-id]")].find((row) => row.dataset.returnId === qv)?.querySelector<HTMLElement>("[data-return-focus]")} />
+          // The row; when it is gone (archived or merged from the panel), the list itself.
+          returnFocus={() => [...document.querySelectorAll<HTMLElement>("[data-return-id]")].find((row) => row.dataset.returnId === qv)?.querySelector<HTMLElement>("[data-return-focus]") ?? listSection.current} />
       ) : null}
       <Dialog open={creating !== null} onOpenChange={(open) => { if (!open) setCreating(null); }}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); createButton.current?.focus(); }}>

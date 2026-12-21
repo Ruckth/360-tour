@@ -19,7 +19,7 @@ const TEXT_LINK = cn("inline-flex items-center rounded-sm underline underline-of
  * the customer's tags, and the actions the page or panel passes in (checkout, the ⋯ menu). The same
  * header serves the full page and the quick view.
  */
-export function ProfileHeader({ profile, lens, data, compact, merged, archived, contact, headingRef, headingLevel = "h2", toast, actions, busy }: {
+export function ProfileHeader({ profile, lens, data, compact, merged, archived, contact, headingRef, headingId, headingLevel = "h2", toast, actions, busy }: {
   profile: CustomerDetail;
   lens: CustomerLens | null;
   data: ProfileData;
@@ -29,6 +29,7 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
   archived: boolean;
   contact: { id: string; revealed: boolean; toggle: () => void };
   headingRef?: Ref<HTMLHeadingElement>;
+  headingId?: string;
   headingLevel?: "h1" | "h2";
   toast: ReturnType<typeof useToast>;
   actions: ReactNode;
@@ -43,7 +44,7 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
       <span aria-hidden className={cn("grid place-items-center rounded-full bg-muted font-semibold", compact ? "size-12 text-base" : "size-14 text-lg sm:size-16 sm:text-xl")}>{initials(profile.name)}</span>
       <div className="grid min-w-0 gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Heading ref={headingRef} tabIndex={-1} className="text-2xl font-semibold outline-none [overflow-wrap:anywhere]">{profile.name}</Heading>
+          <Heading ref={headingRef} id={headingId} tabIndex={-1} className="text-2xl font-semibold outline-none [overflow-wrap:anywhere]">{profile.name}</Heading>
           {merged ? <Badge variant="muted">Merged</Badge> : archived ? <Badge variant="muted">Archived</Badge> : <TierBadge tier={data.value?.tier} />}
           {vip ? <Badge variant="gold" title="VIP: Gold tier and above">VIP</Badge> : null}
         </div>

@@ -12,11 +12,10 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 export function useProfileData(customerId: Id<"customers">, lens: CustomerLens | null, enabled: boolean) {
   const today = useResortBusinessDate();
   const on = enabled && lens !== null;
-  const money = useQuery(api.pos.customers.customerMoney, on && lens.money ? { customerId } : "skip");
   const value = useQuery(api.pos.customerValue.customerValue, on && lens.directory ? { customerId, today } : "skip");
   const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, on && (lens.due || lens.money) ? { customerId, today } : "skip");
   const balances = useQuery(api.pos.customerHistory.customerBalances, on && lens.due ? { customerId, today } : "skip");
   const chase = useQuery(api.pos.customerFollowUps.customerChase, on && lens.due ? { customerId, today } : "skip");
-  return { today, money, value, unpaid, balances, chase };
+  return { today, value, unpaid, balances, chase };
 }
 export type ProfileData = ReturnType<typeof useProfileData>;

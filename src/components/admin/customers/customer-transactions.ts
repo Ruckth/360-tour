@@ -1,11 +1,11 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { pluralize } from "@/components/admin/admin-bulk";
-import { displayDate } from "@/components/admin/admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { eventText } from "./customer-history";
 import { stayDates, stayStatusText } from "./customer-stays";
+import { resortDateLabel } from "./customer-value";
 
 type Page = FunctionReturnType<typeof api.pos.customerHistory.customerTransactions>;
 export type TransactionRow = Page["rows"][number];
@@ -21,7 +21,7 @@ export const TRANSACTION_FILTERS: readonly { value: TransactionFilter; label: st
   { value: "stays", label: "Stays" },
   { value: "spa", label: "Spa" },
   { value: "bills", label: "Bills" },
-  { value: "credit", label: "Credit & packages" },
+  { value: "credit", label: "Packages" },
   { value: "unpaid", label: "Unpaid" },
 ];
 
@@ -63,9 +63,9 @@ export function transactionText(row: TransactionRow): { title: string; detail: s
   }
 }
 
-/** When a row happened: a stay's dates, otherwise its time. */
+/** When a row happened, as one date format everywhere: a stay's check-in day, otherwise the day it was recorded ("9 Jan", "6 Nov 2025"). */
 export function transactionWhen(row: TransactionRow) {
-  return row.kind === "stay" ? displayDate(row.checkIn) : staffDateTime(row.at);
+  return row.kind === "stay" ? resortDateLabel(row.checkIn) : staffDate(row.at);
 }
 
 /**
@@ -79,11 +79,28 @@ export function statusText(row: TransactionRow): string | null {
   return STATUS[row.status];
 }
 
-/** How loud a status is: what needs collecting, what is settled, and the rest. */
-export function statusTone(status: Status): "attention" | "settled" | "quiet" {
-  if (status === "unpaid" || status === "check" || status === "unread" || status === "billVoided") return "attention";
-  if (status === "paid" || status === "package") return "settled";
+/** The tint of a status: green when settled, amber when part way or to check, red when owed, grey otherwise. */
+export function statusTone(status: Status): "paid" | "part" | "owed" | "quiet" {
+  if (status === "paid") return "paid";
+  if (status === "unpaid") return "owed";
+  if (status === "deposit" || status === "partRefunded" || status === "paying" || status === "check" || status === "unread" || status === "billVoided") return "part";
   return "quiet";
+}
+
+/**
+ * The Amount cell of a row that has no bill of its own: what a credit or voucher change added or took
+ * ("+฿2,000", "−฿500") and how many sessions a package change moved ("+3 sessions"). Null for the rest.
+ */
+export function changeText(row: TransactionRow): string | null {
+  if (row.kind === "credit" || row.kind === "voucher") {
+    const delta = row.after - row.before;
+    return `${delta < 0 ? "\u2212" : "+"}${formatMoney(Math.abs(delta))}`;
+  }
+  if (row.kind === "package") {
+    const delta = row.after - row.before;
+    return `${delta < 0 ? "\u2212" : "+"}${pluralize(Math.abs(delta), "session")}`;
+  }
+  return null;
 }
 
 /** A money cell: the amount in its own currency, or a dash when the row has none of its own. */

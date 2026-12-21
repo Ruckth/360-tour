@@ -37,7 +37,13 @@ const DIALOG_COPY = {
  * the phone action bar. Everything the lens removes is left out, and the writes (edit, notes, merge,
  * archive, checkout) are the profile's own.
  */
-export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDetail; mode: "page" | "drawer"; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void }) {
+export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: {
+  profile: CustomerDetail; mode: "page" | "drawer"; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void;
+  /** The id the dialog uses to name itself by this profile's heading (the quick view). */
+  headingId?: string;
+  /** A section an old link asked for (`#packages`), scrolled to once its tab has drawn. */
+  scrollTo?: "packages";
+}) {
   const actions = useCheckoutActions();
   const contactId = useId();
   const toast = useToast();
@@ -96,7 +102,8 @@ export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDe
   const copy = dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog] : null;
   const restore = <Button disabled={pending} onClick={() => void setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
   const checkout = <OpenCheckout customerId={profile._id} onChoose={() => openDialog("bills")} />;
-  const canEdit = !lens || lens.edit;
+  // Nothing gated draws before the lens has loaded.
+  const canEdit = Boolean(lens?.edit);
 
   const headerActions = merged ? null : <>
     {archived ? <span className={cn(!drawer && "max-sm:hidden")}>{restore}</span> : <span className={cn(!drawer && "max-sm:hidden")}>{checkout}</span>}
@@ -108,7 +115,7 @@ export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDe
       items={[
         { label: "Edit profile", hidden: !canEdit, onSelect: () => openFromMenu("edit") },
         { label: "Notes…", hidden: !canEdit, onSelect: () => openFromMenu("notes") },
-        { label: "Merge into another profile…", hidden: !lens?.merge, onSelect: () => openFromMenu("merge") },
+        { label: "Merge into another profile", hidden: !lens?.merge, onSelect: () => openFromMenu("merge") },
         { label: archived ? "Restore customer" : "Archive customer", destructive: !archived, hidden: !canEdit, onSelect: () => void setArchived(!archived) },
       ]}
     />
@@ -120,10 +127,11 @@ export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDe
     </section>
   ) : null;
 
+  // On a phone the action bar sticks to the bottom (with the safe-area inset): a little room under the last content.
   return (
-    <div className={cn("relative grid content-start gap-4", drawer && "min-w-0")}>
+    <div className={cn("relative grid content-start gap-4", drawer ? "min-w-0" : !merged && "max-sm:pb-4")}>
       <ProfileHeader profile={profile} lens={lens} data={data} compact={drawer} merged={merged} archived={archived}
-        contact={{ id: contactId, revealed, toggle: () => setRevealed(!revealed) }} headingRef={heading} toast={toast} busy={pending}
+        contact={{ id: contactId, revealed, toggle: () => setRevealed(!revealed) }} headingRef={heading} headingId={headingId} toast={toast} busy={pending}
         actions={headerActions} />
       {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <MergeProgress profile={profile} pending={pending} onResume={() => void run(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
@@ -131,11 +139,11 @@ export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDe
       {lens ? <>
         {merged ? null : <>
           <InlineErrorBoundary resetKey={profile._id} message="Couldn't load the numbers." renderFallback={() => null}>
-            <ProfileStats lens={lens} data={data} />
+            <ProfileStats lens={lens} data={data} compact={drawer} />
           </InlineErrorBoundary>
           <ProfileAlerts lens={lens} data={data} onCollect={() => openDialog("bills")} onOpenFollowUp={() => onTab("activity")} />
         </>}
-        <ProfileTabs profile={profile} lens={lens} data={data} tab={tab ?? "transactions"} onTab={onTab} merged={merged} archived={archived} wide={!drawer}
+        <ProfileTabs profile={profile} lens={lens} data={data} tab={tab ?? "transactions"} onTab={onTab} scrollTo={scrollTo} merged={merged} archived={archived} wide={!drawer}
           toast={toast} pending={pending} canAdjustCredit={canAdjustCredit} onChoose={() => openDialog("bills")}
           onEdit={() => openDialog("notes")} onMerge={() => openDialog("merge")} />
       </> : lensStatus === "error"
@@ -144,10 +152,10 @@ export function ProfileView({ profile, mode, tab, onTab }: { profile: CustomerDe
 
       {!merged && !drawer ? (
         <StickyActionBar className="flex-nowrap sm:hidden">
-          {hasContact && lens?.contact ? <Button variant="outline" className="min-h-11 flex-1" onClick={contact}><Phone aria-hidden className="size-4" /> Contact</Button> : null}
-          <span className="flex flex-1 [&>*]:min-h-11 [&>*]:flex-1">{archived ? restore : checkout}</span>
+          {hasContact && lens?.contact ? <Button variant="outline" size="icon" className="size-11 shrink-0" aria-label="Contact" onClick={contact}><Phone aria-hidden className="size-4" /></Button> : null}
+          <span className="flex min-w-0 flex-1 [&>*]:min-h-11 [&>*]:flex-1">{archived ? restore : checkout}</span>
         </StickyActionBar>
-      ) : drawer ? null : <div aria-hidden className="h-2 sm:hidden" />}
+      ) : null}
 
       <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open && !pending) closeDialog(); }}>
         <DialogContent panel={dialog === "merge"} onCloseAutoFocus={(event) => {

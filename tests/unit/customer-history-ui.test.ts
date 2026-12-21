@@ -192,9 +192,15 @@ describe("Transactions", () => {
     state.transactions.set("all:", { rows, next: null, partial: false });
     await render(true);
     expect(headers()).toEqual(["Date", "What", "Amount", "Paid", "Status"]);
-    expect(cells("Amount")).toEqual(["฿9,000", "฿8,500", "—", "฿3,200", "—"]);
+    // A credit row shows what it added, not a dash.
+    expect(cells("Amount")).toEqual(["฿9,000", "฿8,500", "—", "฿3,200", "+฿2,000"]);
     expect(cells("Paid")).toEqual(["฿2,700", "฿0", "—", "฿2,400", "—"]);
     expect(cells("Status")).toEqual(["Part paid", "Unpaid", "On bill", "฿800 refunded", "—"]);
+    // Part paid is amber, unpaid red; one date format in every row ("9 Jan", never a weekday or a time).
+    const pills = [...document.querySelectorAll('td[data-label="Status"]')].map((td) => td.firstElementChild?.className ?? "");
+    expect(pills[0]).toContain("amber");
+    expect(pills[1]).toContain("red");
+    for (const date of cells("Date")) expect(date).toMatch(/^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/);
     expect(cells("What")[2]).toContain("On Receipt R-000003");
     expect(cells("What")[4]).toContain("Credit bought · ฿0 → ฿2,000 left");
     // Ledger rows open nothing; money rows open their payments, read only once opened.
@@ -216,7 +222,7 @@ describe("Transactions", () => {
     state.transactions.set("unpaid:", { rows: [rows[1]], next: null, partial: true });
     await render(true);
     const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label)!;
-    expect([...document.querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(["All", "Stays", "Spa", "Bills", "Credit & packages", "Unpaid"]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(["All", "Stays", "Spa", "Bills", "Packages", "Unpaid"]);
     await act(async () => button("Older")!.click());
     expect(state.transactionArgs.at(-1)).toMatchObject({ cursor: "c1", kind: null });
     await act(async () => tab("Unpaid").click());

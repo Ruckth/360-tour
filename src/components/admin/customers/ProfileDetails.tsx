@@ -107,7 +107,7 @@ export function ProfileDetails({ profile, lens, wide, merged, archived, toast, p
           {!merged && lens.merge ? (
             <div className="flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders and stays to the one you keep.</p>
-              <Button variant="outline" disabled={pending} onClick={onMerge}>Merge into another profile…</Button>
+              <Button variant="outline" disabled={pending} onClick={onMerge}>Merge into another profile</Button>
             </div>
           ) : null}
           {lens.contact ? <History customerId={id} /> : null}

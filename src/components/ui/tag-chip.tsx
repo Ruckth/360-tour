@@ -53,7 +53,7 @@ export function TagChip({ name, color, archived = false, onRemove, removeDisable
           aria-label={`Remove tag ${name}`}
           disabled={removeDisabled}
           onClick={onRemove}
-          className="relative -mr-0.5 rounded-full p-0.5 opacity-70 after:absolute after:-inset-1 after:content-[''] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none pointer-coarse:after:-inset-3"
+          className="relative -mr-0.5 rounded-full p-0.5 opacity-70 after:absolute after:-inset-1.5 after:content-[''] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none pointer-coarse:after:-inset-3"
         >
           <X aria-hidden className="size-3" />
         </button>

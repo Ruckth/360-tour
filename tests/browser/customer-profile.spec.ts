@@ -17,6 +17,10 @@ const noOverflow = (page: Page, width: number) => expect.poll(() => page.evaluat
 async function shot(page: Page, name: string) {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
 }
+/** What staff see before scrolling: just the window. */
+async function viewportShot(page: Page, name: string) {
+  if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+}
 
 for (const width of WIDTHS) {
   test(`full profile fits ${width}px on every tab, with and without Finance`, async ({ page }) => {
@@ -25,6 +29,22 @@ for (const width of WIDTHS) {
       await expect(page.getByRole("tab", { name: new RegExp(`^${tab}`, "i") })).toHaveAttribute("aria-selected", "true");
       await noOverflow(page, width);
       await shot(page, `${width}-profile-${tab}`);
+      await viewportShot(page, `${width}-viewport-profile-${tab}`);
+    }
+    await open(page, width, "tab=transactions");
+    const tops = await page.locator('[aria-label="Customer numbers"] > div').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
+    // The six numbers share one row from 1024px up; a phone scrolls them sideways in one row too.
+    if (width >= 1024 || width < 640) expect(new Set(tops).size).toBe(1);
+    if (width < 640) {
+      await page.mouse.move(200, 400);
+      await page.mouse.wheel(0, 20_000);
+      await page.waitForTimeout(200);
+      await viewportShot(page, `${width}-viewport-profile-bottom`);
+      // The action bar sits below the last content, never over it.
+      const bar = await page.locator("div.sticky", { has: page.getByText("Open checkout") }).last().boundingBox();
+      const content = await page.getByRole("tabpanel").first().boundingBox();
+      expect(bar).not.toBeNull();
+      expect(bar!.y).toBeGreaterThanOrEqual(content!.y + content!.height - 1);
     }
     await open(page, width, "lens=nofinance");
     await expect(page.getByText("VIP")).toHaveCount(0);
@@ -38,10 +58,15 @@ for (const width of WIDTHS) {
 
   test(`quick view fits ${width}px, traps focus and closes on Esc`, async ({ page }) => {
     await open(page, width, "view=quick");
-    const panel = page.getByRole("dialog", { name: "Customer quick view" });
+    const panel = page.getByTestId("customer-quick-view");
     await expect(panel).toBeVisible();
+    await expect(panel).toHaveAccessibleName("Nicha Sutham");
+    // First focus is Close, not a control inside the profile.
+    await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(panel.locator('[aria-label="Customer numbers"] > div')).toHaveCount(4);
     await noOverflow(page, width);
     await shot(page, `${width}-quick-view`);
+    await viewportShot(page, `${width}-viewport-quick-view`);
     await panel.getByRole("tab", { name: "Details" }).click();
     await shot(page, `${width}-quick-view-details`);
     // Tab never leaves the dialog.
