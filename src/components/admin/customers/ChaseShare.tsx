@@ -2,6 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Copy, Star, TicketPercent } from "lucide-react";
 import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useDialogContainer } from "@/components/ui/use-dialog-container";
 import { CouponChip } from "@/components/admin/marketing/MarketingBits";
 import { MENU_POPUP } from "@/components/admin/share/ReplyInsertMenu";
 import { couponShareHint, shareUrl } from "@/components/admin/share/share-text";
@@ -63,14 +64,16 @@ function CopyOfferLink({ name, onCopied }: { name: string; onCopied: (message: s
   const [wanted, setWanted] = useState(false);
   const shareables = useShareables(wanted);
   const origin = useSiteOrigin();
+  // In the customer quick view (a modal dialog) the menu mounts inside it, or it takes no taps.
+  const { container, ref } = useDialogContainer<HTMLButtonElement>();
   if (shareables === null) return null;
   const linked = shareables?.coupons.flatMap((coupon) => (coupon.linkSlug ? [{ ...coupon, linkSlug: coupon.linkSlug }] : []));
   return (
     <Menu.Root onOpenChange={(open) => { if (open) setWanted(true); }}>
-      <Menu.Trigger data-testid="chase-copy-offer" aria-label={`Copy offer link for ${name}`} className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}>
+      <Menu.Trigger ref={ref} data-testid="chase-copy-offer" aria-label={`Copy offer link for ${name}`} className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}>
         <TicketPercent aria-hidden className="size-4 text-gold-text" /> Copy offer link
       </Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Portal container={container ?? undefined}>
         <Menu.Positioner className="z-50 outline-none" align="end" sideOffset={6} collisionPadding={8}>
           <Menu.Popup aria-label="Pick an offer" className={cn(MENU_POPUP, "w-72")} data-testid="chase-offer-menu">
             <Menu.Group>

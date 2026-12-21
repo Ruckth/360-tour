@@ -31,6 +31,37 @@ async function scenario(page: Page, path: string, { plays = true } = {}) {
 const fits = (page: Page, width: number) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 const sentCalls = (page: Page) => page.evaluate(() => (window as unknown as { fixtureCalls: Array<[string, unknown]> }).fixtureCalls.map(([name]) => name));
 
+// On a phone the chat is a modal dialog, which turns off pointer events on <body>: the Insert menu
+// and its submenus mount inside it. Real taps (no force, no dispatchEvent), so a menu that only looks
+// open fails here.
+test.describe("phone, real taps", () => {
+  test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
+  const chat = "chats.html?path=/admin/chats&session=chat-ploy&scenario=reply-taps";
+  const box = (page: Page) => page.locator("#admin-reply-desktop, #admin-reply-mobile").locator("visible=true");
+
+  test("Insert › Coupon… › SONGKRAN15 adds the code and its link to the reply", async ({ page }) => {
+    await scenario(page, chat, { plays: false });
+    await page.getByTestId("reply-insert").tap();
+    await page.getByRole("menuitem", { name: /Coupon…/ }).tap();
+    await page.getByRole("menuitem", { name: /SONGKRAN15/ }).tap();
+    await expect(box(page)).toHaveValue(/SONGKRAN15 https?:\/\/[^/]+\/songkran$/);
+    await expect(page.getByTestId("reply-insert-note")).toContainText("Added SONGKRAN15");
+    await expect(page.getByTestId("reply-insert-menu")).toHaveCount(0);
+    expect(await sentCalls(page)).not.toContain("messaging/adminChat:sendReply");
+    await fits(page, PHONE.width);
+  });
+
+  test("Insert › Tracked link… › /line-menu adds the link to the reply", async ({ page }) => {
+    await scenario(page, chat, { plays: false });
+    await page.getByTestId("reply-insert").tap();
+    await page.getByRole("menuitem", { name: /Tracked link…/ }).tap();
+    await page.getByRole("menuitem", { name: /\/line-menu/ }).tap();
+    await expect(box(page)).toHaveValue(/^https?:\/\/[^/]+\/line-menu$/);
+    await expect(page.getByTestId("reply-insert-note")).toContainText("Added /line-menu");
+    await fits(page, PHONE.width);
+  });
+});
+
 for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   // Phones open a chat by its id; the desktop opens the newest (Ploy's) on its own.
   const chat = (name: string) => `chats.html?path=/admin/chats&scenario=${name}${device === "phone" ? "&session=chat-ploy" : ""}`;

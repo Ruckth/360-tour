@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { buttonVariants } from "@/components/ui/button";
 import { EASE_OUT } from "@/components/ui/expandable";
 import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
+import { useDialogContainer } from "@/components/ui/use-dialog-container";
 import { ChannelIcon } from "@/components/admin/admin-chat-format";
 import type { AdminSession } from "@/components/admin/admin-chat-types";
 import { sourceLabel } from "@/components/admin/labels";
@@ -122,7 +123,7 @@ export function InsertedNote({ note }: { note: InsertNote | null }) {
   );
 }
 
-function Submenu({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+function Submenu({ icon, label, container, children }: { icon: ReactNode; label: string; container: HTMLElement | null; children: ReactNode }) {
   return (
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger className={ITEM}>
@@ -130,7 +131,7 @@ function Submenu({ icon, label, children }: { icon: ReactNode; label: string; ch
         <span className="min-w-0 flex-1">{label}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Menu.SubmenuTrigger>
-      <Menu.Portal>
+      <Menu.Portal container={container ?? undefined}>
         <Menu.Positioner className="z-50 outline-none" side="right" align="start" sideOffset={4} collisionPadding={8}>
           <Menu.Popup aria-label={label} className={cn(MENU_POPUP, "w-72")}>{children}</Menu.Popup>
         </Menu.Positioner>
@@ -171,6 +172,8 @@ export function ReplyInsertMenu({ channel, disabled, finalFocus, onInsert }: {
   const shareables = useShareables(wanted);
   const reviewLink = useReviewRequestLink();
   const origin = useSiteOrigin();
+  // On a phone the chat is a modal dialog: the menus mount inside it, or they show but take no taps.
+  const { container, ref } = useDialogContainer<HTMLButtonElement>();
   const canMarketing = shareables !== null;
   if (!canMarketing && !reviewLink) return null;
   const links = shareables ? linksForChannel(shareables.links, channel) : null;
@@ -178,6 +181,7 @@ export function ReplyInsertMenu({ channel, disabled, finalFocus, onInsert }: {
   return (
     <Menu.Root onOpenChange={(open) => { if (open) setWanted(true); }}>
       <Menu.Trigger
+        ref={ref}
         data-testid="reply-insert"
         aria-label="Insert a coupon, link or review link"
         disabled={disabled}
@@ -186,12 +190,12 @@ export function ReplyInsertMenu({ channel, disabled, finalFocus, onInsert }: {
         <Plus aria-hidden className="size-4" />
         <span className="max-md:sr-only">Insert</span>
       </Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Portal container={container ?? undefined}>
         <Menu.Positioner className="z-50 outline-none" side="top" align="start" sideOffset={6} collisionPadding={8}>
           <Menu.Popup aria-label="Insert" finalFocus={finalFocus} className={cn(MENU_POPUP, "w-64")} data-testid="reply-insert-menu">
             {canMarketing ? (
               <>
-                <Submenu icon={<TicketPercent aria-hidden className="size-4 shrink-0 text-gold-text" />} label="Coupon…">
+                <Submenu icon={<TicketPercent aria-hidden className="size-4 shrink-0 text-gold-text" />} label="Coupon…" container={container}>
                   {shareables === undefined ? <Empty>Loading coupons…</Empty>
                     : shareables.coupons.length === 0 ? <Empty>No coupon a guest can use today.</Empty>
                     : shareables.coupons.map((coupon) => (
@@ -203,7 +207,7 @@ export function ReplyInsertMenu({ channel, disabled, finalFocus, onInsert }: {
                       </Menu.Item>
                     ))}
                 </Submenu>
-                <Submenu icon={<Link2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />} label="Tracked link…">
+                <Submenu icon={<Link2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />} label="Tracked link…" container={container}>
                   {links === null ? <Empty>Loading links…</Empty>
                     : links.mine.length + links.others.length === 0 ? <Empty>No published links yet.</Empty>
                     : <>

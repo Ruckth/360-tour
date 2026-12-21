@@ -22,6 +22,7 @@ import "@/app.css";
  *   scenario=reply-insert-menu       the reply box's Insert menu open on Coupon…
  *   scenario=reply-coupon-inserted   SONGKRAN15 and its link added to the reply, "Added" showing
  *   scenario=reply-link-menu         Insert › Tracked link… with this chat's LINE links first
+ *   scenario=reply-taps              the same data with nothing played, for specs that tap for real
  */
 enableLiveNavigation();
 const now = Date.now();
