@@ -10,7 +10,7 @@ import { nameReader, ownedBenefits, voucherLabel, type Owner } from './customerL
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { openOrderReturn, readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
-import { classifyReceipt } from './orderNet';
+import { classifyReceipt, type ClassifiedReceipt } from './orderNet';
 import { rowsReturned } from './returnPlan';
 
 /**
@@ -34,6 +34,9 @@ export const TIMELINE_PAGE = 20;
 const LINKED_STAYS = 100;
 /** Visits that happened: those finished, and no-shows (SOURCE_NAME accepts these). */
 const VISIT_STATUSES = ['completed', 'no_show'] as const;
+/** Transactions also show visits still ahead and cancelled ones: money paid for any visit counts toward spend (customerValue). */
+const ALL_VISIT_STATUSES = ['booked', 'arrived', 'in_service', 'completed', 'cancelled', 'no_show'] as const;
+type VisitStatus = (typeof ALL_VISIT_STATUSES)[number];
 /** bookings/private/guestLinks GUEST_LINK_HISTORY: stay link changes in recordChanges. */
 const STAY_LINKS = 'bookingCustomer';
 
@@ -49,7 +52,47 @@ const STALE_CURSOR = 'This page link is out of date. Go back to the first page.'
 /** 9999-12-31T23:59:59.999Z: the latest time a resort date can be read from. */
 const MAX_TIME = 253_402_300_799_999;
 /** Exactly the source names `readTimeline` builds: its kinds (visit ones with a visit status they read), then a document id. */
-const SOURCE_NAME = new RegExp(`^(?:(?:a-profile|b-stay|c-receipt|d-(?:attendee|report):(?:${VISIT_STATUSES.join('|')})|e-link|h-chat):[a-z0-9]{1,64}|(?:f-package|g-voucher):[a-z0-9.]{1,32})$`);
+const sourceName = (statuses: readonly string[], bills: boolean) =>
+	new RegExp(`^(?:(?:a-profile|b-stay|${bills ? 'c-bill|' : ''}c-receipt|d-(?:attendee|report):(?:${statuses.join('|')})|e-link|h-chat):[a-z0-9]{1,64}|(?:f-package|g-voucher):[a-z0-9.]{1,32})$`);
+const SOURCE_NAME = sourceName(VISIT_STATUSES, false);
+/** Transactions also read open bills and visits of every status. */
+const TRANSACTION_SOURCE_NAME = sourceName(ALL_VISIT_STATUSES, true);
+
+/** The Transactions filters: one kind of money row. */
+export const TRANSACTION_KINDS = ['stays', 'spa', 'bills', 'credit', 'unpaid'] as const;
+export type TransactionKind = (typeof TRANSACTION_KINDS)[number];
+
+/**
+ * Which rows a page shows (Customers redesign PR 4). No `only`: today's whole timeline. `transactions`:
+ * stays, open bills, receipts, visits, and package, voucher and credit changes, narrowed by `kind`.
+ * `activity`: profile changes, stay link changes and chats. Whole sources are left out before any
+ * read, so the cursor, the read budget and the partial flag work as for the whole timeline.
+ * `money`: when given, each stay, bill, receipt and visit row on the page also gets its money from it.
+ * `tags`: whether the viewer's lens shows tags (tagsView); without it, tag rows name no tag.
+ */
+export type TimelineView<M = unknown> = { only?: 'transactions' | 'activity'; kind?: TransactionKind | null; money?: TimelineMoney<M>; tags?: boolean };
+
+/** Reads one row's money while the page is built, within the same read budget (customerTransactions). */
+export type TimelineMoney<M> = {
+	/** One classification per receipt for the page: the receipt row's refunds reuse its money's. */
+	classify?: (order: Doc<'orders'>) => Promise<ClassifiedReceipt>;
+	stay(booking: Doc<'bookings'>): Promise<M>;
+	bill(order: Doc<'orders'>): Promise<M>;
+	receipt(order: Doc<'orders'>): Promise<M>;
+	visit(visit: Doc<'appointments'>): Promise<M>;
+};
+
+type SourceGroup = 'profile' | 'stay' | 'bill' | 'receipt' | 'visit' | 'chat' | 'link' | 'benefit';
+const KIND_SOURCES: Record<TransactionKind, readonly SourceGroup[]> = {
+	stays: ['stay'], spa: ['visit'], bills: ['bill', 'receipt'], credit: ['benefit'], unpaid: ['bill'],
+};
+
+/** Whether a view reads a group of sources. Open bills are Transactions' only. */
+export function viewReads(view: Pick<TimelineView, 'only' | 'kind'>, group: SourceGroup) {
+	if (view.only === 'activity') return group === 'profile' || group === 'chat' || group === 'link';
+	if (view.only === 'transactions') return view.kind ? KIND_SOURCES[view.kind].includes(group) : group !== 'profile' && group !== 'chat' && group !== 'link';
+	return group !== 'bill';
+}
 
 /**
  * A package's or voucher's source name in a cursor: its creation time in base 36, never its id
@@ -60,7 +103,8 @@ const instrumentKey = (doc: { _creationTime: number }) => doc._creationTime.toSt
 /** Finding the page's rows may use this share of the read budget; the rest is kept to show the page. */
 const SOURCES_SHARE = 0.75;
 
-export function parseCursor(value: string | null): Position | null {
+/** A cursor this reader made, for this view (Transactions accept their own extra source names). */
+export function parseCursor(value: string | null, view: Pick<TimelineView, 'only'> = {}): Position | null {
 	if (value === null) return null;
 	let parsed: unknown;
 	try { parsed = JSON.parse(value); } catch { throw new ConvexError(STALE_CURSOR); }
@@ -68,13 +112,14 @@ export function parseCursor(value: string | null): Position | null {
 	const [at, ct, source] = parsed as unknown[];
 	// A time a date can hold (up to the year 9999), and a source name this reader makes.
 	const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_TIME;
-	if (!time(at) || !time(ct) || typeof source !== 'string' || !SOURCE_NAME.test(source)) throw new ConvexError(STALE_CURSOR);
+	const names = view.only === 'transactions' ? TRANSACTION_SOURCE_NAME : SOURCE_NAME;
+	if (!time(at) || !time(ct) || typeof source !== 'string' || !names.test(source)) throw new ConvexError(STALE_CURSOR);
 	return { at, ct, source };
 }
 
 export const cursorText = (position: Position) => JSON.stringify([position.at, position.ct, position.source]);
 
-type Pending = { key: string; build: () => Promise<TimelineEvent | null> };
+type Pending = { key: string; build: () => Promise<FeedEvent | null> };
 /** A source's rows before their events are decided: link and visit rows need every profile of the chain, found later. */
 type Found = { full: boolean; items: { position: Position; make: () => Pending | null }[] };
 /** A row read from a source: its position, and its event (null when the row isn't this customer's to show). */
@@ -118,7 +163,7 @@ function boundsAfter(cursor: Position | null, source: string, day: boolean): (Bo
 	return [{ op: 'eq', value: day ? date : cursor.at, ct: cursor.ct }, before];
 }
 
-const receiptTitle = (order: Doc<'orders'>) => order.receiptNumber === undefined ? orderTitle(order.orderNumber) : `Receipt ${formatReceiptNumber(order.receiptNumber)}`;
+export const receiptTitle = (order: Doc<'orders'>) => order.receiptNumber === undefined ? orderTitle(order.orderNumber) : `Receipt ${formatReceiptNumber(order.receiptNumber)}`;
 const balance = (value: { paid: number; goodwill: number }) => value.paid + value.goodwill;
 
 /** Who a stay link history row's snapshot names (bookings/private/guestLinks `snapshot`). */
@@ -157,10 +202,20 @@ function movedCounts(row: Doc<'recordChanges'>) {
 	return { movedOrders: typeof after.movedOrders === 'number' ? after.movedOrders : null, movedStays: typeof after.movedBookings === 'number' ? after.movedBookings : null };
 }
 
-/** A page of a customer's timeline after `cursor` (null: the latest page). */
-/** `tags`: whether the viewer's lens shows tags (tagsView); without it, tag rows name no tag. */
-export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cursor: Position | null, view: { tags: boolean }) {
+/**
+ * A page of a customer's timeline after `cursor` (null: the latest page), for `view` (the whole
+ * timeline when empty). `money` holds each money row's money, by row key, when `view.money` is given.
+ */
+export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'customers'>, cursor: Position | null, view: TimelineView<M> = {}) {
 	let partial = false;
+	const money = new Map<string, M>();
+	/** Builds a row's event, then (Transactions) its money, so a budget stop cuts the page at that row. */
+	const withMoney = <E extends FeedEvent>(event: () => Promise<E>, read?: () => Promise<M>) => async () => {
+		const built = await event();
+		if (read) money.set(built.key, await read());
+		return built;
+	};
+	const reads = (group: SourceGroup) => viewReads(view, group);
 	const read = budgetedReads(ctx, () => { partial = true; });
 	const found: Found[] = [];
 	const names = nameReader(ctx, read);
@@ -206,9 +261,10 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 	/** One profile's rows: profile changes, stays, receipts, visits, stay links, then its packages and vouchers. */
 	const profileSources = async (owner: Owner) => {
 		const from = owner.merged ? owner.name : null;
+		const pricing = view.money;
 		// Profile changes. A merge is written to both profiles; on a merged-in profile its row as the
 		// merged one is left out, since the profile it went into is in this chain and has its own row.
-		await source(`a-profile:${owner._id}`, bound => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q =>
+		if (reads('profile')) await source(`a-profile:${owner._id}`, bound => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q =>
 			within(q.eq('entityType', 'customer').eq('entityId', owner._id), 'recordedAt', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.recordedAt, row => {
 			const merge = row.kind === 'merge_started' || row.kind === 'merged';
 			if (owner.merged && merge && mergeRow(row).sourceId === owner._id) return null;
@@ -221,26 +277,39 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			});
 		});
 
-		await source(`b-stay:${owner._id}`, bound => ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q =>
-			within(q.eq('customerId', owner._id), 'checkIn', bound)).order('desc').take(TIMELINE_PAGE + 1), stayAt, booking => async () => ({
+		if (reads('stay')) await source(`b-stay:${owner._id}`, bound => ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q =>
+			within(q.eq('customerId', owner._id), 'checkIn', bound)).order('desc').take(TIMELINE_PAGE + 1), stayAt, booking => withMoney(async () => ({
 			kind: 'stay' as const, key: booking._id, at: stayAt(booking), from, bookingId: booking._id, property: await property(booking.propertyId),
 			checkIn: booking.checkIn, checkOut: booking.checkOut, nights: booking.nights, status: booking.status, stayStatus: booking.stayStatus ?? null,
-		}), true);
+		}), pricing && (() => pricing.stay(booking))), true);
 
-		await source(`c-receipt:${owner._id}`, bound => ctx.db.query('orders').withIndex('by_customerId_and_paidAt', q =>
+		// Open bills (Transactions only): the kept profile's, as Unpaid reads them (openBills readUnpaid), newest first.
+		// Their index ends at `_creationTime`, which is also their time here.
+		if (reads('bill') && !owner.merged) await source(`c-bill:${owner._id}`, bound => ctx.db.query('orders').withIndex('by_customerId_and_status_and_hasItems', q => {
+			const open = q.eq('customerId', owner._id).eq('status', 'draft').eq('hasItems', true);
+			if (!bound) return open;
+			const at = bound.value as number;
+			return bound.op === 'eq' ? open.gte('_creationTime', at).lt('_creationTime', bound.ct) : bound.op === 'lt' ? open.lt('_creationTime', at) : open.lte('_creationTime', at);
+		}).order('desc').take(TIMELINE_PAGE + 1), order => order._creationTime, order => withMoney(async () => ({
+			kind: 'bill' as const, key: order._id, at: order._creationTime, from, orderId: order._id, title: orderTitle(order.orderNumber), currency: order.currency,
+		}), pricing && (() => pricing.bill(order))));
+
+		if (reads('receipt')) await source(`c-receipt:${owner._id}`, bound => ctx.db.query('orders').withIndex('by_customerId_and_paidAt', q =>
 			within(q.eq('customerId', owner._id), 'paidAt', bound, 0)).order('desc').take(TIMELINE_PAGE + 1), order => order.paidAt ?? 0,
-		order => order.status !== 'paid' && order.status !== 'void' ? null : async () => ({
+		order => order.status !== 'paid' && order.status !== 'void' ? null : withMoney(async () => ({
 			kind: 'receipt' as const, key: order._id, at: order.paidAt ?? 0, from, orderId: order._id, title: receiptTitle(order), total: order.total, currency: order.currency,
-			refunded: order.status === 'void' ? 0 : await receiptRefunded(ctx, order, () => { partial = true; }), voided: order.status === 'void', noMoneyReceived: order.voidUnreceived === true,
-		}));
+			refunded: order.status === 'void' ? 0 : await receiptRefunded(ctx, order, () => { partial = true; }, pricing?.classify), voided: order.status === 'void', noMoneyReceived: order.voidUnreceived === true,
+		}), pricing && (() => pricing.receipt(order))));
 
 		// A visit is `attendeeId ?? reportCustomerId`'s: the attendee range shows those with an attendee,
 		// the report range those without, so each visit has exactly one source.
-		const visit = (row: Doc<'appointments'>) => !people.has((row.attendeeId ?? row.reportCustomerId) as string) ? null : async () => ({
+		const visit = (row: Doc<'appointments'>) => !people.has((row.attendeeId ?? row.reportCustomerId) as string) ? null : withMoney(async () => ({
 			kind: 'visit' as const, key: row._id, at: row.end, from: mergedName.get((row.attendeeId ?? row.reportCustomerId) as string) ?? null,
 			service: row.serviceNameSnapshot, staff: row.staffNameSnapshot, status: row.status,
-		});
-		for (const status of VISIT_STATUSES) {
+		}), pricing && (() => pricing.visit(row)));
+		// Transactions show every visit (upcoming and cancelled ones too); the whole timeline those that happened.
+		const statuses: readonly VisitStatus[] = !reads('visit') ? [] : view.only === 'transactions' ? ALL_VISIT_STATUSES : VISIT_STATUSES;
+		for (const status of statuses) {
 			await source(`d-attendee:${status}:${owner._id}`, bound => ctx.db.query('appointments').withIndex('by_attendeeId_and_status_and_end', q =>
 				within(q.eq('attendeeId', owner._id).eq('status', status), 'end', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.end, visit);
 			await source(`d-report:${status}:${owner._id}`, bound => ctx.db.query('appointments').withIndex('by_reportCustomerId_and_status_and_end', q =>
@@ -248,15 +317,15 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 		}
 
 		// Linked chats, when they started (Phase 4a); the chat itself shows its messages.
-		await source(`h-chat:${owner._id}`, bound => ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q =>
+		if (reads('chat')) await source(`h-chat:${owner._id}`, bound => ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q =>
 			within(q.eq('customerId', owner._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), chat => chat.createdAt, chat => async () => ({
 			kind: 'chat' as const, key: chat._id, at: chat.createdAt, from, conversationId: chat._id, channel: chat.channel,
 			name: chat.visitorName?.trim() || null, source: chat.customerLink?.source ?? null,
 		}));
 
 		// Link changes are kept per stay, so they are read for the profile's latest stays.
-		reserve();
-		for (const booking of await read.rows(ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', owner._id)).order('desc').take(LINKED_STAYS + 1), LINKED_STAYS)) {
+		if (reads('link')) reserve();
+		for (const booking of !reads('link') ? [] : await read.rows(ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', owner._id)).order('desc').take(LINKED_STAYS + 1), LINKED_STAYS)) {
 			await source(`e-link:${booking._id}`, bound => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q =>
 				within(q.eq('entityType', STAY_LINKS).eq('entityId', booking._id), 'recordedAt', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.recordedAt, row => {
 				const before = linkSnapshot(row.before), after = linkSnapshot(row.after);
@@ -269,6 +338,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			});
 		}
 		// Its packages and vouchers: every one, live or ended (no `now` splits them here; the latest end first).
+		if (!reads('benefit')) return;
 		const owned = await ownedBenefits(ctx, [owner], discovery, Number.MAX_SAFE_INTEGER);
 		if (owned.historyCut || owned.liveCut) partial = true;
 		for (const { grant } of owned.grants) {
@@ -315,7 +385,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 	// Rows' events are decided now that every profile of the chain is known (visit and link rows name them).
 	const streams: Stream[] = found.map(source_ => ({ full: source_.full, items: source_.items.map(item => ({ position: item.position, event: item.make() })) }));
 	const { page, next } = mergePage(streams);
-	const events: TimelineEvent[] = [];
+	const events: FeedEvent[] = [];
 	for (const item of page) {
 		if (!item.event) continue;
 		try {
@@ -327,10 +397,10 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			// Some readers refuse once the budget is spent: stop here, and start the next page at this row.
 			partial = true;
 			const shown = page.indexOf(item);
-			return { events, next: shown > 0 ? cursorText(page[shown - 1].position) : null, partial };
+			return { events, money, next: shown > 0 ? cursorText(page[shown - 1].position) : null, partial };
 		}
 	}
-	return { events, next: next ? cursorText(next) : null, partial };
+	return { events, money, next: next ? cursorText(next) : null, partial };
 }
 
 /**
@@ -340,9 +410,9 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
  * credits included) and an unfinished return's payouts already given. Null when those records
  * couldn't all be read (a capped read, or the budget): the receipt still shows, with its refunds unknown.
  */
-async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: () => void): Promise<number | null> {
+async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: () => void, classify = (receipt: Doc<'orders'>) => classifyReceipt(ctx, receipt)): Promise<number | null> {
 	try {
-		const money = await classifyReceipt(ctx, order);
+		const money = await classify(order);
 		// A capped read may have missed a refund: say the refunds couldn't be read rather than show a figure too low.
 		if (!money.complete) {
 			incomplete();
@@ -371,3 +441,9 @@ export type TimelineEvent =
 	| { kind: 'credit'; key: string; at: number; from: string | null; change: string; label: string; before: number; after: number; reason: string | null }
 	| { kind: 'link'; key: string; at: number; from: string | null; change: string; linkedHere: boolean; source: 'auto' | 'staff' | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string }
 	| { kind: 'chat'; key: string; at: number; from: string | null; conversationId: Id<'conversations'>; channel: Doc<'conversations'>['channel']; name: string | null; source: 'staff' | null };
+
+/** An open bill (Transactions only): its money comes from Checkout's live pricing, never `order.due`. */
+export type BillEvent = { kind: 'bill'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; currency: string };
+export type FeedEvent = TimelineEvent | BillEvent;
+/** The whole timeline and Activity never read open bills. */
+export const isTimelineEvent = (event: FeedEvent): event is TimelineEvent => event.kind !== 'bill';

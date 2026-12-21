@@ -77,6 +77,8 @@ const ENDPOINTS: Endpoint[] = [
 	['pos/customerHistory:customerTimeline', (c, { customerId }) => c.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })],
 	['pos/customerHistory:customerBalances', (c, { customerId }) => c.query(api.pos.customerHistory.customerBalances, { customerId, today: TODAY })],
 	['pos/customerHistory:customerUnpaid', (c, { customerId }) => c.query(api.pos.customerHistory.customerUnpaid, { customerId, today: TODAY })],
+	['pos/customerHistory:customerTransactions', (c, { customerId }) => c.query(api.pos.customerHistory.customerTransactions, { customerId, cursor: null, kind: null, today: TODAY })],
+	['pos/customerHistory:customerTransactionPayments', (c, { customerId, bookingId }) => c.query(api.pos.customerHistory.customerTransactionPayments, { customerId, kind: 'stay', id: bookingId })],
 	// pos/customerFollowUps
 	['pos/customerFollowUps:chaseQueue', c => c.query(api.pos.customerFollowUps.chaseQueue, { filter: 'all', today: TODAY, paginationOpts: page })],
 	['pos/customerFollowUps:customerChase', (c, { customerId }) => c.query(api.pos.customerFollowUps.customerChase, { customerId, today: TODAY })],
