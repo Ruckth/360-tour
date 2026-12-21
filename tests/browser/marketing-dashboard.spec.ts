@@ -399,6 +399,20 @@ test("a campaign link opens the dashboard drilled into that campaign and keeps t
   await shot(page, "deep-link-campaign");
 });
 
+test("a Told staff link opens the dashboard on the desk's Heard from answers", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/marketing-dashboard.html?scenario=told-staff&breakdown=source&told=told");
+  const crumbs = page.getByRole("navigation", { name: "Drill-down" });
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText("Told staff");
+  const breakdown = page.locator("#breakdown");
+  await expect(breakdown.getByText("Phone").first()).toBeVisible();
+  await expect(breakdown.getByText("Walk-in").first()).toBeVisible();
+  await crumbs.getByRole("button", { name: "All sources" }).click();
+  await expect(page).not.toHaveURL(/[?&]told=/);
+  await expect(page).toHaveURL(/[?&]breakdown=source\b/);
+});
+
 test("a link's row opens the dashboard on that link's sales", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: "reduce" });
