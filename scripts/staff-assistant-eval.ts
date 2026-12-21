@@ -1,5 +1,5 @@
 /**
- * Ask AI chat eval: 32 owner phrasings in English and Thai through the real prompt, tools, model and loop
+ * Ask AI chat eval: 41 owner phrasings in English and Thai through the real prompt, tools, model and loop
  * (convex/maintenance/staffAssistantEval.ts:evalCase). Every tool is stubbed from the fixture, so nothing is read or
  * written and no card is made, but it calls the model: run it only against a LOCAL Convex backend with AI_API_KEY
  * (and AI_STAFF_MODEL, to try another model) set there. Pass bar: 90% of cases.
