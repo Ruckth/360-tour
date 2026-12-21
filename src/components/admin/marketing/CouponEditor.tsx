@@ -383,7 +383,7 @@ function CouponBuilder({
       if (dirty && !(await confirm({ title: "Save your changes first?", description: "Publishing uses the saved version. Your unsaved edits stay in the form.", confirmLabel: "Publish saved version" }))) return;
       await run(
         detail._id,
-        { title: `Publish ${detail.code}?`, description: "Guests can use it from now on, within its dates and limits. Links that suggest it start showing the offer.", confirmLabel: "Publish" },
+        { title: `Publish ${detail.code}?`, description: "Guests can use it within its dates and limits.", confirmLabel: "Publish" },
         async () => {
           await actions.setCouponStatus({ couponId: detail._id, status: "active" });
           setRetryPublish(false);
