@@ -321,7 +321,9 @@ if (params.get("scenario") === "sku") {
       "concierge/staffTasks/catalog:list": () => [task, skuTask],
       "concierge/staffTasks/tasks/clearDuplicateSku:findConflicts": (query) => {
         const { search } = query as { search: string };
-        return /rob|019|coconut|0042/i.test(search) ? [{ sku: long.sku, more: false, variants }] : [];
+        // "backfill": imported variants still wait for the search backfill, so the lookup answers "not ready".
+        if (/backfill/i.test(search)) return { ready: false, conflicts: [] };
+        return { ready: true, conflicts: /rob|019|coconut|0042/i.test(search) ? [{ sku: long.sku, more: false, variants }] : [] };
       },
     },
     mutations: {

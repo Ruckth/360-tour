@@ -4,7 +4,7 @@ import { aiTasksFor, buildToolset, staffAssistantSystemPrompt, toolTask, type To
 import { claimsDone, deploymentRefusal, scoreCase, summary, type EvalFixture, type EvalResult } from "../../scripts/lib/staff-assistant-eval-score";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";
 
-/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its cases (32 or more) name real tools and are not in the prompt, and its scoring. */
+/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 38 cases name real tools and are not in the prompt, and its scoring. */
 
 const fixture = fixtureJson as unknown as EvalFixture;
 const owner = { role: "owner" as const, capabilities: staffCapabilities("owner") };
@@ -21,9 +21,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has at least 32 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(32);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(fixture.cases.length);
+  it("has 38 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(38);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(38);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);
@@ -82,7 +82,7 @@ describe("the eval fixture", () => {
 
   it("covers plan v1.1 with cards in the history: cancelled, edited, and undo right after a confirmed card", () => {
     const withCards = fixture.cases.filter((item) => (item.history ?? []).some((entry) => "card" in entry)).map((item) => item.id);
-    expect(withCards).toEqual(expect.arrayContaining(["cancelled-card-en", "edited-card-en", "undo-just-confirmed-th"]));
+    expect(withCards).toEqual(["cancelled-card-en", "edited-card-en", "undo-just-confirmed-th", "dup-sku-undo-th"]);
   });
 });
 

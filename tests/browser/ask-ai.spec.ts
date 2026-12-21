@@ -573,4 +573,33 @@ test.describe("clear a duplicate SKU", () => {
     await expect(dialog.getByText("No duplicate SKU found.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeDisabled();
   });
+
+  test("an archived variant can't keep the SKU: its choice is off and says why, and the others read Will be cleared", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Clear a duplicate SKU/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill("coconut");
+    const radios = dialog.getByRole("radio");
+    await expect(radios).toHaveCount(3);
+    await expect(radios.nth(2)).toBeDisabled();
+    await expect(radios.nth(2)).toHaveAccessibleDescription("An archived variant can't keep the SKU.");
+    await expect(dialog.getByText("Will be cleared")).toHaveCount(0);
+    await radios.first().check();
+    // Nothing has run yet: the variants that lose the SKU say what will happen.
+    await expect(dialog.getByText("Will be cleared")).toHaveCount(2);
+    await expect(dialog.getByText("SKU cleared")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeEnabled();
+  });
+
+  test("while imports wait for the search backfill the form says search is not ready, not an error", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Clear a duplicate SKU/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill("backfill");
+    await expect(dialog.getByRole("status")).toHaveText("Product search is still being prepared. Try again later.");
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeDisabled();
+  });
 });

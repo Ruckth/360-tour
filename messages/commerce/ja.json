@@ -2257,9 +2257,11 @@
           "none": "重複したSKUは見つかりませんでした。",
           "pickKeep": "SKUを残すバリエーションはどれですか？",
           "shared": "{count}件のバリエーションが{code}を使用",
+          "sharedMany": "{count}件を超えるバリエーションが{code}を使用",
           "keeps": "SKUを残す",
-          "clears": "SKUを解除",
+          "clears": "SKUを解除予定",
           "archived": "アーカイブ済み",
+          "archivedCannotKeep": "アーカイブ済みのバリエーションにはSKUを残せません。",
           "more": "このSKUを使うバリエーションがほかにもあります。1枚のカードで解除できるのは最大{max}件です。残りは別のカードを作成してください。"
         },
         "resumeEmail": {
@@ -2382,6 +2384,7 @@
       "reasons": {
         "sku_conflict_changed": "これらのバリエーションはもうこのSKUを共有していません。もう一度検索してください。",
         "sku_taken": "別のバリエーションが現在このSKUを使っているため、戻せません。どちらかを手動で変更してください。",
+        "sku_keeper_archived": "SKUを残すバリエーションはアーカイブ済みです。有効なバリエーションを選んでください。",
         "PRODUCT_SEARCH_NOT_READY": "商品検索はまだ準備中です。しばらくしてからもう一度お試しください。",
         "default": "何も変更されていません。もう一度お試しください。",
         "not_authorized": "オーナーのみ実行できます。",

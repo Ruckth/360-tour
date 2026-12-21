@@ -2257,9 +2257,11 @@
           "none": "중복 SKU가 없습니다.",
           "pickKeep": "어느 옵션이 SKU를 유지하나요?",
           "shared": "옵션 {count}개가 {code} 사용",
+          "sharedMany": "옵션 {count}개 이상이 {code} 사용",
           "keeps": "SKU 유지",
-          "clears": "SKU 지움",
+          "clears": "SKU 지울 예정",
           "archived": "보관됨",
+          "archivedCannotKeep": "보관된 옵션은 SKU를 유지할 수 없습니다.",
           "more": "이 SKU를 쓰는 옵션이 더 있습니다. 카드 한 장으로 최대 {max}개까지 지울 수 있으니 나머지는 카드를 하나 더 만드세요."
         },
         "resumeEmail": {
@@ -2382,6 +2384,7 @@
       "reasons": {
         "sku_conflict_changed": "이 옵션들은 더 이상 이 SKU를 함께 쓰지 않습니다. 다시 검색하세요.",
         "sku_taken": "다른 옵션이 지금 이 SKU를 쓰고 있어 되돌릴 수 없습니다. 둘 중 하나를 직접 바꾸세요.",
+        "sku_keeper_archived": "SKU를 유지할 옵션이 보관되었습니다. 활성 옵션을 선택하세요.",
         "PRODUCT_SEARCH_NOT_READY": "상품 검색을 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
         "default": "아무것도 바뀌지 않았습니다. 다시 시도하세요.",
         "not_authorized": "소유자만 할 수 있습니다.",

@@ -2257,9 +2257,11 @@
           "none": "No se encontró ningún SKU duplicado.",
           "pickKeep": "¿Qué variante conserva el SKU?",
           "shared": "{count} variantes comparten {code}",
+          "sharedMany": "Más de {count} variantes comparten {code}",
           "keeps": "Conserva el SKU",
-          "clears": "SKU quitado",
+          "clears": "Se quitará",
           "archived": "Archivada",
+          "archivedCannotKeep": "Una variante archivada no puede conservar el SKU.",
           "more": "Hay más variantes con este SKU. Una tarjeta lo quita de hasta {max}; prepara otra tarjeta para el resto."
         },
         "resumeEmail": {
@@ -2382,6 +2384,7 @@
       "reasons": {
         "sku_conflict_changed": "Estas variantes ya no comparten este SKU. Búscalo de nuevo.",
         "sku_taken": "Otra variante tiene ahora este SKU, así que no se puede restaurar. Cambia una de ellas a mano.",
+        "sku_keeper_archived": "La variante que conserva el SKU está archivada. Elige una variante activa para conservarlo.",
         "PRODUCT_SEARCH_NOT_READY": "La búsqueda de productos aún se está preparando. Inténtalo más tarde.",
         "default": "No se cambió nada. Inténtalo de nuevo.",
         "not_authorized": "Solo los propietarios pueden hacerlo.",

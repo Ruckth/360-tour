@@ -11,7 +11,8 @@ import { useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { TaskFormProps } from "./task-forms";
 
-type Conflict = FunctionReturnType<typeof api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts>[number];
+type Lookup = FunctionReturnType<typeof api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts>;
+type Conflict = Lookup["conflicts"][number];
 
 /** The server clears a SKU from at most this many variants in one card (commerce MAX_SKU_CLEAR). */
 const MAX_CLEAR = 5;
@@ -45,8 +46,9 @@ export function ClearDuplicateSkuForm({ initial, onChange }: TaskFormProps) {
     return () => window.clearTimeout(timer);
   }, [term]);
 
-  const conflicts = useQuery(api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts, search ? { search } : "skip");
-  const chosen = conflicts?.find((conflict) => conflict.variants.some((row) => row.variantId === keep));
+  const found = useQuery(api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts, search ? { search } : "skip");
+  // Only an active variant keeps the SKU (the server refuses an archived one too).
+  const chosen = found?.conflicts.find((conflict) => conflict.variants.some((row) => row.variantId === keep && !row.archived));
 
   // The request as text, so a fresh copy of the same lookup result reports nothing new.
   const request = chosen && keep
@@ -76,19 +78,22 @@ export function ClearDuplicateSkuForm({ initial, onChange }: TaskFormProps) {
         </div>
         <p className="text-xs text-muted-foreground">{t("forms.duplicateSku.searchHint")}</p>
       </div>
-      <Results search={search} conflicts={conflicts} keep={keep} onKeep={setKeep} />
+      <Results search={search} found={found} keep={keep} onKeep={setKeep} />
     </div>
   );
 }
 
-function Results({ search, conflicts, keep, onKeep }: {
-  search: string; conflicts: Conflict[] | undefined; keep: string | null; onKeep: (variantId: string) => void;
+function Results({ search, found, keep, onKeep }: {
+  search: string; found: Lookup | undefined; keep: string | null; onKeep: (variantId: string) => void;
 }) {
   const { t } = useCardFormat();
   if (!search) return null;
-  if (conflicts === undefined) {
+  if (found === undefined) {
     return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden className="size-4" />{t("forms.duplicateSku.searching")}</p>;
   }
+  // Imported variants still wait for the search backfill: a duplicate could hide among them, so no list yet.
+  if (!found.ready) return <p role="status" className="text-sm text-muted-foreground">{t("reasons.PRODUCT_SEARCH_NOT_READY")}</p>;
+  const { conflicts } = found;
   if (conflicts.length === 0) return <p role="status" className="text-sm text-muted-foreground">{t("forms.duplicateSku.none")}</p>;
   return (
     <div className="grid gap-4">
@@ -100,23 +105,27 @@ function Results({ search, conflicts, keep, onKeep }: {
 function ConflictGroup({ conflict, keep, onKeep }: { conflict: Conflict; keep: string | null; onKeep: (variantId: string) => void }) {
   const { t } = useCardFormat();
   const name = useId();
-  const mine = conflict.variants.some((row) => row.variantId === keep);
+  const mine = conflict.variants.some((row) => row.variantId === keep && !row.archived);
   return (
     <fieldset className="grid min-w-0 gap-2">
       <legend className="mb-1 grid gap-0.5 text-sm">
         <span className="font-semibold">{t("forms.duplicateSku.pickKeep")}</span>
         <span className="text-muted-foreground [overflow-wrap:anywhere]">
-          {t("forms.duplicateSku.shared", { code: conflict.sku, count: conflict.variants.length })}
+          {conflict.more
+            ? t("forms.duplicateSku.sharedMany", { code: conflict.sku, count: conflict.variants.length })
+            : t("forms.duplicateSku.shared", { code: conflict.sku, count: conflict.variants.length })}
         </span>
       </legend>
       {conflict.variants.map((row) => {
-        const checked = row.variantId === keep;
+        const checked = row.variantId === keep && !row.archived;
         const cleared = mine && !checked;
+        const hintId = `${name}-${row.variantId}-archived`;
         return (
           <label
             key={row.variantId}
             className={cn(
-              "flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-3 transition hover:bg-muted/40 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+              "flex min-h-11 items-start gap-3 rounded-lg border border-border bg-background p-3 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+              row.archived ? "cursor-not-allowed bg-muted/30" : "cursor-pointer hover:bg-muted/40",
               checked && "border-primary bg-primary/5",
             )}
           >
@@ -125,8 +134,10 @@ function ConflictGroup({ conflict, keep, onKeep }: { conflict: Conflict; keep: s
               name={name}
               value={row.variantId}
               checked={checked}
+              disabled={row.archived}
+              aria-describedby={row.archived ? hintId : undefined}
               onChange={() => onKeep(row.variantId)}
-              className="mt-0.5 size-4 shrink-0 accent-primary"
+              className="mt-0.5 size-4 shrink-0 accent-primary disabled:opacity-50"
             />
             <span className="grid min-w-0 flex-1 gap-1">
               <span className="text-sm font-medium [overflow-wrap:anywhere]">{variantName(row)}</span>
@@ -138,11 +149,12 @@ function ConflictGroup({ conflict, keep, onKeep }: { conflict: Conflict; keep: s
                   {row.archived ? <StatusBadge tone="neutral" label={t("forms.duplicateSku.archived")} /> : null}
                 </span>
               ) : null}
+              {row.archived ? <span id={hintId} className="text-xs text-muted-foreground">{t("forms.duplicateSku.archivedCannotKeep")}</span> : null}
             </span>
           </label>
         );
       })}
-      {conflict.more || conflict.variants.length > MAX_CLEAR + 1 ? (
+      {conflict.more ? (
         <p className="text-xs text-muted-foreground">{t("forms.duplicateSku.more", { max: MAX_CLEAR })}</p>
       ) : null}
     </fieldset>
