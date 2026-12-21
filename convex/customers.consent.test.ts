@@ -266,6 +266,9 @@ describe('outreach, worked out from the source records', () => {
 	});
 
 	it('follows occasion edits: one item a year, moved by a correction, gone when cleared or done', async () => {
+		// Mid-year, so every date below falls in one calendar year (on 22-23 December day(8) and day(10) did not).
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		vi.setSystemTime(Date.UTC(2026, 5, 10, 5));
 		const s = await setup();
 		const mia = await s.create('Mia');
 		await s.agree(mia, ['email']);
