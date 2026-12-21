@@ -4,9 +4,11 @@ import type { ReportData, ReportSale, ReportTouch } from "convex/shared/marketin
 import {
   buildBreakdown,
   businessTotals,
+  chartData,
   prepareReport,
   stepName,
   TOLD,
+  type ChartData,
   type DrillStep,
   type ReportFilters,
   type Sort,
@@ -126,5 +128,25 @@ describe("Told staff", () => {
     }
     const cash = salesCsvModel({ ...withTold, cash: true }, "All properties");
     expect(cash.header.slice(-2)).toEqual(["Net", "Heard from"]);
+  });
+
+  it("has its own neutral chart series, out of Not tracked, as in the breakdown", () => {
+    const sum = (data: ChartData, key: string) => data.buckets.reduce((total, bucket) => total + (bucket.values[key] ?? 0), 0);
+    for (const metric of ["net", "paid"] as const) {
+      const now = chartData(withTold, metric);
+      const then = chartData(before, metric);
+      expect(now.series.map((s) => s.label)).toEqual(["Facebook", "Told staff", "Not tracked"]);
+      expect(now.series.find((s) => s.label === "Told staff")?.color).toBe("var(--muted-foreground)");
+      // Tracked sources and every bar's total stay exactly as they were; only Not tracked gives up the answers.
+      expect(sum(now, "facebook")).toBe(sum(then, "facebook"));
+      expect(now.buckets.map((bucket) => bucket.total)).toEqual(then.buckets.map((bucket) => bucket.total));
+      expect(sum(now, "__told") + sum(now, "__untracked")).toBe(sum(then, "__untracked"));
+    }
+    const net = chartData(withTold, "net");
+    // The breakdown's Told staff and Staff-entered rows.
+    expect([sum(net, "__told"), sum(net, "__untracked")]).toEqual([560000, 70000]);
+    expect(sum(chartData(withTold, "paid"), "__told")).toBe(4);
+    // No answers recorded: no Told staff series.
+    expect(chartData(before, "net").series.map((s) => s.label)).toEqual(["Facebook", "Not tracked"]);
   });
 });

@@ -621,6 +621,8 @@ export const CHART_COLOR_VARS =
 const SOURCE_COLORS = ["var(--chart-s1)", "var(--chart-s2)", "var(--chart-s3)", "var(--chart-s4)"];
 const OTHER = { key: "__other", label: "Other sources", color: "var(--chart-s5)" };
 const UNTRACKED = { key: "__untracked", label: "Not tracked", color: "var(--chart-s0)" };
+/** Desk "Heard from" sales, as in the breakdown's own row: the tiles' neutral tone, never a tracked source's. */
+const TOLD_SERIES = { key: "__told", label: BUCKET_LABEL.told.name, color: "var(--muted-foreground)" };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -648,8 +650,9 @@ export function chartData(p: Prepared, metric: ChartMetric): ChartData {
   }
   const index = (day?: string) => (day ? buckets.findIndex((b) => day >= b.from && day <= b.to) : -1);
 
-  // Series: the four biggest sources by the chosen metric, the rest as "Other sources", then not tracked.
-  const sourceOf = (line: SaleLine) => (line.touch ? line.touch.source : UNTRACKED.key);
+  // Series: the four biggest sources by the chosen metric, the rest as "Other sources", then Told staff
+  // (when there are any, the breakdown's own row) and not tracked.
+  const sourceOf = (line: SaleLine) => (line.group === "told" ? TOLD_SERIES.key : line.touch ? line.touch.source : UNTRACKED.key);
   const points: { key: string; day?: string; value: number }[] = [];
   for (const line of p.lines) {
     if (!p.cash) {
@@ -667,13 +670,15 @@ export function chartData(p: Prepared, metric: ChartMetric): ChartData {
     }
   }
   const totals = new Map<string, number>();
-  for (const point of points) if (point.key !== UNTRACKED.key) add(totals, point.key, Math.abs(point.value));
+  const ownSeries = (key: string) => key === UNTRACKED.key || key === TOLD_SERIES.key;
+  for (const point of points) if (!ownSeries(point.key)) add(totals, point.key, Math.abs(point.value));
   const ranked = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([key]) => key);
   const named = ranked.length > SOURCE_COLORS.length + 1 ? ranked.slice(0, SOURCE_COLORS.length) : ranked.slice(0, SOURCE_COLORS.length + 1);
   const series: ChartSeries[] = named.map((key, i) => ({ key, label: utmSourceLabel(key), color: SOURCE_COLORS[i] ?? OTHER.color }));
   if (ranked.length > named.length) series.push(OTHER);
+  if (p.lines.some((line) => line.group === "told")) series.push(TOLD_SERIES);
   series.push(UNTRACKED);
-  const keyFor = (key: string) => (key === UNTRACKED.key || named.includes(key) ? key : OTHER.key);
+  const keyFor = (key: string) => (ownSeries(key) || named.includes(key) ? key : OTHER.key);
 
   for (const bucket of buckets) for (const s of series) bucket.values[s.key] = 0;
   for (const point of points) {
