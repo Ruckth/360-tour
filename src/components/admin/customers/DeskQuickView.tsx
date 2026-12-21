@@ -77,7 +77,9 @@ function ActiveDesk({ view, headingId, lens, onOpenBill }: { view: Active; headi
   const openBills = view.bills?.length ?? 0;
   const items = tabs.map((value) => ({ value, label: value === "bills" && openBills ? <>{LABEL[value]} <Badge variant="muted" className="ml-1">{openBills}</Badge></> : LABEL[value] }));
   let body: ReactNode = null;
-  if (current === "stays") body = <StaysAndVisits view={view} />;
+  if (view.partial && ((current === "bills" && !view.bills) || (current === "balances" && !view.balances))) {
+    body = <p role="status">Couldn&apos;t load this section. Check the customer in Checkout.</p>;
+  } else if (current === "stays") body = <StaysAndVisits view={view} />;
   else if (current === "bills") body = <Bills bills={view.bills ?? []} onOpenBill={onOpenBill} />;
   else if (current === "balances") body = <Balances balances={view.balances} />;
   return (
@@ -115,6 +117,7 @@ const ROW = "flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-
 function StaysAndVisits({ view }: { view: Active }) {
   const stays = view.stays ?? [];
   const visits = view.visits ?? [];
+  if (!stays.length && !visits.length && view.partial) return <p role="status">No stays or visits found in the records checked.</p>;
   if (!stays.length && !visits.length) return <p className="text-sm text-muted-foreground">No current or upcoming stays or visits.</p>;
   return (
     <div className="grid gap-4">

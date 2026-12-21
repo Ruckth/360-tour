@@ -112,6 +112,16 @@ describe("CustomerQuickView in desk mode", () => {
     expect(onOpenBill).toHaveBeenCalledWith("ord_1");
   });
 
+  it("distinguishes an incomplete read from an empty section", async () => {
+    state.views.set(customerId, active({ partial: true, stays: [], visits: null, bills: null, balances: null }));
+    await render();
+    expect(panel().textContent).toContain("No stays or visits found in the records checked.");
+    for (const label of ["Open bills", "Balances"]) {
+      await act(async () => { tab(label)!.click(); });
+      expect(panel().textContent).toContain("Couldn't load this section.");
+    }
+  });
+
   it("shows usable credit and sessions on Balances, and only the amounts there", async () => {
     await render();
     await act(async () => { tab("Balances")!.click(); });

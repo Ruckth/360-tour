@@ -3,10 +3,10 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { maskContact } from '../../shared/phone';
-import { tierValidator } from '../../shared/customerValue';
+import { stayState, tierValidator } from '../../shared/customerValue';
 import { tagColorValidator } from '../../shared/customerTags';
 import { lastUsableAt } from '../../shared/commerce/validity';
-import { resortMidnight, resortTodayIso } from '../../shared/time';
+import { resortMidnight } from '../../shared/time';
 import type { CustomerLens } from '../../shared/customerLens';
 import { ReadBudgetExceeded } from '../../lib/readBudget';
 import { valueSummary } from './customerValue';
@@ -29,6 +29,8 @@ import { budgetedReads, mergedProfiles } from './customerReads';
 
 /** Rows a list shows; more marks the view partial. */
 const QUICK_ROWS = 5;
+/** Scan past cancellations and completed bookings to find current stays. */
+const STAYS_READ = 50;
 /** Credit accounts read to find the branches the customer holds credit at. */
 const CREDIT_ACCOUNTS_READ = 20;
 /** Live package grants read per profile of the merge chain. */
@@ -97,13 +99,14 @@ async function keptProfile(ctx: QueryCtx, customer: Doc<'customers'>) {
 
 async function currentStays(ctx: QueryCtx, customerId: Id<'customers'>, today: string, cut: () => void) {
 	const [earlier, upcoming] = await Promise.all([
-		ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customerId).lte('checkIn', today)).order('desc').take(QUICK_ROWS + 1),
-		ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customerId).gt('checkIn', today)).order('asc').take(QUICK_ROWS + 1),
+		ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customerId).lte('checkIn', today)).order('desc').take(STAYS_READ + 1),
+		ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customerId).gt('checkIn', today)).order('asc').take(STAYS_READ + 1),
 	]);
-	if (upcoming.length > QUICK_ROWS) cut();
-	// In house or arriving today: started, not yet over, not checked out. The latest few check-ins hold any current stay.
-	const current = earlier.filter(booking => booking.checkOut >= today).reverse();
-	const open = [...current, ...upcoming].filter(booking => booking.status !== 'cancelled' && booking.stayStatus !== 'checked_out');
+	if (earlier.length > STAYS_READ || upcoming.length > STAYS_READ) cut();
+	const open = [...earlier.slice(0, STAYS_READ).reverse(), ...upcoming.slice(0, STAYS_READ)].filter(booking => {
+		const state = stayState(booking, today);
+		return state !== 'ignored' && state !== 'completed';
+	});
 	if (open.length > QUICK_ROWS) cut();
 	const shown = open.slice(0, QUICK_ROWS);
 	const villas = new Map<Id<'properties'>, Promise<string>>();
@@ -118,11 +121,12 @@ async function currentStays(ctx: QueryCtx, customerId: Id<'customers'>, today: s
 }
 
 async function openVisits(ctx: QueryCtx, owners: readonly Id<'customers'>[], from: number, cut: () => void) {
+	const read = budgetedReads(ctx, cut);
 	const found: Doc<'appointments'>[] = [];
 	for (const attendeeId of owners) for (const status of OPEN_VISIT) {
-		const rows = await ctx.db.query('appointments').withIndex('by_attendeeId_and_status_and_end', q => q.eq('attendeeId', attendeeId).eq('status', status).gte('end', from)).take(QUICK_ROWS + 1);
-		if (rows.length > QUICK_ROWS) cut();
-		found.push(...rows.slice(0, QUICK_ROWS));
+		read.next();
+		const rows = await read.rows(ctx.db.query('appointments').withIndex('by_attendeeId_and_status_and_end', q => q.eq('attendeeId', attendeeId).eq('status', status).gte('end', from)).take(QUICK_ROWS + 1), QUICK_ROWS);
+		found.push(...rows);
 	}
 	found.sort((a, b) => a.start - b.start);
 	if (found.length > QUICK_ROWS) cut();
@@ -160,57 +164,38 @@ async function usableBalances(ctx: QueryCtx, customer: Doc<'customers'>, owners:
 			}
 		}
 	}
-	const packages: { name: string; branch: string; sessions: number; validThrough: number }[] = [];
+	const read = budgetedReads(ctx, cut);
+	const usable: Doc<'sessionGrants'>[] = [];
 	const versions = new Map<Id<'packageVersions'>, Promise<string>>();
 	for (const ownerId of owners) {
-		const grants = await ctx.db.query('sessionGrants').withIndex('by_ownerId_and_expiresAt', q => q.eq('ownerId', ownerId).gt('expiresAt', now)).take(GRANTS_READ + 1);
-		if (grants.length > GRANTS_READ) cut();
-		for (const grant of grants.slice(0, GRANTS_READ)) {
+		read.next();
+		const grants = await read.rows(ctx.db.query('sessionGrants').withIndex('by_ownerId_and_expiresAt', q => q.eq('ownerId', ownerId).gt('expiresAt', now)).take(GRANTS_READ + 1), GRANTS_READ);
+		for (const grant of grants) {
 			const sessions = grant.paidUnits + grant.goodwillUnits;
 			if (!grantUsable(grant, now) || sessions <= 0 || !coversBranch(staff, grant.branchId)) continue;
-			if (!versions.has(grant.packageVersionId)) versions.set(grant.packageVersionId, ctx.db.get(grant.packageVersionId).then(version => version?.name ?? 'Package'));
-			packages.push({ name: await versions.get(grant.packageVersionId)!, branch: await branchName(ctx, names, grant.branchId), sessions, validThrough: lastUsableAt(grant.expiresAt) });
+			usable.push(grant);
 		}
 	}
-	packages.sort((a, b) => a.validThrough - b.validThrough);
-	if (packages.length > QUICK_ROWS * 2) cut();
-	return { credit, creditMerging: merging && credit !== null, packages: packages.slice(0, QUICK_ROWS * 2) };
+	// Fetch names only for the ten packages shown, regardless of merge depth.
+	usable.sort((a, b) => a.expiresAt - b.expiresAt);
+	if (usable.length > QUICK_ROWS * 2) cut();
+	const packages = await Promise.all(usable.slice(0, QUICK_ROWS * 2).map(async grant => {
+		if (!versions.has(grant.packageVersionId)) versions.set(grant.packageVersionId, ctx.db.get(grant.packageVersionId).then(version => version?.name ?? 'Package'));
+		return {
+			name: await versions.get(grant.packageVersionId)!, branch: await branchName(ctx, names, grant.branchId),
+			sessions: grant.paidUnits + grant.goodwillUnits, validThrough: lastUsableAt(grant.expiresAt),
+		};
+	}));
+	return { credit, creditMerging: merging && credit !== null, packages };
 }
 
-const DAY = 86_400_000;
-
-/**
- * The resort date the quick view reads for: the caller's, held within one day of the server's resort
- * date at `now` (a till's clock may be off by a little, never by more), so a tampered date can't
- * reach past stays, visits or bills.
- */
-export function quickViewDate(asked: string, now: number) {
-	const earliest = resortTodayIso(now - DAY);
-	const latest = resortTodayIso(now + DAY);
-	return asked < earliest ? earliest : asked > latest ? latest : asked;
-}
-
-/**
- * The quick view of `customer` for `staff`, each section only when its lens flag is on. `today`: the
- * resort date (quickViewDate); `now`: the server time packages must be usable at.
- */
+/** Both the resort date and the package validity timestamp come from the same server clock. */
 export async function readQuickView(ctx: QueryCtx, customer: Doc<'customers'>, staff: StaffActor, lens: CustomerLens, today: string, now: number): Promise<QuickView> {
 	if (customer.mergedInto) return { status: 'merged', name: customer.name, keptId: await keptProfile(ctx, customer) };
 	if (customer.archivedAt) return { status: 'archived', name: customer.name };
 	let partial = false;
 	const cut = () => { partial = true; };
 	const midnight = resortMidnight(today);
-	// Visits and package grants keep a merged profile's id, so they follow the merge chain (within the read budget).
-	const aliases: Doc<'customers'>[] = [];
-	if (lens.quickStays || lens.quickBalances) {
-		try {
-			await mergedProfiles(ctx, customer._id, budgetedReads(ctx, cut), aliases);
-		} catch (error) {
-			if (!(error instanceof ReadBudgetExceeded)) throw error;
-			cut();
-		}
-	}
-	const owners = [customer._id, ...aliases.map(alias => alias._id)];
 	const row = await valueRow(ctx, customer._id);
 	const summary = row ? valueSummary(row, today) : null;
 	const view: Active = {
@@ -220,19 +205,33 @@ export async function readQuickView(ctx: QueryCtx, customer: Doc<'customers'>, s
 		...(lens.quickContact ? { phone: customer.phone, email: customer.email } : {}),
 		tags: lens.tagsView ? await rowTags(ctx, customer._id, tagReader(ctx)) : null,
 		stays: lens.quickStays ? await currentStays(ctx, customer._id, today, cut) : null,
-		visits: lens.quickStays ? await openVisits(ctx, owners, midnight, cut) : null,
+		visits: null,
 		bills: null,
-		balances: lens.quickBalances ? await usableBalances(ctx, customer, owners, staff, now, cut) : null,
+		balances: null,
 		partial: false,
 	};
-	if (lens.quickDue) {
-		const { bills, more } = await readUnpaid(ctx, customer._id, staff, today, order => canReadCheckoutOrder(staff, order));
-		if (more) cut();
-		view.bills = bills.slice(0, QUICK_ROWS * 2).map(bill => ({
-			_id: bill._id, title: bill.title, currency: bill.currency, state: bill.state,
-			due: bill.state === 'due' || bill.state === 'paying' ? bill.due : null,
-		}));
-		if (bills.length > QUICK_ROWS * 2) cut();
+	// Price bills first. A large merge chain can exhaust the budget for visits and packages.
+	const read = budgetedReads(ctx, cut);
+	try {
+		if (lens.quickDue) {
+			const { bills, more } = await readUnpaid(ctx, customer._id, staff, today, order => canReadCheckoutOrder(staff, order));
+			if (more) cut();
+			view.bills = bills.slice(0, QUICK_ROWS * 2).map(bill => ({
+				_id: bill._id, title: bill.title, currency: bill.currency, state: bill.state,
+				due: bill.state === 'due' || bill.state === 'paying' ? bill.due : null,
+			}));
+			if (bills.length > QUICK_ROWS * 2) cut();
+		}
+		if (lens.quickStays || lens.quickBalances) {
+			const aliases = await mergedProfiles(ctx, customer._id, read);
+			const owners = [customer._id, ...aliases.map(alias => alias._id)];
+			if (lens.quickStays) view.visits = await openVisits(ctx, owners, midnight, cut);
+			read.next();
+			if (lens.quickBalances) view.balances = await usableBalances(ctx, customer, owners, staff, now, cut);
+		}
+	} catch (error) {
+		if (!(error instanceof ReadBudgetExceeded)) throw error;
+		cut();
 	}
 	// Optional contact fields leave the object when absent, so the response never carries an undefined key.
 	if (view.phone === undefined) delete view.phone;

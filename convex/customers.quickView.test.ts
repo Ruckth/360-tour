@@ -6,7 +6,11 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
-import { resortTodayIso } from './shared/time';
+import { readBudget, READ_BUDGET_RANGES } from './lib/readBudget';
+import { requireStaff } from './auth/model';
+import { staffCustomerLens } from './pos/private/customerAccess';
+import { readQuickView } from './pos/private/customerQuickView';
+import { resortMidnight, resortTodayIso } from './shared/time';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
@@ -235,23 +239,47 @@ describe('pos.customers.customerQuickView: allowed fields only', () => {
 });
 
 describe('pos.customers.customerQuickView: dates and branches the server decides', () => {
-	it('holds a tampered date to within a day of the server, so past stays, visits and ended packages stay out', async () => {
+	it('uses the server date even if the till is only a day out', async () => {
 		const s = await setup();
 		await s.t.run(async ctx => {
 			await s.stay(ctx, day(-30), day(-28));
-			await s.visit(ctx, Date.now() - 29 * DAY);
+			await s.visit(ctx, resortMidnight(TODAY) - 2 * 3_600_000);
+			await s.stay(ctx, day(-2), TODAY);
 			// Ended a few hours ago: usable at resort midnight, not now.
 			await s.grant(ctx, 2, s.branchId, 'Ended spa', Date.now() - 60_000);
 			await s.stay(ctx, day(3), day(5));
 		});
 		const honest = await s.quick(s.cashier);
-		for (const tampered of [day(-29), '2000-01-01', day(400)]) {
+		for (const tampered of [day(-1), day(1), day(-29), '2000-01-01', day(400)]) {
 			const view = await s.quick(s.cashier, s.customerId, tampered);
 			expect(view, tampered).toEqual(honest);
 		}
-		expect(honest).toMatchObject({ stays: [{ checkIn: day(3) }], visits: [], balances: { packages: [] } });
-		// A till a day out (clock just past midnight) still reads its own date.
-		expect(await s.quick(s.cashier, s.customerId, day(1))).toMatchObject({ stays: [{ checkIn: day(3) }] });
+		expect(honest).toMatchObject({ stays: [{ checkIn: day(-2) }, { checkIn: day(3) }], visits: [], balances: { packages: [] } });
+	});
+
+	it('keeps overdue checked-in guests visible behind more recent cancellations and flags a capped scan', async () => {
+		const s = await setup();
+		await s.t.run(async ctx => {
+			await s.stay(ctx, day(-10), day(-8), { stayStatus: 'checked_in' });
+			for (let i = 0; i < 6; i++) await s.stay(ctx, day(-i), day(1), { status: 'cancelled' });
+		});
+		expect(await s.quick(s.cashier)).toMatchObject({ stays: [{ checkIn: day(-10), checkedIn: true }] });
+		await s.t.run(async ctx => {
+			for (let i = 0; i < 50; i++) await s.stay(ctx, TODAY, day(1), { status: 'cancelled' });
+		});
+		expect(await s.quick(s.cashier)).toMatchObject({ partial: true });
+	});
+
+	it('stops visit and package reads when the merged-profile lookup spends the remaining budget', async () => {
+		const s = await setup();
+		await s.cashier.run(async ctx => {
+			const staff = await requireStaff(ctx, 'checkout');
+			const customer = (await ctx.db.get(s.customerId))!;
+			readBudget(ctx).ranges = READ_BUDGET_RANGES - 2;
+			const view = await readQuickView(ctx, customer, staff, staffCustomerLens(staff), TODAY, Date.now());
+			expect(view).toMatchObject({ partial: true, visits: null, balances: null });
+			expect(readBudget(ctx).ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES + 1);
+		});
 	});
 
 	it("leaves out a bill held only by another branch's credit, as Checkout won't open it at this till", async () => {
