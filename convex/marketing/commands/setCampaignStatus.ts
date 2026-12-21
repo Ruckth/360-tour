@@ -19,9 +19,10 @@ export const setCampaignStatus = marketingMutation({
 		if (args.status !== campaign.status && !undoStart && !campaignTransitions[campaign.status].includes(args.status)) {
 			throw new ConvexError({ code: 'invalid_transition', message: 'This campaign status change is unavailable. Use the next action in the campaign lifecycle.' });
 		}
-		await recordChanges(ctx, 'marketingCampaign', args.campaignId, admin.email, campaign, { status: args.status }, 'status_changed');
+		// The version is set before the entry is written, so it never runs ahead of it (see wentLive).
 		const audit = auditFields(admin);
 		const updatedAt = Math.max(audit.updatedAt, campaign.updatedAt + 1);
+		await recordChanges(ctx, 'marketingCampaign', args.campaignId, admin.email, campaign, { status: args.status }, 'status_changed');
 		await ctx.db.patch(args.campaignId, { status: args.status, ...audit, updatedAt });
 		return args.expectedUpdatedAt === undefined ? null : updatedAt;
 	}

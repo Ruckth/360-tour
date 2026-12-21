@@ -107,6 +107,125 @@ describe('Undo after Create & copy', () => {
 	});
 });
 
+describe('Undo window: counted from the history entry', () => {
+	const day = 24 * 60 * minute;
+
+	it('a link: an empty Save writes nothing, so it can neither reopen nor stretch Undo', async () => {
+		const s = await setup();
+		const save = api.marketing.commands.saveLink.saveLink;
+		const status = api.marketing.commands.setLinkStatus.setLinkStatus;
+		const printed = await s.admin.mutation(save, { ...s.link, publish: true });
+		vi.setSystemTime(now + 21 * day);
+		const before = (await s.t.run(ctx => ctx.db.get(printed)))!;
+		expect(await s.admin.mutation(save, { ...s.link, linkId: printed })).toBe(printed);
+		expect((await s.t.run(ctx => ctx.db.get(printed)))?.updatedAt).toBe(before.updatedAt);
+		expect(await s.history('marketingLink', printed)).toHaveLength(1);
+		await expect(s.admin.mutation(status, { linkId: printed, status: 'draft' })).rejects.toMatchObject({ data: { code: 'invalid_transition' } });
+		expect(await s.t.query(api.marketing.public.resolveLink, { slug: 'ig-bio' })).toMatchObject({ status: 'active' });
+
+		vi.setSystemTime(now + 30 * day);
+		const fresh = await s.admin.mutation(save, { ...s.link, slug: 'ig-2', publish: true });
+		vi.setSystemTime(now + 30 * day + 9 * minute);
+		await s.admin.mutation(save, { ...s.link, slug: 'ig-2', linkId: fresh });
+		vi.setSystemTime(now + 30 * day + 11 * minute);
+		await expect(s.admin.mutation(status, { linkId: fresh, status: 'draft' })).rejects.toMatchObject({ data: { code: 'invalid_transition' } });
+	});
+
+	it('a link: any write that moved it since, even one without history, closes Undo', async () => {
+		const s = await setup();
+		const linkId = await s.admin.mutation(api.marketing.commands.saveLink.saveLink, { ...s.link, publish: true });
+		vi.setSystemTime(now + minute);
+		await s.t.run(ctx => ctx.db.patch(linkId, { updatedAt: now + minute }));
+		await expect(s.admin.mutation(api.marketing.commands.setLinkStatus.setLinkStatus, { linkId, status: 'draft' })).rejects.toMatchObject({ data: { code: 'invalid_transition' } });
+	});
+
+	it('a campaign: an empty Save after Create & start keeps it active and Undo closed', async () => {
+		const s = await setup();
+		const fields = { name: 'Facebook · Always on', source: 'facebook', medium: 'social' };
+		const save = api.marketing.commands.saveCampaign.saveCampaign;
+		const status = api.marketing.commands.setCampaignStatus.setCampaignStatus;
+		const started = await s.admin.mutation(save, { ...fields, start: true });
+		vi.setSystemTime(now + 21 * day);
+		const before = (await s.t.run(ctx => ctx.db.get(started)))!;
+		expect(await s.admin.mutation(save, { ...fields, campaignId: started })).toBe(started);
+		expect((await s.t.run(ctx => ctx.db.get(started)))?.updatedAt).toBe(before.updatedAt);
+		expect(await s.history('marketingCampaign', started)).toHaveLength(1);
+		await expect(s.admin.mutation(status, { campaignId: started, status: 'draft' })).rejects.toMatchObject({ data: { code: 'invalid_transition' } });
+
+		const fresh = await s.admin.mutation(save, { ...fields, name: 'Fresh', start: true });
+		vi.setSystemTime(now + 21 * day + minute);
+		await s.t.run(ctx => ctx.db.patch(fresh, { updatedAt: now + 21 * day + minute }));
+		await expect(s.admin.mutation(status, { campaignId: fresh, status: 'draft' })).rejects.toMatchObject({ data: { code: 'invalid_transition' } });
+		expect((await s.t.run(ctx => ctx.db.get(fresh)))?.status).toBe('active');
+	});
+});
+
+describe('Create & copy with a campaign made in the same form', () => {
+	const save = api.marketing.commands.saveLink.saveLink;
+	const status = api.marketing.commands.setLinkStatus.setLinkStatus;
+
+	it('starts the draft campaign in the same step, and Undo puts both back', async () => {
+		const s = await setup();
+		vi.setSystemTime(now + minute);
+		const inline = await s.admin.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'Instagram bio', source: 'instagram', medium: 'social' });
+		const linkId = await s.admin.mutation(save, { ...s.link, campaignId: inline, publish: true, startCampaign: true });
+		expect((await s.t.run(ctx => ctx.db.get(inline)))?.status).toBe('active');
+		expect((await s.history('marketingCampaign', inline)).map(e => [e.kind, e.after])).toEqual([['created', expect.anything()], ['status_changed', { status: 'active' }]]);
+		vi.setSystemTime(now + 3 * minute);
+		await s.admin.mutation(status, { linkId, status: 'draft', expectedStatus: 'active' });
+		expect((await s.t.run(ctx => ctx.db.get(linkId)))?.status).toBe('draft');
+		expect((await s.t.run(ctx => ctx.db.get(inline)))?.status).toBe('draft');
+		expect((await s.history('marketingCampaign', inline)).map(e => e.kind)).toEqual(['created', 'status_changed', 'status_changed']);
+	});
+
+	it('leaves other campaigns alone: one already live, one started separately, one edited since', async () => {
+		const s = await setup();
+		const campaign = api.marketing.commands.saveCampaign.saveCampaign;
+		const live = await s.admin.mutation(campaign, { name: 'Live', source: 'facebook', medium: 'social', start: true });
+		vi.setSystemTime(now + minute);
+		await s.admin.mutation(save, { ...s.link, campaignId: live, publish: true, startCampaign: true });
+		expect(await s.history('marketingCampaign', live)).toHaveLength(1);
+
+		const menu = await s.admin.mutation(campaign, { name: 'Menu', source: 'facebook', medium: 'social' });
+		vi.setSystemTime(now + 2 * minute);
+		await s.admin.mutation(api.marketing.commands.setCampaignStatus.setCampaignStatus, { campaignId: menu, status: 'active' });
+		vi.setSystemTime(now + 3 * minute);
+		const menuLink = await s.admin.mutation(save, { ...s.link, slug: 'ig-2', campaignId: menu, publish: true, startCampaign: true });
+		await s.admin.mutation(status, { linkId: menuLink, status: 'draft' });
+		expect((await s.t.run(ctx => ctx.db.get(menu)))?.status).toBe('active');
+
+		const edited = await s.admin.mutation(campaign, { name: 'Edited', source: 'facebook', medium: 'social' });
+		vi.setSystemTime(now + 4 * minute);
+		const editedLink = await s.admin.mutation(save, { ...s.link, slug: 'ig-3', campaignId: edited, publish: true, startCampaign: true });
+		vi.setSystemTime(now + 5 * minute);
+		await s.admin.mutation(campaign, { campaignId: edited, name: 'Edited, renamed', source: 'facebook', medium: 'social' });
+		await s.admin.mutation(status, { linkId: editedLink, status: 'draft' });
+		expect((await s.t.run(ctx => ctx.db.get(edited)))?.status).toBe('active');
+	});
+
+	it('needs the publish right, like Start', async () => {
+		const s = await setup();
+		const marketer = await s.as('marketer');
+		const draft = await marketer.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'Draft', source: 'line', medium: 'messaging' });
+		await expect(marketer.mutation(save, { ...s.link, campaignId: draft, publish: true, startCampaign: true })).rejects.toThrow('Not authorized');
+		await marketer.mutation(save, { ...s.link, campaignId: draft, startCampaign: true });
+		expect((await s.t.run(ctx => ctx.db.get(draft)))?.status).toBe('draft');
+	});
+});
+
+describe('setLinkStatus expectedStatus', () => {
+	it('refuses an Undo once someone changed the link since', async () => {
+		const s = await setup();
+		const status = api.marketing.commands.setLinkStatus.setLinkStatus;
+		const linkId = await s.admin.mutation(api.marketing.commands.saveLink.saveLink, { ...s.link, publish: true });
+		vi.setSystemTime(now + 11 * minute);
+		await s.admin.mutation(status, { linkId, status: 'paused', expectedStatus: 'active' });
+		await s.admin.mutation(status, { linkId, status: 'archived' });
+		await expect(s.admin.mutation(status, { linkId, status: 'active', expectedStatus: 'paused' })).rejects.toMatchObject({ data: { code: 'stale_link' } });
+		expect((await s.t.run(ctx => ctx.db.get(linkId)))?.status).toBe('archived');
+	});
+});
+
 describe('Create & start: saveCampaign start', () => {
 	const fields = { name: 'Facebook · Always on', source: 'facebook', medium: 'social' };
 

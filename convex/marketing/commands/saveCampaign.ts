@@ -37,7 +37,9 @@ export const saveCampaign = marketingMutation({
 			const existing = await getOrThrow(ctx, 'marketingCampaigns', campaignId);
 			requireEditableDraft(admin, existing);
 			if (admin.role === 'marketer') fields.budget = existing.budget;
-			await recordChanges(ctx, 'marketingCampaign', campaignId, admin.email, existing, { ...fields, startsOn: fields.startsOn, endsOn: fields.endsOn, budget: fields.budget, notes: fields.notes });
+			const changed = await recordChanges(ctx, 'marketingCampaign', campaignId, admin.email, existing, { ...fields, startsOn: fields.startsOn, endsOn: fields.endsOn, budget: fields.budget, notes: fields.notes });
+			// A Save that changes nothing writes nothing: the version stays, and Undo's window can't move.
+			if (!changed) return campaignId;
 			const updatedAt = Math.max(audit.updatedAt, existing.updatedAt + 1);
 			await ctx.db.patch(campaignId, { ...fields, startsOn: fields.startsOn, endsOn: fields.endsOn, budget: fields.budget, notes: fields.notes, ...audit, updatedAt });
 			return campaignId;
