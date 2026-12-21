@@ -64,7 +64,7 @@ function change(over: Partial<AskAiChange> = {}): AskAiChange {
     rows: [{ label: "waitingEmails", value: { type: "count", count: 37 } }],
     result: null, progress: null, progressAt: null, claimedAt: null,
     createdAt: NOW - 60_000, expiresAt: NOW + 9 * 60_000, resolvedAt: null, requesterName: "Narin", mine: true, source: "assistant",
-    undoOf: null, undoneBy: null, undo: { kind: "none" }, undoable: false, undoRefusal: null, cancelReason: null,
+    undoOf: null, undoneBy: null, undoChain: { role: null, latest: null, inPlace: true }, undo: { kind: "none" }, undoable: false, undoRefusal: null, cancelReason: null,
     refusal: null, typed: null, args: {}, ...over,
   };
 }

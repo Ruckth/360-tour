@@ -53,7 +53,7 @@ function Loading() {
   const t = useTranslations("Partners.shell");
   return (
     <div className="flex min-h-dvh items-center justify-center" role="status">
-      <Spinner className="size-6 text-gold motion-reduce:animate-none" aria-hidden />
+      <Spinner className="size-6 text-gold" aria-hidden />
       <span className="sr-only">{t("loading")}</span>
     </div>
   );
@@ -366,7 +366,7 @@ function TermsStep() {
   return (
     <div className="grid gap-3 pb-1 pt-2">
       <h3 className="text-sm font-semibold">{t("terms.title")}</h3>
-      {terms === undefined ? <Spinner className="size-5 text-gold motion-reduce:animate-none" aria-hidden /> : <AcceptTerms terms={terms} />}
+      {terms === undefined ? <Spinner className="size-5 text-gold" aria-hidden /> : <AcceptTerms terms={terms} />}
     </div>
   );
 }

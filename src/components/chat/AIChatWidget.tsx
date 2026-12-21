@@ -14,6 +14,7 @@ import {
   type ChatExperienceProps,
 } from "@/components/chat/useChatSession";
 import type { ExternalBrowserTarget } from "@/lib/chat/external-browser";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 function ChatBrowserGate({
   browserUrl,
@@ -197,7 +198,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         className="flex h-[100dvh] items-center justify-center bg-background text-foreground"
       >
         <div
-          className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-gold"
+          className={`h-8 w-8 rounded-full border-2 border-border border-t-gold ${SPIN_CLASSES}`}
           role="status"
           aria-label="Loading"
         />

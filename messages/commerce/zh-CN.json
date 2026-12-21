@@ -2284,6 +2284,8 @@
         "working": "进行中…",
         "done": "已完成",
         "undone": "已撤销",
+        "putBack": "已恢复",
+        "redone": "已重做",
         "cancelled": "已取消",
         "expired": "已过期",
         "replaced": "已替换",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "以 {name} 的身份执行（所有者）",
         "titles": {
           "undo": "撤销 · {title}",
-          "undoDone": "已撤销 · {title}"
+          "undoDone": "已撤销 · {title}",
+          "redo": "重做 · {title}",
+          "redoDone": "已重做 · {title}"
         },
         "typedLabel": "输入以确认：{field}",
         "typedMatches": "一致。可以确认。",
@@ -2310,6 +2314,7 @@
           "cancel": "取消",
           "confirm": "确认",
           "confirmUndo": "确认撤销",
+          "confirmRedo": "确认重做",
           "keepCard": "保留卡片",
           "confirmCancel": "确认取消",
           "undo": "撤销",
@@ -2343,7 +2348,10 @@
         "until": "可撤销至 {date}",
         "checkRecent": "重试前请先查看“最近更改”。",
         "afterRun": "完成后即可撤销",
-        "redo": "在此后没有任何更改的情况下，重新应用该更改"
+        "redo": "在此后没有任何更改的情况下，重新应用该更改",
+        "redoRecorded": "重做也会被记录，并且可以撤销",
+        "putBackByRedo": "已撤销，之后通过重做恢复",
+        "putBackByUndo": "已撤销，之后通过撤销恢复"
       },
       "irreversible": {
         "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "已完成",
           "undone": "已撤销",
+          "putBack": "已恢复",
           "noUndo": "无法撤销",
           "cancelled": "已取消",
           "expired": "已过期",
@@ -2397,7 +2406,8 @@
           "waiting": "等你确认",
           "waitingOther": "等待中"
         },
-        "showUndo": "查看撤销记录"
+        "showUndo": "查看撤销记录",
+        "showRedo": "查看重做记录"
       },
       "noUndo": {
         "default": "无法撤销",

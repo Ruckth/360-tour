@@ -1,4 +1,4 @@
-import { Check, CircleCheck, Clock, History, Undo2, X, type LucideIcon } from "lucide-react";
+import { Check, CircleCheck, Clock, History, Redo2, Undo2, X, type LucideIcon } from "lucide-react";
 import { forwardRef, type ReactNode } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { askerName, formatInstant, formatWhen, noUndoText, reasonText, rowLabel, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
-import { minutesLeft, neverRan, type CardState } from "./card-state";
+import { minutesLeft, neverRan, newestLink, undoRoleOf, type CardState } from "./card-state";
 import { TaskIcon } from "./task-meta";
 
 /*
@@ -30,27 +30,34 @@ const BADGES: Record<CardState, { tone: Tone; label: string }> = {
   replaced: { tone: "muted", label: "replaced" },
   stale: { tone: "warning", label: "changed" },
   undone: { tone: "muted", label: "undone" },
+  // Undone, then a redo put its effect back: it reads as done, with no Undo of its own (undo the newest change instead).
+  "put-back": { tone: "success", label: "putBack" },
 };
+
+/** A card whose change ran and whose effect stands: done, or put back after an undo. */
+const RAN_AND_STANDS: ReadonlySet<CardState> = new Set<CardState>(["output-available", "put-back"]);
 
 export function CardHeader({ titleId, change, state, now, format }: {
   titleId: string; change: AskAiChange; state: CardState; now: number; format: CardFormat;
 }) {
   const { t } = format;
   const taskTitle = taskText(format, change.kind, "title");
-  const title = change.undoOf
-    ? t(state === "output-available" ? "card.titles.undoDone" : "card.titles.undo", { title: taskTitle })
-    : taskTitle;
+  // An undo card is titled Undo, a redo card (the undo of an undo) Redo; once it ran and its effect stands (done, or put
+  // back by a later link), Undone or Redone.
+  const role = undoRoleOf(change);
+  const stands = RAN_AND_STANDS.has(state);
+  const title = role ? t(`card.titles.${role}${stands ? "Done" : ""}`, { title: taskTitle }) : taskTitle;
   const highAsk = state === "approval-requested" && change.impact === "high" && !change.undoOf;
   const badge = BADGES[state];
   const label = highAsk
     ? t("badges.high")
     : badge.label === "expires"
       ? t("badges.expires", { minutes: minutesLeft(change, now) })
-      : state === "output-available" && change.undoOf ? t("badges.undone") : t(`badges.${badge.label}`);
+      : state === "output-available" && role ? t(role === "redo" ? "badges.redone" : "badges.undone") : t(`badges.${badge.label}`);
   return (
     <div className="flex items-start gap-2.5 border-b border-border px-3 py-2.5">
-      <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground", FINISHED.has(state) && "opacity-60", state === "output-available" && "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300")}>
-        {state === "output-available" ? (change.undoOf ? <Undo2 className="size-4" /> : <CircleCheck className="size-4" />) : <TaskIcon kind={change.kind} className="size-4" />}
+      <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground", FINISHED.has(state) && "opacity-60", stands && "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300")}>
+        {stands ? (role === "undo" ? <Undo2 className="size-4" /> : role === "redo" ? <Redo2 className="size-4" /> : <CircleCheck className="size-4" />) : <TaskIcon kind={change.kind} className="size-4" />}
       </span>
       <div className="min-w-0 flex-1">
         <h3 id={titleId} className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{title}</h3>
@@ -177,7 +184,7 @@ export const CardBanner = forwardRef<HTMLDivElement, {
 /** "Confirmed 14:03 by you": what replaces Confirm and Cancel once this person decided. */
 export const CardReceipt = forwardRef<HTMLParagraphElement, { change: AskAiChange; state: CardState; now: number; format: CardFormat }>(
   function CardReceipt({ change, state, now, format }, ref) {
-    if (!change.resolvedAt || (state !== "output-available" && state !== "undone" && state !== "output-denied")) return null;
+    if (change.resolvedAt === null || !hasReceipt(change, state)) return null;
     const key = state === "output-denied" ? "receipt.cancelled" : "receipt.confirmed";
     const by = change.mine ? format.t("receipt.you") : askerName(format, change.requesterName);
     const Icon = state === "output-denied" ? X : Check;
@@ -197,12 +204,19 @@ export function undoLineFor(change: AskAiChange, state: CardState, format: CardF
   if (neverRan(change, state)) return { Icon: X, text: t("undoLine.nothingRun") };
   if (state === "output-error") return { Icon: History, text: t("undoLine.checkRecent") };
   if (state === "undone") return { Icon: Undo2, text: t("undoLine.undone") };
+  // Undone, then put back: by a redo, or (deeper in the chain, on an undo card) by an undo of that redo.
+  if (state === "put-back") {
+    return newestLink(change)?.role === "undo" ? { Icon: Undo2, text: t("undoLine.putBackByUndo") } : { Icon: Redo2, text: t("undoLine.putBackByRedo") };
+  }
   if (refused) return null;
   if (state === "running") {
     return change.undo.kind === "none" ? { Icon: Check, text: noUndoText(format, change.kind) } : { Icon: Undo2, text: t("undoLine.afterRun") };
   }
-  // An undo card's own action is a redo: it puts the change back while nothing has changed since.
-  if (change.undoOf) return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.redo") } : null) : { Icon: Undo2, text: t("undoLine.undoRecorded") };
+  // An undo card's own action is a redo: it puts the change back while nothing has changed since. A redo card's own
+  // action is an undo again, worded like a change's.
+  const role = undoRoleOf(change);
+  if (role === "undo") return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.redo") } : null) : { Icon: Undo2, text: t("undoLine.undoRecorded") };
+  if (role === "redo") return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.reverseDone") } : null) : { Icon: Undo2, text: t("undoLine.redoRecorded") };
   if (change.undo.kind === "reverse") return { Icon: Undo2, text: t(done ? "undoLine.reverseDone" : "undoLine.reverse") };
   if (change.undo.kind === "until") {
     return { Icon: Clock, text: t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatInstant(change.undo.until, format) }) };
@@ -222,5 +236,5 @@ export function CardUndoLine({ line }: { line: NonNullable<ReturnType<typeof und
 
 /** Whether the receipt line shows ("Confirmed 14:03 by you"). */
 export function hasReceipt(change: AskAiChange, state: CardState): boolean {
-  return change.resolvedAt !== null && (state === "output-available" || state === "undone" || state === "output-denied");
+  return change.resolvedAt !== null && (state === "output-available" || state === "put-back" || state === "undone" || state === "output-denied");
 }

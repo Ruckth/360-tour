@@ -5,9 +5,10 @@ import type { MutationCtx, QueryCtx, StaffActor } from '../../auth/model';
 import { sha256 } from '../../shared/displayTokens';
 import { refuse } from '../../shared/refuse';
 import {
-  CHANGE_TTL_MS, canonicalJson, effectiveStatus, typedForm, typedMatches, undoEligibility,
-  type CardRow, type CardValue,
+  CHANGE_TTL_MS, canonicalJson, effectiveStatus, shownStatus, typedForm, typedMatches, undoEligibility,
+  type CardRow, type CardValue, type UndoChain,
 } from '../../shared/staffTasks';
+import { undoChainLookup } from './chain';
 import { limitPrepare } from './limits';
 import { resolveUnrun, settle, UNDO_REFUSAL_MESSAGES } from './lifecycle';
 import { canRunTask, TASKS, taskByKind, type AnyStaffTask, type TaskPreview } from './registry';
@@ -252,7 +253,7 @@ export async function prepareUndo(ctx: MutationCtx, actor: StaffActor,
   requireTaskAccess(task, actor);
   requireSourceAllowed(task, source);
   const eligible = undoEligibility(original, undoViewer(original, actor), Date.now());
-  if (!eligible.ok) refuse(eligible.reason, UNDO_REFUSAL_MESSAGES[eligible.reason]);
+  if (!eligible.ok) refuse(eligible.reason, eligible.reason === 'already_undone' ? await alreadyUndoneMessage(ctx, original) : UNDO_REFUSAL_MESSAGES[eligible.reason]);
   if (!task.reverse || !original.undo) refuse('irreversible', UNDO_REFUSAL_MESSAGES.irreversible);
   let scope = threadId;
   if (scope) await requireOwnThread(ctx, actor, scope);
@@ -260,6 +261,16 @@ export async function prepareUndo(ctx: MutationCtx, actor: StaffActor,
   await limitPrepare(ctx, actor, source);
   const preview = await task.reverse.preview(readOnlyCtx(ctx), actor, original.undo);
   return await insertCard(ctx, actor, task, { threadId: scope, source, input: { direction: 'reverse', undo: original.undo }, preview, undoOf: original._id });
+}
+
+/**
+ * The already_undone sentence, by the change's undo chain. The code stays already_undone (the change itself was undone),
+ * but once a later redo put its effect back, the AI must not tell the owner it is undone: name the newest change instead.
+ */
+async function alreadyUndoneMessage(ctx: QueryCtx, change: Change): Promise<string> {
+  const { latest, inPlace } = await undoChainLookup(ctx)(change);
+  if (!latest || !inPlace) return UNDO_REFUSAL_MESSAGES.already_undone;
+  return `This change was undone, then put back by a later ${latest.role}, so its effect is in place again. To take it off, undo the newest change (change_id ${latest.changeId}) instead.`;
 }
 
 // ---------- Outcome notes: what the next AI turn reads about each card ----------
@@ -280,11 +291,13 @@ function rowsText(rows: readonly CardRow[]) {
   return rows.map(row => `${row.label} ${row.before ? `${valueText(row.before)} → ` : ''}${valueText(row.value)}`).join(', ');
 }
 
-type NoteFields = Pick<Change, 'status' | 'expiresAt' | 'claimedAt' | 'progress' | 'undoneBy' | 'outcome' | 'result' | 'cancelReason' | 'refusal'>;
+type NoteFields = Pick<Change, 'status' | 'expiresAt' | 'claimedAt' | 'progress' | 'undoneBy' | 'outcome' | 'result' | 'cancelReason' | 'refusal'>
+  /** Its undo chain, when it was undone: a later redo may have put its effect back. */
+  & { undoChain?: Pick<UndoChain, 'latest' | 'inPlace'> };
 
 /** Model-facing text for a card's current state (plan v1.1 outcome notes). Pure: pass the clock. */
 export function outcomeNote(change: NoteFields, now: number): string {
-  switch (effectiveStatus(change, now)) {
+  switch (shownStatus(change, change.undoChain ?? null, now)) {
     case 'pending': return "Card shown to the owner; nothing has run yet. Don't say it is done.";
     case 'running': {
       const sofar = change.progress?.rows.length ? ` (so far: ${rowsText(change.progress.rows)})` : '';
@@ -292,6 +305,7 @@ export function outcomeNote(change: NoteFields, now: number): string {
     }
     case 'confirmed': return `Done: ${rowsText(change.result?.rows ?? []) || 'the change ran'}.`;
     case 'undone': return `This change ran (${rowsText(change.result?.rows ?? []) || 'done'}), then the owner undid it. Don't redo it unless they ask.`;
+    case 'put_back': return `This change ran (${rowsText(change.result?.rows ?? []) || 'done'}), was undone, then put back by ${change.undoChain?.latest?.role === 'undo' ? 'an undo' : 'a redo'}: its effect is in place again. To take it off, undo the newest change${change.undoChain?.latest ? ` (change_id ${change.undoChain.latest.changeId})` : ''}.`;
     case 'cancelled': return `The owner cancelled this change. Do not prepare it again unless they ask.${change.cancelReason ? ` Reason: ${change.cancelReason}` : ''}`;
     case 'expired': return 'The card expired before the owner confirmed it; nothing ran. Prepare it again only if they still want it.';
     case 'stale': return `Nothing ran: what the card showed changed before the owner confirmed (${change.refusal ?? 'changed_since'}). Look it up again before preparing a new card.`;

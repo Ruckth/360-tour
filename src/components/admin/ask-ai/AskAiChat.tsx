@@ -9,6 +9,7 @@ import { knownReasonText, taskText, useCardFormat, type CardFormat } from "@/lib
 import { cn } from "@/lib/utils";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange, AskAiTask } from "./ask-ai-types";
+import { undoRoleOf } from "./card-state";
 import { chatTimeline, openChoices, type ChatItem } from "./chat-timeline";
 import type { ChatMessage, ChatThread } from "./use-ask-ai-chat";
 
@@ -34,7 +35,8 @@ const itemKey = (item: ChatItem) => (item.type === "card" ? `card:${item.change.
 function arrivalText(item: ChatItem, format: CardFormat): string | null {
   if (item.type === "card") {
     const task = taskText(format, item.change.kind, "title");
-    return format.t("chat.newCard", { title: item.change.undoOf ? format.t("card.titles.undo", { title: task }) : task });
+    const role = undoRoleOf(item.change);
+    return format.t("chat.newCard", { title: role ? format.t(`card.titles.${role}`, { title: task }) : task });
   }
   return item.message.role === "assistant" ? `${format.t("chat.label")}: ${messageText(item.message, format)}` : null;
 }

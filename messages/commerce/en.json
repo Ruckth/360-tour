@@ -2284,6 +2284,8 @@
         "working": "Working…",
         "done": "Done",
         "undone": "Undone",
+        "putBack": "Put back",
+        "redone": "Redone",
         "cancelled": "Cancelled",
         "expired": "Expired",
         "replaced": "Replaced",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "Runs as {name} (Owner)",
         "titles": {
           "undo": "Undo · {title}",
-          "undoDone": "Undone · {title}"
+          "undoDone": "Undone · {title}",
+          "redo": "Redo · {title}",
+          "redoDone": "Redone · {title}"
         },
         "typedLabel": "Type the {field} to confirm",
         "typedMatches": "Matches. Confirm is on.",
@@ -2310,6 +2314,7 @@
           "cancel": "Cancel",
           "confirm": "Confirm",
           "confirmUndo": "Confirm undo",
+          "confirmRedo": "Confirm redo",
           "keepCard": "Keep card",
           "confirmCancel": "Confirm cancel",
           "undo": "Undo",
@@ -2343,7 +2348,10 @@
         "until": "Undo until {date}",
         "checkRecent": "Check Recent changes before trying again.",
         "afterRun": "Undo is available when it finishes",
-        "redo": "Puts the change back while nothing has changed since"
+        "redo": "Puts the change back while nothing has changed since",
+        "redoRecorded": "The redo is also recorded and can be undone",
+        "putBackByRedo": "Undone, then put back by a redo",
+        "putBackByUndo": "Undone, then put back by an undo"
       },
       "irreversible": {
         "resume_waiting_email": "No undo needed: this only restarts waiting emails."
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "Done",
           "undone": "Undone",
+          "putBack": "Put back",
           "noUndo": "No undo",
           "cancelled": "Cancelled",
           "expired": "Expired",
@@ -2397,7 +2406,8 @@
           "waiting": "Waiting for you",
           "waitingOther": "Waiting"
         },
-        "showUndo": "Show the undo"
+        "showUndo": "Show the undo",
+        "showRedo": "Show the redo"
       },
       "noUndo": {
         "default": "Cannot be undone",

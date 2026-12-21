@@ -1,4 +1,4 @@
-import type { CardRow, CardValue, StaffTaskOp, StaffTaskStatus } from "convex/shared/staffTasks";
+import type { CardRow, CardValue, StaffTaskOp, StaffTaskStatus, UndoChain } from "convex/shared/staffTasks";
 
 /*
  * What the Ask AI page shows. A card arrives from the server as label KEYS plus typed values, never English
@@ -53,6 +53,11 @@ export type AskAiChange = {
   undoOf: string | null;
   /** The change that undid this one. */
   undoneBy: string | null;
+  /**
+   * Its undo chain (the server's shared undoChainState): its own role (null, or an undo / a redo card), the newest
+   * undo or redo after it, and whether its effect is in place. A change a redo put back reads "Put back", not "Undone".
+   */
+  undoChain: UndoChain;
   undo: UndoPolicy;
   /** Whether this person may undo it now (the server's `undoEligibility`), and why not when they may not. */
   undoable: boolean;

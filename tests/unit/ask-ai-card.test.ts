@@ -26,7 +26,7 @@ function change(over: Partial<AskAiChange> = {}): AskAiChange {
     ],
     result: null, progress: null, progressAt: null, claimedAt: null,
     createdAt: AT, expiresAt: NOW + 7 * 60_000, resolvedAt: null, requesterName: "Narin", mine: true, source: "menu",
-    undoOf: null, undoneBy: null, undo: { kind: "none" }, undoable: false, undoRefusal: null,
+    undoOf: null, undoneBy: null, undoChain: { role: null, latest: null, inPlace: true }, undo: { kind: "none" }, undoable: false, undoRefusal: null,
     cancelReason: null, refusal: null, typed: null, args: null,
     ...over,
   };
@@ -297,6 +297,100 @@ describe("card states", () => {
     expect([state("pending"), state("running", { claimedAt: NOW - 1000 }), state("confirmed"), state("confirmed", { undoneBy: "x" }), state("cancelled"), state("failed"), state("expired"), state("replaced"), state("stale")]).toEqual([
       "approval-requested", "running", "output-available", "undone", "output-denied", "output-error", "expired", "replaced", "stale",
     ]);
+  });
+});
+
+describe("after a redo (A ← B undo ← C redo ← D undo of the redo)", () => {
+  const ran = { status: "confirmed" as const, resolvedAt: AT, result: [{ label: "resumedEmails", value: { type: "count" as const, count: 37 } }] };
+  /** A, put back by the redo C. */
+  const putBack = (over: Partial<AskAiChange> = {}) =>
+    reversible({ ...ran, undoneBy: "B", undoChain: { role: null, latest: { changeId: "C", role: "redo" }, inPlace: true }, ...over });
+
+  it("A reads as done again: not finished or dashed, the put-back line and receipt, no Undo, and a link to the redo", async () => {
+    const onOpen = vi.fn();
+    await card({ change: putBack(), onUndo: async () => {}, onOpen });
+    expect(group().dataset.state).toBe("put-back");
+    expect(group().className).not.toContain("border-dashed");
+    expect(group().className).toContain("border-emerald-200");
+    expect(text()).toContain("Put back");
+    expect(text()).toContain("Undone, then put back by a redo");
+    expect(text()).not.toContain("Nothing else to do");
+    expect(text()).toContain("Emails resumed37");
+    expect(document.querySelector('p[role="status"]')?.textContent).toBe("Confirmed 14:03 by you");
+    expect(labels()).toEqual(["Show the redo"]);
+    await click("Show the redo");
+    expect(onOpen).toHaveBeenCalledWith("C", button("Show the redo"));
+  });
+
+  it("without a way to open changes, A shows no link (and still no Undo)", async () => {
+    await card({ change: putBack(), onUndo: async () => {} });
+    expect(labels()).toEqual([]);
+    expect(text()).toContain("Undone, then put back by a redo");
+  });
+
+  it("B, the undo a redo reversed, keeps Undone and links the redo", async () => {
+    const onOpen = vi.fn();
+    await card({ change: reversible({ ...ran, undoOf: "A", undoneBy: "C", undoChain: { role: "undo", latest: { changeId: "C", role: "redo" }, inPlace: false } }), onUndo: async () => {}, onOpen });
+    expect(group().dataset.state).toBe("undone");
+    expect(group().className).toContain("border-dashed");
+    expect(text()).toContain("Undone");
+    expect(labels()).toEqual(["Show the redo"]);
+  });
+
+  it("C, the redo, is worded as a redo: Confirm redo, then Redone with an Undo", async () => {
+    const redo = { undoOf: "B", undoChain: { role: "redo" as const, latest: null, inPlace: true } };
+    await card({ change: reversible(redo), ...calls() });
+    expect(text()).toContain("Redo · Resume waiting email");
+    expect(labels()).toEqual(["Cancel", "Confirm redo"]);
+    expect(text()).toContain("The redo is also recorded and can be undone");
+    await card({ change: reversible({ ...redo, ...ran, undoable: true }), onUndo: async () => {} });
+    expect(text()).toContain("Redone · Resume waiting email");
+    expect(labels()).toEqual(["Undo"]);
+    expect(text()).toContain("Undo works while nobody else has changed this");
+  });
+
+  it("A undone again by D reads Undone and links D as the undo; B, put back by D, says an undo put it back", async () => {
+    const onOpen = vi.fn();
+    await card({ change: putBack({ undoChain: { role: null, latest: { changeId: "D", role: "undo" }, inPlace: false } }), onUndo: async () => {}, onOpen });
+    expect(group().dataset.state).toBe("undone");
+    expect(text()).toContain("Undone. Nothing else to do.");
+    await click("Show the undo");
+    expect(onOpen).toHaveBeenCalledWith("D", expect.any(HTMLElement));
+    await card({ change: reversible({ ...ran, undoOf: "A", undoneBy: "C", undoChain: { role: "undo", latest: { changeId: "D", role: "undo" }, inPlace: true } }), onOpen });
+    expect(group().dataset.state).toBe("put-back");
+    expect(text()).toContain("Undone, then put back by an undo");
+    expect(labels()).toEqual(["Show the undo"]);
+  });
+
+  it("B, put back by D, is titled as an undo that ran (Undone), not as one waiting to run", async () => {
+    const b = (undoChain: AskAiChange["undoChain"]) => reversible({ ...ran, undoOf: "A", undoneBy: "C", undoChain });
+    await card({ change: b({ role: "undo", latest: { changeId: "D", role: "undo" }, inPlace: true }), onOpen: () => {} });
+    expect(group().dataset.state).toBe("put-back");
+    expect(document.querySelector("h3")?.textContent).toBe("Undone · Resume waiting email");
+    expect(document.querySelector("h3")?.textContent).not.toMatch(/^Undo ·/);
+    expect(text()).toContain("Put back");
+    // The redo C, put back by a later undo of D, is likewise Redone.
+    await card({ change: reversible({ ...ran, undoOf: "B", undoneBy: "D", undoChain: { role: "redo", latest: { changeId: "E", role: "redo" }, inPlace: true } }), onOpen: () => {} });
+    expect(document.querySelector("h3")?.textContent).toBe("Redone · Resume waiting email");
+    // Before D, B is undone: it keeps the plain Undo title with the Undone badge.
+    await card({ change: b({ role: "undo", latest: { changeId: "C", role: "redo" }, inPlace: false }), onOpen: () => {} });
+    expect(document.querySelector("h3")?.textContent).toBe("Undo · Resume waiting email");
+  });
+
+  it("a chain too long to read whole (no newest link named) reads Undone and links the direct undo", async () => {
+    const onOpen = vi.fn();
+    await card({ change: putBack({ undoChain: { role: null, latest: null, inPlace: false } }), onUndo: async () => {}, onOpen });
+    expect(group().dataset.state).toBe("undone");
+    expect(text()).not.toContain("put back");
+    await click("Show the undo");
+    expect(onOpen).toHaveBeenCalledWith("B", expect.any(HTMLElement));
+  });
+
+  it("words the put-back card in Thai", async () => {
+    await card({ change: putBack(), onOpen: () => {} }, th, "th");
+    expect(text()).toContain("นำกลับมาแล้ว");
+    expect(text()).toContain("ย้อนกลับแล้ว จากนั้นนำกลับมาด้วยการทำซ้ำ");
+    expect(labels()).toEqual(["ดูการทำซ้ำ"]);
   });
 });
 

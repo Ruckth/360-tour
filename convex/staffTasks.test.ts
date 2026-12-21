@@ -16,7 +16,7 @@ import { changeViewValidator, type StaffTaskUndo } from './concierge/staffTasks/
 import { createHarness, fixedClock } from './testing/harness';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import type schema from './schema';
-import { CHANGE_TTL_MS, UNDO_WINDOW_MS, effectiveStatus, typedMatches, undoEligibility } from './shared/staffTasks';
+import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
 import { refuse } from './shared/refuse';
 
 type T = TestConvex<typeof schema>;
@@ -374,6 +374,127 @@ describe('Ask AI cards: undo', () => {
     await engine(owner).confirm(redo.changeId);
     expect(await limit(t)).toBe(2500);
     expect(await change(t, undo.changeId)).toMatchObject({ undoneBy: redo.changeId });
+  });
+
+  it('words each change by its effect through undo, redo and an undo of the redo: views, list_recent_changes and notes', async () => {
+    const { t, owner } = await setup();
+    const e = engine(owner);
+    const { threadId, messageId } = await newTurn(t, OWNER);
+    const view = async (id: Id<'staffTaskChanges'>) => (await owner.query(api.concierge.staffTasks.changes.get, { changeId: id }))!;
+    /** What the browser shows for a change: its status by effect, its chain, and whether Undo is open. */
+    const seen = async (id: Id<'staffTaskChanges'>) => {
+      const row = await view(id);
+      const undo = undoEligibility(row, { mine: row.mine, isOwner: true }, Date.now());
+      return { status: shownStatus(row, row.undoChain, Date.now()), chain: row.undoChain, undo: undo.ok ? 'available' : undo.reason };
+    };
+    /** What list_recent_changes tells the model about a change. */
+    const listed = async (id: Id<'staffTaskChanges'>) => {
+      const { changes } = JSON.parse(await t.query(internal.concierge.staffAssistantTurn.recentChanges, { threadId })) as { changes: Record<string, unknown>[] };
+      const found = changes.find(row => row.change_id === id)!;
+      return { status: found.status, newest: found.newest_undo_or_redo ?? null, undo: found.undo };
+    };
+    /** The note the next AI turn reads about a card in this thread. */
+    const note = async (id: Id<'staffTaskChanges'>) => {
+      const loaded = await t.query(internal.concierge.staffAssistantTurn.load, { threadId, messageId });
+      if (loaded.state !== 'ready') throw new Error(loaded.state);
+      return String(loaded.history.find(message => typeof message.content === 'string' && message.content.includes(id))?.content);
+    };
+    const link = (changeId: Id<'staffTaskChanges'>, role: 'undo' | 'redo') => ({ changeId, role });
+
+    // A runs.
+    const a = (await e.prepare({ percent: 2500 }, { threadId })).changeId;
+    await e.confirm(a);
+    expect(await seen(a)).toEqual({ status: 'confirmed', chain: { role: null, latest: null, inPlace: true }, undo: 'available' });
+
+    // B, the undo of A: a pending card is no link yet.
+    const b = (await e.undo(a, { threadId })).changeId;
+    expect((await seen(a)).chain).toEqual({ role: null, latest: null, inPlace: true });
+    await e.confirm(b);
+    expect(await limit(t)).toBe(1000);
+    expect(await seen(a)).toEqual({ status: 'undone', chain: { role: null, latest: link(b, 'undo'), inPlace: false }, undo: 'already_undone' });
+    expect(await seen(b)).toEqual({ status: 'confirmed', chain: { role: 'undo', latest: null, inPlace: true }, undo: 'available' });
+    expect(await listed(a)).toEqual({ status: 'undone', newest: { kind: 'undo', change_id: b }, undo: 'already_undone' });
+
+    // C, the redo (undo of B): A's effect is back, so A reads put back, never undone.
+    const c = (await e.undo(b, { threadId })).changeId;
+    await e.confirm(c);
+    expect(await limit(t)).toBe(2500);
+    expect(await seen(a)).toEqual({ status: 'put_back', chain: { role: null, latest: link(c, 'redo'), inPlace: true }, undo: 'already_undone' });
+    expect(await seen(b)).toEqual({ status: 'undone', chain: { role: 'undo', latest: link(c, 'redo'), inPlace: false }, undo: 'already_undone' });
+    expect(await seen(c)).toEqual({ status: 'confirmed', chain: { role: 'redo', latest: null, inPlace: true }, undo: 'available' });
+    expect(await listed(a)).toEqual({ status: 'put_back', newest: { kind: 'redo', change_id: c }, undo: 'already_undone' });
+    expect(await listed(b)).toEqual({ status: 'undone', newest: { kind: 'redo', change_id: c }, undo: 'already_undone' });
+    expect(await listed(c)).toEqual({ status: 'confirmed', newest: null, undo: 'available' });
+    expect(await note(a)).toContain(`was undone, then put back by a redo: its effect is in place again. To take it off, undo the newest change (change_id ${c}).`);
+    // The rule is unchanged (A itself was undone), but the sentence the AI reads says A is in effect and names the redo.
+    await expect(e.undo(a)).rejects.toEqual(expect.objectContaining({ data: expect.objectContaining({
+      code: 'already_undone', message: expect.stringContaining(`put back by a later redo, so its effect is in place again. To take it off, undo the newest change (change_id ${c})`),
+    }) }));
+
+    // D, the undo of the redo: A's effect is off again, and its newest link is D, an undo.
+    const d = (await e.undo(c, { threadId })).changeId;
+    expect((await seen(a)).status).toBe('put_back');
+    await e.confirm(d);
+    expect(await limit(t)).toBe(1000);
+    expect(await seen(a)).toEqual({ status: 'undone', chain: { role: null, latest: link(d, 'undo'), inPlace: false }, undo: 'already_undone' });
+    expect(await seen(b)).toEqual({ status: 'put_back', chain: { role: 'undo', latest: link(d, 'undo'), inPlace: true }, undo: 'already_undone' });
+    expect(await seen(c)).toEqual({ status: 'undone', chain: { role: 'redo', latest: link(d, 'undo'), inPlace: false }, undo: 'already_undone' });
+    expect(await seen(d)).toEqual({ status: 'confirmed', chain: { role: 'undo', latest: null, inPlace: true }, undo: 'available' });
+    expect(await listed(a)).toEqual({ status: 'undone', newest: { kind: 'undo', change_id: d }, undo: 'already_undone' });
+    expect(await note(a)).toContain('then the owner undid it');
+    expect(await note(b)).toContain(`was undone, then put back by an undo: its effect is in place again. To take it off, undo the newest change (change_id ${d}).`);
+    // A is off again: the plain sentence.
+    await expect(e.undo(a)).rejects.toEqual(expect.objectContaining({ data: { code: 'already_undone', message: 'This change was already undone. Undo the newest change instead.' } }));
+    // Recent changes carries the same chain on each row.
+    const { page } = await owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 10, cursor: null } });
+    expect(page.map(row => [row._id, row.undoChain.latest?.changeId ?? null, row.undoChain.inPlace])).toEqual([[d, null, true], [c, d, false], [b, d, true], [a, d, false]]);
+  });
+
+  it('reads a chain longer than UNDO_CHAIN_MAX with the plain labels: never put back, never a redo', async () => {
+    const { t, owner } = await setup();
+    const e = engine(owner);
+    const { threadId, messageId } = await newTurn(t, OWNER);
+    const a = (await e.prepare({ percent: 2500 }, { threadId })).changeId;
+    await e.confirm(a);
+    // Links L1…Ln below A, each the confirmed undo of the one above. Older than A, so A stays first in list_recent_changes.
+    const links: Id<'staffTaskChanges'>[] = [];
+    const extend = (count: number) => t.run(async ctx => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(a))!;
+      void _id; void _creationTime;
+      for (let index = 0; index < count; index++) {
+        const above = links[links.length - 1] ?? a;
+        const link = await ctx.db.insert('staffTaskChanges', { ...base, undoOf: above, undoneBy: undefined, createdAt: base.createdAt - links.length - 1 });
+        await ctx.db.patch(above, { undoneBy: link });
+        links.push(link);
+      }
+    });
+    const view = async (id: Id<'staffTaskChanges'>) => {
+      const row = (await owner.query(api.concierge.staffTasks.changes.get, { changeId: id }))!;
+      return { status: shownStatus(row, row.undoChain, Date.now()), chain: row.undoChain };
+    };
+    const listed = async (id: Id<'staffTaskChanges'>) => {
+      const { changes } = JSON.parse(await t.query(internal.concierge.staffAssistantTurn.recentChanges, { threadId })) as { changes: Record<string, unknown>[] };
+      const found = changes.find(row => row.change_id === id)!;
+      return { status: found.status, newest: found.newest_undo_or_redo ?? null };
+    };
+
+    // Exactly UNDO_CHAIN_MAX (an even number) links: read whole, so A is put back by the redo at the end.
+    await extend(UNDO_CHAIN_MAX);
+    expect(await view(a)).toEqual({ status: 'put_back', chain: { role: null, latest: { changeId: links[UNDO_CHAIN_MAX - 1], role: 'redo' }, inPlace: true } });
+
+    // Two more (still even): past the cap the parity is not known, so A reads Undone with no named newest link (the
+    // browser then links the direct undo), and list_recent_changes names none either.
+    await extend(2);
+    expect(await view(a)).toEqual({ status: 'undone', chain: { role: null, latest: null, inPlace: false } });
+    expect(await listed(a)).toEqual({ status: 'undone', newest: null });
+    const loaded = await t.query(internal.concierge.staffAssistantTurn.load, { threadId, messageId });
+    if (loaded.state !== 'ready') throw new Error(loaded.state);
+    const note = String(loaded.history.find(message => typeof message.content === 'string' && message.content.includes(a))?.content);
+    expect(note).not.toContain('put back');
+    // A link whose way up is cut off is an undo, whatever its depth; one read whole up and down keeps its real role.
+    expect(await view(links[UNDO_CHAIN_MAX])).toEqual({ status: 'undone', chain: { role: 'undo', latest: null, inPlace: false } });
+    expect(await view(links[UNDO_CHAIN_MAX + 1])).toEqual({ status: 'confirmed', chain: { role: 'undo', latest: null, inPlace: true } });
+    expect(await view(links[UNDO_CHAIN_MAX - 1])).toEqual({ status: 'put_back', chain: { role: 'redo', latest: { changeId: links[UNDO_CHAIN_MAX + 1], role: 'redo' }, inPlace: true } });
   });
 
   it('refuses an undo once the record changed since, at prepare and at Confirm', async () => {

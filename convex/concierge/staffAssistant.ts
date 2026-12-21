@@ -6,7 +6,7 @@ import { staffMutation, staffQuery, type MutationCtx } from '../auth/model';
 import { flags } from '../lib/env';
 import { refuse } from '../shared/refuse';
 import { MAX_MESSAGE_CHARS, TURN_STALE_MS, assistantNotice, threadTitle, turnPending } from '../shared/staffAssistant';
-import { changeView, nameLookup } from './staffTasks/changes';
+import { changeView, viewLookups } from './staffTasks/changes';
 import { limitMessage } from './staffTasks/limits';
 import { changeViewValidator } from './staffTasks/validators';
 
@@ -87,7 +87,7 @@ export const thread = staffQuery({
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(MESSAGES_SHOWN);
     const changes = await ctx.db.query('staffTaskChanges')
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(CARDS_SHOWN);
-    const nameOf = nameLookup(ctx);
+    const lookups = viewLookups(ctx, changes);
     return {
       _id: row._id,
       title: row.title,
@@ -96,7 +96,7 @@ export const thread = staffQuery({
         _id: message._id, role: message.role, text: message.text, createdAt: message.createdAt,
         notice: message.notice ?? null, choices: message.choices ?? null, changeId: message.changeId ?? null,
       })),
-      changes: await Promise.all(changes.reverse().map(change => changeView(change, ctx.staff, nameOf))),
+      changes: await Promise.all(changes.reverse().map(change => changeView(change, ctx.staff, lookups))),
     };
   },
 });

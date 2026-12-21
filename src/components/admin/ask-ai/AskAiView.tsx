@@ -129,8 +129,9 @@ function AskAiPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const viewing = useAskAiChange(viewingId, now);
   const format = useCardFormat();
-  // Where "Back" returns to: the pane and the button that opened the change.
-  const returnTo = useRef<{ pane: Pane; opener: HTMLElement | null }>({ pane: "cards", opener: null });
+  // Where "Back" returns to: the pane, the button that opened the change, and the card that button was on (a chat
+  // card's button is drawn again when the chat comes back, so focus finds it there).
+  const returnTo = useRef<{ pane: Pane; opener: HTMLElement | null; card: string | null }>({ pane: "cards", opener: null, card: null });
   const refocusOpener = useRef(false);
   const menuOpen = useRef(false);
   useEffect(() => {
@@ -152,9 +153,12 @@ function AskAiPage() {
     setFocusId(id);
   }
 
-  /** Shows one change (the undo of an undone change) on top of the cards, whatever its age. */
+  /**
+   * Shows one change (the newest undo or redo of an undone or put-back change) on top of the cards, whatever its age. A
+   * link on the opened change itself moves along its chain; Back still returns to where the first one was opened.
+   */
   function openChange(id: string, opener: HTMLElement) {
-    returnTo.current = { pane, opener };
+    if (viewingId === null) returnTo.current = { pane, opener, card: opener.closest<HTMLElement>('[role="group"][data-change]')?.dataset.change ?? null };
     setViewingId(id);
     setFocusId(id);
     setPane("cards");
@@ -169,7 +173,8 @@ function AskAiPage() {
   useEffect(() => {
     if (viewingId === null && refocusOpener.current) {
       refocusOpener.current = false;
-      returnTo.current.opener?.focus();
+      const { opener, card } = returnTo.current;
+      (opener?.isConnected ? opener : card ? document.querySelector<HTMLElement>(`[role="group"][data-change="${CSS.escape(card)}"] [data-opens]`) : null)?.focus();
     }
   }, [viewingId, pane]);
 
@@ -236,6 +241,7 @@ function AskAiPage() {
         onUndo={() => undo(change)}
         onEdit={change.kind in TASK_FORMS ? () => openMenu(change) : undefined}
         onAskAgain={() => askAgain(change)}
+        onOpen={openChange}
       />
     );
   }

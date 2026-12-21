@@ -2284,6 +2284,8 @@
         "working": "Läuft…",
         "done": "Erledigt",
         "undone": "Rückgängig gemacht",
+        "putBack": "Wiederhergestellt",
+        "redone": "Wiederholt",
         "cancelled": "Abgebrochen",
         "expired": "Abgelaufen",
         "replaced": "Ersetzt",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "Läuft als {name} (Inhaber)",
         "titles": {
           "undo": "Rückgängig · {title}",
-          "undoDone": "Rückgängig gemacht · {title}"
+          "undoDone": "Rückgängig gemacht · {title}",
+          "redo": "Wiederholen · {title}",
+          "redoDone": "Wiederholt · {title}"
         },
         "typedLabel": "Zur Bestätigung eingeben: {field}",
         "typedMatches": "Stimmt überein. Bestätigen ist aktiv.",
@@ -2310,6 +2314,7 @@
           "cancel": "Abbrechen",
           "confirm": "Bestätigen",
           "confirmUndo": "Rückgängig bestätigen",
+          "confirmRedo": "Wiederholen bestätigen",
           "keepCard": "Karte behalten",
           "confirmCancel": "Abbruch bestätigen",
           "undo": "Rückgängig",
@@ -2343,7 +2348,10 @@
         "until": "Rückgängig bis {date}",
         "checkRecent": "Vor einem neuen Versuch bitte „Letzte Änderungen“ ansehen.",
         "afterRun": "Rückgängig ist möglich, sobald es fertig ist",
-        "redo": "Stellt die Änderung wieder her, solange sich seitdem nichts geändert hat"
+        "redo": "Stellt die Änderung wieder her, solange sich seitdem nichts geändert hat",
+        "redoRecorded": "Das Wiederholen wird ebenfalls erfasst und lässt sich rückgängig machen",
+        "putBackByRedo": "Rückgängig gemacht, dann durch Wiederholen wiederhergestellt",
+        "putBackByUndo": "Rückgängig gemacht, dann durch Rückgängigmachen wiederhergestellt"
       },
       "irreversible": {
         "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "Erledigt",
           "undone": "Rückgängig gemacht",
+          "putBack": "Wiederhergestellt",
           "noUndo": "Kein Rückgängig",
           "cancelled": "Abgebrochen",
           "expired": "Abgelaufen",
@@ -2397,7 +2406,8 @@
           "waiting": "Wartet auf Sie",
           "waitingOther": "Wartet"
         },
-        "showUndo": "Rückgängig-Karte anzeigen"
+        "showUndo": "Rückgängig-Karte anzeigen",
+        "showRedo": "Wiederholen-Karte anzeigen"
       },
       "noUndo": {
         "default": "Nicht rückgängig zu machen",

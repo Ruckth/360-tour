@@ -9,6 +9,7 @@ import { flags } from '../../lib/env';
 import { refuse } from '../../shared/refuse';
 import { ownsThread, SUPERSEDED_TURN } from '../../shared/staffAssistant';
 import { UNDO_WINDOW_MS } from '../../shared/staffTasks';
+import { undoChainLookup } from './chain';
 import { cancelChange, confirmChange, prepareChange, prepareUndo as prepareUndoChange } from './engine';
 import { staffTaskRequest } from './registry';
 import { changeResolutionValidator, changeViewValidator, preparedCardValidator, type ChangeView } from './validators';
@@ -35,6 +36,11 @@ export function nameLookup(ctx: QueryCtx) {
   };
 }
 
+/** The per-query lookups changeView uses. Pass the rows the query already loaded, so the chain walk reuses them. */
+export function viewLookups(ctx: QueryCtx, known: Iterable<Doc<'staffTaskChanges'>> = []) {
+  return { nameOf: nameLookup(ctx), chainOf: undoChainLookup(ctx, known) };
+}
+
 /**
  * High impact: the row the person types again and the value they must type. Shown on the card already, so
  * not secret; Confirm compares it again on the server.
@@ -52,9 +58,9 @@ function typedSpec(change: Doc<'staffTaskChanges'>) {
  * unknown). `args`: a forward card's stored args, so Edit and Ask again can pre-fill the task form (null on
  * an undo card, which links its original through `undoOf`). Undo: the browser runs the shared
  * undoEligibility on this view with `{ mine, isOwner }` and its own clock to show the Undo action; the
- * server enforces it again.
+ * server enforces it again. `undoChain` lets it word a change by its effect (shownStatus: "Put back" after a redo).
  */
-export async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, nameOf: ReturnType<typeof nameLookup>): Promise<ChangeView> {
+export async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffActor, { nameOf, chainOf }: ReturnType<typeof viewLookups>): Promise<ChangeView> {
   return {
     _id: change._id, _creationTime: change._creationTime,
     threadId: change.threadId, kind: change.kind, op: change.op, source: change.source, card: change.card,
@@ -69,6 +75,7 @@ export async function changeView(change: Doc<'staffTaskChanges'>, actor: StaffAc
     mine: change.requesterTokenIdentifier === actor.tokenIdentifier,
     // Whether (and until when) the change can be reversed; the payload itself stays on the server.
     undo: change.undo ? (change.undo.until === undefined ? {} : { until: change.undo.until }) : null,
+    undoChain: await chainOf(change),
   };
 }
 
@@ -120,7 +127,7 @@ export const get = staffQuery({
   returns: v.union(changeViewValidator, v.null()),
   handler: async (ctx, { changeId }) => {
     const change = await ctx.db.get(changeId);
-    return change ? await changeView(change, ctx.staff, nameLookup(ctx)) : null;
+    return change ? await changeView(change, ctx.staff, viewLookups(ctx)) : null;
   },
 });
 
@@ -141,10 +148,10 @@ export const recent = staffQuery({
       .order('desc')
       .paginate({ ...paginationOpts, numItems: Math.max(1, Math.min(paginationOpts.numItems, RECENT_PAGE_MAX)) });
     const inWindow = result.page.filter(change => change.createdAt >= since);
-    const nameOf = nameLookup(ctx);
+    const lookups = viewLookups(ctx, result.page);
     return {
       ...result,
-      page: await Promise.all(inWindow.map(change => changeView(change, ctx.staff, nameOf))),
+      page: await Promise.all(inWindow.map(change => changeView(change, ctx.staff, lookups))),
       // Newest first: once one row is older than the window, every later row is too.
       isDone: result.isDone || inWindow.length < result.page.length,
     };

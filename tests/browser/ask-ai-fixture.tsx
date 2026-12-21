@@ -1,3 +1,4 @@
+import { UNDO_CHAIN_MAX, undoChainState } from "convex/shared/staffTasks";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { IntlProvider } from "use-intl";
 import { createRoot } from "react-dom/client";
@@ -22,6 +23,7 @@ import "@/app.css";
  *                  reply after a short wait: a question with quick replies when it mentions a SKU, otherwise a card.
  *                  A phone tab bar is drawn at the bottom, as in the admin shell.
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
+ *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
  *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
  */
 const params = new URLSearchParams(location.search);
@@ -57,7 +59,7 @@ function make(over: Partial<AskAiChange> = {}): AskAiChange {
     ],
     result: null, progress: null, progressAt: null, claimedAt: null,
     createdAt, expiresAt: createdAt + 10 * MIN, resolvedAt: null, requesterName: "Narin", mine: true, source: "menu",
-    undoOf: null, undoneBy: null, undo: reversible ? { kind: "reverse" } : { kind: "none" },
+    undoOf: null, undoneBy: null, undoChain: { role: null, latest: null, inPlace: true }, undo: reversible ? { kind: "reverse" } : { kind: "none" },
     undoable: false, undoRefusal: null, cancelReason: null, refusal: null, typed: null, args: null, ...over,
   };
 }
@@ -107,6 +109,36 @@ if (params.get("scenario") === "long") {
     make({ id: "fx-long-old", status: "confirmed", createdAt: earlier - 5 * MIN, resolvedAt: earlier, undoneBy: "fx-long-undo", requesterName: owner, mine: false }),
   );
 }
+
+/*
+ * scenario=redo: A ran, B undid it, C (the undo of B) redid it, so A's effect is back in place. Undoing C takes it off
+ * again. Each change's chain is worked out from the store at read time (withChain), as the server does.
+ */
+if (params.get("scenario") === "redo") {
+  const at = now - 12 * MIN;
+  const ran = { status: "confirmed" as const, resolvedAt: at, undo: { kind: "reverse" as const }, result: [{ label: "resumedEmails", value: { type: "count" as const, count: 37 } }] };
+  store.push(
+    make({ id: "fx-a", ...ran, undoneBy: "fx-b" }),
+    make({ id: "fx-b", ...ran, undoOf: "fx-a", undoneBy: "fx-c" }),
+    make({ id: "fx-c", ...ran, undoOf: "fx-b", undoable: true }),
+  );
+}
+
+/** A change with its undo chain from the store, by the shared rule the server's change view uses. */
+function withChain(change: AskAiChange): AskAiChange {
+  const byId = (id: string | null) => store.find((candidate) => candidate.id === id);
+  let depth = 0;
+  for (let up = change.undoOf; up && depth <= UNDO_CHAIN_MAX; depth++) up = byId(up)?.undoOf ?? null;
+  const links: { _id: string; status: ChangeStatus }[] = [];
+  for (let next = change.undoneBy; next && links.length <= UNDO_CHAIN_MAX;) {
+    const link = byId(next);
+    if (!link) break;
+    links.push({ _id: link.id, status: link.status });
+    next = link.undoneBy;
+  }
+  return { ...change, undoChain: undoChainState(depth, links) };
+}
+const view = (change: AskAiChange) => serverView(withChain(change));
 
 // ---------- The chat (chat=1) ----------
 
@@ -179,10 +211,10 @@ const settle = (id: string, status: ChangeStatus, over: Partial<AskAiChange> = {
 
 registerFixtureFunctions({
   queries: {
-    "concierge/staffTasks/changes:recent": () => [...store].sort((a, b) => b.createdAt - a.createdAt).map(serverView),
+    "concierge/staffTasks/changes:recent": () => [...store].sort((a, b) => b.createdAt - a.createdAt).map(view),
     "concierge/staffTasks/changes:get": (args) => {
       const found = store.find((change) => change.id === (args as { changeId: string }).changeId);
-      return found ? serverView(found) : null;
+      return found ? view(found) : null;
     },
     "concierge/staffTasks/catalog:list": () => [task],
     "concierge/staffAssistant:status": () => ({ chatEnabled: chatOn }),
@@ -190,7 +222,7 @@ registerFixtureFunctions({
       const found = threads.find((thread) => thread._id === (args as { threadId: string }).threadId);
       return found ? {
         _id: found._id, title: found.title, pendingSince: found.pendingSince, messages: [...found.messages],
-        changes: store.filter((change) => change.threadId === found._id).map(serverView),
+        changes: store.filter((change) => change.threadId === found._id).map(view),
       } : null;
     },
   },

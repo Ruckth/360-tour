@@ -2284,6 +2284,8 @@
         "working": "In corso…",
         "done": "Fatto",
         "undone": "Annullato",
+        "putBack": "Ripristinato",
+        "redone": "Ripetuto",
         "cancelled": "Annullata",
         "expired": "Scaduta",
         "replaced": "Sostituita",
@@ -2299,7 +2301,9 @@
         "runsAsOther": "Viene eseguita a nome di {name} (titolare)",
         "titles": {
           "undo": "Annulla · {title}",
-          "undoDone": "Annullato · {title}"
+          "undoDone": "Annullato · {title}",
+          "redo": "Ripeti · {title}",
+          "redoDone": "Ripetuto · {title}"
         },
         "typedLabel": "Digita per confermare: {field}",
         "typedMatches": "Corrisponde. Conferma è attivo.",
@@ -2310,6 +2314,7 @@
           "cancel": "Annulla scheda",
           "confirm": "Conferma",
           "confirmUndo": "Conferma annullamento",
+          "confirmRedo": "Conferma ripetizione",
           "keepCard": "Tieni la scheda",
           "confirmCancel": "Conferma annullamento scheda",
           "undo": "Annulla modifica",
@@ -2343,7 +2348,10 @@
         "until": "Annullabile fino al {date}",
         "checkRecent": "Controlla «Modifiche recenti» prima di riprovare.",
         "afterRun": "Si può annullare quando ha finito",
-        "redo": "Ripristina la modifica finché nulla è cambiato da allora"
+        "redo": "Ripristina la modifica finché nulla è cambiato da allora",
+        "redoRecorded": "Anche la ripetizione viene registrata e può essere annullata",
+        "putBackByRedo": "Annullato, poi ripristinato con una ripetizione",
+        "putBackByUndo": "Annullato, poi ripristinato con un annullamento"
       },
       "irreversible": {
         "resume_waiting_email": "Nessun annullamento necessario: riavvia solo le email in attesa."
@@ -2388,6 +2396,7 @@
         "status": {
           "done": "Fatto",
           "undone": "Annullato",
+          "putBack": "Ripristinato",
           "noUndo": "Non annullabile",
           "cancelled": "Annullata",
           "expired": "Scaduta",
@@ -2397,7 +2406,8 @@
           "waiting": "In attesa di te",
           "waitingOther": "In attesa"
         },
-        "showUndo": "Mostra l’annullamento"
+        "showUndo": "Mostra l’annullamento",
+        "showRedo": "Mostra la ripetizione"
       },
       "noUndo": {
         "default": "Non si può annullare",
