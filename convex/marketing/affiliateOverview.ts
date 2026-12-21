@@ -10,6 +10,7 @@ import { AFFILIATE_LIMIT } from './affiliateRead';
 import { creditLines } from './private/ledgerLines';
 import { partnerOwed } from './private/partnerOwed';
 import { programmeAt } from './private/programme';
+import { reviewWaitingCount } from './private/reviewQueue';
 
 /**
  * Marketing › Affiliates › Overview: what partners and guest invites sold in a resort
@@ -40,24 +41,16 @@ function monthRange(month: string) {
 /** A partner's share of the period: what their guests paid (collected, net of refunds) and how many sales. */
 type PartnerTotals = { sales: number; bookings: number };
 
-/** The badge counts this many at most ("99+"): it shows on every Marketing page. */
-const BADGE_CAP = 99;
-
 /**
- * How many referrals wait for a decision: the Overview's "N bookings need a decision", small enough for
- * the Marketing nav and the Review tab badge. With the programme on, credits in Review; off, today's
- * pending credits. `more`: at least `count` + 1.
+ * How many referrals wait for a decision, for the Marketing nav and Review tab badges and the Overview's
+ * "N bookings need a decision": `reviewWaitingCount`, the same count and cap ("99+") Today shows.
+ * `more`: at least `count` + 1. None while the programme is off.
  */
 export const needsDecision = marketingQuery({
   permission: 'view',
   args: {},
   returns: v.object({ count: v.number(), more: v.boolean() }),
-  handler: async ctx => {
-    const rows = flags.affiliateProgramme()
-      ? await ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'review')).take(BADGE_CAP + 1)
-      : await ctx.db.query('affiliateCredits').withIndex('by_state', q => q.eq('state', 'pending')).take(BADGE_CAP + 1);
-    return { count: Math.min(rows.length, BADGE_CAP), more: rows.length > BADGE_CAP };
-  },
+  handler: ctx => reviewWaitingCount(ctx),
 });
 
 export const overview = marketingQuery({
@@ -76,13 +69,14 @@ export const overview = marketingQuery({
       ctx.db.query('affiliateCredits')
         .withIndex('by_creation_time', q => q.gte('_creationTime', range.from).lt('_creationTime', range.to))
         .take(READ + 1),
-      inStage('on_hold'), inStage('payable'), inStage('review'), inStage('tracked'),
+      // The badges' count and cap, so Overview, the nav, the Review tab and Today agree.
+      inStage('on_hold'), inStage('payable'), reviewWaitingCount(ctx), inStage('tracked'),
       releasedIn('payable'), releasedIn('paid'),
       ctx.db.query('marketingAffiliates').take(AFFILIATE_LIMIT + 1),
       // Own rates as they stand now (the Top partners badge).
       programmeAt(ctx, Date.now()),
     ]);
-    const windows = [sold, onHold, payable, review, tracked, released, releasedPaid];
+    const windows = [sold, onHold, payable, tracked, released, releasedPaid];
     let partial = windows.some(rows => rows.length > READ) || partners.length > AFFILIATE_LIMIT;
     const within = (rows: Credit[]) => rows.slice(0, READ);
     const bounded = <T,>(rows: T[], limit: number) => {
@@ -153,7 +147,7 @@ export const overview = marketingQuery({
       owed,
       guestCredit,
       guestReleased: guestReleased.length,
-      needsDecision: { review: Math.min(review.length, READ), prepicked },
+      needsDecision: { review: review.count, prepicked },
       partners: partners.slice(0, AFFILIATE_LIMIT).filter(partner => partner.status !== 'archived').length,
       top,
       partial,

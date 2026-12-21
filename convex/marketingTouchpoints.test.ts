@@ -3,7 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { reviewWaitingCount } from './marketing/private/reviewQueue';
+import { REVIEW_WAITING_READ, reviewWaitingCount } from './marketing/private/reviewQueue';
 import schema from './schema';
 import {
 	codeMatches, couponEndsWithin, couponShareableOn, linkMatches, marketingSearchText, staffMaySendCoupon, staffMaySendLink,
@@ -197,6 +197,37 @@ describe('marketing touchpoints', () => {
 		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
 		expect(await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY })).toMatchObject({ referralsToDecide: 0 });
 		expect(await s.t.run(ctx => reviewWaitingCount(ctx))).toEqual({ count: 0, more: false });
+	});
+
+	it('gives Today, the nav and Review tab badges and Overview one count, "99+" past its cap', async () => {
+		const s = await setup();
+		const review = (from: number, count: number) => s.t.run(async ctx => {
+			for (let index = from; index < from + count; index++) {
+				await ctx.db.insert('affiliateCredits', {
+					sourceKey: `booking:${index}`, snapshot: { capturedAt: 0, candidates: [], flags: [] }, state: 'pending', eligibleNet: 0, approvedNet: 0, eligible: true,
+					revision: 1, createdAt: 0, updatedAt: 0, programVersion: 0, stage: 'review', payee: { kind: 'partner', affiliateId: s.affiliateId },
+				});
+			}
+		});
+		const everywhere = async () => {
+			const badge = await s.viewer.query(api.marketing.affiliateOverview.needsDecision, {});
+			const today = await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY });
+			const overview = await s.owner.query(api.marketing.affiliateOverview.overview, { month: '2027-04' });
+			return {
+				badge,
+				today: { count: today.referralsToDecide, more: today.referralsCapped },
+				overview: overview.enabled ? overview.needsDecision.review : null,
+			};
+		};
+
+		await review(0, REVIEW_WAITING_READ);
+		expect(await everywhere()).toEqual({ badge: { count: 99, more: false }, today: { count: 99, more: false }, overview: 99 });
+		await review(REVIEW_WAITING_READ, 1);
+		expect(await everywhere()).toEqual({ badge: { count: 99, more: true }, today: { count: 99, more: true }, overview: 99 });
+
+		// Off, nothing waits anywhere (Overview shows the programme as off).
+		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
+		expect(await everywhere()).toEqual({ badge: { count: 0, more: false }, today: { count: 0, more: false }, overview: null });
 	});
 
 	it('reads the newest active coupons for "coupons ending" and says when there were more', async () => {

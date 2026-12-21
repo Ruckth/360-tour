@@ -134,7 +134,11 @@ function ProgrammeOverview({
   const month = monthLabel(o.month);
   const shortMonth = month.split(" ")[0] ?? month;
   const typeName = (id: string | null) => settings.partners.types.find((type) => type.id === id)?.name ?? null;
-  const { review, prepicked } = o.needsDecision;
+  const { prepicked } = o.needsDecision;
+  // The badges' query ("99+" past its cap), so this line and the badges show one number.
+  const waiting = useQuery(api.marketing.affiliateOverview.needsDecision, {});
+  const review = waiting?.count ?? o.needsDecision.review;
+  const reviewTitle = waiting?.more ? `${review}+ bookings need a decision` : `${plural(review, "booking")} need${review === 1 ? "s" : ""} a decision`;
 
   return (
     <section className="grid gap-4" aria-label="Programme overview">
@@ -175,7 +179,7 @@ function ProgrammeOverview({
             tone={review ? "warning" : undefined}
             onClick={onReview}
             leading={<AlertTriangle className="size-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />}
-            title={review ? `${plural(review, "booking")} need${review === 1 ? "s" : ""} a decision` : `${plural(prepicked, "booking")} picked automatically`}
+            title={review ? reviewTitle : `${plural(prepicked, "booking")} picked automatically`}
             subtitle={review && prepicked ? `${prepicked} more picked automatically · check them in Review` : review ? "Two claim one sale, or a possible self-invite" : "Your claim order chose who gets them · check them in Review"}
             meta={<ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />}
           />

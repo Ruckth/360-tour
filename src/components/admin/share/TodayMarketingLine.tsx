@@ -10,7 +10,7 @@ import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
 
 const linkClass = "inline-flex min-h-11 items-center font-semibold underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm";
 
-/** "2 referrals to decide", "1000+ referrals to decide". */
+/** "2 referrals to decide", "99+ referrals to decide". */
 export function referralsText(count: number, capped = false) {
   return `${count}${capped ? "+" : ""} ${count === 1 && !capped ? "referral" : "referrals"} to decide`;
 }

@@ -436,6 +436,18 @@ it("Review tab counts the referrals that need a decision", async () => {
   expect(document.querySelector('[data-slot="count-badge"]')).toBeNull();
 });
 
+it("Overview's decision line shows the badges' count, 99+ past the cap", async () => {
+  screenData();
+  backend.results.set("marketing/affiliateOverview:needsDecision", { count: 99, more: true });
+  await show();
+  const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"], a, button')].find((item) => item.textContent?.startsWith("Review"))!;
+  expect(tab.querySelector('[data-slot="count-badge"]')?.getAttribute("data-count")).toBe("99+");
+  expect(rowFor("99+ bookings need a decision")).toBeDefined();
+  backend.results.set("marketing/affiliateOverview:needsDecision", { count: 1, more: false });
+  await show();
+  expect(rowFor("1 booking needs a decision")).toBeDefined();
+});
+
 it("Settings: a money row needs a reason, saves with its start date, shows as planned with ×, and Undo undoes it", async () => {
   screenData();
   const save = mutation("marketing/program:save");
