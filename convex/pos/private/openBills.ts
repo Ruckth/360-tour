@@ -176,15 +176,16 @@ export const blockedBill = (bill: Pick<UnpaidBill, 'state'>) => bill.state !== '
  * The customer's latest 20 open bills, each priced and checked as Checkout would (openBillDue), for
  * `actor` (planned at manager level) on the resort date `today`. One reader for the Money card's Unpaid
  * and the To chase balance. Reads: one range of at most 21 bills, the commerce settings, then each
- * bill's reads within the read budget (a bill past it is `unchecked`).
+ * bill's reads within the read budget (a bill past it is `unchecked`). `include`: which of those bills
+ * to price (Checkout's quick view keeps the ones the viewer's till may open); the rest are left out unread.
  */
-export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, actor: StaffActor, today: string) {
+export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, actor: StaffActor, today: string, include: (order: Doc<'orders'>) => boolean = () => true) {
 	const open = await ctx.db.query('orders')
 		.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
 	const settings = await billSettings(ctx, actor, today);
 	const reads = countedReads(ctx);
 	const bills: UnpaidBill[] = [];
-	for (const order of open.slice(0, UNPAID_BILLS)) {
+	for (const order of open.slice(0, UNPAID_BILLS).filter(include)) {
 		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
 		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays });
 	}

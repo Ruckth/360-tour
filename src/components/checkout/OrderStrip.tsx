@@ -2,7 +2,7 @@ import { useQuery, usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
 import { adminTillOnly } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/shared/format";
@@ -30,9 +30,13 @@ import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
 import { CustomerDetails } from "./CustomerDetails";
+import { useCustomerLens } from "@/components/admin/customers/use-customer-lens";
 import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
+
+/** The customer quick view (Customers redesign PR 6), loaded when first opened so Checkout's bundle doesn't carry the profile. */
+const CustomerQuickView = lazy(() => import("@/components/admin/customers/CustomerQuickView").then((module) => ({ default: module.CustomerQuickView })));
 
 /**
  * The order on screen: its number (or "New order", on narrow screens only; wide ones show it in
@@ -311,6 +315,10 @@ function CustomerPicker({
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState("");
   const [profileId, setProfileId] = useState<CustomerId | null>(null);
+  // Checkout's front-desk quick view of the linked customer (Customers redesign PR 6).
+  const [quickId, setQuickId] = useState<CustomerId | null>(null);
+  const quickButton = useRef<HTMLButtonElement>(null);
+  const { lens } = useCustomerLens();
   const deferred = useDeferredValue(query);
   const typed = query.trim();
   const current = view?.customer ?? null;
@@ -339,13 +347,25 @@ function CustomerPicker({
         <DialogDescription>Who pays for this order, separate from the booking&apos;s guest.</DialogDescription>
       </DialogHeader>
       {current ? (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
           <CustomerLabel customer={current} />
-          {cashier ? null : <Button variant="outline" size="sm" onClick={() => setProfileId(current._id)}>View / edit</Button>}
-          <Button variant="outline" size="sm" onClick={onUnlink}>
-            <X aria-hidden className="size-3.5" /> Remove
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {lens?.quickView ? <Button ref={quickButton} variant="outline" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
+            {cashier ? null : <Button variant="outline" size="sm" onClick={() => setProfileId(current._id)}>View / edit</Button>}
+            <Button variant="outline" size="sm" onClick={onUnlink}>
+              <X aria-hidden className="size-3.5" /> Remove
+            </Button>
+          </div>
         </div>
+      ) : null}
+      {quickId ? (
+        // A failed read (or the chunk) stays here with a retry; the sale on screen is untouched.
+        <InlineErrorBoundary resetKey={quickId} message="Couldn't open this customer's quick view. Try again.">
+          <Suspense fallback={<Spinner label="Loading customer" />}>
+            <CustomerQuickView key={quickId} customerId={quickId} mode="desk" onClose={() => setQuickId(null)} returnFocus={() => quickButton.current}
+              onOpenBill={(orderId) => { setQuickId(null); onOpenOrder(orderId); }} />
+          </Suspense>
+        </InlineErrorBoundary>
       ) : null}
       {saved && saved.customerId !== current?._id ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">

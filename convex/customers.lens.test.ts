@@ -124,14 +124,22 @@ const ENDPOINTS: Endpoint[] = [
 ];
 
 /**
- * Customer tags (PR 2): new endpoints behind the Checkout capability, where the lens alone decides, so
- * PR 6 can open tagsEdit to branch staff by changing the lens. Today the lens refuses cashiers too.
+ * Front desk (PR 6, D1 and D2): endpoints behind the Checkout capability that the lens opens to every
+ * desk role: tags to read and to add or remove, and Checkout's quick view.
  */
-const LENS_ONLY: Endpoint[] = [
+const DESK_OPEN: Endpoint[] = [
 	['pos/customerTags:listTags', c => c.query(api.pos.customerTags.listTags, {})],
 	['pos/customerTags:customerTags', (c, { customerId }) => c.query(api.pos.customerTags.customerTags, { customerId })],
 	['pos/customerTags:addTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.addTag, { customerId, tagId })],
 	['pos/customerTags:removeTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.removeTag, { customerId, tagId })],
+	['pos/customers:customerQuickView', (c, { customerId }) => c.query(api.pos.customers.customerQuickView, { customerId, today: TODAY })],
+];
+
+/**
+ * Shaping the tag list (PR 2) behind the Checkout capability, where the lens alone decides: still
+ * company-wide staff only (D1: front desk picks from the list, never creates).
+ */
+const LENS_ONLY: Endpoint[] = [
 	['pos/customerTags:createTag', c => c.mutation(api.pos.customerTags.createTag, { name: 'Lens check', color: 'teal' })],
 	['pos/customerTags:updateTag', (c, { tagId }) => c.mutation(api.pos.customerTags.updateTag, { tagId, color: 'blue' })],
 	['pos/customerTags:archiveTag', (c, { tagId }) => c.mutation(api.pos.customerTags.archiveTag, { tagId })],
@@ -165,6 +173,13 @@ describe('customer endpoints after the lens', () => {
 		expect(await accessRefusal(call(owner, ids))).toBeNull();
 	});
 
+	it.each(DESK_OPEN)('%s: open to every desk role, still for signed-in staff only', async (_name, call) => {
+		const { t, owner, manager, cashier, stranger, ...ids } = await setup();
+		for (const client of [owner, manager, cashier]) expect(await accessRefusal(call(client, ids))).toBeNull();
+		expect(await accessRefusal(call(stranger, ids))).toBe('Not authorized');
+		expect(await accessRefusal(call(t, ids))).toBe('Not authenticated');
+	});
+
 	it.each(LENS_ONLY)('%s: the lens refuses everyone but company-wide staff', async (_name, call) => {
 		const { t, owner, manager, cashier, ...ids } = await setup();
 		await expect(call(manager, ids)).rejects.toThrow(COMPANY_WIDE);
@@ -174,7 +189,7 @@ describe('customer endpoints after the lens', () => {
 	});
 
 	it('covers each endpoint once, and every endpoint that calls requireCustomerSection', () => {
-		const names = [...ENDPOINTS, ...LENS_ONLY].map(([name]) => name);
+		const names = [...ENDPOINTS, ...DESK_OPEN, ...LENS_ONLY].map(([name]) => name);
 		expect(new Set(names).size).toBe(names.length);
 		// Each requireCustomerSection call, named by the endpoint registration it sits in.
 		const callers = new Set<string>();
@@ -202,12 +217,13 @@ describe('pos.customers.customerLens', () => {
 		expect(await owner.query(api.pos.customerValue.customerValueAccess, {})).toEqual({ finance: lens.finance });
 	});
 
-	it('gives branch managers and cashiers their own flags, all closed, and no customer data', async () => {
+	it('gives branch managers and cashiers the front desk only (PR 6), and no customer data', async () => {
 		const { manager, cashier } = await setup();
-		for (const client of [manager, cashier]) {
+		const desk = ['quickBalances', 'quickDue', 'quickStays', 'quickView', 'tagsEdit', 'tagsView'];
+		for (const [client, open] of [[manager, [...desk, 'quickContact'].sort()], [cashier, desk]] as const) {
 			const lens = await client.query(api.pos.customers.customerLens, {});
 			expect(Object.keys(lens).sort()).toEqual([...CUSTOMER_SECTIONS].sort());
-			expect(Object.values(lens).some(open => open !== false)).toBe(false);
+			expect(Object.entries(lens).filter(([, on]) => on).map(([section]) => section).sort()).toEqual(open);
 		}
 	});
 

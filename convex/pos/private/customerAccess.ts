@@ -41,7 +41,11 @@ export function canSeeCustomerStays(access: CustomerStaff) {
 	return staffCustomerLens(access).stays;
 }
 
-/** Who may see customer tags, including the tag names history rows carry: the lens's tagsView. */
+/**
+ * Who may see customer tags, including the tag names history rows carry: the lens's tagsView. Since
+ * Checkout's quick view (PR 6) that is every desk role, so branch managers read tag names in
+ * Checkout's history too; withoutTagNames stays for any viewer whose lens hides tags.
+ */
 export function canSeeCustomerTags(access: CustomerStaff) {
 	return staffCustomerLens(access).tagsView;
 }
@@ -50,8 +54,8 @@ export function canSeeCustomerTags(access: CustomerStaff) {
 const TAG_ROW_KINDS = new Set(['tag_added', 'tag_removed', 'tags_not_moved']);
 
 /**
- * A customer history row without the tags it names, for staff whose lens hides tags (branch
- * managers reading Checkout's history today): the change stays listed, its before and after go.
+ * A customer history row without the tags it names, for staff whose lens hides tags: the change
+ * stays listed, its before and after go.
  */
 export function withoutTagNames<T extends { kind: string; before?: unknown; after?: unknown }>(row: T): T {
 	if (!TAG_ROW_KINDS.has(row.kind)) return row;

@@ -6,6 +6,14 @@ import { canSeeCustomerStays, requireCustomerSection } from "../../convex/pos/pr
 const ROLES: StaffRole[] = ["owner", "manager", "cashier", null];
 const ALL = [...CUSTOMER_SECTIONS];
 const EVERYTHING_BUT = (...off: CustomerSection[]) => ALL.filter((section) => !off.includes(section));
+/**
+ * Front desk (PR 6, D1 and D2): every desk role sees tags, adds or removes them, and opens Checkout's
+ * quick view with its own sections. Cashiers get the quick view without full contact, as Checkout search.
+ */
+const DESK: CustomerSection[] = ["tagsView", "tagsEdit", "quickView", "quickContact", "quickStays", "quickDue", "quickBalances"];
+const CASHIER_DESK = DESK.filter((section) => section !== "quickContact");
+/** The sections only the Customers pages open: unchanged for branch staff by PR 6. */
+const PAGES_ONLY = ALL.filter((section) => !DESK.includes(section));
 
 /**
  * Every role × company scope × Finance combination, with the sections it opens. Only owners have
@@ -15,16 +23,16 @@ const EVERYTHING_BUT = (...off: CustomerSection[]) => ALL.filter((section) => !o
 const TABLE: [StaffRole, boolean, boolean, CustomerSection[]][] = [
   ["owner", true, true, ALL],
   ["owner", true, false, EVERYTHING_BUT("finance")],
-  ["owner", false, true, []],
-  ["owner", false, false, []],
+  ["owner", false, true, DESK],
+  ["owner", false, false, DESK],
   ["manager", true, true, EVERYTHING_BUT("merge")],
   ["manager", true, false, EVERYTHING_BUT("merge", "finance")],
-  ["manager", false, true, []],
-  ["manager", false, false, []],
-  ["cashier", true, true, []],
-  ["cashier", true, false, []],
-  ["cashier", false, true, []],
-  ["cashier", false, false, []],
+  ["manager", false, true, DESK],
+  ["manager", false, false, DESK],
+  ["cashier", true, true, CASHIER_DESK],
+  ["cashier", true, false, CASHIER_DESK],
+  ["cashier", false, true, CASHIER_DESK],
+  ["cashier", false, false, CASHIER_DESK],
   [null, true, true, []],
   [null, true, false, []],
   [null, false, true, []],
@@ -43,7 +51,7 @@ describe("customerLens", () => {
     const lens = customerLens(viewer(role, companyScope, finance));
     expect(Object.keys(lens).sort()).toEqual([...ALL].sort());
     expect(Object.keys(customerLensValidator.fields).sort()).toEqual([...ALL].sort());
-    expect(ALL.filter((section) => lens[section])).toEqual(open);
+    expect(ALL.filter((section) => lens[section]).sort()).toEqual([...open].sort());
   });
 
   it.each(TABLE)("keeps the rules it replaced: %s, company scope %s, finance %s", (role, companyScope, finance) => {
@@ -60,19 +68,31 @@ describe("customerLens", () => {
     expect(lens.adjustCredit).toBe(customersPage && caps.approve);
   });
 
-  it("gives branch staff no section yet, so quick view and tag edits stay off until they are built", () => {
-    for (const role of ROLES) for (const finance of [true, false]) {
+  it("gives branch staff the front desk only: quick view, tags to see and edit, never to manage, and no Customers page section", () => {
+    for (const role of ["manager", "cashier"] as const) for (const finance of [true, false]) {
       const lens = customerLens(viewer(role, false, finance));
-      expect(lens.quickView, `${role}`).toBe(false);
-      expect(lens.tagsEdit, `${role}`).toBe(false);
-      expect(ALL.some((section) => lens[section]), `${role}`).toBe(false);
+      expect(lens.quickView, role).toBe(true);
+      expect(lens.tagsView && lens.tagsEdit, role).toBe(true);
+      expect(lens.tagsManage, role).toBe(false);
+      expect(lens.quickStays && lens.quickDue && lens.quickBalances, role).toBe(true);
+      // Full contact as Checkout search gives it: managers yes, cashiers only masked.
+      expect(lens.quickContact, role).toBe(role === "manager");
+      // stays, due, contact and the rest stay closed, so canSeeCustomerStays and every page reader are unchanged.
+      expect(PAGES_ONLY.filter((section) => lens[section]), role).toEqual([]);
     }
   });
 
-  it("never opens a section without the Customers pages", () => {
+  it("opens nothing for staff without a desk role", () => {
+    for (const scope of [true, false]) for (const finance of [true, false]) {
+      const lens = customerLens(viewer(null, scope, finance));
+      expect(ALL.filter((section) => lens[section])).toEqual([]);
+    }
+  });
+
+  it("never opens a Customers page section without the Customers pages", () => {
     for (const [role, scope, finance] of TABLE) {
       const lens = customerLens(viewer(role, scope, finance));
-      for (const section of ALL) if (lens[section]) expect(lens.directory, `${role}:${section}`).toBe(true);
+      for (const section of PAGES_ONLY) if (lens[section]) expect(lens.directory, `${role}:${section}`).toBe(true);
     }
   });
 });
@@ -83,8 +103,8 @@ describe("requireCustomerSection", () => {
     try { run(); return null; } catch (error) { return (error as { data?: unknown }).data; }
   };
 
-  it("refuses staff without company scope with today's wording, for every section", () => {
-    for (const role of ROLES) for (const section of EVERYTHING_BUT("finance") as Exclude<CustomerSection, "finance">[]) {
+  it("refuses staff without company scope with today's wording, for every Customers page section", () => {
+    for (const role of ROLES) for (const section of PAGES_ONLY.filter((section) => section !== "finance") as Exclude<CustomerSection, "finance">[]) {
       expect(refusal(() => requireCustomerSection(staff(role, false), section)), `${role}:${section}`)
         .toBe("Customers is open to company-wide staff only until customers have branches.");
     }
@@ -96,6 +116,18 @@ describe("requireCustomerSection", () => {
     }
     const noApprove = { role: "owner" as const, companyScope: true, capabilities: { ...staffCapabilities("owner"), approve: false } };
     expect(refusal(() => requireCustomerSection(noApprove, "adjustCredit"))).toBe("Adjusting credit needs a manager.");
+  });
+
+  it("lets branch staff through the front-desk sections only, and refuses tag management with today's wording", () => {
+    for (const role of ["manager", "cashier"] as const) {
+      for (const section of (role === "cashier" ? CASHIER_DESK : DESK) as Exclude<CustomerSection, "finance">[]) {
+        expect(refusal(() => requireCustomerSection(staff(role, false), section)), `${role}:${section}`).toBeNull();
+      }
+      expect(refusal(() => requireCustomerSection(staff(role, false), "tagsManage")), role)
+        .toBe("Customers is open to company-wide staff only until customers have branches.");
+    }
+    expect(refusal(() => requireCustomerSection(staff("cashier", false), "quickContact")))
+      .toBe("Customers is open to company-wide staff only until customers have branches.");
   });
 
   it("keeps canSeeCustomerStays as company scope with the customers capability", () => {

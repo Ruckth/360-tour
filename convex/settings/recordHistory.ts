@@ -25,8 +25,9 @@ export const list = authenticatedQuery({
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.
   // Follow-ups and chat or review customer links (Customers Phase 4a), and occasions (4b), are Customers data too.
   else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCustomerSection(await requireStaff(ctx, 'customers'), 'directory');
-  // A customer tag's own history (created, renamed, archived, merged): whoever sees tags (Customers redesign PR 2).
-  else if (args.entityType === 'customerTag') requireCustomerSection(await requireStaff(ctx, 'checkout'), 'tagsView');
+  // A customer tag's own history (created, renamed, archived, merged), with who did it: whoever shapes the
+  // tag list (the lens's tagsManage). Front desk sees tags since PR 6, but not who changed the list.
+  else if (args.entityType === 'customerTag') requireCustomerSection(await requireStaff(ctx, 'checkout'), 'tagsManage');
   // Stock mode reasons and actors: the owner, or a stock role at that branch.
   else if (args.entityType === 'stockBranchPolicy') {
    if (!await canReadStockPolicyHistory(ctx, await requireStaff(ctx, 'checkout'), args.entityId)) refuse('not_authorized', 'Not authorized');
