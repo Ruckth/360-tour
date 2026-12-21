@@ -13,6 +13,7 @@ import { MediaKitButton, MediaKitSheet } from "./affiliates/MediaKitSheet";
 import { OverviewTab } from "./affiliates/OverviewTab";
 import { PayoutsTab } from "./affiliates/PayoutsTab";
 import { monthLabel, plural, resortMonth } from "./affiliates/programme-copy";
+import { CountBadge, useNeedsDecision } from "./affiliates/ReviewCountBadge";
 import { ReviewTab } from "./affiliates/ReviewTab";
 import { SettingsTab } from "./affiliates/SettingsTab";
 import { useMarketingAccess } from "./MarketingAccess";
@@ -47,6 +48,11 @@ export function AffiliatesScreen() {
   const toast = useToast();
   // Inviting partners and the media kit only apply while partner sign-in is on, to partner managers.
   const managesPortal = capabilities.partners && partners?.portalEnabled === true;
+  // The Review tab carries the count of referrals that wait for a decision.
+  const decisions = useNeedsDecision();
+  const tabs = TABS.map((item) => item.value === "review" && decisions
+    ? { ...item, label: <>{item.label}<CountBadge count={decisions.count} more={decisions.more} /></> }
+    : item);
 
   function setTab(next: Tab) {
     // The partner picked on one tab is not a filter on the others.
@@ -77,10 +83,11 @@ export function AffiliatesScreen() {
             </>
           ) : null}
         />
-        <SegmentedTabs id="affiliates" label="Affiliate sections" tabs={TABS} value={tab} onValueChange={setTab} />
+        <SegmentedTabs id="affiliates" label="Affiliate sections" tabs={tabs} value={tab} onValueChange={setTab} />
       </div>
       <div {...tabPanelProps("affiliates", tab)} className="min-w-0">
-        {tab === "overview" ? <OverviewTab />
+        {/* With partner sign-in on, a new partner is invited from the header: one flow, not a second form. */}
+        {tab === "overview" ? <OverviewTab invites={managesPortal} />
           : tab === "review" ? <ReviewTab />
           : tab === "guests" ? <GuestsTab />
           : tab === "payouts" ? <PayoutsTab />

@@ -13,6 +13,7 @@ import { asTestOwner } from './testing/staff.test-support';
  */
 const modules = import.meta.glob('./**/*.ts');
 const START = Date.parse('2026-11-07T10:00:00Z');
+const last = <T,>(list: T[]) => list[list.length - 1];
 let clock = START;
 
 beforeEach(() => {
@@ -85,7 +86,7 @@ describe('Review in bulk', () => {
       // The frozen pick, as "Allow credit" on one row would.
       expect(row).toMatchObject({ stage: 'tracked', state: 'approved', payee: { kind: 'partner', affiliateId: anna }, reason: 'Agreed with the partner' });
       expect(result.done).toContainEqual({ creditId: row._id, expectedRevision: row.revision });
-      expect((await s.changes(row._id)).at(-1)).toEqual(['reviewed', 'admin@example.com', 'Agreed with the partner']);
+      expect(last(await s.changes(row._id))).toEqual(['reviewed', 'admin@example.com', 'Agreed with the partner']);
     }
     expect(await s.admin.query(api.marketing.affiliateOverview.needsDecision, {})).toEqual({ count: 0, more: false });
 
@@ -97,7 +98,7 @@ describe('Review in bulk', () => {
       expect(row).toMatchObject({ stage: 'review', state: 'pending', approvedNet: 0, payee: { kind: 'partner', affiliateId: anna }, affiliateId: anna });
       expect(row.reason).toBeUndefined();
       expect(row.releaseAt).toBeUndefined();
-      expect((await s.changes(row._id)).at(-1)).toEqual(['reopened', 'admin@example.com', 'Undo']);
+      expect(last(await s.changes(row._id))).toEqual(['reopened', 'admin@example.com', 'Undo']);
     }
     // Rejected together, then undone together.
     const rejected = await s.admin.mutation(api.marketing.commands.decideCredits.decideCredits, {

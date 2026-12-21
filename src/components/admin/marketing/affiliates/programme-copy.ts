@@ -3,6 +3,7 @@ import {
   type Category, type Claimant, type FriendOffer, type PartnerType, type ProgrammeSettings, type Rate,
 } from "convex/shared/referralProgram";
 import { monthOf, shiftMonth } from "convex/shared/calendar";
+import type { ReviewGroup } from "convex/shared/referralReview";
 import { resortTodayIso } from "convex/shared/time";
 import { formatDate } from "@/shared/format/dates";
 import { refusalData, errorText } from "@/shared/format/errors";
@@ -117,6 +118,32 @@ export const FLAG_LABEL: Record<string, string> = {
 export const SELF_INVITE_CHIPS = ["Same phone number", "Same card", "Guest confirmed a friend"] as const;
 export const OVER_LIMIT_CHIPS = ["Checked the booking", "Agreed with the partner"] as const;
 export const MONEY_CHIPS = ["Season change", "Match a competitor", "Partners asked", "Fix a mistake"] as const;
+
+/** A review row's flag (shared/referralReview), named as its badge: the words come from FLAG_LABEL. */
+export const GROUP_LABEL: Record<ReviewGroup, string> = {
+  self_referral: FLAG_LABEL.self_referral!,
+  two_claim: FLAG_LABEL.affiliate_conflict!,
+  staff: FLAG_LABEL.staff_order!,
+  referral_claimed_slug: FLAG_LABEL.referral_claimed_slug!,
+  device_limit: FLAG_LABEL.device_limit!,
+  check: "Check",
+};
+
+/** Preset reasons for a decision on rows of one flag, one at a time or together. */
+export const GROUP_CHIPS: Record<ReviewGroup, readonly string[]> = {
+  self_referral: SELF_INVITE_CHIPS,
+  two_claim: ["Claim order is right", "Guest told us"],
+  staff: ["Staff booked for the partner", "Not the partner's guest"],
+  referral_claimed_slug: ["Guest named the partner", "Partner confirmed"],
+  device_limit: ["Different guests", "Shared lobby device"],
+  check: OVER_LIMIT_CHIPS,
+};
+
+/** Preset reasons in the older review sheet (programme off). */
+export const DECISION_CHIPS = ["Checked the booking", "Partner confirmed", "Guest booked on their own"] as const;
+
+/** The 40(2) note: in full in Settings, behind an InfoTip on the payout table. */
+export const WITHHOLDING_402 = "A Thai individual’s commission is 40(2) income, taxed at progressive rates, so there is no flat rate: finance enters on each statement the amount your accountant confirms (฿0 is common on small payouts).";
 
 /* ---------- Refusals ---------- */
 

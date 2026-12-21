@@ -38,9 +38,10 @@ function paydayHint(payouts: Settings["payouts"]) {
 /**
  * Marketing › Affiliates › Overview: the month in numbers, what waits for a
  * decision and the top partners, above today's partner list. While AFFILIATE_PROGRAMME_ENABLED is off:
- * the partner list only. View referrals opens the Review tab for that partner.
+ * the partner list only. View referrals opens the Review tab for that partner. `invites`: new partners
+ * come from the header's Invite partner (partner sign-in on), so the list has no second form.
  */
-export function OverviewTab() {
+export function OverviewTab({ invites = false }: { invites?: boolean }) {
   const origin = useSyncExternalStore(noSubscribe, () => window.location.origin, () => "");
   const router = useRouter();
   const { capabilities } = useMarketingAccess();
@@ -71,6 +72,7 @@ export function OverviewTab() {
       canManage={capabilities.partners}
       actions={{ save, status, coupon, saveCampaign: capabilities.draft ? saveCampaign : undefined }}
       partnerTypes={current?.enabled ? current.settings.partners.types.map((type) => ({ value: type.id, label: type.name || "Unnamed type" })) : undefined}
+      invitesInHeader={invites}
       lead={programme ? (openPartner) => (
         <ProgrammeOverview
           overview={programme.overview}

@@ -8,6 +8,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldLabel } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { staffDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -17,7 +18,8 @@ import { CopyButton } from "../MarketingBits";
 import type { CampaignOption, MarketingActions } from "../types";
 
 /**
- * Invite a partner to sign in to the partner portal. Saves a new (paused) partner, then
+ * Invite a partner to sign in to the partner portal. Saves a new partner, active at once ("Active now",
+ * on by default: its /r/ link opens and its sales earn, as Activate on the Overview would) or paused, then
  * makes a one-use join link that lasts 14 days. Nothing is sent: the owner copies the link or shares it
  * on LINE.
  */
@@ -67,7 +69,7 @@ function inviteSlug(name: string, lineId: string | undefined, retry: boolean) {
   return `${base.slice(0, 25)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-type Invited = { url: string; expiresAt: number; locale: PartnerLocale; name: string };
+type Invited = { url: string; expiresAt: number; locale: PartnerLocale; name: string; active: boolean };
 
 type TypeOption = { value: string; label: string };
 const FIXED_TYPES: TypeOption[] = PARTNER_TYPES.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
@@ -106,6 +108,7 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
   const [type, setType] = useState(partnerTypes[0]!.value);
   const [locale, setLocale] = useState<PartnerLocale>("th");
   const [campaignId, setCampaignId] = useState(campaigns?.[0]?._id ?? "");
+  const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [invited, setInvited] = useState<Invited | null>(null);
@@ -121,7 +124,7 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
     const contactFields = splitContact(contact);
     const args = {
       name: name.trim(), campaignId: campaignId as Id<"marketingCampaigns">, partnerType: type, locale,
-      contactEmail: email.trim() || undefined, ...contactFields,
+      contactEmail: email.trim() || undefined, ...contactFields, ...(active ? { active: true } : {}),
     };
     try {
       let affiliateId = savedId;
@@ -136,7 +139,7 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
         setSavedId(affiliateId);
       }
       const link = await invite({ affiliateId });
-      setInvited({ ...link, locale, name: name.trim() });
+      setInvited({ ...link, locale, name: name.trim(), active });
       onInvited();
     } catch (err) {
       setError(errorText(err, "Couldn’t invite this partner."));
@@ -149,8 +152,8 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
     return (
       <div className="mt-2 grid gap-4">
         <SheetDescription>
-          Send this link to {invited.name}. They sign in with LINE, phone or email and link their account. The partner
-          starts paused: activate it on Overview when you’re ready.
+          Send this link to {invited.name}. They sign in with LINE, phone or email.
+          {invited.active ? null : " The partner is paused until you activate it on Overview."}
         </SheetDescription>
         <InviteLink url={invited.url} expiresAt={invited.expiresAt} locale={invited.locale} />
         <Button type="button" size="sm" className="justify-self-start" onClick={onClose}>Done</Button>
@@ -199,6 +202,22 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
             defaults={{ name: name.trim() ? `${name.trim()} referrals` : "Partner referrals", source: "partner", medium: "affiliate" }}
           />
         </div>
+        <label className="flex items-center justify-between gap-3 border-t border-border pt-2">
+          <span className="grid gap-0.5">
+            <span id="invite-active-label" className="text-sm font-medium">Active now</span>
+            <span id="invite-active-hint" className="text-xs text-muted-foreground">
+              {active ? "Their link works and sales earn from today." : "Paused: activate it on Overview later."}
+            </span>
+          </span>
+          <Switch
+            id="invite-active"
+            checked={active}
+            disabled={savedId !== null}
+            onCheckedChange={setActive}
+            aria-labelledby="invite-active-label"
+            aria-describedby="invite-active-hint"
+          />
+        </label>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <Button type="submit" className="mt-1" disabled={saving || !campaigns}>
           <UserPlus className="size-4" aria-hidden="true" />

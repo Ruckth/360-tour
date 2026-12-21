@@ -18,6 +18,7 @@ import { AffiliatesScreen } from "@/components/admin/marketing/AffiliatesScreen"
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MarketingAccessProvider, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { marketingCapabilities } from "convex/shared/marketingAccess";
+import { matchesPartner } from "@/components/admin/marketing/affiliates/partner-fields";
 
 // The screen's tabs read Convex and the page URL; the props-driven views above don't.
 const backend = vi.hoisted(() => ({
@@ -131,9 +132,10 @@ const detail: CreditDetail = {
 const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
 async function field(selector: string, value: string) {
-  const element = document.querySelector<HTMLTextAreaElement>(selector)!;
+  const element = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+  const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -190,7 +192,7 @@ it("keeps a refused decision open and reports its server message", async () => {
     "Credit changed; refresh before reviewing",
   );
   expect(
-    document.querySelector<HTMLTextAreaElement>("#credit-reason")!.value,
+    document.querySelector<HTMLInputElement>("#credit-reason")!.value,
   ).toBe("Invalid self referral");
 });
 it("shows history without decision controls to viewers, and blocks approval for ineligible sales", async () => {
@@ -234,7 +236,7 @@ it("flags conflicts and incomplete queue results while showing actual collection
       }),
     ),
   );
-  expect(host.textContent).toContain("Link and coupon name different partners");
+  expect(host.textContent).toContain("Two claim it");
   expect(host.textContent).toContain("฿700");
   expect(host.textContent).toContain("queue is limited");
   await act(async () => button("Review Order #1").click());
@@ -243,13 +245,13 @@ it("flags conflicts and incomplete queue results while showing actual collection
 
 
 it.each([
-  ["referral_claimed_slug", "Partner slug claimed without a recorded visit"],
+  ["referral_claimed_slug", "Link name typed, no visit"],
 ])("shows %s beside self-referral evidence in credit review", async (flag, label) => {
   await act(async () => root.render(createElement(CreditReview, {
     detail: { ...detail!, credit: { ...row, flags: ["self_referral", flag] } },
     canReview: true, onReview: vi.fn(), onRefresh: vi.fn(), onClose: vi.fn(),
   })));
-  expect(document.body.textContent).toContain("Guest matches partner contact");
+  expect(document.body.textContent).toContain("Self-invite?");
   expect(document.body.textContent).toContain(label);
 });
 
@@ -383,6 +385,8 @@ it("invites a partner: saves them, makes a one-use link, and offers Copy and Sha
   const first = save.mock.calls[0]![0];
   expect(first).toMatchObject({ name: "Khun Wichai", campaignId: "c1", partnerType: "creator", locale: "en", lineId: "@wichai.van", slug: "khun-wichai" });
   expect(first.contactPhone).toBeUndefined();
+  // "Active now" is on by default: the partner and its link work from today.
+  expect(first.active).toBe(true);
   // The link name was taken: the same partner again with a short suffix, never a second save after that.
   expect(save).toHaveBeenCalledTimes(2);
   expect(save.mock.calls[1]![0].slug).toMatch(/^khun-wichai-[a-z0-9]{4}$/);
@@ -394,6 +398,7 @@ it("invites a partner: saves them, makes a one-use link, and offers Copy and Sha
   expect(share.getAttribute("href")).toBe(`https://line.me/R/share?text=${encodeURIComponent(`You're invited to be a 360 Tour partner. Open this link to sign in (one use, within 14 days): ${link}`)}`);
   expect(document.querySelector('[aria-label="Copy invite link"]')).not.toBeNull();
   expect(document.body.textContent).toContain("Invite link ready");
+  expect(document.body.textContent).not.toContain("paused until");
 });
 
 it("sends a phone number to the phone field and keeps a Thai name's link name readable", async () => {
@@ -406,9 +411,69 @@ it("sends a phone number to the phone field and keeps a Thai name's link name re
     .mockResolvedValueOnce({ url: "https://resort.example/partners/join/tok9", expiresAt: 0 });
   await typeInto("#invite-name", "สมชาย");
   await typeInto("#invite-contact", "081 234 5678");
+  // Switched off: the partner starts paused, as before, and the sheet says where to activate it.
+  const active = document.querySelector<HTMLInputElement>("#invite-active")!;
+  expect(active.checked).toBe(true);
+  await act(async () => active.click());
+  expect(document.body.textContent).toContain("Paused: activate it on Overview later.");
   await act(async () => button("Make invite link").click());
   expect(save.mock.calls[0]![0]).toMatchObject({ contactPhone: "081 234 5678", partnerType: "driver", locale: "th" });
+  expect(save.mock.calls[0]![0]).not.toHaveProperty("active");
   expect(save.mock.calls[0]![0].slug).toMatch(/^partner-[a-z0-9]{4}$/);
+  expect(document.body.textContent).toContain("The partner is paused until you activate it on Overview.");
+  expect(document.querySelector("#invite-active")).toBeNull();
+});
+
+it("has one way to add a partner: Invite partner while sign-in is on, New partner while it is off", async () => {
+  screenData(true);
+  await showScreen();
+  expect(button("Invite partner")).toBeDefined();
+  expect(button("New partner")).toBeUndefined();
+  screenData(false);
+  await showScreen();
+  expect(button("Invite partner")).toBeUndefined();
+  expect(button("New partner")).toBeDefined();
+});
+
+describe("partner search", () => {
+  const partner = (id: string, name: string, slug: string, codes: string[] = []) =>
+    ({ ...annaRow, _id: id, name, slug, canonicalPath: `/r/${slug}`, coupons: codes.map((code, i) => ({ _id: `${id}-${i}`, code })) }) as unknown as AffiliateRow;
+  const partners = [
+    partner("anna", "Anna Krüger", "anna", ["ANNA10"]),
+    partner("wichai", "Khun Wichai Van", "wichai-van", ["VAN500"]),
+    partner("somchai", "สมชาย ทัวร์", "somchai-tour"),
+  ];
+
+  it("matches a name, link name or code in any case and accents, every word", () => {
+    expect(matchesPartner(partners[0]!, "kruger")).toBe(true);
+    expect(matchesPartner(partners[0]!, "anna10")).toBe(true);
+    expect(matchesPartner(partners[1]!, "/r/wichai")).toBe(true);
+    expect(matchesPartner(partners[1]!, "van wichai")).toBe(true);
+    expect(matchesPartner(partners[1]!, "van anna")).toBe(false);
+    expect(matchesPartner(partners[2]!, "สมชาย")).toBe(true);
+    expect(matchesPartner(partners[2]!, "  ")).toBe(true);
+  });
+
+  it("filters the partner list in place and says when nothing matches", async () => {
+    await act(async () => root.render(confirmed(
+      // eslint-disable-next-line react/no-children-prop -- the view's props type requires children.
+      createElement(AffiliatesView, {
+        origin: "https://resort.example", partners, partial: false, campaigns: [campaign] as never, coupons: [], properties: [],
+        canManage: true, actions: { save: vi.fn(), status: vi.fn(), coupon: vi.fn() }, portalEnabled: false,
+        selectedPartner: "all", onSelectPartner: vi.fn(), children: null,
+      }),
+    )));
+    const names = () => [...document.querySelectorAll("li h3")].map((h) => h.textContent);
+    expect(names()).toEqual(["Anna Krüger", "Khun Wichai Van", "สมชาย ทัวร์"]);
+    await typeInto('input[aria-label="Find a partner"]', "VAN500");
+    expect(names()).toEqual(["Khun Wichai Van"]);
+    expect([...document.querySelectorAll('[role="status"]')].map((status) => status.textContent)).toContain("1 of 3 partners");
+    await typeInto('input[aria-label="Find a partner"]', "nobody");
+    expect(names()).toEqual([]);
+    expect(document.body.textContent).toContain("No partner matches “nobody”.");
+    await typeInto('input[aria-label="Find a partner"]', "");
+    expect(names()).toHaveLength(3);
+  });
 });
 
 describe("partner editor (portal fields)", () => {

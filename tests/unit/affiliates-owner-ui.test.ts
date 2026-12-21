@@ -197,7 +197,8 @@ it("Review: a conflict is credited to the reviewer's pick, and Undo moves it bac
   expect(text()).toContain("Needs a decision");
   const row = rowFor("BK-1001");
   expect(row.textContent).toContain("Ben (code), Anna (link)");
-  await click(row);
+  // A reviewer finds the first waiting row open.
+  expect(row.getAttribute("aria-expanded")).toBe("true");
   // Pre-selected by the frozen pick (Anna's link), in the claim order (code first).
   expect([...document.querySelectorAll('[role="radio"]')].map((r) => r.textContent)).toEqual(["Ben (code)", "Anna (link)"]);
   expect(radio("Anna (link)").getAttribute("aria-checked")).toBe("true");
@@ -222,7 +223,6 @@ const withGuest = (over: Record<string, unknown> = {}) => credit({
 it("Review: the inviting guest picked over a partner is credited in one call, and Undo moves it back", async () => {
   screenData({ lists: { review: [withGuest()] } });
   await show("tab=review");
-  await click(rowFor("BK-1001"));
   expect([...document.querySelectorAll('[role="radio"]')].map((r) => r.textContent)).toEqual(["Anna (link)", "Mali (invite)"]);
   await click(radio("Mali (invite)"));
   await click(button("Credit my pick"));
@@ -242,7 +242,6 @@ it("Review: a decision that fails says why in the Toast, even once its row has l
     new ConvexError({ code: "refused", message: "Credit changed; refresh before reviewing" }),
   );
   await show("tab=review");
-  await click(rowFor("BK-1001"));
   await click(radio("Mali (invite)"));
   await click(button("Credit my pick"));
   // Someone else decided it meanwhile: the list no longer has it.
@@ -262,7 +261,6 @@ it("Review: Nobody and No credit can be undone, which sends the credit back to R
   screenData({ lists: { review: [credit({}), self] } });
   await show("tab=review");
   const reopen = mutation("marketing/commands/reopenCredit:reopenCredit");
-  await click(rowFor("BK-1001"));
   await click(button("Nobody"));
   expect(mutation("marketing/commands/reviewCredit:reviewCredit")).toHaveBeenLastCalledWith({
     creditId: "credit1", decision: "rejected", reason: "Nobody gets this sale", expectedRevision: 4,
@@ -287,7 +285,6 @@ it("Review: a possible self-invite needs a reason, and pre-picked credits change
   const picked = credit({ _id: "credit3", ref: "BK-2002", stage: "on_hold", prepicked: true, revision: 7 });
   screenData({ lists: { review: [self], on_hold: [picked] } });
   await show("tab=review");
-  await click(rowFor("BK-1001"));
   expect(text()).toContain("Self-invite?");
   await click(button("Allow credit"));
   expect(text()).toContain("Add a reason");
@@ -309,6 +306,100 @@ it("Review: a possible self-invite needs a reason, and pre-picked credits change
   expect(mutation("marketing/commands/changeCreditPick:changeCreditPick")).toHaveBeenCalledWith({
     creditId: "credit3", expectedRevision: 7, pick: { kind: "partner", affiliateId: ben }, reason: "Partner confirmed",
   });
+});
+
+const tickBox = (ref: string) => document.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="Select ${ref}"]`)!;
+const bulkBar = () => document.querySelector<HTMLElement>('[data-testid="review-bulk-bar"]');
+const selfInvite = (id: string, ref: string, over: Record<string, unknown> = {}) => credit({
+  _id: id, ref, flags: ["self_referral"], payee: { kind: "guest", customerId: mali }, payeeKind: "guest", affiliateId: undefined, candidates: [],
+  snapshot: { capturedAt: 0, flags: ["self_referral"], candidates: [], invite: { customerId: mali, code: "MALI", firstName: "Mali", via: "link", eligible: true } },
+  ...over,
+});
+
+it("Review: rows with the same flag are ticked and decided together with one reason, and Undo sends them all back", async () => {
+  const rows = [
+    credit({}),
+    credit({ _id: "credit4", ref: "BK-1004", revision: 2 }),
+    selfInvite("credit5", "BK-2005"),
+    selfInvite("credit6", "BK-2006"),
+  ];
+  screenData({ lists: { review: rows } });
+  const done = [{ creditId: "credit1", expectedRevision: 5 }, { creditId: "credit4", expectedRevision: 3 }];
+  mutation("marketing/commands/decideCredits:decideCredits").mockResolvedValue({ done, failed: [] });
+  mutation("marketing/commands/decideCredits:undoDecisions").mockResolvedValue({ done, failed: [] });
+  await show("tab=review");
+  expect(bulkBar()).toBeNull();
+  await click(tickBox("BK-1001"));
+  expect(bulkBar()!.textContent).toContain("1 selected");
+  expect(bulkBar()!.textContent).toContain("Two claim it");
+  // A ticked row closes the open one; another flag can't join this batch.
+  expect(rowFor("BK-1001").getAttribute("aria-expanded")).toBe("false");
+  expect(tickBox("BK-2005").disabled).toBe(true);
+  await click(button("Select all 2"));
+  expect(bulkBar()!.textContent).toContain("2 selected");
+  expect(tickBox("BK-1004").checked).toBe(true);
+
+  await click(button("Credit 2 picks"));
+  expect(bulkBar()!.textContent).toContain("Add a reason");
+  const decide = mutation("marketing/commands/decideCredits:decideCredits");
+  expect(decide).not.toHaveBeenCalled();
+  await click(button("Claim order is right"));
+  await click(button("Credit 2 picks"));
+  expect(decide).toHaveBeenCalledWith({
+    items: [{ creditId: "credit1", expectedRevision: 4 }, { creditId: "credit4", expectedRevision: 2 }],
+    group: "two_claim", decision: "approved", reason: "Claim order is right",
+  });
+  // The single path is untouched.
+  expect(mutation("marketing/commands/reviewCredit:reviewCredit")).not.toHaveBeenCalled();
+  expect(bulkBar()).toBeNull();
+  expect(toast()).toContain("2 sales credited to the claim order's pick");
+  await click(button("Undo"));
+  expect(mutation("marketing/commands/decideCredits:undoDecisions")).toHaveBeenCalledWith({ items: done });
+});
+
+it("Review: a bulk decision names the credits it couldn't save, and ticks of another flag stay off", async () => {
+  screenData({ lists: { review: [credit({}), selfInvite("credit5", "BK-2005"), selfInvite("credit6", "BK-2006", { revision: 9 })] } });
+  mutation("marketing/commands/decideCredits:decideCredits").mockResolvedValue({
+    done: [{ creditId: "credit5", expectedRevision: 5 }],
+    failed: [{ creditId: "credit6", message: "Credit changed; refresh before reviewing" }],
+  });
+  await show("tab=review");
+  // A lone conflict has nothing to be decided with.
+  expect(document.querySelector('input[aria-label="Select BK-1001"]')).toBeNull();
+  await click(tickBox("BK-2005"));
+  await click(tickBox("BK-2006"));
+  expect(bulkBar()!.textContent).toContain("Self-invite?");
+  await click(button("Same phone number"));
+  await click(button("No credit for 2"));
+  expect(mutation("marketing/commands/decideCredits:decideCredits")).toHaveBeenCalledWith({
+    items: [{ creditId: "credit5", expectedRevision: 4 }, { creditId: "credit6", expectedRevision: 9 }],
+    group: "self_referral", decision: "rejected", reason: "Same phone number",
+  });
+  expect(toast()).toContain("No credit on 1 sale · 1 not saved: Credit changed; refresh before reviewing");
+});
+
+it("Review: a ticked row with nobody picked can't be approved in a batch, only refused", async () => {
+  const nobody = { payee: { kind: "none" }, payeeKind: "none", affiliateId: undefined };
+  screenData({ lists: { review: [credit({ ...nobody, flags: ["device_limit"], candidates: [{ affiliateId: anna, name: "Anna", slug: "anna", origin: "link", eligible: true }] }),
+    credit({ _id: "credit7", ref: "BK-1007", flags: ["device_limit"], candidates: [{ affiliateId: anna, name: "Anna", slug: "anna", origin: "link", eligible: true }] })] } });
+  await show("tab=review");
+  await click(tickBox("BK-1001"));
+  await click(tickBox("BK-1007"));
+  expect(bulkBar()!.textContent).toContain("Nobody is picked on BK-1001: decide it on its own.");
+  expect(button("Allow 2 credits")!.disabled).toBe(true);
+  expect(button("No credit for 2")!.disabled).toBe(false);
+});
+
+it("Review tab counts the referrals that need a decision", async () => {
+  screenData();
+  backend.results.set("marketing/affiliateOverview:needsDecision", { count: 4, more: false });
+  await show();
+  const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"], a, button')].find((item) => item.textContent?.startsWith("Review"))!;
+  expect(tab.querySelector('[data-slot="count-badge"]')?.getAttribute("data-count")).toBe("4");
+  expect(tab.textContent).toContain("4 to decide");
+  backend.results.set("marketing/affiliateOverview:needsDecision", { count: 0, more: false });
+  await show();
+  expect(document.querySelector('[data-slot="count-badge"]')).toBeNull();
 });
 
 it("Settings: a money row needs a reason, saves with its start date, shows as planned with ×, and Undo undoes it", async () => {
