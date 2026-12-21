@@ -2,7 +2,7 @@
 import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { internalMutation, type MutationCtx } from '../_generated/server';
-import { readEnv } from '../lib/env';
+import { requireLocalBackend } from './localOnly';
 import { resolveCommerceSettings } from '../commerce/model';
 import { insertOrder, markCustomerValueStale } from '../pos/model';
 import { resortTodayIso } from '../shared/time';
@@ -11,7 +11,7 @@ import { tagNameKey, type TagColor } from '../shared/customerTags';
 /**
  * Sample customers for trying the Customers pages by hand (Customers redesign PR 5). Local backends only:
  *   bun run demo:customers            (runs this against `bun run dev`'s backend)
- * Refuses on any deployment whose URL is not 127.0.0.1 or localhost, and refuses to run twice (every row
+ * Refuses on any deployment outside loopback, and refuses to run twice (every row
  * it writes is created by `system:demo-customers`). It needs the demo resort seed (a branch and villas).
  * Value tiers and To chase rows fill in a few seconds, once the queued recomputes have run.
  *
@@ -86,8 +86,7 @@ async function tagIds(ctx: MutationCtx, now: number) {
 export const addDemoCustomers = internalMutation({
   args: { confirm: v.literal('DEMO-CUSTOMERS') },
   handler: async (ctx) => {
-    const url = readEnv('CONVEX_CLOUD_URL') ?? '';
-    if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url)) throw new Error('Demo customers are for a local backend only (bun run dev). This deployment is not local.');
+    requireLocalBackend('Demo customers');
     const customerRows = await ctx.db.query('customers').take(200);
     if (customerRows.some(row => row.createdBy === ACTOR)) throw new Error('Demo customers already exist here. Nothing was added.');
     if (customerRows.length >= 150) throw new Error('This database already holds many customers; demo customers are for a fresh local backend.');

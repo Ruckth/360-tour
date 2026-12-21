@@ -42,7 +42,7 @@ it('adds demo customers with stays, receipts, open bills, credit, tags, a follow
 it('refuses on a deployment that is not local, and without the demo resort', async () => {
   const t = createHarness(convexTest);
   vi.stubEnv('CONVEX_CLOUD_URL', 'https://example-deployment.convex.cloud');
-  await expect(t.mutation(internal.maintenance.demoCustomers.addDemoCustomers, { confirm: 'DEMO-CUSTOMERS' })).rejects.toThrow('local backend only');
+  await expect(t.mutation(internal.maintenance.demoCustomers.addDemoCustomers, { confirm: 'DEMO-CUSTOMERS' })).rejects.toMatchObject({ data: { code: 'local_backend_only' } });
   vi.stubEnv('CONVEX_CLOUD_URL', LOCAL);
   await expect(t.mutation(internal.maintenance.demoCustomers.addDemoCustomers, { confirm: 'DEMO-CUSTOMERS' })).rejects.toThrow('Seed the demo resort first');
   expect(await t.run(ctx => ctx.db.query('customers').first())).toBeNull();
