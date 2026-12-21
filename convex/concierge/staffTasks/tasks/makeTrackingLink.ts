@@ -10,7 +10,7 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { refuseChangedSince, UNDO_REFUSAL_MESSAGES } from '../lifecycle';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { askAiOrigin, choice, findVillasTool, marketingActorFor, storedId, text } from './marketingParts';
+import { askAiOrigin, choice, findLinksTool, findVillasTool, marketingActorFor, storedId, text } from './marketingParts';
 
 /**
  * Ask AI task: make a tracking link for an existing campaign that opens the booking page, a villa page or the spa menu,
@@ -158,7 +158,7 @@ export const makeTrackingLink = defineStaffTask({
     required: ['name', 'campaign_id', 'opens'],
     additionalProperties: false,
   },
-  readTools: [findVillasTool],
+  readTools: [findVillasTool, findLinksTool],
   async preview(ctx, actor, request) {
     const reviewed = await review(ctx, actor, request);
     return { rows: previewRows(reviewed, request.opens), expect: expectOf(reviewed) };

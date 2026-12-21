@@ -8,7 +8,7 @@ import { readOnlyCtx, type TaskReadCtx } from './concierge/staffTasks/task';
 import { changeCoupon } from './concierge/staffTasks/tasks/changeCoupon';
 import { createCoupon } from './concierge/staffTasks/tasks/createCoupon';
 import { makeTrackingLink } from './concierge/staffTasks/tasks/makeTrackingLink';
-import { findCampaignsTool, findCouponsTool, findVillasTool } from './concierge/staffTasks/tasks/marketingParts';
+import { findCampaignsTool, findCouponsTool, findLinksTool, findVillasTool } from './concierge/staffTasks/tasks/marketingParts';
 import { recordAdSpend } from './concierge/staffTasks/tasks/recordAdSpend';
 import { createHarness } from './testing/harness';
 import { asTestOwner } from './testing/staff.test-support';
@@ -358,7 +358,7 @@ describe('Ask AI marketing: make_tracking_link', () => {
 });
 
 describe('Ask AI marketing: read tools', () => {
-  it('finds coupons by code start, campaigns by name and villas, bounded and read-only', async () => {
+  it('finds coupons by code start, campaigns by name, villas and links, bounded and read-only', async () => {
     const s = await setup();
     await liveCoupon(s);
     await liveCoupon(s, { code: 'SONGKRANSPA', applies_to: 'spa' });
@@ -370,6 +370,10 @@ describe('Ask AI marketing: read tools', () => {
     expect(campaigns.campaigns).toEqual([expect.objectContaining({ campaign_id: s.campaignId, name: 'Songkran 2027' })]);
     const villas = await s.read(ctx => lookup(findVillasTool)(ctx, s.ownerActor, {})) as { villas: { villa_slug: string; public: boolean }[] };
     expect(villas.villas).toEqual(expect.arrayContaining([{ villa_slug: 'mossbell', name: 'Mossbell Pool Villa', public: true }, { villa_slug: 'teak-house', name: 'Teak House', public: false }]));
+    const songkran = (await s.t.run(ctx => ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', 'SONGKRAN15')).unique()))!;
+    await s.run('make_tracking_link', { name: 'Instagram bio · Songkran', campaign_id: s.campaignId, opens: 'villa', villa_slug: 'mossbell', coupon_id: songkran._id });
+    const links = await s.read(ctx => lookup(findLinksTool)(ctx, s.ownerActor, { query: '/instagram' }));
+    expect(links).toEqual({ more: false, links: [{ short_link: '/instagram-bio-songkran', name: 'Instagram bio · Songkran', status: 'active', campaign: 'Songkran 2027', opens: 'villa mossbell', coupon: 'SONGKRAN15', times_opened: 0 }] });
     // Reading needs the Marketing view right, as the Marketing screens do.
     const viewer = await s.staffWith('viewer');
     await expect(s.read(ctx => lookup(findCouponsTool)(ctx, viewer, {}))).resolves.toMatchObject({ coupons: expect.any(Array) });

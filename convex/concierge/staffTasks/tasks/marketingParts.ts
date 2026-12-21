@@ -53,6 +53,8 @@ const MAX_ROWS = 10;
 /** Campaigns read to find a name in: the newest few hundred, the same window as the campaign pickers. */
 const CAMPAIGN_SCAN = 200;
 const VILLA_SCAN = 100;
+/** Links read to find a name or short link in: the newest few hundred. */
+const LINK_SCAN = 200;
 
 const queryArg = (search: Record<string, unknown>) => (typeof search.query === 'string' ? search.query.trim().slice(0, MAX_QUERY) : '');
 
@@ -102,6 +104,22 @@ async function findVillas(ctx: TaskReadCtx, query: string) {
   return { villas: matches.slice(0, MAX_ROWS).map(row => ({ villa_slug: row.slug, name: row.name, public: row.status === 'active' })) };
 }
 
+/** Links whose name or short link has the query, newest first; the newest with no query. Says what each opens and suggests. */
+async function findLinks(ctx: TaskReadCtx, query: string) {
+  const needle = query.toLowerCase().replace(/^\//, '');
+  const rows = await ctx.db.query('marketingLinks').order('desc').take(LINK_SCAN);
+  const matches = rows.filter(row => !row.affiliateId && (!needle || row.name.toLowerCase().includes(needle) || row.slug.includes(needle)));
+  return {
+    more: matches.length > MAX_ROWS,
+    links: await Promise.all(matches.slice(0, MAX_ROWS).map(async row => {
+      const campaign = await ctx.db.get(row.campaignId);
+      const coupon = row.couponId ? await ctx.db.get(row.couponId) : null;
+      const opens = row.destination.kind === 'villa' ? `villa ${row.destination.propertySlug}` : row.destination.kind;
+      return { short_link: `/${row.slug}`, name: row.name, status: row.status, campaign: campaign?.name ?? null, opens, coupon: coupon?.code ?? null, times_opened: row.opens };
+    })),
+  };
+}
+
 const searchArgs = v.object({ query: v.optional(v.string()) });
 const searchParameters = (description: string) => ({
   type: 'object' as const,
@@ -143,5 +161,17 @@ export const findVillasTool: StaffReadTool = {
   read: async (ctx, actor, search) => {
     await marketingActorFor(ctx, actor, 'view');
     return await findVillas(ctx, queryArg(search));
+  },
+};
+
+export const findLinksTool: StaffReadTool = {
+  name: 'find_links',
+  description: 'Finds tracking links by name or short link (part of it is enough), newest first; with no query, the newest. Each row: short_link, name, status (draft, active = live, paused, archived), campaign, opens, coupon and times_opened. Up to 10; more true means there are others. Use it to see whether a link already exists before making one.',
+  annotations: READ_FLAGS,
+  args: searchArgs,
+  toolParameters: searchParameters('Part of a link name or short link, e.g. instagram.'),
+  read: async (ctx, actor, search) => {
+    await marketingActorFor(ctx, actor, 'view');
+    return await findLinks(ctx, queryArg(search));
   },
 };
