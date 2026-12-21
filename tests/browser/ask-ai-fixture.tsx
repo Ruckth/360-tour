@@ -25,6 +25,9 @@ import "@/app.css";
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
  *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
  *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
+ *   scenario=cost  the cost method task: its high-impact card waiting for the approval reference to be typed, a done
+ *                  change with "Undo until" its start, its undo card waiting, and one already undone. The Tasks menu
+ *                  offers the task with its form.
  */
 const params = new URLSearchParams(location.search);
 const thai = params.get("lang") === "th";
@@ -124,6 +127,44 @@ if (params.get("scenario") === "redo") {
   );
 }
 
+/*
+ * scenario=cost: Ask AI's cost method job (change_cost_method). The method moves from FIFO to weighted average at resort
+ * midnight on 1 Jan 2027, which is also when its Undo stops. Use it with the browser clock fixed in December 2026.
+ */
+const costScenario = params.get("scenario") === "cost";
+const costTask: AskAiTask = { kind: "change_cost_method", op: "update", impact: "high", undo: "reverse", ownerOnly: true, typedField: "approvalRef" };
+const COST_STARTS = Date.UTC(2026, 11, 31, 17);
+const COST_REF = "RD 0702/2569-118";
+const costArgs = { method: "average", startDate: "2027-01-01", approvalRef: COST_REF, reason: "Approved by the Revenue Department" };
+/** The card's rows: the method before → after, the day it starts and the approval reference (as the server builds them). */
+const costRows = (from: string, to: string, approvalRef = COST_REF): AskAiChange["rows"] => [
+  { label: "costMethod", before: { type: "method", method: from }, value: { type: "method", method: to } },
+  { label: "startsOn", value: { type: "date", date: "2027-01-01" } },
+  { label: "approvalRef", value: { type: "text", text: approvalRef } },
+];
+const costOutcome = (waiting: boolean): AskAiChange["rows"] => [{ label: "costChange", value: { type: "state", on: waiting } }];
+const makeCost = (over: Partial<AskAiChange> = {}) => make({
+  kind: costTask.kind, op: "update", impact: "high", rows: costRows("fifo", "average"), args: costArgs,
+  typed: { fieldKey: "approvalRef", expected: COST_REF }, undo: { kind: "until", until: COST_STARTS }, ...over,
+});
+/** An undo card of a cost change: from that day the method stays, instead of moving. */
+const makeCostUndo = (undoOf: string, over: Partial<AskAiChange> = {}) => make({
+  kind: costTask.kind, op: "update", impact: "normal", rows: costRows("average", "fifo"), args: null, typed: null,
+  undoOf, undo: { kind: "reverse" }, ...over,
+});
+
+if (costScenario) {
+  const at = now - 12 * MIN;
+  const ran = { status: "confirmed" as const, resolvedAt: at };
+  store.push(
+    makeCost({ id: "fx-cost-waiting", expiresAt: now + 8 * MIN }),
+    makeCost({ id: "fx-cost-done", ...ran, result: costOutcome(true), undoable: true }),
+    makeCostUndo("fx-cost-done", { id: "fx-cost-undo", expiresAt: now + 8 * MIN }),
+    makeCost({ id: "fx-cost-undone", ...ran, result: costOutcome(true), rows: costRows("fifo", "average", "RD 0702/2569-097"), undoneBy: "fx-cost-undid" }),
+    makeCostUndo("fx-cost-undone", { id: "fx-cost-undid", ...ran, rows: costRows("average", "fifo", "RD 0702/2569-097"), result: costOutcome(false) }),
+  );
+}
+
 /** A change with its undo chain from the store, by the shared rule the server's change view uses. */
 function withChain(change: AskAiChange): AskAiChange {
   const byId = (id: string | null) => store.find((candidate) => candidate.id === id);
@@ -216,7 +257,7 @@ registerFixtureFunctions({
       const found = store.find((change) => change.id === (args as { changeId: string }).changeId);
       return found ? view(found) : null;
     },
-    "concierge/staffTasks/catalog:list": () => [task],
+    "concierge/staffTasks/catalog:list": () => (costScenario ? [task, costTask] : [task]),
     "concierge/staffAssistant:status": () => ({ chatEnabled: chatOn }),
     "concierge/staffAssistant:thread": (args) => {
       const found = threads.find((thread) => thread._id === (args as { threadId: string }).threadId);
@@ -228,10 +269,13 @@ registerFixtureFunctions({
   },
   mutations: {
     "concierge/staffTasks/changes:prepare": (args) => {
-      const { editOf, threadId } = args as { editOf?: string; threadId?: string };
+      const { editOf, threadId, request } = args as { editOf?: string; threadId?: string; request?: { kind: string; args: typeof costArgs } };
       const edited = editOf ? store.find((change) => change.id === editOf) : undefined;
       if (editOf) settle(editOf, "replaced");
-      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null }));
+      const card = { createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null };
+      store.push(request?.kind === costTask.kind
+        ? makeCost({ ...card, args: request.args, rows: costRows("fifo", request.args.method, request.args.approvalRef), typed: { fieldKey: "approvalRef", expected: request.args.approvalRef } })
+        : make(card));
       return { changeId: store.at(-1)!.id };
     },
     "concierge/staffAssistant:send": (args) => {
@@ -255,7 +299,8 @@ registerFixtureFunctions({
     "concierge/staffTasks/changes:confirm": (args) => {
       const { changeId } = args as { changeId: string };
       const target = store.find((change) => change.id === changeId)!;
-      settle(changeId, "confirmed", { resolvedAt: Date.now(), result: [{ label: "resumedEmails", value: { type: "count", count: 37 } }], undoable: target.undo.kind === "reverse" });
+      const result = target.kind === costTask.kind ? costOutcome(!target.undoOf) : [{ label: "resumedEmails", value: { type: "count" as const, count: 37 } }];
+      settle(changeId, "confirmed", { resolvedAt: Date.now(), result, undoable: target.undo.kind !== "none" });
       if (target.undoOf) settle(target.undoOf, "confirmed", { undoneBy: changeId, undoable: false });
       return null;
     },
@@ -266,7 +311,8 @@ registerFixtureFunctions({
     },
     "concierge/staffTasks/changes:prepareUndo": (args) => {
       const { changeId, threadId } = args as { changeId: string; threadId?: string };
-      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, undoOf: changeId, undo: { kind: "reverse" }, threadId: threadId ?? null }));
+      const card = { createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, undoOf: changeId, undo: { kind: "reverse" as const }, threadId: threadId ?? null };
+      store.push(store.find((change) => change.id === changeId)?.kind === costTask.kind ? makeCostUndo(changeId, card) : make(card));
       return { changeId: store.at(-1)!.id };
     },
   },

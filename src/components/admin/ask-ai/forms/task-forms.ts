@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { CostMethodForm } from "./CostMethodForm";
 import { ResumeEmailForm } from "./ResumeEmailForm";
 
 /**
@@ -16,4 +17,5 @@ export type TaskFormProps = {
  */
 export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps> }> = {
   resume_waiting_email: { Form: ResumeEmailForm },
+  change_cost_method: { Form: CostMethodForm },
 };

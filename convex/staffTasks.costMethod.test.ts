@@ -117,7 +117,7 @@ describe('Ask AI: change the stock cost method', () => {
   it('records the change as the real owner, via Ask AI, with its merge scheduled and the job id kept', async () => {
     const fx = await setup();
     const { card, resolution } = await confirmForward(fx);
-    expect(resolution).toMatchObject({ status: 'confirmed', result: { rows: card.card.rows } });
+    expect(resolution).toEqual({ status: 'confirmed', result: { rows: [{ label: 'costChange', value: { type: 'state', on: true } }] } });
     const [recorded] = (await costing(fx.t)).changes!;
     expect(recorded).toMatchObject({ from: 'fifo', to: 'average', effectiveAt: JAN, approvalRef: REF, reason: args.reason, by: OWNER.email });
     expect(await job(fx.t, recorded.mergeJobId!)).toMatchObject({ name: expect.stringContaining('mergeMethod'), scheduledTime: JAN, state: { kind: 'pending' } });
@@ -138,7 +138,7 @@ describe('Ask AI: change the stock cost method', () => {
     const { card: undo, resolution } = await confirmUndo(fx, forward.changeId);
     expect(undo.card.rows[0]).toEqual({ label: 'costMethod', before: { type: 'method', method: 'average' }, value: { type: 'method', method: 'fifo' } });
     expect(undo.card.typedLabel).toBeUndefined();
-    expect(resolution.status).toBe('confirmed');
+    expect(resolution).toEqual({ status: 'confirmed', result: { rows: [{ label: 'costChange', value: { type: 'state', on: false } }] } });
     expect((await costing(fx.t)).changes).toEqual([]);
     expect((await job(fx.t, jobId)).state.kind).toBe('canceled');
     expect(await pendingMerges(fx.t)).toEqual([]);

@@ -2242,11 +2242,27 @@
           "title": "待機中のメールを再開",
           "description": "メンテナンス後、待機中の受信メールを再開します。",
           "domain": "受信トレイ"
+        },
+        "change_cost_method": {
+          "title": "在庫評価方法を変更",
+          "description": "歳入局（Revenue Department）の承認後、今後の月の1日から先入先出法（FIFO）または加重平均に切り替えます。",
+          "domain": "在庫"
         }
       },
       "forms": {
         "resumeEmail": {
           "intro": "メンテナンス後に待機している受信メールを再開します。次のカードに待機数が表示され、受信メールがオンでメンテナンスがオフのときだけ実行されます。"
+        },
+        "costMethod": {
+          "intro": "歳入局が変更を承認した後にのみ使ってください。開始日から、在庫のすべての品目が新しい方法で評価されます。それまでは元に戻せますが、開始後は戻せません。",
+          "method": "新しい方法",
+          "start": "開始日",
+          "startHint": "まだ始まっていない月の1日（リゾート時間）。",
+          "approvalRef": "承認番号",
+          "approvalRefHint": "歳入局の承認書に記載のとおりに入力します。確認のためにもう一度入力します。",
+          "reason": "理由",
+          "reasonPlaceholder": "例：加重平均への変更が承認された",
+          "choose": "選択…"
         }
       },
       "ops": {
@@ -2260,7 +2276,11 @@
         "inboundEmail": "受信メール",
         "waitingEmails": "待機中のメール",
         "maintenance": "メンテナンス",
-        "resumedEmails": "再開したメール"
+        "resumedEmails": "再開したメール",
+        "costMethod": "原価計算方法",
+        "startsOn": "開始日",
+        "approvalRef": "承認番号",
+        "costChange": "方法の変更"
       },
       "values": {
         "none": "なし",
@@ -2276,6 +2296,10 @@
           "maintenance": {
             "on": "実施中",
             "off": "実施していません"
+          },
+          "costChange": {
+            "on": "開始待ち",
+            "off": "取り消し済み"
           }
         }
       },
@@ -2380,7 +2404,13 @@
         "unknown_task": "このタスクは利用できません。",
         "not_offered_to_ai": "AIはこのタスクを準備できません。",
         "invalid_reason": "理由は500文字以内にしてください。",
-        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。"
+        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。",
+        "valuation_not_started": "在庫評価がまだ始まっていないため、変更する原価計算方法がありません。",
+        "cost_start_passed": "その月はすでに始まっています。もっと先の月を選んでください。",
+        "cost_start_not_month_start": "新しい原価計算方法は月の1日に始まります。",
+        "cost_change_pending": "開始待ちの原価計算方法の変更がすでにあります。先にそれを元に戻すか、開始まで待ってください。",
+        "same_cost_method": "その月からはすでにこの方法を使っています。",
+        "cost_change_started": "この変更はすでに始まっているため、元に戻せません。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -2433,7 +2463,8 @@
         "starters": {
           "label": "はじめの例",
           "resume_waiting_email": "メンテナンス後に待機中のメールを再開して",
-          "undo": "最後の変更を元に戻して"
+          "undo": "最後の変更を元に戻して",
+          "change_cost_method": "来月から在庫評価方法を変更"
         },
         "choicesLabel": "クイック返信",
         "chats": "チャット一覧",

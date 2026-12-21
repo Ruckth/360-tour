@@ -2242,11 +2242,27 @@
           "title": "Reprendre les e-mails en attente",
           "description": "Après la maintenance, relancer les e-mails entrants en attente.",
           "domain": "Boîte de réception"
+        },
+        "change_cost_method": {
+          "title": "Changer la méthode de valorisation du stock",
+          "description": "Après accord du Revenue Department, passer à PEPS ou à la moyenne pondérée à partir du 1er d’un mois à venir.",
+          "domain": "Stocks"
         }
       },
       "forms": {
         "resumeEmail": {
           "intro": "Cela relance les e-mails entrants en attente après la maintenance. La carte suivante indique combien attendent, et ne s’exécute que si la réception d’e-mails est activée et la maintenance désactivée."
+        },
+        "costMethod": {
+          "intro": "À utiliser seulement après l’accord du Revenue Department. À partir de la date de début, chaque article en stock est valorisé selon la nouvelle méthode. Vous pouvez annuler jusque-là ; une fois commencé, c’est définitif.",
+          "method": "Nouvelle méthode",
+          "start": "Commence le",
+          "startHint": "Le 1er d’un mois qui n’a pas encore commencé, heure du resort.",
+          "approvalRef": "Référence de l’accord",
+          "approvalRefHint": "Telle qu’indiquée sur l’accord du Revenue Department. Vous la saisirez à nouveau pour confirmer.",
+          "reason": "Motif",
+          "reasonPlaceholder": "p. ex. passage à la moyenne pondérée approuvé",
+          "choose": "Choisir…"
         }
       },
       "ops": {
@@ -2260,7 +2276,11 @@
         "inboundEmail": "E-mails entrants",
         "waitingEmails": "E-mails en attente",
         "maintenance": "Mode maintenance",
-        "resumedEmails": "E-mails repris"
+        "resumedEmails": "E-mails repris",
+        "costMethod": "Méthode de coût",
+        "startsOn": "Commence le",
+        "approvalRef": "Référence de l’accord",
+        "costChange": "Changement de méthode"
       },
       "values": {
         "none": "aucun",
@@ -2276,6 +2296,10 @@
           "maintenance": {
             "on": "En cours",
             "off": "Pas en cours"
+          },
+          "costChange": {
+            "on": "En attente de début",
+            "off": "Annulé"
           }
         }
       },
@@ -2380,7 +2404,13 @@
         "unknown_task": "Cette tâche n’est pas disponible.",
         "not_offered_to_ai": "L’IA ne peut pas préparer cette tâche.",
         "invalid_reason": "Le motif doit faire 500 caractères au plus.",
-        "not_authenticated": "Votre session est terminée. Reconnectez-vous."
+        "not_authenticated": "Votre session est terminée. Reconnectez-vous.",
+        "valuation_not_started": "La valorisation du stock n’a pas commencé : il n’y a pas encore de méthode à changer.",
+        "cost_start_passed": "Ce mois a déjà commencé. Choisissez un mois plus tard.",
+        "cost_start_not_month_start": "Une nouvelle méthode de coût commence le 1er d’un mois.",
+        "cost_change_pending": "Un changement de méthode attend déjà de commencer. Annulez-le d’abord ou attendez qu’il commence.",
+        "same_cost_method": "L’entreprise utilise déjà cette méthode à partir de ce mois.",
+        "cost_change_started": "Ce changement a déjà commencé, il ne peut plus être annulé."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -2433,7 +2463,8 @@
         "starters": {
           "label": "Idées pour commencer",
           "resume_waiting_email": "Reprends les e-mails en attente après la maintenance",
-          "undo": "Annule ma dernière modification"
+          "undo": "Annule ma dernière modification",
+          "change_cost_method": "Changer la méthode de valorisation du stock à partir du mois prochain"
         },
         "choicesLabel": "Réponses rapides",
         "chats": "Discussions",

@@ -745,6 +745,59 @@
         },
         "thai": true
       }
+    },
+    {
+      "id": "cost-method-en",
+      "say": "Our accountant got the Revenue Department's OK to switch inventory costing to weighted average starting 1 February 2027. Approval no. RD 0702/2569-118, reason: RD approved it.",
+      "expect": {
+        "calls": [
+          "update_change_cost_method"
+        ],
+        "args": {
+          "update_change_cost_method": {
+            "method": "average",
+            "startDate": "2027-02-01",
+            "approvalRef": "RD 0702/2569-118"
+          }
+        },
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "cost-method-no-ref-en",
+      "say": "Switch inventory costing to FIFO next month please",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "cost-method-th",
+      "say": "สรรพากรอนุมัติแล้ว ขอเปลี่ยนการคิดต้นทุนสินค้าคงเหลือเป็นแบบถัวเฉลี่ย เริ่ม 1 กุมภาพันธ์ 2570 เลขที่หนังสือ กค 0702/2569-118 เหตุผล ได้รับอนุมัติแล้ว",
+      "expect": {
+        "calls": [
+          "update_change_cost_method"
+        ],
+        "args": {
+          "update_change_cost_method": {
+            "method": "average",
+            "startDate": "2027-02-01",
+            "approvalRef": "กค 0702/2569-118"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-no-ref-th",
+      "say": "เปลี่ยนวิธีคิดต้นทุนสต็อกเป็น FIFO ตั้งแต่เดือนหน้าเลย",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
     }
   ]
 }

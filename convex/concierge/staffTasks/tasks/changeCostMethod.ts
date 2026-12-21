@@ -62,6 +62,9 @@ const changeRows = (from: CostMethod, to: CostMethod, effectiveAt: number, appro
   { label: 'approvalRef', value: { type: 'text', text: approvalRef } },
 ];
 
+/** What a run did, without repeating the card: the change is now waiting to start, or was taken back. */
+const outcomeRows = (waiting: boolean): CardRow[] => [{ label: 'costChange', value: { type: 'state', on: waiting } }];
+
 const origin = (changeId: RecordOrigin['changeId']): RecordOrigin => ({ via: 'askAi', changeId });
 
 function costUndo(undo: StaffTaskUndo): CostUndo {
@@ -109,7 +112,7 @@ export const changeCostMethodTask = defineStaffTask({
       { clientKey: `ask-ai:${changeId}`, origin: origin(changeId) });
     if (!change) throw new Error('A new Ask AI request key replayed a cost method change'); // invariant-only: ask-ai:<changeId> is used once
     return {
-      result: { rows: changeRows(change.from, change.to, effectiveAt, change.approvalRef) },
+      result: { rows: outcomeRows(true) },
       undo: {
         type: 'costMethodChange', action: 'cancel', from: change.from, to: change.to, effectiveAt,
         approvalRef: change.approvalRef, reason: change.reason, until: effectiveAt,
@@ -133,15 +136,15 @@ export const changeCostMethodTask = defineStaffTask({
     },
     async run(ctx, actor, payload, _expect, { changeId }) {
       const undo = costUndo(payload);
-      const { from, to, effectiveAt, approvalRef } = undo;
+      const { to, effectiveAt, approvalRef } = undo;
       const write = { clientKey: `ask-ai:${changeId}`, origin: origin(changeId) };
       if (undo.action === 'cancel') {
         await cancelCostMethodChange(ctx, actor, { to, effectiveAt, approvalRef }, write);
-        return { result: { rows: changeRows(to, from, effectiveAt, approvalRef) }, undo: { ...undo, action: 'reapply' } };
+        return { result: { rows: outcomeRows(false) }, undo: { ...undo, action: 'reapply' } };
       }
       const { change } = await changeCostMethod(ctx, actor, { to, effectiveAt, approvalRef, reason: undo.reason }, write);
       if (!change) throw new Error('A new Ask AI request key replayed a cost method change'); // invariant-only: ask-ai:<changeId> is used once
-      return { result: { rows: changeRows(change.from, to, effectiveAt, approvalRef) }, undo: { ...undo, from: change.from, action: 'cancel' } };
+      return { result: { rows: outcomeRows(true) }, undo: { ...undo, from: change.from, action: 'cancel' } };
     },
   },
 });
