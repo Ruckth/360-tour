@@ -1,25 +1,35 @@
 import type { ReportData } from "convex/shared/marketingReport";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "@/components/admin/marketing/dashboard/DashboardView";
-import { dashboardReport, FIXTURE_AS_OF, FIXTURE_TODAY, firstRunReport, untrackedReport } from "./marketing-dashboard-data";
+import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
+import { dashboardReport, FIXTURE_AS_OF, FIXTURE_TODAY, firstRunReport, previousPeriodReport, PROPERTIES, untrackedReport } from "./marketing-dashboard-data";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import "@/app.css";
 
 /*
  * Release 3b marketing dashboard on fixture data (marketing-dashboard-data.ts, from kit/data.md).
  *   case=normal | first-run | untracked (sales, no campaigns yet) | loading | error | no-spend | refunds (Finance view) | negative-net | truncated
+ *     | compare (each figure's change against the 30 days before) | compare-finance (the same on the Finance view)
+ *     | notes (three notes folded into one line) | notes-open (the same, opened)
+ *   scenario=…   the same as case=
+ *   breakdown=campaign&campaign=c-fb-nov | breakdown=link&link=l-a1 | breakdown=source&source=facebook…
+ *                the dashboard opened from another page's link: the breakdown already drilled, the
+ *                scope kept in the address as on the real route
  *   theme=dark   dark app theme (light otherwise)
  * Calls the dashboard makes are recorded on document.body.dataset for the spec.
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-const scenario = params.get("case") ?? "normal";
+const scenario = params.get("scenario") ?? params.get("case") ?? "normal";
+/** Opened from another page's deep link: the scope lives in the address, as on the real route. */
+const fromAddress = params.has("breakdown");
+const notes = scenario === "notes" || scenario === "notes-open";
 
 function reportFor(request: ReportRequest): ReportData {
   if (scenario === "first-run") return firstRunReport();
   if (scenario === "untracked") return { ...untrackedReport({ basis: request.basis }), from: request.range.from, to: request.range.to };
-  const base = dashboardReport({ basis: request.basis, spend: scenario !== "no-spend", truncated: scenario === "truncated", nonThb: scenario === "truncated" ? 2 : 0 });
+  const base = dashboardReport({ basis: request.basis, spend: scenario !== "no-spend", truncated: scenario === "truncated" || notes, nonThb: scenario === "truncated" || notes ? 2 : 0 });
   if (scenario === "negative-net") {
     // Two sources collect income; the other two refund sales paid before this period.
     const tracked = base.sales.find((sale) => sale.bucket === "tracked")!;
@@ -44,8 +54,21 @@ function record(key: string, value: unknown) {
   document.body.dataset[key] = JSON.stringify([...list, value]);
 }
 
+function firstRequest(): ReportRequest {
+  const local = { ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net", "compare-finance"].includes(scenario) ? "cash" as const : "cohort" as const };
+  if (fromAddress) return dashboardRequest(params, FIXTURE_TODAY, local);
+  return notes ? { ...local, property: PROPERTIES[2].id } : local;
+}
+
 function Fixture() {
-  const [request, setRequest] = useState<ReportRequest>(() => ({ ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net"].includes(scenario) ? "cash" : "cohort" }));
+  const [request, setRequest] = useState<ReportRequest>(firstRequest);
+  // notes-open: the folded notes, opened as a click on their line would.
+  useEffect(() => {
+    if (scenario !== "notes-open") return;
+    const fold = [...document.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((button) => /^\d+ notes/.test(button.textContent ?? ""));
+    fold?.click();
+  }, []);
+  const previous = scenario === "compare" || scenario === "compare-finance" ? previousPeriodReport({ basis: request.basis }) : undefined;
   const state: ReportState =
     scenario === "loading"
       ? { status: "loading" }
@@ -61,8 +84,15 @@ function Fixture() {
         onRequestChange={(next) => {
           record("requests", next);
           setRequest(next);
+          // The route keeps the scope in the address; so does this page when it was opened from one.
+          if (fromAddress) {
+            const address = dashboardParams(next);
+            for (const key of ["theme", "scenario", "case"]) if (params.has(key)) address.set(key, params.get(key)!);
+            history.replaceState(null, "", `?${address}`);
+          }
         }}
         state={state}
+        previous={previous}
         onRetry={() => record("retries", 1)}
         today={FIXTURE_TODAY}
         campaignsHref="#campaigns"

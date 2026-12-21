@@ -3,12 +3,16 @@ import { Info } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { InfoTip } from "@/components/ui/info-tip";
+import { MotionFeatures } from "@/components/ui/lazy-motion";
 import { Stat } from "@/components/ui/stat";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { pluralize } from "../../admin-bulk";
-import { formatMoney } from "@/shared/format";
+import { formatDateRange, formatMoney } from "@/shared/format";
 import { useMarketingAccess } from "../MarketingAccess";
+import type { FigureChange, HeadlineChanges } from "./period-change";
+import { PeriodChange } from "./PeriodChange";
 import { formatPercent, formatRoas, type BusinessTotals, type Prepared, type Roas } from "./report-model";
 
 // Short captions stay on the surface; attribution and formulas live in the information tip.
@@ -21,6 +25,10 @@ const HINTS: Record<string, string> = {
   "Paid bookings": "From tracked links",
   "Booked rate": "Distinct converted sessions ÷ tracked visits",
 };
+
+/** A figure with its change against the previous period beside it (wrapping under it when narrow). */
+const withChange = (value: ReactNode, change: FigureChange | null | undefined) =>
+  change ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{value}<PeriodChange change={change} /></span> : value;
 
 function SecondaryMetric({
   label,
@@ -91,8 +99,8 @@ function SecondaryMetric({
   );
 }
 
-function Tile({ label, value, children, hint, inlineDefinitions }: { label: string; value: ReactNode; children: ReactNode; hint?: string; inlineDefinitions: boolean }) {
-  return <SecondaryMetric label={label} value={value} info={children} hint={hint ?? HINTS[label]} inlineDefinitions={inlineDefinitions} />;
+function Tile({ label, value, change, children, hint, inlineDefinitions }: { label: string; value: ReactNode; change?: FigureChange | null; children: ReactNode; hint?: string; inlineDefinitions: boolean }) {
+  return <SecondaryMetric label={label} value={withChange(value, change)} info={children} hint={hint ?? HINTS[label]} inlineDefinitions={inlineDefinitions} />;
 }
 
 const Strong = ({ children }: { children: ReactNode }) => <span className="font-medium text-foreground">{children}</span>;
@@ -107,7 +115,7 @@ function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => void; l
   );
 }
 
-function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions }: { roas: Roas; eligible: string[]; campaignsHref: Href; onAddSpend: (campaignIds: string[]) => void; inlineDefinitions: boolean }) {
+function RoasTile({ roas, change, eligible, campaignsHref, onAddSpend, inlineDefinitions }: { roas: Roas; change?: FigureChange | null; eligible: string[]; campaignsHref: Href; onAddSpend: (campaignIds: string[]) => void; inlineDefinitions: boolean }) {
   const { capabilities } = useMarketingAccess();
   const info = roas.kind === "all_properties_only" ? "All properties only: spend isn’t split by property."
     : roas.kind === "missing" ? `No spend entered for these dates.${capabilities.spend ? " Record it from Campaigns → Spend." : ""}`
@@ -117,7 +125,7 @@ function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions
   return (
     <SecondaryMetric
       label="Return on ad spend"
-      value={roas.kind === "value" ? formatRoas(roas.value) : "—"}
+      value={roas.kind === "value" ? withChange(formatRoas(roas.value), change) : "—"}
       info={info}
       hint={roas.kind === "all_properties_only" ? "All properties only" : roas.kind === "missing" ? "No spend entered" : `${pluralize(roas.campaigns, "campaign")} included${roas.missing.length ? ` · ${roas.missing.length} excluded (no spend)` : ""}`}
       inlineDefinitions={inlineDefinitions}
@@ -129,42 +137,52 @@ function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions
 
 const ALL_ONLY = "All properties only";
 
-export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campaignsHref }: { p: Prepared; totals: BusinessTotals; onAddSpend: (campaignIds: string[]) => void; definitionsAction: ReactNode; campaignsHref: Href }) {
+export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, definitionsAction, campaignsHref }: {
+  p: Prepared;
+  totals: BusinessTotals;
+  /** Each figure's change against the previous period, once that read is in. */
+  changes?: HeadlineChanges;
+  /** The previous period; `incomplete` when its read was cut short, so nothing is compared. */
+  comparedWith?: { from: string; to: string; incomplete: boolean };
+  onAddSpend: (campaignIds: string[]) => void;
+  definitionsAction: ReactNode;
+  campaignsHref: Href;
+}) {
   const { tracked, unknown, staff, messaging, all } = totals;
   const isPhone = useIsMobile(640);
   const eligible = p.report.campaigns.filter((campaign) => campaign.status === "active").map((campaign) => campaign.id);
   const tiles = p.cash ? (
     <>
-      <Tile key="cash-collected" label="Collected" value={formatMoney(all.collected)} inlineDefinitions={isPhone}>
+      <Tile key="cash-collected" label="Collected" value={formatMoney(all.collected)} change={changes?.collected} inlineDefinitions={isPhone}>
         Payments dated in range · tracked <Strong>{formatMoney(tracked.collected)}</Strong>
       </Tile>
-      <Tile key="cash-refunds" label="Refunds" value={formatMoney(all.refunded)} inlineDefinitions={isPhone}>
+      <Tile key="cash-refunds" label="Refunds" value={formatMoney(all.refunded)} change={changes?.refunds} inlineDefinitions={isPhone}>
         Refunds dated in range · tracked <Strong>{formatMoney(tracked.refunded)}</Strong>
       </Tile>
-      <Tile key="cash-first-payment" label="First-payment sales" value={all.paid.toLocaleString("en-US")} inlineDefinitions={isPhone}>
+      <Tile key="cash-first-payment" label="First-payment sales" value={all.paid.toLocaleString("en-US")} change={changes?.firstPaid} inlineDefinitions={isPhone}>
         Sales receiving their first payment in range · tracked <Strong>{tracked.paid.toLocaleString("en-US")}</Strong>
         <span className="block">{pluralize(all.couponOnlySettlements, "coupon-only checkout settlement")}</span>
       </Tile>
-      <Tile key="cash-discounts" label="Discounts granted" value={formatMoney(all.discount)} inlineDefinitions={isPhone}>
+      <Tile key="cash-discounts" label="Discounts granted" value={formatMoney(all.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
         Coupons at first payment or checkout settlement in range · tracked <Strong>{formatMoney(tracked.discount)}</Strong>
       </Tile>
-      <RoasTile key="cash-roas" roas={totals.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
+      <RoasTile key="cash-roas" roas={totals.roas} change={changes?.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
     </>
   ) : (
     <>
-      <Tile key="cohort-visits" label="Tracked visits" value={totals.trackedSessions === null ? "—" : totals.trackedSessions.toLocaleString("en-US")} inlineDefinitions={isPhone}>
+      <Tile key="cohort-visits" label="Tracked visits" value={totals.trackedSessions === null ? "—" : totals.trackedSessions.toLocaleString("en-US")} change={changes?.visits} inlineDefinitions={isPhone}>
         {totals.trackedSessions === null ? ALL_ONLY : "Visits with tracking consent include direct arrivals."}
       </Tile>
-      <Tile key="cohort-paid" label="Paid bookings" value={tracked.paid.toLocaleString("en-US")} inlineDefinitions={isPhone}>
-        Of {all.paid.toLocaleString("en-US")} paid stays, {tracked.paid.toLocaleString("en-US")} came from tracked links; {pluralize(all.paidOther, "checkout order")} {all.paidOther === 1 ? "counts" : "count"} in money only.
+      <Tile key="cohort-paid" label="Paid bookings" value={tracked.paid.toLocaleString("en-US")} change={changes?.paid} inlineDefinitions={isPhone}>
+        {tracked.paid.toLocaleString("en-US")} of {all.paid.toLocaleString("en-US")} paid stays came from tracked links. {pluralize(all.paidOther, "checkout order")}: money only.
       </Tile>
-      <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} converted sessions / ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} inlineDefinitions={isPhone}>
-        {totals.trackedSessions === null ? ALL_ONLY : "Distinct consented sessions behind paid web stays ÷ consented sessions started in the range, including direct visits."}
+      <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} converted sessions / ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} change={changes?.rate} inlineDefinitions={isPhone}>
+        {totals.trackedSessions === null ? ALL_ONLY : "Visits that led to a paid web stay ÷ all tracked visits, direct ones included. Each visit counts once."}
       </Tile>
-      <Tile key="cohort-discounts" label="Discounts granted" value={formatMoney(tracked.discount)} inlineDefinitions={isPhone}>
+      <Tile key="cohort-discounts" label="Discounts granted" value={formatMoney(tracked.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
         Coupons on tracked sales · <Strong>{formatMoney(all.discount)}</Strong> business total
       </Tile>
-      <RoasTile key="cohort-roas" roas={totals.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
+      <RoasTile key="cohort-roas" roas={totals.roas} change={changes?.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
     </>
   );
 
@@ -188,23 +206,35 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
   </>;
 
   return (
+    <MotionFeatures>
     <section aria-labelledby="kpi-title" className="grid min-w-0 gap-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 id="kpi-title" className="text-base font-semibold text-foreground">{p.cash ? "Money in and out" : "Results from tracked links"}</h2>
+          {comparedWith ? (
+            <p data-slot="compared-with" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <span>{comparedWith.incomplete ? "No change shown: the previous period is incomplete" : `Change vs ${formatDateRange(comparedWith.from, comparedWith.to)}`}</span>
+              <InfoTip label="About the change">
+                Each figure against the same number of days just before these dates, with the same view and filters. Rates and ROAS show the difference; other figures the percentage change.
+              </InfoTip>
+            </p>
+          ) : null}
         </div>
         {definitionsAction}
       </header>
       {/* Tablets put the hero beside a two-column tile grid instead of stacking a full-width hero
           over the tiles, so the chart starts about one tile row sooner; desktop gets three columns. */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-        <Stat hero label={p.cash ? "Business net" : "Tracked net"} value={formatMoney(p.cash ? all.net : tracked.net)} hint={p.cash ? "Collected minus refunds" : undefined}
+        <Stat hero label={p.cash ? "Business net" : "Tracked net"} value={withChange(formatMoney(p.cash ? all.net : tracked.net), changes?.hero)} hint={p.cash ? "Collected minus refunds" : undefined}
           info="Collected minus refunds (not profit); business total includes untracked and staff-entered sales."
           className="@container col-span-2 flex flex-col gap-2 p-4 [&>p:first-of-type]:wrap-anywhere [&>p:first-of-type]:text-[clamp(1.75rem,12cqi,2.5rem)]">
           <div className="mt-1 grid gap-2 border-t border-border pt-2">
             {!p.cash ? <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-[13px] text-muted-foreground">Business total</span>
-              <span className="money text-lg font-semibold">{formatMoney(all.net)} <span className="text-xs font-normal text-muted-foreground">net</span></span>
+              <span className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                <span className="money text-lg font-semibold">{formatMoney(all.net)} <span className="text-xs font-normal text-muted-foreground">net</span></span>
+                <PeriodChange change={changes?.business} />
+              </span>
             </div> : null}
             {hasNegativeNet ? <div className="grid gap-3">{trackingBreakdown}</div> : <>
               <Disclosure label="Tracking breakdown" className="sm:hidden" contentClassName="grid gap-3">{trackingBreakdown}</Disclosure>
@@ -220,5 +250,6 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
         </div>
       </div>
     </section>
+    </MotionFeatures>
   );
 }

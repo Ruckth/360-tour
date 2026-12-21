@@ -187,7 +187,7 @@ test("the range is remembered on this device, Last week included, and attributio
   await expect(page.getByRole("radio", { name: "First touch" })).toHaveCount(0);
   await page.getByRole("button", { name: /^Attribution/ }).click();
   await page.getByRole("radio", { name: "First touch" }).click();
-  await expect(page.getByText(/Each sale goes to the first tracked link/)).toBeVisible();
+  await expect(page.getByText("Credit: first link the guest opened.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Attribution · First touch" })).toBeVisible();
 
@@ -298,7 +298,7 @@ for (const width of [360, 390, 430]) {
     await paidButton.click();
     await expect(paidButton).toHaveAttribute("aria-expanded", "true");
     await expect(paidDef).toBeVisible();
-    await expect(paidDef).toContainText("Of 179 paid stays, 132 came from tracked links");
+    await expect(paidDef).toContainText("132 of 179 paid stays came from tracked links");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
 
     // Expanding a definition keeps the associated number above it.
@@ -330,4 +330,72 @@ test("refund-heavy dashboard shows every signed source without a proportion stri
     const row = breakdown.getByRole("listitem").filter({ hasText: label });
     await expect(row.getByText(amount, { exact: true })).toBeVisible();
   }
+});
+
+for (const width of [390, 1440]) {
+  for (const scenario of ["compare", "compare-finance"] as const) {
+    test(`${scenario}: each figure shows its change against the period before (${width}px)`, async ({ page }) => {
+      await open(page, width, scenario, "light");
+      await expect(page.locator('[data-slot="compared-with"]')).toContainText(/^Change vs /);
+      const changes = page.locator('[data-slot="period-change"]');
+      expect(await changes.count()).toBeGreaterThan(3);
+      // Never colour alone: every change carries an icon and words for screen readers.
+      for (const change of await changes.all()) {
+        await expect(change.locator("svg")).toHaveCount(1);
+        await expect(change.locator(".sr-only")).toHaveText(/^(Up|Down|No change|New)/);
+      }
+      await expectNoSideScroll(page, width);
+      await expectAccessible(page, `${scenario} ${width}`);
+      await shot(page, `${scenario}-${width}`);
+    });
+  }
+
+  test(`notes fold into one line that opens in place (${width}px)`, async ({ page }) => {
+    await open(page, width, "notes", "light");
+    const fold = page.getByRole("button", { name: /^3 notes\b.*These figures are incomplete/ });
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByText("2 sales in another currency are left out. Figures are THB only.")).toBeHidden();
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText("2 sales in another currency are left out. Figures are THB only.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show all properties" })).toBeVisible();
+    await expectNoSideScroll(page, width);
+    await expectAccessible(page, `notes ${width}`);
+    await shot(page, `notes-open-${width}`);
+  });
+}
+
+test("notes-open opens on the unfolded notes", async ({ page }) => {
+  await open(page, 1180, "notes-open", "light");
+  await expect(page.getByRole("button", { name: /^3 notes/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("2 sales in another currency are left out. Figures are THB only.")).toBeVisible();
+});
+
+test("a campaign link opens the dashboard drilled into that campaign and keeps the scope in the address", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/marketing-dashboard.html?breakdown=campaign&campaign=c-fb-nov");
+  const crumbs = page.getByRole("navigation", { name: "Drill-down" });
+  await expect(crumbs.getByRole("button", { name: "All campaigns" })).toBeVisible();
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText("Facebook · November escape");
+  await expect(page.locator("#breakdown").getByText("Ads 1 · November escape").first()).toBeVisible();
+  // Sorting and going back are written to the address, so Back and a shared link land here again.
+  await page.locator("#breakdown").getByRole("button", { name: /^Sessions/ }).first().click();
+  await expect(page).toHaveURL(/[?&]sort=sessions\b/);
+  await crumbs.getByRole("button", { name: "All campaigns" }).click();
+  await expect(page).not.toHaveURL(/[?&]campaign=/);
+  await expect(page).toHaveURL(/[?&]breakdown=campaign\b/);
+  await shot(page, "deep-link-campaign");
+});
+
+test("a link's row opens the dashboard on that link's sales", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/marketing-dashboard.html?breakdown=link&link=l-a1");
+  const sheet = page.getByRole("dialog", { name: "/a1" });
+  await expect(sheet).toContainText("2 sales with refunds reduced net by ฿9,600.");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page).not.toHaveURL(/[?&]link=/);
+  await expect(page.getByRole("tab", { name: "Link", selected: true })).toBeVisible();
 });

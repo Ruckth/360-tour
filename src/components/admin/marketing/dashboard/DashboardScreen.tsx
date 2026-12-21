@@ -11,30 +11,13 @@ import { AudiencesCard } from "../AudiencesCard";
 import { useMarketingAccess } from "../MarketingAccess";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
-import { DashboardView, DEFAULT_REQUEST, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
-import { customRangeProblem, PRESETS, presetRange } from "./report-model";
+import type { ReportData } from "convex/shared/marketingReport";
+import { dashboardParams, dashboardRequest } from "./dashboard-url";
+import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
+import { previousRange } from "./period-change";
+import { presetRange } from "./report-model";
 
-export function dashboardRequest(search: URLSearchParams, today: string, fallback: ReportRequest): ReportRequest {
-  const from = search.get("from") ?? "";
-  const to = search.get("to") ?? "";
-  const preset = PRESETS.find((choice) => choice.id === search.get("preset"));
-  const basis = search.get("basis");
-  const property = search.get("property") ?? "";
-  const touch = search.get("touch");
-  const breakdown = search.get("breakdown");
-  const suppliedDates = search.has("from") || search.has("to") || search.has("preset");
-  const exactPreset = preset && presetRange(preset.id, today);
-  const range = !suppliedDates ? fallback.range
-    : customRangeProblem(from, to, today) ? DEFAULT_REQUEST(today).range
-    : { preset: exactPreset?.from === from && exactPreset.to === to ? preset?.id ?? "custom" : "custom" as const, from, to };
-  return {
-    range,
-    basis: basis === "cash" ? "cash" : "cohort",
-    property: /^[a-z0-9]{20,40}$/.test(property) ? property : "all",
-    touch: touch === "first" ? "first" : "last",
-    breakdown: breakdown === "campaign" || breakdown === "link" || breakdown === "coupon" ? breakdown : "source",
-  };
-}
+export { dashboardRequest } from "./dashboard-url";
 
 /**
  * The dashboard wired to Convex. The report is a one-off read (not a subscription): it's the
@@ -55,11 +38,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
   const [localRequest, setLocalRequest] = useState(() => initialRequest(today));
   const request = search ? dashboardRequest(search, today, localRequest) : localRequest;
   function setRequest(next: ReportRequest) {
-    const params = new URLSearchParams({
-      from: next.range.from, to: next.range.to, preset: next.range.preset, basis: next.basis, property: next.property ?? "all",
-      touch: next.touch ?? "last", breakdown: next.breakdown ?? "source",
-    });
-    if (onScopeChange) onScopeChange(params);
+    if (onScopeChange) onScopeChange(dashboardParams(next));
     else setLocalRequest(next);
   }
   const [nonce, setNonce] = useState(0);
@@ -100,6 +79,28 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
     };
   }, [convex, from, to, basis, nonce]);
 
+  // The previous period of the same length, for each figure's change: read once this range's figures
+  // are in (a second full read, so only the headline figures use it). Kept on screen while a refresh
+  // re-reads it; a failed read just shows no change.
+  const prior = previousRange(from, to);
+  const priorScope = prior ? `${prior.from}|${prior.to}|${basis}` : null;
+  const current = state.status === "ready" && state.report.from === from && state.report.to === to && state.report.basis === basis ? state : null;
+  const priorReadKey = current && !current.refreshing && !current.refreshError && !current.report.truncated && priorScope ? `${priorScope}|${nonce}` : null;
+  const [previous, setPrevious] = useState<{ scope: string; report: ReportData | null } | null>(null);
+  useEffect(() => {
+    if (!priorReadKey) return;
+    const [priorFrom, priorTo, priorBasis] = priorReadKey.split("|");
+    let live = true;
+    convex.query(api.marketing.report.getReport, { from: priorFrom, to: priorTo, basis: priorBasis === "cash" ? "cash" : "cohort" }).then(
+      (report) => live && setPrevious({ scope: `${priorFrom}|${priorTo}|${priorBasis}`, report }),
+      () => live && setPrevious({ scope: `${priorFrom}|${priorTo}|${priorBasis}`, report: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [convex, priorReadKey]);
+  const previousReport = current && !current.report.truncated && previous?.scope === priorScope ? previous.report ?? undefined : undefined;
+
   const sheetProperties = useMemo<AdminProperty[]>(
     () =>
       (properties ?? []).map((p) => ({
@@ -122,6 +123,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
         request={{ ...request, range }}
         onRequestChange={setRequest}
         state={state}
+        previous={previousReport}
         onRetry={() => setNonce((n) => n + 1)}
         today={today}
         campaignsHref={adminMarketingPath("campaigns")}

@@ -34,6 +34,8 @@ export type ReportFilters = { property: PropertyFilter; touch: Touch };
 export type DrillStep = { level: "source"; id: string } | { level: "campaign"; id: string };
 export type SortKey = "name" | "sessions" | "paid" | "conv" | "discount" | "collected" | "refunded" | "net" | "roas";
 export type Sort = { key: SortKey; dir: "asc" | "desc" };
+/** Highest net first: the breakdown's order until someone picks another. */
+export const DEFAULT_SORT: Sort = { key: "net", dir: "desc" };
 
 /** One sale with its touch and its money under the current basis. */
 export type SaleLine = {

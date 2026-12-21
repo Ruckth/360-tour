@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { DashboardScreen } from "@/components/admin/marketing/dashboard/DashboardScreen";
+import { DASHBOARD_SCOPE_FIELDS } from "@/components/admin/marketing/dashboard/dashboard-url";
 import { useRouter } from "@/platform/navigation";
 import { StartAdminViewError } from "../admin/AdminBoundaries";
 
-const scopeFields = ["from", "to", "preset", "basis", "property", "touch", "breakdown"] as const;
+const scopeFields = DASHBOARD_SCOPE_FIELDS;
 
 export const Route = createFileRoute("/admin/marketing/dashboard")({
   validateSearch: (search): Partial<Record<(typeof scopeFields)[number], string>> => {

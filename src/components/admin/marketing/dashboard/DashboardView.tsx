@@ -10,10 +10,11 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import { EmptyState } from "../../admin-bulk";
+import { EmptyState, pluralize } from "../../admin-bulk";
 import { useMarketingAccess } from "../MarketingAccess";
 import { Callout, FirstRunEmpty } from "../MarketingBits";
 import { formatDateRange } from "@/shared/format";
@@ -21,12 +22,15 @@ import { staffDateTime } from "@/shared/format/dates";
 import { SpendDialog } from "../SpendDialog";
 import { DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
+import { DashboardNotes, type DashboardNote } from "./DashboardNotes";
 import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
 import { DashboardTiles } from "./DashboardTiles";
+import { headlineChanges, previousRange } from "./period-change";
 import { rememberRange, rememberedRange } from "./remembered-range";
 import { SPIN_CLASSES } from "@/components/ui/spinner";
 import {
   CHART_COLOR_VARS,
+  DEFAULT_SORT,
   PRESETS,
   buildBreakdown,
   businessTotals,
@@ -47,7 +51,11 @@ import {
 // The marketing dashboard on one getReport read. Prop-driven: DashboardScreen wires it to Convex,
 // the unit tests and the browser fixture render it with fixture data.
 
-export type ReportRequest = { range: RangeChoice; basis: ReportBasis; property?: string; touch?: Touch; breakdown?: BreakdownView };
+/**
+ * With `breakdown` set the breakdown's tab, drill `path`, `sort` and open `link` live in the request
+ * (the address bar); without it the view keeps them itself.
+ */
+export type ReportRequest = { range: RangeChoice; basis: ReportBasis; property?: string; touch?: Touch; breakdown?: BreakdownView; path?: DrillStep[]; sort?: Sort; link?: string };
 export type ReportState =
   | { status: "loading" }
   | { status: "error"; message: string }
@@ -68,6 +76,8 @@ export type DashboardViewProps = {
   onSaveSpend: (draft: SpendDraft & { id?: Id<"marketingSpend"> }) => Promise<void>;
   /** Fixed clock for the spend dialog in tests. */
   now?: number;
+  /** The same number of days just before, for each figure's change; undefined while it loads or if it failed. */
+  previous?: ReportData;
 };
 
 export const DEFAULT_REQUEST = (today: string): ReportRequest => ({ range: { preset: "last30", ...presetRange("last30", today) }, basis: "cohort" });
@@ -192,10 +202,13 @@ function ViewOptions({ touch, onTouch }: { touch: Touch; onTouch: (touch: Touch)
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
-        <p className="text-xs leading-5 text-muted-foreground">
-          {touch === "first"
-            ? "Each sale goes to the first tracked link the guest opened. These are the same sales as last touch, credited differently, so never add the two together."
-            : "Each sale goes to the last tracked link the guest opened within 30 days before booking. First touch credits the same sales to the first link, so never add the two together."}
+        <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
+          <span>{touch === "first" ? "Credit: first link the guest opened." : "Credit: last link opened ≤ 30 days before booking."}</span>
+          <InfoTip label="About attribution">
+            {touch === "first"
+              ? "Each sale goes to the first tracked link the guest opened. These are the same sales as last touch, credited differently, so never add the two together."
+              : "Each sale goes to the last tracked link the guest opened within 30 days before booking. First touch credits the same sales to the first link, so never add the two together."}
+          </InfoTip>
         </p>
       </PopoverContent>
     </Popover>
@@ -242,17 +255,25 @@ export function DashboardView({
   onOpenStay,
   onSaveSpend,
   now,
+  previous,
 }: DashboardViewProps) {
   const [localProperty, setLocalProperty] = useState("all");
   const [localTouch, setLocalTouch] = useState<Touch>("last");
-  const [localView, setLocalView] = useState<BreakdownView>("source");
-  const { property = localProperty, touch = localTouch, breakdown: view = localView } = request;
+  const { property = localProperty, touch = localTouch } = request;
   const setProperty = (next: string) => request.property === undefined ? setLocalProperty(next) : onRequestChange({ ...request, property: next });
   const setTouch = (next: Touch) => request.touch === undefined ? setLocalTouch(next) : onRequestChange({ ...request, touch: next });
-  const setView = (next: BreakdownView) => request.breakdown === undefined ? setLocalView(next) : onRequestChange({ ...request, breakdown: next });
-  const [path, setPath] = useState<DrillStep[]>([]);
+  // The breakdown's tab, drill, sort and open link: from the request when it carries them, else kept here.
+  type Scope = { view: BreakdownView; path: DrillStep[]; sort: Sort; link?: string };
+  const [localScope, setLocalScope] = useState<Scope>({ view: "source", path: [], sort: DEFAULT_SORT });
+  const urlScope = request.breakdown !== undefined;
+  const scope: Scope = urlScope ? { view: request.breakdown!, path: request.path ?? [], sort: request.sort ?? DEFAULT_SORT, link: request.link } : localScope;
+  const { view, path, sort } = scope;
+  const changeScope = (next: Partial<Scope>) => {
+    const merged = { ...scope, ...next };
+    if (urlScope) onRequestChange({ ...request, breakdown: merged.view, path: merged.path, sort: merged.sort, link: merged.link });
+    else setLocalScope(merged);
+  };
   const [drillNotice, setDrillNotice] = useState("");
-  const [sort, setSort] = useState<Sort>({ key: "net", dir: "desc" });
   const [sheet, setSheet] = useState<(SalesSheetTarget & { snapshot: Prepared }) | null>(null);
   const [definitions, setDefinitions] = useState(false);
   const definitionsTrigger = useRef<HTMLButtonElement>(null);
@@ -266,12 +287,29 @@ export function DashboardView({
   const propertyFilter = report?.properties.some((x) => x.id === property) ? property : "all";
   const p = useMemo(() => (report ? prepareReport(report, { property: propertyFilter, touch }) : null), [report, propertyFilter, touch]);
   const totals = useMemo(() => (p ? businessTotals(p) : null), [p]);
+  // Each figure against the same number of days just before (headline figures only: a second full read).
+  const comparable = !!previous && !!report && !report.truncated && !previous.truncated && previous.basis === report.basis && previous.to < report.from;
+  const changes = useMemo(
+    () => (comparable && p && totals && previous ? headlineChanges(totals, businessTotals(prepareReport(previous, { property: propertyFilter, touch })), p.cash) : undefined),
+    [comparable, p, totals, previous, propertyFilter, touch],
+  );
+  const prior = report ? previousRange(report.from, report.to) : null;
+  const comparedWith = previous && report && prior ? { from: prior.from, to: prior.to, incomplete: !comparable } : undefined;
   const breakdown = useMemo(() => (p ? buildBreakdown(p, view, path, sort) : null), [p, view, path, sort]);
-  if (breakdown && breakdown.path.length !== path.length) {
-    setPath(breakdown.path);
-    setDrillNotice("The selected drill is outside this report scope. Showing the nearest available level.");
+  const OUTSIDE = "The selected drill is outside this report scope. Showing the nearest available level.";
+  // A drill the read can't show falls back to the nearest level. Kept here, the path is trimmed; from
+  // the address it stays as asked, so changing the dates back shows it again.
+  const trimmed = !!breakdown && breakdown.path.length !== path.length;
+  if (trimmed && !urlScope) {
+    setLocalScope((current) => ({ ...current, path: breakdown.path }));
+    setDrillNotice(OUTSIDE);
   }
-  if (breakdown && sort.key !== breakdown.sort.key) setSort(breakdown.sort);
+  if (breakdown && !urlScope && sort.key !== breakdown.sort.key) setLocalScope((current) => ({ ...current, sort: breakdown.sort }));
+  // ?link= opens that link's sales, as a click on its row would.
+  const linkRow = urlScope && view === "link" && scope.link && breakdown ? breakdown.rows.find((row) => row.key === `link:${scope.link}`) ?? null : null;
+  const linkSheet = linkRow && p ? { snapshot: p, title: linkRow.name, sub: linkRow.sub, lines: linkRow.lines, campaignId: linkRow.lines[0]?.touch?.campaignId } : null;
+  const shownSheet = sheet ?? linkSheet;
+  const notice = drillNotice || (trimmed && urlScope ? OUTSIDE : urlScope && view === "link" && scope.link && breakdown && !linkRow ? "That link has no results in these dates." : "");
   const propertyName = report?.properties.find((x) => x.id === propertyFilter)?.name ?? "All properties";
   const pathLabel = p ? (breakdown?.path ?? []).map((step) => stepName(p, step)).join(" › ") : "";
 
@@ -293,8 +331,9 @@ export function DashboardView({
       const campaignId = row.lines[0]?.touch?.campaignId;
       if (!p) return;
       setSheet({ snapshot: p, title: row.name, sub: row.sub, lines: row.lines, campaignId: row.key.startsWith("link:") ? campaignId : undefined });
+      if (scope.link) changeScope({ link: undefined });
     } else {
-      setPath([...path, row.drill]);
+      changeScope({ path: [...(breakdown?.path ?? path), row.drill], link: undefined });
     }
   }
 
@@ -452,19 +491,18 @@ export function DashboardView({
   else if (p && totals && breakdown)
     body = (
       <>
-        <DashboardTiles p={p} totals={totals} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref} />
+        <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref} />
         <DashboardChart p={p} />
         <DashboardBreakdown
           p={p}
           b={breakdown}
           sort={breakdown.sort}
-          onSort={setSort}
+          onSort={(next) => changeScope({ sort: next })}
           onView={(next) => {
-            setView(next);
-            setPath([]);
+            changeScope({ view: next, path: [], link: undefined });
             setDrillNotice("");
           }}
-          onPath={(next) => { setPath(next); setDrillNotice(""); }}
+          onPath={(next) => { changeScope({ path: next }); setDrillNotice(""); }}
           onOpen={openRow}
           onAddSpend={addSpend}
         />
@@ -494,6 +532,34 @@ export function DashboardView({
     </Callout>
   ) : null;
 
+  // Notes about the figures, most important first; two or more fold into one line.
+  const nonThb = report?.excluded.nonThb ?? 0;
+  const notes: DashboardNote[] = [
+    ...(report?.truncated ? [{
+      key: "truncated", title: "These figures are incomplete", warning: true,
+      node: <Callout tone="warning" role="status" title="These figures are incomplete">This range has more sales than one read can cover, so some are missing. Choose fewer days to see complete figures.</Callout>,
+    }] : []),
+    ...(trackingSetup && request.basis !== "cash" ? [{ key: "setup", title: "No campaigns or links yet", node: trackingSetup }] : []),
+    ...(nonThb ? [{
+      key: "currency", title: `${pluralize(nonThb, "sale")} in another currency left out`,
+      node: <Callout role="status">{nonThb === 1 ? "1 sale" : `${nonThb} sales`} in another currency {nonThb === 1 ? "is" : "are"} left out. Figures are THB only.</Callout>,
+    }] : []),
+    ...(propertyFilter !== "all" ? [{
+      key: "property", title: `${propertyName} only`,
+      node: (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          <span>Sales for {propertyName} only.</span>
+          <InfoTip label="About one property">Visits, booked rate and ROAS need All properties: visits and spend aren’t split by property.</InfoTip>
+          <button type="button" className="inline-flex items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setProperty("all")}>Show all properties</button>
+        </p>
+      ),
+    }] : []),
+    ...(report && emptyRange && !noSetup && capabilities.spend && !report.campaigns.some((campaign) => campaign.status === "active") ? [{
+      key: "spend", title: "Add spend is available for active campaigns",
+      node: <Callout action={<ButtonLink href={campaignsHref} size="sm" variant="outline">Review campaigns</ButtonLink>}>Add spend is available for active campaigns.</Callout>,
+    }] : []),
+  ];
+
   return (
     <div className={cn("mx-auto grid w-full min-w-0 max-w-7xl gap-4 px-4 py-4 sm:px-6", CHART_COLOR_VARS)}>
       <h2 className="text-base font-semibold">Marketing dashboard</h2>
@@ -504,8 +570,7 @@ export function DashboardView({
         {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
         {context}
       </section>
-      {propertyFilter !== "all" ? <p className="text-sm text-muted-foreground">Showing sales for this property only. Visits, booked rate and ROAS need All properties. <button type="button" className="inline-flex items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setProperty("all")}>Show all properties</button></p> : null}
-      <p role="status" className={drillNotice ? "text-xs text-muted-foreground" : "sr-only"}>{drillNotice}</p>
+      <p role="status" className={notice ? "text-xs text-muted-foreground" : "sr-only"}>{notice}</p>
       {state.status === "ready" && state.refreshError ? (
         <Callout
           tone="warning"
@@ -521,26 +586,13 @@ export function DashboardView({
           {state.refreshError} These are the figures as of {staffDateTime(state.report.asOf)}.
         </Callout>
       ) : null}
-      {report?.truncated ? (
-        <Callout tone="warning" role="status" title="These figures are incomplete">
-          This range has more sales than one read can cover, so some are missing. Choose fewer days to see complete figures.
-        </Callout>
-      ) : null}
-      {report?.excluded.nonThb ? (
-        <Callout role="status">
-          {report.excluded.nonThb === 1 ? "1 sale" : `${report.excluded.nonThb} sales`} in another currency {report.excluded.nonThb === 1 ? "is" : "are"} left out. Figures are THB only.
-        </Callout>
-      ) : null}
-      {report && emptyRange && !noSetup && capabilities.spend && !report.campaigns.some((campaign) => campaign.status === "active") ? (
-        <Callout action={<ButtonLink href={campaignsHref} size="sm" variant="outline">Review campaigns</ButtonLink>}>Add spend is available for active campaigns.</Callout>
-      ) : null}
-      {request.basis !== "cash" ? trackingSetup : null}
+      <DashboardNotes key={`${request.range.from}|${request.range.to}|${request.basis}`} notes={notes} />
       <div role="region" aria-label="Report results" aria-busy={busy} className={cn("grid min-w-0 gap-4 transition-opacity", state.status === "ready" && state.refreshing && "opacity-60")}>
         {body}
       </div>
       {request.basis === "cash" ? trackingSetup : null}
 
-      {sheet ? <SalesSheet target={sheet} p={sheet.snapshot} onClose={() => setSheet(null)} onOpenStay={onOpenStay} orderHref={orderHref} /> : null}
+      {shownSheet ? <SalesSheet target={shownSheet} p={shownSheet.snapshot} onClose={() => (sheet ? setSheet(null) : changeScope({ link: undefined }))} onOpenStay={onOpenStay} orderHref={orderHref} /> : null}
       {p && breakdown ? <ExportDialog open={exporting} onOpenChange={setExporting} p={p} breakdown={breakdown} pathLabel={pathLabel} propertyName={propertyName} stale={state.status === "ready" && !!state.refreshError} /> : null}
       <DefinitionsSheet open={definitions} onClose={() => setDefinitions(false)} onCloseAutoFocus={(event) => { event.preventDefault(); definitionsTrigger.current?.focus(); }} />
       <SpendDialog

@@ -166,7 +166,7 @@ describe("dashboard view", () => {
     expect(text()).toContain("Net collected by source");
     // Explanations moved behind the metric’s information button, without losing the counts.
     click(buttons("About paid bookings")[0]);
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("Of 179 paid stays, 132 came from tracked links; 7 checkout orders count in money only.");
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("132 of 179 paid stays came from tracked links. 7 checkout orders: money only.");
     click(buttons("About return on ad spend")[0]);
     expect([...document.querySelectorAll('[role="tooltip"]')].map(tip => tip.textContent).join(" ")).toMatch(/2 campaigns with spend · \d+ more campaigns? with sales have no spend/);
   });
@@ -224,7 +224,7 @@ describe("dashboard view", () => {
     expect(text()).not.toContain("left out of conversion");
     click(buttons("About booked rate")[0]);
     const tip = document.querySelector('[role="tooltip"]')!;
-    expect(tip.textContent).toContain("Distinct consented sessions behind paid web stays ÷ consented sessions started in the range, including direct visits.");
+    expect(tip.textContent).toContain("Visits that led to a paid web stay ÷ all tracked visits, direct ones included. Each visit counts once.");
     expect(tip.textContent).not.toContain("never in conversion");
   });
 
@@ -410,7 +410,10 @@ describe("dashboard view", () => {
     expect(text()).toContain("0.00×");
 
     render(ready(dashboardReport({ truncated: true, nonThb: 3 })));
-    expect(text()).toContain("These figures are incomplete");
+    // Two notes fold into one line that leads with the most important one.
+    expect(text()).toContain("2 notes·These figures are incomplete");
+    expect(text()).not.toContain("3 sales in another currency are left out");
+    click(buttons(/^2 notes/)[0]);
     expect(text()).toContain("3 sales in another currency are left out");
   });
 
@@ -575,7 +578,7 @@ describe("dashboard view", () => {
       click(paidButton);
       expect(paidButton.getAttribute("aria-expanded")).toBe("true");
       expect(paidDef.hidden).toBe(false);
-      expect(paidDef.textContent).toContain("Of 179 paid stays, 132 came from tracked links");
+      expect(paidDef.textContent).toContain("132 of 179 paid stays came from tracked links");
       expect(document.querySelector('[role="tooltip"]')).toBeNull();
 
       click(roasButton);
