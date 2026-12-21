@@ -90,7 +90,7 @@ function rows(kind: string, before: unknown, after: unknown): Row[] {
   const a = (after && typeof after === "object" ? after : {}) as Record<string, unknown>;
   if (kind === "created" || kind === "deleted") {
     const snapshot = kind === "created" ? a : b;
-    return ["checkIn", "checkOut", "guests", "guestName", "total", "status", "paymentStatus"]
+    return ["checkIn", "checkOut", "guests", "guestName", "total", "status", "paymentStatus", "heardFrom"]
       .filter((field) => field in snapshot)
       .map((field) => ({ field, before: null, after: snapshot[field], changed: false }));
   }
