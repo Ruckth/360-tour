@@ -23,7 +23,7 @@ function optionsOf(suggestions: Suggestions | undefined): Option[] {
     ...suggestions.tags.map((hit): Option => ({ kind: "tag", key: `t:${hit._id}`, hit })),
     ...suggestions.records.map((hit): Option => ({ kind: "record", key: `r:${hit.key}`, hit })),
   ];
-  return options.length ? [...options, { kind: "all", key: "all" }] : [];
+  return suggestions.customers.length ? [...options, { kind: "all", key: "all" }] : options;
 }
 
 /**
@@ -170,7 +170,7 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
         {group("tag", "Filter by tag")}
         {group("record", "Bookings & bills")}
         {/* A direct child of the listbox (options and groups only), set apart by its own top border. */}
-        {expanded ? renderOption(options[showAll], showAll, "mt-0.5 rounded-t-none border-t border-border pt-2") : null}
+        {options[showAll]?.kind === "all" ? renderOption(options[showAll], showAll, "mt-0.5 rounded-t-none border-t border-border pt-2") : null}
       </div>
     </div>
   );
