@@ -309,6 +309,7 @@ export function LinkEditor({
             campaigns={liveCampaigns}
             onCreate={canCreateCampaign}
             defaults={{ name: form.name.trim() || "New campaign", ...guessChannel(form.name, OTHER_CHANNEL) }}
+            startCreating={liveCampaigns.length === 0}
             invalid={!!show("campaign")}
             describedBy={`${id}-campaign-error`}
           />

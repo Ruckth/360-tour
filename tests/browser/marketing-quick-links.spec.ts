@@ -1,0 +1,129 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+// Marketing "frequent tasks, fewer clicks" on Links & QR and Campaigns (marketing-links.html).
+const open = (page: Page, scenario: string, theme = "light") => page.goto(`/tests/browser/marketing-links.html?scenario=${scenario}&theme=${theme}`);
+const recorded = async (page: Page, key: string) => JSON.parse((await page.locator("body").getAttribute(`data-${key}`)) ?? "null");
+
+async function audit(page: Page, width: number, name: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), "no sideways scroll").toBeLessThanOrEqual(width);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  if (process.env.CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: false });
+}
+
+const SCENARIOS = ["new-link", "link-live", "picker-new", "new-campaign", "campaign-menu", "spend-chips", "links-results"] as const;
+const SHOWS: Record<(typeof SCENARIOS)[number], (page: Page, width: number) => Promise<void>> = {
+  "new-link": async (page) => {
+    const sheet = page.getByRole("dialog", { name: "New link" });
+    await expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("Instagram story · Songkran");
+    await expect(sheet.getByText("auraliscove.co/instagram-story-songkran")).toBeVisible();
+    await expect(sheet.getByRole("combobox", { name: "Campaign" })).toContainText("Songkran 2027 · Instagram");
+    await expect(sheet.getByRole("combobox", { name: "Opens" })).toBeVisible();
+    // Slug edit, language, coupon and entry wait under More.
+    await expect(sheet.getByRole("textbox", { name: "Short link" })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Create & copy" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Save draft" })).toBeVisible();
+  },
+  "link-live": async (page) => {
+    await expect(page.getByText("Link live · Copied")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  },
+  "picker-new": async (page) => {
+    const sheet = page.getByRole("dialog", { name: "New link" });
+    await expect(sheet.getByText("New campaign name · reports as other · referral")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Create", exact: true })).toBeVisible();
+    // Shown from the start, the campaign field doesn't take focus from the link form.
+    await expect(sheet.getByRole("textbox", { name: /^New campaign name/ })).not.toBeFocused();
+  },
+  "new-campaign": async (page) => {
+    const sheet = page.getByRole("dialog", { name: "New campaign" });
+    const presets = sheet.getByRole("group", { name: "Presets" }).getByRole("button");
+    await expect(presets).toHaveText(["Facebook · Always on", "Google Maps · Profile", "Instagram · Always on", "LINE · Rich menu"]);
+    await expect(sheet.getByRole("button", { name: "Create & start" })).toBeVisible();
+  },
+  "campaign-menu": async (page) => {
+    await expect(page.getByRole("button", { name: "Add spend" })).toBeVisible();
+  },
+  "spend-chips": async (page) => {
+    const dialog = page.getByRole("dialog", { name: "Add spend" });
+    await expect(dialog.getByRole("group", { name: "Quick dates" })).toBeVisible();
+    await expect(dialog.getByRole("radio", { name: "This month" })).toHaveAttribute("aria-checked", "true");
+  },
+  "links-results": async (page, width) => {
+    // A table column on wide screens; on phones and tablets each card links its own results.
+    if (width >= 1024) await expect(page.getByRole("columnheader", { name: /Bookings · Net · 30 d/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Results for \/f: 4 bookings/ })).toHaveAttribute("href", "/admin/marketing/dashboard?breakdown=link&link=l-f");
+    await expect(page.getByRole("button", { name: "Publish /spa-week first" }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy auraliscove.co/spa-week" })).toHaveCount(0);
+  },
+};
+
+for (const theme of ["light", "dark"]) for (const width of [390, 1280]) for (const scenario of SCENARIOS) {
+  test(`${scenario} ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, scenario, theme);
+    await SHOWS[scenario](page, width);
+    await audit(page, width, `${scenario}-${width}-${theme}`);
+  });
+}
+
+test("Create & copy saves the link live, copies it and offers Undo back to draft", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
+  await open(page, "new-link");
+  const sheet = page.getByRole("dialog", { name: "New link" });
+  await sheet.getByRole("button", { name: "Create & copy" }).click();
+  await expect(page.getByText("Link live · Copied")).toBeVisible();
+  expect(await recorded(page, "saveLink")).toMatchObject({ slug: "instagram-story-songkran", campaignId: "c-sk", publish: true });
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://auraliscove.co/instagram-story-songkran");
+});
+
+test("a slug typed by hand stops following the name", async ({ page }) => {
+  await open(page, "new-link");
+  const sheet = page.getByRole("dialog", { name: "New link" });
+  await sheet.getByRole("button", { name: "Edit", exact: true }).click();
+  const slug = sheet.getByRole("textbox", { name: "Short link" });
+  await expect(slug).toBeFocused();
+  await slug.fill("sk-story");
+  await sheet.getByRole("textbox", { name: "Name" }).fill("Instagram story · Songkran week");
+  await expect(slug).toHaveValue("sk-story");
+  await sheet.getByRole("button", { name: "Save draft" }).click();
+  expect(await recorded(page, "saveLink")).toMatchObject({ slug: "sk-story", name: "Instagram story · Songkran week" });
+  expect(await recorded(page, "saveLink")).not.toHaveProperty("publish");
+});
+
+test("a preset chip fills the campaign and Create & start starts it", async ({ page }) => {
+  await open(page, "new-campaign");
+  const sheet = page.getByRole("dialog", { name: "New campaign" });
+  await sheet.getByRole("button", { name: "LINE · Rich menu" }).click();
+  await expect(sheet.getByRole("button", { name: "LINE · Rich menu" })).toHaveAttribute("aria-pressed", "true");
+  await sheet.getByRole("textbox", { name: "Name" }).fill("LINE · Songkran broadcast");
+  await sheet.getByRole("button", { name: "Create & start" }).click();
+  expect(await recorded(page, "saveCampaign")).toMatchObject({ name: "LINE · Songkran broadcast", source: "line", medium: "messaging", start: true });
+});
+
+test("last week's spend from the campaign row: menu, Add spend, chip, amount, save", async ({ page }) => {
+  await open(page, "campaign-menu");
+  await page.getByRole("button", { name: "Add spend" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add spend" });
+  await expect(dialog).toContainText("Enter what Songkran 2027 · Instagram cost.");
+  await dialog.getByRole("radio", { name: "Last week" }).click();
+  await dialog.getByPlaceholder("12,000").fill("4,500");
+  await dialog.getByRole("button", { name: "Add spend", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const spend = await recorded(page, "spend");
+  expect(spend).toMatchObject({ campaignId: "c-sk", amount: 450000 });
+  // Monday to Sunday before this week, whatever day the spec runs.
+  expect(new Date(`${spend.from}T00:00:00Z`).getUTCDay()).toBe(1);
+  expect(new Date(`${spend.to}T00:00:00Z`).getUTCDay()).toBe(0);
+});
+
+test("the spend dialog remembers the last chip on this device", async ({ page }) => {
+  await open(page, "spend-chips");
+  const dialog = page.getByRole("dialog", { name: "Add spend" });
+  await dialog.getByRole("radio", { name: "Yesterday" }).click();
+  await dialog.getByPlaceholder("12,000").fill("900");
+  await dialog.getByRole("button", { name: "Add spend", exact: true }).click();
+  expect(await recorded(page, "spend")).toMatchObject({ from: "2026-11-08", to: "2026-11-08" });
+  await open(page, "spend-chips");
+  await expect(page.getByRole("dialog", { name: "Add spend" }).getByRole("radio", { name: "Yesterday" })).toHaveAttribute("aria-checked", "true");
+});
