@@ -131,6 +131,7 @@ import type * as commerce_private_readSettings from "../commerce/private/readSet
 import type * as commerce_private_saleSwitchRaise from "../commerce/private/saleSwitchRaise.js";
 import type * as commerce_private_serviceUse from "../commerce/private/serviceUse.js";
 import type * as commerce_private_settings from "../commerce/private/settings.js";
+import type * as commerce_private_skuRepair from "../commerce/private/skuRepair.js";
 import type * as commerce_private_stockAccess from "../commerce/private/stockAccess.js";
 import type * as commerce_private_stockAvailability from "../commerce/private/stockAvailability.js";
 import type * as commerce_private_stockBins from "../commerce/private/stockBins.js";
@@ -201,6 +202,7 @@ import type * as concierge_staffTasks_lifecycle from "../concierge/staffTasks/li
 import type * as concierge_staffTasks_limits from "../concierge/staffTasks/limits.js";
 import type * as concierge_staffTasks_registry from "../concierge/staffTasks/registry.js";
 import type * as concierge_staffTasks_task from "../concierge/staffTasks/task.js";
+import type * as concierge_staffTasks_tasks_clearDuplicateSku from "../concierge/staffTasks/tasks/clearDuplicateSku.js";
 import type * as concierge_staffTasks_tasks_resumeWaitingEmail from "../concierge/staffTasks/tasks/resumeWaitingEmail.js";
 import type * as concierge_staffTasks_tools from "../concierge/staffTasks/tools.js";
 import type * as concierge_staffTasks_validators from "../concierge/staffTasks/validators.js";
@@ -838,6 +840,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/saleSwitchRaise": typeof commerce_private_saleSwitchRaise;
   "commerce/private/serviceUse": typeof commerce_private_serviceUse;
   "commerce/private/settings": typeof commerce_private_settings;
+  "commerce/private/skuRepair": typeof commerce_private_skuRepair;
   "commerce/private/stockAccess": typeof commerce_private_stockAccess;
   "commerce/private/stockAvailability": typeof commerce_private_stockAvailability;
   "commerce/private/stockBins": typeof commerce_private_stockBins;
@@ -908,6 +911,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/limits": typeof concierge_staffTasks_limits;
   "concierge/staffTasks/registry": typeof concierge_staffTasks_registry;
   "concierge/staffTasks/task": typeof concierge_staffTasks_task;
+  "concierge/staffTasks/tasks/clearDuplicateSku": typeof concierge_staffTasks_tasks_clearDuplicateSku;
   "concierge/staffTasks/tasks/resumeWaitingEmail": typeof concierge_staffTasks_tasks_resumeWaitingEmail;
   "concierge/staffTasks/tools": typeof concierge_staffTasks_tools;
   "concierge/staffTasks/validators": typeof concierge_staffTasks_validators;

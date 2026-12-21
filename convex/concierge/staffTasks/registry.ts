@@ -1,12 +1,16 @@
 import { v } from 'convex/values';
 import type { StaffActor } from '../../auth/model';
 import { canRunTask, type AnyStaffTask } from './task';
+import { clearDuplicateSku } from './tasks/clearDuplicateSku';
 import { resumeWaitingEmail } from './tasks/resumeWaitingEmail';
 
 export { canRunTask, type AnyStaffTask, type StaffReadTool, type StaffTask, type TaskAnnotations, type TaskPreview, type TaskRun } from './task';
 
 /** Every Ask AI task. A new task is one entry here, its args member in staffTaskRequest, and its tests. */
-export const TASKS: readonly AnyStaffTask[] = [resumeWaitingEmail];
+export const TASKS: readonly AnyStaffTask[] = [
+  resumeWaitingEmail,
+  clearDuplicateSku,
+];
 
 export function taskByKind(kind: string, tasks: readonly AnyStaffTask[] = TASKS) {
   return tasks.find(task => task.kind === kind);
@@ -20,4 +24,5 @@ export function tasksFor(actor: Pick<StaffActor, 'capabilities' | 'role'>, tasks
 /** The prepare endpoint's request: one member per task, each with that task's own args validator. */
 export const staffTaskRequest = v.union(
   v.object({ kind: v.literal(resumeWaitingEmail.kind), args: resumeWaitingEmail.args }),
+  v.object({ kind: v.literal(clearDuplicateSku.kind), args: clearDuplicateSku.args }),
 );

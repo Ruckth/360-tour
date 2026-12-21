@@ -1,0 +1,289 @@
+import { v } from 'convex/values';
+import type { Doc } from '../../../_generated/dataModel';
+import { staffQuery, type StaffActor } from '../../../auth/model';
+import {
+  checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, MAX_SKU_CLEAR, normalizeStockSku, restoreClearedSku,
+  type SkuConflict, type SkuUndo,
+} from '../../../commerce/model';
+import { refuse } from '../../../shared/refuse';
+import type { CardRow } from '../../../shared/staffTasks';
+import { refuseChangedSince } from '../lifecycle';
+import { canRunTask, defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
+import type { StaffTaskUndo, TaskExpect } from '../validators';
+
+/**
+ * Ask AI task: clear a SKU that more than one variant shares. One variant keeps it; it is cleared from the others (1–5).
+ * The work is commerce's clearDuplicateSku, the same helper the operator command stock:clearConflictingSku runs, here
+ * as the owner who confirmed the card, with origin { via: 'askAi', changeId } and ask-ai:<changeId> edit-log keys.
+ * Undo puts each SKU back exactly (the duplicate included) while every product and variant it touched is unchanged,
+ * and refuses once a variant outside the repair has the SKU.
+ */
+
+const KIND = 'clear_duplicate_sku';
+const MAX_TEXT = 100;
+const READ_FLAGS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+type Variant = Doc<'productVariants'>;
+type Product = Doc<'products'>;
+
+/** How a card names a variant: its product, then its own label when it has one of its own. Data, not a sentence. */
+const variantName = (product: Pick<Product, 'name'>, label: string) => (label.trim() && label !== product.name ? `${product.name} · ${label}` : product.name);
+const text = (value: string) => ({ type: 'text' as const, text: value });
+const sku = (value: string | null) => ({ type: 'sku' as const, sku: value });
+const count = (value: number) => ({ type: 'count' as const, count: value });
+
+function invalid(): never {
+  refuse('invalid_args', `Choose the variant that keeps the SKU and 1 to ${MAX_SKU_CLEAR} other variants to clear.`);
+}
+function conflictChanged(): never {
+  refuse('sku_conflict_changed', 'These variants no longer share this SKU. Look the SKU up again.');
+}
+
+// ---------- The undo payload: SkuUndo as the engine's fields targets ----------
+
+/** Names a variant that kept the SKU (SkuUndo.keptBy, the keeper first). Never written or checked; a SKU may be put back beside it. */
+const KEEP_TABLE = 'skuKeptBy';
+
+function toTaskUndo(undo: SkuUndo): StaffTaskUndo {
+  return {
+    type: 'fields',
+    targets: [
+      ...undo.products.map(row => ({ table: 'products', id: row.productId, revisionAfter: row.revisionAfter, before: {} })),
+      ...undo.variants.map(row => ({ table: 'productVariants', id: row.variantId, revisionAfter: row.revisionAfter, before: { sku: row.sku } })),
+      ...undo.keptBy.map(id => ({ table: KEEP_TABLE, id, revisionAfter: 0, before: {} })),
+    ],
+  };
+}
+
+/** The stored payload back as SkuUndo. It is server-written, so a malformed one is a bug: refuse rather than guess. */
+function fromTaskUndo(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): SkuUndo {
+  const keptBy: SkuUndo['keptBy'] = [];
+  const variants: SkuUndo['variants'] = [];
+  const products: SkuUndo['products'] = [];
+  for (const target of undo.targets) {
+    if (target.table === 'products') {
+      const productId = ctx.db.normalizeId('products', target.id);
+      if (!productId) refuse('not_found', 'This change could not be read.');
+      products.push({ productId, revisionAfter: target.revisionAfter });
+    } else if (target.table === KEEP_TABLE) {
+      const variantId = ctx.db.normalizeId('productVariants', target.id);
+      if (!variantId) refuse('not_found', 'This change could not be read.');
+      keptBy.push(variantId);
+    } else if (target.table === 'productVariants') {
+      const variantId = ctx.db.normalizeId('productVariants', target.id);
+      const before = target.before.sku;
+      if (!variantId || (before !== null && typeof before !== 'string')) refuse('not_found', 'This change could not be read.');
+      variants.push({ variantId, sku: before, revisionAfter: target.revisionAfter });
+    }
+  }
+  if (keptBy.length === 0 || variants.length === 0) refuse('not_found', 'This change could not be read.');
+  return { keptBy, variants, products };
+}
+
+// ---------- Forward: what the card shows and Confirm re-checks ----------
+
+const args = v.object({
+  sku: v.string(),
+  keep_variant_id: v.id('productVariants'),
+  clear_variant_ids: v.array(v.id('productVariants')),
+});
+type Args = typeof args.type;
+
+type Reviewed = { keep: Variant; keepProduct: Product; clear: { variant: Variant & { sku: string }; product: Product }[] };
+
+/** The variants as they are now, refusing unless each one to clear still shares the keeper's SKU (normalized). */
+async function review(ctx: TaskReadCtx, { sku: asked, keep_variant_id: keepId, clear_variant_ids: clearIds }: Args): Promise<Reviewed> {
+  if (clearIds.length < 1 || clearIds.length > MAX_SKU_CLEAR || new Set(clearIds).size !== clearIds.length || clearIds.includes(keepId) || asked.length > MAX_TEXT) invalid();
+  const keep = await ctx.db.get(keepId);
+  const keepProduct = keep && await ctx.db.get(keep.productId);
+  if (!keep?.sku || !keepProduct || normalizeStockSku(keep.sku) !== normalizeStockSku(asked)) conflictChanged();
+  const clear: Reviewed['clear'] = [];
+  for (const id of clearIds) {
+    const variant = await ctx.db.get(id);
+    const product = variant && await ctx.db.get(variant.productId);
+    if (!variant?.sku || !product || normalizeStockSku(variant.sku) !== normalizeStockSku(keep.sku)) conflictChanged();
+    clear.push({ variant: { ...variant, sku: variant.sku }, product });
+  }
+  return { keep, keepProduct, clear };
+}
+
+/** What Confirm compares: the keeper's SKU and each cleared variant's SKU and revision, and its product's revision. */
+function expectOf({ keep, clear }: Reviewed): TaskExpect {
+  const expect: TaskExpect = { keep: keep._id, keepSku: keep.sku ?? null };
+  for (const { variant, product } of clear) {
+    expect[`sku:${variant._id}`] = variant.sku;
+    expect[`variant:${variant._id}`] = variant.revision;
+    expect[`product:${product._id}`] = product.revision;
+  }
+  return expect;
+}
+
+function previewRows({ keep, keepProduct, clear }: Reviewed): CardRow[] {
+  return [
+    { label: 'skuKeptBy', value: text(variantName(keepProduct, keep.label)) },
+    { label: 'sku', value: sku(keep.sku ?? null) },
+    ...clear.flatMap(({ variant, product }): CardRow[] => [
+      { label: 'variant', value: text(variantName(product, variant.label)) },
+      { label: 'sku', before: sku(variant.sku), value: sku(null) },
+    ]),
+  ];
+}
+
+// ---------- Reverse: put each SKU back ----------
+
+async function restoreRows(ctx: TaskReadCtx, undo: SkuUndo): Promise<CardRow[]> {
+  const rows: CardRow[] = [];
+  for (const { variantId, sku: back } of undo.variants) {
+    const variant = await ctx.db.get(variantId);
+    const product = variant && await ctx.db.get(variant.productId);
+    if (!variant || !product) refuseChangedSince();
+    rows.push({ label: 'variant', value: text(variantName(product, variant.label)) }, { label: 'sku', before: sku(variant.sku ?? null), value: sku(back) });
+  }
+  return rows;
+}
+
+const restoreExpect = (undo: SkuUndo): TaskExpect => Object.fromEntries([
+  ...undo.products.map(row => [`product:${row.productId}`, row.revisionAfter]),
+  ...undo.variants.map(row => [`variant:${row.variantId}`, row.revisionAfter]),
+]);
+
+/** A reverse run's result: how many SKUs it put back, or (a redo) cleared again. */
+const reverseRows = (undo: SkuUndo): CardRow[] => {
+  const restored = undo.variants.filter(row => row.sku !== null).length;
+  return [restored ? { label: 'skusRestored', value: count(restored) } : { label: 'skusCleared', value: count(undo.variants.length) }];
+};
+
+// ---------- The read tool ----------
+
+/** A conflict as the AI reads it: data only, ids it may pass on, never instructions. */
+const conflictForAi = (conflict: SkuConflict) => ({
+  sku: conflict.sku,
+  more_variants_share_it: conflict.more,
+  variants: conflict.variants.map(row => ({
+    variant_id: row.variantId, product: row.productName, variant: row.variantLabel, sku: row.sku,
+    archived: row.variantStatus !== 'active' || row.productStatus !== 'active',
+  })),
+});
+
+async function lookUp(ctx: TaskReadCtx, actor: StaffActor, search: { sku?: string; query?: string }) {
+  const bySku = search.sku?.trim().slice(0, MAX_TEXT);
+  const query = search.query?.trim().slice(0, MAX_TEXT);
+  if (bySku) {
+    const found = await findSkuConflicts(ctx, actor, { sku: bySku });
+    if (found.length || !query) return found;
+  }
+  return query ? await findSkuConflicts(ctx, actor, { query }) : [];
+}
+
+export const clearDuplicateSku = defineStaffTask({
+  kind: KIND,
+  op: 'update',
+  capability: 'operations',
+  // Owners only, like the Ask AI page: a manager with operations access edits products on the Products screen.
+  ownerOnly: true,
+  impact: 'normal',
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  offeredToAi: true,
+  description: `Clear a SKU (stock code) that more than one product variant shares: one variant keeps it and it is removed from up to ${MAX_SKU_CLEAR} others. Look the variants up with find_sku_conflicts first. If the owner has not said which variant keeps the SKU, ask them.`,
+  notFor: 'Only removes a SKU that another variant also has; it never gives a variant a new or different SKU.',
+  args,
+  toolParameters: {
+    type: 'object',
+    properties: {
+      sku: { type: 'string', description: 'The shared SKU, as find_sku_conflicts returned it.' },
+      keep_variant_id: { type: 'string', description: 'The variant that keeps the SKU (a variant_id from find_sku_conflicts).' },
+      clear_variant_ids: {
+        type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_SKU_CLEAR,
+        description: 'The other variants to clear the SKU from (variant_id values from find_sku_conflicts).',
+      },
+    },
+    required: ['sku', 'keep_variant_id', 'clear_variant_ids'],
+    additionalProperties: false,
+  },
+  readTools: [{
+    name: 'find_sku_conflicts',
+    description: 'Finds variants that share a SKU: by sku (that exact SKU), or by query (a product or variant name, or part of a SKU). Returns each shared SKU with its variants: variant_id, product, variant, sku and archived. An empty list means no duplicate was found.',
+    annotations: READ_FLAGS,
+    args: v.object({ sku: v.optional(v.string()), query: v.optional(v.string()) }),
+    toolParameters: {
+      type: 'object',
+      properties: {
+        sku: { type: 'string', description: 'A SKU, when the owner named one.' },
+        query: { type: 'string', description: 'A product or variant name, when the owner did not name a SKU.' },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    async read(ctx, actor, search) {
+      const conflicts = await lookUp(ctx, actor, {
+        ...(typeof search.sku === 'string' ? { sku: search.sku } : {}),
+        ...(typeof search.query === 'string' ? { query: search.query } : {}),
+      });
+      return { conflicts: conflicts.map(conflictForAi) };
+    },
+  }],
+  async preview(ctx, _actor, request) {
+    const reviewed = await review(ctx, request);
+    return { rows: previewRows(reviewed), expect: expectOf(reviewed) };
+  },
+  async recheck(ctx, _actor, request) {
+    return expectOf(await review(ctx, request));
+  },
+  async run(ctx, actor, request, _expect, { changeId }) {
+    const reviewed = await review(readOnlyCtx(ctx), request);
+    const undo = await clearSku(ctx, actor, {
+      keepVariantId: reviewed.keep._id,
+      clearVariantIds: reviewed.clear.map(row => row.variant._id),
+      expected: reviewed.clear.map(({ variant, product }) => ({ variantId: variant._id, sku: variant.sku, productRevision: product.revision, variantRevision: variant.revision })),
+    }, { clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } });
+    return { result: { rows: [{ label: 'skusCleared', value: count(undo.variants.length) }] }, undo: toTaskUndo(undo) };
+  },
+  reverse: {
+    async preview(ctx, _actor, stored) {
+      const undo = fromTaskUndo(ctx, stored);
+      const check = await checkSkuRestore(ctx, undo);
+      if (!check.ok) {
+        if (check.reason === 'sku_taken') refuse('sku_taken', 'Another variant has this SKU now, so it cannot be put back. Change one of them by hand.');
+        refuseChangedSince();
+      }
+      return { rows: await restoreRows(ctx, undo), expect: restoreExpect(undo) };
+    },
+    async run(ctx, actor, stored, _expect, { changeId }) {
+      const undo = fromTaskUndo(ctx, stored);
+      const redo = await restoreClearedSku(ctx, actor, undo, { clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } });
+      return { result: { rows: reverseRows(undo) }, undo: toTaskUndo(redo) };
+    },
+  },
+});
+
+const conflictValidator = v.object({
+  sku: v.string(),
+  more: v.boolean(),
+  variants: v.array(v.object({
+    variantId: v.id('productVariants'), productId: v.id('products'),
+    productName: v.string(), variantLabel: v.string(), sku: v.string(), archived: v.boolean(),
+  })),
+});
+
+/**
+ * The Tasks menu form's lookup (ClearDuplicateSkuForm): the duplicates of a typed SKU, or of the SKUs of variants
+ * whose name matches. The same reads the AI's find_sku_conflicts makes, for a person who may prepare the task.
+ */
+export const findConflicts = staffQuery({
+  capability: 'operations',
+  args: { search: v.string() },
+  returns: v.array(conflictValidator),
+  handler: async (ctx, { search }) => {
+    if (!canRunTask(clearDuplicateSku, ctx.staff)) refuse('not_authorized', 'You do not have access to this task.');
+    const term = search.trim().slice(0, MAX_TEXT);
+    if (!term) return [];
+    const conflicts = await lookUp(readOnlyCtx(ctx), ctx.staff, { sku: term, query: term });
+    return conflicts.map(conflict => ({
+      sku: conflict.sku, more: conflict.more,
+      variants: conflict.variants.map(row => ({
+        variantId: row.variantId, productId: row.productId, productName: row.productName, variantLabel: row.variantLabel, sku: row.sku,
+        archived: row.variantStatus !== 'active' || row.productStatus !== 'active',
+      })),
+    }));
+  },
+});
