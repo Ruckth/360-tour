@@ -96,7 +96,7 @@ const invites = {
     credit: { given: 50_000, waiting: 30_000, used: 0, latestAt: at(-6), validMonths: 12, usableAt: ["stays", "spa"] },
   },
   inviter: { _id: "fxinviter01", code: "NICHA7K", status: "active", creditOwed: 0 },
-  invitedBy: null, releaseDays: 14, canManage: true,
+  invitedBy: null, releaseDays: 14, canManage: true, linkLive: true,
 };
 const timeline = { partial: false, next: null, events: [
   { kind: "profile", key: "r1", at: at(-2), from: null, change: "tag_added", tags: ["Honeymoon"], other: null, movedOrders: null, movedStays: null },

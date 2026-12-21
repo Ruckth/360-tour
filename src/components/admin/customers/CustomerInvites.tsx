@@ -25,7 +25,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
  * A guest's invites on the staff profile. Friends show masked, as on the guest's own
  * page (a first letter, what was booked, how far it is), and invites never move a tier. Staff with
  * the marketing `partners` permission can pause or block the guest's code, with a reason. Any of them
- * can copy the guest's working invite link or show it as a QR code.
+ * can copy the guest's invite link or show it as a QR code, only while that link opens.
  */
 export function CustomerInvites({ customerId, name }: { customerId: Id<"customers">; name: string }) {
   const access = useStaffAccess();
@@ -52,7 +52,10 @@ export function CustomerInvites({ customerId, name }: { customerId: Id<"customer
             description="Friends show masked, as on the guest's own page. Invites never move a tier."
             actions={invites.inviter && invites.canManage ? <InviterStatus inviter={invites.inviter} /> : undefined}
           />
-          {invites.inviter?.status === "active" ? <InviteShare code={invites.inviter.code} firstName={first} /> : null}
+          {invites.inviter?.status === "active" ? (
+            invites.linkLive ? <InviteShare code={invites.inviter.code} firstName={first} />
+              : <p className="text-sm text-muted-foreground" data-testid="invite-link-off">{first}’s invite link doesn’t open now (invites are off or this profile is archived), so there is nothing to share.</p>
+          ) : null}
           {invites.inviter && invites.inviter.status !== "active" ? (
             <p className="text-sm text-muted-foreground">
               Code {invites.inviter.code} is {invites.inviter.status}{invites.inviter.statusReason ? `: ${invites.inviter.statusReason}` : ""}.
