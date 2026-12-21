@@ -80,9 +80,9 @@ export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, no
 
 /**
  * The 30-day list with the changes whose undo stays open past it, each once (by id: a change can be in both while it is
- * newer than 30 days), newest first. Exported for its unit test.
+ * newer than 30 days), newest first.
  */
-export function mergeOpenUndos<View extends { _id: string; createdAt: number }>(listed: readonly View[], open: readonly View[]): View[] {
+function mergeOpenUndos<View extends { _id: string; createdAt: number }>(listed: readonly View[], open: readonly View[]): View[] {
   const ids = new Set(listed.map((view) => view._id));
   const extra = open.filter((view) => !ids.has(view._id));
   return extra.length ? [...listed, ...extra].sort((a, b) => b.createdAt - a.createdAt) : [...listed];
