@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
+import { DASHBOARD_SCOPE_FIELDS, dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
 import { DEFAULT_REQUEST } from "@/components/admin/marketing/dashboard/DashboardView";
-import { figureChange, headlineChanges, previousRange } from "@/components/admin/marketing/dashboard/period-change";
-import { businessTotals, prepareReport } from "@/components/admin/marketing/dashboard/report-model";
+import { comparisonWindow, figureChange, headlineChanges, previousRange, reportThrough } from "@/components/admin/marketing/dashboard/period-change";
+import { businessTotals, prepareReport, presetRange } from "@/components/admin/marketing/dashboard/report-model";
 import { dashboardReport, FIXTURE_TODAY, previousPeriodReport } from "../browser/marketing-dashboard-data";
 
 const today = FIXTURE_TODAY;
@@ -39,6 +39,35 @@ describe("dashboard address", () => {
     expect(read("breakdown=campaign&campaign=" + encodeURIComponent("<script>")).path).toEqual([]);
   });
 
+  it("keeps a free-text campaign source through the address: spaces, Thai and slashes", () => {
+    for (const source of ["line oa", "google ads", "ไลน์", "partner/agoda"]) {
+      const request = read("breakdown=source&source=" + encodeURIComponent(source) + "&campaign=c-1");
+      expect(request.path).toEqual([{ level: "source", id: source }, { level: "campaign", id: "c-1" }]);
+      expect(dashboardRequest(dashboardParams(request), today, fallback).path).toEqual(request.path);
+    }
+    // Only matched against the report's rows, but not unbounded.
+    expect(read("breakdown=source&source=" + "x".repeat(101)).path).toEqual([]);
+    expect(read("breakdown=source&source=" + "x".repeat(100)).path).toEqual([{ level: "source", id: "x".repeat(100) }]);
+  });
+
+  it("opens the Told staff answers from ?breakdown=source&told=told, on any tab but Coupon", () => {
+    expect(DASHBOARD_SCOPE_FIELDS).toContain("told");
+    expect(read("breakdown=source&told=told").path).toEqual([{ level: "told", id: "told" }]);
+    expect(read("breakdown=campaign&told=told").path).toEqual([{ level: "told", id: "told" }]);
+    expect(read("breakdown=coupon&told=told").path).toEqual([]);
+    expect(read("breakdown=source&told=yes").path).toEqual([]);
+    const params = dashboardParams(read("breakdown=source&told=told"));
+    expect(params.get("told")).toBe("told");
+    expect(dashboardRequest(params, today, fallback).path).toEqual([{ level: "told", id: "told" }]);
+  });
+
+  it("opens drilled from a Results link that names Last 30 days with its dates", () => {
+    const { from, to } = presetRange("last30", today);
+    const request = read(`preset=last30&from=${from}&to=${to}&breakdown=campaign&campaign=k57abc`);
+    expect(request).toMatchObject({ range: { preset: "last30", from, to }, breakdown: "campaign", path: [{ level: "campaign", id: "k57abc" }] });
+    expect(read(`preset=last30&from=${from}&to=${to}&breakdown=link&link=j97xyz`)).toMatchObject({ range: { preset: "last30" }, breakdown: "link", link: "j97xyz" });
+  });
+
   it("writes the drill, a non-default sort and the open link back, and reads them again", () => {
     const request = read("from=2026-10-01&to=2026-10-31&breakdown=source&source=line&campaign=c-line&sort=roas&dir=desc");
     const params = dashboardParams(request);
@@ -70,12 +99,49 @@ describe("change against the previous period", () => {
   });
 
   it("handles nothing before, no change and unavailable figures", () => {
-    expect(figureChange(5, 0)).toMatchObject({ direction: "up", text: "New" });
+    expect(figureChange(5, 0)).toMatchObject({ direction: "up", text: "New", tone: "good" });
+    // From nothing the direction still follows the difference: a net below zero is down, not "New".
+    expect(figureChange(-30, 0)).toMatchObject({ direction: "down", text: "Below 0", tone: "bad" });
+    expect(figureChange(-30, 0)?.spoken).toMatch(/^Down /);
+    expect(figureChange(5, 0, "relative", "down")).toMatchObject({ direction: "up", text: "New", tone: "bad" });
     expect(figureChange(0, 0)).toMatchObject({ direction: "flat", text: "No change" });
     expect(figureChange(null, 4)).toBeNull();
     expect(figureChange(4, null)).toBeNull();
     // A negative net that improves is an improvement.
     expect(figureChange(-50, -100)).toMatchObject({ direction: "up", text: "+50%", tone: "good" });
+  });
+
+  it("compares through yesterday when the range reaches today, so no part day meets whole ones", () => {
+    // Rolling ranges end yesterday: compared as they are.
+    expect(comparisonWindow("2026-10-08", "2026-11-06", today)).toEqual({
+      latest: { from: "2026-10-08", to: "2026-11-06" }, previous: { from: "2026-09-08", to: "2026-10-07" }, throughYesterday: false,
+    });
+    // This month (1–7 Nov on the 7th): 1–6 Nov against the six days before.
+    expect(comparisonWindow("2026-11-01", today, today)).toEqual({
+      latest: { from: "2026-11-01", to: "2026-11-06" }, previous: { from: "2026-10-26", to: "2026-10-31" }, throughYesterday: true,
+    });
+    // Just today: no whole day to compare yet.
+    expect(comparisonWindow(today, today, today)).toBeNull();
+  });
+
+  it("cuts a report at a day: sale dates by each sale's day, cash by its dated money", () => {
+    const cohort = dashboardReport();
+    const cut = reportThrough(cohort, "2026-10-31");
+    expect(cut.to).toBe("2026-10-31");
+    expect(cut.sales.length).toBeGreaterThan(0);
+    expect(cut.sales.length).toBeLessThan(cohort.sales.length);
+    expect(cut.sales.every((sale) => sale.createdDay <= "2026-10-31")).toBe(true);
+    const cutTotals = businessTotals(prepareReport(cut, { property: "all", touch: "last" }));
+    const whole = businessTotals(prepareReport(cohort, { property: "all", touch: "last" }));
+    expect(cutTotals.trackedSessions).toBeLessThan(whole.trackedSessions ?? 0);
+    // Cash: the sales stay; prepareReport counts only the money dated up to the new end.
+    const cash = dashboardReport({ basis: "cash" });
+    const cashCut = reportThrough(cash, "2026-10-31");
+    expect(cashCut.sales).toBe(cash.sales);
+    expect(businessTotals(prepareReport(cashCut, { property: "all", touch: "last" })).all.collected)
+      .toBeLessThan(businessTotals(prepareReport(cash, { property: "all", touch: "last" })).all.collected);
+    // Nothing to cut.
+    expect(reportThrough(cohort, cohort.to)).toBe(cohort);
   });
 
   it("shows rates in points and ROAS in ×", () => {

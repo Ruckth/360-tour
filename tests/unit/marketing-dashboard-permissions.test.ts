@@ -94,17 +94,21 @@ it("reopens a validated copied scope and falls back safely for invalid fields", 
   expect(dashboardRequest(new URLSearchParams("from=2026-11-03&to=2026-11-09&preset=last7"), today, fallback).range.preset).toBe("last7");
 });
 
-it("reads the previous period of the same length once the figures are in, and hands it to the view", async () => {
+it("reads the previous period once the figures are in, through yesterday for dates reaching today, and hands it to the view", async () => {
   mocked.client.query.mockImplementation((_ref, args) => Promise.resolve({ ...firstRunReport(), ...args }));
   await render("viewer");
   await act(async () => {});
-  const { from } = mocked.view!.request.range;
-  const day = addDays(from, -1);
-  expect(mocked.client.query.mock.calls.map((call) => call[1])).toEqual([
-    { from, to: from, basis: "cohort" },
-    { from: day, to: day, basis: "cohort" },
-  ]);
-  expect(mocked.view!.previous).toMatchObject({ from: day, to: day, basis: "cohort" });
+  const today = mocked.view!.today;
+  // Just today: no whole day to compare yet, so no second read.
+  expect(mocked.client.query.mock.calls.map((call) => call[1])).toEqual([{ from: today, to: today, basis: "cohort" }]);
+  expect(mocked.view!.previous).toBeUndefined();
+  // A week to today: its six whole days against the six before.
+  const from = addDays(today, -6);
+  await act(async () => mocked.view!.onRequestChange({ ...mocked.view!.request, range: { preset: "custom", from, to: today } }));
+  await act(async () => {});
+  const before = { from: addDays(today, -12), to: addDays(today, -7), basis: "cohort" };
+  expect(mocked.client.query.mock.calls.slice(1).map((call) => call[1])).toEqual([{ from, to: today, basis: "cohort" }, before]);
+  expect(mocked.view!.previous).toMatchObject(before);
   // A failed previous read shows no change; the figures stay.
   mocked.client.query.mockImplementation((_ref, args: { from: string }) => args.from === from ? Promise.resolve({ ...firstRunReport(), ...args }) : Promise.reject(new Error("busy")));
   await act(async () => mocked.view!.onRetry());
@@ -112,3 +116,4 @@ it("reads the previous period of the same length once the figures are in, and ha
   expect(mocked.view!.state).toMatchObject({ status: "ready" });
   expect(mocked.view!.previous).toBeUndefined();
 });
+

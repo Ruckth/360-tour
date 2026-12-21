@@ -1,5 +1,5 @@
 import { addDays } from "convex/shared/dates";
-import { reportDayCount } from "convex/shared/marketingReport";
+import { reportDayCount, type ReportData } from "convex/shared/marketingReport";
 import type { BusinessTotals, Roas } from "./report-model";
 
 // Change against the previous period, worked out from two getReport reads (this range and the same
@@ -11,6 +11,32 @@ export function previousRange(from: string, to: string): { from: string; to: str
   const days = reportDayCount(from, to);
   if (days === null) return null;
   return { from: addDays(from, -days), to: addDays(from, -1) };
+}
+
+type DayRange = { from: string; to: string };
+/** What the change compares: `latest` against `previous`, both whole days and the same length. */
+export type ComparisonWindow = { latest: DayRange; previous: DayRange; throughYesterday: boolean };
+
+/**
+ * A range that reaches today would set a part day against whole ones, so its change compares both
+ * periods through yesterday. Null when there is no whole day to compare (the range is just today).
+ */
+export function comparisonWindow(from: string, to: string, today: string): ComparisonWindow | null {
+  const throughYesterday = to >= today;
+  const end = throughYesterday ? addDays(today, -1) : to;
+  if (end < from) return null;
+  const previous = previousRange(from, end);
+  return previous ? { latest: { from, to: end }, previous, throughYesterday } : null;
+}
+
+/**
+ * The report up to and including `last`, for the change only (the figures on screen keep the whole range).
+ * Cash: payments, refunds, sessions and spend are already counted by their day within report.to.
+ * Sale dates: each sale's cohort day is its createdDay (the day the chart puts it on).
+ */
+export function reportThrough(report: ReportData, last: string): ReportData {
+  if (last >= report.to) return report;
+  return { ...report, to: last, sales: report.basis === "cash" ? report.sales : report.sales.filter((sale) => sale.createdDay <= last) };
 }
 
 /**
@@ -50,8 +76,14 @@ export function figureChange(current: number | null, previous: number | null, sc
     amount = `${Math.abs(diff).toFixed(2)}×`;
   } else {
     if (diff === 0) return flat;
-    // From nothing there is no percentage to show.
-    if (previous === 0) return { direction: "up", text: "New", spoken: "New this period: none in the previous period", tone: better === "none" ? "neutral" : better === "up" ? "good" : "bad" };
+    // From nothing there is no percentage to show; the direction still follows the difference.
+    if (previous === 0) {
+      const direction = diff > 0 ? "up" : "down";
+      const tone = better === "none" ? "neutral" : direction === better ? "good" : "bad";
+      return current > 0
+        ? { direction, text: "New", spoken: "New this period: none in the previous period", tone }
+        : { direction, text: "Below 0", spoken: "Down below zero from none in the previous period", tone };
+    }
     amount = pct(diff / Math.abs(previous));
   }
   const direction = diff > 0 ? "up" : "down";

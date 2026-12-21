@@ -31,7 +31,9 @@ export type Touch = "last" | "first";
 export type BreakdownView = "source" | "campaign" | "link" | "coupon";
 type PropertyFilter = "all" | string;
 export type ReportFilters = { property: PropertyFilter; touch: Touch };
-export type DrillStep = { level: "source"; id: string } | { level: "campaign"; id: string };
+export type DrillStep = { level: "source"; id: string } | { level: "campaign"; id: string } | { level: "told"; id: typeof TOLD };
+/** The one Told staff drill step: its answers. */
+export const TOLD = "told";
 export type SortKey = "name" | "sessions" | "paid" | "conv" | "discount" | "collected" | "refunded" | "net" | "roas";
 export type Sort = { key: SortKey; dir: "asc" | "desc" };
 /** Highest net first: the breakdown's order until someone picks another. */

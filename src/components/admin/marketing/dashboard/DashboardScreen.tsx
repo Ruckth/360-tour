@@ -14,7 +14,7 @@ import { errorText } from "@/shared/format/errors";
 import type { ReportData } from "convex/shared/marketingReport";
 import { dashboardParams, dashboardRequest } from "./dashboard-url";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
-import { previousRange } from "./period-change";
+import { comparisonWindow } from "./period-change";
 import { presetRange } from "./report-model";
 
 export { dashboardRequest } from "./dashboard-url";
@@ -81,8 +81,8 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
 
   // The previous period of the same length, for each figure's change: read once this range's figures
   // are in (a second full read, so only the headline figures use it). Kept on screen while a refresh
-  // re-reads it; a failed read just shows no change.
-  const prior = previousRange(from, to);
+  // re-reads it; a failed read just shows no change. A range reaching today compares through yesterday.
+  const prior = comparisonWindow(from, to, today)?.previous ?? null;
   const priorScope = prior ? `${prior.from}|${prior.to}|${basis}` : null;
   const current = state.status === "ready" && state.report.from === from && state.report.to === to && state.report.basis === basis ? state : null;
   const priorReadKey = current && !current.refreshing && !current.refreshError && !current.report.truncated && priorScope ? `${priorScope}|${nonce}` : null;

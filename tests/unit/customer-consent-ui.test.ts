@@ -37,6 +37,9 @@ vi.mock("@/components/ui/dialog", async (original) => ({
 import { ConsentCard, RecordConsentForm, WithdrawForm } from "@/components/admin/customers/ConsentCard";
 import { OccasionFields, OccasionsForm, occasionDraft, occasionsText, readOccasions, type OccasionDraft } from "@/components/admin/customers/Occasions";
 import { AudiencesView } from "@/components/admin/marketing/AudiencesCard";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import type { StaffAccessView } from "@/components/admin/admin-access";
+import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { MARKETING_CONSENT_V1, MARKETING_WITHDRAWAL_V1 } from "convex/shared/customerConsent";
 
 const customerId = "cust_1" as Id<"customers">;
@@ -242,6 +245,22 @@ describe("Marketing audiences", () => {
     expect(document.querySelector("thead")?.textContent).toContain("Any channel");
     expect(document.body.textContent).toContain("Counts only");
     expect(document.body.textContent).toContain("Nothing is sent automatically.");
+  });
+
+  it("links to Customers › To chase only for people who can open Customers", async () => {
+    await act(async () => root.render(createElement(AudiencesView, { data })));
+    expect(document.querySelector("a")?.getAttribute("href")).toBe("/admin/customers?view=chase&filter=outreach");
+    const marketingOnly: StaffAccessView = {
+      email: "marketing@example.test", role: "manager", companyScope: false, branches: [], pendingInvitation: null,
+      marketingInvitation: null, marketingRole: "manager", cashierRules: DEFAULT_CASHIER_RULES,
+      capabilities: {
+        checkout: false, approve: false, operations: false, manageTeam: false, settings: false, bookings: false, services: false,
+        customers: false, orders: false, chats: false, properties: false, roster: false, reports: false, marketing: true, staffPay: false,
+      },
+    };
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: marketingOnly }, createElement(AudiencesView, { data }))));
+    expect(document.querySelector("a")).toBeNull();
+    expect(document.body.textContent).toContain("contact them from Customers › To chase.");
   });
 
   it("says when counts come and when a run stopped early", async () => {

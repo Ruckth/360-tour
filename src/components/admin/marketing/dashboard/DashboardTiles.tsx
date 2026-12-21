@@ -137,13 +137,26 @@ function RoasTile({ roas, change, eligible, campaignsHref, onAddSpend, inlineDef
 
 const ALL_ONLY = "All properties only";
 
+/** What the change on each figure compares, or why there is none. */
+export type ComparedWith =
+  | { state: "shown"; latest: { from: string; to: string }; previous: { from: string; to: string }; throughYesterday: boolean }
+  | { state: "incomplete" }
+  | { state: "today" };
+
+function comparedLine(compared: ComparedWith) {
+  if (compared.state === "incomplete") return "No change shown: the previous period is incomplete";
+  if (compared.state === "today") return "No change shown until today is over";
+  const previous = formatDateRange(compared.previous.from, compared.previous.to);
+  return compared.throughYesterday ? `Change to yesterday: ${formatDateRange(compared.latest.from, compared.latest.to)} vs ${previous}` : `Change vs ${previous}`;
+}
+
 export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, definitionsAction, campaignsHref }: {
   p: Prepared;
   totals: BusinessTotals;
   /** Each figure's change against the previous period, once that read is in. */
   changes?: HeadlineChanges;
   /** The previous period; `incomplete` when its read was cut short, so nothing is compared. */
-  comparedWith?: { from: string; to: string; incomplete: boolean };
+  comparedWith?: ComparedWith;
   onAddSpend: (campaignIds: string[]) => void;
   definitionsAction: ReactNode;
   campaignsHref: Href;
@@ -213,9 +226,11 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
           <h2 id="kpi-title" className="text-base font-semibold text-foreground">{p.cash ? "Money in and out" : "Results from tracked links"}</h2>
           {comparedWith ? (
             <p data-slot="compared-with" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <span>{comparedWith.incomplete ? "No change shown: the previous period is incomplete" : `Change vs ${formatDateRange(comparedWith.from, comparedWith.to)}`}</span>
+              <span>{comparedLine(comparedWith)}</span>
               <InfoTip label="About the change">
                 Each figure against the same number of days just before these dates, with the same view and filters. Rates and ROAS show the difference; other figures the percentage change.
+                {comparedWith.state === "shown" && comparedWith.throughYesterday ? " Today isn’t over, so both periods end yesterday and have the same number of days." : ""}
+                {p.cash ? "" : " On sale dates, the later period has had less time for its bookings to be paid, so it can look lower."}
               </InfoTip>
             </p>
           ) : null}

@@ -365,6 +365,17 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("dates that run to today compare both periods through yesterday", async ({ page }) => {
+  await open(page, 1180, "compare-today", "light");
+  await expect(page.locator('[data-slot="compared-with"]')).toContainText(/^Change to yesterday: 8 Oct.*6 Nov 2026 vs 8 Sep.*7 Oct 2026/);
+  expect(await page.locator('[data-slot="period-change"]').count()).toBeGreaterThan(3);
+  await expectAccessible(page, "compare-today 1180");
+  await shot(page, "compare-today-1180");
+  await page.getByRole("button", { name: "About the change" }).click();
+  await expect(page.getByRole("tooltip")).toContainText("Today isn’t over, so both periods end yesterday");
+  await expect(page.getByRole("tooltip")).toContainText("On sale dates, the later period has had less time");
+});
+
 test("notes-open opens on the unfolded notes", async ({ page }) => {
   await open(page, 1180, "notes-open", "light");
   await expect(page.getByRole("button", { name: /^3 notes/ })).toHaveAttribute("aria-expanded", "true");

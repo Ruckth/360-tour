@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "@/components/admin/marketing/dashboard/DashboardView";
 import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
-import { dashboardReport, FIXTURE_AS_OF, FIXTURE_TODAY, firstRunReport, previousPeriodReport, PROPERTIES, untrackedReport } from "./marketing-dashboard-data";
+import { dashboardReport, FIXTURE_AS_OF, FIXTURE_FROM, FIXTURE_TODAY, firstRunReport, previousPeriodReport, PROPERTIES, untrackedReport } from "./marketing-dashboard-data";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import "@/app.css";
 
@@ -11,6 +11,7 @@ import "@/app.css";
  * Release 3b marketing dashboard on fixture data (marketing-dashboard-data.ts, from kit/data.md).
  *   case=normal | first-run | untracked (sales, no campaigns yet) | loading | error | no-spend | refunds (Finance view) | negative-net | truncated
  *     | compare (each figure's change against the 30 days before) | compare-finance (the same on the Finance view)
+ *     | compare-today (dates that run to today: the change compares both periods through yesterday)
  *     | notes (three notes folded into one line) | notes-open (the same, opened)
  *   scenario=…   the same as case=
  *   breakdown=campaign&campaign=c-fb-nov | breakdown=link&link=l-a1 | breakdown=source&source=facebook…
@@ -57,6 +58,7 @@ function record(key: string, value: unknown) {
 function firstRequest(): ReportRequest {
   const local = { ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net", "compare-finance"].includes(scenario) ? "cash" as const : "cohort" as const };
   if (fromAddress) return dashboardRequest(params, FIXTURE_TODAY, local);
+  if (scenario === "compare-today") return { ...local, range: { preset: "custom", from: FIXTURE_FROM, to: FIXTURE_TODAY } };
   return notes ? { ...local, property: PROPERTIES[2].id } : local;
 }
 
@@ -68,7 +70,7 @@ function Fixture() {
     const fold = [...document.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((button) => /^\d+ notes/.test(button.textContent ?? ""));
     fold?.click();
   }, []);
-  const previous = scenario === "compare" || scenario === "compare-finance" ? previousPeriodReport({ basis: request.basis }) : undefined;
+  const previous = ["compare", "compare-finance", "compare-today"].includes(scenario) ? previousPeriodReport({ basis: request.basis }) : undefined;
   const state: ReportState =
     scenario === "loading"
       ? { status: "loading" }

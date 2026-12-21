@@ -24,8 +24,8 @@ import { DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
 import { DashboardNotes, type DashboardNote } from "./DashboardNotes";
 import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
-import { DashboardTiles } from "./DashboardTiles";
-import { headlineChanges, previousRange } from "./period-change";
+import { DashboardTiles, type ComparedWith } from "./DashboardTiles";
+import { comparisonWindow, headlineChanges, reportThrough } from "./period-change";
 import { rememberRange, rememberedRange } from "./remembered-range";
 import { SPIN_CLASSES } from "@/components/ui/spinner";
 import {
@@ -288,13 +288,20 @@ export function DashboardView({
   const p = useMemo(() => (report ? prepareReport(report, { property: propertyFilter, touch }) : null), [report, propertyFilter, touch]);
   const totals = useMemo(() => (p ? businessTotals(p) : null), [p]);
   // Each figure against the same number of days just before (headline figures only: a second full read).
-  const comparable = !!previous && !!report && !report.truncated && !previous.truncated && previous.basis === report.basis && previous.to < report.from;
-  const changes = useMemo(
-    () => (comparable && p && totals && previous ? headlineChanges(totals, businessTotals(prepareReport(previous, { property: propertyFilter, touch })), p.cash) : undefined),
-    [comparable, p, totals, previous, propertyFilter, touch],
-  );
-  const prior = report ? previousRange(report.from, report.to) : null;
-  const comparedWith = previous && report && prior ? { from: prior.from, to: prior.to, incomplete: !comparable } : undefined;
+  // A range reaching today compares both periods through yesterday, so no part day meets a whole one.
+  const compared = useMemo(() => (report ? comparisonWindow(report.from, report.to, today) : null), [report, today]);
+  const prior = previous && report && compared && previous.basis === report.basis && previous.from === compared.previous.from && previous.to === compared.previous.to ? previous : undefined;
+  const comparable = !!prior && !!report && !report.truncated && !prior.truncated;
+  const changes = useMemo(() => {
+    if (!comparable || !report || !compared || !prior || !p || !totals) return undefined;
+    const filters = { property: propertyFilter, touch };
+    const now = compared.throughYesterday ? businessTotals(prepareReport(reportThrough(report, compared.latest.to), filters)) : totals;
+    return headlineChanges(now, businessTotals(prepareReport(prior, filters)), p.cash);
+  }, [comparable, report, compared, prior, p, totals, propertyFilter, touch]);
+  const comparedWith: ComparedWith | undefined = !report ? undefined
+    : !compared ? { state: "today" }
+      : prior ? (comparable ? { state: "shown", ...compared } : { state: "incomplete" })
+        : undefined;
   const breakdown = useMemo(() => (p ? buildBreakdown(p, view, path, sort) : null), [p, view, path, sort]);
   const OUTSIDE = "The selected drill is outside this report scope. Showing the nearest available level.";
   // A drill the read can't show falls back to the nearest level. Kept here, the path is trimmed; from

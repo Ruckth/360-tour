@@ -10,7 +10,7 @@ import { csvMeta, salesCsv, summaryCsv } from "@/components/admin/marketing/dash
 import { formatDateTime } from "@/shared/format";
 import { buildBreakdown, businessTotals, prepareReport } from "@/components/admin/marketing/dashboard/report-model";
 import type { ReportData, ReportSale } from "convex/shared/marketingReport";
-import { dashboardReport, FIXTURE_TODAY, firstRunReport, emptyRangeReport, PROPERTIES, untrackedReport } from "../browser/marketing-dashboard-data";
+import { dashboardReport, FIXTURE_TODAY, firstRunReport, emptyRangeReport, PROPERTIES, previousPeriodReport, untrackedReport } from "../browser/marketing-dashboard-data";
 
 // The spend dialog is another package's stub: record what the dashboard opens it with.
 const spendDialog = vi.hoisted(() => ({ last: null as SpendDialogProps | null }));
@@ -595,5 +595,34 @@ describe("dashboard view", () => {
     } finally {
       matchMedia.mockRestore();
     }
+  });
+  it("compares a range reaching today through yesterday, and says so", () => {
+    const compared = () => document.querySelector('[data-slot="compared-with"]')?.textContent ?? "";
+    // Whole days (the range ends yesterday): against the 30 days before.
+    render(ready(), { previous: previousPeriodReport() });
+    expect(compared()).toMatch(/^Change vs 8 Sep/);
+    expect(document.querySelectorAll('[data-slot="period-change"]').length).toBeGreaterThan(3);
+    click(buttons("About the change")[0]);
+    const tip = () => [...document.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent).join(" ");
+    expect(tip()).toContain("On sale dates, the later period has had less time for its bookings to be paid");
+    expect(tip()).not.toContain("Today isn’t over");
+    // The same range seen on its last day: 8 Oct–5 Nov against the 29 days before.
+    const ending = { ...previousPeriodReport(), from: "2026-09-09" };
+    render(ready(), { previous: ending, today: "2026-11-06" });
+    expect(compared()).toMatch(/^Change to yesterday: 8 Oct.*5 Nov 2026 vs 9 Sep.*7 Oct 2026/);
+    expect(document.querySelectorAll('[data-slot="period-change"]').length).toBeGreaterThan(3);
+    click(buttons("About the change")[0]);
+    expect(tip()).toContain("Today isn’t over, so both periods end yesterday");
+    // A previous read for other dates is not compared.
+    render(ready(), { previous: previousPeriodReport(), today: "2026-11-06" });
+    expect(compared()).toBe("");
+    expect(document.querySelectorAll('[data-slot="period-change"]')).toHaveLength(0);
+    // A range of just today has no whole day yet.
+    render(ready({ ...dashboardReport(), from: "2026-11-06" }), { today: "2026-11-06" });
+    expect(compared()).toBe("No change shown until today is over");
+    // Finance (cash dates) leaves the sale-dates caveat out.
+    render(ready(dashboardReport({ basis: "cash" })), { request: { ...DEFAULT_REQUEST(FIXTURE_TODAY), basis: "cash" }, previous: previousPeriodReport({ basis: "cash" }) });
+    click(buttons("About the change")[0]);
+    expect(tip()).not.toContain("On sale dates");
   });
 });
