@@ -971,6 +971,8 @@ layoutCase("short-link", (vp, open) => test("short link: a long site address bef
   ];
   for (const { state, locator, input } of states) {
     if (state === "qr card setup") await page.getByRole("button", { name: "Open the QR card" }).click();
+    // The link form keeps its slug field under More.
+    else await page.getByRole("button", { name: /^More/ }).click();
     await expect(input).toBeVisible();
     await run.check(state);
     // F-12: the long address ends in an ellipsis inside its own span, the field is 44px tall on

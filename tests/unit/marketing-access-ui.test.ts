@@ -163,7 +163,10 @@ it("copies a partner alias as an explicit ordinary draft for marketers", async (
   const checkSlug = vi.fn<MarketingActions["checkSlug"]>().mockResolvedValue({ ok: true, slug: "anna-copy" });
   await render(createElement(LinkEditor, { preset: { from: partnerLink }, links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", today: "2026-11-09", campaignsHref: unsafeHref("/c"), actions: { saveLink, checkSlug }, onDone() {}, onCancel() {}, onDuplicate() {} }), "marketer");
   expect(document.body.textContent).toContain("partner association is not copied");
+  // A marketer can't publish: the form offers Save draft only, and the slug sits under More.
+  expect(button("Create & copy")).toBeUndefined();
+  await click(button("Edit"));
   await type(document.querySelector<HTMLInputElement>('input[placeholder="f2"]')!, "anna-copy");
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
-  await click(button("Create link")); expect(saveLink).toHaveBeenCalledOnce(); expect(saveLink.mock.calls[0][0]).not.toHaveProperty("affiliateId");
+  await click(button("Save draft")); expect(saveLink).toHaveBeenCalledOnce(); expect(saveLink.mock.calls[0][0]).not.toHaveProperty("affiliateId"); expect(saveLink.mock.calls[0][0]).not.toHaveProperty("publish");
 });

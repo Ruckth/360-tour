@@ -92,13 +92,15 @@ export async function readable(ctx: MutationCtx, key: string, value: unknown): P
 	return [key, value ?? null];
 }
 
+/** Records the fields that changed. Returns false when nothing did (and nothing was recorded). */
 export async function recordChanges(ctx: MutationCtx, entityType: string, entityId: string, actor: string,
-	before: Record<string, unknown> | null, after: Record<string, unknown>, kind = 'updated') {
+	before: Record<string, unknown> | null, after: Record<string, unknown>, kind = 'updated'): Promise<boolean> {
 	const keys = Object.keys(after).filter(key => !before || canonical(before[key]) !== canonical(after[key]));
-	if (!keys.length) return;
+	if (!keys.length) return false;
 	const values = async (fields: Record<string, unknown>) => Object.fromEntries(await Promise.all(keys.map(key => readable(ctx, key, fields[key]))));
 	await appendRecordHistory(ctx, { entityType, entityId, actor, kind: before ? kind : 'created',
 		...(before ? { before: await values(before) } : {}), after: await values(after) });
+	return true;
 }
 
 export function validateRange(from?: string, to?: string) {

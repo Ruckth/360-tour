@@ -1,7 +1,8 @@
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { listResultsRange, type ListResults } from "convex/shared/marketingResults";
 import { useNow } from "@/lib/staff-bookings";
 import { adminCouponPath as couponPath, adminMarketingPath } from "../admin-routes";
 import { HistoryDisclosure, RecordHistoryPanel } from "../RecordHistoryPanel";
@@ -12,10 +13,12 @@ import { CouponRefusalsCard } from "./CouponRefusalsCard";
 import { CouponsView, type CouponNet } from "./CouponsView";
 import type { CouponQuickApi } from "./CouponQuickActions";
 import { couponNetKey, readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
-import { listResultsRange } from "convex/shared/couponListRange";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
+import type { ListResultsState } from "./ListResults";
+import { cachedListResults, sharedListResults } from "./list-results-cache";
+import { useMarketingAccess } from "./MarketingAccess";
 import { campaignPage } from "./marketing-format";
 import { resortTodayIso } from "convex/shared/time";
 import type { CampaignRow, CampaignTab, CouponRow, MarketingActions } from "./types";
@@ -129,6 +132,36 @@ function useToday() {
   return resortTodayIso(useNow());
 }
 
+/**
+ * Bookings and net per campaign and link for the lists: a report read is too large to keep
+ * subscribed, so it is read once and shared by Links and Campaigns for five minutes. Nothing is read
+ * while the list is empty (`enabled` false). `undefined` while loading, `null` when it failed.
+ */
+function useListResults(enabled: boolean): ListResultsState {
+  const convex = useConvex();
+  const { email } = useMarketingAccess();
+  const { from, to } = listResultsRange(useToday());
+  const key = `${email}|${from}|${to}`;
+  const [loaded, setLoaded] = useState<{ key: string; value: ListResults | null } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    sharedListResults(key, () => convex.query(api.marketing.listResults.listResults, { from, to })).then(
+      (value) => {
+        if (active) setLoaded({ key, value });
+      },
+      () => {
+        if (active) setLoaded({ key, value: null });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [convex, enabled, key, from, to]);
+  if (!enabled) return undefined;
+  return loaded?.key === key ? loaded.value : cachedListResults(key);
+}
+
 const noSubscribe = () => () => {};
 
 /** Short links live on the site the admin is served from. Empty during server render. */
@@ -142,7 +175,13 @@ function useOrigin() {
 
 export function MarketingLinksScreen() {
   const router = useRouter();
-  const filters = readLinkFilters(useSearchParams());
+  const params = useSearchParams();
+  const filters = readLinkFilters(params);
+  const filterQuery = writeLinkFilters(filters).toString();
+  // `?new=1` opens the New link sheet once; the address then drops it, so Back or a reload doesn't reopen it.
+  const startedNew = useCallback(() => {
+    router.replace(withSearch("/admin/marketing/links", filterQuery), { scroll: false });
+  }, [router, filterQuery]);
   const links = useQuery(api.marketing.queries.listLinks, {});
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, { projection: "attribution" });
   const coupons = useQuery(api.marketing.queries.listCoupons, {});
@@ -164,6 +203,9 @@ export function MarketingLinksScreen() {
       campaignsHref={adminMarketingPath("campaigns")}
       actions={useMarketingActions()}
       history={linkHistory}
+      results={useListResults(links !== undefined && links.length > 0)}
+      startNew={params.get("new") === "1"}
+      onStartedNew={startedNew}
     />
   );
 }
@@ -178,6 +220,7 @@ function LiveCampaignEditor({ refreshCampaign, ...props }: ComponentProps<typeof
 }
 
 export function MarketingCampaignsScreen() {
+  const saveSpend = useMutation(api.marketing.report.saveSpend);
   const [tab, setTab] = useState<CampaignTab>("all");
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(0);
@@ -204,6 +247,10 @@ export function MarketingCampaignsScreen() {
       actions={useMarketingActions()}
       history={campaignHistory}
       spend={campaignSpend}
+      results={useListResults(options !== undefined && options.length > 0)}
+      onSaveSpend={async (draft) => {
+        await saveSpend(draft);
+      }}
     />
   );
 }

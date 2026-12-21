@@ -12,10 +12,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
+import { SPEND_CHIPS, chipFor, rememberSpendChip, rememberedSpendChip, spendChipRange, type SpendChip } from "./spend-chips";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
@@ -31,7 +33,10 @@ export type SpendDialogProps = {
   campaigns: { id: Id<"marketingCampaigns">; name: string }[];
   /** The entry being edited; absent = add. */
   entry?: ReportSpend;
-  /** Prefill when adding. Default: this month so far in Bangkok, the first campaign, no amount. */
+  /**
+   * Prefill when adding. Default: the date chip this device used last (else this month so far, in
+   * Bangkok), the first campaign, no amount. Dates given here win over the remembered chip.
+   */
   defaults?: Partial<SpendDraft>;
   reportScope?: { from: string; to: string; campaignsHref: Href; entries: ReportSpend[] };
   /** Resolves when saved; rejects with the server's message, which the dialog shows. */
@@ -60,17 +65,27 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const id = useId();
   const [opener] = useState(() => typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const confirm = useConfirm();
+  const [today] = useState(() => resortTodayIso(now ?? Date.now()));
+  // The chip picked (or remembered). Kept by name, since two chips can cover the same dates (on a Monday, Last week = Last 7 days).
+  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : (rememberedSpendChip() ?? "thisMonth")));
   const [form, setForm] = useState(() => {
-    const today = resortTodayIso(now ?? Date.now());
     const start = entry ?? defaults;
+    const chip = spendChipRange(picked ?? "thisMonth", today);
     return {
       campaignId: (start?.campaignId ?? campaigns[0]?.id ?? "") as string,
       amount: wholeText(start?.amount === undefined ? undefined : start.amount / 100),
-      from: start?.from ?? `${today.slice(0, 8)}01`,
-      to: start?.to ?? today,
+      from: start?.from ?? chip.from,
+      to: start?.to ?? chip.to,
       note: start?.note ?? "",
     };
   });
+  const pickedRange = picked ? spendChipRange(picked, today) : null;
+  const chip = picked && pickedRange?.from === form.from && pickedRange.to === form.to ? picked : chipFor(form.from, form.to, today);
+  const pickChip = (next: SpendChip | "") => {
+    if (!next) return;
+    setPicked(next);
+    setForm((current) => ({ ...current, ...spendChipRange(next, today) }));
+  };
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [serverError, setServerError] = useState("");
@@ -111,6 +126,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
     setBusy("save");
     try {
       await onSave({ id: entry?.id, campaignId: form.campaignId as Id<"marketingCampaigns">, amount, from: form.from, to: form.to, note: note || undefined });
+      if (chip) rememberSpendChip(chip);
       onOpenChange(false);
     } catch (error) {
       setServerError(errorText(error, "Couldn’t save the spend."));
@@ -200,6 +216,13 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
 
         <fieldset className="grid min-w-0 gap-2" aria-describedby={`${id}-dates-error ${id}-dates-hint`}>
           <legend className="mb-2 text-sm font-medium text-foreground">Dates the spend covers</legend>
+          <ToggleGroup variant="segmented" tone="subtle" sizing="grid" value={chip} onValueChange={pickChip} aria-label="Quick dates">
+            {SPEND_CHIPS.map(({ id: value, label }) => (
+              <ToggleGroupItem key={value} value={value} className="px-3">
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
           <div className="grid grid-cols-2 gap-2">
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor={`${id}-from`} className="text-xs text-muted-foreground">
