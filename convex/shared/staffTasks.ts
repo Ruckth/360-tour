@@ -71,6 +71,70 @@ export function effectiveStatus(change: StatusFields, now: number): EffectiveSta
 }
 
 /**
+ * The most links the undo-chain rule reads from one change, up (`undoOf`) and down (`undoneBy`). A longer chain is cut
+ * off: its parity and roles are not known, so it reads with the plain labels (see undoChainState).
+ */
+export const UNDO_CHAIN_MAX = 20;
+
+/** An undo card's role: an undo takes the original change's effect off, a redo (an undo of an undo) puts it back. */
+export const undoRole = v.union(v.literal('undo'), v.literal('redo'));
+export type UndoRole = Infer<typeof undoRole>;
+
+/**
+ * A change's place in its undo chain. An undo is a new change (undoOf → its target), and a confirmed undo marks only
+ * that target (undoneBy → the undo). So after A ← B (undo) ← C (redo, the undo of B), A still names only B: the chain
+ * says A's effect is back in place. Roles alternate from the forward change at the root: undo, redo, undo, …
+ */
+export type UndoChain<Id extends string = string> = {
+  /** This change's own role: null for a forward change. */
+  role: UndoRole | null;
+  /**
+   * The newest change along this change's undoneBy links that ran, with its role. Null when none undid it, or when the
+   * chain was cut off (then readers fall back to the stored undoneBy, as an undo).
+   */
+  latest: { changeId: Id; role: UndoRole } | null;
+  /** Whether this change's own effect is in place: an even number of its undoneBy links ran (none included). */
+  inPlace: boolean;
+};
+
+/** The role of an undo card `depth` (at least 1) undoOf links below its forward change. */
+const roleAt = (depth: number): UndoRole => (depth % 2 === 1 ? 'undo' : 'redo');
+
+/**
+ * The chain rule, on loaded rows. `depth`: how many undoOf links lead from this change up to its forward change.
+ * `links`: the changes along its undoneBy links, oldest first. A link counts only if it ran (confirmed); the chain
+ * ends at the first one that did not.
+ *
+ * Callers read one link past the cap each way (`depth` and `links` up to UNDO_CHAIN_MAX + 1), so the rule can tell a
+ * chain it read whole from a longer one. A cut-off chain claims nothing it did not read: never `put_back` and never a
+ * redo. It reads as the stored fields alone say: an undo card is an undo, no newest link is named (readers link the
+ * direct undoneBy, as an undo) and a change whose undo ran is undone.
+ */
+export function undoChainState<Id extends string>(depth: number, links: readonly { _id: Id; status: StaffTaskStatus }[]): UndoChain<Id> {
+  let ran = 0;
+  while (ran < links.length && links[ran].status === 'confirmed') ran++;
+  if (depth > UNDO_CHAIN_MAX || ran > UNDO_CHAIN_MAX) return { role: depth === 0 ? null : 'undo', latest: null, inPlace: ran === 0 };
+  const newest = ran > 0 ? links[ran - 1] : null;
+  return {
+    role: depth === 0 ? null : roleAt(depth),
+    latest: newest && { changeId: newest._id, role: roleAt(depth + ran) },
+    inPlace: ran % 2 === 0,
+  };
+}
+
+/** What a change reads as once its undo chain counts: `put_back` when it was undone and a later link put its effect back. */
+export type ShownStaffTaskStatus = EffectiveStaffTaskStatus | 'put_back';
+
+/**
+ * The status the browser, the AI's list_recent_changes and its history notes show. The undo rule itself still uses
+ * effectiveStatus: a change put back by a redo is undone as far as Undo goes (undo the newest change instead).
+ */
+export function shownStatus(change: StatusFields, chain: Pick<UndoChain, 'latest' | 'inPlace'> | null, now: number): ShownStaffTaskStatus {
+  const status = effectiveStatus(change, now);
+  return status === 'undone' && chain?.latest && chain.inPlace ? 'put_back' : status;
+}
+
+/**
  * Why an undo can't be prepared. Each key implies the next step for the person:
  * not_allowed (ask the maker or an owner), not_done (nothing ran, nothing to undo),
  * already_undone (undo the newest change instead), irreversible (the card said so),

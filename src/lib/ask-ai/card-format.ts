@@ -1,0 +1,105 @@
+import { useMemo } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import type { CardValue } from "convex/shared/staffTasks";
+import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/shared/format";
+import { staffTime } from "@/shared/format/dates";
+
+/** `Commerce.assistant` as the formatter needs it: words by key, and whether a key exists. */
+export type CardFormat = {
+  locale: string;
+  t: (key: string, values?: Record<string, string | number>) => string;
+  has: (key: string) => boolean;
+};
+
+/** The viewer's language and the Commerce.assistant words, for every card and list on the page. */
+export function useCardFormat(): CardFormat {
+  const locale = useLocale();
+  const t = useTranslations("Commerce.assistant");
+  return useMemo(() => ({ locale, t: (key, values) => t(key, values), has: (key) => t.has(key) }), [locale, t]);
+}
+
+/** English reads the admin's own 24-hour style ("1 Feb 2027, 00:00"); other languages use theirs. */
+const dateLocale = (locale: string) => (locale === "en" ? undefined : locale);
+
+/**
+ * One typed card value as the viewer reads it. Dates and times are resort (Bangkok) time and money is
+ * integer satang through the shared helpers; the server never sends a sentence.
+ */
+export function formatCardValue(value: CardValue, format: CardFormat, label?: string): string {
+  const { locale, t, has } = format;
+  switch (value.type) {
+    case "text":
+      return value.text;
+    case "sku":
+      return value.sku ?? t("values.none");
+    case "method":
+      return has(`values.method.${value.method}`) ? t(`values.method.${value.method}`) : value.method;
+    case "date":
+      return formatDate(value.date, { locale: dateLocale(locale) });
+    case "money":
+      return formatMoney(value.satang, "THB", { locale });
+    case "count":
+      return `${formatNumber(value.count, { locale })}${value.atLeast ? "+" : ""}`;
+    case "state": {
+      // A row can word its own on and off ("Maintenance: Not running") instead of the plain On and Off.
+      const own = label && has(`values.stateBy.${label}.on`) ? `values.stateBy.${label}` : "values.state";
+      return t(`${own}.${value.on ? "on" : "off"}`);
+    }
+  }
+}
+
+/** A moment in resort (Bangkok) time, for "Undo until …". */
+export function formatInstant(at: number, format: Pick<CardFormat, "locale">): string {
+  return formatDateTime(at, { locale: dateLocale(format.locale) });
+}
+
+const DAY = 86_400_000;
+
+/**
+ * When something happened, as a staff member reads it: "14:03" today (resort time), "Yesterday 09:10", else "12 Dec, 16:40".
+ * `now` is a parameter so the card stays pure and testable.
+ */
+export function formatWhen(at: number, format: Pick<CardFormat, "locale" | "t">, now: number): string {
+  if (sameResortDay(at, now)) return staffTime(at);
+  if (sameResortDay(at, now - DAY)) return format.t("when.yesterday", { time: staffTime(at) });
+  return formatDateTime(at, { locale: dateLocale(format.locale), year: false });
+}
+
+function sameResortDay(a: number, b: number) {
+  return formatDate(a, { locale: "en-GB", style: "medium" }) === formatDate(b, { locale: "en-GB", style: "medium" });
+}
+
+/** A row's label ("Waiting emails"); a label a newer server adds reads as "Detail". */
+export function rowLabel(format: CardFormat, key: string): string {
+  return format.has(`rows.${key}`) ? format.t(`rows.${key}`) : format.t("rows.unknown");
+}
+
+/** What "no undo" says for a task: its own line (the mail task only restarts emails), else "Cannot be undone". */
+export function noUndoText(format: CardFormat, kind: string): string {
+  return format.has(`noUndo.${kind}`) ? format.t(`noUndo.${kind}`) : format.t("noUndo.default");
+}
+
+/** A task's title, short description or domain in the viewer's language; an unknown (newer) task reads generically. */
+export function taskText(format: CardFormat, kind: string, field: "title" | "description" | "domain"): string {
+  return format.has(`taskInfo.${kind}.${field}`) ? format.t(`taskInfo.${kind}.${field}`) : format.t(`taskInfo.unknown.${field}`);
+}
+
+/** Reasons the server words in more than one way, read as one. */
+const REASON_ALIASES: Record<string, string> = { maintenance: "maintenance_on", MAINTENANCE: "maintenance_on" };
+
+/** Who asked, as a name: their display name, or "another owner" when the server has none. */
+export function askerName(format: CardFormat, name: string | null): string {
+  return name ?? format.t("card.someoneElse");
+}
+
+/** The words for a refusal's code (`refuse(code, …)`, verbatim); an unknown (newer) code reads generically. */
+export function reasonText(format: CardFormat, reasonKey: string | null | undefined): string {
+  const key = reasonKey ? (REASON_ALIASES[reasonKey] ?? reasonKey) : null;
+  return key && format.has(`reasons.${key}`) ? format.t(`reasons.${key}`) : format.t("reasons.default");
+}
+
+/** The cards' words for a refusal's code (aliases included, so MAINTENANCE reads as maintenance_on); null when they have none. */
+export function knownReasonText(format: CardFormat, reasonKey: string): string | null {
+  const key = REASON_ALIASES[reasonKey] ?? reasonKey;
+  return format.has(`reasons.${key}`) ? format.t(`reasons.${key}`) : null;
+}

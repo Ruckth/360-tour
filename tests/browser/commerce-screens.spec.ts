@@ -173,7 +173,7 @@ for (const size of WIDTHS) {
             const sheet = document.querySelector('[data-testid="edit-history"]');
             if (!sheet) return;
             if (sheet.textContent?.includes("Nothing recorded yet")) seen.empty = true;
-            if (sheet.querySelector('[role="status"], [aria-busy="true"], svg.animate-spin')) seen.loading = true;
+            if (sheet.querySelector('[role="status"], [aria-busy="true"], svg[class*="animate-spin"]')) seen.loading = true;
           };
           new MutationObserver(check).observe(document, { childList: true, subtree: true, characterData: true });
           const frame = () => { check(); requestAnimationFrame(frame); };

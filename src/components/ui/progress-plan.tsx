@@ -3,6 +3,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ExpandableContent } from "@/components/ui/expandable";
 import { cn } from "@/lib/utils";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 export type ProgressStepStatus = "done" | "running" | "pending";
 
@@ -166,7 +167,7 @@ function Node({ status, index }: { status: ProgressStepStatus; index: number }) 
     >
       {index + 1}
       {status === "running" ? (
-        <span className="absolute -inset-px animate-spin rounded-full border-[1.5px] border-transparent border-t-gold [animation-duration:900ms] motion-reduce:animate-none" />
+        <span className={`absolute -inset-px rounded-full border-[1.5px] border-transparent border-t-gold ${SPIN_CLASSES} motion-safe:[animation-duration:900ms]`} />
       ) : null}
     </span>
   );

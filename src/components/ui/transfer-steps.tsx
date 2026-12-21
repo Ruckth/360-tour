@@ -3,6 +3,7 @@ import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format/money";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 
 export type TransferStatus = "processing" | "completed" | "failed";
 
@@ -131,7 +132,7 @@ function Node({ state }: { state: TransferStepState }) {
           state === "done" ? "border-foreground bg-foreground" : state === "failed" ? "border-destructive bg-destructive" : "border-border",
         )}
       />
-      {state === "active" ? <span className="absolute inset-0 animate-spin rounded-full border-[1.5px] border-transparent border-t-foreground [animation-duration:750ms] motion-reduce:animate-none" /> : null}
+      {state === "active" ? <span className={`absolute inset-0 rounded-full border-[1.5px] border-transparent border-t-foreground ${SPIN_CLASSES} motion-safe:[animation-duration:750ms]`} /> : null}
       {state === "done" ? <Check className="relative size-3 text-background" strokeWidth={3} /> : null}
       {state === "failed" ? <X className="relative size-3 text-destructive-foreground" strokeWidth={3} /> : null}
     </span>

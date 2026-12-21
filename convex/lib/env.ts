@@ -3,7 +3,7 @@
 
 /** Every variable the backend reads by name. */
 export type EnvName =
-  | 'AI_API_BASE_URL' | 'AI_API_KEY' | 'AI_COMPLEX_MODEL' | 'AI_SIMPLE_MODEL'
+  | 'AI_API_BASE_URL' | 'AI_API_KEY' | 'AI_COMPLEX_MODEL' | 'AI_SIMPLE_MODEL' | 'AI_STAFF_MODEL'
   | 'EMAIL_FROM' | 'OWNER_NOTIFICATION_EMAIL' | 'RESEND_API_KEY'
   | 'LINE_CHANNEL_ACCESS_TOKENS' | 'LINE_CHANNEL_DESTINATION' | 'LINE_CHANNEL_SECRETS' | 'STAFF_LINE_USER_ID'
   | 'MESSAGING_IMAGE_SECRET' | 'META_APP_ID' | 'META_APP_SECRET' | 'WHATSAPP_APP_SECRET' | 'WHATSAPP_GRAPH_API_VERSION'
@@ -38,6 +38,8 @@ export const flags = {
   guestTripView: () => process.env.GUEST_TRIP_VIEW_ENABLED === 'true',
   guestReceiptLinks: () => process.env.GUEST_RECEIPT_LINKS_ENABLED === 'true',
   emailChannelInbound: () => process.env.EMAIL_CHANNEL_INBOUND_ENABLED === '1',
+  /** Ask AI chat box and AI turns; on only when '1'. Off hides the chat and refuses turns; the Tasks menu keeps working. */
+  askAiChat: () => process.env.ASK_AI_ENABLED === '1',
   smsChannelReply: () => process.env.SMS_CHANNEL_REPLY_ENABLED === '1',
   smsChannelInbound: () => process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',
   /** P2-5 messaging retention purges; on unless set to off, 0 or false (any case, surrounding spaces ignored). */
