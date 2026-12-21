@@ -111,7 +111,6 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
       buttonRef={moreButton}
       label="More customer actions"
       disabled={pending}
-      className={cn(!drawer && "max-sm:absolute max-sm:top-2 max-sm:right-2")}
       items={[
         { label: "Edit profile", hidden: !canEdit, onSelect: () => openFromMenu("edit") },
         { label: "Notes…", hidden: !canEdit, onSelect: () => openFromMenu("notes") },

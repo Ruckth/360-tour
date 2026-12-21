@@ -10,8 +10,9 @@ test("staff find a customer by the last digits of their phone, from the list and
   await owner.mutation(api.pos.customers.createCustomer, { name, phone: `081${tail.slice(0, 1)}${tail}` });
 
   await page.goto("/admin/customers");
-  await page.keyboard.press("/");
   const search = page.getByRole("combobox", { name: "Search customers by name, phone or email" });
+  await expect(search).toBeVisible();
+  await page.keyboard.press("/");
   await expect(search).toBeFocused();
   await search.fill(tail);
 

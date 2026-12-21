@@ -16,8 +16,8 @@ test("staff can open a searched guest in the quick view, then the full profile o
 
   // A plain click opens the quick view (a bottom sheet on a phone); Esc closes it and focus returns to the row.
   await row.click();
-  const quick = page.getByRole("dialog", { name: "Customer quick view" });
-  await expect(quick).toBeVisible();
+  const quick = page.getByTestId("customer-quick-view");
+  await expect(quick).toHaveAccessibleName(name);
   await expect(page).toHaveURL(/[?&]qv=[a-z0-9]+/);
   await page.keyboard.press("Escape");
   await expect(quick).toBeHidden();
@@ -25,6 +25,7 @@ test("staff can open a searched guest in the quick view, then the full profile o
 
   // Open full profile, switch tabs and reach Consent under Details.
   await row.click();
+  await expect(quick).toHaveAccessibleName(name);
   await quick.getByRole("link", { name: "Open full profile" }).click();
   await expect(page).toHaveURL(/\/admin\/customers\/[a-z0-9]+$/);
   const tabs = page.getByRole("tablist", { name: "Customer profile" });
@@ -44,7 +45,7 @@ test("staff can open a searched guest in the quick view, then the full profile o
   // On a wide screen the keyboard path is the same: Enter opens the panel, Esc closes it.
   await page.setViewportSize({ width: 1280, height: 800 });
   await row.press("Enter");
-  await expect(quick).toBeVisible();
+  await expect(quick).toHaveAccessibleName(name);
   await page.keyboard.press("Escape");
   await expect(quick).toBeHidden();
   await expect(row).toBeFocused();

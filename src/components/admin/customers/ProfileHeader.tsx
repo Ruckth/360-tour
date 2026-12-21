@@ -40,7 +40,7 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
   const revealed = Boolean(lens?.contact) && contact.revealed;
   const vip = Boolean(lens?.finance) && data.value?.finance?.vip;
   return (
-    <header aria-busy={busy} className={cn("grid items-start gap-x-4 gap-y-3", compact ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)] lg:grid-cols-[auto_minmax(0,1fr)_auto]")}>
+    <header aria-busy={busy} className={cn("grid items-start gap-x-4 gap-y-3", "grid-cols-[auto_minmax(0,1fr)]", !compact && !!actions && "max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-2 lg:grid-cols-[auto_minmax(0,1fr)_auto]")}>
       <span aria-hidden className={cn("grid place-items-center rounded-full bg-muted font-semibold", compact ? "size-12 text-base" : "size-14 text-lg sm:size-16 sm:text-xl")}>{initials(profile.name)}</span>
       <div className="grid min-w-0 gap-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -66,7 +66,7 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
           </InlineErrorBoundary>
         )}
       </div>
-      {actions ? <div className={cn("flex flex-wrap items-center gap-2", compact ? "col-span-full" : "col-span-full lg:col-span-1 lg:justify-end")}>{actions}</div> : null}
+      {actions ? <div className={cn("flex flex-wrap items-center gap-2", compact ? "col-span-full" : "sm:max-lg:col-span-full lg:justify-end")}>{actions}</div> : null}
     </header>
   );
 }

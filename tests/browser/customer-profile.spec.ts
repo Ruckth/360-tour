@@ -36,6 +36,9 @@ for (const width of WIDTHS) {
     // The six numbers share one row from 1024px up; a phone scrolls them sideways in one row too.
     if (width >= 1024 || width < 640) expect(new Set(tops).size).toBe(1);
     if (width < 640) {
+      const menu = await page.getByRole("button", { name: "More customer actions" }).boundingBox();
+      const vip = await page.getByText("VIP", { exact: true }).boundingBox();
+      expect(vip!.x + vip!.width).toBeLessThanOrEqual(menu!.x);
       await page.mouse.move(200, 400);
       await page.mouse.wheel(0, 20_000);
       await page.waitForTimeout(200);

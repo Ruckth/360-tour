@@ -195,10 +195,10 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 	 * The first bill, by BILL_ORDER, of these orders and of those holding one of `lines` (a stay's or
 	 * visit's order rows), and whether a voided bill held it (the row then counts as not on a bill).
 	 */
-	const billOf = async (found: Doc<'orders'>[], lines: Promise<Doc<'orderLines'>[]>) => {
+	const billOf = async (found: Doc<'orders'>[], lines: () => Promise<Doc<'orderLines'>[]>) => {
 		const all = [...found];
 		if (!all.some(bill => bill.status === 'paid')) {
-			for (const line of await read.rows(lines, BILL_LINES)) {
+			for (const line of await read.rows(lines(), BILL_LINES)) {
 				const bill = await order(line.orderId);
 				if (bill) all.push(bill);
 			}
@@ -267,7 +267,7 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 				}
 				own = true;
 			}
-			const { onBill, voided } = await billOf(bills, ctx.db.query('orderLines').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).take(BILL_LINES + 1));
+			const { onBill, voided } = await billOf(bills, () => ctx.db.query('orderLines').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).take(BILL_LINES + 1));
 			const paid = roundMoney(direct + shares);
 			const state: TransactionStatus = booking.status === 'cancelled' ? 'cancelled' : onBill ? 'onBill' : afterVoid(paidState(booking.total, gross, paid, !stayStarted(booking, today)), voided);
 			return {
@@ -283,7 +283,7 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 			const payments = visit.amountPaid > 0 ? await read.rows(ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visit._id)).take(ROWS + 1), ROWS) : [];
 			const recorded = payments.filter(payment => payment.status === 'recorded');
 			const paid = roundMoney(sum(recorded, payment => payment.amount - payment.refunded));
-			const { onBill, voided } = await billOf([], ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', visit._id)).take(BILL_LINES + 1));
+			const { onBill, voided } = await billOf([], () => ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', visit._id)).take(BILL_LINES + 1));
 			const amount = appointmentTotalPrice(visit);
 			const ahead = visit.status === 'booked' || visit.status === 'arrived' || visit.status === 'in_service';
 			// On a bill, the rest of the money is the bill's: the row keeps only its own payments (a deposit), as a stay does.

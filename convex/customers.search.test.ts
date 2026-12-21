@@ -428,6 +428,18 @@ describe('combined filters', () => {
 		expect(tagged.map(id => order.get(id))).toEqual([...tagged.map(id => order.get(id)!)].sort((a, b) => b - a));
 	});
 
+	it('applies a single tag to both name and phone search hits', async () => {
+		const { owner, create, list, tag } = await setup();
+		const customerId = await create('Emma Clarke', { phone: '081 234 4821' });
+		await create('Emma Chen', { phone: '089 111 4821' });
+		const tagId = await tag('Vegan');
+		await owner.mutation(api.pos.customerTags.addTag, { customerId, tagId });
+		for (const query of ['Emma', '4821']) {
+			expect((await list(query)).page).toHaveLength(2);
+			expect((await list(query, { tags: [tagId] })).page.map(row => row._id)).toEqual([customerId]);
+		}
+	});
+
 	it('checks the first 50 search hits against the filters and says when there were more', async () => {
 		const { t, list } = await setup();
 		await t.run(async ctx => {
