@@ -9,20 +9,18 @@ import { Spinner } from "@/components/ui/spinner";
 import { CampaignPicker } from "./CampaignPicker";
 import { FieldError } from "./MarketingBits";
 import { QrCardBody } from "./QrCardDialog";
+import { couponCardLink } from "./coupon-quick-actions";
 import { normalizeSlugInput, shortUrl, slugCheckMessage } from "./marketing-format";
 import { errorText } from "@/shared/format/errors";
-import type { CampaignOption, CouponDetail, LinkDestination, LinkRow, MarketingActions, MarketingProperty } from "./types";
+import type { CampaignOption, CouponRow, LinkDestination, LinkRow, MarketingActions, MarketingProperty } from "./types";
 
 export type CouponQrActions = Pick<MarketingActions, "saveLink" | "setLinkStatus" | "checkSlug" | "saveCampaign">;
 
-/** The link a coupon's QR card uses: a live QR link first, then any live link, then a draft. */
-export function couponCardLink(links: readonly LinkRow[]): LinkRow | undefined {
-  const rank = (link: LinkRow) => (link.status === "active" ? 0 : link.status === "draft" ? 2 : 9) + (link.entry === "qr" ? 0 : 1);
-  return [...links].filter((link) => link.status === "active" || link.status === "draft").sort((a, b) => rank(a) - rank(b))[0];
-}
+/** A coupon with the links that suggest it: a CouponDetail, or a list row with its links. */
+export type CouponWithLinks = CouponRow & { links: LinkRow[] };
 
 /** Villa coupons open the booking page, spa coupons the experiences page. */
-function destinationFor(coupon: CouponDetail): LinkDestination {
+function destinationFor(coupon: CouponWithLinks): LinkDestination {
   return coupon.rules.scope === "services" ? { kind: "experiences" } : { kind: "booking" };
 }
 
@@ -45,7 +43,7 @@ export function CouponQrDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  coupon: CouponDetail;
+  coupon: CouponWithLinks;
   campaigns: CampaignOption[];
   properties: MarketingProperty[];
   origin: string;
@@ -84,7 +82,7 @@ function CouponQrBody({
   actions,
   canCreateCampaign,
 }: {
-  coupon: CouponDetail;
+  coupon: CouponWithLinks;
   campaigns: CampaignOption[];
   properties: MarketingProperty[];
   origin: string;
@@ -153,7 +151,7 @@ function CardSetup({
   onCreated,
 }: {
   id: string;
-  coupon: CouponDetail;
+  coupon: CouponWithLinks;
   campaigns: CampaignOption[];
   origin: string;
   actions: CouponQrActions;

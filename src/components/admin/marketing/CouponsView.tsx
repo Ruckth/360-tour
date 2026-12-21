@@ -2,60 +2,123 @@ import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, Plus, TicketPercent } from "lucide-react";
 import Link from "@/platform/link";
+import { useRouter } from "@/platform/navigation";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Toast } from "@/components/ui/toast";
 import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox, SkeletonRows } from "../admin-bulk";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FirstRunEmpty, UsageBar, countTabs } from "./MarketingBits";
+import { CouponQrDialog, type CouponQrActions } from "./CouponQrDialog";
+import { MenuButton, SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
+import { ALL_CAMPAIGNS, DEFAULT_COUPON_FILTERS, NO_CAMPAIGN, couponQuick, type CouponFilters, type CouponTab } from "./coupon-quick-actions";
 import { formatDateRange, formatMoney } from "@/shared/format";
-import { COUPON_STATE, benefitLabel, couponState, scopeLabel, usageLabel, type CouponState } from "./marketing-format";
-import type { CampaignOption, CouponRow, MarketingProperty } from "./types";
+import { COUPON_STATE, benefitLabel, couponState, scopeLabel, shortUrl, usageLabel, type CouponState } from "./marketing-format";
+import type { CampaignOption, CouponRow, LinkRow, MarketingProperty } from "./types";
 
-type Tab = "all" | CouponState;
 const TAB_ORDER: CouponState[] = ["active", "scheduled", "sold_out", "budget_used", "expired", "paused", "draft", "archived"];
-const ALL = "all";
-const NONE = "none";
+
+/** Net · 30 d for the listed coupons (marketing.couponResults.couponNet), read once when the list opens. */
+export type CouponNet =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; from: string; to: string; truncated: boolean; rows: readonly { couponId: Id<"coupons">; paidStays: number; net: number }[] };
 
 type CouponsViewProps = {
   coupons?: CouponRow[];
+  /** The links that suggest each coupon, for Copy link and the QR card. */
+  links?: LinkRow[];
   campaigns?: CampaignOption[];
   properties?: MarketingProperty[];
   today: string;
+  /** Site origin the short links live on, and the name printed on the QR card. Empty: no Copy link. */
+  origin?: string;
+  brand?: string;
   couponHref: (couponId: Id<"coupons">) => Href;
   newCouponHref: Href;
+  /** The builder prefilled from a coupon (Duplicate). */
+  duplicateHref?: (couponId: Id<"coupons">) => Href;
+  /** Status tab, search and campaign, kept in the page URL by MarketingCouponsScreen. */
+  filters?: CouponFilters;
+  onFiltersChange?: (filters: CouponFilters) => void;
+  net?: CouponNet;
+  /** Absent: rows only open the coupon. */
+  actions?: CouponQuickApi & CouponQrActions;
 };
 
-export function CouponsView({ coupons, campaigns, properties, today, couponHref, newCouponHref }: CouponsViewProps) {
+export function CouponsView({ coupons, links, campaigns, properties, today, origin = "", brand = "", couponHref, newCouponHref, duplicateHref, filters, onFiltersChange, net, actions }: CouponsViewProps) {
   const { capabilities } = useMarketingAccess();
-  const [tab, setTab] = useState<Tab>("all");
-  const [query, setQuery] = useState("");
-  const [campaign, setCampaign] = useState<string>(ALL);
+  const router = useRouter();
+  const [localFilters, setLocalFilters] = useState(DEFAULT_COUPON_FILTERS);
+  const current = filters ?? localFilters;
+  const changeFilters = onFiltersChange ?? setLocalFilters;
+  const { tab, query } = current;
+  const campaign = current.campaign === ALL_CAMPAIGNS || current.campaign === NO_CAMPAIGN || !campaigns || campaigns.some((item) => item._id === current.campaign) ? current.campaign : ALL_CAMPAIGNS;
+  const setTab = (next: CouponTab) => changeFilters({ ...current, campaign, tab: next });
+  const setQuery = (next: string) => changeFilters({ ...current, campaign, query: next });
+  const setCampaign = (next: string) => changeFilters({ ...current, campaign: next });
+  const quick = useCouponQuickActions(actions ?? { setCouponStatus: async () => null });
+  const [qrId, setQrId] = useState<Id<"coupons"> | null>(null);
 
   const all = coupons ?? [];
+  const allLinks = links ?? [];
   const stateOf = (coupon: CouponRow) => couponState(coupon, today);
   const villaName = (slug: string) => properties?.find((property) => property.slug === slug)?.name ?? slug;
   const q = query.trim().toLowerCase().replace(/\s+/g, "");
   const matching = all
-    .filter((coupon) => campaign === ALL || (campaign === NONE ? !coupon.campaignId : coupon.campaignId === campaign))
+    .filter((coupon) => campaign === ALL_CAMPAIGNS || (campaign === NO_CAMPAIGN ? !coupon.campaignId : coupon.campaignId === campaign))
     .filter((coupon) => !q || [coupon.code, coupon.campaignName ?? "", benefitLabel(coupon.rules.benefit)].join("").toLowerCase().replace(/\s+/g, "").includes(q));
   const shown = matching.filter((coupon) => tab === "all" ? coupon.status !== "archived" : stateOf(coupon) === tab);
-  const tabs: { value: Tab; label: string; n: number }[] = [
+  const tabs: { value: CouponTab; label: string; n: number }[] = [
     { value: "all", label: "All", n: matching.filter((coupon) => coupon.status !== "archived").length },
     ...TAB_ORDER.map((state) => ({ value: state, label: COUPON_STATE[state].label, n: matching.filter((coupon) => stateOf(coupon) === state).length })).filter(
       (item) => item.n > 0 || item.value === "active" || item.value === tab,
     ),
   ];
 
+  const qrCoupon = qrId ? all.find((coupon) => coupon._id === qrId) : undefined;
+  const menu = (coupon: CouponRow) => {
+    if (!actions) return [];
+    const can = couponQuick(coupon, allLinks, today, capabilities);
+    const url = can.liveLink && origin ? shortUrl(origin, can.liveLink.shortUrlPath) : undefined;
+    return couponMenu(coupon, can, quick, {
+      shareUrl: url?.full,
+      shareLabel: url?.display,
+      onQr: origin ? () => setQrId(coupon._id) : undefined,
+      onDuplicate: duplicateHref ? () => router.push(duplicateHref(coupon._id)) : undefined,
+      extendable: Boolean(actions.changeCouponEnd),
+    }, ["copyLink", "qr", "copyCode", "status", "extend", "endToday", "duplicate"]);
+  };
+  const netRows = net?.status === "ready" && !net.truncated ? new Map(net.rows.map((row) => [row.couponId as string, row])) : null;
+  const netTip = (
+    <InfoTip label="About Net · 30 d">
+      Collected less refunds on stays and checkout orders that used the code, made in the 30 days before today{net?.status === "ready" ? ` (${formatDateRange(net.from, net.to)})` : ""}. “Paid” counts paid stays. As on the Dashboard’s Coupon tab for Last 30 days.
+      {net?.status === "ready" && net.truncated ? " Too many sales to total here: see the Dashboard." : ""}
+    </InfoTip>
+  );
+  const netCell = (coupon: CouponRow, inline = false) => {
+    if (!net || net.status === "loading") return <Skeleton className="ms-auto h-4 w-14" />;
+    const row = netRows?.get(coupon._id);
+    if (!row) return <span className="text-muted-foreground" title={netRows ? "No sales with this code in the last 30 days" : "Not available"}>—</span>;
+    return (
+      <SwapIn swapKey={`${row.net}:${row.paidStays}`} className={inline ? "gap-1" : "grid justify-items-end"}>
+        <span className="font-semibold tabular-nums text-foreground">{formatMoney(row.net)}</span>
+        <span className="text-xs tabular-nums text-muted-foreground">{row.paidStays.toLocaleString("en-US")} paid</span>
+      </SwapIn>
+    );
+  };
+
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6">
+      <Toast {...quick.toast} />
       <section className="min-w-0 border border-border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <p className="min-w-60 flex-1 text-sm text-muted-foreground">
-            Codes guests type at checkout or show at reception. The saved rules decide the discount; the code is only a label.
-          </p>
+          <p className="min-w-60 flex-1 text-sm text-muted-foreground">Codes guests use at checkout or reception.</p>
           {all.length ? (
             <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
               <SearchBox value={query} onChange={setQuery} label="Search codes" />
@@ -64,13 +127,13 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL}>All campaigns</SelectItem>
+                  <SelectItem value={ALL_CAMPAIGNS}>All campaigns</SelectItem>
                   {(campaigns ?? []).map((item) => (
                     <SelectItem key={item._id} value={item._id}>
                       {item.name}
                     </SelectItem>
                   ))}
-                  <SelectItem value={NONE}>No campaign</SelectItem>
+                  <SelectItem value={NO_CAMPAIGN}>No campaign</SelectItem>
                 </SelectContent>
               </Select>
               {capabilities.draft ? <ButtonLink href={newCouponHref} size="sm" className="w-full sm:w-auto">
@@ -115,16 +178,7 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
               {shown.length === 0 ? (
                 <EmptyState
                   action={
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setTab("all");
-                        setQuery("");
-                        setCampaign(ALL);
-                      }}
-                    >
+                    <Button type="button" size="sm" variant="outline" onClick={() => changeFilters(DEFAULT_COUPON_FILTERS)}>
                       Show all coupons
                     </Button>
                   }
@@ -152,11 +206,17 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                           <th scope="col" className="w-40 px-4 py-3">
                             Usage
                           </th>
+                          <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">
+                            <span className="inline-flex items-center gap-1">
+                              Net · 30 d
+                              {netTip}
+                            </span>
+                          </th>
                           <th scope="col" className="px-4 py-3">
                             Status
                           </th>
-                          <th scope="col" className="w-10 py-3 pe-3">
-                            <span className="sr-only">Open</span>
+                          <th scope="col" className="py-3 pe-3">
+                            <span className="sr-only">Actions</span>
                           </th>
                         </tr>
                       </thead>
@@ -183,26 +243,34 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                                 ) : null}
                               </td>
                               <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName, coupon.rules.eligibleKinds)}</td>
-                              <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground xl:table-cell">{formatDateRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</td>
+                              <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground xl:table-cell">
+                                <SwapIn swapKey={`${coupon.rules.bookFrom}:${coupon.rules.bookTo}`}>{formatDateRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</SwapIn>
+                              </td>
                               <td className="px-4 py-3">
                                 <div className="grid gap-1.5">
                                   <span className="text-xs tabular-nums text-foreground">{usageLabel(coupon.used, coupon.rules.usageLimit)}</span>
                                   <UsageBar used={coupon.used} limit={coupon.rules.usageLimit} label={`${coupon.code} uses`} />
                                 </div>
                               </td>
+                              <td className="whitespace-nowrap px-4 py-3 text-right">{netCell(coupon)}</td>
                               <td className="px-4 py-3">
-                                <StatusBadge {...COUPON_STATE[state]} />
+                                <SwapIn swapKey={state}>
+                                  <StatusBadge {...COUPON_STATE[state]} />
+                                </SwapIn>
                               </td>
                               <td className="py-2 pe-3 text-right">
-                                <ButtonLink
-                                  href={couponHref(coupon._id)}
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Open ${coupon.code}`}
-                                  className="size-9 text-muted-foreground hover:text-foreground"
-                                >
-                                  <ChevronRight aria-hidden className="size-4" />
-                                </ButtonLink>
+                                <div className="inline-flex items-center gap-1">
+                                  <MenuButton iconOnly label={`More actions for ${coupon.code}`} actions={menu(coupon)} className="size-9" />
+                                  <ButtonLink
+                                    href={couponHref(coupon._id)}
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`Open ${coupon.code}`}
+                                    className="size-9 text-muted-foreground hover:text-foreground"
+                                  >
+                                    <ChevronRight aria-hidden className="size-4" />
+                                  </ButtonLink>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -214,10 +282,10 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                     {shown.map((coupon) => {
                       const state = stateOf(coupon);
                       return (
-                        <li key={coupon._id}>
+                        <li key={coupon._id} className="flex items-start">
                           <Link
                             href={couponHref(coupon._id)}
-                            className="grid gap-2 px-4 py-3 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                            className="grid min-w-0 flex-1 gap-2 py-3 ps-4 pe-2 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                           >
                             <span className="flex items-start gap-2">
                               <span className="min-w-0 flex-1">
@@ -226,7 +294,9 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                                   {benefitLabel(coupon.rules.benefit)} · {scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName, coupon.rules.eligibleKinds)}
                                 </span>
                               </span>
-                              <StatusBadge {...COUPON_STATE[state]} />
+                              <SwapIn swapKey={state}>
+                                <StatusBadge {...COUPON_STATE[state]} />
+                              </SwapIn>
                             </span>
                             <span className="grid gap-1.5">
                               <span className="flex justify-between gap-2 text-xs">
@@ -234,8 +304,13 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                                 <span className="tabular-nums text-foreground">{usageLabel(coupon.used, coupon.rules.usageLimit)}</span>
                               </span>
                               <UsageBar used={coupon.used} limit={coupon.rules.usageLimit} label={`${coupon.code} uses`} />
+                              <span className="flex items-baseline justify-between gap-2 text-xs">
+                                <span className="text-muted-foreground">Net · 30 d</span>
+                                {netCell(coupon, true)}
+                              </span>
                             </span>
                           </Link>
+                          <MenuButton iconOnly label={`More actions for ${coupon.code}`} actions={menu(coupon)} className="me-2 mt-2 size-11" />
                         </li>
                       );
                     })}
@@ -243,12 +318,29 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                 </>
               )}
             </div>
-            <p className="border-t border-border px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-              One coupon per booking: guests always get the better of the direct offer or the code. A refund doesn’t give a use back.
+            <p className="flex items-center gap-1.5 border-t border-border px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+              One code per booking; guests get the better offer.
+              <InfoTip label="About coupons and the direct offer">
+                Guests always get the better of the direct-booking offer or the code. A refund doesn’t give a use back.
+              </InfoTip>
             </p>
           </>
         )}
       </section>
+      {qrCoupon && actions ? (
+        <CouponQrDialog
+          open
+          onClose={() => setQrId(null)}
+          coupon={{ ...qrCoupon, links: allLinks.filter((link) => link.couponId === qrCoupon._id) }}
+          campaigns={campaigns ?? []}
+          properties={properties ?? []}
+          origin={origin}
+          brand={brand}
+          today={today}
+          actions={actions}
+          canCreateCampaign={capabilities.draft}
+        />
+      ) : null}
     </div>
   );
 }

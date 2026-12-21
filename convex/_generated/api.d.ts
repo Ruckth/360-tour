@@ -243,6 +243,7 @@ import type * as marketing_affiliates from "../marketing/affiliates.js";
 import type * as marketing_attribution from "../marketing/attribution.js";
 import type * as marketing_catalogModel from "../marketing/catalogModel.js";
 import type * as marketing_commands_assignCoupon from "../marketing/commands/assignCoupon.js";
+import type * as marketing_commands_changeCouponEnd from "../marketing/commands/changeCouponEnd.js";
 import type * as marketing_commands_changeCreditPick from "../marketing/commands/changeCreditPick.js";
 import type * as marketing_commands_createPartnerInvite from "../marketing/commands/createPartnerInvite.js";
 import type * as marketing_commands_decideCredits from "../marketing/commands/decideCredits.js";
@@ -260,6 +261,7 @@ import type * as marketing_commands_setCouponStatus from "../marketing/commands/
 import type * as marketing_commands_setLinkStatus from "../marketing/commands/setLinkStatus.js";
 import type * as marketing_commands_unlinkPartnerAccount from "../marketing/commands/unlinkPartnerAccount.js";
 import type * as marketing_couponRedemptions from "../marketing/couponRedemptions.js";
+import type * as marketing_couponResults from "../marketing/couponResults.js";
 import type * as marketing_inviteCoupons from "../marketing/inviteCoupons.js";
 import type * as marketing_inviteRules from "../marketing/inviteRules.js";
 import type * as marketing_invites from "../marketing/invites.js";
@@ -617,6 +619,7 @@ import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
+import type * as shared_couponListRange from "../shared/couponListRange.js";
 import type * as shared_customerConsent from "../shared/customerConsent.js";
 import type * as shared_customerFilters from "../shared/customerFilters.js";
 import type * as shared_customerLens from "../shared/customerLens.js";
@@ -958,6 +961,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/attribution": typeof marketing_attribution;
   "marketing/catalogModel": typeof marketing_catalogModel;
   "marketing/commands/assignCoupon": typeof marketing_commands_assignCoupon;
+  "marketing/commands/changeCouponEnd": typeof marketing_commands_changeCouponEnd;
   "marketing/commands/changeCreditPick": typeof marketing_commands_changeCreditPick;
   "marketing/commands/createPartnerInvite": typeof marketing_commands_createPartnerInvite;
   "marketing/commands/decideCredits": typeof marketing_commands_decideCredits;
@@ -975,6 +979,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/commands/setLinkStatus": typeof marketing_commands_setLinkStatus;
   "marketing/commands/unlinkPartnerAccount": typeof marketing_commands_unlinkPartnerAccount;
   "marketing/couponRedemptions": typeof marketing_couponRedemptions;
+  "marketing/couponResults": typeof marketing_couponResults;
   "marketing/inviteCoupons": typeof marketing_inviteCoupons;
   "marketing/inviteRules": typeof marketing_inviteRules;
   "marketing/invites": typeof marketing_invites;
@@ -1332,6 +1337,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/vat": typeof shared_commerce_vat;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/conciergeLocale": typeof shared_conciergeLocale;
+  "shared/couponListRange": typeof shared_couponListRange;
   "shared/customerConsent": typeof shared_customerConsent;
   "shared/customerFilters": typeof shared_customerFilters;
   "shared/customerLens": typeof shared_customerLens;
