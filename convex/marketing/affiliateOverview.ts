@@ -43,8 +43,8 @@ type PartnerTotals = { sales: number; bookings: number };
 
 /**
  * How many referrals wait for a decision, for the Marketing nav and Review tab badges and the Overview's
- * "N bookings need a decision": `reviewWaitingCount`, the same count and cap ("99+") Today shows.
- * `more`: at least `count` + 1. None while the programme is off.
+ * "N bookings need a decision": `reviewWaitingCount`, the same count and cap ("99+") Today shows. With
+ * the programme on, credits in Review; off, credits pending manual review. `more`: at least `count` + 1.
  */
 export const needsDecision = marketingQuery({
   permission: 'view',

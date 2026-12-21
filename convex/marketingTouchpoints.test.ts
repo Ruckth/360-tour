@@ -194,22 +194,28 @@ describe('marketing touchpoints', () => {
 		expect(await s.t.run(ctx => reviewWaitingCount(ctx))).toEqual({ count: 2, more: false });
 		expect(await s.t.run(ctx => reviewWaitingCount(ctx, 1))).toEqual({ count: 1, more: true });
 
+		// Off, the credits still pending manual review (all three here) wait instead.
 		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
-		expect(await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY })).toMatchObject({ referralsToDecide: 0 });
-		expect(await s.t.run(ctx => reviewWaitingCount(ctx))).toEqual({ count: 0, more: false });
+		expect(await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY })).toMatchObject({ referralsToDecide: 3 });
+		expect(await s.t.run(ctx => reviewWaitingCount(ctx))).toEqual({ count: 3, more: false });
 	});
 
-	it('gives Today, the nav and Review tab badges and Overview one count, "99+" past its cap', async () => {
-		const s = await setup();
-		const review = (from: number, count: number) => s.t.run(async ctx => {
-			for (let index = from; index < from + count; index++) {
+	describe('one "needs a decision" count for Today, the nav and Review tab badges and Overview', () => {
+		type Credit = Partial<Doc<'affiliateCredits'>>;
+		let seq = 0;
+		const credits = (s: Awaited<ReturnType<typeof setup>>, count: number, fields: Credit) => s.t.run(async ctx => {
+			for (let index = 0; index < count; index++) {
+				seq += 1;
 				await ctx.db.insert('affiliateCredits', {
-					sourceKey: `booking:${index}`, snapshot: { capturedAt: 0, candidates: [], flags: [] }, state: 'pending', eligibleNet: 0, approvedNet: 0, eligible: true,
-					revision: 1, createdAt: 0, updatedAt: 0, programVersion: 0, stage: 'review', payee: { kind: 'partner', affiliateId: s.affiliateId },
+					sourceKey: `booking:${seq}`, snapshot: { capturedAt: 0, candidates: [], flags: [] }, state: 'pending', eligibleNet: 0, approvedNet: 0, eligible: true,
+					revision: 1, createdAt: 0, updatedAt: 0, affiliateId: s.affiliateId, ...fields,
 				});
 			}
 		});
-		const everywhere = async () => {
+		// A programme credit (it has a stage) and one captured while the programme was off (manual review only).
+		const staged = (s: Awaited<ReturnType<typeof setup>>, stage: Doc<'affiliateCredits'>['stage'], state: Doc<'affiliateCredits'>['state'] = 'pending') =>
+			({ programVersion: 0, stage, state, payee: { kind: 'partner' as const, affiliateId: s.affiliateId } });
+		const everywhere = async (s: Awaited<ReturnType<typeof setup>>) => {
 			const badge = await s.viewer.query(api.marketing.affiliateOverview.needsDecision, {});
 			const today = await s.viewer.query(api.marketing.touchpoints.todayLine, { today: TODAY });
 			const overview = await s.owner.query(api.marketing.affiliateOverview.overview, { month: '2027-04' });
@@ -220,14 +226,32 @@ describe('marketing touchpoints', () => {
 			};
 		};
 
-		await review(0, REVIEW_WAITING_READ);
-		expect(await everywhere()).toEqual({ badge: { count: 99, more: false }, today: { count: 99, more: false }, overview: 99 });
-		await review(REVIEW_WAITING_READ, 1);
-		expect(await everywhere()).toEqual({ badge: { count: 99, more: true }, today: { count: 99, more: true }, overview: 99 });
+		it('with the programme on: credits in Review, "99+" past the cap', async () => {
+			const s = await setup();
+			// Neither waits for a decision while the programme runs.
+			await credits(s, 1, staged(s, 'tracked'));
+			await credits(s, 1, staged(s, 'payable', 'approved'));
+			await credits(s, REVIEW_WAITING_READ, staged(s, 'review'));
+			expect(await everywhere(s)).toEqual({ badge: { count: 99, more: false }, today: { count: 99, more: false }, overview: 99 });
+			await credits(s, 1, staged(s, 'review'));
+			expect(await everywhere(s)).toEqual({ badge: { count: 99, more: true }, today: { count: 99, more: true }, overview: 99 });
+		});
 
-		// Off, nothing waits anywhere (Overview shows the programme as off).
-		vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
-		expect(await everywhere()).toEqual({ badge: { count: 0, more: false }, today: { count: 0, more: false }, overview: null });
+		it('with the programme off: credits pending manual review, "99+" past the cap', async () => {
+			vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'false');
+			const s = await setup();
+			await credits(s, 2, {});
+			await credits(s, 1, { state: 'approved' });
+			await credits(s, 1, { state: 'rejected' });
+			// Overview shows the programme as off, so it has no count.
+			expect(await everywhere(s)).toEqual({ badge: { count: 2, more: false }, today: { count: 2, more: false }, overview: null });
+			await credits(s, REVIEW_WAITING_READ - 1, {});
+			expect(await everywhere(s)).toEqual({ badge: { count: 99, more: true }, today: { count: 99, more: true }, overview: null });
+
+			// Switched on, those manual-review credits have no stage: nothing is in Review.
+			vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'true');
+			expect(await everywhere(s)).toEqual({ badge: { count: 0, more: false }, today: { count: 0, more: false }, overview: 0 });
+		});
 	});
 
 	it('reads the newest active coupons for "coupons ending" and says when there were more', async () => {

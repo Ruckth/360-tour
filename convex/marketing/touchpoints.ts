@@ -138,7 +138,8 @@ export const search = marketingQuery({
 
 /**
  * Today's marketing line: referrals waiting for a decision (`reviewWaitingCount`, the same count as
- * Affiliates › Overview's "needs a decision", zero while the programme is off) and shareable coupons
+ * the Affiliates badges and Overview's "needs a decision"; pending manual review while the programme is
+ * off) and shareable coupons
  * whose last booking day is within two days, from the newest active coupons (`couponsCapped` when there
  * were more to read). `today` is the resort date the page shows.
  */

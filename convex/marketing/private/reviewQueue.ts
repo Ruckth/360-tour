@@ -5,13 +5,14 @@ import { flags } from '../../lib/env';
 export const REVIEW_WAITING_READ = 99;
 
 /**
- * Referral credits waiting for staff to approve or reject (stage `review`): Affiliates › Overview's
+ * Referral credits waiting for staff to approve or reject: with the affiliate programme on, credits in
+ * stage `review`; off, credits still pending manual review (state `pending`). Affiliates › Overview's
  * "N bookings need a decision", the Marketing nav and Review tab badges (`affiliateOverview.needsDecision`)
- * and Today's "N referrals to decide". One reading with one cap for all of them, so the numbers never
- * differ. Zero while the affiliate programme is switched off.
+ * and Today's "N referrals to decide" all read it, with one cap, so the numbers never differ.
  */
 export async function reviewWaitingCount(ctx: QueryCtx, limit = REVIEW_WAITING_READ): Promise<{ count: number; more: boolean }> {
-	if (!flags.affiliateProgramme()) return { count: 0, more: false };
-	const rows = await ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'review')).take(limit + 1);
+	const rows = flags.affiliateProgramme()
+		? await ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'review')).take(limit + 1)
+		: await ctx.db.query('affiliateCredits').withIndex('by_state', q => q.eq('state', 'pending')).take(limit + 1);
 	return { count: Math.min(rows.length, limit), more: rows.length > limit };
 }
