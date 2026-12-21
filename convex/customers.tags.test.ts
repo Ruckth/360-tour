@@ -15,10 +15,14 @@ import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
  * tagsEdit (PR 6), so each flag is shown to guard exactly its own endpoints.
  */
 const lensOverride = vi.hoisted(() => ({ current: null as null | ((viewer: CustomerViewer) => CustomerLens | null) }));
+const realLens = vi.hoisted(() => ({ current: null as null | ((viewer: CustomerViewer) => CustomerLens) }));
 vi.mock('./shared/customerLens', async importOriginal => {
 	const actual = await importOriginal<typeof import('./shared/customerLens')>();
+	realLens.current = actual.customerLens;
 	return { ...actual, customerLens: (viewer: CustomerViewer) => lensOverride.current?.(viewer) ?? actual.customerLens(viewer) };
 });
+/** The real rule, for overrides that change one flag. */
+const customerLensOf = (viewer: CustomerViewer) => realLens.current!(viewer);
 
 const modules = import.meta.glob('./**/*.ts');
 const COMPANY_WIDE = 'Customers is open to company-wide staff only until customers have branches.';
@@ -85,14 +89,23 @@ const MANAGES: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 ];
 
 describe('tag access by lens flag', () => {
-	it('lets owners read, edit and manage tags, and refuses managers and cashiers today, as every Customers page does', async () => {
+	it('lets owners read, edit and manage tags, and front desk (D1, PR 6) read and add or remove them but never shape the list', async () => {
 		const s = await setup();
 		const customerId = await s.customer('Mia');
 		const ids = { customerId, tagId: await s.tag('Honeymoon'), otherId: await s.tag('Wedding') };
-		for (const [name, call] of [...READS, ...EDITS, ...MANAGES]) {
-			for (const who of [s.manager, s.cashier]) await expect(call(who, ids), name).rejects.toThrow(COMPANY_WIDE);
+		for (const who of [s.manager, s.cashier]) {
+			for (const [name, call] of [...READS, ...EDITS]) await expect(call(who, ids), name).resolves.not.toThrow();
+			for (const [name, call] of MANAGES) await expect(call(who, ids), name).rejects.toThrow(COMPANY_WIDE);
 		}
 		for (const [name, call] of [...READS, ...EDITS, ...MANAGES]) await expect(call(s.owner, ids), name).resolves.not.toThrow();
+		// A cashier's add is a real link with its history row, named for them.
+		await s.add(customerId, ids.tagId, s.cashier);
+		expect(await s.tagsOf(customerId)).toEqual(['Honeymoon']);
+		expect((await s.history(customerId)).filter(row => row.kind === 'tag_added').slice(-1)[0]).toMatchObject({ actor: 'cashier@example.com' });
+		// The tag list's own history (who renamed or archived) stays with those who shape it.
+		for (const who of [s.manager, s.cashier]) {
+			await expect(who.query(api.settings.recordHistory.list, { entityType: 'customerTag', entityId: ids.tagId, paginationOpts: { numItems: 10, cursor: null } })).rejects.toThrow(COMPANY_WIDE);
+		}
 	});
 
 	it('guards each endpoint with its own flag: tagsView reads, tagsEdit adds and removes, tagsManage shapes the list', async () => {
@@ -102,6 +115,7 @@ describe('tag access by lens flag', () => {
 		const none: CustomerLens = {
 			directory: false, contact: false, edit: false, merge: false, stays: false, due: false, money: false, adjustCredit: false, finance: false,
 			consent: false, chats: false, tagsView: false, tagsEdit: false, tagsManage: false, quickView: false,
+			quickContact: false, quickStays: false, quickDue: false, quickBalances: false,
 		};
 		const cashierLens = (flags: Partial<CustomerLens>) => { lensOverride.current = viewer => viewer.role === 'cashier' ? { ...none, ...flags } : null; };
 
@@ -261,7 +275,7 @@ describe('adding and removing tags', () => {
 });
 
 describe('tag names in history for viewers without tags', () => {
-	it("shows a branch manager that a tag changed, never which, in Checkout's history and the history list", async () => {
+	it("shows a viewer whose lens hides tags that a tag changed, never which, in Checkout's history and the history list", async () => {
 		const s = await setup();
 		const [kept, old] = [await s.customer('Mia'), await s.customer('Mia old')];
 		const tags = await Promise.all(Array.from({ length: TAGS_PER_CUSTOMER + 1 }, (_, i) => s.tag(`Secret ${i}`)));
@@ -271,6 +285,9 @@ describe('tag names in history for viewers without tags', () => {
 		await s.add(old, tags[TAGS_PER_CUSTOMER]);
 		await s.merge(old, kept);
 		const paginationOpts = { numItems: 50, cursor: null };
+		// Branch managers see tags since PR 6, so they read the names in Checkout's history.
+		expect(JSON.stringify((await s.manager.query(api.pos.customers.customerHistory, { customerId: kept, paginationOpts })).page)).toContain('Secret 0');
+		lensOverride.current = viewer => viewer.role === 'manager' ? { ...customerLensOf(viewer), tagsView: false } : null;
 		const rows = [
 			...(await s.manager.query(api.pos.customers.customerHistory, { customerId: kept, paginationOpts })).page,
 			...(await s.manager.query(api.settings.recordHistory.list, { entityType: 'customer', entityId: kept, paginationOpts })).page,
@@ -412,7 +429,7 @@ describe('customer merge and tags', () => {
 		expect(timeline.events.find(event => event.kind === 'profile' && event.change === 'tags_not_moved')).toMatchObject({ tags: (row.after.tags as { name: string }[]).map(item => item.name) });
 		// Counts follow: every tag is on exactly the customers that carry it.
 		const counts = (await s.owner.query(api.pos.customerTags.listTags, {})).map(item => item.customers);
-		expect(counts.reduce((sum, count) => sum + count, 0)).toBe(TAGS_PER_CUSTOMER);
+		expect(counts.reduce((sum: number, count) => sum + (count ?? 0), 0)).toBe(TAGS_PER_CUSTOMER);
 	});
 
 	it('resumes the tags stage in a later batch against the shrinking source index', async () => {
@@ -434,12 +451,25 @@ describe('customer merge and tags', () => {
 		expect(await s.tagsOf(old)).toEqual([]);
 	});
 
-	it('needs an owner to merge a profile holding tags, as for other Customers data', async () => {
+	it('lets a branch manager merge a profile holding tags now that they see tags (PR 6), and refuses a viewer whose lens hides them', async () => {
 		const s = await setup();
-		const [kept, tagged, plain] = [await s.customer('Mia'), await s.customer('Mia old'), await s.customer('Mia spare')];
+		const [kept, tagged, hidden] = [await s.customer('Mia'), await s.customer('Mia old'), await s.customer('Mia spare')];
 		await s.add(tagged, await s.tag('Honeymoon'));
-		await expect(s.merge(tagged, kept, s.manager)).rejects.toThrow('This merge needs an owner.');
-		expect(await s.tagsOf(tagged)).toEqual(['Honeymoon']);
-		await expect(s.merge(plain, kept, s.manager)).resolves.toMatchObject({ replayed: false });
+		await s.add(hidden, await s.tag('Wedding'));
+		// Without tagsView, tags still need an owner, as other Customers data does.
+		lensOverride.current = viewer => viewer.role === 'manager' ? { ...customerLensOf(viewer), tagsView: false } : null;
+		await expect(s.merge(hidden, kept, s.manager)).rejects.toThrow('This merge needs an owner.');
+		expect(await s.tagsOf(hidden)).toEqual(['Wedding']);
+		lensOverride.current = null;
+		await expect(s.merge(tagged, kept, s.manager)).resolves.toMatchObject({ replayed: false });
+		await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect(await s.tagsOf(kept)).toEqual(['Honeymoon']);
+		// Other Customers data keeps its rule: a profile with a birthday still needs an owner, tags or not.
+		const [born, other] = [await s.customer('Mia born'), await s.customer('Mia other')];
+		await s.t.run(ctx => ctx.db.patch(born, { birthday: '01-24' }));
+		await expect(s.merge(born, other, s.manager)).rejects.toThrow('This merge needs an owner.');
+		await s.add(born, await s.tag('Anniversary'));
+		await expect(s.merge(born, other, s.manager)).rejects.toThrow('This merge needs an owner.');
+		expect(await s.tagsOf(born)).toEqual(['Anniversary']);
 	});
 });

@@ -7,7 +7,7 @@ import { TagChip } from "@/components/ui/tag-chip";
 import { cn } from "@/lib/utils";
 import { CONSENT_OPTIONS, filterPills, TIER_OPTIONS, type UrlFilters } from "./customer-filters";
 
-type ListedTag = { _id: string; name: string; color: TagColor; customers: number };
+type ListedTag = { _id: string; name: string; color: TagColor; customers?: number };
 
 const triggerClass = "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 const itemClass = "flex min-h-10 w-full cursor-default items-center gap-2 rounded-md px-2 text-left text-sm font-medium outline-none select-none data-highlighted:bg-muted data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:min-h-11";
@@ -79,7 +79,7 @@ export function DirectoryFilterBar({ filters, onChange, tags, tagsView, money, c
               : tags.map((tag) => (
                 <CheckItem key={tag._id} checked={chosenTags.includes(tag._id)} onChange={(on) => onChange({ ...filters, tags: toggle(filters.tags, tag._id, on) })}>
                   <TagChip name={tag.name} color={tag.color} />
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{tag.customers >= 1000 ? "1,000+" : tag.customers}</span>
+                  {tag.customers === undefined ? null : <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{tag.customers >= 1000 ? "1,000+" : tag.customers}</span>}
                 </CheckItem>
               ))}
           </FilterMenu>

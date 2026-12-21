@@ -9,7 +9,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
 import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
-import { canSeeCustomerStays, pageSize } from './customerAccess';
+import { canSeeCustomerStays, canSeeCustomerTags, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
 import { scheduleCustomerPoints } from './loyaltyQueue';
@@ -182,7 +182,11 @@ export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
  * whatever kind is present. Checkout's other merges keep their owner/manager access.
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
-    if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
+    const staff = await requireStaff(ctx, 'operations');
+    if (canSeeCustomerStays(staff)) return;
+    // Tags move for whoever may see them (the lens's tagsView: every desk role since PR 6). Their
+    // tags_not_moved history names tags, which such a viewer may read.
+    const tagsMove = canSeeCustomerTags(staff);
     const [stay, service, points, consent, credit, source, membership, account, preferences, dataRequest, tag] = await Promise.all([
         ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', sourceId)).first(),
@@ -197,10 +201,8 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestStayPreferences').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestDataRequests').withIndex('by_customerId_and_requestedAt', q => q.eq('customerId', sourceId)).first(),
-        // Tags are Customers data too (the lens's tagsView): moving them needs the same access as seeing them.
-        // While only company-wide staff see tags, this matches the check above. When PR 6 gives branch staff
-        // tagsView, the tag condition should refuse only staff whose lens lacks tagsView.
-        ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', sourceId)).first(),
+        // Tags need the same access as seeing them (the lens's tagsView): checked only for staff without it.
+        tagsMove ? null : ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', sourceId)).first(),
     ]);
     if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || tag || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
     // Appointment, preference and data-request ownership follow merged aliases without rewriting historical rows.

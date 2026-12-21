@@ -5,7 +5,7 @@ import { internalMutation, staffMutation, staffQuery, type MutationCtx } from '.
 import { appendRecordHistory } from '../audit/model';
 import { tagColorValidator, tagName, tagNameKey, tagNameProblem, TAG_CAP_TOTAL, TAGS_TOTAL } from '../shared/customerTags';
 import { refuse } from '../shared/refuse';
-import { requireCustomerSection } from './private/customerAccess';
+import { requireCustomerSection, staffCustomerLens } from './private/customerAccess';
 import { customerTagChips, linkTag, moveTagLinks, TAG_HISTORY, taggableCustomer, unlinkTag } from './private/customerTagModel';
 
 /**
@@ -17,23 +17,31 @@ import { customerTagChips, linkTag, moveTagLinks, TAG_HISTORY, taggableCustomer,
  */
 
 const tagFields = {
-	_id: v.id('customerTags'), name: v.string(), color: tagColorValidator, customers: v.number(), archived: v.boolean(),
+	_id: v.id('customerTags'), name: v.string(), color: tagColorValidator, archived: v.boolean(),
+	/** How many customers carry it: for company-wide staff (the directory filter, the tag list), never front desk. */
+	customers: v.optional(v.number()),
 	/** The tag this one is being merged into, while its links move. */
 	mergingInto: v.union(v.string(), v.null()),
 };
 
-/** Active tags by name with how many customers carry each; `archived`: the archived ones instead. */
+/**
+ * Active tags by name, for the picker; `archived`: the archived ones instead, for Manage tags (tagsManage).
+ * Each tag's customer count goes to company-wide staff only (directory or tagsManage), never to front desk.
+ */
 export const listTags = staffQuery({
 	capability: 'checkout',
 	args: { archived: v.optional(v.boolean()) },
 	returns: v.array(v.object(tagFields)),
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'tagsView');
+		requireCustomerSection(ctx.staff, args.archived ? 'tagsManage' : 'tagsView');
+		const lens = staffCustomerLens(ctx.staff);
+		// Front desk sees a tag list to pick from, not how many customers carry each tag.
+		const counts = lens.tagsManage || lens.directory;
 		const tags = await ctx.db.query('customerTags').withIndex('by_archivedAt_and_name', q => args.archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).take(TAGS_TOTAL);
 		const names = new Map(tags.map(tag => [tag._id, tag.name]));
 		const targets = await Promise.all(tags.map(async tag => tag.mergingInto ? names.get(tag.mergingInto) ?? (await ctx.db.get(tag.mergingInto))?.name ?? null : null));
 		return tags
-			.map((tag, i) => ({ _id: tag._id, name: tag.name, color: tag.color, customers: tag.customers, archived: tag.archivedAt !== undefined, mergingInto: targets[i] }))
+			.map((tag, i) => ({ _id: tag._id, name: tag.name, color: tag.color, ...(counts ? { customers: tag.customers } : {}), archived: tag.archivedAt !== undefined, mergingInto: targets[i] }))
 			.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 	},
 });

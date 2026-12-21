@@ -426,6 +426,7 @@ import type * as pos_private_customerDirectory from "../pos/private/customerDire
 import type * as pos_private_customerLedger from "../pos/private/customerLedger.js";
 import type * as pos_private_customerLensRead from "../pos/private/customerLensRead.js";
 import type * as pos_private_customerModel from "../pos/private/customerModel.js";
+import type * as pos_private_customerQuickView from "../pos/private/customerQuickView.js";
 import type * as pos_private_customerReads from "../pos/private/customerReads.js";
 import type * as pos_private_customerTagModel from "../pos/private/customerTagModel.js";
 import type * as pos_private_customerTimeline from "../pos/private/customerTimeline.js";
@@ -1132,6 +1133,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerLedger": typeof pos_private_customerLedger;
   "pos/private/customerLensRead": typeof pos_private_customerLensRead;
   "pos/private/customerModel": typeof pos_private_customerModel;
+  "pos/private/customerQuickView": typeof pos_private_customerQuickView;
   "pos/private/customerReads": typeof pos_private_customerReads;
   "pos/private/customerTagModel": typeof pos_private_customerTagModel;
   "pos/private/customerTimeline": typeof pos_private_customerTimeline;

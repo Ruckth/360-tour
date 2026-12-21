@@ -300,6 +300,7 @@ describe('writePhoneEndings', () => {
 const ownerLens = (): CustomerLens => ({
 	directory: true, contact: true, edit: true, merge: true, stays: true, due: true, money: true, adjustCredit: true, finance: true,
 	consent: true, chats: true, tagsView: true, tagsEdit: true, tagsManage: true, quickView: true,
+	quickContact: true, quickStays: true, quickDue: true, quickBalances: true,
 });
 
 /** A small deterministic generator, so a failing case can be replayed. */

@@ -23,6 +23,7 @@ import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
+import { quickViewValidator, readQuickView } from './private/customerQuickView';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -217,6 +218,30 @@ export const searchCustomers = staffQuery({
 		for (const customer of [...byPhone, ...byEmail, ...byName]) found.set(customer._id, customer);
 
 		return [...found.values()].filter(c => !c.archivedAt && !c.mergedInto).slice(0, SEARCH_LIMIT).map(customerCard);
+	}
+});
+
+/**
+ * Checkout's quick view of a customer for the front desk (Customers redesign PR 6, D2): name, tier,
+ * tags, the contact Checkout search already gives this role, current and upcoming stays and visits,
+ * open bills with what is due, and the credit and package sessions this till could use. The lens's
+ * quickView opens it and each section asks its own flag; `returns:` is the full list of fields a
+ * viewer can get, so nothing else (spend, notes, consent, chats, merge, history) can reach them.
+ * Merged and archived profiles give their name only (a merged one names the kept live profile).
+ * getCustomer stays the owner and manager profile.
+ */
+export const customerQuickView = staffQuery({
+	capability: 'checkout',
+	// The client date refreshes the subscription at midnight. Only the server clock decides what is visible.
+	args: { customerId: v.id('customers'), today: v.string() },
+	returns: quickViewValidator,
+	handler: async (ctx, args) => {
+		requireCustomerSection(ctx.staff, 'quickView');
+		if (!isCalendarDate(args.today)) throw new ConvexError('Invalid date');
+		const customer = await ctx.db.get(args.customerId);
+		if (!customer) return null;
+		const now = Date.now();
+		return await readQuickView(ctx, customer, ctx.staff, staffCustomerLens(ctx.staff), resortTodayIso(now), now);
 	}
 });
 

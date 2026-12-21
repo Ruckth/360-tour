@@ -29,8 +29,9 @@ type Editing = { kind: "edit" | "merge"; tag: Tag } | null;
 const CARD = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6";
 
 /**
- * Manage tags (/admin/customers/tags): the shared list with how many customers carry each tag, and,
- * for owners and managers (the lens's tagsManage), new tags, rename, recolour, merge, archive and restore.
+ * Manage tags (/admin/customers/tags): the shared list with how many customers carry each tag, new
+ * tags, rename, recolour, merge, archive and restore. Only for those who shape the list (the lens's
+ * tagsManage); front desk sees and picks tags on a customer, never this page (PR 6).
  */
 export function ManageTags() {
   const { lens, status } = useCustomerLens();
@@ -47,14 +48,14 @@ export function ManageTags() {
         <p className="text-sm text-muted-foreground">Tags are for staff only; guests never see them. Up to {TAGS_PER_CUSTOMER} per customer and {TAGS_TOTAL} in all, archived ones included.</p>
       </header>
       {status === "pending" ? <SkeletonRows label="Loading tags" rows={4} />
-        : !lens?.tagsView ? <EmptyState>Your role can&apos;t open customer tags.</EmptyState>
-        : <TagLists manage={lens.tagsManage} toast={toast} />}
+        : !lens?.tagsManage ? <EmptyState>Your role can&apos;t open customer tags.</EmptyState>
+        : <TagLists toast={toast} />}
       <Toast {...toast} />
     </div>
   );
 }
 
-function TagLists({ manage, toast }: { manage: boolean; toast: ReturnType<typeof useToast> }) {
+function TagLists({ toast }: { toast: ReturnType<typeof useToast> }) {
   const active = useQueryStatus(api.pos.customerTags.listTags, {});
   const archived = useQueryStatus(api.pos.customerTags.listTags, { archived: true });
   const archiveTag = useMutation(api.pos.customerTags.archiveTag);
@@ -81,21 +82,21 @@ function TagLists({ manage, toast }: { manage: boolean; toast: ReturnType<typeof
   const total = active.data.length + archived.data.length;
   return (
     <>
-      {manage ? <NewTag total={total} onCreated={(name) => toast.show(`Created tag ${name}.`)} /> : null}
+      <NewTag total={total} onCreated={(name) => toast.show(`Created tag ${name}.`)} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <section aria-labelledby="active-tags" className={CARD}>
         <div className="grid gap-1">
           <h3 id="active-tags" className="text-base font-semibold">Tags <span className="font-normal text-muted-foreground">· {active.data.length}</span></h3>
           <p className="text-xs text-muted-foreground">Customer counts include archived customers.</p>
         </div>
-        {active.data.length === 0 ? <p className="text-sm text-muted-foreground">{manage ? "No tags yet. Add one above, or from a customer's profile." : "No tags yet."}</p> : (
+        {active.data.length === 0 ? <p className="text-sm text-muted-foreground">No tags yet. Add one above, or from a customer&apos;s profile.</p> : (
           <ul className="grid divide-y divide-border">
             {active.data.map((tag) => (
               <li key={tag._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                 <TagChip name={tag.name} color={tag.color} />
-                <span className="text-sm text-muted-foreground tabular-nums">{pluralize(tag.customers, "customer")}</span>
+                <span className="text-sm text-muted-foreground tabular-nums">{pluralize(tag.customers ?? 0, "customer")}</span>
                 {tag.mergingInto ? <span role="status" className="text-sm text-muted-foreground">Merging into {tag.mergingInto}…</span> : null}
-                {manage && !tag.mergingInto ? (
+                {!tag.mergingInto ? (
                   <MoreMenu
                     label={`Actions for tag ${tag.name}`}
                     disabled={pending}
@@ -122,8 +123,8 @@ function TagLists({ manage, toast }: { manage: boolean; toast: ReturnType<typeof
             {archived.data.map((tag) => (
               <li key={tag._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                 <TagChip name={tag.name} color={tag.color} archived />
-                <span className="text-sm text-muted-foreground tabular-nums">{pluralize(tag.customers, "customer")}</span>
-                {manage ? <Button variant="outline" size="sm" className="ml-auto" disabled={pending} onClick={() => void run(() => restoreTag({ tagId: tag._id }), `Restored tag ${tag.name}.`)}>Restore<span className="sr-only"> {tag.name}</span></Button> : null}
+                <span className="text-sm text-muted-foreground tabular-nums">{pluralize(tag.customers ?? 0, "customer")}</span>
+                <Button variant="outline" size="sm" className="ml-auto" disabled={pending} onClick={() => void run(() => restoreTag({ tagId: tag._id }), `Restored tag ${tag.name}.`)}>Restore<span className="sr-only"> {tag.name}</span></Button>
               </li>
             ))}
           </ul>
@@ -269,12 +270,12 @@ function MergeTag({ tag, others, onDone }: { tag: Tag; others: Tag[]; onDone: (m
       <DialogHeader>
         <DialogTitle>Merge “{tag.name}”</DialogTitle>
         <DialogDescription>
-          {pluralize(tag.customers, "customer")} with “{tag.name}” get the tag you keep instead (once, if they already have it). “{tag.name}” is then deleted. This can&apos;t be undone.
+          {pluralize(tag.customers ?? 0, "customer")} with “{tag.name}” get the tag you keep instead (once, if they already have it). “{tag.name}” is then deleted. This can&apos;t be undone.
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-1.5">
         <Label htmlFor={intoId}>Tag to keep</Label>
-        <SelectField id={intoId} value={into} onValueChange={(value) => { setInto(value); setError(""); }} disabled={pending} options={others.map((other) => ({ value: other._id, label: `${other.name} (${pluralize(other.customers, "customer")})` }))} />
+        <SelectField id={intoId} value={into} onValueChange={(value) => { setInto(value); setError(""); }} disabled={pending} options={others.map((other) => ({ value: other._id, label: `${other.name} (${pluralize(other.customers ?? 0, "customer")})` }))} />
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter><Button type="submit" variant="destructive" disabled={pending || !target}>Merge tags</Button></DialogFooter>
