@@ -424,7 +424,7 @@ describe("change history in the marketing editors", () => {
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     }));
     await click(button("Items"));
-    expect(document.body.textContent).toContain("Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons.");
+    expect(document.body.textContent).toContain("Not gift vouchers, packages, fees or custom prices.");
     await click(button("Choose branches"));
     expect(document.body.textContent).toContain("Koh Samui");
 

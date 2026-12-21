@@ -3,6 +3,7 @@ import Link from "@/platform/link";
 import { useId, useState } from "react";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "../StatusBadge";
 import { useMarketingAccess } from "./MarketingAccess";
@@ -32,7 +33,8 @@ export function CouponLedger({ code, redemptions }: { code: string; redemptions:
     <SideCard id={`${id}-ledger`} title="Usage ledger" description="Bookings and sales that used the code, newest first">
       {redemptions.length ? (
         <>
-          <div className="flex flex-wrap gap-0.5 px-3 pt-3" role="group" aria-label="Show entries">
+          <div className="flex items-center gap-1 px-3 pt-3">
+          <div className="flex min-w-0 flex-1 flex-wrap gap-0.5" role="group" aria-label="Show entries">
             {(["all", ...REDEMPTION_STATES] as const).map((state) => (
               <Button
                 key={state}
@@ -53,6 +55,17 @@ export function CouponLedger({ code, redemptions }: { code: string; redemptions:
                 {state !== "all" ? <span className="tabular-nums text-muted-foreground">{counts[state]}</span> : null}
               </Button>
             ))}
+          </div>
+          <InfoTip label="What the states mean" side="bottom">
+            <dl className="grid gap-1">
+              {REDEMPTION_STATES.map((state) => (
+                <div key={state}>
+                  <dt className="inline font-medium">{REDEMPTION_STATE[state].label}: </dt>
+                  <dd className="inline">{REDEMPTION_STATE[state].hint}</dd>
+                </div>
+              ))}
+            </dl>
+          </InfoTip>
           </div>
           {overLimit ? (
             <p className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300">
@@ -76,14 +89,6 @@ export function CouponLedger({ code, redemptions }: { code: string; redemptions:
               </Button>
             </div>
           ) : null}
-          <dl className="grid gap-1 border-t border-border px-4 py-3 text-xs text-muted-foreground">
-            {REDEMPTION_STATES.map((state) => (
-              <div key={state} className="flex gap-1.5">
-                <dt className="font-medium text-foreground">{REDEMPTION_STATE[state].label}</dt>
-                <dd className="min-w-0">{REDEMPTION_STATE[state].hint}</dd>
-              </div>
-            ))}
-          </dl>
         </>
       ) : (
         <p className="p-4 text-sm text-muted-foreground">No uses of {code} yet · bookings show while held, sales once paid</p>

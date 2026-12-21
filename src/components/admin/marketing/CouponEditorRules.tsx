@@ -104,7 +104,7 @@ export function CouponScopeFields({
             ))}
           </div>
           <FieldHint id={`${id}-items-hint`}>
-            Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons.
+            Not gift vouchers, packages, fees or custom prices.
           </FieldHint>
           {err("items")}
         </fieldset>
@@ -227,14 +227,12 @@ export function CouponMoreRules({
               ))}
             </SelectContent>
           </Select>
-          <FieldHint>Groups it with the campaign’s links in reports</FieldHint>
         </div>
         {form.kind === "percent" ? (
           <div className="grid content-start gap-2">
             <Label htmlFor={`${id}-maxSaving`}>Max saving</Label>
             <NumberField {...field("maxSaving")} prefix="฿" placeholder="No cap" value={form.maxSaving} onChange={(event) => set("maxSaving", event.target.value)} />
             {err("maxSaving")}
-            <FieldHint id={`${id}-maxSaving-hint`}>Caps the discount on big bookings</FieldHint>
           </div>
         ) : null}
       </div>
@@ -286,7 +284,6 @@ export function CouponMoreRules({
               <Label htmlFor={`${id}-minNights`}>Minimum nights</Label>
               <NumberField {...field("minNights")} placeholder="None" value={form.minNights} onChange={(event) => set("minNights", event.target.value)} />
               {err("minNights")}
-              <FieldHint id={`${id}-minNights-hint`}>Shorter stays keep the direct offer</FieldHint>
             </div>
           ) : null}
           <div className="grid content-start gap-2">

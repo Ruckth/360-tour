@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { Callout, CouponChip } from "./MarketingBits";
+import { Callout, CopyButton, CouponChip } from "./MarketingBits";
 import { COUPON_STATE, couponState, generatedTerms, offerExpiry, offerHeadline, qrDirectPercent, shortUrl } from "./marketing-format";
 import { QR_CARD_FORMATS, buildQrCard, documentFonts, drawQrCard, qrCardSvg, type QrCardContent, type QrCardFormat } from "./qr-card";
 import type { CouponRow, LinkRow, MarketingProperty } from "./types";
@@ -230,11 +230,23 @@ export function QrCardBody({
             <dl className="grid gap-3 text-sm">
               <div className="grid gap-1">
                 <dt className="text-xs text-muted-foreground">QR opens</dt>
-                <dd className="break-all font-mono text-foreground">{content.url}</dd>
+                <dd className="flex items-start gap-1">
+                  <span className="min-w-0 flex-1 break-all pt-1.5 font-mono text-foreground">{content.url}</span>
+                  <CopyButton text={content.url} label={`Copy ${content.url}`} className="-my-0.5 shrink-0" />
+                </dd>
               </div>
               <div className="grid gap-1">
                 <dt className="text-xs text-muted-foreground">Code on the card</dt>
-                <dd>{content.code ? <CouponChip code={content.code} /> : <span className="text-muted-foreground">None, the direct offer needs no code</span>}</dd>
+                <dd>
+                  {content.code ? (
+                    <span className="flex items-center gap-1">
+                      <CouponChip code={content.code} />
+                      <CopyButton text={content.code} label={`Copy code ${content.code}`} className="shrink-0" />
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">None, the direct offer needs no code</span>
+                  )}
+                </dd>
               </div>
               <div className="grid gap-1">
                 <dt className="text-xs text-muted-foreground">Terms</dt>
@@ -245,7 +257,7 @@ export function QrCardBody({
             {draft ? (
               <Callout
                 tone="warning"
-                title="This link is a draft"
+                title="Publish to download."
                 action={
                   onPublish ? (
                     <Button type="button" size="sm" variant="outline" onClick={() => onPublish(link)}>
@@ -254,9 +266,7 @@ export function QrCardBody({
                     </Button>
                   ) : null
                 }
-              >
-                Scanning it shows “page not found” until you publish it, so downloads are off for now.
-              </Callout>
+              />
             ) : link.status === "paused" || link.status === "archived" ? (
               <Callout tone="warning" title={`This link is ${link.status}`}>
                 Scanning it opens {link.destination.kind === "home" ? "the home page" : "the page"} without the offer.
