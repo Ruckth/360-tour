@@ -8,7 +8,7 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { markBookingPaid } from './bookings/model';
 import { couponResultsFromSales } from './marketing/couponResults';
-import { listResultsRange } from './shared/couponListRange';
+import { listResultsRange } from './shared/marketingResults';
 
 const modules = import.meta.glob('./**/*.ts');
 const rules = { benefit: { kind: 'percent' as const, percent: 1500 }, scope: 'accommodation' as const, minNights: 2, usageLimit: 40, terms: 'Two nights or more.' };

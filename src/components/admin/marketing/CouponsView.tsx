@@ -15,6 +15,7 @@ import { EmptyState, SearchBox, SkeletonRows } from "../admin-bulk";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FirstRunEmpty, UsageBar, countTabs } from "./MarketingBits";
 import { CouponQrDialog, type CouponQrActions } from "./CouponQrDialog";
+import { PartialResults, readRow } from "./ListResults";
 import { MenuButton, SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
 import { ALL_CAMPAIGNS, DEFAULT_COUPON_FILTERS, NO_CAMPAIGN, couponQuick, type CouponFilters, type CouponTab } from "./coupon-quick-actions";
 import { formatDateRange, formatMoney } from "@/shared/format";
@@ -94,21 +95,26 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
       extendable: Boolean(actions.changeCouponEnd),
     }, ["copyLink", "qr", "copyCode", "status", "extend", "endToday", "duplicate"]);
   };
-  const netRows = net?.status === "ready" && !net.truncated ? new Map(net.rows.map((row) => [row.couponId as string, row])) : null;
+  // A read that stopped early shows as on Links and Campaigns (ListResults): "Partial", ≥ on the rows
+  // it counted, — on the rows it never reached.
+  const ready = net?.status === "ready" ? net : null;
+  const netRows = ready ? new Map(ready.rows.map((row) => [row.couponId as string, row])) : null;
   const netTip = (
     <InfoTip label="About Net · 30 d">
-      Collected less refunds on stays and checkout orders that used the code, made in the 30 days before today{net?.status === "ready" ? ` (${formatDateRange(net.from, net.to)})` : ""}. “Paid” counts paid stays. As on the Dashboard’s Coupon tab for Last 30 days.
-      {net?.status === "ready" && net.truncated ? " Too many sales to total here: see the Dashboard." : ""}
+      Collected less refunds on stays and checkout orders that used the code, made in the 30 days before today{ready ? ` (${formatDateRange(ready.from, ready.to)})` : ""}. “Paid” counts paid stays. As on the Dashboard’s Coupon tab for Last 30 days.
     </InfoTip>
   );
   const netCell = (coupon: CouponRow, inline = false) => {
     if (!net || net.status === "loading") return <Skeleton className="ms-auto h-4 w-14" />;
-    const row = netRows?.get(coupon._id);
-    if (!row) return <span className="text-muted-foreground" title={netRows ? "No sales with this code in the last 30 days" : "Not available"}>—</span>;
+    if (!ready || !netRows) return <span className="text-muted-foreground" title="Not available">—</span>;
+    const figures = readRow(netRows.get(coupon._id), ready.truncated);
+    if (figures === "none") return <span className="text-muted-foreground" title="No sales with this code in the last 30 days">—</span>;
+    if (figures === "unknown") return <span className="text-muted-foreground"><span aria-hidden>—</span><span className="sr-only">Not counted, the read stopped early</span></span>;
+    const atLeast = figures.atLeast ? <><span aria-hidden>≥</span><span className="sr-only">at least </span></> : null;
     return (
-      <SwapIn swapKey={`${row.net}:${row.paidStays}`} className={inline ? "gap-1" : "grid justify-items-end"}>
-        <span className="font-semibold tabular-nums text-foreground">{formatMoney(row.net)}</span>
-        <span className="text-xs tabular-nums text-muted-foreground">{row.paidStays.toLocaleString("en-US")} paid</span>
+      <SwapIn swapKey={`${figures.net}:${figures.paidStays}:${figures.atLeast}`} className={inline ? "gap-1" : "grid justify-items-end"}>
+        <span className="font-semibold tabular-nums text-foreground">{atLeast}{formatMoney(figures.net)}</span>
+        <span className="text-xs tabular-nums text-muted-foreground">{atLeast}{figures.paidStays.toLocaleString("en-US")} paid</span>
       </SwapIn>
     );
   };
@@ -210,6 +216,7 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
                             <span className="inline-flex items-center gap-1">
                               Net · 30 d
                               {netTip}
+                              <PartialResults results={ready} />
                             </span>
                           </th>
                           <th scope="col" className="px-4 py-3">
@@ -278,6 +285,7 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
                       </tbody>
                     </table>
                   </div>
+                  <PartialResults results={ready} className="flex border-b border-border px-4 py-2 md:hidden" />
                   <ul className="divide-y divide-border md:hidden">
                     {shown.map((coupon) => {
                       const state = stateOf(coupon);

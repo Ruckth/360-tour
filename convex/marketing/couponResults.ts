@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { marketingQuery } from '../auth/model';
-import { listResultsRange } from '../shared/couponListRange';
+import { listResultsRange } from '../shared/marketingResults';
 import type { ReportSale } from '../shared/marketingReport';
 import { resortTodayIso } from '../shared/time';
 import { readMarketingReport } from './reportRead';

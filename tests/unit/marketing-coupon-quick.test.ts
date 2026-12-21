@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { unsafeHref } from "@/platform/href";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
@@ -231,6 +231,32 @@ describe("coupon quick changes", () => {
     expect(document.body.textContent).toContain("End SAMUI-15 today?");
     await click([...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((el) => el.textContent?.trim() === "End today"));
     expect(actions.changeCouponEnd).toHaveBeenCalledWith({ couponId: "k1", change: { kind: "end_today" }, expectedVersion: 3 });
+  });
+});
+
+describe("Net · 30 d", () => {
+  const view = (net: ComponentProps<typeof CouponsView>["net"]) => createElement(CouponsView, {
+    coupons: [row({}), row({ _id: "k2" as Id<"coupons">, code: "SPA-10" })], campaigns: [], properties: [], today: TODAY,
+    couponHref: (id) => unsafeHref(`/c/${id}`), newCouponHref: unsafeHref("/c/new"), net,
+  });
+  const cell = (code: string) => {
+    const column = [...document.querySelectorAll("thead th")].findIndex((th) => th.textContent?.includes("Net · 30 d"));
+    return [...document.querySelectorAll("tbody tr")].find((tr) => tr.textContent?.includes(code))!.querySelectorAll("td")[column]!;
+  };
+  const rows = [{ couponId: "k1" as Id<"coupons">, paidStays: 3, net: 1_234_500 }];
+
+  it("reads a read that stopped early as Links and Campaigns do: Partial, ≥ on counted rows, — on the rest", async () => {
+    await render(view({ status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: true, rows }));
+    expect(document.querySelector("thead")!.textContent).toContain("Partial");
+    expect(cell("SAMUI-15").textContent).toBe("≥at least ฿12,345≥at least 3 paid");
+    expect(cell("SPA-10").textContent).toBe("—Not counted, the read stopped early");
+  });
+
+  it("shows exact figures, and — for no sales, from a complete read", async () => {
+    await render(view({ status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: false, rows }));
+    expect(document.body.textContent).not.toContain("Partial");
+    expect(cell("SAMUI-15").textContent).toBe("฿12,345" + "3 paid");
+    expect(cell("SPA-10").querySelector("span")!.getAttribute("title")).toBe("No sales with this code in the last 30 days");
   });
 });
 

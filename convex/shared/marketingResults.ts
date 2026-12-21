@@ -9,7 +9,7 @@ import type { ReportData } from './marketingReport';
  * from a scanned link count in net, not in bookings, exactly as on the Dashboard.
  */
 
-/** The Dashboard's "Last 30 days": the 30 complete Bangkok days before today. */
+/** The Dashboard's "Last 30 days": the 30 complete Bangkok days before today. Links, Campaigns and Coupons (couponResults) all use it. */
 export function listResultsRange(today: string): { from: string; to: string } {
 	return { from: addDays(today, -30), to: addDays(today, -1) };
 }

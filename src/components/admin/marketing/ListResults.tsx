@@ -30,14 +30,21 @@ export function resultsHref(kind: ResultsKind, today: string, id?: string): Href
 export type RowFigures = ResultFigures & { atLeast: boolean };
 
 /**
- * One row's figures. A row missing from a complete read had no tracked sales, so it reads as zero;
- * missing from a read that stopped early it wasn't counted (`"unknown"`), never zero.
+ * One row of a 30-day list read (Links, Campaigns, Coupons): its figures, at least these (`atLeast`)
+ * when the read stopped early. A row the read didn't return had no sales if the read was complete
+ * (`"none"`), and wasn't counted if it stopped early (`"unknown"`), never zero.
  */
+export function readRow<T extends object>(row: T | undefined, truncated: boolean): (T & { atLeast: boolean }) | "none" | "unknown" {
+  if (row) return { ...row, atLeast: truncated };
+  return truncated ? "unknown" : "none";
+}
+
+/** One campaign's or link's figures: no tracked sales in a complete read reads as zero. */
 export function figuresFor(results: ListResultsState, kind: ResultsKind, id: string): RowFigures | "unknown" | null | undefined {
   if (!results) return results;
   const row = (kind === "campaign" ? results.campaigns : results.links).find((item) => item.id === id);
-  if (row) return { bookings: row.bookings, net: row.net, atLeast: results.truncated };
-  return results.truncated ? "unknown" : { bookings: 0, net: 0, atLeast: false };
+  const read = readRow(row && { bookings: row.bookings, net: row.net }, results.truncated);
+  return read === "none" ? { bookings: 0, net: 0, atLeast: false } : read;
 }
 
 export const RESULTS_HEADING = "Bookings · Net · 30 d";
@@ -56,7 +63,7 @@ export function ResultsHeading({ results, className }: { results?: ListResultsSt
 }
 
 /** "Partial" and why, when the read stopped before it covered every sale. Nothing otherwise. */
-export function PartialResults({ results, className }: { results?: ListResultsState; className?: string }) {
+export function PartialResults({ results, className }: { results?: { truncated: boolean } | null; className?: string }) {
   if (!results?.truncated) return null;
   return (
     <span className={cn("inline-flex items-center gap-1 normal-case tracking-normal text-amber-800 dark:text-amber-300", className)}>
