@@ -261,6 +261,7 @@ import type * as marketing_couponRedemptions from "../marketing/couponRedemption
 import type * as marketing_inviteCoupons from "../marketing/inviteCoupons.js";
 import type * as marketing_inviteRules from "../marketing/inviteRules.js";
 import type * as marketing_invites from "../marketing/invites.js";
+import type * as marketing_listResults from "../marketing/listResults.js";
 import type * as marketing_maintenance from "../marketing/maintenance.js";
 import type * as marketing_model from "../marketing/model.js";
 import type * as marketing_partnerKit from "../marketing/partnerKit.js";
@@ -285,6 +286,7 @@ import type * as marketing_report from "../marketing/report.js";
 import type * as marketing_reportRead from "../marketing/reportRead.js";
 import type * as marketing_statements from "../marketing/statements.js";
 import type * as marketing_tables from "../marketing/tables.js";
+import type * as marketing_undoToDraft from "../marketing/undoToDraft.js";
 import type * as marketing_validators from "../marketing/validators.js";
 import type * as messaging_accountProperties from "../messaging/accountProperties.js";
 import type * as messaging_adminChat from "../messaging/adminChat.js";
@@ -650,6 +652,7 @@ import type * as shared_marketingAttribution from "../shared/marketingAttributio
 import type * as shared_marketingPolicy from "../shared/marketingPolicy.js";
 import type * as shared_marketingPrivacy from "../shared/marketingPrivacy.js";
 import type * as shared_marketingReport from "../shared/marketingReport.js";
+import type * as shared_marketingResults from "../shared/marketingResults.js";
 import type * as shared_marketingSlugs from "../shared/marketingSlugs.js";
 import type * as shared_marketingTypes from "../shared/marketingTypes.js";
 import type * as shared_membership from "../shared/membership.js";
@@ -968,6 +971,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/inviteCoupons": typeof marketing_inviteCoupons;
   "marketing/inviteRules": typeof marketing_inviteRules;
   "marketing/invites": typeof marketing_invites;
+  "marketing/listResults": typeof marketing_listResults;
   "marketing/maintenance": typeof marketing_maintenance;
   "marketing/model": typeof marketing_model;
   "marketing/partnerKit": typeof marketing_partnerKit;
@@ -992,6 +996,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/reportRead": typeof marketing_reportRead;
   "marketing/statements": typeof marketing_statements;
   "marketing/tables": typeof marketing_tables;
+  "marketing/undoToDraft": typeof marketing_undoToDraft;
   "marketing/validators": typeof marketing_validators;
   "messaging/accountProperties": typeof messaging_accountProperties;
   "messaging/adminChat": typeof messaging_adminChat;
@@ -1357,6 +1362,7 @@ declare const fullApi: ApiFromModules<{
   "shared/marketingPolicy": typeof shared_marketingPolicy;
   "shared/marketingPrivacy": typeof shared_marketingPrivacy;
   "shared/marketingReport": typeof shared_marketingReport;
+  "shared/marketingResults": typeof shared_marketingResults;
   "shared/marketingSlugs": typeof shared_marketingSlugs;
   "shared/marketingTypes": typeof shared_marketingTypes;
   "shared/membership": typeof shared_membership;

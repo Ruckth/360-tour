@@ -1,6 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { marketingMutation } from '../../auth/model';
 import { auditFields, campaignStatus, campaignTransitions, getOrThrow, recordChanges } from '../catalogModel';
+import { justWentLive } from '../undoToDraft';
 
 export const setCampaignStatus = marketingMutation({
   permission: 'publish',
@@ -11,7 +12,11 @@ export const setCampaignStatus = marketingMutation({
 		if (args.expectedUpdatedAt !== undefined && campaign.updatedAt !== args.expectedUpdatedAt) {
 			throw new ConvexError({ code: 'stale_campaign', message: 'This campaign changed. Review its latest status before trying again.' });
 		}
-		if (args.status !== campaign.status && !campaignTransitions[campaign.status].includes(args.status)) {
+		// Undo of "Create & start", or of Start with the version that Start returned: back to draft only
+		// while that start is still the last change. Without Undo the lifecycle only moves forward.
+		const live = args.status === 'draft' ? await justWentLive(ctx, 'marketingCampaign', campaign, Date.now()) : null;
+		const undoStart = live === 'created' || (live === 'started' && args.expectedUpdatedAt !== undefined);
+		if (args.status !== campaign.status && !undoStart && !campaignTransitions[campaign.status].includes(args.status)) {
 			throw new ConvexError({ code: 'invalid_transition', message: 'This campaign status change is unavailable. Use the next action in the campaign lifecycle.' });
 		}
 		await recordChanges(ctx, 'marketingCampaign', args.campaignId, admin.email, campaign, { status: args.status }, 'status_changed');
