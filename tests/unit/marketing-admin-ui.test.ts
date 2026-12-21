@@ -381,6 +381,9 @@ describe("change history in the marketing editors", () => {
     await render(couponEditor({ isNew: true }));
     expect(slot()).toBeUndefined();
     await render(couponEditor({ detail: coupon, isNew: false }));
+    // History is its own tab on a saved coupon's page, mounted when first opened.
+    expect(slot()).toBeUndefined();
+    await click(button("History"));
     expect(slot()).toBe("History of k1");
   });
 

@@ -1,11 +1,14 @@
 import type { Href } from "@/platform/href";
+import { useRouter } from "@/platform/navigation";
 import { Disclosure } from "@/components/ui/disclosure";
 import type { Id } from "convex/_generated/dataModel";
 import { normalizeCouponCode } from "convex/shared/offers";
-import { ArrowLeft, Lock, QrCode } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Lock, Pause, Play, QrCode, Send } from "lucide-react";
+import { useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Card } from "@/components/ui/card";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -13,17 +16,24 @@ import { Input } from "@/components/ui/input";
 import { FieldLabel as Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
+import { Toast } from "@/components/ui/toast";
+import { EASE_OUT } from "@/components/ui/expandable";
+import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "../ConfirmDialog";
 import { StatusBadge } from "../StatusBadge";
-import { Callout, FieldError, FieldHint, NoticeBar, useConfirmedChange, useNotice, type Notice } from "./MarketingBits";
+import { Callout, FieldError, FieldHint, NoticeBar, RowMenu, useConfirmedChange, useNotice, type Notice } from "./MarketingBits";
 import { CouponLedger } from "./CouponLedger";
-import { CouponQrDialog, couponCardLink, type CouponQrActions } from "./CouponQrDialog";
+import { CouponQrDialog, type CouponQrActions } from "./CouponQrDialog";
+import { MenuButton, SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
+import { couponQuick } from "./coupon-quick-actions";
 import { TestQuotePanel, type QuoteServiceCatalog } from "./TestQuotePanel";
 import { CouponMoreRules, CouponScopeFields, MORE_RULE_KEYS, usesMoreRules } from "./CouponEditorRules";
-import { CouponLinksCard, CouponStatusCard, CouponSummaryCard, CouponVersionsCard } from "./CouponEditorSidebar";
+import { CouponLinksCard, CouponSummaryCard, CouponVersionsCard } from "./CouponEditorSidebar";
 import {
+  DISCOUNT_PRESETS,
   EMPTY_COUPON_FORM,
   couponFormErrors,
   couponFormFrom,
@@ -31,7 +41,9 @@ import {
   couponRulesFrom,
   discountEcho,
   discountFieldText,
-  discountFromText,
+  discountFromTyping,
+  duplicateCouponForm,
+  mergeSavedForm,
   rulesChanged,
   type CouponForm,
   type CouponFormErrors,
@@ -44,7 +56,7 @@ import {
   couponState,
 } from "./marketing-format";
 import { errorText } from "@/shared/format/errors";
-import type { CampaignOption, CouponDetail, CouponRow, CouponStatus, MarketingActions, MarketingProperty } from "./types";
+import type { CampaignOption, CouponDetail, CouponRow, MarketingActions, MarketingProperty } from "./types";
 
 /** The branches a coupon can be limited to. */
 type CouponScopeOptions = { branches: { _id: Id<"branches">; name: string }[] };
@@ -62,7 +74,7 @@ type CouponEditorProps = {
   brand: string;
   serviceCatalog?: QuoteServiceCatalog;
   onQuoteOpen?: () => void;
-  actions: Pick<MarketingActions, "saveCoupon" | "setCouponStatus" | "testQuote"> & CouponQrActions;
+  actions: Pick<MarketingActions, "saveCoupon" | "testQuote"> & CouponQuickApi & CouponQrActions;
   /** After the first save of a new coupon, e.g. to move to its page. */
   onCreated: (couponId: Id<"coupons">) => void;
   /** Renders the change history of a saved coupon (MarketingScreens passes RecordHistoryPanel). */
@@ -71,6 +83,12 @@ type CouponEditorProps = {
   refusals?: (couponId: Id<"coupons">) => ReactNode;
   /** Absent or loading: item kinds and branch limits stay hidden, as with the switch off. */
   scopeOptions?: CouponScopeOptions;
+  /** New coupon only: start from this coupon's current rules (Duplicate), with an empty code. */
+  fromCouponId?: string;
+  /** The builder prefilled from a coupon, for the page's Duplicate. */
+  duplicateHref?: (couponId: Id<"coupons">) => Href;
+  /** A link on Links & QR, for the chips under "Links that suggest it". */
+  linkHref?: (shortUrlPath: string) => Href;
 };
 
 /**
@@ -79,7 +97,7 @@ type CouponEditorProps = {
  */
 const savedNotices = new Map<string, Notice & { retryPublish?: boolean }>();
 
-export function CouponEditor({ detail, isNew, coupons, campaigns, properties, today, listHref, origin, brand, actions, onCreated, history, refusals, serviceCatalog, onQuoteOpen, scopeOptions }: CouponEditorProps) {
+export function CouponEditor({ detail, isNew, coupons, campaigns, properties, today, listHref, origin, brand, actions, onCreated, history, refusals, serviceCatalog, onQuoteOpen, scopeOptions, fromCouponId, duplicateHref, linkHref }: CouponEditorProps) {
   const { capabilities } = useMarketingAccess();
   if (isNew && !capabilities.draft) return <div className="mx-auto max-w-3xl p-6"><h2 className="text-xl font-semibold">Creating coupons requires draft access</h2><ButtonLink href={listHref} variant="outline" className="mt-3">Back to coupons</ButtonLink></div>;
   if (!isNew && detail === undefined) return <EditorSkeleton />;
@@ -97,9 +115,13 @@ export function CouponEditor({ detail, isNew, coupons, campaigns, properties, to
     );
   }
   if (!campaigns || !properties || !coupons) return <EditorSkeleton />;
+  const source = !detail && fromCouponId ? coupons.find((coupon) => coupon._id === fromCouponId) : undefined;
   return (
     <CouponBuilder
-      key={detail?._id ?? "new"}
+      key={detail?._id ?? `new:${source?._id ?? ""}`}
+      source={source}
+      duplicateHref={duplicateHref}
+      linkHref={linkHref}
       detail={detail ?? undefined}
       serviceCatalog={serviceCatalog}
       onQuoteOpen={onQuoteOpen}
@@ -136,6 +158,9 @@ function EditorSkeleton() {
 }
 
 function CouponBuilder({
+  source,
+  duplicateHref,
+  linkHref,
   serviceCatalog,
   onQuoteOpen,
   detail,
@@ -167,26 +192,55 @@ function CouponBuilder({
   history?: CouponEditorProps["history"];
   refusals?: CouponEditorProps["refusals"];
   scopeOptions?: CouponScopeOptions;
+  source?: CouponRow;
+  duplicateHref?: CouponEditorProps["duplicateHref"];
+  linkHref?: CouponEditorProps["linkHref"];
 }) {
   const access = useMarketingAccess();
+  const router = useRouter();
   const canEdit = canEditMarketing(access, detail);
   const canPublish = access.capabilities.publish;
   const id = useId();
   const confirm = useConfirm();
-  const { notice, show, clear } = useNotice();
-  const baseline = detail ? couponFormFrom(detail) : EMPTY_COUPON_FORM;
+  const { notice, clear, show: showNotice } = useNotice();
+  const quickActions = useCouponQuickActions(actions);
+  const showToast = quickActions.toast.show;
+  // Errors stay inline (the notice bar); successes share the page's one toast with Pause / Extend's Undo.
+  const show = useCallback((text: string, tone: Notice["tone"] = "success") => (tone === "danger" ? showNotice(text, tone) : showToast(text)), [showNotice, showToast]);
+  const savedForm = detail ? couponFormFrom(detail) : null;
+  const savedKey = savedForm ? couponFormKey(savedForm) : "";
+  const [baseline, setBaseline] = useState(() => savedForm ?? (source ? duplicateCouponForm(source) : EMPTY_COUPON_FORM));
   const [form, setForm] = useState<CouponForm>(baseline);
   // The discount as typed ("20%" or "500"); the form keeps its kind and number.
   const [discountText, setDiscountText] = useState(() => discountFieldText(baseline));
+  // The saved coupon changed (Extend or End today from the header, or a save): untouched fields follow it.
+  const [syncedKey, setSyncedKey] = useState(savedKey);
+  if (savedForm && savedKey !== syncedKey) {
+    setSyncedKey(savedKey);
+    const merged = mergeSavedForm(form, baseline, savedForm);
+    setBaseline(savedForm);
+    setForm(merged);
+    if (merged.kind !== form.kind || merged.value !== form.value) setDiscountText(discountFieldText(merged));
+  }
+  // "500" typed with % selected became ฿500: said once under the field.
+  const [unitSwitched, setUnitSwitched] = useState(false);
   const [moreOpen, setMoreOpen] = useState(() => usesMoreRules(baseline));
   const [submitted, setSubmitted] = useState(false);
   const changeInProgress = useRef(false);
   const [saving, setSaving] = useState(false);
   const [retryPublish, setRetryPublish] = useState(() => Boolean(detail && savedNotices.get(detail._id)?.retryPublish));
   const [qrOpen, setQrOpen] = useState(false);
+  const [tab, setTab] = useState<PageTab>("results");
+  const [visited, setVisited] = useState<readonly PageTab[]>(["results"]);
   const { pending: statusPending, run } = useConfirmedChange<Id<"coupons">>(show);
   const statusBusy = statusPending !== null;
   const set = <K extends keyof CouponForm>(key: K, value: CouponForm[K]) => setForm((current) => ({ ...current, [key]: value }));
+
+  // Duplicate: the rules are copied, the code is what's left to type.
+  const fromSource = Boolean(source);
+  useEffect(() => {
+    if (fromSource) document.getElementById(`${id}-code`)?.focus();
+  }, [fromSource, id]);
 
   // The first save of a new coupon reports here, on the coupon's own page.
   useEffect(() => {
@@ -225,8 +279,10 @@ function CouponBuilder({
   const state = detail ? couponState(detail, today) : null;
   const liveCampaigns = campaigns.filter((campaign) => campaign.status !== "archived" || campaign._id === form.campaignId);
   // The QR card needs a published coupon, and either a live link or the rights to make one.
-  const cardLink = detail ? couponCardLink(detail.links) : undefined;
-  const canQr = detail?.status === "active" && (cardLink?.status === "active" || (access.capabilities.draft && canPublish));
+  const quick = detail ? couponQuick(detail, detail.links, today, access.capabilities) : null;
+  const canQr = Boolean(quick?.qr);
+  const extendable = Boolean(actions.changeCouponEnd);
+  const quickBusy = detail ? quickActions.pending === detail._id : false;
 
   // A new coupon has no version yet, so it says nothing about versions until it is saved.
   const saveHint = !canEdit ? "Read-only for your Marketing role" : !detail
@@ -319,49 +375,38 @@ function CouponBuilder({
     }
   }
 
-  async function changeStatus(status: CouponStatus) {
+  /** Publishes the saved version; unsaved edits stay in the form. */
+  async function publish() {
     if (!detail || !canPublish || changeInProgress.current) return;
     changeInProgress.current = true;
     try {
-      const copy: Record<CouponStatus, { title: string; description: string; label: string; done: string }> = {
-        active: {
-          title: detail.status === "draft" ? `Publish ${detail.code}?` : `Resume ${detail.code}?`,
-          description:
-            detail.status === "draft"
-              ? "Guests can use it from now on, within its dates and limits. Links that suggest it start showing the offer."
-              : "Guests can use it again, within its dates and limits.",
-          label: detail.status === "draft" ? "Publish" : "Resume",
-          done: detail.status === "draft" ? `${detail.code} is live` : `${detail.code} resumed`,
-        },
-        paused: {
-          title: `Pause ${detail.code}?`,
-          description: "New quotes stop using it. Links that suggest it keep working, without the offer.",
-          label: "Pause coupon",
-          done: `${detail.code} paused`,
-        },
-        archived: {
-          title: `Archive ${detail.code}?`,
-          description: "It can’t be used or edited again. Its versions and history stay.",
-          label: "Archive coupon",
-          done: `${detail.code} archived`,
-        },
-        draft: { title: "", description: "", label: "", done: "" },
-      };
-      const text = copy[status];
-      if (dirty && status === "active" && !(await confirm({ title: "Save your changes first?", description: "Publishing uses the saved version. Your unsaved edits stay in the form.", confirmLabel: "Publish saved version" }))) return;
+      if (dirty && !(await confirm({ title: "Save your changes first?", description: "Publishing uses the saved version. Your unsaved edits stay in the form.", confirmLabel: "Publish saved version" }))) return;
       await run(
         detail._id,
-        { title: text.title, description: text.description, confirmLabel: text.label, destructive: status === "archived" },
+        { title: `Publish ${detail.code}?`, description: "Guests can use it from now on, within its dates and limits. Links that suggest it start showing the offer.", confirmLabel: "Publish" },
         async () => {
-          await actions.setCouponStatus({ couponId: detail._id, status });
+          await actions.setCouponStatus({ couponId: detail._id, status: "active" });
           setRetryPublish(false);
         },
-        text.done,
+        `${detail.code} is live`,
         "Couldn’t change the coupon.",
       );
     } finally {
       changeInProgress.current = false;
     }
+  }
+
+  function openTab(next: PageTab) {
+    setTab(next);
+    if (visited.includes(next)) return;
+    setVisited([...visited, next]);
+    if (next === "test") onQuoteOpen?.();
+  }
+
+  function setDiscount(kind: CouponForm["kind"], value: string) {
+    setForm((current) => ({ ...current, kind, value }));
+    setDiscountText(discountFieldText({ kind, value }));
+    setUnitSwitched(false);
   }
 
   useUnsavedGuard(dirty);
@@ -371,7 +416,7 @@ function CouponBuilder({
     "aria-invalid": shown(key) ? true : undefined,
     "aria-describedby": [
       shown(key) && `${id}-${key}-error`,
-      (["maxSaving", "minSubtotal", "minNights", "usageLimit", "budget"].includes(key) || key === "code" && codeLocked || key === "value" && !shown(key) && discountEcho(form, properties)) && `${id}-${key}-hint`,
+      (["minSubtotal", "usageLimit", "budget"].includes(key) || key === "code" && codeLocked || key === "value" && !shown(key) && (unitSwitched || discountEcho(form, properties))) && `${id}-${key}-hint`,
     ].filter(Boolean).join(" ") || undefined,
   });
   const err = (key: keyof CouponFormErrors) => <FieldError id={`${id}-${key}-error`}>{shown(key)}</FieldError>;
@@ -395,22 +440,23 @@ function CouponBuilder({
           Save as draft
         </Button>
       )
-    ) : (
-      <>
-        {canQr ? (
-          <Button type="button" size="sm" variant={dirty ? "outline" : "default"} onClick={() => setQrOpen(true)}>
-            <QrCode aria-hidden className="size-4" />
-            QR card
-          </Button>
-        ) : null}
-        {canEdit ? (
-          <Button type="submit" form={`${id}-form`} size="sm" variant={dirty ? "default" : "outline"} disabled={saving || archived || !dirty}>
-            {spinner}
-            Save
-          </Button>
-        ) : null}
-      </>
-    );
+    ) : canEdit && !archived ? (
+      <Button type="submit" form={`${id}-form`} size="sm" variant={dirty ? "default" : "outline"} disabled={saving || !dirty}>
+        {spinner}
+        Save
+      </Button>
+    ) : null;
+  const extra = detail ? {
+    onDuplicate: duplicateHref && access.capabilities.draft ? () => router.push(duplicateHref(detail._id)) : undefined,
+    extendable,
+  } : null;
+
+  const busy = saving || statusBusy || quickBusy;
+  const extendMenu = detail && quick ? couponMenu(detail, quick, quickActions, { extendable }, ["extend"]) : [];
+  const moreMenu = detail && quick && extra ? couponMenu(detail, quick, quickActions, extra, ["endToday", "duplicate", "archive"]) : [];
+  const canPublishDraft = detail?.status === "draft" && canPublish;
+  const hasQuick = Boolean(canPublishDraft || quick?.pause || quick?.resume || extendMenu.length || canQr || moreMenu.length);
+  const unitHint = unitSwitched && form.kind === "fixed" ? "Switched to ฿" : discountEcho(form, properties);
 
   return (
     <div className="mx-auto w-full max-w-3xl min-w-0 px-4 py-4 pb-[calc(5rem+var(--admin-tab-bar,0px)+env(safe-area-inset-bottom))] sm:px-6 sm:pb-6" data-coupon-editor="">
@@ -420,8 +466,8 @@ function CouponBuilder({
       </ButtonLink>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className={cn("min-w-0 break-all text-3xl tracking-tight text-foreground", detail ? "font-mono font-semibold" : "font-serif")}>{detail ? detail.code : "New coupon"}</h2>
-        {state ? <StatusBadge {...COUPON_STATE[state]} /> : null}
-        {detail ? <span className="rounded-md border border-border px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">v{detail.currentVersion}</span> : null}
+        {state ? <SwapIn swapKey={state}><StatusBadge {...COUPON_STATE[state]} /></SwapIn> : null}
+        {detail ? <SwapIn swapKey={String(detail.currentVersion)}><span className="rounded-md border border-border px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">v{detail.currentVersion}</span></SwapIn> : null}
         <div className="ms-auto hidden items-center gap-2 sm:flex">
           {saveHint ? (
             <span className="me-1 text-xs text-muted-foreground" aria-live="polite">
@@ -431,11 +477,44 @@ function CouponBuilder({
           {headerActions()}
         </div>
       </div>
+      {source ? <p className="mt-1 text-sm text-muted-foreground">Based on <span className="font-mono font-semibold text-foreground">{source.code}</span>. Give it a new code.</p> : null}
+
+      {detail && hasQuick ? (
+        <div role="group" aria-label={`Quick changes to ${detail.code}`} className="mt-3 flex flex-wrap items-center gap-2">
+          {canPublishDraft ? (
+            <Button type="button" size="sm" variant={dirty ? "outline" : "default"} disabled={busy} onClick={() => void publish()}>
+              <Send aria-hidden className="size-4" />
+              Publish
+            </Button>
+          ) : null}
+          {quick?.pause ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void quickActions.pause(detail)}>
+              <Pause aria-hidden className="size-4" />
+              Pause
+            </Button>
+          ) : null}
+          {quick?.resume ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void quickActions.resume(detail)}>
+              <Play aria-hidden className="size-4" />
+              Resume
+            </Button>
+          ) : null}
+          <MenuButton label="Extend" icon={CalendarPlus} actions={extendMenu} />
+          {canQr ? (
+            <Button type="button" size="sm" variant="outline" onClick={() => setQrOpen(true)}>
+              <QrCode aria-hidden className="size-4" />
+              QR card
+            </Button>
+          ) : null}
+          <RowMenu label={`More actions for ${detail.code}`} actions={moreMenu} className="size-9 pointer-coarse:size-11" />
+        </div>
+      ) : null}
 
       <div className="mt-3">
-        <NoticeBar notice={notice} onClose={clear} />
+        {/* Successes report in the page's toast below (with Undo); the bar keeps errors inline. */}
+        {notice?.tone === "danger" ? <NoticeBar notice={notice} onClose={clear} /> : null}
         {retryPublish && detail?.status === "draft" && (canPublish ? (
-          <Button type="button" variant="outline" size="sm" disabled={saving || statusBusy} onClick={() => void changeStatus("active")}>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void publish()}>
             Retry publishing saved draft
           </Button>
         ) : <p className="text-sm text-muted-foreground">Publishing this saved draft requires publish access.</p>)}
@@ -498,18 +577,43 @@ function CouponBuilder({
                   placeholder={form.kind === "percent" ? "e.g. 20" : "e.g. 500"}
                   value={discountText}
                   onChange={(event) => {
-                    setDiscountText(event.target.value);
-                    setForm((current) => ({ ...current, ...discountFromText(current.kind === "percent" && event.target.value.trim() && !/[%฿]/.test(event.target.value) ? `${event.target.value}%` : event.target.value, current.kind) }));
+                    const text = event.target.value;
+                    const next = discountFromTyping(text, form.kind);
+                    setDiscountText(text);
+                    setForm((current) => ({ ...current, kind: next.kind, value: next.value }));
+                    if (next.switched) setUnitSwitched(true);
+                    else if (!text.trim()) setUnitSwitched(false);
                   }}
                   className="money h-11 pointer-coarse:h-12 min-w-0 font-semibold placeholder:font-normal placeholder:text-muted-foreground"
                 />
-                <ToggleGroup variant="segmented" tone="subtle" value={form.kind} onValueChange={(kind: CouponForm["kind"]) => { set("kind", kind); setDiscountText(kind === "percent" && form.value ? `${form.value}%` : form.value); }} aria-label="Discount unit" className="shrink-0">
+                <ToggleGroup variant="segmented" tone="subtle" value={form.kind} onValueChange={(kind: CouponForm["kind"]) => setDiscount(kind, form.value)} aria-label="Discount unit" className="shrink-0">
                   <ToggleGroupItem value="percent" aria-label="Percent" className="group-data-[variant=segmented]/toggle:h-10 pointer-coarse:group-data-[variant=segmented]/toggle:h-10">%</ToggleGroupItem><ToggleGroupItem value="fixed" aria-label="Baht" className="group-data-[variant=segmented]/toggle:h-10 pointer-coarse:group-data-[variant=segmented]/toggle:h-10">฿</ToggleGroupItem>
                 </ToggleGroup>
                 </div>
-                {shown("value") ? err("value") : discountEcho(form, properties) ? (
-                  <FieldHint id={`${id}-value-hint`}>{discountEcho(form, properties)}</FieldHint>
+                {shown("value") ? err("value") : unitHint ? (
+                  <FieldHint id={`${id}-value-hint`}>
+                    <SwapIn swapKey={unitHint} appear={unitHint === "Switched to ฿"}>{unitHint}</SwapIn>
+                  </FieldHint>
                 ) : null}
+                <div role="group" aria-label="Quick amounts" className="flex flex-wrap gap-1.5">
+                  {DISCOUNT_PRESETS.map((preset) => {
+                    const on = form.kind === preset.kind && form.value.replace(/,/g, "") === preset.value.replace(/,/g, "");
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setDiscount(preset.kind, preset.value)}
+                        className={cn(
+                          "money h-7 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:h-9 pointer-coarse:px-3",
+                          on ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -543,29 +647,37 @@ function CouponBuilder({
           </Card>
         </form>
 
-        <aside className="grid min-w-0 gap-4" aria-label="Summary, status, test and history">
-          {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} branchCount={branchCount} /> : null}
-
-          {canPublish && detail ? (
-            <CouponStatusCard id={id} detail={detail} dirty={dirty} statusBusy={statusBusy} onChangeStatus={(status) => void changeStatus(status)} />
-          ) : null}
-
-          {detail ? quotePanel : (
+        {detail ? (
+          <section aria-label="Results, test and history" className="grid min-w-0 gap-4">
+            <SegmentedTabs id={`${id}-tabs`} label="Coupon details" value={tab} onValueChange={openTab} tabs={PAGE_TABS} />
+            {visited.includes("results") ? (
+              <TabPanel id={`${id}-tabs`} value="results" active={tab === "results"}>
+                {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} branchCount={branchCount} /> : null}
+                <CouponLedger code={detail.code} redemptions={detail.redemptions} />
+                {refusals?.(detail._id)}
+              </TabPanel>
+            ) : null}
+            {visited.includes("test") ? (
+              <TabPanel id={`${id}-tabs`} value="test" active={tab === "test"}>
+                {quotePanel}
+              </TabPanel>
+            ) : null}
+            {visited.includes("history") ? (
+              <TabPanel id={`${id}-tabs`} value="history" active={tab === "history"}>
+                <CouponVersionsCard id={id} detail={detail} />
+                <CouponLinksCard id={id} detail={detail} canQr={canQr} linkHref={linkHref} />
+                {history ? <Card className="px-4 [&>details]:border-t-0">{history(detail._id)}</Card> : null}
+              </TabPanel>
+            ) : null}
+          </section>
+        ) : (
+          <aside className="grid min-w-0 gap-4" aria-label="Summary and test">
+            {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} branchCount={branchCount} /> : null}
             <Disclosure label="Test a quote" lazy="first-open" onOpenChange={(open) => { if (open) onQuoteOpen?.(); }}>
               {quotePanel}
             </Disclosure>
-          )}
-
-          {detail ? <CouponLedger code={detail.code} redemptions={detail.redemptions} /> : null}
-
-          {detail ? refusals?.(detail._id) : null}
-
-          {detail ? <CouponVersionsCard id={id} detail={detail} /> : null}
-
-          {detail ? <CouponLinksCard id={id} detail={detail} canQr={Boolean(canQr)} /> : null}
-
-          {detail && history ? <Card className="px-4 [&>details]:border-t-0">{history(detail._id)}</Card> : null}
-        </aside>
+          </aside>
+        )}
       </div>
 
       <StickyActionBar position="fixed" data-admin-bottom-bar="sm" className="flex-nowrap gap-2 sm:hidden">
@@ -590,6 +702,36 @@ function CouponBuilder({
           canCreateCampaign={access.capabilities.draft}
         />
       ) : null}
+      <Toast {...quickActions.toast} />
     </div>
+  );
+}
+
+type PageTab = "results" | "test" | "history";
+const PAGE_TABS = [
+  { value: "results", label: "Results" },
+  { value: "test", label: "Test" },
+  { value: "history", label: "History" },
+] as const satisfies readonly { value: PageTab; label: string }[];
+
+/** A tab's panel: kept mounted once opened (a quote in progress survives), faded in when shown. */
+function TabPanel({ id, value, active, children }: { id: string; value: PageTab; active: boolean; children: ReactNode }) {
+  const reduce = useReducedMotion();
+  const ready = useMotionReady();
+  const motion = ready && !reduce;
+  return (
+    <MotionFeatures>
+      <m.div
+        {...tabPanelProps(id, value)}
+        hidden={!active}
+        className={cn("grid min-w-0 gap-4", !active && "hidden")}
+        // Results is there from the first paint; Test and History fade in when first opened.
+        initial={motion && active && value !== "results" ? { opacity: 0, y: 4 } : false}
+        animate={active ? { opacity: 1, y: 0 } : { opacity: 0, y: 4 }}
+        transition={{ duration: motion ? 0.18 : 0, ease: EASE_OUT }}
+      >
+        {children}
+      </m.div>
+    </MotionFeatures>
   );
 }

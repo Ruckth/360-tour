@@ -68,6 +68,49 @@ export function discountFromText(text: string, current: CouponForm["kind"]): Pic
 const UNBOUNDED_LINE = { unitPrice: 1_000_000_000, qty: 1 };
 
 /**
+ * What typing in the discount field stores. With % selected a bare number is a percent ("20" → 20%),
+ * except a whole number over 100: nobody means 500%, so it is baht and the unit switches to ฿
+ * (`switched`). A typed "%" or "฿" always wins, so "150%" still says it can't be over 100.
+ */
+export function discountFromTyping(text: string, current: CouponForm["kind"]): Pick<CouponForm, "kind" | "value"> & { switched: boolean } {
+  const trimmed = text.trim();
+  if (current !== "percent" || !trimmed || /[%฿]/.test(trimmed)) return { ...discountFromText(text, current), switched: false };
+  const whole = parseWhole(trimmed);
+  if (whole !== undefined && !Number.isNaN(whole) && whole > 100) return { ...discountFromText(trimmed, "fixed"), switched: true };
+  return { ...discountFromText(`${trimmed}%`, current), switched: false };
+}
+
+/** One-tap amounts under the discount field. */
+export const DISCOUNT_PRESETS: readonly { label: string; kind: CouponForm["kind"]; value: string }[] = [
+  { label: "10%", kind: "percent", value: "10" },
+  { label: "15%", kind: "percent", value: "15" },
+  { label: "20%", kind: "percent", value: "20" },
+  { label: "฿500", kind: "fixed", value: "500" },
+  { label: "฿1,000", kind: "fixed", value: "1,000" },
+];
+
+/**
+ * The builder's starting form for "Duplicate": the source coupon's current rules and campaign, with
+ * the code left empty for a new one.
+ */
+export function duplicateCouponForm(source: { code: string; campaignId?: CouponDetail["campaignId"]; rules: CouponRules }): CouponForm {
+  return { ...couponFormFrom(source), code: "" };
+}
+
+/**
+ * The form after the saved coupon changed under it (Extend from the header, or a save): fields the
+ * user hasn't touched take the new saved value, fields they edited keep their edit.
+ */
+export function mergeSavedForm(form: CouponForm, before: CouponForm, saved: CouponForm): CouponForm {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const merged = { ...form } as Record<keyof CouponForm, unknown>;
+  for (const key of Object.keys(saved) as (keyof CouponForm)[]) {
+    if (same(form[key], before[key])) merged[key] = saved[key];
+  }
+  return merged as CouponForm;
+}
+
+/**
  * "20% = ฿840–฿1,700 a night" for a percent coupon on villas, worked out with checkout's discount
  * parser on each covered villa's nightly price. Null when there's no price to work it out on.
  */

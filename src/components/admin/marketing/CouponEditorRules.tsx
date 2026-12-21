@@ -38,9 +38,9 @@ function Group({ title, children, id, aside }: { title: string; children: ReactN
   return (
     <section aria-labelledby={id} className="grid min-w-0 gap-3">
       <div className="flex items-center gap-3">
-        <h4 id={id} className="flex-1 text-sm font-semibold text-foreground">
+        <h3 id={id} className="flex-1 text-sm font-semibold text-foreground">
           {title}
-        </h4>
+        </h3>
         {aside}
       </div>
       {children}
