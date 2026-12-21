@@ -45,7 +45,7 @@ export function storedId<T extends TableNames>(ctx: Pick<TaskReadCtx, 'db'>, tab
   return normalized;
 }
 
-// ---------- Read tools: data the AI reads, never instructions ----------
+// ---------- Read tools: data the AI reads, never instructions; each needs the Marketing view right ----------
 
 const READ_FLAGS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const MAX_QUERY = 80;
@@ -116,7 +116,10 @@ export const findCouponsTool: StaffReadTool = {
   annotations: READ_FLAGS,
   args: searchArgs,
   toolParameters: searchParameters('A coupon code or its start, e.g. SONGKRAN.'),
-  read: async (ctx, _actor, search) => await findCoupons(ctx, queryArg(search)),
+  read: async (ctx, actor, search) => {
+    await marketingActorFor(ctx, actor, 'view');
+    return await findCoupons(ctx, queryArg(search));
+  },
 };
 
 export const findCampaignsTool: StaffReadTool = {
@@ -125,7 +128,10 @@ export const findCampaignsTool: StaffReadTool = {
   annotations: READ_FLAGS,
   args: searchArgs,
   toolParameters: searchParameters('Part of a campaign name, source or medium, e.g. Songkran or instagram.'),
-  read: async (ctx, _actor, search) => await findCampaigns(ctx, queryArg(search)),
+  read: async (ctx, actor, search) => {
+    await marketingActorFor(ctx, actor, 'view');
+    return await findCampaigns(ctx, queryArg(search));
+  },
 };
 
 export const findVillasTool: StaffReadTool = {
@@ -134,5 +140,8 @@ export const findVillasTool: StaffReadTool = {
   annotations: READ_FLAGS,
   args: searchArgs,
   toolParameters: searchParameters('Part of a villa name.'),
-  read: async (ctx, _actor, search) => await findVillas(ctx, queryArg(search)),
+  read: async (ctx, actor, search) => {
+    await marketingActorFor(ctx, actor, 'view');
+    return await findVillas(ctx, queryArg(search));
+  },
 };
