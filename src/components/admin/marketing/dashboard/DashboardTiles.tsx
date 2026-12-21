@@ -173,7 +173,8 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
     { key: "unknown", label: "Not tracked", money: unknown, color: "var(--chart-s0)" },
     { key: "staff", label: "Staff-entered", money: staff, color: "var(--chart-s0b)" },
     { key: "messaging", label: "Messaging", money: messaging, color: "var(--chart-s5)" },
-    { key: "told", label: "Told staff", money: totals.told, color: "var(--chart-s3)" },
+    // A neutral, untracked-style tone that no chart series uses, so it never reads as a tracked source.
+    { key: "told", label: "Told staff", money: totals.told, color: "var(--muted-foreground)" },
   ].filter((part) => part.key === "tracked" || part.money.sales > 0 || part.money.net < 0);
   const hasNegativeNet = parts.some((part) => part.money.net < 0);
 

@@ -48,9 +48,11 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect((await calls(page)).filter((call) => call.name === "setHeardFrom").map((call) => call.args)).toEqual([
         { bookingId: expect.any(String), heardFrom: "walk_in" },
       ]);
+      // The answer line shows what was saved; the confirmation is for screen readers only.
       await expect(source.getByRole("status")).toHaveText("Saved: Walk-in.");
+      await expect(source.getByRole("status")).toHaveClass(/\bsr-only\b/);
       await expect(chips).toHaveCount(0);
-      await expect(source).toContainText("Walk-in");
+      await expect(source.getByText("Walk-in", { exact: true })).toBeVisible();
       await expect(source.getByRole("button", { name: "Change" })).toBeVisible();
     });
 
@@ -60,9 +62,15 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const source = page.getByRole("dialog", { name: "Maya Lin", exact: true }).getByTestId("booking-heard-from");
       await expect(source).toContainText("Heard fromLINE");
       await expect(source.getByRole("group", { name: "Heard from" })).toHaveCount(0);
+      // Change opens the chips; Done folds them again without saving anything.
       await source.getByRole("button", { name: "Change" }).click();
       const chips = source.getByRole("group", { name: "Heard from" });
       await expect(chips.getByRole("button", { pressed: true })).toHaveText(["LINE"]);
+      await expect(source.getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
+      await source.getByRole("button", { name: "Done" }).click();
+      await expect(chips).toHaveCount(0);
+      await expect(source.getByText("LINE", { exact: true })).toBeVisible();
+      await source.getByRole("button", { name: "Change" }).click();
       await chips.getByRole("button", { name: "LINE" }).click();
       await expect(source.getByRole("status")).toHaveText("Answer cleared.");
       expect((await calls(page)).filter((call) => call.name === "setHeardFrom").map((call) => call.args)).toEqual([
@@ -91,6 +99,19 @@ for (const width of [390, 1440]) {
     if (width < 640) await page.locator("summary").filter({ hasText: "Tracking breakdown" }).filter({ visible: true }).click();
     const tracking = page.getByRole("list", { name: "Net collected by tracking" }).filter({ visible: true });
     await expect(tracking).toContainText("Told staff");
+    // Its tone is neutral: never a chart series colour (tracked sources, Other) or another tracking part.
+    const clashes = await tracking.locator("li", { hasText: "Told staff" }).locator("span[aria-hidden]").evaluate((dot) => {
+      const told = getComputedStyle(dot).backgroundColor;
+      return ["--primary", "--chart-s0", "--chart-s0b", "--chart-s1", "--chart-s2", "--chart-s3", "--chart-s4", "--chart-s5"].filter((token) => {
+        const probe = document.createElement("span");
+        probe.style.background = `var(${token})`;
+        dot.parentElement!.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color === told;
+      });
+    });
+    expect(clashes).toEqual([]);
     const row = page.locator("[data-drill-row='told:told']").filter({ visible: true });
     await expect(row).toContainText("Told staff");
     await row.click();

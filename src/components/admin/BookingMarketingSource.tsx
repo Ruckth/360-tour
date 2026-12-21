@@ -108,7 +108,7 @@ export function BookingHeardFrom({ bookingId, heardFrom }: { bookingId: Id<"book
             disabled={pending}
             onClick={() => setChanging((current) => !current)}
           >
-            {changing ? "Keep" : "Change"}
+            {changing ? "Done" : "Change"}
           </Button>
         ) : null}
         {pending ? <Spinner label="Saving" className="size-3.5" /> : null}
@@ -117,7 +117,8 @@ export function BookingHeardFrom({ bookingId, heardFrom }: { bookingId: Id<"book
         <HeardFromChips labelledBy={`${id}-label`} value={heardFrom} onChange={(next) => void choose(next)} disabled={pending} className="pb-0.5" />
       </ExpandableContent>
       {error ? <p role="alert" className="text-[13px] text-destructive">{error}</p> : null}
-      <p role="status" className={saved ? "text-[13px] text-muted-foreground" : "sr-only"}>{saved}</p>
+      {/* The answer line already shows what was saved; screen readers still hear it. */}
+      <p role="status" className="sr-only">{saved}</p>
     </div>
   );
 }
