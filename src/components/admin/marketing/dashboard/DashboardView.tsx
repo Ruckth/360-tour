@@ -24,6 +24,7 @@ import { DashboardChart } from "./DashboardChart";
 import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
 import { DashboardTiles } from "./DashboardTiles";
 import { rememberRange, rememberedRange } from "./remembered-range";
+import { SPIN_CLASSES } from "@/components/ui/spinner";
 import {
   CHART_COLOR_VARS,
   PRESETS,
@@ -368,7 +369,7 @@ export function DashboardView({
           </>
         ) : null}
         <button type="button" onClick={onRetry} disabled={busy} className="inline-flex items-center gap-1 rounded font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-sm:hidden pointer-coarse:min-h-11">
-          <RotateCw aria-hidden className={cn("size-3.5", busy && "animate-spin")} />
+          <RotateCw aria-hidden className={cn("size-3.5", busy && SPIN_CLASSES)} />
           {busy ? "Updating" : "Refresh"}
         </button>
       </p>

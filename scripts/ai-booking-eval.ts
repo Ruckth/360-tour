@@ -1,9 +1,9 @@
 /**
- * AI booking eval: scripted guest conversations against a Convex deployment (use a LOCAL one:
- * it creates sessions and bookings). Checks which tools the model calls, with which args,
- * and the resulting bookings.
+ * AI booking eval: scripted guest conversations against a LOCAL Convex backend (it creates sessions
+ * and bookings and calls the model). Checks which tools the model calls, with which args, and the
+ * resulting bookings. convex/maintenance/chatEval.ts refuses on any deployment that is not local.
  *
- *   Configure and seed an isolated Convex backend before running this write-capable eval.
+ *   Configure and seed an isolated local Convex backend before running this write-capable eval.
  *   bun run eval:ai-booking [runs=1] [scenario-filter]               # VERBOSE=1 prints transcripts
  */
 import { execFileSync } from "node:child_process";

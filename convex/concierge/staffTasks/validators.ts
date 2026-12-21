@@ -1,5 +1,5 @@
 import { v, type Infer } from 'convex/values';
-import { cardRow, staffTaskOp, staffTaskStatus, undoLine } from '../../shared/staffTasks';
+import { cardRow, staffTaskOp, staffTaskStatus, undoLine, undoRole } from '../../shared/staffTasks';
 
 export { cardRow, cardValue, staffTaskOp, staffTaskStatus, undoLine } from '../../shared/staffTasks';
 
@@ -106,7 +106,9 @@ export const staffTaskChangeFields = {
  * The browser's view of one change (changes.ts `get` and `recent`). Only these fields leave the server: no
  * identity token, email, digest, undo payload or continuation state. `requesterName`: who asked, by display
  * name. `args`: a forward card's stored args (null on an undo card). `typed`: a high-impact card's
- * typed-confirmation spec. `undo`: whether, and until when, a confirmed change can be reversed.
+ * typed-confirmation spec. `undo`: whether, and until when, a confirmed change can be reversed. `undoChain`: the
+ * shared undoChainState of its undoOf / undoneBy links (its own role, the newest undo or redo, whether its effect is
+ * in place), so a change a redo put back never reads "Undone".
  */
 export const changeViewValidator = v.object({
   _id: v.id('staffTaskChanges'),
@@ -135,6 +137,11 @@ export const changeViewValidator = v.object({
   requesterName: v.union(v.string(), v.null()),
   mine: v.boolean(),
   undo: v.union(v.object({ until: v.optional(v.number()) }), v.null()),
+  undoChain: v.object({
+    role: v.union(undoRole, v.null()),
+    latest: v.union(v.object({ changeId: v.id('staffTaskChanges'), role: undoRole }), v.null()),
+    inPlace: v.boolean(),
+  }),
 });
 export type ChangeView = Infer<typeof changeViewValidator>;
 

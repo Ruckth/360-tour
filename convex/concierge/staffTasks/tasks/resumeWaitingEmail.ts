@@ -34,6 +34,7 @@ export const resumeWaitingEmail = defineStaffTask({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   offeredToAi: true,
   description: 'Restart inbound emails that are waiting because inbound email was off or maintenance was on. Use after either has ended.',
+  notFor: 'Only restarts emails guests already sent that are waiting; it never sends or drafts an email to anyone.',
   args: v.object({}),
   toolParameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   readTools: [],
