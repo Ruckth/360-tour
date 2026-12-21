@@ -420,11 +420,14 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                               <span className="font-semibold tabular-nums text-foreground">{countLabel(campaign.opens, campaign.countsCapped)}</span>
                             </span>
                           </span>
+                        </>}
+                        // A link of its own: controls sit above the row's tap target, the body doesn't.
+                        controls={
                           <span className="flex items-center gap-2 text-xs text-muted-foreground">
                             Bookings · Net · 30 d
                             <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} align="start" className="ms-auto" />
                           </span>
-                        </>}
+                        }
                       />
                     ))}
                   </ul>
