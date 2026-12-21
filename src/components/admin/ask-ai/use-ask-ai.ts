@@ -79,8 +79,18 @@ export function toAskAiChange(view: ChangeView, viewer: { isOwner: boolean }, no
 }
 
 /**
- * Every owner's changes from the last 30 days, newest first, then older ones whose undo is still open (each older than
- * every listed one); undefined while the first page loads. The query's
+ * The 30-day list with the changes whose undo stays open past it, each once (by id: a change can be in both while it is
+ * newer than 30 days), newest first. Exported for its unit test.
+ */
+export function mergeOpenUndos<View extends { _id: string; createdAt: number }>(listed: readonly View[], open: readonly View[]): View[] {
+  const ids = new Set(listed.map((view) => view._id));
+  const extra = open.filter((view) => !ids.has(view._id));
+  return extra.length ? [...listed, ...extra].sort((a, b) => b.createdAt - a.createdAt) : [...listed];
+}
+
+/**
+ * Every owner's changes from the last 30 days, newest first, merged with those whose undo is still open past it;
+ * undefined while the first page loads. The query's
  * arguments never change, so "Show more" continues the same list (the server carries its cutoff in the cursor).
  * `now` re-checks which changes can still be undone as time passes.
  */
@@ -92,9 +102,7 @@ export function useAskAiChanges(now: number) {
   const { results, status, loadMore } = page;
   const changes = useMemo(() => {
     if (status === "LoadingFirstPage") return undefined;
-    const listed = new Set(results.map((view) => view._id));
-    const views = [...results, ...(older ?? []).filter((view) => !listed.has(view._id))];
-    return views.map((view) => toAskAiChange(view, { isOwner }, now));
+    return mergeOpenUndos(results, older ?? []).map((view) => toAskAiChange(view, { isOwner }, now));
   }, [results, older, status, isOwner, now]);
   return {
     changes,

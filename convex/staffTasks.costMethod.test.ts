@@ -11,7 +11,7 @@ import { staffCapabilities, type StaffActor } from './auth/model';
 import { createHarness } from './testing/harness';
 import { asTestOwner } from './testing/staff.test-support';
 import type schema from './schema';
-import { resortMidnight } from './shared/time';
+import { DAY_MS, resortMidnight } from './shared/time';
 
 /*
  * Ask AI's third job: change the stock cost method from the 1st of a future month, with Undo until it starts. The work is
@@ -20,10 +20,13 @@ import { resortMidnight } from './shared/time';
 
 type T = TestConvex<typeof schema>;
 const OWNER = { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'issuer|owner' };
+const PARTNER = { email: 'partner@example.com', emailVerified: true, tokenIdentifier: 'issuer|partner' };
 // Resort noon on 21 Dec 2026; the next month starts at resort midnight on 1 Jan 2027.
 const NOW = Date.UTC(2026, 11, 21, 5);
 const JAN = resortMidnight('2027-01-01');
 const FEB = resortMidnight('2027-02-01');
+// About 70 days ahead: past the 30-day list, so its undo stays open in the open-undo index.
+const MAR = resortMidnight('2027-03-01');
 const REF = 'RD 0702/2569-118';
 type Args = { method: 'fifo' | 'average'; startDate: string; approvalRef: string; reason: string };
 const args: Args = { method: 'average', startDate: '2027-01-01', approvalRef: REF, reason: 'Approved by the Revenue Department' };
@@ -61,9 +64,9 @@ async function confirmForward(fx: Awaited<ReturnType<typeof setup>>, over: Parti
 }
 
 /** An owner chat whose newest staff messages are `texts`, with a turn answering the last one (the AI's tools run then). */
-async function chat(fx: Awaited<ReturnType<typeof setup>>, texts: string[]) {
+async function chat(fx: Awaited<ReturnType<typeof setup>>, texts: string[], who = OWNER) {
   return await fx.t.run(async ctx => {
-    const threadId = await ctx.db.insert('staffAssistantThreads', { tokenIdentifier: OWNER.tokenIdentifier, email: OWNER.email, title: 'Cost method', createdAt: NOW, updatedAt: NOW });
+    const threadId = await ctx.db.insert('staffAssistantThreads', { tokenIdentifier: who.tokenIdentifier, email: who.email, title: 'Cost method', createdAt: NOW, updatedAt: NOW });
     let messageId: Id<'staffAssistantMessages'> | undefined;
     for (const [index, text] of texts.entries()) {
       messageId = await ctx.db.insert('staffAssistantMessages', { threadId, role: 'staff', text, createdAt: NOW + index });
@@ -74,10 +77,11 @@ async function chat(fx: Awaited<ReturnType<typeof setup>>, texts: string[]) {
   });
 }
 
-const DAY = 86_400_000;
 /** What list_recent_changes tells the AI, parsed. */
-const aiRecent = async (t: T, threadId: Id<'staffAssistantThreads'>) =>
-  (JSON.parse(await t.query(internal.concierge.staffAssistantTurn.recentChanges, { threadId })) as { changes: { change_id: string; undo: string }[] }).changes;
+const aiRecent = async (t: T, threadId: Id<'staffAssistantThreads'>, everyone?: boolean) =>
+  (JSON.parse(await t.query(internal.concierge.staffAssistantTurn.recentChanges, { threadId, ...(everyone ? { everyone } : {}) })) as {
+    changes: { change_id: string; undo: string; by: string }[];
+  }).changes;
 
 async function confirmUndo(fx: Awaited<ReturnType<typeof setup>>, changeId: Id<'staffTaskChanges'>) {
   const card = await fx.owner.mutation(changes.prepareUndo, { changeId });
@@ -114,6 +118,10 @@ describe('Ask AI: change the stock cost method', () => {
     const prepare = (over: Partial<Args>) => fx.owner.mutation(changes.prepare, { request: { ...request, args: { ...args, ...over } } });
     await expect(prepare({ startDate: '2026-12-01' })).rejects.toEqual(refusal('cost_start_passed'));
     await expect(prepare({ startDate: '2027-01-15' })).rejects.toEqual(refusal('cost_start_not_month_start'));
+    // At most 12 months ahead, the form's own list: Dec 2027 is the 12th month start after Dec 2026, Jan 2028 the 13th.
+    await expect(prepare({ startDate: '2028-01-01' })).rejects.toEqual(refusal('cost_start_too_far'));
+    await expect(prepare({ startDate: '2099-01-01' })).rejects.toEqual(refusal('cost_start_too_far'));
+    await expect(prepare({ startDate: '2027-12-01' })).resolves.toMatchObject({ card: { undo: { type: 'until', at: resortMidnight('2027-12-01') } } });
     await expect(prepare({ startDate: '2027-02-30' })).rejects.toEqual(refusal('invalid_args'));
     await expect(prepare({ startDate: 'next month' })).rejects.toEqual(refusal('invalid_args'));
     await expect(prepare({ method: 'fifo' })).rejects.toEqual(refusal('same_cost_method'));
@@ -155,9 +163,12 @@ describe('Ask AI: change the stock cost method', () => {
     // Confirm re-checks the method in effect before the change too, so one recorded in between makes the card stale.
     const stored = await fx.t.run(async ctx => (await ctx.db.get(card.changeId))!);
     expect(stored.expect).toEqual({ from: 'fifo', to: 'average', effectiveAt: JAN });
-    expect(stored.undoUntil).toBe(JAN);
+    // Its limit is 11 days off, inside the 30-day list, so the open-undo index does not need it.
+    expect(stored.undoUntil).toBeUndefined();
     const [recorded] = (await costing(fx.t)).changes!;
-    expect(recorded).toMatchObject({ from: 'fifo', to: 'average', effectiveAt: JAN, approvalRef: REF, reason: args.reason, by: OWNER.email });
+    expect(recorded).toMatchObject({
+      from: 'fifo', to: 'average', effectiveAt: JAN, approvalRef: REF, reason: args.reason, by: OWNER.email, origin: { via: 'askAi', changeId: card.changeId },
+    });
     expect(await job(fx.t, recorded.mergeJobId!)).toMatchObject({ name: expect.stringContaining('mergeMethod'), scheduledTime: JAN, state: { kind: 'pending' } });
     const [audit] = await audits(fx.t);
     expect(audit).toMatchObject({
@@ -199,6 +210,7 @@ describe('Ask AI: change the stock cost method', () => {
     expect(cancelled.fact).toEqual({ key: 'valuationMethodChangeCancelled', args: { method: 'average', date: JAN } });
     expect(cancelled.staff).toMatchObject({ reason: 'cancelledBeforeStart', reasonText: null });
 
+
     // Redo (the undo of the undo) puts the same change back with a new merge, after the reference is typed again.
     const redo = await fx.owner.mutation(changes.prepareUndo, { changeId: undo.changeId });
     expect(redo.card).toMatchObject({ typedLabel: 'approvalRef', typedValue: REF });
@@ -210,6 +222,7 @@ describe('Ask AI: change the stock cost method', () => {
     expect(again).toMatchObject({ to: 'average', effectiveAt: JAN, approvalRef: REF });
     expect(again.mergeJobId).not.toBe(jobId);
     expect((await audits(fx.t)).slice(-1)[0]).toMatchObject({ clientKey: `ask-ai:${redo.changeId}`, origin: { via: 'askAi', changeId: redo.changeId } });
+
 
     // Undo that (taking it off again needs no typed value), then a brand-new card with the SAME approval reference is a
     // new edit, not a replay of the first.
@@ -257,7 +270,6 @@ describe('Ask AI: change the stock cost method', () => {
   it('a start more than 30 days out stays undoable and listed until it starts, then is refused and drops out', async () => {
     vi.stubEnv('ASK_AI_ENABLED', '1');
     const fx = await setup();
-    const MAR = resortMidnight('2027-03-01');
     const { card: forward } = await confirmForward(fx, { startDate: '2027-03-01' });
     const { threadId } = await chat(fx, ['Undo the cost method change']);
     const listed = async () => ({
@@ -265,9 +277,11 @@ describe('Ask AI: change the stock cost method', () => {
       older: (await fx.owner.query(changes.openPastWindow, {})).map(view => view._id),
       ai: (await aiRecent(fx.t, threadId)).filter(row => row.change_id === forward.changeId).map(row => row.undo),
     });
-    expect(await listed()).toEqual({ recent: [forward.changeId], older: [], ai: ['available'] });
+    // Newer than 30 days it is in both lists; the page and the AI keep it once (by id).
+    expect(await listed()).toEqual({ recent: [forward.changeId], older: [forward.changeId], ai: ['available'] });
+    expect((await fx.t.run(async ctx => (await ctx.db.get(forward.changeId))!)).undoUntil).toBe(MAR);
     for (const days of [31, 60]) {
-      vi.setSystemTime(NOW + days * DAY);
+      vi.setSystemTime(NOW + days * DAY_MS);
       // Past the 30-day list, so the page reads it from openPastWindow, and the AI still sees it with its Undo.
       expect(await listed()).toEqual({ recent: [], older: [forward.changeId], ai: ['available'] });
       expect((await fx.owner.query(changes.get, { changeId: forward.changeId }))!.undo).toEqual({ until: MAR });
@@ -275,6 +289,9 @@ describe('Ask AI: change the stock cost method', () => {
     // At +60 days the undo card is prepared and confirmed: the change is taken back, and the original leaves the list.
     const { card: undo } = await confirmUndo(fx, forward.changeId);
     expect((await costing(fx.t)).changes).toEqual([]);
+    // The undone change leaves the index (its undoUntil cleared); the undo card's own redo is open until the start.
+    expect((await fx.t.run(async ctx => (await ctx.db.get(forward.changeId))!)).undoUntil).toBeUndefined();
+    // The undo ran 10 days before the start, so its redo limit is inside the 30-day list and needs no index entry.
     expect(await listed()).toEqual({ recent: [undo.changeId], older: [], ai: [] });
     // The undo card keeps its redo open until the start (it is recent, so in the 30-day list); then it closes.
     const undoRow = async () => (await aiRecent(fx.t, threadId)).find(row => row.change_id === undo.changeId)?.undo;
@@ -287,7 +304,6 @@ describe('Ask AI: change the stock cost method', () => {
 
   it('refuses an undo after a far start, even one prepared while it was open', async () => {
     const fx = await setup();
-    const MAR = resortMidnight('2027-03-01');
     const { card: forward } = await confirmForward(fx, { startDate: '2027-03-01' });
     vi.setSystemTime(MAR - 60_000);
     const undo = await fx.owner.mutation(changes.prepareUndo, { changeId: forward.changeId });
@@ -355,13 +371,145 @@ describe('Ask AI: change the stock cost method', () => {
     const ai = await setup();
     await confirmForward(ai);
     const [cliChange, aiChange] = [(await costing(cli.t)).changes![0], (await costing(ai.t)).changes![0]];
-    expect({ ...cliChange, mergeJobId: null }).toEqual({ ...aiChange, mergeJobId: null });
+    // The same change, but for the merge job's id and the Ask AI origin (only a card has one).
+    expect(cliChange.origin).toBeUndefined();
+    expect({ ...cliChange, mergeJobId: null, origin: null }).toEqual({ ...aiChange, mergeJobId: null, origin: null });
     expect(await job(cli.t, cliChange.mergeJobId!)).toMatchObject({ scheduledTime: JAN, state: { kind: 'pending' } });
     const [cliAudit, aiAudit] = [(await audits(cli.t))[0], (await audits(ai.t))[0]];
-    expect(cliAudit.clientKey).toBe(`stock-costing-change:${REF}`);
+    expect(cliAudit.clientKey).toBe(`stock-costing-change:${REF}:r0`);
     expect(cliAudit.origin).toBeUndefined();
     const same = ({ before, after, actor, actorLabel, reasonText, revisionBefore, revisionAfter }: typeof cliAudit) =>
       ({ before, after, actor, actorLabel, reasonText, revisionBefore, revisionAfter });
     expect(same(cliAudit)).toEqual(same(aiAudit));
+  });
+
+  it('the chat may not use a reference the owner only tapped as a quick reply the AI offered', async () => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const fx = await setup();
+    const threadId = await fx.t.run(async ctx => {
+      const id = await ctx.db.insert('staffAssistantThreads', { tokenIdentifier: OWNER.tokenIdentifier, email: OWNER.email, title: 'Cost method', createdAt: NOW, updatedAt: NOW });
+      await ctx.db.insert('staffAssistantMessages', { threadId: id, role: 'staff', text: 'Switch to weighted average from January', createdAt: NOW - 2 });
+      await ctx.db.insert('staffAssistantMessages', { threadId: id, role: 'assistant', text: 'Which approval reference?', choices: [`Use ${REF}`, 'Another one'], createdAt: NOW - 1 });
+      return id;
+    });
+    const prepareFor = (messageId: Id<'staffAssistantMessages'>) =>
+      fx.t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, messageId, request });
+    // The owner taps the chip: stored as theirs, but marked, and it does not count as them writing the reference.
+    const tapped = await fx.owner.mutation(api.concierge.staffAssistant.send, { threadId, text: `Use ${REF}` });
+    expect((await fx.t.run(async ctx => (await ctx.db.get(tapped.messageId))!)).fromChoice).toBe(true);
+    await expect(prepareFor(tapped.messageId)).rejects.toEqual(refusal('typed_not_given'));
+    // Written by the owner in their own words, it counts.
+    await fx.t.run(async ctx => {
+      await ctx.db.insert('staffAssistantMessages', { threadId, role: 'assistant', text: 'Please write the reference from the letter.', createdAt: Date.now() });
+      await ctx.db.patch(threadId, { pendingTurn: undefined });
+    });
+    const written = await fx.owner.mutation(api.concierge.staffAssistant.send, { threadId, text: `It is ${REF}` });
+    expect((await fx.t.run(async ctx => (await ctx.db.get(written.messageId))!)).fromChoice).toBeUndefined();
+    await expect(prepareFor(written.messageId)).resolves.toMatchObject({ card: { typedLabel: 'approvalRef' } });
+  });
+
+  it('the reference must be one the owner wrote whole, in this conversation', async () => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const fx = await setup();
+    const prepareIn = ({ threadId, messageId }: { threadId: Id<'staffAssistantThreads'>; messageId: Id<'staffAssistantMessages'> }, approvalRef: string) =>
+      fx.t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, messageId, request: { ...request, args: { ...args, approvalRef } } });
+    const owner = await chat(fx, [`The Revenue Department approved it, reference ${REF}, weighted average from 1 January`]);
+    // A word of the sentence, a cut-off reference and a lone number all appear in it, but none is the owner's reference.
+    for (const made of ['approved', 'RD 0702/2569-11', '1', 'RD 0702/2569', '0702']) {
+      await expect(prepareIn(owner, made), made).rejects.toEqual(refusal('typed_not_given'));
+    }
+    // A full stop ending the sentence is not part of it.
+    const dotted = await chat(fx, [`ref: ${REF}.`]);
+    await expect(prepareIn(dotted, REF)).resolves.toMatchObject({ card: { typedLabel: 'approvalRef' } });
+    // Written only in another conversation: refused here.
+    const elsewhere = await chat(fx, ['Weighted average from January, please']);
+    await expect(prepareIn(elsewhere, REF)).rejects.toEqual(refusal('typed_not_given'));
+  });
+
+  it('past 30 days each owner sees only their own open change, unless they ask for everyone', async () => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const fx = await setup();
+    await asTestOwner(fx.t, PARTNER);
+    const { card: forward } = await confirmForward(fx, { startDate: '2027-03-01' });
+    const { threadId: partnerThread } = await chat(fx, ['What changed?'], PARTNER);
+    const { threadId: ownerThread } = await chat(fx, ['What changed?']);
+    vi.setSystemTime(NOW + 31 * DAY_MS);
+    expect((await aiRecent(fx.t, ownerThread)).map(row => [row.change_id, row.by])).toEqual([[forward.changeId, 'you']]);
+    expect(await aiRecent(fx.t, partnerThread)).toEqual([]);
+    const everyone = await aiRecent(fx.t, partnerThread, true);
+    expect(everyone.map(row => row.change_id)).toEqual([forward.changeId]);
+    expect(everyone[0].by).not.toBe('you');
+    expect(JSON.stringify(everyone)).not.toContain(OWNER.email);
+    // Any owner may undo it (the shared rule), so the partner's list offers it too.
+    expect(everyone[0].undo).toBe('available');
+  });
+
+  it('20 redos left open never hide the waiting change past 30 days', async () => {
+    const fx = await setup();
+    const { card: forward } = await confirmForward(fx, { startDate: '2027-03-01' });
+    // Twenty old undo cards whose redo stays open until far starts, all with earlier limits than the waiting change.
+    await fx.t.run(async ctx => {
+      const row = (await ctx.db.get(forward.changeId))!;
+      for (let index = 0; index < 20; index++) {
+        const { _id, _creationTime, ...copy } = row;
+        void _id; void _creationTime;
+        await ctx.db.insert('staffTaskChanges', { ...copy, createdAt: NOW - DAY_MS, undoUntil: MAR - 1 - index, undoPutsBack: true });
+      }
+    });
+    vi.setSystemTime(NOW + 31 * DAY_MS);
+    const older = (await fx.owner.query(changes.openPastWindow, {})).map(view => view._id);
+    expect(older).toContain(forward.changeId);
+    expect(older).toHaveLength(21);
+  });
+
+  it('a change a day short of the 30-day mark is in both lists, and listed once on the page and by the AI', async () => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const fx = await setup();
+    const { card: forward } = await confirmForward(fx, { startDate: '2027-03-01' });
+    const { threadId } = await chat(fx, ['What changed?']);
+    for (const at of [NOW + 30 * DAY_MS, NOW + 30 * DAY_MS + 1]) {
+      vi.setSystemTime(at);
+      const recent = (await fx.owner.query(changes.recent, { paginationOpts: { numItems: 30, cursor: null } })).page.map(view => view._id);
+      const older = (await fx.owner.query(changes.openPastWindow, {})).map(view => view._id);
+      expect(older).toEqual([forward.changeId]);
+      expect(recent).toEqual(at === NOW + 30 * DAY_MS ? [forward.changeId] : []);
+      expect((await aiRecent(fx.t, threadId)).filter(row => row.change_id === forward.changeId)).toHaveLength(1);
+    }
+  });
+
+  it('an operator cancel of an Ask AI change closes its Undo', async () => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const fx = await setup();
+    const { card: forward } = await confirmForward(fx, { startDate: '2027-03-01' });
+    const { threadId } = await chat(fx, ['Undo the cost method change']);
+    await fx.t.mutation(internal.commerce.stockValuation.cancelMethodChange, { ownerEmail: OWNER.email, to: 'average', effectiveAt: MAR, approvalRef: REF });
+    expect((await costing(fx.t)).changes).toEqual([]);
+    const row = await fx.t.run(async ctx => (await ctx.db.get(forward.changeId))!);
+    expect(row.undoUntil).toBeUndefined();
+    expect(row.undo).toMatchObject({ until: NOW });
+    // The page, the AI and the server all stop offering it.
+    expect((await fx.owner.query(changes.get, { changeId: forward.changeId }))!.undo).toEqual({ until: NOW });
+    expect(await fx.owner.query(changes.openPastWindow, {})).toEqual([]);
+    expect((await aiRecent(fx.t, threadId)).find(row => row.change_id === forward.changeId)?.undo).toBe('window_passed');
+    await expect(fx.owner.mutation(changes.prepareUndo, { changeId: forward.changeId })).rejects.toEqual(refusal('window_passed'));
+  });
+
+  it('the operator can record the same reference again after a cancel, and a repeated record is refused, never doubled', async () => {
+    const fx = await setup();
+    const record = { ownerEmail: OWNER.email, to: 'average' as const, effectiveAt: JAN, approvalRef: REF, reason: args.reason };
+    await fx.t.mutation(internal.commerce.stockValuation.changeMethod, record);
+    // The same command run again (a retry after it recorded): refused as already waiting, nothing doubled.
+    await expect(fx.t.mutation(internal.commerce.stockValuation.changeMethod, record)).rejects.toEqual(refusal('STOCK_COSTING_CHANGE_PENDING'));
+    expect((await costing(fx.t)).changes).toHaveLength(1);
+    await fx.t.mutation(internal.commerce.stockValuation.cancelMethodChange, { ownerEmail: OWNER.email, to: 'average', effectiveAt: JAN, approvalRef: REF });
+    await fx.t.mutation(internal.commerce.stockValuation.changeMethod, record);
+    expect((await costing(fx.t)).changes).toEqual([expect.objectContaining({ approvalRef: REF, effectiveAt: JAN })]);
+    expect(await pendingMerges(fx.t)).toHaveLength(1);
+    expect((await audits(fx.t)).map(audit => audit.clientKey)).toEqual([
+      `stock-costing-change:${REF}:r0`, expect.stringMatching(/^stock-costing-cancel:/), `stock-costing-change:${REF}:r2`,
+    ]);
+    // Too far ahead for the operator too.
+    await expect(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...record, effectiveAt: resortMidnight('2099-01-01'), approvalRef: 'RD-2099' }))
+      .rejects.toEqual(refusal('INVALID_EFFECTIVE_DATE'));
   });
 });

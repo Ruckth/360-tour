@@ -2415,7 +2415,9 @@
         "cost_change_pending": "Ya hay un cambio de método esperando a empezar. Deshazlo primero o espera a que empiece.",
         "same_cost_method": "La empresa ya usa este método desde ese mes.",
         "cost_change_started": "Este cambio ya ha empezado, así que ya no se puede deshacer.",
-        "typed_not_given": "Escribe tú primero el valor en el chat. La IA solo usa valores que tú le hayas dado."
+        "typed_not_given": "Escribe tú primero el valor en el chat. La IA solo usa valores que tú le hayas dado.",
+        "cost_start_too_far": "Un nuevo método puede empezar como máximo dentro de 12 meses. Elige un mes de los próximos 12.",
+        "undo_chain_too_long": "Este cambio se deshizo y se volvió a aplicar demasiadas veces. Hazlo de nuevo a mano."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."

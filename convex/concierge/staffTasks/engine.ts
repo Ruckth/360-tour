@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx, StaffActor } from '../../auth/model';
 import { sha256 } from '../../shared/displayTokens';
 import { refuse } from '../../shared/refuse';
 import {
-  CHANGE_TTL_MS, UNDO_CHAIN_MAX, canonicalJson, effectiveStatus, shownStatus, typedForm, typedMatches, undoEligibility,
+  CHANGE_TTL_MS, UNDO_CHAIN_MAX, canonicalJson, effectiveStatus, ownerWroteValue, shownStatus, typedForm, typedMatches, undoEligibility,
   type CardRow, type CardValue, type UndoChain,
 } from '../../shared/staffTasks';
 import { undoChainLookup } from './chain';
@@ -125,15 +125,15 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
 const OWNER_WORDS_SCAN = 100;
 
 /**
- * A typedFromOwner value the chat put on a card must appear (in typed form) in one of the owner's own messages in the
- * thread: the AI may copy an approval reference, never make one up. Refused with `typed_not_given` so it asks instead.
+ * A typedFromOwner value the chat put on a card must appear, as a whole value (ownerWroteValue), in one of the owner's own
+ * messages in this thread: the AI may copy an approval reference, never make one up. A tapped quick reply (fromChoice)
+ * holds the AI's words, not the owner's, so it does not count. Refused with `typed_not_given` so it asks instead.
  */
 async function requireOwnerWrote(ctx: QueryCtx, threadId: Id<'staffAssistantThreads'> | undefined, field: string, value: string) {
-  const want = typedForm(value);
   const messages = threadId
     ? await ctx.db.query('staffAssistantMessages').withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(OWNER_WORDS_SCAN)
     : [];
-  if (!messages.some(message => message.role === 'staff' && typedForm(message.text).includes(want))) {
+  if (!messages.some(message => message.role === 'staff' && !message.fromChoice && ownerWroteValue(message.text, value))) {
     refuse('typed_not_given', `The owner has not written this ${field} in the conversation. Ask them for it in a reply and prepare no card; never make one up.`);
   }
 }
@@ -141,7 +141,8 @@ async function requireOwnerWrote(ctx: QueryCtx, threadId: Id<'staffAssistantThre
 /**
  * The value a redo card asks to be typed again: the typed arg of the forward change at the root of the chain. Null for
  * an undo card (one that takes a change off) and for tasks without a typed field. A redo reverses an undo, so the
- * change it reverses sits an odd number of links below the forward change.
+ * change it reverses sits an odd number of links below the forward change. A chain longer than UNDO_CHAIN_MAX is
+ * refused with its own code: the change can still be made again by hand.
  */
 async function redoTypedValue(ctx: QueryCtx, task: AnyStaffTask, original: Change): Promise<string | null> {
   if (task.impact !== 'high' || !original.undoOf) return null;
@@ -151,11 +152,13 @@ async function redoTypedValue(ctx: QueryCtx, task: AnyStaffTask, original: Chang
     row = await ctx.db.get(row.undoOf);
     links++;
   }
-  if (!row || row.undoOf || row.input.direction !== 'forward') refuse('irreversible', UNDO_REFUSAL_MESSAGES.irreversible);
+  if (row?.undoOf) refuse('undo_chain_too_long', 'This change was undone and put back too many times. Make it again by hand instead.');
+  if (!row || row.input.direction !== 'forward') refuse('irreversible', UNDO_REFUSAL_MESSAGES.irreversible);
   if (links % 2 === 0) return null;
   const value = row.input.args[task.typedField];
   return typeof value === 'string' ? value : null;
 }
+
 
 export type PrepareRequest = {
   kind: string; args: unknown; source: Source;

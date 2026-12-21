@@ -16,7 +16,7 @@ import { changeViewValidator, type StaffTaskUndo } from './concierge/staffTasks/
 import { createHarness, fixedClock } from './testing/harness';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import type schema from './schema';
-import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
+import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, ownerWroteValue, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
 import { refuse } from './shared/refuse';
 
 type T = TestConvex<typeof schema>;
@@ -335,6 +335,30 @@ describe('Ask AI cards: confirm', () => {
     expect(await limit(t)).toBe(2500);
     // Undoing the redo takes it off again: no typed value.
     expect((await engine(owner).undo(redo.changeId)).card.typedLabel).toBeUndefined();
+  });
+
+  it('refuses the undo of a high-impact change past UNDO_CHAIN_MAX links with its own code, not "cannot be undone"', async () => {
+    const { t, owner } = await setup();
+    const a = (await engine(owner).prepare({ percent: 2500, reference: 'RD-2026-1182' }, { kind: 'set_discount_limit_typed' })).changeId;
+    await engine(owner).confirm(a, 'RD-2026-1182');
+    // Links below A, each the confirmed undo of the one above (written directly: 22 real undo cards would hit the limit).
+    const links: Id<'staffTaskChanges'>[] = [];
+    const extend = (count: number) => t.run(async ctx => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(a))!;
+      void _id; void _creationTime;
+      for (let index = 0; index < count; index++) {
+        const above = links[links.length - 1] ?? a;
+        const link = await ctx.db.insert('staffTaskChanges', { ...base, undoOf: above, undoneBy: undefined });
+        await ctx.db.patch(above, { undoneBy: link });
+        links.push(link);
+      }
+    });
+    // UNDO_CHAIN_MAX + 1 links (odd): the last one's undo is a redo, read whole, so it asks for the reference.
+    await extend(UNDO_CHAIN_MAX + 1);
+    expect((await engine(owner).undo(links[UNDO_CHAIN_MAX])).card).toMatchObject({ typedLabel: 'reference', typedValue: 'RD-2026-1182' });
+    // One more: the root is out of reach, so the redo's typed value can't be worked out.
+    await extend(1);
+    await expect(engine(owner).undo(links[UNDO_CHAIN_MAX + 1])).rejects.toEqual(refusal('undo_chain_too_long'));
   });
 
   it('fails a card whose stored args were tampered with (digest mismatch) and runs nothing', async () => {
@@ -721,6 +745,18 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
     expect(typedMatches('RD-65', 'rd-65')).toBe(false);
     expect(typedMatches('', '')).toBe(false);
     expect(typedMatches('RD-65', undefined)).toBe(false);
+  });
+
+  it('finds a value the owner wrote only as a whole value with a digit, never part of a longer one', () => {
+    const said = 'The Revenue Department approved it: ref RD 0702/2569-118. It starts 1 January.';
+    expect(ownerWroteValue(said, 'RD 0702/2569-118')).toBe(true);
+    expect(ownerWroteValue(said, ' RD  0702/2569-118 ')).toBe(true);
+    expect(ownerWroteValue('(RD-65/2026)', 'RD-65/2026')).toBe(true);
+    // No digit, too short, or joined to more letters, digits or a reference's own separators.
+    for (const value of ['approved', '1', 'RD 0702/2569-11', 'RD 0702/2569', '0702', '2569-118', 'D 0702/2569-118']) {
+      expect(ownerWroteValue(said, value), value).toBe(false);
+    }
+    expect(ownerWroteValue('ref RD-65/2026', 'rd-65/2026')).toBe(false);
   });
 });
 

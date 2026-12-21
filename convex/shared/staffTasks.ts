@@ -173,6 +173,36 @@ export function typedMatches(expected: string, typed: string | undefined | null)
   return want.length > 0 && typeof typed === 'string' && typedForm(typed) === want;
 }
 
+/** The shortest value (typed form) the chat may copy from the owner's words; shorter ones are too easy to find by chance. */
+export const OWNER_VALUE_MIN = 4;
+
+const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+const JOINER = /[/.-]/;
+
+/** Whether the character at `index` would join a match to the text beside it: a letter or digit, or `/ - .` followed (on the far side) by one. */
+function joins(text: string, index: number, step: 1 | -1) {
+  const char = text[index];
+  if (char === undefined) return false;
+  if (WORD_CHAR.test(char)) return true;
+  return JOINER.test(char) && WORD_CHAR.test(text[index + step] ?? '');
+}
+
+/**
+ * Whether the owner wrote `value` in `text` as a whole value (both in typed form): not part of a longer word or reference
+ * (no letter or digit beside it, and no `/ - .` that joins it to one; a full stop ending the sentence is fine), and the
+ * value itself is at least OWNER_VALUE_MIN characters with a digit in it, so a word like "approved" or a lone "1" never
+ * passes as an approval reference. Pure.
+ */
+export function ownerWroteValue(text: string, value: string): boolean {
+  const want = typedForm(value);
+  if (want.length < OWNER_VALUE_MIN || !/\p{N}/u.test(want)) return false;
+  const haystack = typedForm(text);
+  for (let at = haystack.indexOf(want); at !== -1; at = haystack.indexOf(want, at + 1)) {
+    if (!joins(haystack, at - 1, -1) && !joins(haystack, at + want.length, 1)) return true;
+  }
+  return false;
+}
+
 /** JSON with object keys sorted at every level, so equal values always give the same text (and digest). */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(item => canonicalJson(item === undefined ? null : item)).join(',')}]`;

@@ -8,11 +8,20 @@
  */
 
 import { v, type Infer } from 'convex/values';
+import { addMonths } from '../membership';
 import { purchaseValue, type PurchasePack } from './stock';
 
 /** The company's one cost method (TAS 2 ¶25, TFRS for NPAEs 8.9): FIFO or moving weighted average. */
 export const stockCostMethod = v.union(v.literal('fifo'), v.literal('average'));
 export type CostMethod = Infer<typeof stockCostMethod>;
+/** How far ahead a method change may start: the 1st of one of the next 12 months. */
+export const COST_CHANGE_MONTHS_AHEAD = 12;
+
+/** The days a method change may start on, from today's resort day (YYYY-MM-DD): the 1st of each of the next 12 months. */
+export function costChangeStarts(today: string): string[] {
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  return Array.from({ length: COST_CHANGE_MONTHS_AHEAD }, (_, index) => addMonths(thisMonth, index + 1));
+}
 export const stockCostQuality = v.union(v.literal('actual'), v.literal('estimated'), v.literal('missing'));
 export type CostQuality = Infer<typeof stockCostQuality>;
 /** A unit cost kept as a ratio (satang for `quantity` base units), never rounded per unit. */

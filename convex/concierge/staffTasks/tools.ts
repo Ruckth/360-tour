@@ -92,7 +92,7 @@ const FIXED_TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: ASK_TOOL,
-      description: `Asks the owner one short question when more than one record matches or a detail is missing. Give 2 to ${MAX_CHOICES} short options (at most ${MAX_CHOICE_CHARS} characters each); they appear as buttons. Ends your turn.`,
+      description: `Asks the owner one short question when more than one record matches or a detail is missing. Give 2 to ${MAX_CHOICES} short options (at most ${MAX_CHOICE_CHARS} characters each); they appear as buttons. Never put an approval reference, or any value the owner must type to confirm, in an option: ask them to write it. Ends your turn.`,
       parameters: {
         type: 'object',
         properties: {

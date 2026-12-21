@@ -204,7 +204,7 @@ describe("card states", () => {
   });
 
   it("every code the engine stores or throws has its own words, not the generic line", async () => {
-    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized", "typed_not_given"]) {
+    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized", "typed_not_given", "undo_chain_too_long", "cost_start_too_far"]) {
       expect(en.Commerce.assistant.reasons[code as keyof typeof en.Commerce.assistant.reasons], code).toBeTruthy();
     }
     await card({ change: change({ status: "failed", refusal: { reasonKey: "digest_mismatch" } }) });

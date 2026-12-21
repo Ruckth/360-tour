@@ -260,6 +260,9 @@ describe("the server's change view", () => {
     expect(mapped.impact).toBe("high");
     expect(mapped.typed).toEqual({ fieldKey: "sku", expected: "RD-1182" });
     expect(mapped.undo).toEqual(high.undo);
+    // A value only the owner should know: the server's hideHint reaches the card, so its field shows no placeholder.
+    const secret = change({ typed: { fieldKey: "approvalRef", expected: "RD-1182", hideHint: true } });
+    expect(toAskAiChange(serverView(secret), OWNER, NOW).typed).toEqual({ fieldKey: "approvalRef", expected: "RD-1182", hideHint: true });
     const refused = toAskAiChange(serverView(change({ status: "confirmed", resolvedAt: NOW, undoRefusal: { reasonKey: "window_passed" } })), OWNER, NOW);
     expect(refused.undoable).toBe(false);
     expect(refused.undoRefusal).toEqual({ reasonKey: "window_passed" });
@@ -306,6 +309,20 @@ describe("Recent changes", () => {
     // Listed after the 30-day rows (it is older than all of them).
     await act(async () => undos[1].click());
     expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "waiting" });
+  });
+
+  it("lists a change once when it is in both the 30-day list and the still-undoable list, newest first", async () => {
+    const open = { status: "confirmed" as const, resolvedAt: NOW, undoable: true, undo: { kind: "until" as const, until: NOW + 40 * 86_400_000 } };
+    mocks.changes = [change({ id: "new", ...open, createdAt: NOW - 86_400_000 }), change({ id: "both", ...open, createdAt: NOW - 29 * 86_400_000 })];
+    mocks.older = [change({ id: "both", ...open, createdAt: NOW - 29 * 86_400_000 }), change({ id: "old", ...open, createdAt: NOW - 45 * 86_400_000 })];
+    await show();
+    const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
+    const undos = [...recent.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label") === "Undo Resume waiting email");
+    expect(undos).toHaveLength(3);
+    for (const [index, id] of ["new", "both", "old"].entries()) {
+      await act(async () => undos[index].click());
+      expect(mocks.prepareUndo).toHaveBeenLastCalledWith({ changeId: id });
+    }
   });
 
   it("badges: done, undone, no undo, and the undecided ones", () => {

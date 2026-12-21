@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.stubEnv('AI_API_KEY', 'test-key');
   vi.stubEnv('ASK_AI_ENABLED', '1');
 });
-afterEach(() => { clock.restore(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { clock.restore(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function setup() {
   const t = createHarness(convexTest);
@@ -626,6 +626,8 @@ describe('Ask AI chat turn: malformed calls, budgets and switches', () => {
   });
 
   it('gives AI cards their own budget of 6 an hour, so the Tasks menu keeps its own', async () => {
+    // The rate limiter starts each window at a random point; pin it so the 7th card always falls in the same window.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const { t, owner } = await setup();
     let threadId: Id<'staffAssistantThreads'> | undefined;
     for (let i = 0; i < 6; i++) {

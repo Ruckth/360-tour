@@ -2415,7 +2415,9 @@
         "cost_change_pending": "Un cambio di metodo è già in attesa di iniziare. Annullalo prima o aspetta che inizi.",
         "same_cost_method": "L’azienda usa già questo metodo da quel mese.",
         "cost_change_started": "Questo cambio è già iniziato, quindi non si può più annullare.",
-        "typed_not_given": "Scrivi prima tu il valore nella chat. L’IA usa solo i valori che le hai dato."
+        "typed_not_given": "Scrivi prima tu il valore nella chat. L’IA usa solo i valori che le hai dato.",
+        "cost_start_too_far": "Un nuovo metodo di costo può iniziare al massimo tra 12 mesi. Scegli un mese entro i prossimi 12.",
+        "undo_chain_too_long": "Questa modifica è stata annullata e ripristinata troppe volte. Rifalla a mano."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."

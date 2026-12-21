@@ -1,8 +1,7 @@
 import { internal } from '../../_generated/api';
-import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { methodAt, type CostMethod } from '../../shared/commerce/stockCost';
+import { costChangeStarts, methodAt, type CostMethod } from '../../shared/commerce/stockCost';
 import type { RecordOrigin } from '../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../shared/time';
 import type { CommerceSettings } from '../validators';
@@ -33,8 +32,8 @@ export const stockCostingAudit: AuditValues = {
   },
 };
 
-/** Why a change can't be recorded now. `past` and `not_month_start` are one refusal for the operator command. */
-export type CostChangeProblem = 'not_started' | 'past' | 'not_month_start' | 'pending' | 'same_method';
+/** Why a change can't be recorded now. `past`, `not_month_start` and `too_far` are one refusal for the operator command. */
+export type CostChangeProblem = 'not_started' | 'past' | 'not_month_start' | 'too_far' | 'pending' | 'same_method';
 
 /** The company's cost setting, for a read-only check (an Ask AI preview): one settings document. */
 export async function readStockCosting(ctx: Pick<QueryCtx, 'db'>): Promise<Costing | undefined> {
@@ -48,13 +47,15 @@ export function pendingCostChange(costing: Costing | undefined, now: number): Co
 
 /**
  * Whether the company can move to `to` from `effectiveAt`: valuation has started, the date is resort midnight on the
- * 1st of a future month, no other change is waiting, and the method in effect then is a different one. Pure.
+ * 1st of one of the next 12 months (costChangeStarts), no other change is waiting, and the method in effect then is a
+ * different one. Pure.
  */
 export function costChangeProblem(costing: Costing | undefined, args: { to: CostMethod; effectiveAt: number }, now: number): CostChangeProblem | null {
   if (costing?.startedAt === undefined) return 'not_started';
   if (!Number.isSafeInteger(args.effectiveAt) || args.effectiveAt <= now) return 'past';
   const day = resortLocalParts(args.effectiveAt).date;
   if (!day.endsWith('-01') || resortMidnight(day) !== args.effectiveAt) return 'not_month_start';
+  if (!costChangeStarts(resortLocalParts(now).date).includes(day)) return 'too_far';
   if (pendingCostChange(costing, now)) return 'pending';
   if (methodAt(costing, args.effectiveAt) === args.to) return 'same_method';
   return null;
@@ -64,6 +65,7 @@ const PROBLEM_REFUSALS: Record<CostChangeProblem, [string, string]> = {
   not_started: ['STOCK_VALUATION_NOT_STARTED', 'Valuation has not started.'],
   past: ['INVALID_EFFECTIVE_DATE', 'A method change takes effect at the start of a future month.'],
   not_month_start: ['INVALID_EFFECTIVE_DATE', 'A method change takes effect at the start of a future month.'],
+  too_far: ['INVALID_EFFECTIVE_DATE', 'A method change takes effect at the start of one of the next 12 months.'],
   pending: ['STOCK_COSTING_CHANGE_PENDING', 'A method change is already waiting to take effect.'],
   same_method: ['SETTINGS_UNCHANGED', 'The company already uses this method.'],
 };
@@ -107,7 +109,7 @@ export async function changeCostMethod(ctx: MutationCtx, actor: StaffActor, args
     // Scheduled here, inside the edit's own transaction, so its id can be saved on the change; a refusal after this
     // point rolls the job back with everything else, and a replay never reaches it.
     const mergeJobId = await ctx.scheduler.runAt(args.effectiveAt, internal.commerce.stockValuation.mergeMethod, { cursor: null });
-    recorded = { from, to: args.to, effectiveAt: args.effectiveAt, approvalRef, reason, by: actor.email, at: now, mergeJobId };
+    recorded = { from, to: args.to, effectiveAt: args.effectiveAt, approvalRef, reason, by: actor.email, at: now, mergeJobId, ...(origin ? { origin } : {}) };
     return { stockCosting: { ...costing!, ...current.stockCosting, changes: [...current.stockCosting?.changes ?? [], recorded] } };
   }, undefined, stockCostingAudit);
   return { ...receipt, change: recorded ?? null };
@@ -149,7 +151,7 @@ export async function cancelCostMethodChange(ctx: MutationCtx, actor: StaffActor
   const pendingJobId = pendingCostChange(costing, now)?.mergeJobId;
   const job = pendingJobId && await ctx.db.system.get('_scheduled_functions', pendingJobId);
   if (job && job.state.kind !== 'pending' && job.state.kind !== 'canceled') stockError(...STARTED);
-  let mergeJobId: Id<'_scheduled_functions'> | undefined;
+  let cancelled: CostChange | undefined;
   const receipt = await editCommerceSettings(ctx, actor, {
     kind: 'updateSettings', expectedRevision: settings.revision, clientKey,
     // A fixed reason History translates; the approval reference stays in the input.
@@ -158,13 +160,12 @@ export async function cancelCostMethodChange(ctx: MutationCtx, actor: StaffActor
     ...(origin ? { origin } : {}),
   }, async current => {
     const changes = current.stockCosting?.changes ?? [];
-    const cancelled = changes.find(change => change.effectiveAt === ref.effectiveAt && change.approvalRef === ref.approvalRef && change.to === ref.to);
-    mergeJobId = cancelled?.mergeJobId;
+    cancelled = changes.find(change => change.effectiveAt === ref.effectiveAt && change.approvalRef === ref.approvalRef && change.to === ref.to);
     return { stockCosting: { ...costing!, ...current.stockCosting, changes: changes.filter(change => change !== cancelled) } };
   }, async () => {
     // Checked above: the job is still waiting (or was cancelled already, or is gone), so only a waiting one is cancelled.
-    const waiting = mergeJobId && await ctx.db.system.get('_scheduled_functions', mergeJobId);
+    const waiting = cancelled?.mergeJobId && await ctx.db.system.get('_scheduled_functions', cancelled.mergeJobId);
     if (waiting && waiting.state.kind === 'pending') await ctx.scheduler.cancel(waiting._id);
   }, stockCostingAudit);
-  return { ...receipt, mergeJobId: mergeJobId ?? null };
+  return { ...receipt, cancelled: cancelled ?? null };
 }

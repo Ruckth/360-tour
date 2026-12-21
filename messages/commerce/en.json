@@ -2415,7 +2415,9 @@
         "cost_change_pending": "A cost method change is already waiting to start. Undo it first, or wait until it starts.",
         "same_cost_method": "The company already uses this method from that month.",
         "cost_change_started": "This change has already started, so it can no longer be undone.",
-        "typed_not_given": "Write it in the chat yourself first. The AI only uses a value you gave it."
+        "typed_not_given": "Write it in the chat yourself first. The AI only uses a value you gave it.",
+        "cost_start_too_far": "A new cost method can start at most 12 months ahead. Pick a month within the next 12.",
+        "undo_chain_too_long": "This change was undone and put back too many times. Make it again by hand instead."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

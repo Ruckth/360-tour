@@ -55,20 +55,23 @@ function typedSpec(change: Doc<'staffTaskChanges'>) {
   return { labelKey, expected, ...(task?.impact === 'high' && task.typedFromOwner ? { hideHint: true as const } : {}) };
 }
 
-/** How many open-undo changes past the 30-day list are read at most (at most one cost change waits at a time). */
+/** How many open-undo changes of each kind are read at most (at most one cost change waits at a time). */
 const OPEN_UNDO_SCAN = 20;
 
 /**
- * Changes older than the 30-day list whose own undo limit is still ahead (a cost method change waits up to a year
- * to start, and stays undoable until then), newest first. The list and list_recent_changes add them, so such a change
- * never drops out of reach while its Undo still works. An index range on `undoUntil > now`, then the shared undo rule's
- * status checks in code (an undone change has its undoUntil cleared already).
+ * Changes whose own undo limit reaches past the 30-day list and is still ahead (a cost method change waits up to a year
+ * to start, and stays undoable until then), newest first. The list and list_recent_changes add them, removing any they
+ * already show by id, so such a change never drops out of reach while its Undo still works. Two index ranges on
+ * `undoUntil > now`: changes in place first, then open redos, each bounded on its own so redos left open never hide the
+ * waiting change. No 30-day cut here: a cached query does not re-run as the clock moves, so the callers de-duplicate
+ * instead. `now` only drops a change whose limit has passed; a page left open keeps showing it until the next re-run,
+ * and the browser's own undo rule (its clock) hides its Undo meanwhile.
  */
 export async function openUndosPastWindow(ctx: QueryCtx, now: number) {
-  const rows = await ctx.db.query('staffTaskChanges').withIndex('by_undoUntil', q => q.gt('undoUntil', now)).take(OPEN_UNDO_SCAN);
-  return rows
-    .filter(row => row.createdAt < now - UNDO_WINDOW_MS && effectiveStatus(row, now) === 'confirmed')
-    .sort((a, b) => b.createdAt - a.createdAt);
+  const read = (undoPutsBack: true | undefined) => ctx.db.query('staffTaskChanges')
+    .withIndex('by_undoPutsBack_and_undoUntil', q => q.eq('undoPutsBack', undoPutsBack).gt('undoUntil', now)).take(OPEN_UNDO_SCAN);
+  const rows = [...await read(undefined), ...await read(true)];
+  return rows.filter(row => effectiveStatus(row, now) === 'confirmed').sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /**
@@ -178,8 +181,8 @@ export const recent = staffQuery({
 });
 
 /**
- * Older than the 30-day list but still undoable (openUndosPastWindow): the page shows them after the list, so a waiting
- * cost method change stays reachable until it starts. Every one is older than every row `recent` returns.
+ * Still undoable past the 30-day list (openUndosPastWindow): the page merges them into the list by id, so a waiting cost
+ * method change stays reachable until it starts. Some may also be in `recent` (newer than 30 days); the browser keeps one.
  */
 export const openPastWindow = staffQuery({
   capability: 'manageTeam',

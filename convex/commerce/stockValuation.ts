@@ -4,6 +4,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { findStaffGrantByEmail, internalMutation, staffCapabilities, staffMutation, staffQuery, type StaffActor } from '../auth/model';
+import { closeUndo } from '../concierge/model';
 import { budgetPage } from '../lib/readBudget';
 import { type PurchasePack } from '../shared/commerce/stock';
 import { methodAt, movementValue, stockCostMethod, type CostMethod } from '../shared/commerce/stockCost';
@@ -301,15 +302,20 @@ export const changeMethod = internalMutation({
   returns: v.null(),
   handler: async (ctx, { ownerEmail, ...args }) => {
     const actor = await operatorOwner(ctx, ownerEmail);
-    // The operator's own request key, as before: the same approval reference replays its first receipt.
-    await changeCostMethod(ctx, actor, args, { clientKey: `stock-costing-change:${args.approvalRef.trim()}` });
+    // The operator's own request key: the approval reference and the settings revision it starts from. Running the same
+    // command again after it recorded the change starts from a newer revision and is refused as already waiting
+    // (STOCK_COSTING_CHANGE_PENDING), so it never records twice; after a cancel (another newer revision), the same
+    // reference can be recorded again. Ask AI uses ask-ai:<changeId> instead (tasks/changeCostMethod.ts).
+    const { revision } = await readCommerceSettings(ctx);
+    await changeCostMethod(ctx, actor, args, { clientKey: `stock-costing-change:${args.approvalRef.trim()}:r${revision}` });
     return null;
   },
 });
 
 /**
  * Operator-only: takes back a method change that is still waiting to start (recorded by changeMethod or by Ask AI), with
- * its scheduled merge. Name it by its method, start and approval reference. Refused once it has started.
+ * its scheduled merge. Name it by its method, start and approval reference. Refused once it has started. When Ask AI
+ * recorded it, that change's Undo is closed too (concierge closeUndo), so the page and the AI stop offering it.
  */
 export const cancelMethodChange = internalMutation({
   args: { ownerEmail: v.string(), to: stockCostMethod, effectiveAt: v.number(), approvalRef: v.string() },
@@ -318,7 +324,8 @@ export const cancelMethodChange = internalMutation({
     const actor = await operatorOwner(ctx, ownerEmail);
     // A key per cancel run, so a cancel, a redo and a second cancel of the same change are each their own edit. Running
     // it again once nothing waits is refused (STOCK_COSTING_CHANGE_NOT_PENDING) before any write.
-    await cancelCostMethodChange(ctx, actor, { ...ref, approvalRef: ref.approvalRef.trim() }, { clientKey: `stock-costing-cancel:${Date.now()}` });
+    const { cancelled } = await cancelCostMethodChange(ctx, actor, { ...ref, approvalRef: ref.approvalRef.trim() }, { clientKey: `stock-costing-cancel:${Date.now()}` });
+    if (cancelled?.origin?.via === 'askAi') await closeUndo(ctx, cancelled.origin.changeId);
     return null;
   },
 });

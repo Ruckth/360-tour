@@ -146,9 +146,10 @@ export const recentChanges = internalQuery({
       if (ran(row, now)) shown.push(row);
       if (shown.length === RECENT_SHOWN) break;
     }
-    // Past the 30 days but still undoable (a cost method change waiting to start): always listed, after the rest.
+    // Still undoable past the 30 days (a cost method change waiting to start): always listed, after the rest, once.
+    const listed = new Set(shown.map(row => row._id));
     for (const row of await openUndosPastWindow(ctx, now)) {
-      if (everyone || row.requesterTokenIdentifier === actor.tokenIdentifier) shown.push(row);
+      if (!listed.has(row._id) && (everyone || row.requesterTokenIdentifier === actor.tokenIdentifier)) shown.push(row);
     }
     const nameOf = nameLookup(ctx);
     const chainOf = undoChainLookup(ctx, shown);

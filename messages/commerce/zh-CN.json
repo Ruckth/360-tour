@@ -2415,7 +2415,9 @@
         "cost_change_pending": "已有一项计价方法变更在等待开始。请先撤销它，或等它开始。",
         "same_cost_method": "公司从该月起已在使用此方法。",
         "cost_change_started": "此变更已经开始，无法再撤销。",
-        "typed_not_given": "请先在聊天中亲自写出这个值。AI 只使用你提供的值。"
+        "typed_not_given": "请先在聊天中亲自写出这个值。AI 只使用你提供的值。",
+        "cost_start_too_far": "新的计价方法最多只能在 12 个月后开始。请选择未来 12 个月内的月份。",
+        "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

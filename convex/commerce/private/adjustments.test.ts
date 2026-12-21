@@ -272,6 +272,8 @@ it('enforces required reasons, Other text, reason length and the row byte limit'
   for (const edits of [
     { reasonCode: '' }, { reasonCode: 'unknown' }, { reasonCode: 'received' },
     { reasonCode: 'other', reasonText: '   ' }, { reasonText: 'a'.repeat(501) },
+    // A reason only the server writes on a settings edit (a cost method change cancelled before it starts).
+    { reasonCode: 'cancelledBeforeStart' },
   ]) {
     await expect(manager.run(async ctx => adjust(ctx, await requireStaff(ctx, 'checkout'), command(voucherId, edits), voucherWriter)))
       .rejects.toMatchObject({ data: { code: 'INVALID_ADJUSTMENT_REASON' } });

@@ -30,6 +30,7 @@ const REFUSALS: Record<CostChangeProblem, [string, string]> = {
   not_started: ['valuation_not_started', 'Stock valuation has not started, so there is no cost method to change yet.'],
   past: ['cost_start_passed', 'That month has already started. Pick a month that has not started yet.'],
   not_month_start: ['cost_start_not_month_start', 'A new cost method starts on the 1st of a month. Pick the 1st.'],
+  too_far: ['cost_start_too_far', 'A new cost method can start at most 12 months ahead. Pick a month within the next 12.'],
   pending: ['cost_change_pending', 'A cost method change is already waiting to start. Undo it first, or wait until it starts.'],
   same_method: ['same_cost_method', 'The company already uses this method from that month.'],
 };

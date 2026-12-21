@@ -2,6 +2,7 @@ import { v, type Infer } from 'convex/values';
 import { commerceTermsFields } from '../shared/commerce/validators';
 import { stockSellMode } from '../shared/commerce/stock';
 import { stockCostMethod } from '../shared/commerce/stockCost';
+import { recordOrigin } from '../shared/staffTasks';
 
 export {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTarget, adjustmentTargets,
@@ -141,6 +142,8 @@ export const commerceSettingsFields = {
       from: stockCostMethod, to: stockCostMethod, effectiveAt: v.number(),
       approvalRef: v.string(), reason: v.string(), by: v.string(), at: v.number(),
       mergeJobId: v.optional(v.id('_scheduled_functions')),
+      // The Ask AI change that recorded it, so an operator cancel can close that change's Undo.
+      origin: v.optional(recordOrigin),
     }))),
   })),
 };

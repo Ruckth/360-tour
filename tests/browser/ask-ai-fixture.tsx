@@ -289,7 +289,7 @@ registerFixtureFunctions({
       if (editOf) settle(editOf, "replaced");
       const card = { createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null };
       store.push(request?.kind === costTask.kind
-        ? makeCost({ ...card, args: request.args, rows: costRows("fifo", request.args.method, request.args.approvalRef), typed: { fieldKey: "approvalRef", expected: request.args.approvalRef } })
+        ? makeCost({ ...card, args: request.args, rows: costRows("fifo", request.args.method, request.args.approvalRef), typed: { fieldKey: "approvalRef", expected: request.args.approvalRef, hideHint: true } })
         : make(card));
       return { changeId: store.at(-1)!.id };
     },

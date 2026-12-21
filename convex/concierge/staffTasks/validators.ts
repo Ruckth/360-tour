@@ -111,10 +111,16 @@ export const staffTaskChangeFields = {
   progress: v.optional(changeProgress),
   undo: v.optional(staffTaskUndo),
   /**
-   * The undo payload's own limit (`undo.until`), copied here while that undo is open so `by_undoUntil` finds it after
-   * the 30-day list has moved past it; cleared when the change is undone.
+   * The undo payload's own limit (`undo.until`), copied here only when it reaches past the 30-day list (more than 30 days
+   * after the run), so `by_undoPutsBack_and_undoUntil` finds it while it is open; cleared when the change is undone or
+   * its undo is closed (closeUndo).
    */
   undoUntil: v.optional(v.number()),
+  /**
+   * Set on a change that took another one off (an undo): its own undo puts that change back (a redo). The open-undo
+   * read lists changes whose effect is in place first, so redos left open can never crowd them out.
+   */
+  undoPutsBack: v.optional(v.literal(true)),
   undoOf: v.optional(v.id('staffTaskChanges')),
   undoneBy: v.optional(v.id('staffTaskChanges')),
   replacedBy: v.optional(v.id('staffTaskChanges')),
