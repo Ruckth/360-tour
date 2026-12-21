@@ -6,7 +6,7 @@ import { maskContact } from '../../shared/phone';
 import { tierValidator } from '../../shared/customerValue';
 import { tagColorValidator } from '../../shared/customerTags';
 import { lastUsableAt } from '../../shared/commerce/validity';
-import { resortMidnight } from '../../shared/time';
+import { resortMidnight, resortTodayIso } from '../../shared/time';
 import type { CustomerLens } from '../../shared/customerLens';
 import { ReadBudgetExceeded } from '../../lib/readBudget';
 import { valueSummary } from './customerValue';
@@ -177,8 +177,24 @@ async function usableBalances(ctx: QueryCtx, customer: Doc<'customers'>, owners:
 	return { credit, creditMerging: merging && credit !== null, packages: packages.slice(0, QUICK_ROWS * 2) };
 }
 
-/** The quick view of `customer` for `staff`, each section only when its lens flag is on. `today`: the caller's resort date. */
-export async function readQuickView(ctx: QueryCtx, customer: Doc<'customers'>, staff: StaffActor, lens: CustomerLens, today: string): Promise<QuickView> {
+const DAY = 86_400_000;
+
+/**
+ * The resort date the quick view reads for: the caller's, held within one day of the server's resort
+ * date at `now` (a till's clock may be off by a little, never by more), so a tampered date can't
+ * reach past stays, visits or bills.
+ */
+export function quickViewDate(asked: string, now: number) {
+	const earliest = resortTodayIso(now - DAY);
+	const latest = resortTodayIso(now + DAY);
+	return asked < earliest ? earliest : asked > latest ? latest : asked;
+}
+
+/**
+ * The quick view of `customer` for `staff`, each section only when its lens flag is on. `today`: the
+ * resort date (quickViewDate); `now`: the server time packages must be usable at.
+ */
+export async function readQuickView(ctx: QueryCtx, customer: Doc<'customers'>, staff: StaffActor, lens: CustomerLens, today: string, now: number): Promise<QuickView> {
 	if (customer.mergedInto) return { status: 'merged', name: customer.name, keptId: await keptProfile(ctx, customer) };
 	if (customer.archivedAt) return { status: 'archived', name: customer.name };
 	let partial = false;
@@ -206,7 +222,7 @@ export async function readQuickView(ctx: QueryCtx, customer: Doc<'customers'>, s
 		stays: lens.quickStays ? await currentStays(ctx, customer._id, today, cut) : null,
 		visits: lens.quickStays ? await openVisits(ctx, owners, midnight, cut) : null,
 		bills: null,
-		balances: lens.quickBalances ? await usableBalances(ctx, customer, owners, staff, midnight, cut) : null,
+		balances: lens.quickBalances ? await usableBalances(ctx, customer, owners, staff, now, cut) : null,
 		partial: false,
 	};
 	if (lens.quickDue) {

@@ -122,12 +122,11 @@ async function setup(options: { credit?: boolean } = {}) {
 		await insertFixture(ctx, 'orderLines', { orderId, kind: 'extra', name: 'Water', qty: 1, unitPrice: amount, currency: 'THB', createdAt: 2 });
 		return orderId;
 	};
-	const grant = async (ctx: MutationCtx, left: number, atBranch: Id<'branches'>, name: string) => {
+	const grant = async (ctx: MutationCtx, left: number, atBranch: Id<'branches'>, name: string, expiresAt = Date.now() + 90 * DAY) => {
 		const orderId = await receipt(ctx, 500000);
 		const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'package', name, qty: 1, unitPrice: 500000, currency: 'THB', createdAt: 1 });
 		const packageId = await ctx.db.insert('packages', { name, status: 'active', sort: 0, revision: 0 });
 		const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name, price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
-		const expiresAt = Date.now() + 90 * DAY;
 		return ctx.db.insert('sessionGrants', {
 			ownerId: customerId, packageVersionId, branchId: atBranch, orderId, lineId, contentKey: 'massage', total: 5, used: 5 - left, paidUnits: left, goodwillUnits: 0,
 			paidShare: 500000, returnedUnits: 0, expiresAt, issuedTerms: { expiresAt, serviceIds: [], allowTransfer: true }, settingsRevision, terms, revision: 1, grantServiceIds: [],
@@ -137,7 +136,7 @@ async function setup(options: { credit?: boolean } = {}) {
 		faceValue: 0, paidBalance, goodwillBalance: 0, issuedExpiresAt: null, effectiveExpiresAt: null, status: 'active',
 		branchId: atBranch, customerId, source: { kind: 'credit' }, revision: 0, settingsRevision, terms,
 	});
-	const quick = (client: typeof owner, id: Id<'customers'> = customerId) => client.query(api.pos.customers.customerQuickView, { customerId: id, today: TODAY });
+	const quick = (client: typeof owner, id: Id<'customers'> = customerId, today = TODAY) => client.query(api.pos.customers.customerQuickView, { customerId: id, today });
 	return { t, owner, manager, cashier, stranger, branchId, otherBranchId, customerId, stay, visit, receipt, bill, grant, credit, quick };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -235,6 +234,44 @@ describe('pos.customers.customerQuickView: allowed fields only', () => {
 	});
 });
 
+describe('pos.customers.customerQuickView: dates and branches the server decides', () => {
+	it('holds a tampered date to within a day of the server, so past stays, visits and ended packages stay out', async () => {
+		const s = await setup();
+		await s.t.run(async ctx => {
+			await s.stay(ctx, day(-30), day(-28));
+			await s.visit(ctx, Date.now() - 29 * DAY);
+			// Ended a few hours ago: usable at resort midnight, not now.
+			await s.grant(ctx, 2, s.branchId, 'Ended spa', Date.now() - 60_000);
+			await s.stay(ctx, day(3), day(5));
+		});
+		const honest = await s.quick(s.cashier);
+		for (const tampered of [day(-29), '2000-01-01', day(400)]) {
+			const view = await s.quick(s.cashier, s.customerId, tampered);
+			expect(view, tampered).toEqual(honest);
+		}
+		expect(honest).toMatchObject({ stays: [{ checkIn: day(3) }], visits: [], balances: { packages: [] } });
+		// A till a day out (clock just past midnight) still reads its own date.
+		expect(await s.quick(s.cashier, s.customerId, day(1))).toMatchObject({ stays: [{ checkIn: day(3) }] });
+	});
+
+	it("leaves out a bill held only by another branch's credit, as Checkout won't open it at this till", async () => {
+		const s = await setup();
+		await s.t.run(async ctx => {
+			await s.bill(ctx, 1000);
+			await s.bill(ctx, 3000, { creditBranchId: s.otherBranchId });
+			await s.bill(ctx, 4000, { creditBranchId: s.branchId });
+		});
+		const view = await s.quick(s.cashier);
+		walk(view);
+		expect(view).toMatchObject({ status: 'active' });
+		if (view?.status !== 'active') return;
+		expect(view.bills?.map(bill => bill.due).sort()).toEqual([1000, 4000]);
+		const owner = await s.quick(s.owner);
+		if (owner?.status !== 'active') throw new Error('expected an active view');
+		expect(owner.bills?.map(bill => bill.due).sort()).toEqual([1000, 3000, 4000]);
+	});
+});
+
 describe('pos.customers.customerQuickView: access', () => {
 	it('is for desk staff only: no grant and signed out are refused, and getCustomer stays closed to cashiers', async () => {
 		const s = await setup();
@@ -280,5 +317,18 @@ describe('front desk tags (D1)', () => {
 		expect(await s.quick(s.cashier)).toMatchObject({ tags: [] });
 		await expect(s.cashier.mutation(api.pos.customerTags.createTag, { name: 'Desk made', color: 'teal' })).rejects.toThrow(COMPANY_WIDE);
 		await expect(s.cashier.mutation(api.pos.customerTags.createTag, { name: 'Desk made', color: 'teal', customerId: s.customerId })).rejects.toThrow(COMPANY_WIDE);
+	});
+
+	it('gives front desk the active list without customer counts, and refuses them the archived list', async () => {
+		const s = await setup();
+		const tagId = await s.owner.mutation(api.pos.customerTags.createTag, { name: 'Late check-out', color: 'blue' });
+		await s.owner.mutation(api.pos.customerTags.addTag, { customerId: s.customerId, tagId });
+		for (const client of [s.cashier, s.manager]) {
+			const listed = await client.query(api.pos.customerTags.listTags, {});
+			expect(listed).toEqual([{ _id: tagId, name: 'Late check-out', color: 'blue', archived: false, mergingInto: null }]);
+			await expect(client.query(api.pos.customerTags.listTags, { archived: true })).rejects.toThrow(COMPANY_WIDE);
+		}
+		expect(await s.owner.query(api.pos.customerTags.listTags, {})).toEqual([expect.objectContaining({ _id: tagId, customers: 1 })]);
+		expect(await s.owner.query(api.pos.customerTags.listTags, { archived: true })).toEqual([]);
 	});
 });

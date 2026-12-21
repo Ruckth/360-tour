@@ -429,7 +429,7 @@ describe('customer merge and tags', () => {
 		expect(timeline.events.find(event => event.kind === 'profile' && event.change === 'tags_not_moved')).toMatchObject({ tags: (row.after.tags as { name: string }[]).map(item => item.name) });
 		// Counts follow: every tag is on exactly the customers that carry it.
 		const counts = (await s.owner.query(api.pos.customerTags.listTags, {})).map(item => item.customers);
-		expect(counts.reduce((sum, count) => sum + count, 0)).toBe(TAGS_PER_CUSTOMER);
+		expect(counts.reduce((sum: number, count) => sum + (count ?? 0), 0)).toBe(TAGS_PER_CUSTOMER);
 	});
 
 	it('resumes the tags stage in a later batch against the shrinking source index', async () => {
@@ -464,9 +464,12 @@ describe('customer merge and tags', () => {
 		await expect(s.merge(tagged, kept, s.manager)).resolves.toMatchObject({ replayed: false });
 		await s.t.finishAllScheduledFunctions(vi.runAllTimers);
 		expect(await s.tagsOf(kept)).toEqual(['Honeymoon']);
-		// Other Customers data keeps its rule: a profile with a birthday still needs an owner.
+		// Other Customers data keeps its rule: a profile with a birthday still needs an owner, tags or not.
 		const [born, other] = [await s.customer('Mia born'), await s.customer('Mia other')];
 		await s.t.run(ctx => ctx.db.patch(born, { birthday: '01-24' }));
 		await expect(s.merge(born, other, s.manager)).rejects.toThrow('This merge needs an owner.');
+		await s.add(born, await s.tag('Anniversary'));
+		await expect(s.merge(born, other, s.manager)).rejects.toThrow('This merge needs an owner.');
+		expect(await s.tagsOf(born)).toEqual(['Anniversary']);
 	});
 });

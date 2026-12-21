@@ -217,15 +217,23 @@ describe("ManageTags", () => {
   const renderPage = () => act(async () => root.render(createElement(ManageTags)));
   const field = (label: string) => [...document.querySelectorAll<HTMLInputElement>("input")].find((input) => input.labels?.[0]?.textContent === label)!;
 
-  it("lists tags with counts, read-only without tagsManage", async () => {
+  it("is for those who shape the list: front desk (tags to see and edit, PR 6) gets the refusal, not a read-only list", async () => {
     state.lens = { tagsView: true, tagsEdit: true, tagsManage: false };
+    state.archivedTags = [tag("t8", "Old promo", { archived: true, customers: 4 })];
+    await renderPage();
+    expect(document.body.textContent).toContain("Your role can't open customer tags.");
+    expect(document.body.textContent).not.toContain("Honeymoon");
+    expect(document.body.textContent).not.toContain("Old promo");
+    expect(document.body.textContent).not.toContain("New tag");
+  });
+
+  it("lists tags with counts for staff who manage tags", async () => {
+    state.lens = { tagsView: true, tagsEdit: true, tagsManage: true };
     state.archivedTags = [tag("t8", "Old promo", { archived: true, customers: 4 })];
     await renderPage();
     expect(document.body.textContent).toContain("Honeymoon1 customer");
     expect(document.body.textContent).toContain("Merging into Corporate…");
     expect(document.body.textContent).toContain("Old promo (archived)4 customers");
-    expect(document.body.textContent).not.toContain("New tag");
-    expect(document.querySelector('button[aria-label^="Actions for tag"]')).toBeNull();
   });
 
   it("adds a tag with a colour and restores an archived one for staff who manage tags", async () => {

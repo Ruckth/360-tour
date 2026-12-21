@@ -23,7 +23,7 @@ import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
-import { quickViewValidator, readQuickView } from './private/customerQuickView';
+import { quickViewDate, quickViewValidator, readQuickView } from './private/customerQuickView';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -232,7 +232,9 @@ export const searchCustomers = staffQuery({
  */
 export const customerQuickView = staffQuery({
 	capability: 'checkout',
-	// `today`: the caller's resort date, which stays, visits, bills and package ends are read for.
+	// `today`: the caller's resort date, which stays, visits and bills are read for. It only keys the
+	// subscription so the view moves on at resort midnight: it is held within a day of the server's date
+	// (a till's clock may be a little off), so an old date can't page through past stays or packages.
 	args: { customerId: v.id('customers'), today: v.string() },
 	returns: quickViewValidator,
 	handler: async (ctx, args) => {
@@ -240,7 +242,8 @@ export const customerQuickView = staffQuery({
 		if (!isCalendarDate(args.today)) throw new ConvexError('Invalid date');
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return null;
-		return await readQuickView(ctx, customer, ctx.staff, staffCustomerLens(ctx.staff), args.today);
+		const now = Date.now();
+		return await readQuickView(ctx, customer, ctx.staff, staffCustomerLens(ctx.staff), quickViewDate(args.today, now), now);
 	}
 });
 
