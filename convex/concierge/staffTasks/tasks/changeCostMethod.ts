@@ -1,9 +1,8 @@
 import { v } from 'convex/values';
+import { cancelCostMethodChange, changeCostMethod, costChangeProblem, findWaiting, readStockCosting, type CostChangeProblem } from '../../../commerce/model';
 import {
-  APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, cancelCostMethodChange, changeCostMethod, costCancelProblem, costChangeProblem, readStockCosting,
-  type CostChangeProblem,
-} from '../../../commerce/model';
-import { methodAt, stockCostMethod, type CostMethod } from '../../../shared/commerce/stockCost';
+  COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, stockCostMethod, type CostMethod,
+} from '../../../shared/commerce/stockCost';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow, RecordOrigin } from '../../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../../shared/time';
@@ -49,11 +48,11 @@ function cleanText(value: string, max: number, field: string) {
   return text;
 }
 
+/** The method the company moves from, or the task's refusal when the change can't be recorded now. */
 async function checkChange(ctx: TaskReadCtx, to: CostMethod, effectiveAt: number) {
-  const costing = await readStockCosting(ctx);
-  const problem = costChangeProblem(costing, { to, effectiveAt }, Date.now());
-  if (problem) refuse(...REFUSALS[problem]);
-  return methodAt(costing!, effectiveAt);
+  const check = costChangeProblem(await readStockCosting(ctx), { to, effectiveAt }, Date.now());
+  if ('problem' in check) refuse(...REFUSALS[check.problem]);
+  return check.from;
 }
 
 /** The card's rows: the method from → to, the resort day it starts, and the approval reference. Values only, no sentences. */
@@ -77,7 +76,14 @@ const cancelRows = (stays: CostMethod, to: CostMethod, effectiveAt: number, appr
 /** What a run did, without repeating the card: the change is now waiting to start, or was taken back. */
 const outcomeRows = (waiting: boolean): CardRow[] => [{ label: 'costChange', value: { type: 'state', on: waiting } }];
 
-const origin = (changeId: RecordOrigin['changeId']): RecordOrigin => ({ via: 'askAi', changeId });
+/** How every write of this task is keyed and recorded: by the Ask AI change that runs it, as its origin. */
+const writeOptions = (changeId: RecordOrigin['changeId']) => ({ clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } satisfies RecordOrigin });
+
+/** The change a fresh request key recorded. A replay records nothing, which ask-ai:<changeId> (used once) never does. */
+function recorded<Change>(result: { change: Change | null }): Change {
+  if (!result.change) throw new Error('A new Ask AI request key replayed a cost method change'); // invariant-only: ask-ai:<changeId> is used once
+  return result.change;
+}
 
 function costUndo(undo: StaffTaskUndo): CostUndo {
   if (undo.type !== 'costMethodChange') refuse('changed_since', 'This undo does not match the change. Check Stock › Valuation by hand.');
@@ -114,7 +120,7 @@ export const changeCostMethodTask = defineStaffTask({
   async preview(ctx, _actor, args) {
     const effectiveAt = dayStart(args.startDate);
     if (effectiveAt === null) refuse('invalid_args', 'Enter the start as a date, YYYY-MM-DD.');
-    const approvalRef = cleanText(args.approvalRef, APPROVAL_REF_MAX, 'approval reference');
+    const approvalRef = cleanText(args.approvalRef, COST_CHANGE_APPROVAL_REF_MAX, 'approval reference');
     cleanText(args.reason, COST_CHANGE_REASON_MAX, 'reason');
     const from = await checkChange(ctx, args.method, effectiveAt);
     return { rows: changeRows(from, args.method, effectiveAt, approvalRef), expect: { from, to: args.method, effectiveAt }, undoUntil: effectiveAt };
@@ -122,9 +128,8 @@ export const changeCostMethodTask = defineStaffTask({
   async run(ctx, actor, args, _expect, { changeId }) {
     // Confirm re-ran the preview first, so the day is valid and the change can still be recorded.
     const effectiveAt = dayStart(args.startDate)!;
-    const { change } = await changeCostMethod(ctx, actor, { to: args.method, effectiveAt, approvalRef: args.approvalRef, reason: args.reason },
-      { clientKey: `ask-ai:${changeId}`, origin: origin(changeId) });
-    if (!change) throw new Error('A new Ask AI request key replayed a cost method change'); // invariant-only: ask-ai:<changeId> is used once
+    const change = recorded(await changeCostMethod(ctx, actor, { to: args.method, effectiveAt, approvalRef: args.approvalRef, reason: args.reason },
+      writeOptions(changeId)));
     return {
       result: { rows: outcomeRows(true) },
       undo: {
@@ -138,9 +143,11 @@ export const changeCostMethodTask = defineStaffTask({
       const undo = costUndo(payload);
       const { to, effectiveAt, approvalRef } = undo;
       if (undo.action === 'cancel') {
-        const problem = costCancelProblem(await readStockCosting(ctx), { to, effectiveAt, approvalRef }, Date.now());
-        if (problem === 'started') refuse(...STARTED);
-        if (problem) refuse('changed_since', 'The waiting cost method change is no longer this one. Check Stock › Valuation.');
+        const found = findWaiting(await readStockCosting(ctx), { to, effectiveAt, approvalRef }, Date.now());
+        if ('problem' in found) {
+          if (found.problem === 'started') refuse(...STARTED);
+          refuse('changed_since', 'The waiting cost method change is no longer this one. Check Stock › Valuation.');
+        }
         // Undoing it: from that day the method stays what it is, instead of moving to `to`.
         return { rows: cancelRows(undo.from, to, effectiveAt, approvalRef), expect: { action: 'cancel', to, effectiveAt, approvalRef } };
       }
@@ -151,13 +158,11 @@ export const changeCostMethodTask = defineStaffTask({
     async run(ctx, actor, payload, _expect, { changeId }) {
       const undo = costUndo(payload);
       const { to, effectiveAt, approvalRef } = undo;
-      const write = { clientKey: `ask-ai:${changeId}`, origin: origin(changeId) };
       if (undo.action === 'cancel') {
-        await cancelCostMethodChange(ctx, actor, { to, effectiveAt, approvalRef }, write);
+        await cancelCostMethodChange(ctx, actor, { to, effectiveAt, approvalRef }, writeOptions(changeId));
         return { result: { rows: outcomeRows(false) }, undo: { ...undo, action: 'reapply' } };
       }
-      const { change } = await changeCostMethod(ctx, actor, { to, effectiveAt, approvalRef, reason: undo.reason }, write);
-      if (!change) throw new Error('A new Ask AI request key replayed a cost method change'); // invariant-only: ask-ai:<changeId> is used once
+      const change = recorded(await changeCostMethod(ctx, actor, { to, effectiveAt, approvalRef, reason: undo.reason }, writeOptions(changeId)));
       return { result: { rows: outcomeRows(true) }, undo: { ...undo, from: change.from, action: 'cancel' } };
     },
   },

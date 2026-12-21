@@ -39,7 +39,10 @@ export type TaskAnnotations = { readOnlyHint: boolean; destructiveHint: boolean;
 
 export type ToolParameters = ToolDef['function']['parameters'];
 
-/** What the server shows on the card and what Confirm re-checks. `undoUntil`: the reverse stops working then. */
+/**
+ * What the server shows on the card and what Confirm re-checks. `undoUntil`: the reverse stops working then; the card's
+ * "Undo until" shows it before anything runs, so it must equal the `until` of the undo payload the run returns.
+ */
 export type TaskPreview<Expect extends TaskExpect = TaskExpect> = { rows: CardRow[]; expect: Expect; undoUntil?: number };
 
 /**

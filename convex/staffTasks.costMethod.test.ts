@@ -63,6 +63,15 @@ async function confirmForward(fx: Awaited<ReturnType<typeof setup>>, over: Parti
   return { card, resolution };
 }
 
+/** A command's actor for this grant's email, the way the operator commands build one. */
+async function actorFor(ctx: Parameters<Parameters<T['run']>[0]>[0], email: string, role: StaffActor['role'] = 'owner'): Promise<StaffActor> {
+  const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', email)).unique())!;
+  return {
+    email: grant.email, tokenIdentifier: grant.tokenIdentifier ?? `issuer|${email}`, grantId: grant._id, role, companyScope: true,
+    branchIds: [], capabilities: staffCapabilities('owner'), pendingInvitation: null,
+  };
+}
+
 /** An owner chat whose newest staff messages are `texts`, with a turn answering the last one (the AI's tools run then). */
 async function chat(fx: Awaited<ReturnType<typeof setup>>, texts: string[], who = OWNER) {
   return await fx.t.run(async ctx => {
@@ -145,14 +154,9 @@ describe('Ask AI: change the stock cost method', () => {
     expect(canRunTask(changeCostMethodTask, { role: 'manager', capabilities: { ...staffCapabilities('owner') } })).toBe(false);
     // The commerce helper refuses a non-owner on its own, before scheduling anything (the edit must never become an
     // approval request that would leave its merge job behind).
-    await expect(fx.t.run(async ctx => {
-      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'manager@example.com')).unique())!;
-      const actor: StaffActor = {
-        email: grant.email, tokenIdentifier: 'issuer|manager', grantId: grant._id, role: 'manager', companyScope: true,
-        branchIds: [], capabilities: staffCapabilities('owner'), pendingInvitation: null,
-      };
-      return await changeCostMethod(ctx, actor, { to: 'average', effectiveAt: JAN, approvalRef: REF, reason: 'x' }, { clientKey: 'test' });
-    })).rejects.toEqual(refusal('STOCK_FORBIDDEN'));
+    await expect(fx.t.run(async ctx =>
+      await changeCostMethod(ctx, await actorFor(ctx, 'manager@example.com', 'manager'), { to: 'average', effectiveAt: JAN, approvalRef: REF, reason: 'x' }, { clientKey: 'test' })))
+      .rejects.toEqual(refusal('STOCK_FORBIDDEN'));
     expect(await pendingMerges(fx.t)).toEqual([]);
   });
 
@@ -163,6 +167,8 @@ describe('Ask AI: change the stock cost method', () => {
     // Confirm re-checks the method in effect before the change too, so one recorded in between makes the card stale.
     const stored = await fx.t.run(async ctx => (await ctx.db.get(card.changeId))!);
     expect(stored.expect).toEqual({ from: 'fifo', to: 'average', effectiveAt: JAN });
+    // The card's "Undo until" (the preview's undoUntil) is the run's own undo limit.
+    expect(card.card.undo).toEqual({ type: 'until', at: stored.undo!.until });
     // Its limit is 11 days off, inside the 30-day list, so the open-undo index does not need it.
     expect(stored.undoUntil).toBeUndefined();
     const [recorded] = (await costing(fx.t)).changes!;
@@ -179,7 +185,7 @@ describe('Ask AI: change the stock cost method', () => {
     expect((await history(fx)).page.map(entry => entry.fact)).toEqual([{ key: 'valuationMethodChanged', args: { method: 'average', date: JAN } }]);
   });
 
-  it('undo before the date takes the change back and cancels its merge; a redo, or a new card with the same reference, records it again', async () => {
+  it('undo before the date takes the change back and cancels its merge, with a fixed reason on History', async () => {
     const fx = await setup();
     const { card: forward } = await confirmForward(fx);
     const jobId = (await costing(fx.t)).changes![0].mergeJobId!;
@@ -210,6 +216,13 @@ describe('Ask AI: change the stock cost method', () => {
     expect(cancelled.fact).toEqual({ key: 'valuationMethodChangeCancelled', args: { method: 'average', date: JAN } });
     expect(cancelled.staff).toMatchObject({ reason: 'cancelledBeforeStart', reasonText: null });
 
+  });
+
+  it('a redo asks for the reference again and records the change with a new merge', async () => {
+    const fx = await setup();
+    const { card: forward } = await confirmForward(fx);
+    const jobId = (await costing(fx.t)).changes![0].mergeJobId!;
+    const { card: undo } = await confirmUndo(fx, forward.changeId);
 
     // Redo (the undo of the undo) puts the same change back with a new merge, after the reference is typed again.
     const redo = await fx.owner.mutation(changes.prepareUndo, { changeId: undo.changeId });
@@ -223,6 +236,14 @@ describe('Ask AI: change the stock cost method', () => {
     expect(again.mergeJobId).not.toBe(jobId);
     expect((await audits(fx.t)).slice(-1)[0]).toMatchObject({ clientKey: `ask-ai:${redo.changeId}`, origin: { via: 'askAi', changeId: redo.changeId } });
 
+  });
+
+  it('undoing a redo needs no typing, and a new card with the same reference is a new edit, not a replay', async () => {
+    const fx = await setup();
+    const { card: forward } = await confirmForward(fx);
+    const { card: undo } = await confirmUndo(fx, forward.changeId);
+    const redo = await fx.owner.mutation(changes.prepareUndo, { changeId: undo.changeId });
+    await fx.owner.mutation(changes.confirm, { changeId: redo.changeId, typed: REF });
 
     // Undo that (taking it off again needs no typed value), then a brand-new card with the SAME approval reference is a
     // new edit, not a replay of the first.
@@ -246,14 +267,9 @@ describe('Ask AI: change the stock cost method', () => {
     await expect(fx.owner.mutation(changes.prepareUndo, { changeId: forward.changeId })).rejects.toEqual(refusal('window_passed'));
     expect((await costing(fx.t)).changes).toHaveLength(1);
     // The helper refuses on its own too, whoever calls it.
-    await expect(fx.t.run(async ctx => {
-      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', OWNER.email)).unique())!;
-      const actor: StaffActor = {
-        email: grant.email, tokenIdentifier: OWNER.tokenIdentifier, grantId: grant._id, role: 'owner', companyScope: true,
-        branchIds: [], capabilities: staffCapabilities('owner'), pendingInvitation: null,
-      };
-      return await cancelCostMethodChange(ctx, actor, { to: 'average', effectiveAt: JAN, approvalRef: REF }, { clientKey: 'test-cancel' });
-    })).rejects.toEqual(refusal('STOCK_COSTING_CHANGE_STARTED'));
+    await expect(fx.t.run(async ctx =>
+      await cancelCostMethodChange(ctx, await actorFor(ctx, OWNER.email), { to: 'average', effectiveAt: JAN, approvalRef: REF }, { clientKey: 'test-cancel' })))
+      .rejects.toEqual(refusal('STOCK_COSTING_CHANGE_STARTED'));
   });
 
   it('refuses the undo when the waiting change is no longer the one it made', async () => {

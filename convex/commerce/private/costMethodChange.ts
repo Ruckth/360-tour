@@ -1,7 +1,9 @@
 import { internal } from '../../_generated/api';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { costChangeStarts, methodAt, type CostMethod } from '../../shared/commerce/stockCost';
+import {
+  COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, costChangeStarts, methodAt, type CostMethod,
+} from '../../shared/commerce/stockCost';
 import type { RecordOrigin } from '../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../shared/time';
 import type { CommerceSettings } from '../validators';
@@ -17,9 +19,6 @@ import { stockError, stockText } from './stockLedger';
 
 type Costing = NonNullable<CommerceSettings['stockCosting']>;
 type CostChange = NonNullable<Costing['changes']>[number];
-
-export const APPROVAL_REF_MAX = 100;
-export const COST_CHANGE_REASON_MAX = 500;
 
 /** How the settings audit keeps the cost setting: the latest approved change, so History can word it, not the list. */
 export const stockCostingAudit: AuditValues = {
@@ -48,17 +47,18 @@ export function pendingCostChange(costing: Costing | undefined, now: number): Co
 /**
  * Whether the company can move to `to` from `effectiveAt`: valuation has started, the date is resort midnight on the
  * 1st of one of the next 12 months (costChangeStarts), no other change is waiting, and the method in effect then is a
- * different one. Pure.
+ * different one. Gives the method it moves from when it can. Pure.
  */
-export function costChangeProblem(costing: Costing | undefined, args: { to: CostMethod; effectiveAt: number }, now: number): CostChangeProblem | null {
-  if (costing?.startedAt === undefined) return 'not_started';
-  if (!Number.isSafeInteger(args.effectiveAt) || args.effectiveAt <= now) return 'past';
+export function costChangeProblem(costing: Costing | undefined, args: { to: CostMethod; effectiveAt: number }, now: number):
+  { problem: CostChangeProblem } | { from: CostMethod } {
+  if (costing?.startedAt === undefined) return { problem: 'not_started' };
+  if (!Number.isSafeInteger(args.effectiveAt) || args.effectiveAt <= now) return { problem: 'past' };
   const day = resortLocalParts(args.effectiveAt).date;
-  if (!day.endsWith('-01') || resortMidnight(day) !== args.effectiveAt) return 'not_month_start';
-  if (!costChangeStarts(resortLocalParts(now).date).includes(day)) return 'too_far';
-  if (pendingCostChange(costing, now)) return 'pending';
-  if (methodAt(costing, args.effectiveAt) === args.to) return 'same_method';
-  return null;
+  if (!day.endsWith('-01') || resortMidnight(day) !== args.effectiveAt) return { problem: 'not_month_start' };
+  if (!costChangeStarts(resortLocalParts(now).date).includes(day)) return { problem: 'too_far' };
+  if (pendingCostChange(costing, now)) return { problem: 'pending' };
+  const from = methodAt(costing, args.effectiveAt);
+  return from === args.to ? { problem: 'same_method' } : { from };
 }
 
 const PROBLEM_REFUSALS: Record<CostChangeProblem, [string, string]> = {
@@ -95,10 +95,10 @@ export async function changeCostMethod(ctx: MutationCtx, actor: StaffActor, args
   const settings = await readCommerceSettings(ctx);
   const costing = settings.stockCosting;
   const now = Date.now();
-  const problem = costChangeProblem(costing, args, now);
-  if (problem) stockError(...PROBLEM_REFUSALS[problem]);
-  const from = methodAt(costing!, args.effectiveAt);
-  const approvalRef = stockText(args.approvalRef, 'Approval reference', APPROVAL_REF_MAX, true)!;
+  const check = costChangeProblem(costing, args, now);
+  if ('problem' in check) stockError(...PROBLEM_REFUSALS[check.problem]);
+  const { from } = check;
+  const approvalRef = stockText(args.approvalRef, 'Approval reference', COST_CHANGE_APPROVAL_REF_MAX, true)!;
   const reason = stockText(args.reason, 'Reason', COST_CHANGE_REASON_MAX, true)!;
   let recorded: CostChange | undefined;
   const receipt = await editCommerceSettings(ctx, actor, {
@@ -110,7 +110,10 @@ export async function changeCostMethod(ctx: MutationCtx, actor: StaffActor, args
     // point rolls the job back with everything else, and a replay never reaches it.
     const mergeJobId = await ctx.scheduler.runAt(args.effectiveAt, internal.commerce.stockValuation.mergeMethod, { cursor: null });
     recorded = { from, to: args.to, effectiveAt: args.effectiveAt, approvalRef, reason, by: actor.email, at: now, mergeJobId, ...(origin ? { origin } : {}) };
-    return { stockCosting: { ...costing!, ...current.stockCosting, changes: [...current.stockCosting?.changes ?? [], recorded] } };
+    // Valuation has started (checked above), so the current settings hold the cost setting this extends.
+    const { stockCosting } = current;
+    if (!stockCosting) throw new Error('Cost setting missing after the check'); // invariant-only: checked in this transaction
+    return { stockCosting: { ...stockCosting, changes: [...stockCosting.changes ?? [], recorded] } };
   }, undefined, stockCostingAudit);
   return { ...receipt, change: recorded ?? null };
 }
@@ -123,10 +126,12 @@ export type CostChangeRef = { to: CostMethod; effectiveAt: number; approvalRef: 
 /** Why a change can't be cancelled now: it has started, or the waiting change is not this one (or there is none). */
 export type CostCancelProblem = 'started' | 'not_pending';
 
-export function costCancelProblem(costing: Costing | undefined, ref: CostChangeRef, now: number): CostCancelProblem | null {
-  if (ref.effectiveAt <= now) return 'started';
+/** The waiting change named by `ref`, or why there is none to cancel. Pure. */
+export function findWaiting(costing: Costing | undefined, ref: CostChangeRef, now: number): { problem: CostCancelProblem } | { waiting: CostChange } {
+  if (ref.effectiveAt <= now) return { problem: 'started' };
   const pending = pendingCostChange(costing, now);
-  return pending && pending.to === ref.to && pending.effectiveAt === ref.effectiveAt && pending.approvalRef === ref.approvalRef ? null : 'not_pending';
+  return pending && pending.to === ref.to && pending.effectiveAt === ref.effectiveAt && pending.approvalRef === ref.approvalRef
+    ? { waiting: pending } : { problem: 'not_pending' };
 }
 
 /**
@@ -139,17 +144,18 @@ export async function cancelCostMethodChange(ctx: MutationCtx, actor: StaffActor
   requireDirectEdit(actor);
   const settings = await readCommerceSettings(ctx);
   const costing = settings.stockCosting;
-  const now = Date.now();
-  const problem = costCancelProblem(costing, ref, now);
-  if (problem === 'started') stockError(...STARTED);
-  if (problem) stockError('STOCK_COSTING_CHANGE_NOT_PENDING', 'This method change is no longer waiting to take effect.');
+  const found = findWaiting(costing, ref, Date.now());
+  if ('problem' in found) {
+    if (found.problem === 'started') stockError(...STARTED);
+    stockError('STOCK_COSTING_CHANGE_NOT_PENDING', 'This method change is no longer waiting to take effect.');
+  }
+  const { waiting } = found;
   // The merge job, once it has begun (or finished), is the change starting, whatever the clock said a moment ago.
   // The race at the start needs no lock. This cancel reads the job's system document and writes the settings document;
   // the merge reads that settings document (mergeForMethod), and starting the job changes its system document. So
   // Convex's optimistic concurrency control retries whichever commits second: a cancel retried after the job began reads
   // Date.now() and the job's state again and refuses; a merge retried after the cancel finds the method unchanged.
-  const pendingJobId = pendingCostChange(costing, now)?.mergeJobId;
-  const job = pendingJobId && await ctx.db.system.get('_scheduled_functions', pendingJobId);
+  const job = waiting.mergeJobId && await ctx.db.system.get('_scheduled_functions', waiting.mergeJobId);
   if (job && job.state.kind !== 'pending' && job.state.kind !== 'canceled') stockError(...STARTED);
   let cancelled: CostChange | undefined;
   const receipt = await editCommerceSettings(ctx, actor, {
@@ -159,13 +165,14 @@ export async function cancelCostMethodChange(ctx: MutationCtx, actor: StaffActor
     input: { operation: 'stockCostMethodCancel', to: ref.to, effectiveAt: ref.effectiveAt, approvalRef: ref.approvalRef },
     ...(origin ? { origin } : {}),
   }, async current => {
-    const changes = current.stockCosting?.changes ?? [];
-    cancelled = changes.find(change => change.effectiveAt === ref.effectiveAt && change.approvalRef === ref.approvalRef && change.to === ref.to);
-    return { stockCosting: { ...costing!, ...current.stockCosting, changes: changes.filter(change => change !== cancelled) } };
+    const { stockCosting } = current;
+    if (!stockCosting) throw new Error('Cost setting missing after the check'); // invariant-only: checked in this transaction
+    const changes = stockCosting.changes ?? [];
+    cancelled = changes.find(change => change.effectiveAt === waiting.effectiveAt && change.approvalRef === waiting.approvalRef && change.to === waiting.to);
+    return { stockCosting: { ...stockCosting, changes: changes.filter(change => change !== cancelled) } };
   }, async () => {
     // Checked above: the job is still waiting (or was cancelled already, or is gone), so only a waiting one is cancelled.
-    const waiting = cancelled?.mergeJobId && await ctx.db.system.get('_scheduled_functions', cancelled.mergeJobId);
-    if (waiting && waiting.state.kind === 'pending') await ctx.scheduler.cancel(waiting._id);
+    if (job && job.state.kind === 'pending') await ctx.scheduler.cancel(job._id);
   }, stockCostingAudit);
   return { ...receipt, cancelled: cancelled ?? null };
 }
