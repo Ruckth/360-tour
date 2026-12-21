@@ -1,6 +1,7 @@
 import { AnswerEvidenceReview } from "./ChatQualityPanel";
 import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
+import { InsertedNote, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
 import { adminReplyCounterText, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { buildContactEmailDraftHref } from "@/lib/contact-links";
 import Link from "@/platform/link";
@@ -274,6 +275,8 @@ export function AdminSessionDetail({
   const nearBottomRef = useRef(true);
   const lastLoadRequestCountRef = useRef<number | null>(null);
   const smsGuard = useSmsComposerGuard(selectedSession, replyDraft);
+  const replyInputRef = useRef<HTMLTextAreaElement>(null);
+  const replyInsert = useReplyInsert({ inputRef: replyInputRef, draft: replyDraft, onDraftChange: onReplyDraftChange, max: MAX_ADMIN_REPLY_LENGTH });
 
   const requestOlderMessages = useCallback(() => {
     const node = transcriptScrollRef.current;
@@ -557,13 +560,21 @@ export function AdminSessionDetail({
             <label className="sr-only" htmlFor={replyInputId}>
               Reply via {sourceLabel(session.channel)}
             </label>
-            <div className="flex items-end gap-2">
+            {/* One row; with very large text the reply box takes its own line rather than squeeze. */}
+            <div className="flex flex-wrap items-end gap-2">
+              <ReplyInsertMenu
+                channel={session.channel}
+                disabled={replyPending || loadingTranscript || !replyWindow}
+                finalFocus={replyInputRef}
+                onInsert={replyInsert.insert}
+              />
               <ChatInput
+                ref={replyInputRef}
                 id={replyInputId}
                 aria-label="Type an admin reply"
                 aria-describedby={replyHintId}
                 // A 3:1 field edge and a solid focus ring, 44px tall at every size.
-                className="min-h-11 border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11"
+                className={cn("min-h-11 flex-[1_1_8rem] border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11", replyInsert.flashing && "border-gold ring-2 ring-gold/40 motion-reduce:transition-none")}
                 value={replyDraft}
                 onChange={(event) => onReplyDraftChange(event.target.value)}
                 onKeyDown={(event) => {
@@ -592,6 +603,7 @@ export function AdminSessionDetail({
                 Send
               </Button>
             </div>
+            <InsertedNote note={replyInsert.note} />
             <div id={replyHintId}>
               {session.channel === "email" && (
                 <p className="mt-2 text-xs text-muted-foreground">
