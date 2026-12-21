@@ -272,6 +272,7 @@ import type * as marketing_private_ledgerLines from "../marketing/private/ledger
 import type * as marketing_private_partnerOwed from "../marketing/private/partnerOwed.js";
 import type * as marketing_private_profitViews from "../marketing/private/profitViews.js";
 import type * as marketing_private_programme from "../marketing/private/programme.js";
+import type * as marketing_private_reviewQueue from "../marketing/private/reviewQueue.js";
 import type * as marketing_private_serviceFinanceFacts from "../marketing/private/serviceFinanceFacts.js";
 import type * as marketing_private_statementModel from "../marketing/private/statementModel.js";
 import type * as marketing_profitValidators from "../marketing/profitValidators.js";
@@ -981,6 +982,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/private/partnerOwed": typeof marketing_private_partnerOwed;
   "marketing/private/profitViews": typeof marketing_private_profitViews;
   "marketing/private/programme": typeof marketing_private_programme;
+  "marketing/private/reviewQueue": typeof marketing_private_reviewQueue;
   "marketing/private/serviceFinanceFacts": typeof marketing_private_serviceFinanceFacts;
   "marketing/private/statementModel": typeof marketing_private_statementModel;
   "marketing/profitValidators": typeof marketing_profitValidators;
