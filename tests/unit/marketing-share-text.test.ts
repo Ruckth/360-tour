@@ -24,11 +24,11 @@ describe("what a chat reply or To chase row hands a guest", () => {
   });
 
   it("inserts at the caret or over the selection, spaced from the words around it", () => {
-    expect(insertAtCursor("", "SONGKRAN15", 0, 0)).toEqual({ text: "SONGKRAN15", caret: 10, insertedFrom: 0, insertedTo: 10 });
+    expect(insertAtCursor("", "SONGKRAN15", 0, 0)).toEqual({ text: "SONGKRAN15", caret: 10 });
     // Caret after "code:" with no space, then the rest of the sentence.
     expect(insertAtCursor("Use code:at checkout", "SONGKRAN15", 9, 9)).toMatchObject({ text: "Use code: SONGKRAN15 at checkout", caret: 21 });
     expect(insertAtCursor("Hi there ", "LINK", 9, 9)).toMatchObject({ text: "Hi there LINK", caret: 13 });
-    expect(insertAtCursor("Replace THIS please", "that", 8, 12)).toMatchObject({ text: "Replace that please", insertedFrom: 8, insertedTo: 12 });
+    expect(insertAtCursor("Replace THIS please", "that", 8, 12)).toEqual({ text: "Replace that please", caret: 12 });
     // A caret past the end (a stale selection) appends.
     expect(insertAtCursor("Hello", "X", 99, 99)).toMatchObject({ text: "Hello X" });
     expect(insertAtCursor("12345", "678", 5, 5, 8)).toBeNull();
@@ -63,5 +63,7 @@ describe("sidebar search and Today wording", () => {
     expect(referralsText(1000, true)).toBe("1000+ referrals to decide");
     expect(couponsEndingText(1)).toBe("1 coupon ends within 2 days");
     expect(couponsEndingText(2)).toBe("2 coupons end within 2 days");
+    // Only the newest active coupons were read: at least this many.
+    expect(couponsEndingText(1, true)).toBe("1+ coupons end within 2 days");
   });
 });

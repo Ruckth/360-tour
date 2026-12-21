@@ -25,7 +25,8 @@ export type InsertNote = { id: number; text: string; tone?: "error" };
 
 /**
  * Puts text into the reply box at the caret (or over the selection), never sending it, then puts the
- * caret after it and briefly marks the box. The caller keeps the draft; this only computes and focuses.
+ * caret after it. `flash` changes on each insert, for `InsertFlash` to mark the box once. The caller
+ * keeps the draft; this only computes and focuses.
  */
 export function useReplyInsert({ inputRef, draft, onDraftChange, max }: {
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -34,6 +35,7 @@ export function useReplyInsert({ inputRef, draft, onDraftChange, max }: {
   max: number;
 }) {
   const [note, setNote] = useState<InsertNote | null>(null);
+  const [flash, setFlash] = useState<number | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     if (!note) return;
@@ -52,6 +54,7 @@ export function useReplyInsert({ inputRef, draft, onDraftChange, max }: {
     }
     onDraftChange(result.text);
     setNote({ id: seq.current, text: `Added ${label}` });
+    setFlash(seq.current);
     // After the menu hands focus back: the caret goes after what was added.
     requestAnimationFrame(() => {
       const field = inputRef.current;
@@ -60,7 +63,34 @@ export function useReplyInsert({ inputRef, draft, onDraftChange, max }: {
       field.setSelectionRange(result.caret, result.caret);
     });
   }
-  return { note, insert, flashing: note !== null && !note.tone };
+  return { note, insert, flash };
+}
+
+/** Insert flash: how long the reply box's gold edge takes to fade (seconds). */
+const FLASH_SECONDS = 0.8;
+
+/**
+ * A gold edge over the reply box that fades out once after each insert (`flash` changes). Put it in a
+ * `relative` wrapper around the box, with the box's rounding. Nothing with reduced motion: the
+ * "Added …" note says the same.
+ */
+export function InsertFlash({ flash, className }: { flash: number | null; className?: string }) {
+  const reduce = useReducedMotion();
+  const ready = useMotionReady();
+  if (flash === null || reduce || !ready) return null;
+  return (
+    <MotionFeatures>
+      <m.span
+        key={flash}
+        aria-hidden
+        data-testid="reply-insert-flash"
+        className={cn("pointer-events-none absolute inset-0 ring-2 ring-gold/70", className)}
+        initial={{ opacity: 1 }}
+        animate={{ opacity: 0 }}
+        transition={{ duration: FLASH_SECONDS, ease: EASE_OUT }}
+      />
+    </MotionFeatures>
+  );
 }
 
 /** "Added SONGKRAN15 …" under the reply box: slides in, then fades. Read out once. */

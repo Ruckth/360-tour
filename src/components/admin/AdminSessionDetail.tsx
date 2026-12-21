@@ -1,7 +1,7 @@
 import { AnswerEvidenceReview } from "./ChatQualityPanel";
 import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
-import { InsertedNote, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
+import { InsertedNote, InsertFlash, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
 import { adminReplyCounterText, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { buildContactEmailDraftHref } from "@/lib/contact-links";
 import Link from "@/platform/link";
@@ -568,27 +568,31 @@ export function AdminSessionDetail({
                 finalFocus={replyInputRef}
                 onInsert={replyInsert.insert}
               />
-              <ChatInput
-                ref={replyInputRef}
-                id={replyInputId}
-                aria-label="Type an admin reply"
-                aria-describedby={replyHintId}
-                // A 3:1 field edge and a solid focus ring, 44px tall at every size.
-                className={cn("min-h-11 flex-[1_1_8rem] border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11", replyInsert.flashing && "border-gold ring-2 ring-gold/40 motion-reduce:transition-none")}
-                value={replyDraft}
-                onChange={(event) => onReplyDraftChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  } else if (event.key === "Escape") {
-                    event.currentTarget.blur();
-                  }
-                }}
-                maxLength={MAX_ADMIN_REPLY_LENGTH}
-                disabled={replyPending || loadingTranscript || !replyWindow}
-                placeholder={`Reply on ${sourceLabel(session.channel)}…`}
-              />
+              {/* The reply box, with a gold edge that fades once after Insert adds something. */}
+              <div className="relative flex min-w-0 flex-[1_1_8rem]">
+                <ChatInput
+                  ref={replyInputRef}
+                  id={replyInputId}
+                  aria-label="Type an admin reply"
+                  aria-describedby={replyHintId}
+                  // A 3:1 field edge and a solid focus ring, 44px tall at every size.
+                  className="min-h-11 border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11"
+                  value={replyDraft}
+                  onChange={(event) => onReplyDraftChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    } else if (event.key === "Escape") {
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  maxLength={MAX_ADMIN_REPLY_LENGTH}
+                  disabled={replyPending || loadingTranscript || !replyWindow}
+                  placeholder={`Reply on ${sourceLabel(session.channel)}…`}
+                />
+                <InsertFlash flash={replyInsert.flash} className="max-md:rounded-xl md:rounded-lg" />
+              </div>
               <Button
                 type="submit"
                 className="min-h-11 max-md:rounded-xl disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"

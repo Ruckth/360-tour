@@ -64,8 +64,21 @@ for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as con
       await expect(box).toHaveValue(/^Yes! Book by 16 April with this code for 15% off: SONGKRAN15 https?:\/\/[^/]+\/songkran$/);
       await expect(page.getByTestId("reply-insert-note")).toContainText("Added SONGKRAN15");
       await expect(box).toBeFocused();
+      // The reply box's gold edge fades once (0.8s) and stays faded.
+      const flash = page.getByTestId("reply-insert-flash");
+      await expect(flash).toBeAttached();
+      await expect.poll(() => flash.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(0);
       expect(await sentCalls(page)).not.toContain("messaging/adminChat:sendReply");
       await fits(page, viewport.width);
+    });
+
+    test("with reduced motion the coupon goes in with no flash", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await scenario(page, chat("reply-coupon-inserted"));
+      const box = page.locator("#admin-reply-desktop, #admin-reply-mobile").first();
+      await expect(box).toHaveValue(/SONGKRAN15 https?:\/\/[^/]+\/songkran$/);
+      await expect(page.getByTestId("reply-insert-note")).toContainText("Added SONGKRAN15");
+      await expect(page.getByTestId("reply-insert-flash")).toHaveCount(0);
     });
 
     test("To chase copies the review link and an offer's link in one click", async ({ page }) => {

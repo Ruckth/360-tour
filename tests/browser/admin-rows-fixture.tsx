@@ -45,7 +45,7 @@ registerFixtureFunctions({
     "pos/customerFollowUps:chaseDueCount": () => ({ count: 0, more: false }),
     "bookings/guestLinks:todayCustomerLinks": () => [{ bookingId: "fxbkg000001", customerId: "fxcust000001", tier: "gold" }],
     ...(params.get("scenario") === "today-marketing"
-      ? { "marketing/touchpoints:todayLine": () => ({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 1 }) }
+      ? { "marketing/touchpoints:todayLine": () => ({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 1, couponsCapped: false }) }
       : {}),
   },
 });

@@ -15,8 +15,12 @@ export function referralsText(count: number, capped = false) {
   return `${count}${capped ? "+" : ""} ${count === 1 && !capped ? "referral" : "referrals"} to decide`;
 }
 
-/** "1 coupon ends within 2 days", "3 coupons end within 2 days". */
-export const couponsEndingText = (count: number) => `${count} ${count === 1 ? "coupon ends" : "coupons end"} within 2 days`;
+/**
+ * "1 coupon ends within 2 days", "3 coupons end within 2 days"; "3+ coupons end…" when only the
+ * newest active coupons were read.
+ */
+export const couponsEndingText = (count: number, capped = false) =>
+  `${count}${capped ? "+" : ""} ${count === 1 && !capped ? "coupon ends" : "coupons end"} within 2 days`;
 
 /** A count that slides its new value in when it changes (instantly with reduced motion). */
 function Counted({ value, children }: { value: number; children: string }) {
@@ -61,7 +65,7 @@ export function TodayMarketingLine({ today }: { today: string }) {
         {line.referralsToDecide > 0 && line.couponsEnding > 0 ? <span aria-hidden>·</span> : null}
         {line.couponsEnding > 0 ? (
           <Link href={adminMarketingPath("coupons")} className={linkClass}>
-            <Counted value={line.couponsEnding}>{couponsEndingText(line.couponsEnding)}</Counted>
+            <Counted value={line.couponsEnding}>{couponsEndingText(line.couponsEnding, line.couponsCapped)}</Counted>
           </Link>
         ) : null}
       </p>

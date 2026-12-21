@@ -61,5 +61,5 @@ export function insertAtCursor(text: string, insert: string, start: number, end:
   const next = `${before}${lead}${insert}${trail}${after}`;
   if (next.length > max) return null;
   const caret = before.length + lead.length + insert.length + trail.length;
-  return { text: next, caret, insertedFrom: before.length + lead.length, insertedTo: before.length + lead.length + insert.length };
+  return { text: next, caret };
 }

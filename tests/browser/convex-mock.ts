@@ -199,7 +199,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "settings/googleReviews:reviewRequestLink") return null;
   if (name === "marketing/touchpoints:shareables") return { coupons: [], links: [] };
   if (name === "marketing/touchpoints:search") return { coupons: [], links: [], campaigns: [] };
-  if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0 };
+  if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   // Unpublished intake profiles keep fixtures contact-only and the arrival register disabled.
