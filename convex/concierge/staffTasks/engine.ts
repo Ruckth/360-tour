@@ -284,6 +284,8 @@ function valueText(value: CardValue): string {
     case 'money': return `${value.satang} satang`;
     case 'count': return `${value.count}${value.atLeast ? '+' : ''}`;
     case 'state': return value.on ? 'on' : 'off';
+    case 'percent': return `${value.basisPoints / 100}%`;
+    case 'choice': return value.choice;
   }
 }
 

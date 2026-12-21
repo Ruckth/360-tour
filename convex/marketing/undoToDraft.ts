@@ -16,7 +16,7 @@ export type WentLive = { how: 'created' | 'started'; recordedAt: number; actor: 
  * (it is `max(now, previous + 1)`).
  */
 export async function wentLive(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	entityType: 'marketingLink' | 'marketingCampaign',
 	record: { _id: string; status: string; updatedAt: number },
 	now: number,
@@ -34,7 +34,7 @@ export async function wentLive(
 
 /** `wentLive`, as just how it went live. */
 export async function justWentLive(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	entityType: 'marketingLink' | 'marketingCampaign',
 	record: { _id: string; status: string; updatedAt: number },
 	now: number,

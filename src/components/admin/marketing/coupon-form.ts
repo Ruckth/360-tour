@@ -1,5 +1,6 @@
 import { satangToBaht } from "convex/shared/money";
 import { basisPointsToPercent } from "convex/shared/money";
+import { percentMeansBaht } from "convex/shared/couponDiscount";
 import { parseMoneyInput } from "@/lib/money-input";
 import { normalizeCouponCode } from "convex/shared/offers";
 import { COUPON_ITEM_KINDS, type CouponItemKind } from "convex/shared/guestCouponScope";
@@ -76,7 +77,7 @@ export function discountFromTyping(text: string, current: CouponForm["kind"]): P
   const trimmed = text.trim();
   if (current !== "percent" || !trimmed || /[%฿]/.test(trimmed)) return { ...discountFromText(text, current), switched: false };
   const whole = parseWhole(trimmed);
-  if (whole !== undefined && !Number.isNaN(whole) && whole > 100) return { ...discountFromText(trimmed, "fixed"), switched: true };
+  if (whole !== undefined && percentMeansBaht(whole)) return { ...discountFromText(trimmed, "fixed"), switched: true };
   return { ...discountFromText(`${trimmed}%`, current), switched: false };
 }
 

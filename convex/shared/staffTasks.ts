@@ -26,7 +26,8 @@ export type EffectiveStaffTaskStatus = StaffTaskStatus | 'undone';
 
 /**
  * Typed card values. The browser formats each in the viewer's language; the server never writes sentences.
- * `date` is a resort calendar date (YYYY-MM-DD), `money` is integer satang, `count` with `atLeast` reads "500+".
+ * `date` is a resort calendar date (YYYY-MM-DD), `money` is integer satang, `count` with `atLeast` reads "500+",
+ * `percent` is basis points and `choice` a key the browser words (Commerce.assistant.values.choice.<key>).
  */
 export const cardValue = v.union(
   v.object({ type: v.literal('text'), text: v.string() }),
@@ -36,6 +37,10 @@ export const cardValue = v.union(
   v.object({ type: v.literal('money'), satang: v.number() }),
   v.object({ type: v.literal('count'), count: v.number(), atLeast: v.optional(v.boolean()) }),
   v.object({ type: v.literal('state'), on: v.boolean() }),
+  /** A percentage in basis points (1500 = 15%), e.g. a coupon's discount. */
+  v.object({ type: v.literal('percent'), basisPoints: v.number() }),
+  /** One of a few named options (a key, worded in the browser), e.g. what a coupon applies to. */
+  v.object({ type: v.literal('choice'), choice: v.string() }),
 );
 export type CardValue = Infer<typeof cardValue>;
 

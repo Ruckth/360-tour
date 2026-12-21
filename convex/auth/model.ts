@@ -121,6 +121,6 @@ export { stockGrantRoles } from './validators';
 export { createGuestToken, hashGuestToken, requireGuestToken } from './private/guestSession';
 
 export { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
-export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
+export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingAccessForStaff, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
 export { eligibleChatAssignee, listChatAssignees } from './private/chatAssignees';
 export { claimPartner, createPartnerInviteRecord, PARTNER_INVITE_TTL_MS, partnerAccessSummary, partnerInvitePreview, partnerStatus, revokePartnerInviteRecords, unlinkPartnerAccountRecords, type PartnerContext } from './private/partnerAccess';

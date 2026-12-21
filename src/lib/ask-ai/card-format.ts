@@ -45,6 +45,11 @@ export function formatCardValue(value: CardValue, format: CardFormat, label?: st
       const own = label && has(`values.stateBy.${label}.on`) ? `values.stateBy.${label}` : "values.state";
       return t(`${own}.${value.on ? "on" : "off"}`);
     }
+    case "percent":
+      return formatNumber(value.basisPoints / 10_000, { locale, style: "percent", maximumFractionDigits: 2 });
+    case "choice":
+      // A fixed word the server picks ("paused", "spaMenu"); a newer one reads as its key.
+      return has(`values.choice.${value.choice}`) ? t(`values.choice.${value.choice}`) : value.choice;
   }
 }
 
