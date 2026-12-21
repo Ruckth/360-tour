@@ -260,3 +260,32 @@ export function untrackedReport(options: { basis?: ReportBasis } = {}): ReportDa
 export function emptyRangeReport(): ReportData {
   return { ...dashboardReport(), sales: [], sessions: [], spend: [] };
 }
+
+/**
+ * The 30 days before the fixture's Last 30 days (8 Sep–7 Oct 2026), for each figure's change: the same
+ * set-up a month earlier, with one tracked sale in five fewer and 15% fewer visits.
+ */
+export function previousPeriodReport(options: { basis?: ReportBasis; spend?: boolean } = {}): ReportData {
+  const report = dashboardReport(options);
+  const shift = (day: string) => addDays(day, -30);
+  const sales = report.sales
+    .filter((sale, i) => sale.bucket !== "tracked" || i % 5 !== 2)
+    .map((sale) => ({
+      ...sale,
+      createdDay: shift(sale.createdDay),
+      ...(sale.paidDay ? { paidDay: shift(sale.paidDay) } : {}),
+      ...(sale.settlementDay ? { settlementDay: shift(sale.settlementDay) } : {}),
+      ...(sale.session ? { session: { ...sale.session, day: shift(sale.session.day) } } : {}),
+    }));
+  const ids = new Set(sales.map((sale) => sale.id));
+  return {
+    ...report,
+    asOf: FIXTURE_AS_OF,
+    from: shift(FIXTURE_FROM),
+    to: shift(FIXTURE_TO),
+    sales,
+    events: report.events.filter((event) => ids.has(event.saleId)).map((event) => ({ ...event, day: shift(event.day) })),
+    sessions: report.sessions.map((row) => ({ ...row, day: shift(row.day), count: Math.round(row.count * 0.85) })).filter((row) => row.count > 0),
+    spend: report.spend.map((entry) => ({ ...entry, from: shift(entry.from), to: shift(entry.to) })),
+  };
+}

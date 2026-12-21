@@ -5,11 +5,15 @@ import type { FunctionReturnType } from 'convex/server';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 import { isIsoDate } from 'convex/shared/dates';
+import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select-field';
 import { parseMoneyInput } from '@/lib/money-input';
 import { errorText } from '@/shared/format/errors';
+import { isoMonthShort } from '@/shared/format/dates';
+import { shiftMonth } from 'convex/shared/calendar';
 
 type Inputs = FunctionReturnType<typeof api.marketing.profitability.financeInputs>;
 export function AmountField({ name, label, amount }: { name: string; label: string; amount?: number }) {
@@ -27,6 +31,20 @@ export function AmountField({ name, label, amount }: { name: string; label: stri
       />
     </label>
   );
+}
+const MONTH_AMOUNTS = [
+  ['overhead', 'Operating overhead'],
+  ['otherExpenses', 'Other expenses'],
+  ['tax', 'Income tax'],
+  ['otherIncome', 'Other income'],
+] as const;
+type MonthAmount = (typeof MONTH_AMOUNTS)[number][0];
+/** A statement's campaign classes as the form's choices. */
+function classesOf(statement: { campaignIds: string[]; excludedCampaignIds?: string[] } | null | undefined): Record<string, string> {
+  return Object.fromEntries([
+    ...(statement?.campaignIds ?? []).map((id) => [id, 'included']),
+    ...(statement?.excludedCampaignIds ?? []).map((id) => [id, 'excluded']),
+  ]);
 }
 export function amount(data: FormData, key: string) {
   const number = parseMoneyInput(String(data.get(key) ?? ''));
@@ -55,12 +73,19 @@ function FinanceForm({
   const recordMonth = useMutation(api.marketing.profitability.recordMonth);
   const [initial] = useState(data);
   const [campaignSearch, setCampaignSearch] = useState('');
-  const [campaignChoices, setCampaignChoices] = useState<Record<string, string>>(() =>
-    Object.fromEntries([
-      ...(initial.statement?.campaignIds ?? []).map((id) => [id, 'included']),
-      ...(initial.statement?.excludedCampaignIds ?? []).map((id) => [id, 'excluded']),
-    ]),
-  );
+  // A month with no accounts yet starts from the last confirmed month's campaign classes.
+  const source = initial.statement ?? initial.previousStatement;
+  const [campaignChoices, setCampaignChoices] = useState<Record<string, string>>(() => classesOf(source));
+  // "Copy last month" refills the four amounts, so the fields remount with its figures.
+  const [copied, setCopied] = useState<{ times: number; amounts: Partial<Record<MonthAmount, number>> }>({ times: 0, amounts: {} });
+  const previous = !initial.statement && mode === 'month' ? initial.previousStatement : null;
+  const previousLabel = previous ? isoMonthShort(previous.month + '-01', 'en', { year: true }) : '';
+  function copyPrevious() {
+    if (!previous) return;
+    setCopied((current) => ({ times: current.times + 1, amounts: previous }));
+    setCampaignChoices(classesOf(previous));
+    onDirty(true);
+  }
   const included = initial.campaigns.filter((campaign) => campaignChoices[campaign.id] === 'included');
   const excluded = initial.campaigns.filter((campaign) => campaignChoices[campaign.id] === 'excluded');
   const [busy, setBusy] = useState(false),
@@ -150,27 +175,43 @@ function FinanceForm({
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">
-            Enter the month’s totals for the service business. Exclude direct service costs and the campaign
-            spend selected below. Partial months use a daily share.
+          <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+            The month’s totals for the service business.
+            <InfoTip label="About monthly accounts">
+              Exclude direct service costs and the campaign spend selected below. Partial months use a daily share.
+            </InfoTip>
           </p>
+          {previous && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Button type="button" size="sm" variant="outline" onClick={copyPrevious}>
+                <Copy aria-hidden="true" size={15} />
+                {previous.month === shiftMonth(date.slice(0, 7), -1) ? 'Copy last month' : 'Copy ' + previousLabel}
+              </Button>
+              <p role="status" className="text-xs text-muted-foreground">
+                {copied.times ? 'Copied from ' + previousLabel + '. Check the figures, then confirm.' : ''}
+              </p>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {(
-              [
-                ['overhead', 'Operating overhead'],
-                ['otherExpenses', 'Other expenses'],
-                ['tax', 'Income tax'],
-                ['otherIncome', 'Other income'],
-              ] as const
-            ).map(([key, label]) => (
-              <AmountField key={key} name={key} label={label} amount={initial.statement?.[key]} />
+            {MONTH_AMOUNTS.map(([key, label]) => (
+              <AmountField
+                key={key + copied.times}
+                name={key}
+                label={label}
+                amount={copied.amounts[key] ?? initial.statement?.[key]}
+              />
             ))}
           </div>
           <fieldset>
             <legend className="mb-2 font-medium">Service acquisition campaigns</legend>
-            <p className="text-sm text-muted-foreground">
-              Classify campaign spend for this month. Spending awaiting classification holds CAC and net
-              profit open.
+            <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+              {!initial.statement && initial.previousStatement
+                ? 'Classes start from ' + isoMonthShort(initial.previousStatement.month + '-01', 'en', { year: true }) + '.'
+                : 'Classify each campaign’s spend for this month.'}
+              <InfoTip label="About campaign classes">
+                Spending awaiting classification holds CAC and net profit open. Service acquisition counts toward CAC;
+                outside the service business is left out.
+              </InfoTip>
             </p>
             <label className="mt-3 grid max-w-sm gap-1 text-sm">
               Search campaigns

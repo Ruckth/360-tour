@@ -8,6 +8,7 @@ import { latestMonth, readServiceFinanceFacts } from './private/serviceFinanceFa
 import { readView, requireView, retireView } from './private/profitViews';
 import { recordAppointmentChange } from '../services/model';
 import { isIsoDate } from '../shared/dates';
+import { phoneLookupDigits } from '../shared/phone';
 import { assertMoney, roundRatio } from '../shared/money';
 import { MAX_REPORT_DAYS, reportDayCount } from '../shared/marketingReport';
 import {
@@ -54,10 +55,16 @@ export const financeInputs = marketingQuery({
   handler: async (ctx, args) => {
     validateMonth(args.month);
     if (!isIsoDate(args.from)) throw new ConvexError('Choose a valid effective date.');
-    const [services, campaigns, statement, schedule, nextSchedule] = await Promise.all([
+    const [services, campaigns, statement, previousStatement, schedule, nextSchedule] = await Promise.all([
       readRangeWithinBudget(ctx, ctx.db.query('services').withIndex('by_status')),
       readRangeWithinBudget(ctx, ctx.db.query('marketingCampaigns').withIndex('by_status')),
       latestMonth(ctx, args.month),
+      // The latest confirmed month before this one, so a new month can start from its figures.
+      ctx.db
+        .query('serviceFinanceMonths')
+        .withIndex('by_month', (q) => q.lt('month', args.month))
+        .order('desc')
+        .first(),
       args.serviceId
         ? ctx.db
             .query('serviceCostSchedules')
@@ -80,6 +87,7 @@ export const financeInputs = marketingQuery({
       services: services.map((s) => ({ id: s._id, name: s.name })),
       campaigns: campaigns.map((c) => ({ id: c._id, name: c.name })),
       statement,
+      previousStatement,
       schedule,
       nextScheduleFrom: nextSchedule?.from ?? null,
     };
@@ -299,6 +307,10 @@ async function buildReport(
             })),
       excludedCurrency,
       missingMonths: facts.missingMonths,
+      // Months whose campaign spend awaits classification, so the report can open each one.
+      unmappedMonths: [
+        ...new Set(facts.expenses.filter((e) => e.kind === 'Unmapped spend').map((e) => e.day.slice(0, 7))),
+      ].sort(),
       services: [...services].map(([id, name]) => ({ id, name })),
       sources: [...new Set(lines.map((row) => row.source))].sort(),
     };
@@ -487,6 +499,75 @@ export const findCustomers = marketingQuery({
         name: c.name,
         phoneEnding: c.phoneDigits?.slice(-4) ?? '',
       }));
+  },
+});
+/** Why a profile is suggested for a visit, strongest first. */
+const matchRank = { current: -1, phone: 0, email: 1, name: 2, similar: 3 } as const;
+type CustomerMatch = keyof typeof matchRank;
+const sameName = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * The visit's current reporting customer first, then active profiles that look like the visit's guest,
+ * best match first: the same phone, the same email, the same name, then similar names. Bounded: one get,
+ * at most 8 phone forms, one email and one name search of 5 rows each.
+ */
+export const suggestCustomers = marketingQuery({
+  permission: 'serviceFinance',
+  args: { appointmentId: v.id('appointments') },
+  returns: v.array(
+    v.object({
+      id: v.id('customers'),
+      name: v.string(),
+      phoneEnding: v.string(),
+      match: v.union(v.literal('current'), v.literal('phone'), v.literal('email'), v.literal('name'), v.literal('similar')),
+    }),
+  ),
+  handler: async (ctx, { appointmentId }) => {
+    const visit = await ctx.db.get(appointmentId);
+    if (!visit || visit.status !== 'completed' || visit.attendeeId) return [];
+    const guestName = visit.guestName.trim();
+    const email = visit.guestEmailNormalized;
+    const [current, byPhone, byEmail, byName] = await Promise.all([
+      visit.reportCustomerId ? ctx.db.get(visit.reportCustomerId) : null,
+      Promise.all(
+        phoneLookupDigits(visit.guestPhone).map((digits) =>
+          ctx.db
+            .query('customers')
+            .withIndex('by_phoneDigits_and_archivedAt', (q) => q.eq('phoneDigits', digits).eq('archivedAt', undefined))
+            .take(5),
+        ),
+      ).then((rows) => rows.flat()),
+      email
+        ? ctx.db
+            .query('customers')
+            .withIndex('by_emailNormalized_and_archivedAt', (q) => q.eq('emailNormalized', email).eq('archivedAt', undefined))
+            .take(5)
+        : [],
+      guestName.length >= 2 && guestName.length <= 100
+        ? ctx.db
+            .query('customers')
+            .withSearchIndex('search_name', (q) => q.search('name', guestName).eq('archivedAt', undefined))
+            .take(5)
+        : [],
+    ]);
+    const found = new Map<Id<'customers'>, { id: Id<'customers'>; name: string; phoneEnding: string; match: CustomerMatch }>();
+    const add = (rows: typeof byPhone, match: (name: string) => CustomerMatch) => {
+      for (const c of rows) {
+        if (c.mergedInto || c.archivedAt !== undefined) continue;
+        const next = match(c.name);
+        const seen = found.get(c._id);
+        if (!seen || matchRank[next] < matchRank[seen.match])
+          found.set(c._id, { id: c._id, name: c.name, phoneEnding: c.phoneDigits?.slice(-4) ?? '', match: next });
+      }
+    };
+    // The customer already assigned is listed even if it no longer matches, so it can be kept.
+    if (current) found.set(current._id, { id: current._id, name: current.name, phoneEnding: current.phoneDigits?.slice(-4) ?? '', match: 'current' });
+    add(byPhone, () => 'phone');
+    add(byEmail, () => 'email');
+    add(byName, (name) => (sameName(name, guestName) ? 'name' : 'similar'));
+    return [...found.values()]
+      .sort((a, b) => matchRank[a.match] - matchRank[b.match] || a.name.localeCompare(b.name))
+      .slice(0, 5);
   },
 });
 export const identifyCustomer = marketingMutation({

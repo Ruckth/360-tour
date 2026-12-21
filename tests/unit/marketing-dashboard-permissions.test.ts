@@ -7,6 +7,7 @@ import { marketingCapabilities } from 'convex/shared/marketingAccess';
 import { MarketingAccessProvider, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { dashboardRequest, DashboardScreen } from "@/components/admin/marketing/dashboard/DashboardScreen";
 import type { DashboardViewProps } from "@/components/admin/marketing/dashboard/DashboardView";
+import { addDays } from "convex/shared/dates";
 import { firstRunReport } from "../browser/marketing-dashboard-data";
 
 const mocked = vi.hoisted(() => ({ client: { query: vi.fn() }, query: vi.fn(), mutate: vi.fn(), bookingSheet: vi.fn(), view: null as DashboardViewProps | null }));
@@ -82,11 +83,37 @@ it("reopens a validated copied scope and falls back safely for invalid fields", 
   const property = "123456789abcdefghijklmnopqrstuvw";
   expect(dashboardRequest(new URLSearchParams(`from=2026-11-01&to=2026-11-09&basis=cash&property=${property}&touch=first&breakdown=campaign`), today, fallback)).toEqual({
     range: { preset: "custom", from: "2026-11-01", to: "2026-11-09" }, basis: "cash", property, touch: "first", breakdown: "campaign",
+    path: [], sort: { key: "net", dir: "desc" },
   });
   expect(dashboardRequest(new URLSearchParams("from=invalid&basis=other&property=bad&touch=none&breakdown=unknown"), today, fallback)).toEqual({
-    basis: "cohort", range: { preset: "last30", from: "2026-11-01", to: "2026-11-10" }, property: "all", touch: "last", breakdown: "source",
+    basis: "cohort", range: { preset: "last30", from: "2026-10-11", to: "2026-11-09" }, property: "all", touch: "last", breakdown: "source",
+    path: [], sort: { key: "net", dir: "desc" },
   });
   expect(dashboardRequest(new URLSearchParams(), today, fallback).range).toEqual(fallback.range);
   expect(dashboardRequest(new URLSearchParams("from=2026-11-01&to=2026-11-09&preset=last7"), today, fallback).range.preset).toBe("custom");
   expect(dashboardRequest(new URLSearchParams("from=2026-11-03&to=2026-11-09&preset=last7"), today, fallback).range.preset).toBe("last7");
 });
+
+it("reads the previous period once the figures are in, through yesterday for dates reaching today, and hands it to the view", async () => {
+  mocked.client.query.mockImplementation((_ref, args) => Promise.resolve({ ...firstRunReport(), ...args }));
+  await render("viewer");
+  await act(async () => {});
+  const today = mocked.view!.today;
+  // Just today: no whole day to compare yet, so no second read.
+  expect(mocked.client.query.mock.calls.map((call) => call[1])).toEqual([{ from: today, to: today, basis: "cohort" }]);
+  expect(mocked.view!.previous).toBeUndefined();
+  // A week to today: its six whole days against the six before.
+  const from = addDays(today, -6);
+  await act(async () => mocked.view!.onRequestChange({ ...mocked.view!.request, range: { preset: "custom", from, to: today } }));
+  await act(async () => {});
+  const before = { from: addDays(today, -12), to: addDays(today, -7), basis: "cohort" };
+  expect(mocked.client.query.mock.calls.slice(1).map((call) => call[1])).toEqual([{ from, to: today, basis: "cohort" }, before]);
+  expect(mocked.view!.previous).toMatchObject(before);
+  // A failed previous read shows no change; the figures stay.
+  mocked.client.query.mockImplementation((_ref, args: { from: string }) => args.from === from ? Promise.resolve({ ...firstRunReport(), ...args }) : Promise.reject(new Error("busy")));
+  await act(async () => mocked.view!.onRetry());
+  await act(async () => {});
+  expect(mocked.view!.state).toMatchObject({ status: "ready" });
+  expect(mocked.view!.previous).toBeUndefined();
+});
+

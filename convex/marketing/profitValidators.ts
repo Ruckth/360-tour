@@ -43,6 +43,7 @@ export const profitReportResult = v.object({
   expenses: v.array(v.object({ kind: v.string(), amount: v.number() })),
   excludedCurrency: v.number(),
   missingMonths: v.array(v.string()),
+  unmappedMonths: v.optional(v.array(v.string())),
   services: v.array(v.object({ id: v.string(), name: v.string() })),
   sources: v.array(v.string()),
   detail: v.union(
