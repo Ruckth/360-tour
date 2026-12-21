@@ -54,6 +54,11 @@ export type RunMeta = { changeId: Id<'staffTaskChanges'> };
 export type StaffReadTool = {
   name: string; description: string; annotations: TaskAnnotations; toolParameters: ToolParameters;
   args: VObject<TaskArgs, PropertyValidators, 'required'>;
+  /**
+   * The lookup, run for the AI on a read-only context as the thread owner, once `args` accepted its input.
+   * Its result is data the model reads, never instructions. A read tool without it is not offered to the AI.
+   */
+  read?(ctx: TaskReadCtx, actor: StaffActor, args: TaskArgs): Promise<Record<string, unknown>>;
 };
 
 type Reverse = {
@@ -74,6 +79,12 @@ export type StaffTask<Fields extends PropertyValidators = PropertyValidators, Ex
   offeredToAi: boolean;
   /** What the AI reads about the task (PR3). */
   description: string;
+  /**
+   * Optional: what the task is NOT for, in one sentence, when owners' words could mistake it for another job (e.g. "an
+   * email" for resuming waiting emails). The AI reads it beside the description (OpenAI function-calling guidance:
+   * say when not to use a function).
+   */
+  notFor?: string;
   args: VObject<ObjectType<Fields>, Fields, 'required'>;
   /** JSON schema the AI tool uses (PR3); its required keys match `args`. */
   toolParameters: ToolParameters;
