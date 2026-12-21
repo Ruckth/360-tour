@@ -2232,6 +2232,11 @@
         "tagOwner": "Owner"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "Clear a duplicate SKU",
+          "description": "When variants share a SKU, keep it on one and clear it from the others.",
+          "domain": "Stock"
+        },
         "unknown": {
           "title": "Task",
           "description": "A task this page does not know yet.",
@@ -2244,6 +2249,19 @@
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU or product name",
+          "searchPlaceholder": "e.g. ROB-019",
+          "searchHint": "Shows the variants that share a SKU.",
+          "searching": "Searching…",
+          "none": "No duplicate SKU found.",
+          "pickKeep": "Which variant keeps the SKU?",
+          "shared": "{count} variants share {sku}",
+          "keeps": "Keeps the SKU",
+          "clears": "SKU cleared",
+          "archived": "Archived",
+          "more": "More variants share this SKU. One card clears it from up to {max}; prepare another card for the rest."
+        },
         "resumeEmail": {
           "intro": "This restarts inbound emails that are waiting after maintenance. The next card shows how many are waiting, and it only runs if inbound email is on and maintenance is off."
         }
@@ -2255,6 +2273,11 @@
         "run": "Run"
       },
       "rows": {
+        "skuKeptBy": "Keeps the SKU",
+        "variant": "Variant",
+        "sku": "SKU",
+        "skusCleared": "SKUs cleared",
+        "skusRestored": "SKUs put back",
         "unknown": "Detail",
         "inboundEmail": "Inbound email",
         "waitingEmails": "Waiting emails",
@@ -2357,6 +2380,9 @@
         "resume_waiting_email": "No undo needed: this only restarts waiting emails."
       },
       "reasons": {
+        "sku_conflict_changed": "These variants no longer share this SKU. Search it again.",
+        "sku_taken": "Another variant has this SKU now, so it can't be put back. Change one of them by hand.",
+        "PRODUCT_SEARCH_NOT_READY": "Product search is still being prepared. Try again later.",
         "default": "Nothing was changed. Try again.",
         "not_authorized": "Only owners can do this.",
         "inbound_off": "Inbound email is switched off.",
@@ -2430,6 +2456,7 @@
           "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
         },
         "starters": {
+          "clear_duplicate_sku": "Clear a duplicate SKU",
           "label": "Ideas to start with",
           "resume_waiting_email": "Resume the emails waiting after maintenance",
           "undo": "Undo my last change"

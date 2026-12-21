@@ -1,7 +1,8 @@
-import { Mail, Sparkles, type LucideIcon } from "lucide-react";
+import { Barcode, Mail, Sparkles, type LucideIcon } from "lucide-react";
 
 /** The icon for a task; one a newer server adds before this page learns it gets the generic one. */
 const TASK_ICONS: Record<string, LucideIcon> = {
+  clear_duplicate_sku: Barcode,
   resume_waiting_email: Mail,
 };
 

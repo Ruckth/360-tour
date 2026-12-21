@@ -2232,6 +2232,11 @@
         "tagOwner": "Inhaber"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "Doppelte SKU entfernen",
+          "description": "Wenn Varianten dieselbe SKU haben, bleibt sie bei einer und wird bei den anderen entfernt.",
+          "domain": "Bestand"
+        },
         "unknown": {
           "title": "Aufgabe",
           "description": "Eine Aufgabe, die diese Seite noch nicht kennt.",
@@ -2244,6 +2249,19 @@
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU oder Produktname",
+          "searchPlaceholder": "z. B. ROB-019",
+          "searchHint": "Zeigt die Varianten, die sich eine SKU teilen.",
+          "searching": "Suche läuft…",
+          "none": "Keine doppelte SKU gefunden.",
+          "pickKeep": "Welche Variante behält die SKU?",
+          "shared": "{count} Varianten haben {sku}",
+          "keeps": "Behält die SKU",
+          "clears": "SKU entfernt",
+          "archived": "Archiviert",
+          "more": "Weitere Varianten haben diese SKU. Eine Karte entfernt sie bei höchstens {max}; erstelle für den Rest eine weitere Karte."
+        },
         "resumeEmail": {
           "intro": "Das startet eingehende E-Mails neu, die nach der Wartung warten. Die nächste Karte zeigt, wie viele warten, und läuft nur, wenn der E-Mail-Eingang an und die Wartung aus ist."
         }
@@ -2255,6 +2273,11 @@
         "run": "Ausführen"
       },
       "rows": {
+        "skuKeptBy": "Behält die SKU",
+        "variant": "Variante",
+        "sku": "SKU",
+        "skusCleared": "Entfernte SKUs",
+        "skusRestored": "Wiederhergestellte SKUs",
         "unknown": "Einzelheit",
         "inboundEmail": "E-Mail-Eingang",
         "waitingEmails": "Wartende E-Mails",
@@ -2357,6 +2380,9 @@
         "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
       },
       "reasons": {
+        "sku_conflict_changed": "Diese Varianten teilen sich die SKU nicht mehr. Suche sie erneut.",
+        "sku_taken": "Eine andere Variante hat diese SKU jetzt, daher kann sie nicht wiederhergestellt werden. Ändere eine davon von Hand.",
+        "PRODUCT_SEARCH_NOT_READY": "Die Produktsuche wird noch vorbereitet. Versuche es später erneut.",
         "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
         "not_authorized": "Das können nur Inhaber.",
         "inbound_off": "Der E-Mail-Eingang ist ausgeschaltet.",
@@ -2430,6 +2456,7 @@
           "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
         },
         "starters": {
+          "clear_duplicate_sku": "Doppelte SKU entfernen",
           "label": "Ideen zum Start",
           "resume_waiting_email": "Setze die wartenden E-Mails nach der Wartung fort",
           "undo": "Mach meine letzte Änderung rückgängig"

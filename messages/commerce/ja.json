@@ -2232,6 +2232,11 @@
         "tagOwner": "オーナー"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "重複したSKUを解除",
+          "description": "複数のバリエーションが同じSKUを使っているとき、1つに残して他から外します。",
+          "domain": "在庫"
+        },
         "unknown": {
           "title": "作業",
           "description": "このページがまだ知らない作業です。",
@@ -2244,6 +2249,19 @@
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKUまたは商品名",
+          "searchPlaceholder": "例：ROB-019",
+          "searchHint": "同じSKUを使っているバリエーションを表示します。",
+          "searching": "検索中…",
+          "none": "重複したSKUは見つかりませんでした。",
+          "pickKeep": "SKUを残すバリエーションはどれですか？",
+          "shared": "{count}件のバリエーションが{sku}を使用",
+          "keeps": "SKUを残す",
+          "clears": "SKUを解除",
+          "archived": "アーカイブ済み",
+          "more": "このSKUを使うバリエーションがほかにもあります。1枚のカードで解除できるのは最大{max}件です。残りは別のカードを作成してください。"
+        },
         "resumeEmail": {
           "intro": "メンテナンス後に待機している受信メールを再開します。次のカードに待機数が表示され、受信メールがオンでメンテナンスがオフのときだけ実行されます。"
         }
@@ -2255,6 +2273,11 @@
         "run": "実行"
       },
       "rows": {
+        "skuKeptBy": "SKUを残す",
+        "variant": "バリエーション",
+        "sku": "SKU",
+        "skusCleared": "解除したSKU",
+        "skusRestored": "戻したSKU",
         "unknown": "詳細",
         "inboundEmail": "受信メール",
         "waitingEmails": "待機中のメール",
@@ -2357,6 +2380,9 @@
         "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
       },
       "reasons": {
+        "sku_conflict_changed": "これらのバリエーションはもうこのSKUを共有していません。もう一度検索してください。",
+        "sku_taken": "別のバリエーションが現在このSKUを使っているため、戻せません。どちらかを手動で変更してください。",
+        "PRODUCT_SEARCH_NOT_READY": "商品検索はまだ準備中です。しばらくしてからもう一度お試しください。",
         "default": "何も変更されていません。もう一度お試しください。",
         "not_authorized": "オーナーのみ実行できます。",
         "inbound_off": "受信メールがオフになっています。",
@@ -2430,6 +2456,7 @@
           "body": "普段の言葉で依頼するか、作業から選んでください。AIはカードを用意するだけで、確認するまで何も実行されません。"
         },
         "starters": {
+          "clear_duplicate_sku": "重複したSKUを解除",
           "label": "はじめの例",
           "resume_waiting_email": "メンテナンス後に待機中のメールを再開して",
           "undo": "最後の変更を元に戻して"

@@ -2232,6 +2232,11 @@
         "tagOwner": "所有者"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "清除重复的 SKU",
+          "description": "多个规格共用一个 SKU 时，只保留在其中一个上，从其他规格中清除。",
+          "domain": "库存"
+        },
         "unknown": {
           "title": "任务",
           "description": "此页面尚不认识的任务。",
@@ -2244,6 +2249,19 @@
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU 或商品名称",
+          "searchPlaceholder": "例如 ROB-019",
+          "searchHint": "显示共用同一 SKU 的规格。",
+          "searching": "正在搜索…",
+          "none": "未找到重复的 SKU。",
+          "pickKeep": "哪个规格保留该 SKU？",
+          "shared": "{count} 个规格共用 {sku}",
+          "keeps": "保留 SKU",
+          "clears": "清除 SKU",
+          "archived": "已归档",
+          "more": "还有其他规格使用此 SKU。一张卡片最多清除 {max} 个，其余的请再准备一张卡片。"
+        },
         "resumeEmail": {
           "intro": "这会重新处理维护后仍在等待的收件邮件。下一张卡片会显示等待的数量，仅在收件邮件已开启且维护已关闭时才会执行。"
         }
@@ -2255,6 +2273,11 @@
         "run": "执行"
       },
       "rows": {
+        "skuKeptBy": "保留 SKU",
+        "variant": "规格",
+        "sku": "SKU",
+        "skusCleared": "已清除的 SKU",
+        "skusRestored": "已恢复的 SKU",
         "unknown": "详情",
         "inboundEmail": "收件邮件",
         "waitingEmails": "等待中的邮件",
@@ -2357,6 +2380,9 @@
         "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
       },
       "reasons": {
+        "sku_conflict_changed": "这些规格已不再共用此 SKU。请重新搜索。",
+        "sku_taken": "此 SKU 现在属于另一个规格，无法恢复。请手动修改其中一个。",
+        "PRODUCT_SEARCH_NOT_READY": "商品搜索仍在准备中。请稍后再试。",
         "default": "未做任何更改。请重试。",
         "not_authorized": "只有所有者可以执行。",
         "inbound_off": "收件邮件已关闭。",
@@ -2430,6 +2456,7 @@
           "body": "用自己的话说，或从任务中选择一项工作。AI 只会准备卡片：在你确认之前不会执行任何操作。"
         },
         "starters": {
+          "clear_duplicate_sku": "清除重复的 SKU",
           "label": "试试这样说",
           "resume_waiting_email": "维护结束后恢复等待中的邮件",
           "undo": "撤销我上一次的更改"

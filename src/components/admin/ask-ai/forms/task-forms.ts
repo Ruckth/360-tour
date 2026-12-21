@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { ClearDuplicateSkuForm } from "./ClearDuplicateSkuForm";
 import { ResumeEmailForm } from "./ResumeEmailForm";
 
 /**
@@ -15,5 +16,6 @@ export type TaskFormProps = {
  * here (a newer server) is not offered rather than offered broken.
  */
 export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps> }> = {
+  clear_duplicate_sku: { Form: ClearDuplicateSkuForm },
   resume_waiting_email: { Form: ResumeEmailForm },
 };

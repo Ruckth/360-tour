@@ -2232,6 +2232,11 @@
         "tagOwner": "소유자"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "중복 SKU 정리",
+          "description": "여러 옵션이 같은 SKU를 쓰면 하나에만 남기고 나머지에서 지웁니다.",
+          "domain": "재고"
+        },
         "unknown": {
           "title": "작업",
           "description": "이 페이지가 아직 모르는 작업입니다.",
@@ -2244,6 +2249,19 @@
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU 또는 상품명",
+          "searchPlaceholder": "예: ROB-019",
+          "searchHint": "같은 SKU를 쓰는 옵션을 보여 줍니다.",
+          "searching": "검색 중…",
+          "none": "중복 SKU가 없습니다.",
+          "pickKeep": "어느 옵션이 SKU를 유지하나요?",
+          "shared": "옵션 {count}개가 {sku} 사용",
+          "keeps": "SKU 유지",
+          "clears": "SKU 지움",
+          "archived": "보관됨",
+          "more": "이 SKU를 쓰는 옵션이 더 있습니다. 카드 한 장으로 최대 {max}개까지 지울 수 있으니 나머지는 카드를 하나 더 만드세요."
+        },
         "resumeEmail": {
           "intro": "점검 후 대기 중인 수신 이메일을 다시 시작합니다. 다음 카드에 대기 중인 수가 표시되며, 수신 이메일이 켜져 있고 점검이 꺼져 있을 때만 실행됩니다."
         }
@@ -2255,6 +2273,11 @@
         "run": "실행"
       },
       "rows": {
+        "skuKeptBy": "SKU 유지",
+        "variant": "옵션",
+        "sku": "SKU",
+        "skusCleared": "지운 SKU",
+        "skusRestored": "되돌린 SKU",
         "unknown": "세부 정보",
         "inboundEmail": "수신 이메일",
         "waitingEmails": "대기 중인 이메일",
@@ -2357,6 +2380,9 @@
         "resume_waiting_email": "되돌릴 필요 없음: 대기 중인 이메일을 다시 시작할 뿐입니다."
       },
       "reasons": {
+        "sku_conflict_changed": "이 옵션들은 더 이상 이 SKU를 함께 쓰지 않습니다. 다시 검색하세요.",
+        "sku_taken": "다른 옵션이 지금 이 SKU를 쓰고 있어 되돌릴 수 없습니다. 둘 중 하나를 직접 바꾸세요.",
+        "PRODUCT_SEARCH_NOT_READY": "상품 검색을 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
         "default": "아무것도 바뀌지 않았습니다. 다시 시도하세요.",
         "not_authorized": "소유자만 할 수 있습니다.",
         "inbound_off": "수신 이메일이 꺼져 있습니다.",
@@ -2430,6 +2456,7 @@
           "body": "평소 말로 요청하거나 작업에서 고르세요. AI는 카드만 준비하며, 확인하기 전에는 아무것도 실행되지 않습니다."
         },
         "starters": {
+          "clear_duplicate_sku": "중복 SKU 정리",
           "label": "시작 예시",
           "resume_waiting_email": "점검 후 대기 중인 이메일 다시 시작해 줘",
           "undo": "내 마지막 변경 되돌려 줘"

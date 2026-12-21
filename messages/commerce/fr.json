@@ -2232,6 +2232,11 @@
         "tagOwner": "Propriétaire"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "Retirer un SKU en double",
+          "description": "Quand des variantes partagent un SKU, il reste sur une seule et est retiré des autres.",
+          "domain": "Stock"
+        },
         "unknown": {
           "title": "Tâche",
           "description": "Une tâche que cette page ne connaît pas encore.",
@@ -2244,6 +2249,19 @@
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU ou nom du produit",
+          "searchPlaceholder": "ex. ROB-019",
+          "searchHint": "Affiche les variantes qui partagent un SKU.",
+          "searching": "Recherche…",
+          "none": "Aucun SKU en double trouvé.",
+          "pickKeep": "Quelle variante garde le SKU ?",
+          "shared": "{count} variantes partagent {sku}",
+          "keeps": "Garde le SKU",
+          "clears": "SKU retiré",
+          "archived": "Archivée",
+          "more": "D'autres variantes ont ce SKU. Une carte le retire d'au plus {max} ; préparez une autre carte pour le reste."
+        },
         "resumeEmail": {
           "intro": "Cela relance les e-mails entrants en attente après la maintenance. La carte suivante indique combien attendent, et ne s’exécute que si la réception d’e-mails est activée et la maintenance désactivée."
         }
@@ -2255,6 +2273,11 @@
         "run": "Exécuter"
       },
       "rows": {
+        "skuKeptBy": "Garde le SKU",
+        "variant": "Variante",
+        "sku": "SKU",
+        "skusCleared": "SKU retirés",
+        "skusRestored": "SKU rétablis",
         "unknown": "Détail",
         "inboundEmail": "E-mails entrants",
         "waitingEmails": "E-mails en attente",
@@ -2357,6 +2380,9 @@
         "resume_waiting_email": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
       },
       "reasons": {
+        "sku_conflict_changed": "Ces variantes ne partagent plus ce SKU. Recherchez-le à nouveau.",
+        "sku_taken": "Une autre variante a maintenant ce SKU, il ne peut donc pas être rétabli. Modifiez l'une d'elles à la main.",
+        "PRODUCT_SEARCH_NOT_READY": "La recherche de produits est encore en préparation. Réessayez plus tard.",
         "default": "Rien n’a été modifié. Réessayez.",
         "not_authorized": "Seuls les propriétaires peuvent le faire.",
         "inbound_off": "La réception des e-mails est désactivée.",
@@ -2430,6 +2456,7 @@
           "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches. L’IA prépare seulement une carte : rien ne s’exécute avant votre confirmation."
         },
         "starters": {
+          "clear_duplicate_sku": "Retirer un SKU en double",
           "label": "Idées pour commencer",
           "resume_waiting_email": "Reprends les e-mails en attente après la maintenance",
           "undo": "Annule ma dernière modification"
