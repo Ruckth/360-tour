@@ -272,6 +272,8 @@ export async function readMarketingReport(
 		const channel: ReportSale['channel'] = booking.source === 'admin' ? 'admin' : booking.source && booking.source !== 'web' ? 'messaging' : booking.chatSessionId ? 'web_chat' : 'web';
 		const attribution = booking.marketingAttribution;
 		const tracked = (channel === 'web' || channel === 'web_chat') && attribution?.last;
+		// A tracked link always wins; a staff-recorded answer only files an untracked stay apart.
+		const told = tracked ? undefined : booking.heardFrom;
 		const session = await staySession(booking);
 		const projection = projectTender({
 			payments: recorded.map(p => ({ ...p, date: p.effectiveAt })),
@@ -279,7 +281,8 @@ export async function readMarketingReport(
 		});
 		const sale: ReportSale = {
 			kind: 'stay', id, label: booking.guestName, ...(booking.confirmationCode ? { ref: booking.confirmationCode } : {}), propertyId: booking.propertyId,
-			channel, bucket: channel === 'admin' ? 'staff' : channel === 'messaging' ? 'messaging' : tracked ? 'tracked' : 'unknown',
+			channel, bucket: told ? 'told' : channel === 'admin' ? 'staff' : channel === 'messaging' ? 'messaging' : tracked ? 'tracked' : 'unknown',
+			...(told ? { heardFrom: told } : {}),
 			...(tracked ? { evidence: attribution.evidence, last: touch(tracked), ...(attribution.evidence === 'tracked' && attribution.first ? { first: touch(attribution.first) } : {}) } : {}),
 			...(session ? { session } : {}),
 			customPrice: !!booking.priceOverride,

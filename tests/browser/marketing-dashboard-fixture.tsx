@@ -4,11 +4,13 @@ import { createRoot } from "react-dom/client";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "@/components/admin/marketing/dashboard/DashboardView";
 import { dashboardReport, FIXTURE_AS_OF, FIXTURE_TODAY, firstRunReport, untrackedReport } from "./marketing-dashboard-data";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import type { HeardFrom } from "convex/shared/heardFrom";
 import "@/app.css";
 
 /*
  * Release 3b marketing dashboard on fixture data (marketing-dashboard-data.ts, from kit/data.md).
  *   case=normal | first-run | untracked (sales, no campaigns yet) | loading | error | no-spend | refunds (Finance view) | negative-net | truncated
+ *        | told-staff (desk "Heard from" answers in their own row) | told-staff-answers (that row drilled into its answers)
  *   theme=dark   dark app theme (light otherwise)
  * Calls the dashboard makes are recorded on document.body.dataset for the spec.
  */
@@ -35,6 +37,18 @@ function reportFor(request: ReportRequest): ReportData {
         { saleId: messaging.id, day: base.to, kind: "refund", amount: 50000 },
       ],
     };
+  }
+  if (scenario === "told-staff" || scenario === "told-staff-answers") {
+    // Five of the six desk stays and three untracked web or chat stays had their "Heard from" recorded.
+    const answers: HeardFrom[] = ["walk_in", "phone", "phone", "friend", "line"];
+    const webAnswers: HeardFrom[] = ["google", "instagram", "phone"];
+    let desk = 0;
+    let web = 0;
+    const sales = base.sales.map((sale) => {
+      const answer = sale.kind !== "stay" ? undefined : sale.bucket === "staff" ? answers[desk++] : sale.bucket === "unknown" && web < webAnswers.length ? webAnswers[web++] : undefined;
+      return answer ? { ...sale, bucket: "told" as const, heardFrom: answer } : sale;
+    });
+    return { ...base, sales, from: request.range.from, to: request.range.to };
   }
   return { ...base, from: request.range.from, to: request.range.to };
 }
@@ -77,3 +91,14 @@ function Fixture() {
 }
 
 createRoot(document.getElementById("root")!).render(<ConfirmProvider><Fixture /></ConfirmProvider>);
+
+// told-staff-answers opens on the Told staff row drilled into its answers, as one tap on it does.
+if (scenario === "told-staff-answers") {
+  const open = () => {
+    const row = [...document.querySelectorAll<HTMLButtonElement>("[data-drill-row='told:told']")].find((el) => el.getClientRects().length);
+    if (!row) return void setTimeout(open, 50);
+    row.click();
+    document.getElementById("breakdown")?.scrollIntoView({ block: "start" });
+  };
+  open();
+}

@@ -174,6 +174,8 @@ export const getForAdmin = adminQuery({
 			redemption: redemption ? { state: redemption.state, overLimit: redemption.overLimit ?? false } : null,
 			/** Release 3a: which marketing link brought the booking (frozen at creation); null when none. */
 			marketingAttribution: booking.marketingAttribution ?? null,
+			/** What the guest told staff about how they heard of us; null when not recorded. */
+			heardFrom: booking.heardFrom ?? null,
 			propertyName: property?.name ?? 'Unknown villa',
 			propertyStatus: property?.status ?? 'archived',
 			reopenVillaBlocker: archivedVillaBlocker(property, booking.checkIn),

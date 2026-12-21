@@ -1,6 +1,8 @@
 import { bahtToSatang } from "convex/shared/money";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import type { Doc, Id } from "convex/_generated/dataModel";
+import type { HeardFrom } from "convex/shared/heardFrom";
+import type { MarketingAttribution } from "convex/shared/marketingAttribution";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { IntlProvider } from "use-intl";
 import { useEffect, useState } from "react";
@@ -41,10 +43,17 @@ import "@/app.css";
  * her Hot stone appointment by the same ids.
  *
  * window.desk.calls lists every write the screens sent, with its arguments.
+ *
+ * scenario= opens straight on one state, for the owner's previews ("Heard from", desk source):
+ *   new-booking-heard-from  New booking with a guest typed and "Phone" picked
+ *   stay-heard-from         Ken Tanaka's phone booking: Source with the Heard from chips, nothing picked
+ *   stay-heard-from-set     Maya Lin's desk booking: Source reads "Heard from LINE" with Change
+ *   stay-tracked-link       Lena Fischer's web booking from a tracked link: the link and Campaign results, no chips
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const view = params.get("view") ?? "hotel";
+const scenario = params.get("scenario");
 let heldVilla = params.get("holdVilla");
 window.addEventListener("fixture-release-villa", () => {
   heldVilla = null;
@@ -67,7 +76,7 @@ const access: StaffAccessView = {
   cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
-    orders: true, chats: true, properties: true, roster: true, reports: true, marketing: false,
+    orders: true, chats: true, properties: true, roster: true, reports: true, marketing: scenario === "stay-tracked-link",
   },
 };
 
@@ -84,6 +93,7 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
+  heardFrom?: HeardFrom; attribution?: MarketingAttribution;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
@@ -105,6 +115,16 @@ const desk = {
   stayReads: 0,
 };
 
+// Desk-source previews: a phone booking with no answer yet, a desk booking told "LINE", and a web
+// booking that came through the Instagram bio link (its campaign's results are one tap away).
+if (scenario) {
+  const [, maya, ken, lena] = desk.stays;
+  Object.assign(ken, { source: "admin" });
+  Object.assign(maya, { source: "admin", heardFrom: "line" });
+  const link = { linkId: "fxlinkigbio" as Id<"marketingLinks">, campaignId: "fxcampsongkran" as Id<"marketingCampaigns">, slug: "ig-bio", campaignName: "Songkran 2027", source: "instagram", medium: "social", entry: "link" as const, placement: "Instagram bio", touchedAt: now - 6 * DAY_MS };
+  lena.attribution = { model: "last_touch_30d@1", evidence: "tracked", last: link, first: link, capturedAt: now - 5 * DAY_MS };
+}
+
 const paidOf = (s: Stay) => s.payments.reduce((sum, p) => sum + p.amount, 0);
 const money = (s: Stay) => {
   const net = paidOf(s);
@@ -124,7 +144,7 @@ const toAdmin = (s: Stay): AdminBooking => ({
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), redemption: null, marketingAttribution: null,
+  ...toAdmin(s), redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
   subtotal: s.total, discountAmount: 0, priceOverride: null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
   hasStripePayment: s.payments.some((p) => p.method === "stripe"), checkoutLive: false, adminNotes: undefined, accessToken: undefined,
@@ -356,6 +376,12 @@ registerFixtureFunctions({
       const created = addAppointment({ ...args, staffId: args.staffId ?? svc.staffIds[0] });
       return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "" };
     },
+    "bookings/commands/setHeardFrom:setHeardFrom": (args: { bookingId: string; heardFrom: HeardFrom | null }) => {
+      write("setHeardFrom", args);
+      const s = find(args.bookingId)!;
+      s.heardFrom = args.heardFrom ?? undefined;
+      return null;
+    },
     "bookings/commands/updateNotes:updateNotes": (args: { bookingId: string; notes: string }) => {
       write("updateNotes", args);
       return null;
@@ -452,6 +478,50 @@ declare global {
 window.desk = { calls: () => desk.calls, payments: async () => checkout ? checkout.fixtureRows("orderPayments") : [], appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts };
 
 const checkout = directResortLink ? null : await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
+
+// ---------- Scenarios: open straight on one state ----------
+
+/** Polls until `find` returns something (the screens load their queries first). */
+async function until<T>(find: () => T | null | undefined, timeout = 8000): Promise<T> {
+  const end = performance.now() + timeout;
+  for (;;) {
+    const found = find();
+    if (found) return found;
+    if (performance.now() > end) throw new Error("Scenario: the expected control never appeared");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+const button = (name: string, root: ParentNode = document) =>
+  [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
+const dialogNamed = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>("[role=dialog]")].find((d) => d.querySelector("h2")?.textContent?.trim() === name);
+function typeInto(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+/** A stay's sheet as staff open it: its calendar entry, then Details where a popover comes first. */
+async function openStay(guest: string) {
+  const entry = await until(() => [...document.querySelectorAll<HTMLElement>("[data-slot=event-calendar-event]")].find((el) => el.textContent?.includes(guest)));
+  entry.click();
+  const next = await until(() => dialogNamed(guest) ?? button("Details"));
+  if (next instanceof HTMLButtonElement) next.click();
+  const sheet = await until(() => dialogNamed(guest));
+  const source = await until(() => sheet.querySelector<HTMLElement>("[data-testid=booking-heard-from], [data-testid=booking-marketing-source]"));
+  source.scrollIntoView({ block: "center" });
+}
+async function openScenario() {
+  if (scenario === "new-booking-heard-from") {
+    (await until(() => button("New booking"))).click();
+    const dialog = await until(() => dialogNamed("New booking"));
+    typeInto(await until(() => dialog.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
+    (await until(() => button("Phone", dialog))).click();
+    dialog.querySelector("[data-testid=heard-from-chips]")?.scrollIntoView({ block: "center" });
+  } else if (scenario === "stay-heard-from") await openStay("Ken Tanaka");
+  else if (scenario === "stay-heard-from-set") await openStay("Maya Lin");
+  else if (scenario === "stay-tracked-link") await openStay("Lena Fischer");
+  else return;
+  document.body.dataset.scenarioReady = scenario;
+}
 createRoot(document.getElementById("root")!).render(
   <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
     <StaffAccessProvider access={access}>
@@ -462,3 +532,4 @@ createRoot(document.getElementById("root")!).render(
     </StaffAccessProvider>
   </IntlProvider>,
 );
+if (scenario) void openScenario();

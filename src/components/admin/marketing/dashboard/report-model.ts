@@ -9,6 +9,7 @@ import {
   type ReportSale,
   type ReportTouch,
 } from "convex/shared/marketingReport";
+import { heardFromLabel } from "../../heard-from";
 
 // The dashboard's numbers, worked out in the browser from one getReport read. No React, so every
 // rule here is unit-tested (tests/unit/marketing-dashboard-model.test.ts).
@@ -26,12 +27,16 @@ import {
 //   Breakdown rates follow the session cohort, independently of the sales attribution toggle.
 // - ROAS = net of a campaign's sales ÷ its spend in range. A source's ROAS sums its campaigns that have
 //   spend. No spend → unavailable, never ฿0.
+// - Told staff: untracked stays with a staff-recorded "Heard from" answer. Their own pinned row, split
+//   by answer when drilled; never part of tracked rows, Tracked total or ROAS.
 
 export type Touch = "last" | "first";
 export type BreakdownView = "source" | "campaign" | "link" | "coupon";
 type PropertyFilter = "all" | string;
 export type ReportFilters = { property: PropertyFilter; touch: Touch };
-export type DrillStep = { level: "source"; id: string } | { level: "campaign"; id: string };
+export type DrillStep = { level: "source"; id: string } | { level: "campaign"; id: string } | { level: "told"; id: typeof TOLD };
+/** The one Told staff drill step: its answers. */
+export const TOLD = "told";
 export type SortKey = "name" | "sessions" | "paid" | "conv" | "discount" | "collected" | "refunded" | "net" | "roas";
 export type Sort = { key: SortKey; dir: "asc" | "desc" };
 
@@ -71,7 +76,7 @@ export type Roas =
   /** A property is selected: spend isn't split by property. */
   | { kind: "all_properties_only" };
 
-type RowKind = "tracked" | "unknown" | "staff" | "messaging" | "none";
+type RowKind = "tracked" | "unknown" | "staff" | "messaging" | "told" | "none";
 
 export type BreakdownRow = Money & {
   key: string;
@@ -111,6 +116,7 @@ const BUCKET_LABEL: Record<Exclude<RowKind, "tracked">, { name: string; sub: str
   unknown: { name: "Not tracked", sub: "Web bookings with no tracked link" },
   staff: { name: "Staff-entered", sub: "Admin bookings, checkout orders and desk payments" },
   messaging: { name: "Messaging", sub: "Stays booked through LINE, WhatsApp, Messenger or Instagram" },
+  told: { name: "Told staff", sub: "Stays with a “Heard from” answer and no tracked link" },
   none: { name: "No coupon", sub: "Direct-booking offer or full price" },
 };
 
@@ -330,6 +336,7 @@ export function businessTotals(p: Prepared): BusinessTotals {
     unknown: by("unknown"),
     staff: by("staff"),
     messaging: by("messaging"),
+    told: by("told"),
     all: sumLines(p.lines),
     trackedSessions,
     convertedSessions: converted,
@@ -472,7 +479,29 @@ function couponRows(p: Prepared): BreakdownRow[] {
 }
 
 function pinnedRow(kind: Exclude<RowKind, "tracked">, lines: SaleLine[]): BreakdownRow {
-  return { ...sumLines(lines), key: kind, kind, ...BUCKET_LABEL[kind], sessions: null, convertedSessions: 0, conv: null, drill: { level: "sales" }, lines };
+  // Told staff drills into its answers; the other pinned rows open their sales.
+  const drill = kind === "told" ? { level: "told", id: TOLD } as const : { level: "sales" } as const;
+  return { ...sumLines(lines), key: kind === "told" ? `told:${TOLD}` : kind, kind, ...BUCKET_LABEL[kind], sessions: null, convertedSessions: 0, conv: null, drill, lines };
+}
+
+/** Told staff split by answer: one row each, opening its sales. */
+function toldRows(lines: SaleLine[]): BreakdownRow[] {
+  const byAnswer = new Map<string, SaleLine[]>();
+  for (const line of lines) {
+    const answer = line.sale.heardFrom ?? "";
+    byAnswer.set(answer, [...(byAnswer.get(answer) ?? []), line]);
+  }
+  return [...byAnswer].map(([answer, group]) => ({
+    ...sumLines(group),
+    key: `heard:${answer}`,
+    kind: "told",
+    name: answer ? heardFromLabel(answer) : "No answer",
+    sessions: null,
+    convertedSessions: 0,
+    conv: null,
+    drill: { level: "sales" },
+    lines: group,
+  }) satisfies BreakdownRow);
 }
 
 function sortValue(row: BreakdownRow, key: SortKey): number | string {
@@ -503,6 +532,11 @@ export function buildBreakdown(p: Prepared, view: BreakdownView, path: DrillStep
   const valid: DrillStep[] = [];
   for (const step of path) {
     const parent = valid.at(-1);
+    // Told staff is a top-level pinned row with nothing below its answers.
+    if (step.level === "told" || parent?.level === "told") {
+      if (step.level === "told" && !parent && view !== "coupon" && p.lines.some((line) => line.group === "told")) valid.push(step);
+      break;
+    }
     const validRows = parent?.level === "source" ? campaignRows(p, tracked.filter(pathMatches(valid)), parent.id)
       : !parent && view === "source" ? sourceRows(p, tracked)
       : !parent && view === "campaign" ? campaignRows(p, tracked)
@@ -511,14 +545,16 @@ export function buildBreakdown(p: Prepared, view: BreakdownView, path: DrillStep
     valid.push(step);
   }
   path = valid;
-  const scoped = tracked.filter(pathMatches(path));
   const top = path.length === 0;
   const last = path[path.length - 1];
-  const showSessions = p.allProperties && !p.cash && view !== "coupon";
-  const showRoas = p.allProperties && (view === "source" || view === "campaign") && last?.level !== "campaign";
+  const told = last?.level === "told";
+  const scoped = told ? p.lines.filter((line) => line.group === "told") : tracked.filter(pathMatches(path));
+  const showSessions = p.allProperties && !p.cash && view !== "coupon" && !told;
+  const showRoas = p.allProperties && (view === "source" || view === "campaign") && last?.level !== "campaign" && !told;
 
   let rows: BreakdownRow[];
   if (view === "coupon") rows = couponRows(p);
+  else if (told) rows = toldRows(scoped);
   else if (top) rows = view === "source" ? sourceRows(p, scoped) : view === "campaign" ? campaignRows(p, scoped) : linkRows(p, scoped);
   else if (last.level === "source") rows = campaignRows(p, scoped, last.id);
   else rows = linkRows(p, scoped, last.id);
@@ -532,7 +568,7 @@ export function buildBreakdown(p: Prepared, view: BreakdownView, path: DrillStep
     const none = p.lines.filter((line) => !line.sale.coupon);
     if (none.length) pinned.push(pinnedRow("none", none));
   } else if (top) {
-    for (const kind of ["unknown", "staff", "messaging"] as const) {
+    for (const kind of ["told", "unknown", "staff", "messaging"] as const) {
       const lines = p.lines.filter((line) => line.group === kind);
       if (lines.length) pinned.push(pinnedRow(kind, lines));
     }
@@ -542,6 +578,8 @@ export function buildBreakdown(p: Prepared, view: BreakdownView, path: DrillStep
   const business = businessTotals(p);
   if (view !== "coupon" && top) {
     totals.push(totalRow("tracked", "Tracked total", business.tracked, business.trackedSessions, business.convertedSessions, business.roas));
+  } else if (told) {
+    totals.push(totalRow("scope", `Total for ${BUCKET_LABEL.told.name}`, sumLines(scoped), null));
   } else if (!top) {
     const name = last.level === "source" ? utmSourceLabel(last.id) : campaignName(p, last.id);
     const sessions = p.allProperties ? rows.reduce((total, row) => total + (row.sessions ?? 0), 0) : null;
@@ -558,7 +596,7 @@ export function buildBreakdown(p: Prepared, view: BreakdownView, path: DrillStep
 
 /** Display name of a drill step for breadcrumbs. */
 export function stepName(p: Prepared, step: DrillStep) {
-  return step.level === "source" ? utmSourceLabel(step.id) : campaignName(p, step.id);
+  return step.level === "source" ? utmSourceLabel(step.id) : step.level === "told" ? BUCKET_LABEL.told.name : campaignName(p, step.id);
 }
 
 /** Sales for the sheet: refunded first, then newest. */
