@@ -258,7 +258,8 @@ describe("the server's change view", () => {
     expect(mapped.undo).toEqual(high.undo);
     const refused = toAskAiChange(serverView(change({ status: "confirmed", resolvedAt: NOW, undoRefusal: { reasonKey: "window_passed" } })), OWNER, NOW);
     expect(refused.undoable).toBe(false);
-    expect(refused.undoRefusal).toEqual({ reasonKey: "window_passed" });
+    // The fixture's refusal is a payload time limit already past: it reads as that limit, not as the 30-day window.
+    expect(refused.undoRefusal).toEqual({ reasonKey: "window_closed" });
   });
 
   it("runs Undo's rule in the browser: the clock closes a time limit, and a non-owner may undo only their own", () => {
@@ -266,7 +267,10 @@ describe("the server's change view", () => {
     expect(toAskAiChange(serverView(done), OWNER, NOW).undoable).toBe(true);
     const later = toAskAiChange(serverView(done), OWNER, NOW + 61_000);
     expect(later.undoable).toBe(false);
-    expect(later.undoRefusal).toEqual({ reasonKey: "window_passed" });
+    expect(later.undoRefusal).toEqual({ reasonKey: "window_closed" });
+    // Past the 30 days with no shorter limit of its own: the 30-day window's words.
+    const old = change({ status: "confirmed", resolvedAt: NOW - 31 * 86_400_000, undoable: true });
+    expect(toAskAiChange(serverView(old), OWNER, NOW).undoRefusal).toEqual({ reasonKey: "window_passed" });
     const theirs = change({ status: "confirmed", resolvedAt: NOW, undoable: true, mine: false, requesterName: null });
     expect(toAskAiChange(serverView(theirs), OWNER, NOW).undoable).toBe(true);
     expect(toAskAiChange(serverView(theirs), { isOwner: false }, NOW).undoRefusal).toEqual({ reasonKey: "not_allowed" });

@@ -2241,11 +2241,78 @@
           "title": "待機中のメールを再開",
           "description": "メンテナンス後、待機中の受信メールを再開します。",
           "domain": "受信トレイ"
+        },
+        "create_coupon": {
+          "title": "クーポンを作成",
+          "description": "ゲストが予約時に入力するコード。% または ฿ の割引。確定するとすぐ公開されます。",
+          "domain": "マーケティング"
+        },
+        "change_coupon": {
+          "title": "クーポンを変更",
+          "description": "クーポンを一時停止、再開、延長、または今日で終了します。",
+          "domain": "マーケティング"
+        },
+        "record_ad_spend": {
+          "title": "広告費を記録",
+          "description": "キャンペーンの広告にかかった費用。結果に予約あたりのコストが表示されます。",
+          "domain": "マーケティング"
+        },
+        "make_tracking_link": {
+          "title": "トラッキングリンクを作成",
+          "description": "キャンペーン用の短縮リンク。予約ページ、ヴィラ、スパメニューのいずれかを開きます。",
+          "domain": "マーケティング"
         }
       },
       "forms": {
         "resumeEmail": {
           "intro": "メンテナンス後に待機している受信メールを再開します。次のカードに待機数が表示され、受信メールがオンでメンテナンスがオフのときだけ実行されます。"
+        },
+        "marketing": {
+          "optional": "{label}(任意)",
+          "loading": "読み込み中…",
+          "chooseCampaign": "キャンペーンを選択",
+          "noCampaign": "キャンペーンなし",
+          "noCampaigns": "キャンペーンがまだありません。先にキャンペーンページで作成してください。"
+        },
+        "createCoupon": {
+          "codeHint": "英字、数字、ハイフンで 3〜32 文字。ゲストが予約時に入力します。",
+          "unit": "割引はパーセントまたはバーツ",
+          "readsAsBaht": "% で 100 を超える値はクーポン作成画面と同じく {amount} として扱われます。",
+          "lastDayHint": "終了日なしなら空欄のままにします。"
+        },
+        "changeCoupon": {
+          "search": "クーポンを検索",
+          "searchPlaceholder": "コードまたはキャンペーン(例: SONGKRAN)",
+          "none": "一致するクーポンはありません。",
+          "action": "{code} を変更",
+          "pause": "一時停止",
+          "resume": "再開",
+          "extend": "{days} 日延長",
+          "endToday": "今日で終了",
+          "stayEnded": "宿泊期間が終了しているため、延長はできません。",
+          "noActions": "このクーポンはここで変更できることがありません。クーポンページで開いてください。",
+          "summary": "{value} · 予約最終日 {date}"
+        },
+        "adSpend": {
+          "amount": "金額(฿)",
+          "dates": "期間",
+          "ranges": {
+            "yesterday": "昨日",
+            "last7": "過去 7 日間",
+            "lastWeek": "先週",
+            "thisMonth": "今月",
+            "custom": "日付を指定"
+          },
+          "notePlaceholder": "例: Meta 広告"
+        },
+        "trackingLink": {
+          "namePlaceholder": "例: Instagram プロフィール · ソンクラーン",
+          "shortLink": "短縮リンク: {value}(確定したリンクはカードに表示されます)",
+          "shortLinkLater": "短縮リンクは名前から作られます。",
+          "chooseVilla": "ヴィラを選択",
+          "villaDraft": "{name}(ウェブサイト未掲載)",
+          "villaHidden": "このヴィラはまだウェブサイトに掲載されていないため、リンクは下書きとして保存されます。",
+          "noCoupon": "クーポンなし"
         }
       },
       "ops": {
@@ -2259,7 +2326,26 @@
         "inboundEmail": "受信メール",
         "waitingEmails": "待機中のメール",
         "maintenance": "メンテナンス",
-        "resumedEmails": "再開したメール"
+        "resumedEmails": "再開したメール",
+        "couponCode": "クーポンコード",
+        "discount": "割引",
+        "appliesTo": "対象",
+        "couponEnds": "予約最終日",
+        "campaign": "キャンペーン",
+        "couponStatus": "クーポンの状態",
+        "couponUsed": "利用された予約",
+        "adSpend": "広告費",
+        "spendFrom": "開始日",
+        "spendTo": "終了日",
+        "spendNote": "メモ",
+        "spendEntry": "費用の記録",
+        "linkName": "リンク名",
+        "shortLink": "短縮リンク",
+        "linkOpens": "リンク先",
+        "villaPage": "どのヴィラ",
+        "linkCoupon": "おすすめクーポン",
+        "linkStatus": "リンクの状態",
+        "whyDraft": "下書きの理由"
       },
       "values": {
         "none": "なし",
@@ -2276,6 +2362,24 @@
             "on": "実施中",
             "off": "実施していません"
           }
+        },
+        "choice": {
+          "stays": "ヴィラ宿泊",
+          "spa": "スパトリートメント",
+          "both": "宿泊とスパ",
+          "noEnd": "終了日なし",
+          "none": "なし",
+          "draft": "下書き",
+          "active": "公開中",
+          "paused": "一時停止中",
+          "archived": "アーカイブ済み",
+          "recorded": "記録済み",
+          "deleted": "削除済み",
+          "bookingPage": "予約ページ",
+          "villaPage": "ヴィラのページ",
+          "spaMenu": "スパメニュー",
+          "noPublishRight": "あなたのマーケティング権限では下書きのみ保存できます",
+          "villaHidden": "このヴィラはまだウェブサイトに掲載されていません"
         }
       },
       "badges": {
@@ -2351,7 +2455,13 @@
         "redo": "その後に何も変更されていない間は、変更をもう一度適用します",
         "redoRecorded": "やり直す操作も記録され、元に戻せます",
         "putBackByRedo": "元に戻した後、やり直しで再適用しました",
-        "putBackByUndo": "元に戻した後、元に戻す操作で再適用しました"
+        "putBackByUndo": "元に戻した後、元に戻す操作で再適用しました",
+        "byTask": {
+          "create_coupon": "元に戻すと、未使用ならアーカイブ、使用済みなら一時停止します",
+          "change_coupon": "その後誰も変更していなければ元に戻せます",
+          "record_ad_spend": "元に戻すとこの費用の記録を削除します",
+          "make_tracking_link": "10 分間、誰かがリンクを開くまで元に戻せます"
+        }
       },
       "irreversible": {
         "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
@@ -2379,7 +2489,33 @@
         "unknown_task": "このタスクは利用できません。",
         "not_offered_to_ai": "AIはこのタスクを準備できません。",
         "invalid_reason": "理由は500文字以内にしてください。",
-        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。"
+        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。",
+        "coupon_code_taken": "このクーポンコードは使用済みです。別のコードを選んでください。",
+        "invalid_coupon_code": "コードは英字、数字、ハイフンで 3〜32 文字にしてください。",
+        "invalid_coupon_benefit": "割引を入力してください: 1〜100 のパーセント、またはバーツの金額。",
+        "coupon_end_past": "予約最終日は今日以降を選んでください。",
+        "invalid_coupon_targets": "クーポンの対象を選んでください。",
+        "invalid_date_range": "日付を確認してください: 終了日は開始日と同じかそれ以降にします。",
+        "campaign_not_found": "このキャンペーンはもうありません。別のキャンペーンを選んでください。",
+        "coupon_not_found": "このクーポンはもうありません。別のクーポンを選んでください。",
+        "link_not_found": "このリンクはもうありません。",
+        "coupon_archived": "アーカイブ済みのクーポンは変更できません。新しいクーポンを作成してください。",
+        "coupon_not_live": "このクーポンは公開中ではないため、一時停止するものがありません。",
+        "coupon_not_paused": "このクーポンは一時停止中ではないため、再開するものがありません。",
+        "coupon_changed": "誰かが今このクーポンを変更しました。確認してからもう一度お試しください。",
+        "coupon_no_end": "このクーポンには延長できる予約最終日がありません。",
+        "coupon_stay_ended": "宿泊期間が終了しているため、予約日を延ばしても販売につながりません。新しいクーポンを作成してください。",
+        "coupon_not_started": "このクーポンはまだ開始していないため、今日で終了できません。",
+        "coupon_already_ended": "このクーポンはすでに終了しています。",
+        "invalid_spend": "金額と日付を確認してください: 0 より大きい金額で、初日から最終日まで。",
+        "link_opened": "このリンクはすでに開かれたため、公開のままです。代わりに一時停止またはアーカイブしてください。",
+        "link_stays_live": "このリンクは下書きに戻せません。代わりに一時停止またはアーカイブしてください。",
+        "slug_taken": "この名前から作れる短縮リンクはすべて使用済みです。別の名前にしてください。",
+        "villa_not_public": "このヴィラはまだウェブサイトに掲載されていないため、リンクは下書きにしかできません。",
+        "property_not_found": "このヴィラが見つかりません。一覧からヴィラを選んでください。",
+        "invalid_transition": "現在の状態からはこの変更はできません。",
+        "stale_link": "誰かが今このリンクを変更しました。確認してからもう一度お試しください。",
+        "window_closed": "元に戻せる時間を過ぎました。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"

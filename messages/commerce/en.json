@@ -2241,11 +2241,78 @@
           "title": "Resume waiting email",
           "description": "After maintenance, restart inbound emails that are waiting.",
           "domain": "Inbox"
+        },
+        "create_coupon": {
+          "title": "Create a coupon",
+          "description": "A code guests type at booking, with a % or ฿ discount. It goes live when you confirm.",
+          "domain": "Marketing"
+        },
+        "change_coupon": {
+          "title": "Change a coupon",
+          "description": "Pause, resume, extend or end a coupon today.",
+          "domain": "Marketing"
+        },
+        "record_ad_spend": {
+          "title": "Record ad spend",
+          "description": "What a campaign’s ads cost, so its results show the cost per booking.",
+          "domain": "Marketing"
+        },
+        "make_tracking_link": {
+          "title": "Make a tracking link",
+          "description": "A short link for a campaign that opens the booking page, a villa or the spa menu.",
+          "domain": "Marketing"
         }
       },
       "forms": {
         "resumeEmail": {
           "intro": "This restarts inbound emails that are waiting after maintenance. The next card shows how many are waiting, and it only runs if inbound email is on and maintenance is off."
+        },
+        "marketing": {
+          "optional": "{label} (optional)",
+          "loading": "Loading…",
+          "chooseCampaign": "Choose a campaign",
+          "noCampaign": "No campaign",
+          "noCampaigns": "No campaigns yet. Create one on the Campaigns page first."
+        },
+        "createCoupon": {
+          "codeHint": "3 to 32 letters, numbers or hyphens. Guests type it at booking.",
+          "unit": "Discount in percent or baht",
+          "readsAsBaht": "Over 100 with % reads as {amount}, as in the coupon builder.",
+          "lastDayHint": "Leave it empty for no end."
+        },
+        "changeCoupon": {
+          "search": "Find a coupon",
+          "searchPlaceholder": "Code or campaign, e.g. SONGKRAN",
+          "none": "No coupon matches.",
+          "action": "Change {code}",
+          "pause": "Pause",
+          "resume": "Resume",
+          "extend": "Extend {days} days",
+          "endToday": "End today",
+          "stayEnded": "Its stay dates ended, so Extend is off.",
+          "noActions": "Nothing to change on this coupon here. Open it on the Coupons page.",
+          "summary": "{value} · last booking day {date}"
+        },
+        "adSpend": {
+          "amount": "Amount (฿)",
+          "dates": "Dates",
+          "ranges": {
+            "yesterday": "Yesterday",
+            "last7": "Last 7 days",
+            "lastWeek": "Last week",
+            "thisMonth": "This month",
+            "custom": "Custom"
+          },
+          "notePlaceholder": "e.g. Meta ads"
+        },
+        "trackingLink": {
+          "namePlaceholder": "e.g. Instagram bio · Songkran",
+          "shortLink": "Short link: {value} (the card shows the final one)",
+          "shortLinkLater": "The short link is made from the name.",
+          "chooseVilla": "Choose a villa",
+          "villaDraft": "{name} (not on the website)",
+          "villaHidden": "This villa isn’t on the website yet, so the link is saved as a draft.",
+          "noCoupon": "No coupon"
         }
       },
       "ops": {
@@ -2259,7 +2326,26 @@
         "inboundEmail": "Inbound email",
         "waitingEmails": "Waiting emails",
         "maintenance": "Maintenance",
-        "resumedEmails": "Emails resumed"
+        "resumedEmails": "Emails resumed",
+        "couponCode": "Coupon code",
+        "discount": "Discount",
+        "appliesTo": "Applies to",
+        "couponEnds": "Last booking day",
+        "campaign": "Campaign",
+        "couponStatus": "Coupon status",
+        "couponUsed": "Bookings with it",
+        "adSpend": "Ad spend",
+        "spendFrom": "From",
+        "spendTo": "To",
+        "spendNote": "Note",
+        "spendEntry": "Spend entry",
+        "linkName": "Link name",
+        "shortLink": "Short link",
+        "linkOpens": "Opens",
+        "villaPage": "Which villa",
+        "linkCoupon": "Suggested coupon",
+        "linkStatus": "Link status",
+        "whyDraft": "Why a draft"
       },
       "values": {
         "none": "none",
@@ -2276,6 +2362,24 @@
             "on": "Running",
             "off": "Not running"
           }
+        },
+        "choice": {
+          "stays": "Villa stays",
+          "spa": "Spa treatments",
+          "both": "Stays and spa",
+          "noEnd": "No end",
+          "none": "None",
+          "draft": "Draft",
+          "active": "Live",
+          "paused": "Paused",
+          "archived": "Archived",
+          "recorded": "Recorded",
+          "deleted": "Deleted",
+          "bookingPage": "Booking page",
+          "villaPage": "A villa page",
+          "spaMenu": "Spa menu",
+          "noPublishRight": "Your Marketing access saves drafts only",
+          "villaHidden": "The villa isn’t on the website yet"
         }
       },
       "badges": {
@@ -2351,7 +2455,13 @@
         "redo": "Puts the change back while nothing has changed since",
         "redoRecorded": "The redo is also recorded and can be undone",
         "putBackByRedo": "Undone, then put back by a redo",
-        "putBackByUndo": "Undone, then put back by an undo"
+        "putBackByUndo": "Undone, then put back by an undo",
+        "byTask": {
+          "create_coupon": "Undo archives it while nobody has used it, else pauses it",
+          "change_coupon": "Undo puts it back while nobody has changed it since",
+          "record_ad_spend": "Undo deletes this spend entry",
+          "make_tracking_link": "Undo available for 10 min, until someone opens the link"
+        }
       },
       "irreversible": {
         "resume_waiting_email": "No undo needed: this only restarts waiting emails."
@@ -2379,7 +2489,33 @@
         "unknown_task": "This task is not available.",
         "not_offered_to_ai": "The AI cannot prepare this task.",
         "invalid_reason": "Keep the reason to 500 characters or fewer.",
-        "not_authenticated": "Your session has ended. Sign in again."
+        "not_authenticated": "Your session has ended. Sign in again.",
+        "coupon_code_taken": "That coupon code is taken. Choose another code.",
+        "invalid_coupon_code": "Use 3 to 32 letters, numbers or hyphens for the code.",
+        "invalid_coupon_benefit": "Enter a discount: a percentage from 1 to 100, or a baht amount.",
+        "coupon_end_past": "Choose a last booking day from today on.",
+        "invalid_coupon_targets": "Choose what the coupon applies to.",
+        "invalid_date_range": "Check the dates: the end must be on or after the start.",
+        "campaign_not_found": "That campaign is gone. Choose another campaign.",
+        "coupon_not_found": "That coupon is gone. Choose another coupon.",
+        "link_not_found": "That link is gone.",
+        "coupon_archived": "Archived coupons can’t change. Create a new coupon instead.",
+        "coupon_not_live": "This coupon isn’t live, so there is nothing to pause.",
+        "coupon_not_paused": "This coupon isn’t paused, so there is nothing to resume.",
+        "coupon_changed": "Someone changed this coupon just now. Check it and try again.",
+        "coupon_no_end": "This coupon has no last booking day to extend.",
+        "coupon_stay_ended": "Its stay dates have ended, so more booking days would sell nothing. Create a new coupon instead.",
+        "coupon_not_started": "This coupon hasn’t opened yet, so it can’t end today.",
+        "coupon_already_ended": "This coupon has already closed.",
+        "invalid_spend": "Check the amount and the dates: a positive amount, from the first day to the last.",
+        "link_opened": "Someone already opened this link, so it stays live. Pause or archive it instead.",
+        "link_stays_live": "This link can’t go back to draft. Pause or archive it instead.",
+        "slug_taken": "Every short link made from this name is taken. Use another name.",
+        "villa_not_public": "This villa isn’t on the website yet, so its link can only be a draft.",
+        "property_not_found": "That villa wasn’t found. Choose a villa from the list.",
+        "invalid_transition": "That change isn’t possible from its current status.",
+        "stale_link": "Someone changed this link just now. Check it and try again.",
+        "window_closed": "The time to undo this has passed."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

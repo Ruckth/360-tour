@@ -2241,11 +2241,78 @@
           "title": "Reanudar correos en espera",
           "description": "Tras el mantenimiento, reinicia los correos entrantes que están en espera.",
           "domain": "Bandeja de entrada"
+        },
+        "create_coupon": {
+          "title": "Crear un cupón",
+          "description": "Un código que los huéspedes escriben al reservar, con descuento en % o ฿. Se activa al confirmar.",
+          "domain": "Promoción"
+        },
+        "change_coupon": {
+          "title": "Cambiar un cupón",
+          "description": "Pausar, reanudar, ampliar o terminar hoy un cupón.",
+          "domain": "Promoción"
+        },
+        "record_ad_spend": {
+          "title": "Registrar gasto en anuncios",
+          "description": "Lo que costaron los anuncios de una campaña, para que sus resultados muestren el coste por reserva.",
+          "domain": "Promoción"
+        },
+        "make_tracking_link": {
+          "title": "Crear un enlace de seguimiento",
+          "description": "Un enlace corto para una campaña que abre la página de reservas, una villa o el menú del spa.",
+          "domain": "Promoción"
         }
       },
       "forms": {
         "resumeEmail": {
           "intro": "Reinicia los correos entrantes que esperan tras el mantenimiento. La siguiente tarjeta muestra cuántos esperan y solo se ejecuta si el correo entrante está activado y el mantenimiento desactivado."
+        },
+        "marketing": {
+          "optional": "{label} (opcional)",
+          "loading": "Cargando…",
+          "chooseCampaign": "Elige una campaña",
+          "noCampaign": "Sin campaña",
+          "noCampaigns": "Aún no hay campañas. Crea una primero en la página Campañas."
+        },
+        "createCoupon": {
+          "codeHint": "De 3 a 32 letras, números o guiones. Los huéspedes lo escriben al reservar.",
+          "unit": "Descuento en porcentaje o baht",
+          "readsAsBaht": "Más de 100 con % se lee como {amount}, como en el editor de cupones.",
+          "lastDayHint": "Déjalo vacío para que no termine."
+        },
+        "changeCoupon": {
+          "search": "Buscar un cupón",
+          "searchPlaceholder": "Código o campaña, p. ej. SONGKRAN",
+          "none": "Ningún cupón coincide.",
+          "action": "Cambiar {code}",
+          "pause": "Pausar",
+          "resume": "Reanudar",
+          "extend": "Ampliar {days} días",
+          "endToday": "Terminar hoy",
+          "stayEnded": "Sus fechas de estancia terminaron, así que Ampliar no está disponible.",
+          "noActions": "Aquí no hay nada que cambiar en este cupón. Ábrelo en la página Cupones.",
+          "summary": "{value} · último día para reservar {date}"
+        },
+        "adSpend": {
+          "amount": "Importe (฿)",
+          "dates": "Fechas",
+          "ranges": {
+            "yesterday": "Ayer",
+            "last7": "Últimos 7 días",
+            "lastWeek": "Semana pasada",
+            "thisMonth": "Este mes",
+            "custom": "Personalizado"
+          },
+          "notePlaceholder": "p. ej. anuncios de Meta"
+        },
+        "trackingLink": {
+          "namePlaceholder": "p. ej. Bio de Instagram · Songkran",
+          "shortLink": "Enlace corto: {value} (la tarjeta muestra el definitivo)",
+          "shortLinkLater": "El enlace corto se crea a partir del nombre.",
+          "chooseVilla": "Elige una villa",
+          "villaDraft": "{name} (no está en la web)",
+          "villaHidden": "Esta villa aún no está en la web, así que el enlace se guarda como borrador.",
+          "noCoupon": "Sin cupón"
         }
       },
       "ops": {
@@ -2259,7 +2326,26 @@
         "inboundEmail": "Correo entrante",
         "waitingEmails": "Correos en espera",
         "maintenance": "Mantenimiento",
-        "resumedEmails": "Correos reanudados"
+        "resumedEmails": "Correos reanudados",
+        "couponCode": "Código del cupón",
+        "discount": "Descuento",
+        "appliesTo": "Se aplica a",
+        "couponEnds": "Último día para reservar",
+        "campaign": "Campaña",
+        "couponStatus": "Estado del cupón",
+        "couponUsed": "Reservas con él",
+        "adSpend": "Gasto en anuncios",
+        "spendFrom": "Desde",
+        "spendTo": "Hasta",
+        "spendNote": "Nota",
+        "spendEntry": "Registro de gasto",
+        "linkName": "Nombre del enlace",
+        "shortLink": "Enlace corto",
+        "linkOpens": "Abre",
+        "villaPage": "Qué villa",
+        "linkCoupon": "Cupón sugerido",
+        "linkStatus": "Estado del enlace",
+        "whyDraft": "Por qué un borrador"
       },
       "values": {
         "none": "ninguno",
@@ -2276,6 +2362,24 @@
             "on": "En curso",
             "off": "No está en curso"
           }
+        },
+        "choice": {
+          "stays": "Estancias en villa",
+          "spa": "Tratamientos de spa",
+          "both": "Estancias y spa",
+          "noEnd": "Sin fin",
+          "none": "Ninguno",
+          "draft": "Borrador",
+          "active": "Activo",
+          "paused": "En pausa",
+          "archived": "Archivado",
+          "recorded": "Registrado",
+          "deleted": "Eliminado",
+          "bookingPage": "Página de reservas",
+          "villaPage": "Página de una villa",
+          "spaMenu": "Menú del spa",
+          "noPublishRight": "Tu acceso de marketing solo guarda borradores",
+          "villaHidden": "La villa aún no está en la web"
         }
       },
       "badges": {
@@ -2351,7 +2455,13 @@
         "redo": "Vuelve a aplicar el cambio mientras nada haya cambiado desde entonces",
         "redoRecorded": "El rehacer también queda registrado y se puede deshacer",
         "putBackByRedo": "Deshecho y luego restablecido al rehacer",
-        "putBackByUndo": "Deshecho y luego restablecido al deshacer"
+        "putBackByUndo": "Deshecho y luego restablecido al deshacer",
+        "byTask": {
+          "create_coupon": "Deshacer lo archiva si nadie lo ha usado; si no, lo pausa",
+          "change_coupon": "Deshacer lo restablece mientras nadie lo haya cambiado desde entonces",
+          "record_ad_spend": "Deshacer elimina este registro de gasto",
+          "make_tracking_link": "Se puede deshacer durante 10 min, hasta que alguien abra el enlace"
+        }
       },
       "irreversible": {
         "resume_waiting_email": "No hace falta deshacer: solo reinicia correos en espera."
@@ -2379,7 +2489,33 @@
         "unknown_task": "Esta tarea no está disponible.",
         "not_offered_to_ai": "La IA no puede preparar esta tarea.",
         "invalid_reason": "El motivo debe tener 500 caracteres o menos.",
-        "not_authenticated": "Tu sesión terminó. Inicia sesión de nuevo."
+        "not_authenticated": "Tu sesión terminó. Inicia sesión de nuevo.",
+        "coupon_code_taken": "Ese código de cupón ya existe. Elige otro código.",
+        "invalid_coupon_code": "Usa de 3 a 32 letras, números o guiones para el código.",
+        "invalid_coupon_benefit": "Escribe un descuento: un porcentaje de 1 a 100 o un importe en baht.",
+        "coupon_end_past": "Elige un último día para reservar a partir de hoy.",
+        "invalid_coupon_targets": "Elige a qué se aplica el cupón.",
+        "invalid_date_range": "Revisa las fechas: el final debe ser igual o posterior al inicio.",
+        "campaign_not_found": "Esa campaña ya no existe. Elige otra campaña.",
+        "coupon_not_found": "Ese cupón ya no existe. Elige otro cupón.",
+        "link_not_found": "Ese enlace ya no existe.",
+        "coupon_archived": "Los cupones archivados no se pueden cambiar. Crea un cupón nuevo.",
+        "coupon_not_live": "Este cupón no está activo, así que no hay nada que pausar.",
+        "coupon_not_paused": "Este cupón no está en pausa, así que no hay nada que reanudar.",
+        "coupon_changed": "Alguien acaba de cambiar este cupón. Revísalo y vuelve a intentarlo.",
+        "coupon_no_end": "Este cupón no tiene un último día para reservar que ampliar.",
+        "coupon_stay_ended": "Sus fechas de estancia ya terminaron, así que más días de reserva no venderían nada. Crea un cupón nuevo.",
+        "coupon_not_started": "Este cupón aún no ha empezado, así que no puede terminar hoy.",
+        "coupon_already_ended": "Este cupón ya ha terminado.",
+        "invalid_spend": "Revisa el importe y las fechas: un importe positivo, del primer al último día.",
+        "link_opened": "Alguien ya abrió este enlace, así que sigue activo. Pausa o archívalo.",
+        "link_stays_live": "Este enlace no puede volver a borrador. Pausa o archívalo.",
+        "slug_taken": "Todos los enlaces cortos de este nombre están ocupados. Usa otro nombre.",
+        "villa_not_public": "Esta villa aún no está en la web, así que su enlace solo puede ser un borrador.",
+        "property_not_found": "No se encontró esa villa. Elige una villa de la lista.",
+        "invalid_transition": "Ese cambio no es posible desde su estado actual.",
+        "stale_link": "Alguien acaba de cambiar este enlace. Revísalo y vuelve a intentarlo.",
+        "window_closed": "Ya pasó el plazo para deshacer esto."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
