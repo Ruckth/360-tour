@@ -17,6 +17,8 @@ export function useNeedsDecision(enabled = true) {
 /**
  * A small count after a tab or nav label: "3", or "99+". It pops in when the count first appears and the
  * number rolls when it changes (instant with reduced motion). A screen reader hears "3 to decide".
+ * `relative` holds its screen-reader label (absolutely placed) inside it: without a positioned ancestor
+ * the label escapes a scrolling tab strip and widens the whole page on a phone.
  */
 export function CountBadge({ count, more = false, label = "to decide" }: { count: number; more?: boolean; label?: string }) {
   const reduce = useReducedMotion();
@@ -31,7 +33,7 @@ export function CountBadge({ count, more = false, label = "to decide" }: { count
             key="badge"
             data-slot="count-badge"
             data-count={text}
-            className="inline-flex h-5 min-w-5 items-center justify-center overflow-hidden rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold leading-none text-amber-800 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
+            className="relative inline-flex h-5 min-w-5 items-center justify-center overflow-hidden rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold leading-none text-amber-800 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
             initial={animate ? { opacity: 0, scale: 0.6 } : false}
             animate={{ opacity: 1, scale: 1 }}
             exit={animate ? { opacity: 0, scale: 0.6 } : { opacity: 0, transition: { duration: 0 } }}

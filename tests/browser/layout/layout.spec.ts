@@ -416,6 +416,10 @@ layoutCase("marketing-nav", (vp, open) => test("marketing nav: the current secti
       run.expectExact(state, "focused-link-in-view", `marketing nav › ${key} to ${target}`, clearOfFades(focused), focused);
     }
   }
+  // With referrals to decide, Affiliates carries a count badge: the page stays the screen's width.
+  await page.goto(`${url("dashboard")}&scenario=badge`);
+  await expect(nav.locator('[data-slot="count-badge"]')).toBeVisible();
+  await run!.check("count badge showing", { allow });
   await run!.finish();
 }));
 

@@ -110,3 +110,24 @@ for (const [scenario, count] of [["badge", "7"], ["badge-many", "99+"]] as const
     await expect(affiliates).toContainText("to decide");
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
+
+// A phone page stays the phone's width with the count showing. The badge's screen-reader label once
+// escaped the scrolling section links and widened every marketing page to where Affiliates sits
+// (584px on a 390px phone), so dialogs opened off screen.
+test.describe("390px phone with the count showing", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  for (const scenario of ["badge", "badge-many"] as const)
+    for (const section of ["dashboard", "affiliates"] as const)
+      test(`marketing nav ${scenario} on ${section}: no wider than the phone`, async ({ page }) => {
+        await page.goto(`/tests/browser/marketing-nav.html?scenario=${scenario}&path=/admin/marketing/${section}`);
+        await expect(page.locator('[data-slot="count-badge"]')).toBeVisible();
+        expect(await page.evaluate(() => ({ scroll: document.scrollingElement!.scrollWidth, inner: innerWidth }))).toEqual({ scroll: 390, inner: 390 });
+      });
+
+  test("the Review tab's count: no wider than the phone", async ({ page }) => {
+    await page.goto("/tests/browser/marketing-affiliates.html?scenario=review-badge");
+    await expect(page.locator("body")).toHaveAttribute("data-scenario-ready", "review-badge");
+    await expect(reviewTab(page).locator('[data-slot="count-badge"]')).toBeVisible();
+    expect(await page.evaluate(() => ({ scroll: document.scrollingElement!.scrollWidth, inner: innerWidth }))).toEqual({ scroll: 390, inner: 390 });
+  });
+});
