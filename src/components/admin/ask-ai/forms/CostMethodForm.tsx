@@ -1,4 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import {
+  COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, costChangeStarts, costMethods, isCostMethod, type CostMethod,
+} from "convex/shared/commerce/stockCost";
 import { resortTodayIso } from "convex/shared/time";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
@@ -8,31 +11,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatCardValue, useCardFormat } from "@/lib/ask-ai/card-format";
 import type { TaskFormProps } from "./task-forms";
 
-/** The server's limits (commerce/private/costMethodChange.ts): longer text is refused there. */
-const APPROVAL_REF_MAX = 100;
-const REASON_MAX = 500;
-/** How many month starts to offer, from next month on. */
-const MONTHS_AHEAD = 12;
-const METHODS = ["fifo", "average"] as const;
-type Method = (typeof METHODS)[number];
-
-type Fields = { method: Method | ""; startDate: string; approvalRef: string; reason: string };
-
-/** The 1st of each of the next months after today's resort month, as YYYY-MM-01. */
-function monthStarts(today: string, count: number): string[] {
-  const [year, month] = today.split("-").map(Number);
-  return Array.from({ length: count }, (_, index) => {
-    const zeroBased = month - 1 + index + 1;
-    return `${year + Math.floor(zeroBased / 12)}-${String((zeroBased % 12) + 1).padStart(2, "0")}-01`;
-  });
-}
+type Fields = { method: CostMethod | ""; startDate: string; approvalRef: string; reason: string };
 
 /** An Edit's card arguments, or empty fields. */
 function initialFields(initial: unknown): Fields {
   const value = (initial ?? {}) as Partial<Record<keyof Fields, unknown>>;
   const text = (key: keyof Fields) => (typeof value[key] === "string" ? value[key] : "");
   const method = text("method");
-  return { method: METHODS.includes(method as Method) ? (method as Method) : "", startDate: text("startDate"), approvalRef: text("approvalRef"), reason: text("reason") };
+  return { method: isCostMethod(method) ? method : "", startDate: text("startDate"), approvalRef: text("approvalRef"), reason: text("reason") };
 }
 
 /**
@@ -48,7 +34,8 @@ export function CostMethodForm({ initial, onChange }: TaskFormProps) {
   // Today's resort day is read on every render (the form mounts each time the menu opens), so a form left open across
   // the start of a month stops offering that month as soon as the owner touches it.
   const today = resortTodayIso();
-  const starts = useMemo(() => monthStarts(today, MONTHS_AHEAD), [today]);
+  // The server's own list (shared rule): only these starts are accepted there.
+  const starts = useMemo(() => costChangeStarts(today), [today]);
   const set = (patch: Partial<Fields>) => setFields((current) => ({ ...current, ...patch }));
 
   useEffect(() => {
@@ -66,9 +53,9 @@ export function CostMethodForm({ initial, onChange }: TaskFormProps) {
         <SelectField
           id={`${id}-method`}
           value={fields.method}
-          onValueChange={(method) => set({ method: method as Method })}
+          onValueChange={(method) => { if (isCostMethod(method)) set({ method }); }}
           placeholder={t("forms.costMethod.choose")}
-          options={METHODS.map((method) => ({ value: method, label: t(`values.method.${method}`) }))}
+          options={costMethods.map((method) => ({ value: method, label: t(`values.method.${method}`) }))}
         />
       </div>
       <div className="grid gap-1.5">
@@ -89,7 +76,7 @@ export function CostMethodForm({ initial, onChange }: TaskFormProps) {
           id={`${id}-ref`}
           value={fields.approvalRef}
           onChange={(event) => set({ approvalRef: event.target.value })}
-          maxLength={APPROVAL_REF_MAX}
+          maxLength={COST_CHANGE_APPROVAL_REF_MAX}
           autoComplete="off"
           spellCheck={false}
           aria-describedby={`${id}-ref-hint`}
@@ -102,7 +89,7 @@ export function CostMethodForm({ initial, onChange }: TaskFormProps) {
           id={`${id}-reason`}
           value={fields.reason}
           onChange={(event) => set({ reason: event.target.value })}
-          maxLength={REASON_MAX}
+          maxLength={COST_CHANGE_REASON_MAX}
           rows={2}
           placeholder={t("forms.costMethod.reasonPlaceholder")}
         />

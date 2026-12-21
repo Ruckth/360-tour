@@ -47,8 +47,11 @@ function RowValue({ row, format }: { row: CardRow; format: CardFormat }) {
 }
 
 function Value({ value, label, format, className }: { value: CardValue; label: string; format: CardFormat; className?: string }) {
+  // Free text and SKUs break anywhere; method names wrap between words (Thai at 320 px); other values stay on one line.
+  const breaksAnywhere = value.type === "text" || value.type === "sku";
+  const oneLine = !breaksAnywhere && value.type !== "method";
   return (
-    <span className={cn(value.type === "text" || value.type === "sku" ? "[overflow-wrap:anywhere]" : value.type === "method" ? "" : "whitespace-nowrap", className)}>
+    <span className={cn(breaksAnywhere && "[overflow-wrap:anywhere]", oneLine && "whitespace-nowrap", className)}>
       {formatCardValue(value, format, label)}
     </span>
   );
