@@ -3,7 +3,7 @@ import type { Doc } from '../../../_generated/dataModel';
 import { staffQuery, type StaffActor } from '../../../auth/model';
 import {
   checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, MAX_SKU_CLEAR, normalizeStockSku, restoreClearedSku,
-  type SkuConflict, type SkuUndo,
+  type SkuConflict, type SkuConflictLookup, type SkuUndo,
 } from '../../../commerce/model';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
@@ -34,6 +34,12 @@ const count = (value: number) => ({ type: 'count' as const, count: value });
 
 function invalid(): never {
   refuse('invalid_args', `Choose the variant that keeps the SKU and 1 to ${MAX_SKU_CLEAR} other variants to clear.`);
+}
+function keeperArchived(): never {
+  refuse('sku_keeper_archived', 'The variant that keeps the SKU is archived. Choose an active variant to keep it.');
+}
+function searchNotReady(): never {
+  refuse('PRODUCT_SEARCH_NOT_READY', 'Product search is still being prepared. Try again later.');
 }
 function conflictChanged(): never {
   refuse('sku_conflict_changed', 'These variants no longer share this SKU. Look the SKU up again.');
@@ -91,12 +97,16 @@ type Args = typeof args.type;
 
 type Reviewed = { keep: Variant; keepProduct: Product; clear: { variant: Variant & { sku: string }; product: Product }[] };
 
-/** The variants as they are now, refusing unless each one to clear still shares the keeper's SKU (normalized). */
+/**
+ * The variants as they are now, refusing unless the keeper is active (variant and product) and each one to clear
+ * still shares its SKU (normalized). An archived variant may lose the SKU, but never keeps it.
+ */
 async function review(ctx: TaskReadCtx, { sku: asked, keep_variant_id: keepId, clear_variant_ids: clearIds }: Args): Promise<Reviewed> {
   if (clearIds.length < 1 || clearIds.length > MAX_SKU_CLEAR || new Set(clearIds).size !== clearIds.length || clearIds.includes(keepId) || asked.length > MAX_TEXT) invalid();
   const keep = await ctx.db.get(keepId);
   const keepProduct = keep && await ctx.db.get(keep.productId);
   if (!keep?.sku || !keepProduct || normalizeStockSku(keep.sku) !== normalizeStockSku(asked)) conflictChanged();
+  if (keep.status !== 'active' || keepProduct.status !== 'active') keeperArchived();
   const clear: Reviewed['clear'] = [];
   for (const id of clearIds) {
     const variant = await ctx.db.get(id);
@@ -107,9 +117,15 @@ async function review(ctx: TaskReadCtx, { sku: asked, keep_variant_id: keepId, c
   return { keep, keepProduct, clear };
 }
 
-/** What Confirm compares: the keeper's SKU and each cleared variant's SKU and revision, and its product's revision. */
-function expectOf({ keep, clear }: Reviewed): TaskExpect {
-  const expect: TaskExpect = { keep: keep._id, keepSku: keep.sku ?? null };
+/**
+ * What Confirm compares: the keeper's SKU, status and revision and its product's status and revision, and each
+ * cleared variant's exact SKU and revision and its product's revision.
+ */
+function expectOf({ keep, keepProduct, clear }: Reviewed): TaskExpect {
+  const expect: TaskExpect = {
+    keep: keep._id, keepSku: keep.sku ?? null, keepStatus: keep.status, keepRevision: keep.revision,
+    keepProductStatus: keepProduct.status, keepProductRevision: keepProduct.revision,
+  };
   for (const { variant, product } of clear) {
     expect[`sku:${variant._id}`] = variant.sku;
     expect[`variant:${variant._id}`] = variant.revision;
@@ -165,14 +181,14 @@ const conflictForAi = (conflict: SkuConflict) => ({
   })),
 });
 
-async function lookUp(ctx: TaskReadCtx, actor: StaffActor, search: { sku?: string; query?: string }) {
+async function lookUp(ctx: TaskReadCtx, actor: StaffActor, search: { sku?: string; query?: string }): Promise<SkuConflictLookup> {
   const bySku = search.sku?.trim().slice(0, MAX_TEXT);
   const query = search.query?.trim().slice(0, MAX_TEXT);
   if (bySku) {
     const found = await findSkuConflicts(ctx, actor, { sku: bySku });
-    if (found.length || !query) return found;
+    if (!found.ready || found.conflicts.length || !query) return found;
   }
-  return query ? await findSkuConflicts(ctx, actor, { query }) : [];
+  return query ? await findSkuConflicts(ctx, actor, { query }) : { ready: true, conflicts: [] };
 }
 
 export const clearDuplicateSku = defineStaffTask({
@@ -184,14 +200,14 @@ export const clearDuplicateSku = defineStaffTask({
   impact: 'normal',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   offeredToAi: true,
-  description: `Clear a SKU (stock code) that more than one product variant shares: one variant keeps it and it is removed from up to ${MAX_SKU_CLEAR} others. Look the variants up with find_sku_conflicts first. If the owner has not said which variant keeps the SKU, ask them.`,
+  description: `Clear a SKU (stock code) that more than one product variant shares: one variant keeps it and it is removed from up to ${MAX_SKU_CLEAR} others. Look the variants up with find_sku_conflicts first. The variant that keeps the SKU must be active (archived: false). If the owner has not said which variant keeps the SKU, ask them.`,
   notFor: 'Only removes a SKU that another variant also has; it never gives a variant a new or different SKU.',
   args,
   toolParameters: {
     type: 'object',
     properties: {
       sku: { type: 'string', description: 'The shared SKU, as find_sku_conflicts returned it.' },
-      keep_variant_id: { type: 'string', description: 'The variant that keeps the SKU (a variant_id from find_sku_conflicts).' },
+      keep_variant_id: { type: 'string', description: 'The variant that keeps the SKU (a variant_id from find_sku_conflicts whose archived is false).' },
       clear_variant_ids: {
         type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_SKU_CLEAR,
         description: 'The other variants to clear the SKU from (variant_id values from find_sku_conflicts).',
@@ -202,7 +218,7 @@ export const clearDuplicateSku = defineStaffTask({
   },
   readTools: [{
     name: 'find_sku_conflicts',
-    description: 'Finds variants that share a SKU: by sku (that exact SKU), or by query (a product or variant name, or part of a SKU). Returns each shared SKU with its variants: variant_id, product, variant, sku and archived. An empty list means no duplicate was found.',
+    description: 'Finds variants that share a SKU: by sku (that exact SKU), or by query (a product or variant name, or part of a SKU). Returns each shared SKU with its variants: variant_id, product, variant, sku and archived. An empty list means no duplicate was found. search_ready false means the product search is still being prepared: tell the owner to try again later.',
     annotations: READ_FLAGS,
     args: v.object({ sku: v.optional(v.string()), query: v.optional(v.string()) }),
     toolParameters: {
@@ -215,11 +231,11 @@ export const clearDuplicateSku = defineStaffTask({
       additionalProperties: false,
     },
     async read(ctx, actor, search) {
-      const conflicts = await lookUp(ctx, actor, {
+      const found = await lookUp(ctx, actor, {
         ...(typeof search.sku === 'string' ? { sku: search.sku } : {}),
         ...(typeof search.query === 'string' ? { query: search.query } : {}),
       });
-      return { conflicts: conflicts.map(conflictForAi) };
+      return found.ready ? { search_ready: true, conflicts: found.conflicts.map(conflictForAi) } : { search_ready: false, conflicts: [] };
     },
   }],
   async preview(ctx, _actor, request) {
@@ -244,6 +260,7 @@ export const clearDuplicateSku = defineStaffTask({
       const check = await checkSkuRestore(ctx, undo);
       if (!check.ok) {
         if (check.reason === 'sku_taken') refuse('sku_taken', 'Another variant has this SKU now, so it cannot be put back. Change one of them by hand.');
+        if (check.reason === 'search_not_ready') searchNotReady();
         refuseChangedSince();
       }
       return { rows: await restoreRows(ctx, undo), expect: restoreExpect(undo) };
@@ -268,22 +285,23 @@ const conflictValidator = v.object({
 /**
  * The Tasks menu form's lookup (ClearDuplicateSkuForm): the duplicates of a typed SKU, or of the SKUs of variants
  * whose name matches. The same reads the AI's find_sku_conflicts makes, for a person who may prepare the task.
+ * `ready: false` while imported variants wait for the search backfill: the form says so instead of a list.
  */
 export const findConflicts = staffQuery({
   capability: 'operations',
   args: { search: v.string() },
-  returns: v.array(conflictValidator),
+  returns: v.object({ ready: v.boolean(), conflicts: v.array(conflictValidator) }),
   handler: async (ctx, { search }) => {
     if (!canRunTask(clearDuplicateSku, ctx.staff)) refuse('not_authorized', 'You do not have access to this task.');
     const term = search.trim().slice(0, MAX_TEXT);
-    if (!term) return [];
-    const conflicts = await lookUp(readOnlyCtx(ctx), ctx.staff, { sku: term, query: term });
-    return conflicts.map(conflict => ({
+    if (!term) return { ready: true, conflicts: [] };
+    const found = await lookUp(readOnlyCtx(ctx), ctx.staff, { sku: term, query: term });
+    return { ready: found.ready, conflicts: found.conflicts.map(conflict => ({
       sku: conflict.sku, more: conflict.more,
       variants: conflict.variants.map(row => ({
         variantId: row.variantId, productId: row.productId, productName: row.productName, variantLabel: row.variantLabel, sku: row.sku,
         archived: row.variantStatus !== 'active' || row.productStatus !== 'active',
       })),
-    }));
+    })) };
   },
 });
