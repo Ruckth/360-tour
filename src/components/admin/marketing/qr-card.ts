@@ -85,20 +85,33 @@ function qrMatrix(text: string): QrMatrix {
   return { count: code.getModuleCount(), dark: (row, col) => code.isDark(row, col) };
 }
 
-/** Rough text width for wrapping (Manrope averages ~0.55em per character). */
-function wrap(text: string, size: number, maxWidth: number): string[] {
-  const chunks = text.split(" · ");
+/**
+ * Lines of at most `maxWidth` by a rough text width (Manrope averages ~0.55em per character). Breaks
+ * at " · " first; a part too long for one line (typed terms in sentences) breaks between words. Past
+ * `maxLines` the last line ends in "…" instead of losing text without a sign.
+ */
+export function wrap(text: string, size: number, maxWidth: number, maxLines: number): string[] {
+  const fits = (line: string) => line.length * size * 0.55 <= maxWidth;
   const lines: string[] = [];
   let current = "";
-  for (const chunk of chunks) {
-    const next = current ? `${current} · ${chunk}` : chunk;
-    if (current && next.length * size * 0.55 > maxWidth) {
+  const add = (piece: string, joiner: string) => {
+    const next = current ? `${current}${joiner}${piece}` : piece;
+    if (current && !fits(next)) {
       lines.push(current);
-      current = chunk;
+      current = piece;
     } else current = next;
+  };
+  for (const chunk of text.split(" · ")) {
+    if (fits(chunk)) add(chunk, " · ");
+    else chunk.split(" ").forEach((word, i) => add(word, i === 0 ? " · " : " "));
   }
   if (current) lines.push(current);
-  return lines.slice(0, 4);
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  let last = kept[maxLines - 1]!;
+  while (last.includes(" ") && !fits(`${last}…`)) last = last.slice(0, last.lastIndexOf(" "));
+  kept[maxLines - 1] = `${last.replace(/ ·$/, "")}…`;
+  return kept;
 }
 
 export function buildQrCard(content: QrCardContent, format: QrCardFormat): QrCardSpec {
@@ -124,7 +137,7 @@ export function buildQrCard(content: QrCardContent, format: QrCardFormat): QrCar
       items.push({ t: "text", x: 94, y: 846, size: 19, weight: 700, color: MUTE, spacing: 2.5, lines: ["CODE"] });
       items.push({ t: "text", x: 176, y: 852, size: content.code.length > 14 ? 34 : 42, weight: 800, color: NAVY, spacing: 1.5, lines: [content.code] });
     } else items.push({ t: "text", x: 334, y: 848, size: 32, weight: 700, color: NAVY, align: "middle", lines: ["No code needed"] });
-    items.push({ t: "text", x: 64, y: 928, size: 20, weight: 500, color: MUTE, lineHeight: 28, lines: wrap(content.terms, 20, 560).slice(0, 2) });
+    items.push({ t: "text", x: 64, y: 928, size: 20, weight: 500, color: MUTE, lineHeight: 28, lines: wrap(content.terms, 20, 560, 2) });
     items.push({ t: "qr", x: 668, y: 548, size: 348 });
     items.push({ t: "text", x: 842, y: 940, size: 22, weight: 700, color: NAVY, align: "middle", lines: [content.displayUrl] });
     items.push({ t: "rect", x: 0, y: 990, w: W, h: 90, fill: NAVY });
@@ -145,7 +158,7 @@ export function buildQrCard(content: QrCardContent, format: QrCardFormat): QrCar
     } else items.push({ t: "text", x: cx, y: mid + 16, size: 46, weight: 700, color: NAVY, align: "middle", lines: ["No code needed"] });
     items.push({ t: "qr", x: cx - p.qs / 2, y: p.qy, size: p.qs });
     items.push({ t: "text", x: cx, y: p.uy, size: p.us, weight: 700, color: NAVY, align: "middle", lines: [content.displayUrl] });
-    items.push({ t: "text", x: cx, y: p.ty, size: p.ts, weight: 500, color: MUTE, align: "middle", lineHeight: p.tlh, lines: wrap(content.terms, p.ts, W - 2 * p.bx - 40).slice(0, 2) });
+    items.push({ t: "text", x: cx, y: p.ty, size: p.ts, weight: 500, color: MUTE, align: "middle", lineHeight: p.tlh, lines: wrap(content.terms, p.ts, W - 2 * p.bx - 40, 2) });
     items.push({ t: "rect", x: 0, y: p.band, w: W, h: H - p.band, fill: NAVY });
     items.push({ t: "text", x: cx, y: p.band + (H - p.band) / 2 + p.bandS * 0.32, size: p.bandS, serif: true, italic: true, weight: 600, color: GOLD_LIGHT, align: "middle", lines: [TAGLINE] });
   }
