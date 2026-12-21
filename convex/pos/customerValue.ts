@@ -10,6 +10,8 @@ import { readCustomerLens } from './private/customerLensRead';
 import { rowTags, tagReader } from './private/customerTagModel';
 import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
+import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
+import { checkFilters, filteredDirectoryPage } from './private/customerDirectory';
 
 /**
  * Customer value for the Customers pages (company-wide staff, as the rest of Customers): earned
@@ -65,18 +67,24 @@ const viewValidator = v.union(v.literal('inHouse'), v.literal('arriving'), v.lit
  * stay until their check-out is recorded), Arriving (held stay checking in today), Lapsed (last
  * visit over a year ago and nothing booked, most recent first), VIP (finance only, highest spend
  * first), and All by last stay or by spend (customers with no stay last). In house scans at most
- * 200 rows a page, so a page can come back short with more after it.
+ * 200 rows a page, so a page can come back short with more after it. The spend sort needs the lens's
+ * money. `filters` (Customers redesign PR 3) keep the view's range and order, checking each row
+ * (pos/private/customerDirectory).
  */
 export const listCustomerValues = staffQuery({
 	capability: 'customers',
-	args: { view: viewValidator, today: dateArg, paginationOpts: paginationOptsValidator },
+	args: { view: viewValidator, today: dateArg, filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		checkDate(args.today);
 		const lens = await readCustomerLens(ctx, ctx.staff);
 		const finance = lens.finance;
-		if (args.view === 'vip' && !finance) throw new ConvexError('The VIP view needs finance access.');
+		checkFilters(lens, args.filters, args.view);
+		if (hasFilters(args.filters)) {
+			const { numItems, cursor } = args.paginationOpts;
+			return await filteredDirectoryPage(ctx, { scope: args.view, filters: args.filters, today: args.today, lens, vip: finance, paginationOpts: { numItems: Math.min(numItems, VIEW_PAGE), cursor } });
+		}
 		const rows = ctx.db.query('customerMetrics');
 		const { today } = args;
 		const page = { numItems: Math.min(args.paginationOpts.numItems, VIEW_PAGE), cursor: args.paginationOpts.cursor };

@@ -89,6 +89,23 @@ export function looksLikePhone(raw: string): boolean {
   return /^[+\d\s().-]+$/.test(text) && /\d/.test(text);
 }
 
+/** The last 4 digits a profile is found by in "phone ends 4821" search (customers.phoneLast4); none below 4. */
+export function phoneLast4(digits: string | undefined): string | undefined {
+  return digits && digits.length >= 4 ? digits.slice(-4) : undefined;
+}
+
+/**
+ * The digits of a typed phone ending: 4 to 6 digits, optionally spaced or dashed, and nothing else
+ * (no `+`, brackets or dots, which start a full number). Null for anything else; longer numbers keep
+ * the exact full-phone lookup.
+ */
+export function phoneEndingQuery(raw: string): string | null {
+  const text = raw.trim();
+  if (!/^\d[\d\s-]*$/.test(text)) return null;
+  const digits = text.replace(/\D/g, "");
+  return digits.length >= 4 && digits.length <= 6 ? digits : null;
+}
+
 /** Thai numbers are stored in every common shape: 0…, 66…, 0066…, and with the "(0)" kept (660…, 00660…). */
 const THAI_PREFIXES = ["0", "66", "0066", "660", "00660"];
 const THAI_NUMBER = /^(?:00660|0066|660|66|0)([1-9]\d{7,8})$/;

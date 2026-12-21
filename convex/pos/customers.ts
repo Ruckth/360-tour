@@ -6,7 +6,7 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../audit/model';
-import { cleanCustomer, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, customerCard, maskedCustomerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
 import { valueSummary } from './private/customerValue';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
@@ -16,7 +16,9 @@ import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedP
 import { rowTags, tagReader } from './private/customerTagModel';
 import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
-import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
+import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
+import { filteredDirectoryPage } from './private/customerDirectory';
+import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
@@ -45,34 +47,46 @@ export const customerLens = staffQuery({
 	handler: async ctx => await readCustomerLens(ctx, ctx.staff),
 });
 
-/** Exact contact search or name search for Checkout, with full contact details. */
+/**
+ * Exact contact search, phone-ending search or name search for Checkout, with full contact details.
+ * A cashier's phone-ending search ("4821") matches everyone sharing those digits, so it shows them
+ * with the contact masked, as the directory does; full numbers, emails and names keep full details.
+ */
 export const browseCustomers = staffQuery({
   capability: 'checkout',
 	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		if (ctx.staff.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
 		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
-		return { ...result, page: result.page.map(customerCard) };
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null;
+		return { ...result, page: result.page.map(customer => masked ? maskedCustomerCard(customer) : customerCard(customer)) };
 	}
 });
 
 /**
  * The Customers directory: the same search, with a masked contact instead of full contact details,
  * and each customer's value summary (tier, stay status, last stay, spend; one indexed read a row).
+ * `filters` (Customers redesign PR 3): tags, tiers, has unpaid, birthday month and consent, combined
+ * with All or Archived (pos/private/customerDirectory); the lens refuses filters this viewer may not use.
  */
 export const listCustomers = staffQuery({
 	capability: 'customers',
 	// `today`: the resort date stay status and lifecycle are worked out for (the directory sends it).
-	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), paginationOpts: paginationOptsValidator },
+	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCustomerSection(ctx.staff, 'directory');
 		const today = args.today ?? resortTodayIso();
 		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
+		const lens = staffCustomerLens(ctx.staff);
+		if (hasFilters(args.filters)) {
+			pageSize(numItems);
+			return await filteredDirectoryPage(ctx, { scope: args.archived ? 'archived' : 'all', filters: args.filters, today, lens, vip: false, query: args.query, paginationOpts: { numItems, cursor } });
+		}
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
 		// Each row's active tags (≤ 20 links a row, each tag read once a page), when the lens shows tags.
-		const tagsView = staffCustomerLens(ctx.staff).tagsView;
+		const tagsView = lens.tagsView;
 		const readTag = tagReader(ctx);
 		const page = await Promise.all(result.page.map(async customer => {
 			// Merged profiles have no value row: their value moved to the kept customer.

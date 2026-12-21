@@ -251,6 +251,11 @@ export const posTables = {
 		phone: v.optional(v.string()),
 		/** Digits of `phone`, for exact lookup. */
 		phoneDigits: v.optional(v.string()),
+		/**
+		 * The last 4 of `phoneDigits` (Customers redesign PR 3), for "phone ends 4821" search. Written with
+		 * `phoneDigits`; profiles saved before it are filled by pos/customerSearch:writePhoneEndings.
+		 */
+		phoneLast4: v.optional(v.string()),
 		email: v.optional(v.string()),
 		/** Trimmed, lower-case `email`, for exact lookup. */
 		emailNormalized: v.optional(v.string()),
@@ -266,6 +271,7 @@ export const posTables = {
 		.index('by_mergedInto', ['mergedInto'])
 		// Archive state follows the contact, so an active or archived lookup pages without filtering.
 		.index('by_phoneDigits_and_archivedAt', ['phoneDigits', 'archivedAt'])
+		.index('by_phoneLast4_and_archivedAt', ['phoneLast4', 'archivedAt'])
 		.index('by_emailNormalized_and_archivedAt', ['emailNormalized', 'archivedAt'])
 		.index('by_archivedAt', ['archivedAt'])
 		.searchIndex('search_name', { searchField: 'name', filterFields: ['archivedAt'] }),

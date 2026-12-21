@@ -3,6 +3,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import type { commerceRefusalCodes, editReasons, stockReasons } from "convex/shared/commerce/reasons";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { MaskedContact } from "convex/shared/phone";
 
 /** The checkout's shapes: the Convex functions' own, from convex/pos/ and convex/pos/customers.ts. */
 
@@ -28,6 +29,8 @@ export type LinkCandidate = NonNullable<FunctionReturnType<Pos["linkCandidates"]
 export type OrderLink = OrderView["links"][number];
 export type CatalogItem = FunctionArgs<Pos["addItem"]>["item"];
 export type Customer = FunctionReturnType<Customers["searchCustomers"]>[number];
+/** A Checkout search result: a cashier's phone-ending matches carry a masked `contact` instead of the phone and email. */
+export type BrowsedCustomer = Customer & { contact?: MaskedContact };
 export type NewCustomer = FunctionArgs<Customers["createCustomer"]>;
 export type CustomerDetail = NonNullable<FunctionReturnType<Customers["getCustomer"]>>;
 /** A ?customer= payer waiting for the sale's first item: their name, or why they can't be linked. */

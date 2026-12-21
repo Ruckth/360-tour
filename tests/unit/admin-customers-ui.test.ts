@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   value: undefined as unknown,
   /** pos/customers:customerLens: undefined while it loads (build loaded lenses with ownerLens). */
   lens: undefined as unknown,
+  /** pos/customerSearch:customerSuggest: the search box's grouped suggestions (none by default). */
+  suggest: { customers: [], tags: [], records: [] } as unknown,
   valuePage: undefined as unknown,
   valueArgs: [] as unknown[],
   unpaid: undefined as unknown,
@@ -49,6 +51,7 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(query);
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
     if (name === "pos/customers:customerLens") return [key, state.lens];
+    if (name === "pos/customerSearch:customerSuggest") return [key, state.suggest];
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -162,7 +165,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, lens: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, lens: undefined, suggest: { customers: [], tags: [], records: [] }, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -294,7 +297,7 @@ describe("Customers directory", () => {
     expect(button("Add “Zed” as new customer")).toBeUndefined();
     expect(buttons("New customer")).toHaveLength(1);
     await search("0812");
-    expect(text()).toContain("Enter the full phone number");
+    expect(text()).toContain("Try the full phone number, or its last 4 to 6 digits.");
     await act(async () => button("Clear search")!.click());
     expect(searchInput().value).toBe("");
     expect(document.activeElement).toBe(searchInput());
@@ -425,7 +428,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     await search("081.234.5678");
-    expect(text()).toContain("Enter the full phone number");
+    expect(text()).toContain("Try the full phone number, or its last 4 to 6 digits.");
     await openNewCustomer();
     expect(document.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("081.234.5678");
     expect(document.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("");
@@ -1519,26 +1522,34 @@ describe("Customer value", () => {
     expect(state.push).toHaveBeenCalledWith("/admin/customers?view=vip");
   });
 
-  it("sorts All by last stay or spend from the URL, and a search uses search order", async () => {
+  it("sorts All by last stay or spend from the Sort menu, and a search uses search order", async () => {
     vi.useFakeTimers();
+    state.lens = ownerLens();
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
-    expect(document.querySelector('[role="combobox"]')).toBeNull();
-    await openFilters();
-    const select = document.querySelector<HTMLButtonElement>('[role="dialog"] button[role="combobox"]')!;
-    expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
-    await chooseOption(select, "Lifetime spend");
+    const sortButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Sort:"));
+    expect(sortButton()?.textContent).toBe("Sort: Newest first");
+    await act(async () => sortButton()!.click());
+    const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    expect(choices.map((el) => el.textContent)).toEqual(["Newest first", "Last stay", "Lifetime spend"]);
+    await act(async () => choices.find((el) => el.textContent === "Lifetime spend")!.click());
     expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
     state.valuePage = { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
     expect(state.valueArgs.at(-1)).toMatchObject({ view: "bySpend" });
     expect(link("Daniel Weber")).toBeDefined();
-    await act(async () => button("Done")!.click());
+    expect(sortButton()?.textContent).toBe("Sort: Lifetime spend");
     await type(searchInput(), "Nicha");
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(state.listArgs.at(-1)).toMatchObject({ query: "Nicha", archived: false });
-    await openFilters();
-    expect(document.querySelector('[role="dialog"] [role="combobox"]')).toBeNull();
+    expect(sortButton()).toBeUndefined();
+    // Lifetime spend needs money: a viewer without it isn't offered it.
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    state.lens = { ...ownerLens(), money: false };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    await act(async () => sortButton()!.click());
+    expect([...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map((el) => el.textContent)).toEqual(["Newest first", "Last stay"]);
   });
 
   it("shows the tier badge, without VIP, on the booking's customer card", async () => {
