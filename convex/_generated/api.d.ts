@@ -242,6 +242,7 @@ import type * as marketing_affiliates from "../marketing/affiliates.js";
 import type * as marketing_attribution from "../marketing/attribution.js";
 import type * as marketing_catalogModel from "../marketing/catalogModel.js";
 import type * as marketing_commands_assignCoupon from "../marketing/commands/assignCoupon.js";
+import type * as marketing_commands_changeCouponEnd from "../marketing/commands/changeCouponEnd.js";
 import type * as marketing_commands_changeCreditPick from "../marketing/commands/changeCreditPick.js";
 import type * as marketing_commands_createPartnerInvite from "../marketing/commands/createPartnerInvite.js";
 import type * as marketing_commands_refreshCredit from "../marketing/commands/refreshCredit.js";
@@ -258,6 +259,7 @@ import type * as marketing_commands_setCouponStatus from "../marketing/commands/
 import type * as marketing_commands_setLinkStatus from "../marketing/commands/setLinkStatus.js";
 import type * as marketing_commands_unlinkPartnerAccount from "../marketing/commands/unlinkPartnerAccount.js";
 import type * as marketing_couponRedemptions from "../marketing/couponRedemptions.js";
+import type * as marketing_couponResults from "../marketing/couponResults.js";
 import type * as marketing_inviteCoupons from "../marketing/inviteCoupons.js";
 import type * as marketing_inviteRules from "../marketing/inviteRules.js";
 import type * as marketing_invites from "../marketing/invites.js";
@@ -949,6 +951,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/attribution": typeof marketing_attribution;
   "marketing/catalogModel": typeof marketing_catalogModel;
   "marketing/commands/assignCoupon": typeof marketing_commands_assignCoupon;
+  "marketing/commands/changeCouponEnd": typeof marketing_commands_changeCouponEnd;
   "marketing/commands/changeCreditPick": typeof marketing_commands_changeCreditPick;
   "marketing/commands/createPartnerInvite": typeof marketing_commands_createPartnerInvite;
   "marketing/commands/refreshCredit": typeof marketing_commands_refreshCredit;
@@ -965,6 +968,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/commands/setLinkStatus": typeof marketing_commands_setLinkStatus;
   "marketing/commands/unlinkPartnerAccount": typeof marketing_commands_unlinkPartnerAccount;
   "marketing/couponRedemptions": typeof marketing_couponRedemptions;
+  "marketing/couponResults": typeof marketing_couponResults;
   "marketing/inviteCoupons": typeof marketing_inviteCoupons;
   "marketing/inviteRules": typeof marketing_inviteRules;
   "marketing/invites": typeof marketing_invites;
