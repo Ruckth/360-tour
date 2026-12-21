@@ -143,13 +143,23 @@ function mergeOther(row: Doc<'recordChanges'>, profileId: Id<'customers'>) {
 	return typeof id === 'string' && name !== null ? { id, name, into } : null;
 }
 
+/** The tag names a tag row names: the one added or removed, or those a merge couldn't move (customerTagModel). */
+function tagNames(row: Doc<'recordChanges'>): string[] | undefined {
+	if (row.kind !== 'tag_added' && row.kind !== 'tag_removed' && row.kind !== 'tags_not_moved') return undefined;
+	const value = (row.kind === 'tag_removed' ? row.before : row.after) as Record<string, unknown> | undefined;
+	const name = (item: unknown) => item && typeof item === 'object' && 'name' in item && typeof item.name === 'string' ? item.name : null;
+	const names = row.kind === 'tags_not_moved' ? (Array.isArray(value?.tags) ? value.tags.map(name) : []) : [typeof value?.tag === 'string' ? value.tag : null];
+	return names.filter(item => item !== null);
+}
+
 function movedCounts(row: Doc<'recordChanges'>) {
 	const after = row.after && typeof row.after === 'object' ? row.after as Record<string, unknown> : {};
 	return { movedOrders: typeof after.movedOrders === 'number' ? after.movedOrders : null, movedStays: typeof after.movedBookings === 'number' ? after.movedBookings : null };
 }
 
 /** A page of a customer's timeline after `cursor` (null: the latest page). */
-export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cursor: Position | null) {
+/** `tags`: whether the viewer's lens shows tags (tagsView); without it, tag rows name no tag. */
+export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cursor: Position | null, view: { tags: boolean }) {
 	let partial = false;
 	const read = budgetedReads(ctx, () => { partial = true; });
 	const found: Found[] = [];
@@ -202,10 +212,12 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			within(q.eq('entityType', 'customer').eq('entityId', owner._id), 'recordedAt', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.recordedAt, row => {
 			const merge = row.kind === 'merge_started' || row.kind === 'merged';
 			if (owner.merged && merge && mergeRow(row).sourceId === owner._id) return null;
+			const tags = view.tags ? tagNames(row) : undefined;
 			return async () => ({
 				kind: 'profile' as const, key: row._id, at: row.recordedAt, from, change: row.kind,
 				other: merge ? mergeOther(row, owner._id) : null,
 				...(row.kind === 'merged' ? movedCounts(row) : { movedOrders: null, movedStays: null }),
+				...(tags ? { tags } : {}),
 			});
 		});
 
@@ -351,7 +363,7 @@ async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: 
 }
 
 export type TimelineEvent =
-	| { kind: 'profile'; key: string; at: number; from: string | null; change: string; other: { id: string; name: string; into: boolean } | null; movedOrders: number | null; movedStays: number | null }
+	| { kind: 'profile'; key: string; at: number; from: string | null; change: string; other: { id: string; name: string; into: boolean } | null; movedOrders: number | null; movedStays: number | null; tags?: string[] }
 	| { kind: 'stay'; key: string; at: number; from: string | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string; nights: number; status: Doc<'bookings'>['status']; stayStatus: NonNullable<Doc<'bookings'>['stayStatus']> | null }
 	| { kind: 'receipt'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; total: number; currency: string; refunded: number | null; voided: boolean; noMoneyReceived: boolean }
 	| { kind: 'visit'; key: string; at: number; from: string | null; service: string; staff: string; status: Doc<'appointments'>['status'] }

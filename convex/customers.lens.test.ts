@@ -41,21 +41,23 @@ async function setup() {
 		await client.mutation(api.auth.staffAccess.claimInvite, {});
 	}
 	const customerId = await owner.mutation(api.pos.customers.createCustomer, { name: 'Nicha Sutham', phone: '081 234 4821' });
-	const { bookingId, conversationId, guestAccountId, changeId } = await t.run(async ctx => {
+	const { bookingId, conversationId, guestAccountId, changeId, tagId, otherTagId } = await t.run(async ctx => {
 		const propertyId = await ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: 'Pool', description: '', pricePerNight: 10000, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 30, images: ['/villa.jpg'], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' });
 		return {
 			bookingId: await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '0800000000', checkIn: TODAY, checkOut: TODAY, guests: 1, nights: 1, subtotal: 10000, discountAmount: 0, total: 10000, currency: 'THB', amountPaid: 0, paymentStatus: 'pending', status: 'confirmed', confirmationCode: 'LENS', createdAt: 1 }),
 			conversationId: await ctx.db.insert('conversations', { channel: 'web', visitorId: 'lens', createdAt: 1 }),
 			guestAccountId: await ctx.db.insert('guestAccounts', { tokenIdentifier: 'issuer|guest', subject: 'guest', customerId, emailNormalized: 'guest@example.com', linkedAt: 1 }),
 			changeId: await ctx.db.insert('recordChanges', { entityType: 'bookingCustomer', entityId: 'none', actor: 'owner@example.com', kind: 'linked', recordedAt: 1, effectiveAt: 1 }),
+			tagId: await ctx.db.insert('customerTags', { name: 'Honeymoon', nameKey: 'honeymoon', color: 'rose', customers: 0, createdBy: 'owner@example.com', createdAt: 1 }),
+			otherTagId: await ctx.db.insert('customerTags', { name: 'Wedding', nameKey: 'wedding', color: 'rose', customers: 0, createdBy: 'owner@example.com', createdAt: 1 }),
 		};
 	});
-	return { t, owner, manager, cashier, stranger, branchId, customerId, bookingId, conversationId, guestAccountId, changeId };
+	return { t, owner, manager, cashier, stranger, branchId, customerId, bookingId, conversationId, guestAccountId, changeId, tagId, otherTagId };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 type Client = Setup['owner'];
-type Ids = Pick<Setup, 'branchId' | 'customerId' | 'bookingId' | 'conversationId' | 'guestAccountId' | 'changeId'>;
+type Ids = Pick<Setup, 'branchId' | 'customerId' | 'bookingId' | 'conversationId' | 'guestAccountId' | 'changeId' | 'tagId' | 'otherTagId'>;
 
 /** Every endpoint that checked requireCompanyScope (or requireAdjuster) before the lens, with valid arguments. */
 type Endpoint = [string, (client: Client, ids: Ids) => Promise<unknown>];
@@ -117,6 +119,23 @@ const ENDPOINTS: Endpoint[] = [
 		[`settings/recordHistory:list (${entityType})`, (c: Client, { customerId }: Ids) => c.query(api.settings.recordHistory.list, { entityType, entityId: customerId, paginationOpts: page })] satisfies Endpoint),
 ];
 
+/**
+ * Customer tags (PR 2): new endpoints behind the Checkout capability, where the lens alone decides, so
+ * PR 6 can open tagsEdit to branch staff by changing the lens. Today the lens refuses cashiers too.
+ */
+const LENS_ONLY: Endpoint[] = [
+	['pos/customerTags:listTags', c => c.query(api.pos.customerTags.listTags, {})],
+	['pos/customerTags:customerTags', (c, { customerId }) => c.query(api.pos.customerTags.customerTags, { customerId })],
+	['pos/customerTags:addTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.addTag, { customerId, tagId })],
+	['pos/customerTags:removeTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.removeTag, { customerId, tagId })],
+	['pos/customerTags:createTag', c => c.mutation(api.pos.customerTags.createTag, { name: 'Lens check', color: 'teal' })],
+	['pos/customerTags:updateTag', (c, { tagId }) => c.mutation(api.pos.customerTags.updateTag, { tagId, color: 'blue' })],
+	['pos/customerTags:archiveTag', (c, { tagId }) => c.mutation(api.pos.customerTags.archiveTag, { tagId })],
+	['pos/customerTags:restoreTag', (c, { tagId }) => c.mutation(api.pos.customerTags.restoreTag, { tagId })],
+	['pos/customerTags:mergeTags', (c, { tagId, otherTagId }) => c.mutation(api.pos.customerTags.mergeTags, { fromId: otherTagId, intoId: tagId })],
+	['settings/recordHistory:list (customerTag)', (c, { tagId }) => c.query(api.settings.recordHistory.list, { entityType: 'customerTag', entityId: tagId, paginationOpts: page })],
+];
+
 /** The access refusal a call ends in, or null when it got past access (a business refusal still counts as through). */
 async function accessRefusal(call: Promise<unknown>) {
 	try {
@@ -142,8 +161,16 @@ describe('customer endpoints after the lens', () => {
 		expect(await accessRefusal(call(owner, ids))).toBeNull();
 	});
 
+	it.each(LENS_ONLY)('%s: the lens refuses everyone but company-wide staff', async (_name, call) => {
+		const { t, owner, manager, cashier, ...ids } = await setup();
+		await expect(call(manager, ids)).rejects.toThrow(COMPANY_WIDE);
+		await expect(call(cashier, ids)).rejects.toThrow(COMPANY_WIDE);
+		expect(await accessRefusal(call(t, ids))).toBe('Not authenticated');
+		expect(await accessRefusal(call(owner, ids))).toBeNull();
+	});
+
 	it('covers each endpoint once, and every endpoint that calls requireCustomerSection', () => {
-		const names = ENDPOINTS.map(([name]) => name);
+		const names = [...ENDPOINTS, ...LENS_ONLY].map(([name]) => name);
 		expect(new Set(names).size).toBe(names.length);
 		// Each requireCustomerSection call, named by the endpoint registration it sits in.
 		const callers = new Set<string>();

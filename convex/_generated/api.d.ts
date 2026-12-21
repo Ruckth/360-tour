@@ -387,6 +387,7 @@ import type * as pos_customerFollowUps from "../pos/customerFollowUps.js";
 import type * as pos_customerHistory from "../pos/customerHistory.js";
 import type * as pos_customerLinks from "../pos/customerLinks.js";
 import type * as pos_customerOutreach from "../pos/customerOutreach.js";
+import type * as pos_customerTags from "../pos/customerTags.js";
 import type * as pos_customerValue from "../pos/customerValue.js";
 import type * as pos_customers from "../pos/customers.js";
 import type * as pos_displays from "../pos/displays.js";
@@ -423,6 +424,7 @@ import type * as pos_private_customerLedger from "../pos/private/customerLedger.
 import type * as pos_private_customerLensRead from "../pos/private/customerLensRead.js";
 import type * as pos_private_customerModel from "../pos/private/customerModel.js";
 import type * as pos_private_customerReads from "../pos/private/customerReads.js";
+import type * as pos_private_customerTagModel from "../pos/private/customerTagModel.js";
 import type * as pos_private_customerTimeline from "../pos/private/customerTimeline.js";
 import type * as pos_private_customerValue from "../pos/private/customerValue.js";
 import type * as pos_private_customerValueQueue from "../pos/private/customerValueQueue.js";
@@ -608,6 +610,7 @@ import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
 import type * as shared_customerConsent from "../shared/customerConsent.js";
 import type * as shared_customerLens from "../shared/customerLens.js";
 import type * as shared_customerMerge from "../shared/customerMerge.js";
+import type * as shared_customerTags from "../shared/customerTags.js";
 import type * as shared_customerValue from "../shared/customerValue.js";
 import type * as shared_dates from "../shared/dates.js";
 import type * as shared_displayLease from "../shared/displayLease.js";
@@ -1085,6 +1088,7 @@ declare const fullApi: ApiFromModules<{
   "pos/customerHistory": typeof pos_customerHistory;
   "pos/customerLinks": typeof pos_customerLinks;
   "pos/customerOutreach": typeof pos_customerOutreach;
+  "pos/customerTags": typeof pos_customerTags;
   "pos/customerValue": typeof pos_customerValue;
   "pos/customers": typeof pos_customers;
   "pos/displays": typeof pos_displays;
@@ -1121,6 +1125,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerLensRead": typeof pos_private_customerLensRead;
   "pos/private/customerModel": typeof pos_private_customerModel;
   "pos/private/customerReads": typeof pos_private_customerReads;
+  "pos/private/customerTagModel": typeof pos_private_customerTagModel;
   "pos/private/customerTimeline": typeof pos_private_customerTimeline;
   "pos/private/customerValue": typeof pos_private_customerValue;
   "pos/private/customerValueQueue": typeof pos_private_customerValueQueue;
@@ -1306,6 +1311,7 @@ declare const fullApi: ApiFromModules<{
   "shared/customerConsent": typeof shared_customerConsent;
   "shared/customerLens": typeof shared_customerLens;
   "shared/customerMerge": typeof shared_customerMerge;
+  "shared/customerTags": typeof shared_customerTags;
   "shared/customerValue": typeof shared_customerValue;
   "shared/dates": typeof shared_dates;
   "shared/displayLease": typeof shared_displayLease;
