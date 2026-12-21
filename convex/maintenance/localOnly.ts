@@ -4,7 +4,7 @@ import { refuse } from '../shared/refuse';
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** Whether a deployment URL names a local backend (127.0.0.1, localhost or ::1). A malformed URL or none is not one. */
-export function isLocalBackendUrl(url: string | undefined): boolean {
+function isLocalBackendUrl(url: string | undefined): boolean {
   if (!url) return false;
   try {
     return LOCAL_HOSTS.has(new URL(url).hostname);

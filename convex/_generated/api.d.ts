@@ -194,6 +194,7 @@ import type * as concierge_staffAssistantPrompt from "../concierge/staffAssistan
 import type * as concierge_staffAssistantTurn from "../concierge/staffAssistantTurn.js";
 import type * as concierge_staffDraft from "../concierge/staffDraft.js";
 import type * as concierge_staffTasks_catalog from "../concierge/staffTasks/catalog.js";
+import type * as concierge_staffTasks_chain from "../concierge/staffTasks/chain.js";
 import type * as concierge_staffTasks_changes from "../concierge/staffTasks/changes.js";
 import type * as concierge_staffTasks_engine from "../concierge/staffTasks/engine.js";
 import type * as concierge_staffTasks_lifecycle from "../concierge/staffTasks/lifecycle.js";
@@ -889,6 +890,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffAssistantTurn": typeof concierge_staffAssistantTurn;
   "concierge/staffDraft": typeof concierge_staffDraft;
   "concierge/staffTasks/catalog": typeof concierge_staffTasks_catalog;
+  "concierge/staffTasks/chain": typeof concierge_staffTasks_chain;
   "concierge/staffTasks/changes": typeof concierge_staffTasks_changes;
   "concierge/staffTasks/engine": typeof concierge_staffTasks_engine;
   "concierge/staffTasks/lifecycle": typeof concierge_staffTasks_lifecycle;

@@ -15,7 +15,8 @@ import { resortLocalParts } from '../shared/time';
 import { callAI, type ChatMessage } from './llm';
 import { ASSISTANT_LIMITS, assistantOutputTokens, refusedResult, runAssistantLoop, staffAssistantModel, type ToolOutcome } from './staffAssistantLoop';
 import { historyMessages, staffAssistantSystemPrompt } from './staffAssistantPrompt';
-import { nameLookup, undoChainLookup } from './staffTasks/changes';
+import { undoChainLookup } from './staffTasks/chain';
+import { nameLookup } from './staffTasks/changes';
 import { outcomeNote, prepareUndo } from './staffTasks/engine';
 import { taskByKind } from './staffTasks/registry';
 import { readOnlyCtx } from './staffTasks/task';
@@ -65,7 +66,7 @@ export const load = internalQuery({
     const changes = await ctx.db.query('staffTaskChanges')
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(HISTORY_CARDS);
     // An undone card's note follows its undo chain: a redo may have put its effect back.
-    const chainOf = undoChainLookup(ctx);
+    const chainOf = undoChainLookup(ctx, changes);
     const cards = await Promise.all(changes.reverse().map(async change => (change.undoneBy ? { ...change, undoChain: await chainOf(change) } : change)));
     return {
       state: 'ready' as const,
@@ -145,7 +146,7 @@ export const recentChanges = internalQuery({
       if (shown.length === RECENT_SHOWN) break;
     }
     const nameOf = nameLookup(ctx);
-    const chainOf = undoChainLookup(ctx);
+    const chainOf = undoChainLookup(ctx, shown);
     const changes = await Promise.all(shown.map(async row => {
       const mine = row.requesterTokenIdentifier === actor.tokenIdentifier;
       const undo = undoEligibility(row, { mine, isOwner: actor.role === 'owner' }, now);

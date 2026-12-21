@@ -1,6 +1,6 @@
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
-import type { Doc, Id } from '../../_generated/dataModel';
+import type { Doc } from '../../_generated/dataModel';
 import {
   internalMutation, maintenancePaused, staffActorForToken, staffDisplayNameForToken, staffMutation, staffQuery,
   type QueryCtx, type StaffActor,
@@ -8,7 +8,8 @@ import {
 import { flags } from '../../lib/env';
 import { refuse } from '../../shared/refuse';
 import { ownsThread, SUPERSEDED_TURN } from '../../shared/staffAssistant';
-import { UNDO_CHAIN_MAX, UNDO_WINDOW_MS, undoChainState, type UndoChain } from '../../shared/staffTasks';
+import { UNDO_WINDOW_MS } from '../../shared/staffTasks';
+import { undoChainLookup } from './chain';
 import { cancelChange, confirmChange, prepareChange, prepareUndo as prepareUndoChange } from './engine';
 import { staffTaskRequest } from './registry';
 import { changeResolutionValidator, changeViewValidator, preparedCardValidator, type ChangeView } from './validators';
@@ -35,38 +36,9 @@ export function nameLookup(ctx: QueryCtx) {
   };
 }
 
-/**
- * Each change's undo chain (shared undoChainState): the undoOf links up to its forward change give its own role, and
- * the undoneBy links down give the newest undo or redo. It reads one link past UNDO_CHAIN_MAX each way, so the rule can
- * tell a longer chain is cut off. Rows are read once per query, so a page that lists a whole chain reads each link once.
- */
-export function undoChainLookup(ctx: QueryCtx) {
-  const rows = new Map<Id<'staffTaskChanges'>, Promise<Doc<'staffTaskChanges'> | null>>();
-  const load = (id: Id<'staffTaskChanges'>) => {
-    let row = rows.get(id);
-    if (!row) {
-      row = ctx.db.get(id);
-      rows.set(id, row);
-    }
-    return row;
-  };
-  return async (change: Pick<Doc<'staffTaskChanges'>, 'undoOf' | 'undoneBy'>): Promise<UndoChain<Id<'staffTaskChanges'>>> => {
-    let depth = 0;
-    for (let up = change.undoOf; up && depth <= UNDO_CHAIN_MAX; depth++) up = (await load(up))?.undoOf;
-    const links: Doc<'staffTaskChanges'>[] = [];
-    for (let next = change.undoneBy; next && links.length <= UNDO_CHAIN_MAX;) {
-      const link = await load(next);
-      if (!link) break;
-      links.push(link);
-      next = link.undoneBy;
-    }
-    return undoChainState(depth, links);
-  };
-}
-
-/** The per-query lookups changeView uses. */
-export function viewLookups(ctx: QueryCtx) {
-  return { nameOf: nameLookup(ctx), chainOf: undoChainLookup(ctx) };
+/** The per-query lookups changeView uses. Pass the rows the query already loaded, so the chain walk reuses them. */
+export function viewLookups(ctx: QueryCtx, known: Iterable<Doc<'staffTaskChanges'>> = []) {
+  return { nameOf: nameLookup(ctx), chainOf: undoChainLookup(ctx, known) };
 }
 
 /**
@@ -176,7 +148,7 @@ export const recent = staffQuery({
       .order('desc')
       .paginate({ ...paginationOpts, numItems: Math.max(1, Math.min(paginationOpts.numItems, RECENT_PAGE_MAX)) });
     const inWindow = result.page.filter(change => change.createdAt >= since);
-    const lookups = viewLookups(ctx);
+    const lookups = viewLookups(ctx, result.page);
     return {
       ...result,
       page: await Promise.all(inWindow.map(change => changeView(change, ctx.staff, lookups))),

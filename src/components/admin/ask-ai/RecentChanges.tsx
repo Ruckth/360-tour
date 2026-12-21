@@ -120,7 +120,7 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
         <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
           {link ? (
             <Button type="button" variant="ghost" size="sm" data-opens={link.changeId} className="h-6 whitespace-nowrap px-1.5 text-xs text-primary underline underline-offset-2 max-sm:-my-2 max-sm:h-10" onClick={(event) => onOpen(link.changeId, event.currentTarget)}>
-              {t(link.role === "redo" ? "recent.showRedo" : "recent.showUndo")}
+              {t(link.labelKey)}
             </Button>
           ) : null}
           <StatusBadge tone={TONES[status]} label={t(`recent.status.${status}`)} />

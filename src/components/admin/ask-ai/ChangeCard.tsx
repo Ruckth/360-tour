@@ -260,7 +260,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
           ) : null}
           {link && onOpen ? (
             <Button type="button" variant="ghost" size="sm" data-opens={link.changeId} className="whitespace-nowrap text-primary underline underline-offset-2 max-sm:h-10" onClick={(event) => onOpen(link.changeId, event.currentTarget)}>
-              {t(link.role === "redo" ? "recent.showRedo" : "recent.showUndo")}
+              {t(link.labelKey)}
             </Button>
           ) : null}
           {(state === "stale" || state === "expired") && asker && onAskAgain ? (

@@ -425,9 +425,11 @@ describe('Ask AI cards: undo', () => {
     expect(await listed(a)).toEqual({ status: 'put_back', newest: { kind: 'redo', change_id: c }, undo: 'already_undone' });
     expect(await listed(b)).toEqual({ status: 'undone', newest: { kind: 'redo', change_id: c }, undo: 'already_undone' });
     expect(await listed(c)).toEqual({ status: 'confirmed', newest: null, undo: 'available' });
-    expect(await note(a)).toContain('was undone, then put back by a redo: its effect is in place again');
-    // The engine's rule is unchanged: undo the newest change instead.
-    await expect(e.undo(a)).rejects.toEqual(refusal('already_undone'));
+    expect(await note(a)).toContain(`was undone, then put back by a redo: its effect is in place again. To take it off, undo the newest change (change_id ${c}).`);
+    // The rule is unchanged (A itself was undone), but the sentence the AI reads says A is in effect and names the redo.
+    await expect(e.undo(a)).rejects.toEqual(expect.objectContaining({ data: expect.objectContaining({
+      code: 'already_undone', message: expect.stringContaining(`put back by a later redo, so its effect is in place again. To take it off, undo the newest change (change_id ${c})`),
+    }) }));
 
     // D, the undo of the redo: A's effect is off again, and its newest link is D, an undo.
     const d = (await e.undo(c, { threadId })).changeId;
@@ -440,7 +442,9 @@ describe('Ask AI cards: undo', () => {
     expect(await seen(d)).toEqual({ status: 'confirmed', chain: { role: 'undo', latest: null, inPlace: true }, undo: 'available' });
     expect(await listed(a)).toEqual({ status: 'undone', newest: { kind: 'undo', change_id: d }, undo: 'already_undone' });
     expect(await note(a)).toContain('then the owner undid it');
-    expect(await note(b)).toContain('was undone, then put back by an undo');
+    expect(await note(b)).toContain(`was undone, then put back by an undo: its effect is in place again. To take it off, undo the newest change (change_id ${d}).`);
+    // A is off again: the plain sentence.
+    await expect(e.undo(a)).rejects.toEqual(expect.objectContaining({ data: { code: 'already_undone', message: 'This change was already undone. Undo the newest change instead.' } }));
     // Recent changes carries the same chain on each row.
     const { page } = await owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 10, cursor: null } });
     expect(page.map(row => [row._id, row.undoChain.latest?.changeId ?? null, row.undoChain.inPlace])).toEqual([[d, null, true], [c, d, false], [b, d, true], [a, d, false]]);

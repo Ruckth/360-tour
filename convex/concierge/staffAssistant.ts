@@ -87,7 +87,7 @@ export const thread = staffQuery({
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(MESSAGES_SHOWN);
     const changes = await ctx.db.query('staffTaskChanges')
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(CARDS_SHOWN);
-    const lookups = viewLookups(ctx);
+    const lookups = viewLookups(ctx, changes);
     return {
       _id: row._id,
       title: row.title,

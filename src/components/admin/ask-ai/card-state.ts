@@ -57,11 +57,12 @@ export function minutesLeft(change: AskAiChange, now: number): number {
 }
 
 /**
- * The change to open from an undone or put-back one: the newest undo or redo after it, with its role (so the link reads
- * "Show the undo" or "Show the redo"); null when nothing undid it.
+ * The change to open from an undone or put-back one: the newest undo or redo after it, with its role and the link's
+ * label key ("Show the undo" or "Show the redo"); null when nothing undid it.
  */
-export function newestLink(change: AskAiChange): { changeId: string; role: UndoRole } | null {
-  return change.undoChain.latest ?? (change.undoneBy ? { changeId: change.undoneBy, role: "undo" } : null);
+export function newestLink(change: AskAiChange): { changeId: string; role: UndoRole; labelKey: "recent.showUndo" | "recent.showRedo" } | null {
+  const latest = change.undoChain.latest ?? (change.undoneBy ? { changeId: change.undoneBy, role: "undo" as const } : null);
+  return latest && { ...latest, labelKey: latest.role === "redo" ? "recent.showRedo" : "recent.showUndo" };
 }
 
 /** Whether this card is an undo or a redo (an undo of an undo), or null for a forward change. */
