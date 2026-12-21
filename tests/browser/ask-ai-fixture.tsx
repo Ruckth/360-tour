@@ -25,6 +25,7 @@ import "@/app.css";
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
  *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
  *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
+ *   scenario=sku   the "Clear a duplicate SKU" task: its cards waiting, done and undone, and its Tasks form (see below)
  */
 const params = new URLSearchParams(location.search);
 const thai = params.get("lang") === "th";
@@ -271,6 +272,88 @@ registerFixtureFunctions({
     },
   },
 });
+
+/*
+ * scenario=sku: the "Clear a duplicate SKU" task (PR4), with long product names and SKUs. Cards: one waiting, one done
+ * (Undo on), and one undone with its confirmed undo card. The Tasks menu offers the task; its form finds a duplicate for
+ * any search with "rob", "019" or "coconut". Prepare, Confirm and Undo answer with this task's own rows.
+ */
+if (params.get("scenario") === "sku") {
+  const skuTask: AskAiTask = { kind: "clear_duplicate_sku", op: "update", impact: "normal", undo: "reverse", ownerOnly: true, typedField: null };
+  const long = { product: "Organic cold-pressed coconut oil with lavender and chamomile 250 ml gift set", sku: "COCONUT-OIL-LAVENDER-250ML-GIFT-0042" };
+  const variants = [
+    { variantId: "fx-v-keep", productId: "fx-p-1", productName: long.product, variantLabel: "Gift box", sku: long.sku, archived: false },
+    { variantId: "fx-v-dup1", productId: "fx-p-2", productName: `${long.product} (import)`, variantLabel: "Gift box", sku: ` ${long.sku.toLowerCase()} `, archived: false },
+    { variantId: "fx-v-dup2", productId: "fx-p-2", productName: `${long.product} (import)`, variantLabel: "Refill pouch", sku: long.sku, archived: true },
+  ];
+  const nameOf = (variant: (typeof variants)[number]) => `${variant.productName} · ${variant.variantLabel}`;
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const sku = (value: string | null) => ({ type: "sku" as const, sku: value });
+  const count = (value: number) => ({ type: "count" as const, count: value });
+  /** The card's rows, as the server's preview builds them: the keeper and its SKU, then each variant losing it. */
+  const clearRows = (keepId: string, clearIds: readonly string[]): AskAiChange["rows"] => {
+    const keep = variants.find((variant) => variant.variantId === keepId) ?? variants[0];
+    return [
+      { label: "skuKeptBy", value: text(nameOf(keep)) },
+      { label: "sku", value: sku(keep.sku) },
+      ...variants.filter((variant) => clearIds.includes(variant.variantId))
+        .flatMap((variant) => [{ label: "variant", value: text(nameOf(variant)) }, { label: "sku", before: sku(variant.sku), value: sku(null) }]),
+    ];
+  };
+  const restoreRows = (clearIds: readonly string[]): AskAiChange["rows"] => variants.filter((variant) => clearIds.includes(variant.variantId))
+    .flatMap((variant) => [{ label: "variant", value: text(nameOf(variant)) }, { label: "sku", before: sku(null), value: sku(variant.sku) }]);
+  const both = ["fx-v-dup1", "fx-v-dup2"];
+  const args = (clearIds: readonly string[]) => ({ sku: long.sku, keep_variant_id: "fx-v-keep", clear_variant_ids: [...clearIds] });
+  const skuCard = (over: Partial<AskAiChange>) => make({ kind: skuTask.kind, op: "update", undo: { kind: "reverse" }, ...over });
+  const at = now - 12 * MIN;
+  store.push(
+    skuCard({ id: "fx-sku-undone", status: "confirmed", resolvedAt: at - 5 * MIN, rows: clearRows("fx-v-keep", both), args: args(both), undoneBy: "fx-sku-undo", result: [{ label: "skusCleared", value: count(2) }] }),
+    skuCard({ id: "fx-sku-undo", status: "confirmed", resolvedAt: at, undoOf: "fx-sku-undone", rows: restoreRows(both), undoable: true, result: [{ label: "skusRestored", value: count(2) }] }),
+    skuCard({ id: "fx-sku-done", status: "confirmed", resolvedAt: at + MIN, rows: clearRows("fx-v-keep", ["fx-v-dup1"]), args: args(["fx-v-dup1"]), undoable: true, result: [{ label: "skusCleared", value: count(1) }] }),
+    skuCard({ id: "fx-sku-waiting", status: "pending", expiresAt: now + 8 * MIN, rows: clearRows("fx-v-keep", both), args: args(both) }),
+  );
+  const prepared = (change: AskAiChange) => {
+    store.push(change);
+    return { changeId: change.id };
+  };
+  registerFixtureFunctions({
+    queries: {
+      "concierge/staffTasks/catalog:list": () => [task, skuTask],
+      "concierge/staffTasks/tasks/clearDuplicateSku:findConflicts": (query) => {
+        const { search } = query as { search: string };
+        return /rob|019|coconut|0042/i.test(search) ? [{ sku: long.sku, more: false, variants }] : [];
+      },
+    },
+    mutations: {
+      "concierge/staffTasks/changes:prepare": (query) => {
+        const { request, editOf } = query as { request: { kind: string; args: { keep_variant_id?: string; clear_variant_ids?: string[] } }; editOf?: string };
+        if (editOf) settle(editOf, "replaced");
+        const createdAt = Date.now();
+        if (request.kind !== skuTask.kind) return prepared(make({ createdAt, expiresAt: createdAt + 10 * MIN }));
+        const clearIds = request.args.clear_variant_ids ?? [];
+        return prepared(skuCard({ createdAt, expiresAt: createdAt + 10 * MIN, rows: clearRows(request.args.keep_variant_id ?? "", clearIds), args: request.args }));
+      },
+      "concierge/staffTasks/changes:confirm": (query) => {
+        const { changeId } = query as { changeId: string };
+        const target = store.find((change) => change.id === changeId)!;
+        const restoring = target.kind === skuTask.kind && target.undoOf !== null;
+        const cleared = target.rows.filter((row) => row.label === "variant").length;
+        const result = target.kind !== skuTask.kind ? [{ label: "resumedEmails", value: count(37) }]
+          : [{ label: restoring ? "skusRestored" : "skusCleared", value: count(cleared) }];
+        settle(changeId, "confirmed", { resolvedAt: Date.now(), result, undoable: target.undo.kind === "reverse" });
+        if (target.undoOf) settle(target.undoOf, "confirmed", { undoneBy: changeId, undoable: false });
+        return null;
+      },
+      "concierge/staffTasks/changes:prepareUndo": (query) => {
+        const { changeId } = query as { changeId: string };
+        const original = store.find((change) => change.id === changeId)!;
+        const createdAt = Date.now();
+        const clearIds = (original.args as { clear_variant_ids?: string[] } | null)?.clear_variant_ids ?? both;
+        return prepared(skuCard({ createdAt, expiresAt: createdAt + 10 * MIN, undoOf: changeId, rows: restoreRows(clearIds), kind: original.kind }));
+      },
+    },
+  });
+}
 
 document.documentElement.lang = thai ? "th" : "en";
 createRoot(document.getElementById("root")!).render(

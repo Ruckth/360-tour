@@ -498,3 +498,79 @@ test.describe("keyboard and focus", () => {
     await expect(card).toContainText("Nothing was run");
   });
 });
+
+/*
+ * Clear a duplicate SKU (scenario=sku): its cards with long product names and SKUs, its Tasks form (search, then pick the
+ * variant that keeps the SKU), and Undo, on a phone at 390 and 320 px in English and Thai.
+ */
+test.describe("clear a duplicate SKU", () => {
+  test.use({ viewport: PHONE });
+
+  /** Every visible control in `scope` shorter than 40 px: buttons, links, the search box and each variant's choice. */
+  const shortControls = (page: Page, scope: string) => page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a, ${selector} input[type=search], ${selector} label:has(input[type=radio])`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()), scope);
+
+  for (const [lang, width] of [["en", 390], ["th", 390], ["en", 320], ["th", 320]] as const) {
+    test(`its cards and form fit ${width} px with every control at least 40 px (${lang})`, async ({ page }) => {
+      const th = lang === "th";
+      await page.setViewportSize({ width, height: PHONE.height });
+      await open(page, `?scenario=sku&lang=${lang}`);
+      const card = (id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+      await expect(card("fx-sku-waiting")).toHaveAttribute("data-state", "approval-requested");
+      await expect(card("fx-sku-done")).toHaveAttribute("data-state", "output-available");
+      await expect(card("fx-sku-undone")).toHaveAttribute("data-state", "undone");
+      await expect(card("fx-sku-waiting")).toContainText(th ? "ล้าง SKU ที่ซ้ำกัน" : "Clear a duplicate SKU");
+      await expect(card("fx-sku-waiting")).toContainText(th ? "เก็บ SKU ไว้ที่" : "Keeps the SKU");
+      await expect(card("fx-sku-done")).toContainText(th ? "SKU ที่ล้างออก" : "SKUs cleared");
+      await expect(card("fx-sku-undo")).toContainText(th ? "SKU ที่นำกลับมา" : "SKUs put back");
+      expect(await overflow(page)).toBe(0);
+      const clipped = await page.evaluate(() => [...document.querySelectorAll("dd *")].filter((el) => el.getBoundingClientRect().right > (el.closest("dd")!.getBoundingClientRect().right + 1)).length);
+      expect(clipped).toBe(0);
+      expect(await shortControls(page, "main")).toEqual([]);
+
+      await page.getByRole("button", { name: th ? "งาน" : "Tasks", exact: true }).click();
+      await page.getByRole("button", { name: th ? /ล้าง SKU ที่ซ้ำกัน/ : /Clear a duplicate SKU/ }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("searchbox").fill("coconut");
+      const radios = dialog.getByRole("radio");
+      await expect(radios).toHaveCount(3);
+      await expect(dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" })).toBeDisabled();
+      await radios.first().check();
+      await expect(dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" })).toBeEnabled();
+      expect(await overflow(page)).toBe(0);
+      expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+      const box = (await dialog.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+      await dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" }).click();
+      await expect(dialog).toBeHidden();
+      // The new card replaces nothing else and fits the screen too.
+      await expect(page.locator('[role="group"][data-state="approval-requested"]')).toHaveCount(2);
+      expect(await overflow(page)).toBe(0);
+    });
+  }
+
+  test("Undo makes a card that puts the SKUs back, and the change then reads Undone", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    const card = (id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+    await card("fx-sku-done").getByRole("button", { name: "Undo", exact: true }).click();
+    const undo = page.locator('[role="group"][data-state="approval-requested"]').filter({ hasText: "Undo · Clear a duplicate SKU" });
+    await expect(undo).toHaveCount(1);
+    await expect(undo.locator("dd").filter({ hasText: "COCONUT-OIL-LAVENDER-250ML-GIFT-0042" })).toHaveCount(1);
+    await undo.getByRole("button", { name: "Confirm undo" }).click();
+    await expect(card("fx-sku-done")).toHaveAttribute("data-state", "undone");
+    await expect(page.getByText("SKUs put back")).toHaveCount(2);
+    expect(await overflow(page)).toBe(0);
+  });
+
+  test("a search with no duplicate says so and keeps Prepare card off", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Clear a duplicate SKU/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill("TOWEL-1");
+    await expect(dialog.getByText("No duplicate SKU found.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeDisabled();
+  });
+});
