@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx, StaffActor } from '../../auth/model';
 import { sha256 } from '../../shared/displayTokens';
 import { refuse } from '../../shared/refuse';
 import {
-  CHANGE_TTL_MS, canonicalJson, effectiveStatus, shownStatus, typedForm, typedMatches, undoEligibility,
+  CHANGE_TTL_MS, UNDO_CHAIN_MAX, canonicalJson, effectiveStatus, shownStatus, typedForm, typedMatches, undoEligibility,
   type CardRow, type CardValue, type UndoChain,
 } from '../../shared/staffTasks';
 import { undoChainLookup } from './chain';
@@ -92,9 +92,9 @@ export async function replacePending(ctx: MutationCtx, requesterTokenIdentifier:
 
 async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTask, card: {
   threadId?: Id<'staffAssistantThreads'>; source: Source; input: ChangeInput; preview: TaskPreview;
-  undoOf?: Id<'staffTaskChanges'>; editedFrom?: Id<'staffTaskChanges'>;
+  undoOf?: Id<'staffTaskChanges'>; editedFrom?: Id<'staffTaskChanges'>; redoTyped?: string | null;
 }) {
-  const { threadId, source, input, preview, undoOf, editedFrom } = card;
+  const { threadId, source, input, preview, undoOf, editedFrom, redoTyped } = card;
   const createdAt = Date.now();
   const expiresAt = createdAt + CHANGE_TTL_MS;
   const shown: ChangeCard = {
@@ -104,6 +104,8 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
       : !task.reverse ? { type: 'irreversible' }
         : preview.undoUntil === undefined ? { type: 'undoable' } : { type: 'until', at: preview.undoUntil },
     ...(task.impact === 'high' && input.direction === 'forward' ? { typedLabel: task.typedField } : {}),
+    // A redo puts a high-impact change back, so it asks for the same typed value as the forward card did.
+    ...(task.impact === 'high' && typeof redoTyped === 'string' ? { typedLabel: task.typedField, typedValue: redoTyped } : {}),
   };
   const changeId = await ctx.db.insert('staffTaskChanges', {
     ...(threadId ? { threadId } : {}),
@@ -117,6 +119,42 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
   });
   await replacePending(ctx, actor.tokenIdentifier, threadId, changeId, editedFrom);
   return { changeId, expiresAt, card: shown };
+}
+
+/** How many of the thread's newest messages are searched for a value the owner must have written. */
+const OWNER_WORDS_SCAN = 100;
+
+/**
+ * A typedFromOwner value the chat put on a card must appear (in typed form) in one of the owner's own messages in the
+ * thread: the AI may copy an approval reference, never make one up. Refused with `typed_not_given` so it asks instead.
+ */
+async function requireOwnerWrote(ctx: QueryCtx, threadId: Id<'staffAssistantThreads'> | undefined, field: string, value: string) {
+  const want = typedForm(value);
+  const messages = threadId
+    ? await ctx.db.query('staffAssistantMessages').withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(OWNER_WORDS_SCAN)
+    : [];
+  if (!messages.some(message => message.role === 'staff' && typedForm(message.text).includes(want))) {
+    refuse('typed_not_given', `The owner has not written this ${field} in the conversation. Ask them for it in a reply and prepare no card; never make one up.`);
+  }
+}
+
+/**
+ * The value a redo card asks to be typed again: the typed arg of the forward change at the root of the chain. Null for
+ * an undo card (one that takes a change off) and for tasks without a typed field. A redo reverses an undo, so the
+ * change it reverses sits an odd number of links below the forward change.
+ */
+async function redoTypedValue(ctx: QueryCtx, task: AnyStaffTask, original: Change): Promise<string | null> {
+  if (task.impact !== 'high' || !original.undoOf) return null;
+  let row: Change | null = original;
+  let links = 0;
+  while (row?.undoOf && links <= UNDO_CHAIN_MAX) {
+    row = await ctx.db.get(row.undoOf);
+    links++;
+  }
+  if (!row || row.undoOf || row.input.direction !== 'forward') refuse('irreversible', UNDO_REFUSAL_MESSAGES.irreversible);
+  if (links % 2 === 0) return null;
+  const value = row.input.args[task.typedField];
+  return typeof value === 'string' ? value : null;
 }
 
 export type PrepareRequest = {
@@ -150,6 +188,9 @@ export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request
     threadId = edited.threadId;
   }
   if (threadId) await requireOwnThread(ctx, actor, threadId);
+  if (task.impact === 'high' && task.typedFromOwner && request.source === 'assistant') {
+    await requireOwnerWrote(ctx, threadId, task.typedField, args[task.typedField] as string);
+  }
   await limitPrepare(ctx, actor, request.source);
   const preview = await task.preview(readOnlyCtx(ctx), actor, args);
   return await insertCard(ctx, actor, task, { threadId, source: request.source, input: { direction: 'forward', args }, preview, editedFrom: request.editOf });
@@ -198,10 +239,14 @@ export async function confirmChange(ctx: MutationCtx, actor: StaffActor, { chang
   if (effectiveStatus(change, Date.now()) === 'expired') return await resolveUnrun(ctx, change, 'expired', { refusal: 'expired' });
   if (await changeDigest(change.kind, change.input, change.expect, change.undoOf) !== change.argsDigest) return await resolveUnrun(ctx, change, 'failed', { refusal: 'digest_mismatch' });
   if (change.input.direction === 'forward' && !validArgs(task, change.input.args)) return await resolveUnrun(ctx, change, 'failed', { refusal: 'invalid_args' });
-  if (task.impact === 'high' && change.input.direction === 'forward') {
-    const expected = change.input.args[task.typedField];
-    if ((typed?.length ?? 0) > MAX_TYPED || typeof expected !== 'string' || !typedMatches(expected, typed)) {
-      refuse('typed_mismatch', 'Type the value exactly as shown on the card to confirm.');
+  if (task.impact === 'high') {
+    // Worked out again from stored rows: a forward card's own arg, or for a redo the forward change it puts back.
+    const original = change.input.direction === 'reverse' && change.undoOf ? await ctx.db.get(change.undoOf) : null;
+    const expected = change.input.direction === 'forward' ? change.input.args[task.typedField] : original && await redoTypedValue(ctx, task, original);
+    if (change.input.direction === 'forward' || expected !== null) {
+      if ((typed?.length ?? 0) > MAX_TYPED || typeof expected !== 'string' || !typedMatches(expected, typed)) {
+        refuse('typed_mismatch', 'Type the value exactly as shown on the card to confirm.');
+      }
     }
   }
   const check = await freshExpect(ctx, actor, task, change);
@@ -260,7 +305,8 @@ export async function prepareUndo(ctx: MutationCtx, actor: StaffActor,
   else if (original.threadId && (await ctx.db.get(original.threadId))?.tokenIdentifier === actor.tokenIdentifier) scope = original.threadId;
   await limitPrepare(ctx, actor, source);
   const preview = await task.reverse.preview(readOnlyCtx(ctx), actor, original.undo);
-  return await insertCard(ctx, actor, task, { threadId: scope, source, input: { direction: 'reverse', undo: original.undo }, preview, undoOf: original._id });
+  const redoTyped = await redoTypedValue(ctx, task, original);
+  return await insertCard(ctx, actor, task, { threadId: scope, source, input: { direction: 'reverse', undo: original.undo }, preview, undoOf: original._id, redoTyped });
 }
 
 /**

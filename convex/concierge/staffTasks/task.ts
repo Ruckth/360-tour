@@ -99,8 +99,13 @@ export type StaffTask<Fields extends PropertyValidators = PropertyValidators, Ex
   run(ctx: MutationCtx, actor: StaffActor, args: ObjectType<Fields>, expect: Expect, meta: RunMeta): Promise<TaskRun>;
 } & ({ impact: 'normal' } | {
   impact: 'high';
-  /** A required, non-blank string arg the person types again before Confirm. */
+  /** A required, non-blank string arg the person types again before Confirm (on the forward card and on a redo). */
   typedField: keyof Fields & string;
+  /**
+   * The value is one only the owner has (an approval reference): the chat may prepare the card only with a value the
+   * owner wrote in that conversation, and the card never offers the value as the typed field's hint.
+   */
+  typedFromOwner?: true;
 })
   & ({ reverse: Reverse; irreversible?: never } | { irreversible: string; reverse?: never });
 

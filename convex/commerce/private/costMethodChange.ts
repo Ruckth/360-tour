@@ -68,6 +68,17 @@ const PROBLEM_REFUSALS: Record<CostChangeProblem, [string, string]> = {
   same_method: ['SETTINGS_UNCHANGED', 'The company already uses this method.'],
 };
 
+/**
+ * The merge is scheduled inside the edit (changeCostMethod), so the edit must apply directly and never become a
+ * manager approval request, which would leave the job behind with no change. adjust() sends a settings edit by an owner
+ * straight to applyChange (adjustmentPermission: settings edits are owner-only and always 'direct'), and
+ * editCommerceSettings throws on any other result, rolling the whole mutation back, job included. This makes the first
+ * half explicit here, so a later loosening of who may edit settings fails loudly instead of leaving stray jobs.
+ */
+function requireDirectEdit(actor: StaffActor) {
+  if (actor.role !== 'owner') stockError('STOCK_FORBIDDEN', 'Only a company owner can change the cost method.');
+}
+
 export type CostChangeArgs = { to: CostMethod; effectiveAt: number; approvalRef: string; reason: string };
 type WriteOptions = { clientKey: string; origin?: RecordOrigin };
 
@@ -78,6 +89,7 @@ type WriteOptions = { clientKey: string; origin?: RecordOrigin };
  * redo with the same reference is a new edit, not a replay. A replayed key returns the earlier receipt and schedules nothing.
  */
 export async function changeCostMethod(ctx: MutationCtx, actor: StaffActor, args: CostChangeArgs, { clientKey, origin }: WriteOptions) {
+  requireDirectEdit(actor);
   const settings = await readCommerceSettings(ctx);
   const costing = settings.stockCosting;
   const now = Date.now();
@@ -101,6 +113,8 @@ export async function changeCostMethod(ctx: MutationCtx, actor: StaffActor, args
   return { ...receipt, change: recorded ?? null };
 }
 
+const STARTED: [string, string] = ['STOCK_COSTING_CHANGE_STARTED', 'This method change has already started. It can no longer be cancelled.'];
+
 /** What identifies the change to cancel: the one waiting with this method, date and approval reference. */
 export type CostChangeRef = { to: CostMethod; effectiveAt: number; approvalRef: string };
 
@@ -115,20 +129,31 @@ export function costCancelProblem(costing: Costing | undefined, ref: CostChangeR
 
 /**
  * Takes a waiting method change back before it starts: removes it through the settings audit (input
- * `stockCostMethodCancel`) and cancels its scheduled merge. Refused once the change's start has come. A change recorded
- * before the job id was kept has no job to cancel; its merge then finds the method unchanged and does nothing.
+ * `stockCostMethodCancel`) and cancels its scheduled merge. Refused once the change's start has come, or once its merge
+ * job has begun. A change recorded before the job id was kept has no job to cancel; its merge then finds the method
+ * unchanged and does nothing. The history reason is the fixed `cancelledBeforeStart`; the approval reference is in the input.
  */
 export async function cancelCostMethodChange(ctx: MutationCtx, actor: StaffActor, ref: CostChangeRef, { clientKey, origin }: WriteOptions) {
+  requireDirectEdit(actor);
   const settings = await readCommerceSettings(ctx);
   const costing = settings.stockCosting;
-  const problem = costCancelProblem(costing, ref, Date.now());
-  if (problem === 'started') stockError('STOCK_COSTING_CHANGE_STARTED', 'This method change has already started. It can no longer be cancelled.');
+  const now = Date.now();
+  const problem = costCancelProblem(costing, ref, now);
+  if (problem === 'started') stockError(...STARTED);
   if (problem) stockError('STOCK_COSTING_CHANGE_NOT_PENDING', 'This method change is no longer waiting to take effect.');
-  // History words the cancel itself in the reader's language; the reason names the approval, which reads the same in any.
-  const reason = ref.approvalRef;
+  // The merge job, once it has begun (or finished), is the change starting, whatever the clock said a moment ago.
+  // The race at the start needs no lock. This cancel reads the job's system document and writes the settings document;
+  // the merge reads that settings document (mergeForMethod), and starting the job changes its system document. So
+  // Convex's optimistic concurrency control retries whichever commits second: a cancel retried after the job began reads
+  // Date.now() and the job's state again and refuses; a merge retried after the cancel finds the method unchanged.
+  const pendingJobId = pendingCostChange(costing, now)?.mergeJobId;
+  const job = pendingJobId && await ctx.db.system.get('_scheduled_functions', pendingJobId);
+  if (job && job.state.kind !== 'pending' && job.state.kind !== 'canceled') stockError(...STARTED);
   let mergeJobId: Id<'_scheduled_functions'> | undefined;
   const receipt = await editCommerceSettings(ctx, actor, {
-    kind: 'updateSettings', expectedRevision: settings.revision, clientKey, reason,
+    kind: 'updateSettings', expectedRevision: settings.revision, clientKey,
+    // A fixed reason History translates; the approval reference stays in the input.
+    reasonCode: 'cancelledBeforeStart',
     input: { operation: 'stockCostMethodCancel', to: ref.to, effectiveAt: ref.effectiveAt, approvalRef: ref.approvalRef },
     ...(origin ? { origin } : {}),
   }, async current => {
@@ -137,9 +162,9 @@ export async function cancelCostMethodChange(ctx: MutationCtx, actor: StaffActor
     mergeJobId = cancelled?.mergeJobId;
     return { stockCosting: { ...costing!, ...current.stockCosting, changes: changes.filter(change => change !== cancelled) } };
   }, async () => {
-    // A job that already ran or was cancelled has nothing to stop; only a waiting one is cancelled.
-    const job = mergeJobId && await ctx.db.system.get('_scheduled_functions', mergeJobId);
-    if (job && job.state.kind === 'pending') await ctx.scheduler.cancel(job._id);
+    // Checked above: the job is still waiting (or was cancelled already, or is gone), so only a waiting one is cancelled.
+    const waiting = mergeJobId && await ctx.db.system.get('_scheduled_functions', mergeJobId);
+    if (waiting && waiting.state.kind === 'pending') await ctx.scheduler.cancel(waiting._id);
   }, stockCostingAudit);
   return { ...receipt, mergeJobId: mergeJobId ?? null };
 }

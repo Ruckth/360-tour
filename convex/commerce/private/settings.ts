@@ -3,6 +3,7 @@ import { ConvexError, convexToJson, v } from 'convex/values';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
+import type { systemEditReasons } from '../../shared/commerce/reasons';
 import { resolveCommerceSettings, type CommerceSettings } from '../validators';
 import { adjust, type AdjustmentCommand, type AdjustmentWriter } from './adjustments';
 import { settingsDocument } from './readSettings';
@@ -26,10 +27,12 @@ function audited(values: AuditValues | undefined, key: string, value: unknown): 
   return value !== null && summarize ? summarize(value) : value as AuditValue;
 }
 
-type SettingsEdit = Pick<AdjustmentCommand, 'expectedRevision' | 'clientKey' | 'input' | 'kind' | 'origin'> & { reason: string };
+/** `reason`: the person's words (reason code `other`), or a fixed `reasonCode` History translates, with optional words. */
+type SettingsEdit = Pick<AdjustmentCommand, 'expectedRevision' | 'clientKey' | 'input' | 'kind' | 'origin'>
+  & ({ reason: string; reasonCode?: never } | { reasonCode: (typeof systemEditReasons)[number]; reason?: string });
 
 export async function editCommerceSettings(
-  ctx: MutationCtx, actor: StaffActor, { reason, ...edit }: SettingsEdit,
+  ctx: MutationCtx, actor: StaffActor, { reason, reasonCode, ...edit }: SettingsEdit,
   changes: (current: CommerceSettings) => Promise<Partial<CommerceSettings>>,
   afterApply?: () => Promise<void>,
   /** How a field is kept in the adjustment audit, when its full value doesn't belong there (default: as is). */
@@ -73,7 +76,7 @@ export async function editCommerceSettings(
     },
   };
   const result = await adjust(ctx, actor, {
-    ...edit, target: { targetType: 'settings', targetId }, reasonCode: 'other', reasonText: reason,
+    ...edit, target: { targetType: 'settings', targetId }, reasonCode: reasonCode ?? 'other', ...(reason ? { reasonText: reason } : {}),
   }, writer);
   if (result.status !== 'applied' || result.effects.length) throw new Error('Unexpected settings adjustment result');
   return { status: result.status, revision: result.revision, adjustmentId: result.adjustmentId };

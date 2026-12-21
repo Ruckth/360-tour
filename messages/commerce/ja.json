@@ -532,6 +532,7 @@
         "guestRequest": "お客様の依頼",
         "staffMistake": "スタッフのミス",
         "priceChange": "価格変更",
+        "cancelledBeforeStart": "開始前に取り消し",
         "other": "その他"
       },
       "stockReasons": {
@@ -2280,7 +2281,10 @@
         "costMethod": "原価計算方法",
         "startsOn": "開始日",
         "approvalRef": "承認番号",
-        "costChange": "方法の変更"
+        "costChange": "方法の変更",
+        "cancelsChangeTo": "取り消す変更先",
+        "plannedStart": "予定していた開始日",
+        "staysOn": "引き続き使用"
       },
       "values": {
         "none": "なし",
@@ -2410,7 +2414,8 @@
         "cost_start_not_month_start": "新しい原価計算方法は月の1日に始まります。",
         "cost_change_pending": "開始待ちの原価計算方法の変更がすでにあります。先にそれを元に戻すか、開始まで待ってください。",
         "same_cost_method": "その月からはすでにこの方法を使っています。",
-        "cost_change_started": "この変更はすでに始まっているため、元に戻せません。"
+        "cost_change_started": "この変更はすでに始まっているため、元に戻せません。",
+        "typed_not_given": "先にチャットでこの値をご自身で入力してください。AI はあなたが伝えた値しか使いません。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"

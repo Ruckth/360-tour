@@ -315,6 +315,28 @@ describe('Ask AI cards: confirm', () => {
     expect(await limit(t)).toBe(2500);
   });
 
+  it('asks for the same typed value on the redo of a high-impact change, but not on its undo', async () => {
+    const { t, owner } = await setup();
+    const typedTask = { kind: 'set_discount_limit_typed' };
+    const forward = await engine(owner).prepare({ percent: 2500, reference: 'RD-2026-1182' }, typedTask);
+    await engine(owner).confirm(forward.changeId, 'RD-2026-1182');
+    const undo = await engine(owner).undo(forward.changeId);
+    expect(undo.card.typedLabel).toBeUndefined();
+    expect(await engine(owner).confirm(undo.changeId)).toMatchObject({ status: 'confirmed' });
+    // The redo puts the high-impact change back: the forward card's typed value again, shown as a hint for this task.
+    const redo = await engine(owner).undo(undo.changeId);
+    expect(redo.card).toMatchObject({ typedLabel: 'reference', typedValue: 'RD-2026-1182' });
+    expect((await owner.query(api.concierge.staffTasks.changes.get, { changeId: redo.changeId }))!.typed).toEqual({ labelKey: 'reference', expected: 'RD-2026-1182' });
+    await expect(engine(owner).confirm(redo.changeId)).rejects.toEqual(refusal('typed_mismatch'));
+    // Confirm works the value out from the chain again, so editing the card's copy changes nothing.
+    await t.run(ctx => ctx.db.patch(redo.changeId, { card: { ...redo.card, typedValue: 'X' } }));
+    await expect(engine(owner).confirm(redo.changeId, 'X')).rejects.toEqual(refusal('typed_mismatch'));
+    expect(await engine(owner).confirm(redo.changeId, 'RD-2026-1182')).toMatchObject({ status: 'confirmed' });
+    expect(await limit(t)).toBe(2500);
+    // Undoing the redo takes it off again: no typed value.
+    expect((await engine(owner).undo(redo.changeId)).card.typedLabel).toBeUndefined();
+  });
+
   it('fails a card whose stored args were tampered with (digest mismatch) and runs nothing', async () => {
     const { t, owner } = await setup();
     const { changeId } = await engine(owner).prepare({ percent: 2500 });
@@ -538,6 +560,11 @@ describe('Ask AI cards: undo', () => {
     expect(undoEligibility(view, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: false, reason: 'window_passed' });
     expect(undoEligibility({ ...view, undo: null }, { mine: true, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'irreversible' });
     expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! + 10 } }, { mine: true, isOwner: true }, view.resolvedAt! + 10)).toEqual({ ok: false, reason: 'window_passed' });
+    // A task's own limit replaces the 30 days, however far off: open up to it, closed from it.
+    const far = { ...view, undo: { until: view.resolvedAt! + 2 * UNDO_WINDOW_MS } };
+    expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: true });
+    expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + 2 * UNDO_WINDOW_MS - 1)).toEqual({ ok: true });
+    expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + 2 * UNDO_WINDOW_MS)).toEqual({ ok: false, reason: 'window_passed' });
   });
 
   it('refuses to undo an irreversible task or a change that did not run', async () => {

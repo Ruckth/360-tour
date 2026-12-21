@@ -9,7 +9,7 @@ import { listAssignedBranches } from '../../branches/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { cashierRules } from '../../settings/model';
 import { addIssuingOrder } from '../../shared/commerce/credit';
-import { editReasons, stockReasons } from '../../shared/commerce/reasons';
+import { editReasons, stockReasons, systemEditReasons } from '../../shared/commerce/reasons';
 import { sha256 } from '../../shared/displayTokens';
 import type { RecordOrigin } from '../../shared/staffTasks';
 import { assertSatang } from '../../shared/money';
@@ -94,7 +94,8 @@ function refuse(code: string, message: string): never {
 }
 
 function assertKnownReasonCode({ target, reasonCode }: AdjustmentCommand) {
-  const reasons = target.targetType === 'stock' ? stockReasons : editReasons;
+  const reasons: readonly string[] = target.targetType === 'stock' ? stockReasons
+    : target.targetType === 'settings' ? [...editReasons, ...systemEditReasons] : editReasons;
   if (reasonCode && !reasons.some(reason => reason === reasonCode)) {
     refuse('INVALID_ADJUSTMENT_REASON', 'Choose a valid reason for this edit.');
   }

@@ -532,6 +532,7 @@
         "guestRequest": "客人要求",
         "staffMistake": "员工失误",
         "priceChange": "价格变更",
+        "cancelledBeforeStart": "开始前已取消",
         "other": "其他"
       },
       "stockReasons": {
@@ -2280,7 +2281,10 @@
         "costMethod": "成本计价方法",
         "startsOn": "开始日期",
         "approvalRef": "批准文号",
-        "costChange": "方法变更"
+        "costChange": "方法变更",
+        "cancelsChangeTo": "取消改为",
+        "plannedStart": "原定开始日期",
+        "staysOn": "继续使用"
       },
       "values": {
         "none": "无",
@@ -2410,7 +2414,8 @@
         "cost_start_not_month_start": "新的成本计价方法从每月 1 日开始。",
         "cost_change_pending": "已有一项计价方法变更在等待开始。请先撤销它，或等它开始。",
         "same_cost_method": "公司从该月起已在使用此方法。",
-        "cost_change_started": "此变更已经开始，无法再撤销。"
+        "cost_change_started": "此变更已经开始，无法再撤销。",
+        "typed_not_given": "请先在聊天中亲自写出这个值。AI 只使用你提供的值。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

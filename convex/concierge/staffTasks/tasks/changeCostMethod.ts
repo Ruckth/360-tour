@@ -62,6 +62,17 @@ const changeRows = (from: CostMethod, to: CostMethod, effectiveAt: number, appro
   { label: 'approvalRef', value: { type: 'text', text: approvalRef } },
 ];
 
+/**
+ * The undo card's rows, worded as taking the waiting change back rather than as a new change: which change it cancels,
+ * the start it would have had, the method that stays, and the approval reference.
+ */
+const cancelRows = (stays: CostMethod, to: CostMethod, effectiveAt: number, approvalRef: string): CardRow[] => [
+  { label: 'cancelsChangeTo', value: { type: 'method', method: to } },
+  { label: 'plannedStart', value: { type: 'date', date: resortLocalParts(effectiveAt).date } },
+  { label: 'staysOn', value: { type: 'method', method: stays } },
+  { label: 'approvalRef', value: { type: 'text', text: approvalRef } },
+];
+
 /** What a run did, without repeating the card: the change is now waiting to start, or was taken back. */
 const outcomeRows = (waiting: boolean): CardRow[] => [{ label: 'costChange', value: { type: 'state', on: waiting } }];
 
@@ -79,6 +90,8 @@ export const changeCostMethodTask = defineStaffTask({
   ownerOnly: true,
   impact: 'high',
   typedField: 'approvalRef',
+  // The approval reference comes from the owner: the chat may only copy one they wrote, and the card gives no hint of it.
+  typedFromOwner: true,
   // Company-wide and, once the month starts, permanent: destructive, and a second identical call is refused, not repeated.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   offeredToAi: true,
@@ -128,7 +141,7 @@ export const changeCostMethodTask = defineStaffTask({
         if (problem === 'started') refuse(...STARTED);
         if (problem) refuse('changed_since', 'The waiting cost method change is no longer this one. Check Stock › Valuation.');
         // Undoing it: from that day the method stays what it is, instead of moving to `to`.
-        return { rows: changeRows(to, undo.from, effectiveAt, approvalRef), expect: { action: 'cancel', to, effectiveAt, approvalRef } };
+        return { rows: cancelRows(undo.from, to, effectiveAt, approvalRef), expect: { action: 'cancel', to, effectiveAt, approvalRef } };
       }
       if (effectiveAt <= Date.now()) refuse(...STARTED);
       const from = await checkChange(ctx, to, effectiveAt);

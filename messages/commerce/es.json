@@ -532,6 +532,7 @@
         "guestRequest": "Petición del cliente",
         "staffMistake": "Error del personal",
         "priceChange": "Cambio de precio",
+        "cancelledBeforeStart": "Cancelado antes de empezar",
         "other": "Otro"
       },
       "stockReasons": {
@@ -2280,7 +2281,10 @@
         "costMethod": "Método de coste",
         "startsOn": "Empieza el",
         "approvalRef": "Referencia de aprobación",
-        "costChange": "Cambio de método"
+        "costChange": "Cambio de método",
+        "cancelsChangeTo": "Cancela el cambio a",
+        "plannedStart": "Iba a empezar el",
+        "staysOn": "Se mantiene"
       },
       "values": {
         "none": "ninguno",
@@ -2410,7 +2414,8 @@
         "cost_start_not_month_start": "Un nuevo método de coste empieza el día 1 de un mes.",
         "cost_change_pending": "Ya hay un cambio de método esperando a empezar. Deshazlo primero o espera a que empiece.",
         "same_cost_method": "La empresa ya usa este método desde ese mes.",
-        "cost_change_started": "Este cambio ya ha empezado, así que ya no se puede deshacer."
+        "cost_change_started": "Este cambio ya ha empezado, así que ya no se puede deshacer.",
+        "typed_not_given": "Escribe tú primero el valor en el chat. La IA solo usa valores que tú le hayas dado."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."

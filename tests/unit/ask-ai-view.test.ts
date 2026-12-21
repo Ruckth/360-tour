@@ -20,6 +20,8 @@ import en from "../../messages/commerce/en.json";
 
 const mocks = vi.hoisted(() => ({
   changes: [] as unknown[],
+  /** Older than 30 days but still undoable (the `openPastWindow` query). */
+  older: [] as unknown[],
   /** Changes opened by id (the `get` query). */
   byId: {} as Record<string, unknown>,
   tasks: [] as unknown[],
@@ -42,6 +44,7 @@ vi.mock("convex/react", () => ({
     mocks.reads(reference, args);
     const name = getFunctionName(reference);
     if (name.endsWith(":get")) return args === "skip" || !args.changeId ? undefined : mocks.convert(mocks.byId[args.changeId] ?? null);
+    if (name.endsWith(":openPastWindow")) return mocks.older.map(mocks.convert);
     // The chat (tests/unit/ask-ai-chat.test.ts) is off here: these tests cover the cards on their own.
     if (name.endsWith("staffAssistant:status")) return { chatEnabled: false };
     if (name.includes("staffAssistant:")) return undefined;
@@ -93,6 +96,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   mocks.changes = [];
+  mocks.older = [];
   mocks.tasks = [task];
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -287,6 +291,21 @@ describe("Recent changes", () => {
     const undo = [...recent.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Undo Resume waiting email")!;
     await act(async () => undo.click());
     expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "done" });
+  });
+
+  it("keeps an older change whose undo is still open after the 30 days, with its Undo", async () => {
+    mocks.changes = [change({ id: "done", status: "confirmed", resolvedAt: NOW, undoable: true, createdAt: NOW - 3 * 86_400_000 })];
+    mocks.older = [change({
+      id: "waiting", kind: "resume_waiting_email", status: "confirmed", createdAt: NOW - 45 * 86_400_000, resolvedAt: NOW - 45 * 86_400_000,
+      undo: { kind: "until", until: NOW + 20 * 86_400_000 }, undoable: true,
+    })];
+    await show();
+    const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
+    const undos = [...recent.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label") === "Undo Resume waiting email");
+    expect(undos).toHaveLength(2);
+    // Listed after the 30-day rows (it is older than all of them).
+    await act(async () => undos[1].click());
+    expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "waiting" });
   });
 
   it("badges: done, undone, no undo, and the undecided ones", () => {

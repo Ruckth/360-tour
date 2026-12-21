@@ -16,7 +16,7 @@ import { callAI, type ChatMessage } from './llm';
 import { ASSISTANT_LIMITS, assistantOutputTokens, refusedResult, runAssistantLoop, staffAssistantModel, type ToolOutcome } from './staffAssistantLoop';
 import { historyMessages, staffAssistantSystemPrompt } from './staffAssistantPrompt';
 import { undoChainLookup } from './staffTasks/chain';
-import { nameLookup } from './staffTasks/changes';
+import { nameLookup, openUndosPastWindow } from './staffTasks/changes';
 import { outcomeNote, prepareUndo } from './staffTasks/engine';
 import { taskByKind } from './staffTasks/registry';
 import { readOnlyCtx } from './staffTasks/task';
@@ -121,7 +121,8 @@ function ran(row: Doc<'staffTaskChanges'>, now: number) {
 }
 
 /**
- * list_recent_changes: up to 10 changes that ran in the last 30 days, newest first. By default only the thread owner's
+ * list_recent_changes: up to 10 changes that ran in the last 30 days, newest first, then any older change whose own
+ * undo limit is still ahead (openUndosPastWindow). By default only the thread owner's
  * own; with `everyone`, every owner's, with the maker's display name (never an email). Cards that never ran are skipped
  * before the limit, reading at most RECENT_SCAN rows. A change's status follows its undo chain (shownStatus): one a
  * redo put back reads `put_back`, and an undone one names its newest undo or redo.
@@ -144,6 +145,10 @@ export const recentChanges = internalQuery({
       if (++scanned > RECENT_SCAN) break;
       if (ran(row, now)) shown.push(row);
       if (shown.length === RECENT_SHOWN) break;
+    }
+    // Past the 30 days but still undoable (a cost method change waiting to start): always listed, after the rest.
+    for (const row of await openUndosPastWindow(ctx, now)) {
+      if (everyone || row.requesterTokenIdentifier === actor.tokenIdentifier) shown.push(row);
     }
     const nameOf = nameLookup(ctx);
     const chainOf = undoChainLookup(ctx, shown);

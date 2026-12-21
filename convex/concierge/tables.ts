@@ -83,4 +83,6 @@ export const conciergeTables = {
 		.index('by_requesterTokenIdentifier_and_threadId_and_status', ['requesterTokenIdentifier', 'threadId', 'status'])
 		.index('by_threadId_and_createdAt', ['threadId', 'createdAt'])
 		.index('by_undoOf', ['undoOf'])
+		// Changes whose own undo limit is still ahead (a cost method change until it starts), past the 30-day list.
+		.index('by_undoUntil', ['undoUntil'])
 };

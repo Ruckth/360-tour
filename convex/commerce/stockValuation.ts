@@ -9,7 +9,7 @@ import { type PurchasePack } from '../shared/commerce/stock';
 import { methodAt, movementValue, stockCostMethod, type CostMethod } from '../shared/commerce/stockCost';
 import { PURCHASING_MAX_UNIT_COST } from './purchasingTables';
 import { readCommerceSettings } from './private/readSettings';
-import { changeCostMethod, stockCostingAudit } from './private/costMethodChange';
+import { cancelCostMethodChange, changeCostMethod, stockCostingAudit } from './private/costMethodChange';
 import { editCommerceSettings } from './private/settings';
 import { canReadStockCost, readStockAccess, requireCostReader } from './private/stockAccess';
 import { stockItemReader } from './private/stockAvailability';
@@ -300,17 +300,38 @@ export const changeMethod = internalMutation({
   args: { ownerEmail: v.string(), to: stockCostMethod, effectiveAt: v.number(), approvalRef: v.string(), reason: v.string() },
   returns: v.null(),
   handler: async (ctx, { ownerEmail, ...args }) => {
-    const grant = await findStaffGrantByEmail(ctx, ownerEmail.trim().toLowerCase());
-    if (grant?.role !== 'owner' || !grant.tokenIdentifier) stockError('STOCK_FORBIDDEN', 'Name a company owner.');
-    const actor: StaffActor = {
-      email: grant.email, tokenIdentifier: grant.tokenIdentifier, grantId: grant._id, role: 'owner', companyScope: true,
-      branchIds: grant.branchIds, capabilities: staffCapabilities('owner'), pendingInvitation: null,
-    };
+    const actor = await operatorOwner(ctx, ownerEmail);
     // The operator's own request key, as before: the same approval reference replays its first receipt.
     await changeCostMethod(ctx, actor, args, { clientKey: `stock-costing-change:${args.approvalRef.trim()}` });
     return null;
   },
 });
+
+/**
+ * Operator-only: takes back a method change that is still waiting to start (recorded by changeMethod or by Ask AI), with
+ * its scheduled merge. Name it by its method, start and approval reference. Refused once it has started.
+ */
+export const cancelMethodChange = internalMutation({
+  args: { ownerEmail: v.string(), to: stockCostMethod, effectiveAt: v.number(), approvalRef: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { ownerEmail, ...ref }) => {
+    const actor = await operatorOwner(ctx, ownerEmail);
+    // A key per cancel run, so a cancel, a redo and a second cancel of the same change are each their own edit. Running
+    // it again once nothing waits is refused (STOCK_COSTING_CHANGE_NOT_PENDING) before any write.
+    await cancelCostMethodChange(ctx, actor, { ...ref, approvalRef: ref.approvalRef.trim() }, { clientKey: `stock-costing-cancel:${Date.now()}` });
+    return null;
+  },
+});
+
+/** The company owner an operator command acts as, by email: the real person on the settings history. */
+async function operatorOwner(ctx: MutationCtx, ownerEmail: string): Promise<StaffActor> {
+  const grant = await findStaffGrantByEmail(ctx, ownerEmail.trim().toLowerCase());
+  if (grant?.role !== 'owner' || !grant.tokenIdentifier) stockError('STOCK_FORBIDDEN', 'Name a company owner.');
+  return {
+    email: grant.email, tokenIdentifier: grant.tokenIdentifier, grantId: grant._id, role: 'owner', companyScope: true,
+    branchIds: grant.branchIds, capabilities: staffCapabilities('owner'), pendingInvitation: null,
+  };
+}
 
 /** At a method change's effective date: merge every item's open rows for the new method, a page at a time. */
 export const mergeMethod = internalMutation({

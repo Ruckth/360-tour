@@ -148,7 +148,8 @@ type UndoSubject = StatusFields & { resolvedAt?: number; undo?: { until?: number
 type UndoViewer = { mine: boolean; isOwner: boolean };
 
 /**
- * By the person who made the change or any owner; within the window; only once; never for irreversible tasks.
+ * By the person who made the change or any owner; within the window (30 days, or the task's own `undo.until` when it
+ * sets one); only once; never for irreversible tasks.
  * The browser runs it on a change view with its own clock; the server enforces it again on undo and Confirm.
  */
 export function undoEligibility(change: UndoSubject, viewer: UndoViewer, now: number): { ok: true } | { ok: false; reason: UndoRefusal } {
@@ -157,8 +158,9 @@ export function undoEligibility(change: UndoSubject, viewer: UndoViewer, now: nu
   if (status === 'undone') return { ok: false, reason: 'already_undone' };
   if (status !== 'confirmed' || change.resolvedAt === undefined) return { ok: false, reason: 'not_done' };
   if (!change.undo) return { ok: false, reason: 'irreversible' };
-  if (now - change.resolvedAt > UNDO_WINDOW_MS) return { ok: false, reason: 'window_passed' };
-  if (change.undo.until !== undefined && now >= change.undo.until) return { ok: false, reason: 'window_passed' };
+  // A task's own limit (a cost method change until it starts) replaces the 30-day window, however far off it is.
+  const late = change.undo.until === undefined ? now - change.resolvedAt > UNDO_WINDOW_MS : now >= change.undo.until;
+  if (late) return { ok: false, reason: 'window_passed' };
   return { ok: true };
 }
 

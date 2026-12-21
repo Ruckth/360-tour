@@ -47,9 +47,12 @@ export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'und
     throw new Error('A reversible task finished without its undo payload.'); // invariant-only: a task bug; rolls the run back
   }
   const at = Date.now();
-  await ctx.db.patch(change._id, { status: 'confirmed', resolvedAt: at, result, ...(undo ? { undo } : {}), outcome: { kind: 'confirmed', at } });
-  // An undo marks what it reversed; undoing an undo (redo) marks the undo.
-  if (change.undoOf) await ctx.db.patch(change.undoOf, { undoneBy: change._id, outcome: { kind: 'undone', at } });
+  const undoUntil = undo?.until;
+  await ctx.db.patch(change._id, {
+    status: 'confirmed', resolvedAt: at, result, ...(undo ? { undo } : {}), ...(undoUntil !== undefined ? { undoUntil } : {}), outcome: { kind: 'confirmed', at },
+  });
+  // An undo marks what it reversed (whose own undo is then closed); undoing an undo (redo) marks the undo.
+  if (change.undoOf) await ctx.db.patch(change.undoOf, { undoneBy: change._id, undoUntil: undefined, outcome: { kind: 'undone', at } });
 }
 
 // ---------- Long runs: a task's own scheduled continuation reports through these ----------

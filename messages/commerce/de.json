@@ -532,6 +532,7 @@
         "guestRequest": "Wunsch des Gastes",
         "staffMistake": "Fehler des Personals",
         "priceChange": "Preisänderung",
+        "cancelledBeforeStart": "Vor dem Beginn zurückgenommen",
         "other": "Sonstiges"
       },
       "stockReasons": {
@@ -2280,7 +2281,10 @@
         "costMethod": "Bewertungsmethode",
         "startsOn": "Beginnt am",
         "approvalRef": "Genehmigungsnummer",
-        "costChange": "Methodenänderung"
+        "costChange": "Methodenänderung",
+        "cancelsChangeTo": "Zurückgenommene Umstellung auf",
+        "plannedStart": "Sollte beginnen am",
+        "staysOn": "Bleibt bei"
       },
       "values": {
         "none": "keine",
@@ -2410,7 +2414,8 @@
         "cost_start_not_month_start": "Eine neue Bewertungsmethode beginnt am 1. eines Monats.",
         "cost_change_pending": "Eine Methodenänderung wartet bereits auf ihren Beginn. Machen Sie sie zuerst rückgängig oder warten Sie, bis sie beginnt.",
         "same_cost_method": "Das Unternehmen verwendet diese Methode ab diesem Monat bereits.",
-        "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen."
+        "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen.",
+        "typed_not_given": "Schreiben Sie den Wert zuerst selbst in den Chat. Die KI verwendet nur Werte, die Sie angegeben haben."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

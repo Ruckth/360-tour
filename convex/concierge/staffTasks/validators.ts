@@ -57,6 +57,11 @@ export const changeCard = v.object({
   undo: undoLine,
   /** High impact: the label of the row whose value must be typed before Confirm turns on. */
   typedLabel: v.optional(v.string()),
+  /**
+   * A redo card of a high-impact task: the value to type again, from the forward change it puts back (a forward card
+   * reads it from its own args). Confirm works it out again from the chain and never trusts this copy.
+   */
+  typedValue: v.optional(v.string()),
 });
 export type ChangeCard = Infer<typeof changeCard>;
 
@@ -105,6 +110,11 @@ export const staffTaskChangeFields = {
   result: v.optional(taskResult),
   progress: v.optional(changeProgress),
   undo: v.optional(staffTaskUndo),
+  /**
+   * The undo payload's own limit (`undo.until`), copied here while that undo is open so `by_undoUntil` finds it after
+   * the 30-day list has moved past it; cleared when the change is undone.
+   */
+  undoUntil: v.optional(v.number()),
   undoOf: v.optional(v.id('staffTaskChanges')),
   undoneBy: v.optional(v.id('staffTaskChanges')),
   replacedBy: v.optional(v.id('staffTaskChanges')),
@@ -130,7 +140,8 @@ export const changeViewValidator = v.object({
   source: changeSource,
   card: changeCard,
   args: v.union(taskArgs, v.null()),
-  typed: v.union(v.object({ labelKey: v.string(), expected: v.string() }), v.null()),
+  // hideHint: the task's value is one only the owner has (an approval reference), so the field never shows it as a hint.
+  typed: v.union(v.object({ labelKey: v.string(), expected: v.string(), hideHint: v.optional(v.literal(true)) }), v.null()),
   status: staffTaskStatus,
   createdAt: v.number(),
   expiresAt: v.number(),

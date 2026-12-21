@@ -532,6 +532,7 @@
         "guestRequest": "Guest request",
         "staffMistake": "Staff mistake",
         "priceChange": "Price change",
+        "cancelledBeforeStart": "Cancelled before it started",
         "other": "Other"
       },
       "stockReasons": {
@@ -2280,7 +2281,10 @@
         "costMethod": "Cost method",
         "startsOn": "Starts on",
         "approvalRef": "Approval reference",
-        "costChange": "Method change"
+        "costChange": "Method change",
+        "cancelsChangeTo": "Cancels the change to",
+        "plannedStart": "Was to start on",
+        "staysOn": "Stays on"
       },
       "values": {
         "none": "none",
@@ -2330,7 +2334,7 @@
           "redo": "Redo · {title}",
           "redoDone": "Redone · {title}"
         },
-        "typedLabel": "Type the {field} to confirm",
+        "typedLabel": "Type to confirm: {field}",
         "typedMatches": "Matches. Confirm is on.",
         "cancelReasonLabel": "Reason (optional)",
         "cancelReasonPlaceholder": "e.g. wrong variant",
@@ -2410,7 +2414,8 @@
         "cost_start_not_month_start": "A new cost method starts on the 1st of a month.",
         "cost_change_pending": "A cost method change is already waiting to start. Undo it first, or wait until it starts.",
         "same_cost_method": "The company already uses this method from that month.",
-        "cost_change_started": "This change has already started, so it can no longer be undone."
+        "cost_change_started": "This change has already started, so it can no longer be undone.",
+        "typed_not_given": "Write it in the chat yourself first. The AI only uses a value you gave it."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

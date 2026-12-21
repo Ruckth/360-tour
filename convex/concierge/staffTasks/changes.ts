@@ -8,10 +8,10 @@ import {
 import { flags } from '../../lib/env';
 import { refuse } from '../../shared/refuse';
 import { ownsThread, SUPERSEDED_TURN } from '../../shared/staffAssistant';
-import { UNDO_WINDOW_MS } from '../../shared/staffTasks';
+import { effectiveStatus, UNDO_WINDOW_MS } from '../../shared/staffTasks';
 import { undoChainLookup } from './chain';
 import { cancelChange, confirmChange, prepareChange, prepareUndo as prepareUndoChange } from './engine';
-import { staffTaskRequest } from './registry';
+import { staffTaskRequest, taskByKind } from './registry';
 import { changeResolutionValidator, changeViewValidator, preparedCardValidator, type ChangeView } from './validators';
 
 /**
@@ -47,9 +47,28 @@ export function viewLookups(ctx: QueryCtx, known: Iterable<Doc<'staffTaskChanges
  */
 function typedSpec(change: Doc<'staffTaskChanges'>) {
   const labelKey = change.card.typedLabel;
-  if (labelKey === undefined || change.input.direction !== 'forward') return null;
-  const expected = change.input.args[labelKey];
-  return typeof expected === 'string' ? { labelKey, expected } : null;
+  if (labelKey === undefined) return null;
+  // A forward card types its own arg; a redo card the one from the change it puts back.
+  const expected = change.input.direction === 'forward' ? change.input.args[labelKey] : change.card.typedValue;
+  if (typeof expected !== 'string') return null;
+  const task = taskByKind(change.kind);
+  return { labelKey, expected, ...(task?.impact === 'high' && task.typedFromOwner ? { hideHint: true as const } : {}) };
+}
+
+/** How many open-undo changes past the 30-day list are read at most (at most one cost change waits at a time). */
+const OPEN_UNDO_SCAN = 20;
+
+/**
+ * Changes older than the 30-day list whose own undo limit is still ahead (a cost method change waits up to a year
+ * to start, and stays undoable until then), newest first. The list and list_recent_changes add them, so such a change
+ * never drops out of reach while its Undo still works. An index range on `undoUntil > now`, then the shared undo rule's
+ * status checks in code (an undone change has its undoUntil cleared already).
+ */
+export async function openUndosPastWindow(ctx: QueryCtx, now: number) {
+  const rows = await ctx.db.query('staffTaskChanges').withIndex('by_undoUntil', q => q.gt('undoUntil', now)).take(OPEN_UNDO_SCAN);
+  return rows
+    .filter(row => row.createdAt < now - UNDO_WINDOW_MS && effectiveStatus(row, now) === 'confirmed')
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /**
@@ -155,6 +174,21 @@ export const recent = staffQuery({
       // Newest first: once one row is older than the window, every later row is too.
       isDone: result.isDone || inWindow.length < result.page.length,
     };
+  },
+});
+
+/**
+ * Older than the 30-day list but still undoable (openUndosPastWindow): the page shows them after the list, so a waiting
+ * cost method change stays reachable until it starts. Every one is older than every row `recent` returns.
+ */
+export const openPastWindow = staffQuery({
+  capability: 'manageTeam',
+  args: {},
+  returns: v.array(changeViewValidator),
+  handler: async (ctx) => {
+    const rows = await openUndosPastWindow(ctx, Date.now());
+    const lookups = viewLookups(ctx, rows);
+    return await Promise.all(rows.map(change => changeView(change, ctx.staff, lookups)));
   },
 });
 

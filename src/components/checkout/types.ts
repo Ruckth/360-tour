@@ -1,6 +1,6 @@
 import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { commerceRefusalCodes, editReasons, stockReasons } from "convex/shared/commerce/reasons";
+import type { commerceRefusalCodes, editReasons, stockReasons, systemEditReasons } from "convex/shared/commerce/reasons";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { MaskedContact } from "convex/shared/phone";
@@ -349,7 +349,7 @@ type TargetTables = {
 export type AdjustTarget = { [T in Adjustment["targetType"]]: { targetType: T; targetId: Id<TargetTables[T]> } }[Adjustment["targetType"]];
 type AdjustTargetType = AdjustTarget["targetType"];
 export type AdjustKind = Adjustment["kind"];
-export type EditReason = (typeof editReasons)[number];
+export type EditReason = (typeof editReasons)[number] | (typeof systemEditReasons)[number];
 export type StockReason = (typeof stockReasons)[number];
 type GuestConsent = NonNullable<Adjustment["consent"]>;
 /** One typed input per edit kind; Take back and payment fixes keep their own commands. */

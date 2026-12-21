@@ -45,7 +45,10 @@ export function CostMethodForm({ initial, onChange }: TaskFormProps) {
   const { t } = format;
   const id = useId();
   const [fields, setFields] = useState<Fields>(() => initialFields(initial));
-  const starts = useMemo(() => monthStarts(resortTodayIso(), MONTHS_AHEAD), []);
+  // Today's resort day is read on every render (the form mounts each time the menu opens), so a form left open across
+  // the start of a month stops offering that month as soon as the owner touches it.
+  const today = resortTodayIso();
+  const starts = useMemo(() => monthStarts(today, MONTHS_AHEAD), [today]);
   const set = (patch: Partial<Fields>) => setFields((current) => ({ ...current, ...patch }));
 
   useEffect(() => {
