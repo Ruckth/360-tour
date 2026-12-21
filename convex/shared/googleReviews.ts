@@ -124,3 +124,11 @@ export function googleReviewLinks(saved: GoogleReviewSettings | undefined): Goog
 	if (!readUrl) return null;
 	return { readUrl, writeUrl: googleReviewUrl(saved.writeUrl, 'writeUrl', saved.placeId) };
 }
+
+/**
+ * The review-form link staff send a guest ("Copy review link", chat Insert): the saved write link,
+ * validated, whether or not the guest pages show the read link. Null when none is saved.
+ */
+export function googleReviewWriteLink(saved: GoogleReviewSettings | undefined): string | null {
+	return saved?.writeUrl ? googleReviewUrl(saved.writeUrl, 'writeUrl', saved.placeId) : null;
+}
