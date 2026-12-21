@@ -2256,7 +2256,7 @@
           "searching": "Поиск…",
           "none": "Дублирующихся SKU не найдено.",
           "pickKeep": "Какой вариант сохраняет SKU?",
-          "shared": "Вариантов с {sku}: {count}",
+          "shared": "Вариантов с {code}: {count}",
           "keeps": "Сохраняет SKU",
           "clears": "SKU удалён",
           "archived": "В архиве",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "Сохраняет SKU",
         "variant": "Вариант",
-        "sku": "SKU",
+        "sku": "Код SKU",
         "skusCleared": "Удалено SKU",
         "skusRestored": "Возвращено SKU",
         "unknown": "Подробности",

@@ -2256,7 +2256,7 @@
           "searching": "検索中…",
           "none": "重複したSKUは見つかりませんでした。",
           "pickKeep": "SKUを残すバリエーションはどれですか？",
-          "shared": "{count}件のバリエーションが{sku}を使用",
+          "shared": "{count}件のバリエーションが{code}を使用",
           "keeps": "SKUを残す",
           "clears": "SKUを解除",
           "archived": "アーカイブ済み",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "SKUを残す",
         "variant": "バリエーション",
-        "sku": "SKU",
+        "sku": "SKUコード",
         "skusCleared": "解除したSKU",
         "skusRestored": "戻したSKU",
         "unknown": "詳細",

@@ -2256,7 +2256,7 @@
           "searching": "Searching…",
           "none": "No duplicate SKU found.",
           "pickKeep": "Which variant keeps the SKU?",
-          "shared": "{count} variants share {sku}",
+          "shared": "{count} variants share {code}",
           "keeps": "Keeps the SKU",
           "clears": "SKU cleared",
           "archived": "Archived",

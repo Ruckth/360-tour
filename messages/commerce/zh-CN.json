@@ -2256,7 +2256,7 @@
           "searching": "正在搜索…",
           "none": "未找到重复的 SKU。",
           "pickKeep": "哪个规格保留该 SKU？",
-          "shared": "{count} 个规格共用 {sku}",
+          "shared": "{count} 个规格共用 {code}",
           "keeps": "保留 SKU",
           "clears": "清除 SKU",
           "archived": "已归档",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "保留 SKU",
         "variant": "规格",
-        "sku": "SKU",
+        "sku": "SKU 编码",
         "skusCleared": "已清除的 SKU",
         "skusRestored": "已恢复的 SKU",
         "unknown": "详情",

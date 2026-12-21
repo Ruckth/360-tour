@@ -106,7 +106,7 @@ function ConflictGroup({ conflict, keep, onKeep }: { conflict: Conflict; keep: s
       <legend className="mb-1 grid gap-0.5 text-sm">
         <span className="font-semibold">{t("forms.duplicateSku.pickKeep")}</span>
         <span className="text-muted-foreground [overflow-wrap:anywhere]">
-          {t("forms.duplicateSku.shared", { sku: conflict.sku, count: conflict.variants.length })}
+          {t("forms.duplicateSku.shared", { code: conflict.sku, count: conflict.variants.length })}
         </span>
       </legend>
       {conflict.variants.map((row) => {

@@ -2256,7 +2256,7 @@
           "searching": "กำลังค้นหา…",
           "none": "ไม่พบ SKU ที่ซ้ำกัน",
           "pickKeep": "ตัวเลือกสินค้าไหนเก็บ SKU นี้ไว้",
-          "shared": "ตัวเลือกสินค้า {count} ตัวใช้ {sku}",
+          "shared": "ตัวเลือกสินค้า {count} ตัวใช้ {code}",
           "keeps": "เก็บ SKU ไว้",
           "clears": "ล้าง SKU ออก",
           "archived": "เก็บถาวร",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "เก็บ SKU ไว้ที่",
         "variant": "ตัวเลือกสินค้า",
-        "sku": "SKU",
+        "sku": "รหัส SKU",
         "skusCleared": "SKU ที่ล้างออก",
         "skusRestored": "SKU ที่นำกลับมา",
         "unknown": "รายละเอียด",

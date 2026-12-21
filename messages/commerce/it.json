@@ -2256,7 +2256,7 @@
           "searching": "Ricerca in corso…",
           "none": "Nessuno SKU duplicato trovato.",
           "pickKeep": "Quale variante mantiene lo SKU?",
-          "shared": "{count} varianti condividono {sku}",
+          "shared": "{count} varianti condividono {code}",
           "keeps": "Mantiene lo SKU",
           "clears": "SKU rimosso",
           "archived": "Archiviata",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "Mantiene lo SKU",
         "variant": "Variante",
-        "sku": "SKU",
+        "sku": "Codice SKU",
         "skusCleared": "SKU rimossi",
         "skusRestored": "SKU ripristinati",
         "unknown": "Dettaglio",

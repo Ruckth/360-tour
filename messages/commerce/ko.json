@@ -2256,7 +2256,7 @@
           "searching": "검색 중…",
           "none": "중복 SKU가 없습니다.",
           "pickKeep": "어느 옵션이 SKU를 유지하나요?",
-          "shared": "옵션 {count}개가 {sku} 사용",
+          "shared": "옵션 {count}개가 {code} 사용",
           "keeps": "SKU 유지",
           "clears": "SKU 지움",
           "archived": "보관됨",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "SKU 유지",
         "variant": "옵션",
-        "sku": "SKU",
+        "sku": "SKU 코드",
         "skusCleared": "지운 SKU",
         "skusRestored": "되돌린 SKU",
         "unknown": "세부 정보",

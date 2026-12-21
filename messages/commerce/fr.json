@@ -2235,7 +2235,7 @@
         "clear_duplicate_sku": {
           "title": "Retirer un SKU en double",
           "description": "Quand des variantes partagent un SKU, il reste sur une seule et est retiré des autres.",
-          "domain": "Stock"
+          "domain": "Inventaire"
         },
         "unknown": {
           "title": "Tâche",
@@ -2256,7 +2256,7 @@
           "searching": "Recherche…",
           "none": "Aucun SKU en double trouvé.",
           "pickKeep": "Quelle variante garde le SKU ?",
-          "shared": "{count} variantes partagent {sku}",
+          "shared": "{count} variantes partagent {code}",
           "keeps": "Garde le SKU",
           "clears": "SKU retiré",
           "archived": "Archivée",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "Garde le SKU",
         "variant": "Variante",
-        "sku": "SKU",
+        "sku": "Code SKU",
         "skusCleared": "SKU retirés",
         "skusRestored": "SKU rétablis",
         "unknown": "Détail",

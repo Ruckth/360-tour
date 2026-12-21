@@ -2256,7 +2256,7 @@
           "searching": "खोज रहे हैं…",
           "none": "कोई डुप्लिकेट SKU नहीं मिला।",
           "pickKeep": "कौन-सा वैरिएंट SKU रखेगा?",
-          "shared": "{count} वैरिएंट में {sku} है",
+          "shared": "{count} वैरिएंट में {code} है",
           "keeps": "SKU रखता है",
           "clears": "SKU हटाया",
           "archived": "संग्रहीत",
@@ -2275,7 +2275,7 @@
       "rows": {
         "skuKeptBy": "SKU रखता है",
         "variant": "वैरिएंट",
-        "sku": "SKU",
+        "sku": "SKU कोड",
         "skusCleared": "हटाए गए SKU",
         "skusRestored": "वापस लगाए गए SKU",
         "unknown": "विवरण",
