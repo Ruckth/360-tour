@@ -56,7 +56,6 @@ function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilt
 		return value;
 	};
 	const tags = filters.tags ?? [];
-	const fromLinks = filterSource(scope, filters) === 'tags';
 	const selected = new Set<Id<'customerTags'>>(tags);
 	const latest = (links: Link[]) => links.filter(link => selected.has(link.tagId))
 		.reduce<Link | null>((best, link) => !best || link.addedAt > best.addedAt || (link.addedAt === best.addedAt && link._id > best._id) ? link : best, null);
@@ -77,10 +76,10 @@ function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilt
 			if (valued && (!row || !inView(row, scope, today))) return false;
 			if (filters.tiers?.length && (!row || !filters.tiers.includes(row.tier))) return false;
 			// One tag read from its own links needs no other check.
-			if (tags.length && !(fromLinks && tags.length === 1)) {
+			if (tags.length && !(link && tags.length === 1)) {
 				const links = await ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', id)).take(TAGS_PER_CUSTOMER + 1);
 				if (!tagsMatch(new Set(links.map(item => item.tagId)), tags, filters.tagMode)) return false;
-				if (fromLinks && link && filters.tagMode !== 'all' && latest(links)?._id !== link._id) return false;
+				if (link && filters.tagMode !== 'all' && latest(links)?._id !== link._id) return false;
 			}
 			if (filters.unpaid && !((await chaseRow(ctx, id))?.bills ?? 0)) return false;
 			for (const channel of filters.consent ?? []) {
