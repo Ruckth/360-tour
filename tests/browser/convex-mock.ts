@@ -195,6 +195,11 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   // WIRE-1c: the guest switches stay off in fixtures (the footer's My trip and Google review links, My trip's Find offer).
   if (name === "bookings/tripRecovery:status") return { available: false };
   if (name === "settings/googleReviews:publicLinks") return null;
+  // Marketing where staff are: no review link saved, nothing to share or find, nothing due on Today.
+  if (name === "settings/googleReviews:reviewRequestLink") return null;
+  if (name === "marketing/touchpoints:shareables") return { coupons: [], links: [] };
+  if (name === "marketing/touchpoints:search") return { coupons: [], links: [], campaigns: [] };
+  if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0 };
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   // Unpublished intake profiles keep fixtures contact-only and the arrival register disabled.

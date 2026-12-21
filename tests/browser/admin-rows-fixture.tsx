@@ -19,6 +19,7 @@ import "@/app.css";
  * Query parameters:
  *   part=today    Today: two arrivals, the first linked to a gold-tier profile (View customer)
  *   part=profit   Profitability's metric cards, with October's monthly accounts unconfirmed
+ *   scenario=today-marketing   Today with the marketing line: 2 referrals to decide, 1 coupon ending
  *   theme=dark    dark app theme
  */
 const params = new URLSearchParams(location.search);
@@ -43,6 +44,9 @@ registerFixtureFunctions({
     "messaging/adminChat:queueCounts": () => ({ waiting: 0, inProgress: 0 }),
     "pos/customerFollowUps:chaseDueCount": () => ({ count: 0, more: false }),
     "bookings/guestLinks:todayCustomerLinks": () => [{ bookingId: "fxbkg000001", customerId: "fxcust000001", tier: "gold" }],
+    ...(params.get("scenario") === "today-marketing"
+      ? { "marketing/touchpoints:todayLine": () => ({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 1 }) }
+      : {}),
   },
 });
 

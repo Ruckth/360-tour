@@ -7,6 +7,7 @@ import { CustomerQuickView } from "@/components/admin/customers/CustomerQuickVie
 import { parseProfileTab } from "@/components/admin/customers/customer-ui";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { registerFixtureFunctions } from "./convex-mock";
+import { bySelector, playScenario, press, waitFor } from "./scenario-play";
 import "@/app.css";
 
 /*
@@ -17,10 +18,16 @@ import "@/app.css";
  *   tab=transactions|balances|activity|details
  *   tags=many            20 tags on a customer with a very long name
  *   theme=dark
+ * Marketing where staff are (each opens its tab):
+ *   scenario=chase-review   Activity › To chase with a review request (Copy review link) and a return offer (Copy offer link)
+ *   scenario=chase-offer    the same, with the return offer's coupon list open
+ *   scenario=invites        Details › Invites with the guest's invite link, Copy link and QR
+ *   scenario=invite-qr      the same, with the QR dialog open
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const view = params.get("view") === "quick" ? "quick" : "page";
+const scenario = params.get("scenario");
 const mode = params.get("lens") ?? "owner";
 const many = params.get("tags") === "many";
 const DAY = 86_400_000;
@@ -62,9 +69,35 @@ const transactions = { partial: false, next: null, rows: lens.money ? [
   { kind: "stay", ...head("b9", 20), currency: "THB", inSpend: true, onBill: null, status: "deposit", bookingId: "b9", property: "Pool Villa", checkIn: day(20), checkOut: day(23), nights: 3, bookingStatus: "confirmed", stayStatus: null },
   { kind: "stay", ...head("b2", -44), currency: "THB", inSpend: true, onBill: null, status: "paid", bookingId: "b2", property: "Ocean Suite", checkIn: day(-44), checkOut: day(-40), nights: 4, bookingStatus: "confirmed", stayStatus: "checked_out" },
 ] };
+const outreach = (key: string, reason: string, trigger: string, due: number) => ({
+  key, kind: "outreach", reason, due: day(due), dueState: due < 0 ? "overdue" : due === 0 ? "today" : "upcoming", amount: null, date: day(due - 1), count: 1, billId: null, followUpId: null,
+  owner: null, mine: false, snoozedUntil: null, lastOutcome: null, channels: ["email", "whatsapp"], trigger, until: day(due + 14), taskId: null, revision: null,
+});
 const chase = { counted: true, updating: false, partial: false, more: 0, moreCapped: false, items: [
+  ...(scenario?.startsWith("chase-") ? [outreach("review:b2", "Review request · Ocean Suite", "review_request", -1), outreach("return", "Return offer", "return_offer", 0)] : []),
   { key: "manual:1", kind: "manual", reason: "Confirm airport transfer", due: day(0), dueState: "today", amount: null, date: null, count: 1, billId: null, owner: "Nok", mine: true, snoozedUntil: null, lastOutcome: null, channels: null, taskId: "t1", revision: 0 },
 ] };
+// The offer a guest can be sent (two coupons with a live link) and the saved Google review link.
+const shareables = {
+  coupons: [
+    { _id: "fxcpn000001", code: "SONGKRAN15", benefit: { kind: "percent", percent: 1500 }, bookTo: "2027-04-16", linkSlug: "songkran" },
+    { _id: "fxcpn000002", code: "WELCOME500", benefit: { kind: "fixed", amount: 50_000 }, linkSlug: null },
+    { _id: "fxcpn000003", code: "COMEBACK10", benefit: { kind: "percent", percent: 1000 }, linkSlug: "welcome-back" },
+  ],
+  links: [],
+};
+const invites = {
+  friends: {
+    friends: [
+      { id: "fxcred000001", initial: "K", kind: "stay", step: "stayed", bookedAt: at(-40), stayedAt: at(-20), creditAt: at(-6), reward: 50_000, rewardState: "added", what: "Garden Villa · 2 nights" },
+      { id: "fxcred000002", initial: "P", kind: "visit", step: "booked", bookedAt: at(-3), reward: 30_000, rewardState: "waiting", what: "Thai massage", stayOn: day(9) },
+    ],
+    more: false, rewarded: 1, rewardsThisYear: 1, capPerYear: 10, milestones: [],
+    credit: { given: 50_000, waiting: 30_000, used: 0, latestAt: at(-6), validMonths: 12, usableAt: ["stays", "spa"] },
+  },
+  inviter: { _id: "fxinviter01", code: "NICHA7K", status: "active", creditOwed: 0 },
+  invitedBy: null, releaseDays: 14, canManage: true,
+};
 const timeline = { partial: false, next: null, events: [
   { kind: "profile", key: "r1", at: at(-2), from: null, change: "tag_added", tags: ["Honeymoon"], other: null, movedOrders: null, movedStays: null },
   { kind: "profile", key: "r2", at: at(-30), from: null, change: "edited", other: null, movedOrders: null, movedStays: null },
@@ -95,13 +128,15 @@ registerFixtureFunctions({
     "pos/guestAccount:linkStatus": () => ({ id: "ga1", linkedAt: at(-90), email: "nicha.sutham@example.com" }),
     "pos/customerLinks:customerConversations": () => ({ items: [{ _id: "fxconv1", channel: "whatsapp", name: "Nicha", lastAt: at(-6), link: { source: "staff", at: at(-6), by: "Nok" } }], more: false }),
     "pos/customerLinks:chatSuggestions": () => [],
-    "marketing/invites:forCustomer": () => null,
+    "marketing/invites:forCustomer": () => (scenario?.startsWith("invite") ? invites : null),
+    "marketing/touchpoints:shareables": () => shareables,
+    "settings/googleReviews:reviewRequestLink": () => (scenario ? "https://g.page/r/CaUrAlIsCoVe/review" : null),
     "bookings/guestLinks:customerStays": () => [],
     "bookings/guestLinks:staySuggestions": () => [],
   },
 });
 
-const tab = parseProfileTab(params.get("tab"));
+const tab = parseProfileTab(scenario?.startsWith("chase-") ? "activity" : scenario?.startsWith("invite") ? "details" : params.get("tab"));
 createRoot(document.getElementById("root")!).render(
   <StaffAccessProvider access={access}>
     <main className="min-h-dvh bg-background text-foreground" data-fixture-ready="">
@@ -111,3 +146,6 @@ createRoot(document.getElementById("root")!).render(
     </main>
   </StaffAccessProvider>,
 );
+
+if (scenario === "chase-offer") playScenario([async () => press(await waitFor(bySelector('[data-testid="chase-copy-offer"]')))]);
+if (scenario === "invite-qr") playScenario([async () => press(await waitFor(() => document.querySelector<HTMLElement>('[data-testid="invite-share"] button[aria-label^="Show QR"]')))]);
