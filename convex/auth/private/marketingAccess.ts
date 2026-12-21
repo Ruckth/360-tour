@@ -20,6 +20,18 @@ export async function requireMarketingPermission(ctx: QueryCtx | MutationCtx, pe
   return { ...access, email: access.email };
 }
 
+/**
+ * A staff member's Marketing access from their staff record, not the request's identity: what an Ask AI card checks,
+ * since its dry run may run in the AI's turn, which has no signed-in identity. The same roles as
+ * marketingAccessForIdentity: an owner is admin, anyone else has their bound Marketing grant's role.
+ */
+export async function marketingAccessForStaff(ctx: Pick<QueryCtx, 'db'>, staff: { email: string; tokenIdentifier: string; role: string | null }) {
+  if (staff.role === 'owner') return { email: staff.email, role: 'admin' as const, capabilities: marketingCapabilities('admin') };
+  const grant = await ctx.db.query('marketingGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', staff.tokenIdentifier)).unique();
+  const role = grant?.role ?? null;
+  return { email: staff.email, role, capabilities: marketingCapabilities(role) };
+}
+
 /** An email can label both an owner record and a grant already bound to another account. */
 export function isSeparateMarketingAccount(owner: Doc<"staffGrants">, grant: Doc<"marketingGrants"> | null) {
   return Boolean(grant?.tokenIdentifier && grant.tokenIdentifier !== owner.tokenIdentifier);

@@ -11,6 +11,7 @@ import commerceEn from "../../messages/commerce/en.json";
 import commerceTh from "../../messages/commerce/th.json";
 import { serverView } from "../support/ask-ai-view";
 import { notifyFixtureStore, registerFixtureBackend, registerFixtureFunctions } from "./convex-mock";
+import { setUpMarketingScenario, type MarketingFixture } from "./ask-ai-marketing-scenarios";
 import "@/app.css";
 
 /*
@@ -25,6 +26,9 @@ import "@/app.css";
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
  *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
  *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
+ *   scenario=mq-coupon-create|mq-coupon-change|mq-ad-spend|mq-tracking-link  (with state=waiting|done|undone|refused-archived) the Ask AI
+ *                  marketing tasks, their cards and Tasks forms (ask-ai-marketing-scenarios.ts)
+ *   theme=dark     the dark theme
  */
 const params = new URLSearchParams(location.search);
 const thai = params.get("lang") === "th";
@@ -173,6 +177,9 @@ for (let index = 1; index <= Number(params.get("chats") ?? 0); index++) {
   threads.push({ _id: `fx-old-${index}`, title: `Older chat ${index}`, updatedAt: at, pendingSince: null, messages: [message("staff", `Older question ${index}`, at)] });
 }
 
+/** A scenario's own card for a chat reply (the marketing scenarios); the resume-email card otherwise. */
+let chatCard: Parameters<MarketingFixture["setChatCard"]>[0] | null = null;
+
 /** The AI's answer to a sent message, a moment later: a question when it is about a SKU, otherwise a card under the reply. */
 function reply(thread: FxThread, text: string) {
   thread.pendingSince = Date.now();
@@ -181,9 +188,10 @@ function reply(thread: FxThread, text: string) {
     if (/sku/i.test(text)) {
       thread.messages.push(message("assistant", "Which aloe gel do you mean?", at, { choices: ["Aloe gel 200 ml", "Aloe gel 500 ml"] }));
     } else {
-      const card = make({ source: "assistant", threadId: thread._id, createdAt: at, expiresAt: at + 10 * MIN });
+      const scripted = chatCard?.(at, thread._id);
+      const card = scripted?.change ?? make({ source: "assistant", threadId: thread._id, createdAt: at, expiresAt: at + 10 * MIN });
       store.push(card);
-      thread.messages.push(message("assistant", "I prepared a card to resume the waiting emails. Check it, then press Confirm.", at + 1, { changeId: card.id }));
+      thread.messages.push(message("assistant", scripted?.text ?? "I prepared a card to resume the waiting emails. Check it, then press Confirm.", at + 1, { changeId: card.id }));
     }
     thread.pendingSince = null;
     thread.updatedAt = Date.now();
@@ -272,7 +280,10 @@ registerFixtureFunctions({
   },
 });
 
+setUpMarketingScenario(params.get("scenario"), params.get("state"), { make, store, settle, baseTask: task, now, setChatCard: (card) => { chatCard = card; } });
+
 document.documentElement.lang = thai ? "th" : "en";
+document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 createRoot(document.getElementById("root")!).render(
   <IntlProvider locale={thai ? "th" : "en"} timeZone="Asia/Bangkok" messages={thai ? commerceTh : commerceEn}>
     <StaffAccessProvider access={access}>

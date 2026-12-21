@@ -2241,11 +2241,78 @@
           "title": "恢复等待中的邮件",
           "description": "维护结束后，重新处理等待中的收件邮件。",
           "domain": "收件箱"
+        },
+        "create_coupon": {
+          "title": "创建优惠券",
+          "description": "客人预订时输入的代码,按 % 或 ฿ 优惠。确认后立即生效。",
+          "domain": "营销"
+        },
+        "change_coupon": {
+          "title": "更改优惠券",
+          "description": "暂停、恢复、延长优惠券,或在今天结束。",
+          "domain": "营销"
+        },
+        "record_ad_spend": {
+          "title": "记录广告花费",
+          "description": "记录活动广告的花费,让结果显示每笔预订的成本。",
+          "domain": "营销"
+        },
+        "make_tracking_link": {
+          "title": "创建追踪链接",
+          "description": "活动专用短链接,打开预订页、某栋别墅或水疗菜单。",
+          "domain": "营销"
         }
       },
       "forms": {
         "resumeEmail": {
           "intro": "这会重新处理维护后仍在等待的收件邮件。下一张卡片会显示等待的数量，仅在收件邮件已开启且维护已关闭时才会执行。"
+        },
+        "marketing": {
+          "optional": "{label}(可选)",
+          "loading": "加载中…",
+          "chooseCampaign": "选择营销活动",
+          "noCampaign": "无营销活动",
+          "noCampaigns": "还没有营销活动。请先在营销活动页面创建一个。"
+        },
+        "createCoupon": {
+          "codeHint": "3 到 32 个字母、数字或连字符。客人预订时输入。",
+          "unit": "按百分比或泰铢优惠",
+          "readsAsBaht": "带 % 且超过 100 时按 {amount} 计算,与优惠券编辑器相同。",
+          "lastDayHint": "不设结束日期则留空。"
+        },
+        "changeCoupon": {
+          "search": "查找优惠券",
+          "searchPlaceholder": "代码或活动,例如 SONGKRAN",
+          "none": "没有匹配的优惠券。",
+          "action": "更改 {code}",
+          "pause": "暂停",
+          "resume": "恢复",
+          "extend": "延长 {days} 天",
+          "endToday": "今天结束",
+          "stayEnded": "入住日期已结束,因此无法延长。",
+          "noActions": "这里没有可更改的内容。请在优惠券页面打开它。",
+          "summary": "{value} · 最后预订日 {date}"
+        },
+        "adSpend": {
+          "amount": "金额(฿)",
+          "dates": "日期",
+          "ranges": {
+            "yesterday": "昨天",
+            "last7": "最近 7 天",
+            "lastWeek": "上周",
+            "thisMonth": "本月",
+            "custom": "自定义"
+          },
+          "notePlaceholder": "例如 Meta 广告"
+        },
+        "trackingLink": {
+          "namePlaceholder": "例如 Instagram 简介 · 泼水节",
+          "shortLink": "短链接:{value}(卡片会显示最终链接)",
+          "shortLinkLater": "短链接根据名称生成。",
+          "chooseVilla": "选择别墅",
+          "villaDraft": "{name}(未在网站上线)",
+          "villaHidden": "这栋别墅尚未在网站上线,因此链接会保存为草稿。",
+          "noCoupon": "无优惠券"
         }
       },
       "ops": {
@@ -2259,7 +2326,27 @@
         "inboundEmail": "收件邮件",
         "waitingEmails": "等待中的邮件",
         "maintenance": "维护",
-        "resumedEmails": "已恢复的邮件"
+        "resumedEmails": "已恢复的邮件",
+        "couponCode": "优惠码",
+        "discount": "优惠",
+        "appliesTo": "适用于",
+        "couponEnds": "最后预订日",
+        "campaign": "营销活动",
+        "couponStatus": "优惠券状态",
+        "couponUsed": "使用该券的预订",
+        "adSpend": "广告花费",
+        "spendFrom": "开始",
+        "spendTo": "结束",
+        "spendNote": "备注",
+        "spendEntry": "花费记录",
+        "linkName": "链接名称",
+        "shortLink": "短链接",
+        "linkOpens": "打开",
+        "villaPage": "哪栋别墅",
+        "linkCoupon": "推荐优惠券",
+        "linkStatus": "链接状态",
+        "whyDraft": "为何是草稿",
+        "campaignStatus": "营销活动状态"
       },
       "values": {
         "none": "无",
@@ -2276,6 +2363,25 @@
             "on": "进行中",
             "off": "未进行"
           }
+        },
+        "choice": {
+          "stays": "别墅住宿",
+          "spa": "水疗护理",
+          "both": "住宿和水疗",
+          "noEnd": "无结束日期",
+          "none": "无",
+          "draft": "草稿",
+          "active": "已上线",
+          "paused": "已暂停",
+          "archived": "已归档",
+          "recorded": "已记录",
+          "deleted": "已删除",
+          "bookingPage": "预订页",
+          "villaPage": "别墅页面",
+          "spaMenu": "水疗菜单",
+          "noPublishRight": "你的营销权限只能保存草稿",
+          "villaHidden": "这栋别墅尚未在网站上线",
+          "ended": "已结束"
         }
       },
       "badges": {
@@ -2295,7 +2401,10 @@
       "card": {
         "rows": {
           "from": "原值",
-          "to": "新值"
+          "to": "新值",
+          "copy": "复制 {value}",
+          "copied": "链接已复制",
+          "copyFailed": "无法复制。请选中链接手动复制。"
         },
         "runsAsYou": "以你的身份执行（所有者）",
         "runsAsOther": "以 {name} 的身份执行（所有者）",
@@ -2351,7 +2460,13 @@
         "redo": "在此后没有任何更改的情况下，重新应用该更改",
         "redoRecorded": "重做也会被记录，并且可以撤销",
         "putBackByRedo": "已撤销，之后通过重做恢复",
-        "putBackByUndo": "已撤销，之后通过撤销恢复"
+        "putBackByUndo": "已撤销，之后通过撤销恢复",
+        "byTask": {
+          "create_coupon": "撤销时归档(优惠码仍被占用),若已被使用则暂停",
+          "change_coupon": "在无人再次更改之前可撤销恢复",
+          "record_ad_spend": "撤销会删除这条花费记录",
+          "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销"
+        }
       },
       "irreversible": {
         "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
@@ -2379,7 +2494,35 @@
         "unknown_task": "此任务不可用。",
         "not_offered_to_ai": "AI 无法准备此任务。",
         "invalid_reason": "原因不能超过 500 个字符。",
-        "not_authenticated": "会话已结束，请重新登录。"
+        "not_authenticated": "会话已结束，请重新登录。",
+        "coupon_code_taken": "该优惠码已被使用。请换一个代码。",
+        "invalid_coupon_code": "代码请使用 3 到 32 个字母、数字或连字符。",
+        "invalid_coupon_benefit": "请输入优惠:1 到 100 的百分比,或泰铢金额。",
+        "coupon_end_past": "请选择今天或之后的最后预订日。",
+        "invalid_coupon_targets": "请选择优惠券适用的范围。",
+        "invalid_date_range": "请检查日期:结束日期须与开始日期相同或更晚。",
+        "campaign_not_found": "该营销活动已不存在。请选择其他活动。",
+        "coupon_not_found": "该优惠券已不存在。请选择其他优惠券。",
+        "link_not_found": "该链接已不存在。",
+        "coupon_archived": "已归档的优惠券无法更改。请改为创建新优惠券。",
+        "coupon_not_live": "该优惠券未上线,没有可暂停的内容。",
+        "coupon_not_paused": "该优惠券未暂停,没有可恢复的内容。",
+        "coupon_changed": "有人刚刚更改了这张优惠券。请检查后重试。",
+        "coupon_no_end": "该优惠券没有可延长的最后预订日。",
+        "coupon_stay_ended": "它的入住日期已结束,再延长预订日也卖不出去。请改为创建新优惠券。",
+        "coupon_not_started": "该优惠券尚未开始,无法在今天结束。",
+        "coupon_already_ended": "该优惠券已经结束。",
+        "invalid_spend": "请检查金额和日期:金额须大于零,从第一天到最后一天。",
+        "link_opened": "已经有人打开过这个链接,因此它保持上线。请改为暂停或归档。",
+        "link_stays_live": "这个链接无法改回草稿。请改为暂停或归档。",
+        "slug_taken": "用这个名称生成的短链接都已被占用。请换一个名称。",
+        "villa_not_public": "这栋别墅尚未在网站上线,因此它的链接只能是草稿。",
+        "property_not_found": "找不到这栋别墅。请从列表中选择。",
+        "invalid_transition": "当前状态下无法进行此更改。",
+        "stale_link": "有人刚刚更改了这个链接。请检查后重试。",
+        "window_closed": "撤销的时间已过。",
+        "campaign_archived": "该营销活动已归档。请选择未归档的营销活动。",
+        "link_archived": "已归档的链接无法更改。请改为创建新链接。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

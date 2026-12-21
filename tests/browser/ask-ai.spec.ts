@@ -498,3 +498,171 @@ test.describe("keyboard and focus", () => {
     await expect(card).toContainText("Nothing was run");
   });
 });
+
+test.describe("marketing tasks", () => {
+  test.use({ viewport: PHONE });
+
+  /** Every visible control in `scope` shorter than 40 px (the dialog's own X is the shared component's, left out). */
+  const shortControls = (page: Page, scope = "main") => page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a, ${selector} label:has(input[type=radio])`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()), scope);
+  const cardStates = (page: Page) => page.locator('[role="group"][data-state]').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.state));
+
+  const SCENARIOS = [
+    { scenario: "mq-coupon-create", title: "Create a coupon", shows: ["SONGKRAN15", "15%", "Villa stays", "15 Apr 2027", "Songkran 2027"], undoLine: "Undo archives it (its code stays reserved), or pauses it if already used" },
+    { scenario: "mq-coupon-change", title: "Change a coupon", shows: ["LONGSTAY20", "31 Jan 2027", "2 Mar 2027"], undoLine: "Undo puts it back while nobody has changed it since" },
+    { scenario: "mq-ad-spend", title: "Record ad spend", shows: ["Songkran 2027", "฿18,450", "12 Dec 2026", "18 Dec 2026", "Meta ads"], undoLine: "Undo deletes this spend entry" },
+    { scenario: "mq-tracking-link", title: "Make a tracking link", shows: ["/instagram-bio-songkran", "Mossbell Pool Villa", "SONGKRAN15"], undoLine: "Undo available for 10 min, until someone opens the link" },
+  ] as const;
+
+  for (const { scenario, title, shows, undoLine } of SCENARIOS) {
+    test(`${title}: waiting, done and undone cards fit 390 px in light and dark, with 40 px controls`, async ({ page }) => {
+      for (const theme of ["light", "dark"]) {
+        for (const [state, states] of [["waiting", ["approval-requested"]], ["done", ["output-available"]], ["undone", ["output-available", "undone"]]] as const) {
+          await open(page, `?scenario=${scenario}&state=${state}&theme=${theme}`);
+          expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(theme === "dark");
+          expect((await cardStates(page)).sort()).toEqual([...states].sort());
+          const card = page.getByRole("group", { name: title, exact: true });
+          for (const value of shows) await expect(card).toContainText(value);
+          if (state !== "undone") await expect(card).toContainText(undoLine);
+          // Copying the link is the point of the task: a done card has the Links list's Copy button on its live link.
+          const copy = page.getByRole("button", { name: "Copy /instagram-bio-songkran" });
+          await expect(copy).toHaveCount(scenario === "mq-tracking-link" && state === "done" ? 1 : 0);
+          // An undo that archived (the coupon's) has no Redo: archived is final.
+          if (state === "undone") await expect(page.getByRole("button", { name: "Redo", exact: true })).toHaveCount(scenario === "mq-coupon-create" ? 0 : 1);
+          expect(await overflow(page)).toBe(0);
+          expect(await shortControls(page)).toEqual([]);
+        }
+      }
+    });
+  }
+
+  test("a card whose campaign was archived before Confirm goes stale and says why, in light and dark", async ({ page }) => {
+    for (const theme of ["light", "dark"]) {
+      await open(page, `?scenario=mq-tracking-link&state=refused-archived&theme=${theme}`);
+      const card = page.getByRole("group", { name: "Make a tracking link", exact: true });
+      await expect(card).toHaveAttribute("data-state", "stale");
+      for (const value of ["Loy Krathong 2026", "Campaign status", "Ended", "This campaign is archived. Choose an open campaign."]) await expect(card).toContainText(value);
+      expect(await overflow(page)).toBe(0);
+      expect(await shortControls(page)).toEqual([]);
+    }
+  });
+
+  test("the done tracking link card copies the link's full address", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, "?scenario=mq-tracking-link&state=done");
+    await page.getByRole("button", { name: "Copy /instagram-bio-songkran" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/instagram-bio-songkran`);
+  });
+
+  test("Create a coupon from the Tasks menu: the form's request makes the card, Confirm, then Undo archives it", async ({ page }) => {
+    await open(page, "?scenario=mq-coupon-create&state=done");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Create a coupon/ }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeDisabled();
+    await dialog.getByLabel("Coupon code").fill("songkran15");
+    await dialog.getByRole("button", { name: "15%" }).click();
+    await dialog.getByText("Stays and spa", { exact: true }).click();
+    await dialog.getByLabel("Last booking day (optional)").fill("2027-04-15");
+    await dialog.getByLabel("Campaign (optional)").click();
+    await page.getByRole("option", { name: "Songkran 2027" }).click();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    expect(await overflow(page)).toBe(0);
+    await dialog.getByRole("button", { name: "Prepare card" }).click();
+    expect(await page.evaluate(() => (window as unknown as { __mqPrepared: unknown }).__mqPrepared)).toEqual({
+      kind: "create_coupon", args: { code: "SONGKRAN15", discount: 15, unit: "percent", applies_to: "both", last_booking_day: "2027-04-15", campaign_id: "fx-c-songkran" },
+    });
+    const waiting = page.locator('[role="group"][data-state="approval-requested"]');
+    await expect(waiting).toBeFocused();
+    await waiting.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(page.locator('[role="group"][data-state="output-available"]')).toHaveCount(2);
+    await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+    const undoCard = page.getByRole("group", { name: /^Undo · Create a coupon/ });
+    await expect(undoCard).toContainText("Archived");
+    await undoCard.getByRole("button", { name: "Confirm undo" }).click();
+    await expect(page.locator('[data-state="undone"]')).toHaveCount(1);
+    // The coupon is archived for good, so its undo card offers no Redo.
+    await expect(undoCard.getByRole("button", { name: "Redo", exact: true })).toHaveCount(0);
+  });
+
+  test("Change a coupon offers only that coupon's changes, and Extend is off once its stay dates ended", async ({ page }) => {
+    await open(page, "?scenario=mq-coupon-change");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Change a coupon/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Find a coupon").fill("loy");
+    await dialog.getByText("LOYKRATHONG").click();
+    await expect(dialog.getByRole("radio", { name: "Extend 7 days" })).toBeDisabled();
+    await expect(dialog).toContainText("Its stay dates ended, so Extend is off.");
+    await dialog.getByLabel("Find a coupon").fill("long");
+    await dialog.getByText("LONGSTAY20").click();
+    await dialog.getByText("Extend 30 days").click();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    expect(await overflow(page)).toBe(0);
+    await dialog.getByRole("button", { name: "Prepare card" }).click();
+    expect(await page.evaluate(() => (window as unknown as { __mqPrepared: unknown }).__mqPrepared)).toEqual({
+      kind: "change_coupon", args: { coupon_id: "fx-k-longstay", action: "extend", extend_days: 30 },
+    });
+  });
+
+  test("Record ad spend: a date chip shows its days, Custom opens two dates, and the request carries them", async ({ page }) => {
+    await open(page, "?scenario=mq-ad-spend");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Record ad spend/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Campaign", { exact: true }).click();
+    await page.getByRole("option", { name: "Songkran 2027" }).click();
+    await dialog.getByLabel("Amount (฿)").fill("18,450");
+    await expect(dialog).toContainText("12 Dec 2026 – 18 Dec 2026");
+    await dialog.getByText("Custom", { exact: true }).click();
+    await dialog.getByLabel("From").fill("2026-12-01");
+    await dialog.getByLabel("To", { exact: true }).fill("2026-12-07");
+    await dialog.getByLabel("Note (optional)").fill("Meta ads");
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    expect(await overflow(page)).toBe(0);
+    await dialog.getByRole("button", { name: "Prepare card" }).click();
+    expect(await page.evaluate(() => (window as unknown as { __mqPrepared: unknown }).__mqPrepared)).toEqual({
+      kind: "record_ad_spend", args: { campaign_id: "fx-c-songkran", amount_baht: 18450, range: "custom", from: "2026-12-01", to: "2026-12-07", note: "Meta ads" },
+    });
+  });
+
+  test("Make a tracking link: the short link follows the name, a hidden villa says it saves a draft", async ({ page }) => {
+    await open(page, "?scenario=mq-tracking-link");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Make a tracking link/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Link name").fill("Instagram bio · Songkran");
+    await expect(dialog).toContainText("Short link: /instagram-bio-songkran");
+    await dialog.getByLabel("Campaign", { exact: true }).click();
+    await page.getByRole("option", { name: "Songkran 2027" }).click();
+    await dialog.getByText("A villa page", { exact: true }).click();
+    await dialog.getByLabel("Which villa").click();
+    await page.getByRole("option", { name: "Teak House (not on the website)" }).click();
+    await expect(dialog).toContainText("This villa isn’t on the website yet, so the link is saved as a draft.");
+    await dialog.getByLabel("Which villa").click();
+    await page.getByRole("option", { name: "Mossbell Pool Villa" }).click();
+    await dialog.getByLabel("Suggested coupon (optional)").click();
+    await page.getByRole("option", { name: "SONGKRAN15" }).click();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    expect(await overflow(page)).toBe(0);
+    await dialog.getByRole("button", { name: "Prepare card" }).click();
+    expect(await page.evaluate(() => (window as unknown as { __mqPrepared: unknown }).__mqPrepared)).toEqual({
+      kind: "make_tracking_link", args: { name: "Instagram bio · Songkran", campaign_id: "fx-c-songkran", opens: "villa", villa_slug: "mossbell", coupon_id: "fx-k-songkran" },
+    });
+  });
+
+  test("in the chat, a request brings the task's card under the reply (Thai too)", async ({ page }) => {
+    for (const lang of ["en", "th"]) {
+      await open(page, `?scenario=mq-tracking-link&chat=1&lang=${lang}`);
+      await page.locator("textarea[name=message]").fill("Make a link for my Instagram bio for Songkran that opens Mossbell with SONGKRAN15");
+      await page.keyboard.press("Enter");
+      const card = page.getByRole("group", { name: lang === "en" ? "Make a tracking link" : "สร้างลิงก์ติดตาม", exact: true });
+      await expect(card).toBeVisible();
+      await expect(card).toContainText("/instagram-bio-songkran");
+      expect(await overflow(page)).toBe(0);
+    }
+  });
+});

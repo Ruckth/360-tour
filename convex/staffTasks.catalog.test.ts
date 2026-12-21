@@ -14,6 +14,10 @@ describe('Ask AI Tasks menu list', () => {
     const owner = await asTestOwner(t, OWNER);
     expect(await owner.query(api.concierge.staffTasks.catalog.list, {})).toEqual([
       { kind: 'resume_waiting_email', op: 'run', impact: 'normal', ownerOnly: true, undo: 'none', typedField: null },
+      { kind: 'create_coupon', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'change_coupon', op: 'update', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'record_ad_spend', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'make_tracking_link', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
     ]);
   });
 

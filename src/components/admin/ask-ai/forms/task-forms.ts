@@ -1,5 +1,9 @@
 import type { ComponentType } from "react";
 import { ResumeEmailForm } from "./ResumeEmailForm";
+import { ChangeCouponForm } from "./ChangeCouponForm";
+import { CreateCouponForm } from "./CreateCouponForm";
+import { RecordAdSpendForm } from "./RecordAdSpendForm";
+import { TrackingLinkForm } from "./TrackingLinkForm";
 
 /**
  * A Tasks-menu form: fields for one task. It reports the request it would make (`null` while the fields are not
@@ -16,4 +20,8 @@ export type TaskFormProps = {
  */
 export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps> }> = {
   resume_waiting_email: { Form: ResumeEmailForm },
+  create_coupon: { Form: CreateCouponForm },
+  change_coupon: { Form: ChangeCouponForm },
+  record_ad_spend: { Form: RecordAdSpendForm },
+  make_tracking_link: { Form: TrackingLinkForm },
 };

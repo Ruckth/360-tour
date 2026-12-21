@@ -18,6 +18,7 @@ export const UNDO_REFUSAL_MESSAGES: Record<UndoRefusal, string> = {
   already_undone: 'This change was already undone. Undo the newest change instead.',
   irreversible: 'This change cannot be undone.',
   window_passed: 'It is too late to undo this change. Change it again by hand instead.',
+  window_closed: 'The time to undo this change has passed. Change it again by hand instead.',
   changed_since: 'This record changed after the change was made. Open the record and check it before changing it again.',
 };
 

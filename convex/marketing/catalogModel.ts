@@ -10,7 +10,11 @@ import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
 import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory } from '../audit/model';
+import type { RecordOrigin } from '../shared/staffTasks';
 import { resolveCouponCode } from './inviteCoupons';
+
+/** What a read needs: plain database reads, so an Ask AI dry run (read-only) can use it too. */
+export type Reader = Pick<QueryCtx, 'db'>;
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
 
@@ -67,7 +71,7 @@ export function validatedCouponCode(raw: string) {
 	return code;
 }
 
-export async function getOrThrow<Table extends 'marketingCampaigns' | 'marketingLinks' | 'coupons'>(ctx: QueryCtx, table: Table, id: Id<Table>): Promise<Doc<Table>> {
+export async function getOrThrow<Table extends 'marketingCampaigns' | 'marketingLinks' | 'coupons'>(ctx: Reader, table: Table, id: Id<Table>): Promise<Doc<Table>> {
 	const row = await ctx.db.get(id);
 	// Friend-offer system coupons belong to the invite programme; staff never edit, publish or link them.
 	if (!row || ('system' in row && row.system)) {
@@ -94,12 +98,12 @@ export async function readable(ctx: MutationCtx, key: string, value: unknown): P
 
 /** Records the fields that changed. Returns false when nothing did (and nothing was recorded). */
 export async function recordChanges(ctx: MutationCtx, entityType: string, entityId: string, actor: string,
-	before: Record<string, unknown> | null, after: Record<string, unknown>, kind = 'updated'): Promise<boolean> {
+	before: Record<string, unknown> | null, after: Record<string, unknown>, kind = 'updated', origin?: RecordOrigin): Promise<boolean> {
 	const keys = Object.keys(after).filter(key => !before || canonical(before[key]) !== canonical(after[key]));
 	if (!keys.length) return false;
 	const values = async (fields: Record<string, unknown>) => Object.fromEntries(await Promise.all(keys.map(key => readable(ctx, key, fields[key]))));
 	await appendRecordHistory(ctx, { entityType, entityId, actor, kind: before ? kind : 'created',
-		...(before ? { before: await values(before) } : {}), after: await values(after) });
+		...(before ? { before: await values(before) } : {}), after: await values(after), ...(origin ? { origin } : {}) });
 	return true;
 }
 
@@ -163,7 +167,7 @@ export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs, bra
 	}
 }
 
-export async function currentRules(ctx: QueryCtx, coupon: Doc<'coupons'>): Promise<Doc<'couponVersions'>> {
+export async function currentRules(ctx: Reader, coupon: Doc<'coupons'>): Promise<Doc<'couponVersions'>> {
 	const rules = await ctx.db.query('couponVersions').withIndex('by_coupon_and_version', q =>
 		q.eq('couponId', coupon._id).eq('version', coupon.currentVersion)).unique();
 	if (!rules) refuse('not_found', 'Coupon version not found');
@@ -182,7 +186,7 @@ export async function enrichCoupon(ctx: QueryCtx, coupon: Doc<'coupons'>): Promi
 	return { ...coupon, rules, ...(campaign && { campaignName: campaign.name }) };
 }
 
-export async function slugCheck(ctx: QueryCtx, slug: string, linkId?: Id<'marketingLinks'>): Promise<SlugCheck> {
+export async function slugCheck(ctx: Reader, slug: string, linkId?: Id<'marketingLinks'>): Promise<SlugCheck> {
 	const checked = validateMarketingSlug(slug);
 	if (checked.reason) return { ok: false, slug: checked.slug, reason: checked.reason };
 	const existing = await ctx.db.query('marketingLinks').withIndex('by_slug', q => q.eq('slug', checked.slug)).unique();
@@ -191,7 +195,7 @@ export async function slugCheck(ctx: QueryCtx, slug: string, linkId?: Id<'market
 		: { ok: true, slug: checked.slug };
 }
 
-export async function validateLinkDestination(ctx: QueryCtx, destination: Doc<'marketingLinks'>['destination'], active: boolean) {
+export async function validateLinkDestination(ctx: Reader, destination: Doc<'marketingLinks'>['destination'], active: boolean) {
 	if (!('propertySlug' in destination) || destination.propertySlug === undefined) return;
 	const slug = destination.propertySlug;
 	const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique();
