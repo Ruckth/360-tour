@@ -158,6 +158,8 @@ export function ReceiveDeliverySheet({
   // PO line inputs. Opened from an order, the accepted quantities start at what is due, once; typing always wins after that.
   const [filledIn, setFilledIn] = useState<Record<string, PackText> | null>(null);
   const [acceptedByLine, setAcceptedByLine] = useState<Record<string, PackText>>({});
+  // Lines whose accepted number the sheet put there (as it opened, or "Receive all remaining") and nobody typed since.
+  const [sheetNumbered, setSheetNumbered] = useState<ReadonlySet<string>>(() => new Set());
   const [rejectedByLine, setRejectedByLine] = useState<Record<string, PackText>>({});
   const [rejectReasonByLine, setRejectReasonByLine] = useState<Record<string, string>>({});
   const [rejectCodeByLine, setRejectCodeByLine] = useState<Record<string, RejectReasonCodeValue | undefined>>({});
@@ -261,29 +263,27 @@ export function ReceiveDeliverySheet({
     }
     return next;
   }
-  /** A line still showing what the sheet filled in follows the new due quantity; a number the person typed stays. */
-  function refillUntouched() {
-    const untouched = new Set(Object.keys(filledIn ?? {}).filter((id) => !packTextChanged(acceptedByLine[id] ?? BLANK, filledIn?.[id] ?? BLANK)));
+  /** On review, a number the sheet put in follows the new due quantity; one the person typed stays, even if the same. */
+  function refillSheetNumbers() {
     const due = dueQuantities();
     const refill = (current: Record<string, PackText>) => {
       const next = { ...current };
-      for (const id of untouched) {
+      for (const id of sheetNumbered) {
         if (due[id]) next[id] = due[id];
         else delete next[id];
       }
       return next;
     };
-    if (untouched.size) {
-      setFilledIn((current) => current && refill(current));
-      setAcceptedByLine(refill);
-    }
-    return untouched;
+    setFilledIn((current) => current && refill(current));
+    setAcceptedByLine(refill);
+    setSheetNumbered(new Set([...sheetNumbered].filter((id) => due[id])));
   }
   const selfReceiptBlocked = mode === "po" && Boolean(orderDetail?.selfReceiptBlocked);
   if (initialOrderId && !followUp && !undercount && !filledIn && orderDetail && !selfReceiptBlocked) {
     const due = dueQuantities();
     setFilledIn(due);
     setAcceptedByLine(due);
+    setSheetNumbered(new Set(Object.keys(due)));
   }
 
   // Proactively query open POs matching either directLines (in direct mode) or prefillVariantIds (on open)
@@ -424,8 +424,10 @@ export function ReceiveDeliverySheet({
     return qty.ok ? qty.value ?? 0 : 0;
   }
 
+  /** Numbers for every line at once, all put there by the sheet. */
   function setAccepted(next: Record<string, PackText>) {
     setAcceptedByLine(next);
+    setSheetNumbered(new Set(Object.keys(next)));
     setPoLineErrors({});
     setOpKey(createOperationKey("recv"));
   }
@@ -706,6 +708,7 @@ export function ReceiveDeliverySheet({
     setSelectedOrderId(orderId);
     setReviewedOrder(null);
     setAcceptedByLine({});
+    setSheetNumbered(new Set());
     setRejectedByLine({});
     setRejectReasonByLine({});
     setRejectCodeByLine({});
@@ -857,18 +860,19 @@ export function ReceiveDeliverySheet({
               onAcceptStaleOrder={() => {
                 if (!orderDetail) return;
                 // Compare each line's pinned due with the new revision; keep typed values and flag any that now exceed it.
-                const refilled = refillUntouched();
+                // A line added since had none due before, so it is listed too.
+                refillSheetNumbers();
                 const pinned = reviewedOrder?.dueByLine ?? {};
                 const changes = orderDetail.lines
-                  .filter((line) => pinned[line._id] !== undefined && pinned[line._id] !== line.due)
+                  .filter((line) => (pinned[line._id] ?? 0) !== line.due)
                   .map((line) => ({
-                    lineId: line._id, label: `${line.item.productName} · ${line.item.variantLabel}`, before: pinned[line._id], after: line.due,
+                    lineId: line._id, label: `${line.item.productName} · ${line.item.variantLabel}`, before: pinned[line._id] ?? 0, after: line.due,
                   }));
                 const errors: PoLineFieldErrors = {};
                 let firstExceeding: string | undefined;
                 for (const change of changes) {
                   const line = orderDetail.lines.find((row) => row._id === change.lineId)!;
-                  const typed = refilled.has(line._id) ? 0 : acceptedUnits(line);
+                  const typed = sheetNumbered.has(line._id) ? 0 : acceptedUnits(line);
                   if (typed > change.after) {
                     const after = formatPackQuantity(change.after, line);
                     errors[change.lineId] = { accepted: `Due changed ${formatPackQuantity(change.before, line)} → ${after}. Enter ${after} or less, or hold the excess.` };
@@ -894,6 +898,7 @@ export function ReceiveDeliverySheet({
               onReceiveAllRemaining={() => setAccepted(dueQuantities())}
               onClearAll={() => setAccepted({})}
               onAcceptedChange={(lineId, patch) => {
+                setSheetNumbered((curr) => new Set([...curr].filter((id) => id !== lineId)));
                 setAcceptedByLine((curr) => ({ ...curr, [lineId]: { ...(curr[lineId] ?? BLANK), ...patch } }));
                 setPoLineErrors((curr) => curr[lineId]?.accepted ? { ...curr, [lineId]: { ...curr[lineId], accepted: undefined } } : curr);
                 setOpKey(createOperationKey("recv"));

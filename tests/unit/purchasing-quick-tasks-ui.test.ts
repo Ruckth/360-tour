@@ -252,6 +252,49 @@ describe("receive from the order row", () => {
     expect(text()).toContain("At most 6 piece (4 piece due + 2 piece tolerance).");
   });
 
+  it("keeps a number typed over the filled-in one, even the same number", async () => {
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 10)]));
+    const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
+    await render(sheet());
+    await type("po-acc-a", "");
+    await type("po-acc-a", "10");
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 14)], { order: { revision: 2 } }));
+    await render(sheet());
+    await click("Review updated order");
+    expect(field("po-acc-a").value).toBe("10");
+    await click("Receive 10 units");
+    expect(receive.mock.calls[0][0].lines).toEqual([{ orderLineId: "a", accepted: 10 }]);
+  });
+
+  // On a sheet that opened empty, and again after typing and then asking for everything.
+  it.each([["picked from the list", false], ["opened from its row", true]])(
+    "treats Receive all remaining as the sheet's own numbers, so they follow a new due quantity (%s)", async (_, fromRow) => {
+      query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 10), orderLine("b", 4)], { overReceiptTolerancePct: 25 }));
+      page(api.commerce.purchasing.orders, [orderRow("1")]);
+      const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
+      const view = () => sheet(fromRow ? {} : { initialOrderId: undefined });
+      await render(view());
+      if (!fromRow) await act(async () => [...document.querySelectorAll("button")].find((el) => el.textContent?.includes("PO-1"))!.click());
+      else await type("po-acc-a", "3");
+      await click("Receive all remaining");
+      query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 8, { ordered: 10, accepted: 2 }), orderLine("b", 4)], { overReceiptTolerancePct: 25, order: { revision: 2 } }));
+      await render(view());
+      await click("Review updated order");
+      expect([field("po-acc-a").value, field("po-acc-b").value]).toEqual(["8", "4"]);
+      await click("Receive 12 units");
+      expect(receive.mock.calls[0][0].lines).toEqual([{ orderLineId: "a", accepted: 8 }, { orderLineId: "b", accepted: 4 }]);
+    });
+
+  it("lists a line added while the sheet was open among the changes, and leaves it for the person to fill", async () => {
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 10)]));
+    await render(sheet());
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 10), orderLine("c", 5)], { order: { revision: 2, issuedRevision: 2 } }));
+    await render(sheet());
+    await click("Review updated order");
+    expect(text()).toContain("Item c · Standard: 0 → 5 due");
+    expect([field("po-acc-a").value, field("po-acc-c").value]).toEqual(["10", ""]);
+  });
+
   it("clears every quantity in one tap, and a sheet nobody typed in closes without asking", async () => {
     query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24)]));
     const onClose = vi.fn();
