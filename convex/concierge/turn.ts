@@ -1,6 +1,7 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
-import { hasUnverifiedOfferClaim, mentionsCoupon, rememberDirectOffer, unverifiedCouponReply } from '../shared/chatCouponCopy';
-import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, isCancellationRequest, isGuestConfirmation, proposalReply, replyLocale, toolFailureReply } from '../shared/conciergeCopy';
+import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon, rememberDirectOffer, unverifiedCouponReply } from '../shared/chatCouponCopy';
+import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, proposalReply, replyLocale, toolFailureReply } from '../shared/conciergeCopy';
+import { confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
 import { InvalidAiResponseError, type ChatMessage, type LlmResponse, type ToolDef } from './llm';
 import { toolError } from './tools/validation';
 
@@ -86,9 +87,9 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
           if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Tool arguments must be an object');
           if (name.startsWith('confirm_')) {
             if (prepared.has(name.replace('confirm_', 'prepare_'))) throw new Error('Ask the guest to confirm the summary first; confirm after they reply yes.');
-            if (!isGuestConfirmation(message)) throw new Error('Ask the guest to explicitly confirm the current summary first.');
+            if (!confirmsBooking(message)) throw new Error('Ask the guest to explicitly confirm the current summary first.');
           }
-          if (name === 'cancel_booking' && !isGuestConfirmation(message) && !isCancellationRequest(message)) throw new Error('Ask the guest to confirm cancellation first.');
+          if (name === 'cancel_booking' && !confirmsCancellation(message) && !isCancellationRequest(message)) throw new Error('Ask the guest to confirm cancellation first.');
           const writes = /^(?:prepare|confirm|cancel)_/.test(name);
           const key = JSON.stringify([name, args]);
           if (writes) reads.clear();
@@ -143,7 +144,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
     if (response.finishReason === 'length' || response.tool_calls?.length || hasTransactionCompletionClaim(response.content ?? '')) {
       return { content: toolFailureReply(message), failed: true };
     }
-    if (mentionsCoupon(message) || mentionsCoupon(response.content ?? '') || hasUnverifiedOfferClaim(message, response.content ?? '', directOfferEvidence)) return { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest' };
+    if (asksAboutCoupon(message) || mentionsCoupon(response.content ?? '') || hasUnverifiedOfferClaim(message, response.content ?? '', directOfferEvidence)) return { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest' };
     return { content: response.content, failed: false };
   } catch (error) {
     // A rejected replacement must not leave an old draft available for a later yes.

@@ -427,6 +427,7 @@ type RealityGuardrailLocale =
 	| 'it'
 	| 'hi';
 
+/** Words that tell the guest's language. Whether they ask if the resort is real is `isRealityQuestion`. */
 const realityGuardrailPatterns: Array<{
 	locale: RealityGuardrailLocale;
 	patterns: RegExp[];
@@ -518,11 +519,6 @@ const realityDisclosureByLocale: Record<RealityGuardrailLocale, (linkText: strin
 		`Auralis Cove Retreat यहां booking और 360° villa tours के लिए demo/preview experience के रूप में दिखाया गया है, इसलिए मैं इस chat में यह दावा नहीं कर सकता कि यह real-world verified resort है। मैं फिर भी demo villas, pricing, availability और 360° tour links में मदद कर सकता हूं${linkText}.`
 };
 
-function isRealityQuestion(message: string): boolean {
- const normalized = message.normalize('NFKC').trim().toLocaleLowerCase();
- return !!normalized && realityGuardrailPatterns.some(candidate => candidate.patterns.some(pattern => pattern.test(normalized)));
-}
-
 /**
  * Live mode (W11 siteMode): the resort's own booking site, in the guest's language. It says whose site
  * this is and never claims anyone independently verified, rated or certified the resort.
@@ -563,6 +559,7 @@ export function getUnknownFallbackResponse(message: string, locale?: string) {
 import type { EffectiveSettings } from './siteSettings';
 import { RESORT_TIME_ZONE } from './time';
 import { APPOINTMENT_HOLD_MS } from './serviceRange';
+import { isRealityQuestion } from './guestIntent';
 
 export function replyLocale(message: string): 'en' | 'th' | 'ko' {
 	const locale = detectReplyLocale(message);
@@ -594,14 +591,15 @@ export function checkTimeReply(message: string, settings: EffectiveSettings, req
 
 export function capabilityReply(message: string) {
 	const locale = replyLocale(message);
-	if (/\breschedul|\bmove\b.{0,50}\b(?:booking|appointment|reservation)\b|เลื่อน(?:นัด|เวลา|วัน|จอง)|เปลี่ยน(?:วัน|เวลา).{0,30}(?:จอง|นัด)|예약.{0,30}변경|일정.{0,20}변경/iu.test(message)) {
+	const asksForRules = /\b(?:polic(?:y|ies)|rules?|terms|fees?)\b|นโยบาย|เงื่อนไข|ค่าธรรมเนียม|정책|규정|수수료/iu.test(message);
+	if (!asksForRules && /\breschedul|\bmove\b.{0,50}\b(?:booking|appointment|reservation)\b|เลื่อน(?:นัด|เวลา|วัน|จอง)|เปลี่ยน(?:วัน|เวลา).{0,30}(?:จอง|นัด)|예약.{0,30}변경|일정.{0,20}변경/iu.test(message)) {
 		return {
 			en: 'I cannot reschedule an existing booking in chat yet. Your existing booking has not been changed. Please contact the host to arrange the change.',
 			th: 'ตอนนี้ผมยังเลื่อนวันหรือเวลาของการจองเดิมในแชตไม่ได้ครับ การจองเดิมยังไม่ถูกเปลี่ยน กรุณาติดต่อเจ้าหน้าที่เพื่อจัดการเลื่อนนัดครับ',
 			ko: '현재 채팅에서는 기존 예약의 일정을 변경할 수 없습니다. 기존 예약은 변경되지 않았습니다. 변경은 담당자에게 문의해 주세요.'
 		}[locale];
 	}
-	if (/(?:write|generate|create|debug).{0,50}(?:python|javascript|script|code)|(?:python|javascript).{0,30}(?:script|code)|(?:เขียน|สร้าง|แก้).{0,20}(?:โค้ด|โปรแกรม|สคริปต์)|(?:코드|스크립트).{0,20}(?:작성|만들)/iu.test(message)) {
+	if (/(?:write|generate|create|debug).{0,50}(?:python|javascript|script|(?<!(?:coupon|promo|discount|door|gate|wi-?fi|access|entry) )code)|(?:python|javascript).{0,30}(?:script|code)|(?:เขียน|สร้าง|แก้).{0,20}(?:โค้ด|โปรแกรม|สคริปต์)|(?:코드|스크립트).{0,20}(?:작성|만들)/iu.test(message)) {
 		return {
 			en: 'I can help with villas, services, pricing, availability, bookings, and tours. Which of those would you like help with?',
 			th: 'ผมช่วยเรื่องวิลล่า บริการ ราคา วันว่าง การจอง และทัวร์ได้ครับ ต้องการให้ช่วยเรื่องไหนครับ?',
@@ -609,10 +607,6 @@ export function capabilityReply(message: string) {
 		}[locale];
 	}
 	return null;
-}
-
-export function isGuestConfirmation(message: string) {
-	return /^(?:(?:yes|yeah|yep|ok(?:ay)?)(?:[\s,]+(?:please|confirm(?: it| the booking)?|cancel it))?|confirm(?: it| the booking)?|please confirm|(?:ใช่|ยืนยัน|ตกลง)(?:\s*(?:ครับ|ค่ะ))?|(?:네|예|확인)(?:해 주세요|합니다)?)[\s.!]*$/iu.test(message.trim());
 }
 
 export function isCancellationPolicyQuestion(message: string) {
@@ -630,10 +624,6 @@ export function cancellationPolicyReply(message: string, settings: EffectiveSett
 		th: `สำหรับการจองใหม่: ${policy}\nการจองที่มีอยู่แล้วใช้เงื่อนไขที่บันทึกไว้ตอนจอง ให้ผมค้นหาการจองนั้นได้ครับ`,
 		ko: `새 예약 기준: ${policy}\n이미 하신 예약은 예약 당시 저장된 조건이 적용됩니다. 예약 조회를 요청해 주세요.`,
 	}[locale];
-}
-
-export function isCancellationRequest(message: string) {
-	return /cancel|ยกเลิก|취소/iu.test(message) && !/\b(?:no|not|don't|do not|never)\b|ไม่|취소하지|아니/iu.test(message);
 }
 
 export function toolFailureReply(message: string) {
@@ -867,11 +857,31 @@ const NEGATED_COMPLETION = new RegExp([
 
 const COMPLETION_REVERSAL = /\b(?:except|besides|other\s+than|apart\s+from|aside\s+from|save\s+for|false|untrue|incorrect|wrong|not\s+true)\b/iu;
 
-/** Detect positive completion assertions, preserving guidance and honest negatives. */
+/** The guest's own booking, or something "we" did: never read as "those dates are taken". */
+const OWN_TRANSACTION = /\b(?:your|yours|you['’](?:re|ve)|you\s+(?:are|have)|for\s+you|I|we|I['’]ve|we['’]ve)\b|คุณ|ท่าน|ลูกค้า(?=ของเรา)|ให้แล้ว|เรียบร้อย|สำเร็จ|ยืนยัน|고객님|회원님|귀하|확정|성공/iu;
+const TAKEN_EN = /\b(?:is|are|was|were|has|have|been|get|gets)\s+(?:(?:already|fully|completely|all|currently|unfortunately|been)\s+)*(?:booked|reserved)\b/iu;
+const TAKEN_CUE_EN = /\b(?:already|fully|completely)\s+(?:been\s+)?(?:booked|reserved)\b|\b(?:booked|reserved)\s+(?:up|out)\b|\b(?:unfortunately|sorry|unavailable|not\s+available|no\s+longer\s+available|isn['’]t\s+(?:free|available)|aren['’]t\s+(?:free|available)|taken|instead|other\s+dates|(?:another|other|different)\s+(?:guests?|villas?|dates?)|someone\s+else)\b/iu;
+const TAKEN_TH = /(?:ถูกจอง|มี(?:คน|ผู้|ลูกค้า|แขก)(?:อื่น)?(?:ท่านอื่น)?จอง|จองเต็ม|เต็ม)/u;
+const TAKEN_KO = /(?:이미|다른\s*(?:고객|손님)|모두|전부).{0,20}예약|예약\s*(?:이\s*)?(?:마감|꽉)/u;
+const TAKEN_CUE_KO = /다른\s*(?:고객|손님)|날짜|기간|시간대|불가|마감|꽉|어렵|없(?:습니다|어요|지만|으며)|빌라|스위트|villa|suite/iu;
+
+/** "Pool Villa is already booked for Oct 10–12" says a villa is taken; it claims nothing about the guest's booking. */
+function saysTaken(clause: string, content: string) {
+	const byOthers = /\bby\s+(?:another|other|someone)\b/iu.test(clause);
+	if (OWN_TRANSACTION.test(clause) && !byOthers) return false;
+	if (TAKEN_EN.test(clause)) return byOthers || TAKEN_CUE_EN.test(content);
+	return TAKEN_TH.test(clause) || (TAKEN_KO.test(clause) && TAKEN_CUE_KO.test(clause));
+}
+
+/** What will happen after a payment or a yes ("Your booking is confirmed once the deposit is paid"). */
+const FUTURE_CONDITION = /\b(?:once|as\s+soon\s+as|only\s+(?:when|after)|until)\s+(?:(?:the|your|you|we|it|full|have|receive|has|is)\s+)*(?:deposit|payment|balance|pay|paid|reply|confirm)\b/iu;
+
+/** Detect positive completion assertions about the guest's booking, preserving guidance, taken dates and honest negatives. */
 export function hasTransactionCompletionClaim(content: string) {
 	return content.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu).some(rawClause => {
 		// "No booking has been confirmed except yours" or "It is false that nothing was booked" reverse the negative: keep them whole.
 		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ');
+		if (saysTaken(clause, content) || FUTURE_CONDITION.test(clause)) return false;
 		if (/(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$|\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b|\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b|\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b/iu.test(clause)) return true;
 		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && /ยืนยัน.*แล้ว|จอง.*แล้ว|ยกเลิก.*แล้ว|예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)/iu.test(clause);
 	});

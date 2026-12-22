@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { conciergeReplyOutcome } from '../../convex/concierge/outcome';
+import { asksForStaff } from '../../convex/messaging/staffRequests';
+import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon } from '../../convex/shared/chatCouponCopy';
+import { capabilityReply, detectReplyLocale, getResortRealityDisclosure, hasTransactionCompletionClaim } from '../../convex/shared/conciergeCopy';
+import { confirmsBooking, confirmsCancellation, isCancellationRequest, isGuestConfirmation, isRealityQuestion } from '../../convex/shared/guestIntent';
+
+describe('a yes', () => {
+	it.each([
+		'yes', 'Yes!', 'yes please', 'ok', 'OK.', 'okay', 'sure', 'go ahead', 'Please go ahead', 'Go ahead and book it', 'yes, go ahead', 'book it', 'Yes, book it please', 'confirm', 'confirm the booking',
+		'please confirm', 'I confirm', 'yes, thank you', 'yes 👍', 'ok ค่ะ', 'okค่ะ', 'ใช่', 'ใช่ค่ะ', 'ใช่ค่ะ ยืนยัน', 'ใช่ค่ะ ยืนยันค่ะ ขอบคุณค่ะ', 'ยืนยันการจองค่ะ', 'ตกลงครับ', 'ได้เลยค่ะ', 'จองเลยครับ', 'โอเคค่ะ', 'ได้ครับ',
+		'네', '네.', '네, 확인합니다', '네 예약해 주세요', '네, 예약해주세요!', '예', '확인해 주세요', '네 좋아요', '네 진행해 주세요 감사합니다', 'oui', 'oui, merci', 'ja bitte', 'sí', 'да', 'はい', 'はい、お願いします', '是的', '好的', 'हाँ',
+	])('accepts %s', message => {
+		expect(isGuestConfirmation(message)).toBe(true);
+		expect(confirmsBooking(message)).toBe(true);
+	});
+
+	it.each([
+		'', 'yes, but change the time', 'Yes, for 3 guests.', 'yes but not today', 'ok?', 'yes?', 'ok thanks', 'ok, thank you', 'thanks', 'please', 'no', 'not yet', 'yes no', 'ok how much is it?', 'go ahead with 3 guests', 'book it for Friday', 'yesterday',
+		'ใช่ไหม', 'ใช่ค่ะ แต่ขอเปลี่ยนวัน', 'ใช่ค่ะ 3 คน', 'ได้ไหม', 'ได้ไหมคะ', 'ไม่ใช่', 'ไม่ยืนยัน', 'ตกลงราคาเท่าไหร่', 'ขอบคุณค่ะ', '네일 예약해 주세요', '네, 3명이에요', '네 그런데 시간을 바꿔 주세요', '아니요', '예약해 주실 수 있나요?', '확인 부탁드려도 될까요?',
+		'non', '是不是', '好吗', '可以吗', 'Ja, aber später', '👍',
+	])('asks again for %s', message => expect(isGuestConfirmation(message)).toBe(false));
+
+	it('keeps a yes to book and a yes to cancel apart', () => {
+		expect(confirmsBooking('yes, cancel it')).toBe(false);
+		for (const message of ['yes', 'yes, cancel it', 'Yes, cancel the booking', 'ใช่ค่ะ', '네, 취소해 주세요']) expect(confirmsCancellation(message)).toBe(true);
+		for (const message of ['book it', 'yes, book it', 'confirm the booking', 'ยืนยันการจอง', '네 예약해 주세요', 'how much?']) expect(confirmsCancellation(message)).toBe(false);
+	});
+});
+
+describe('a cancellation request', () => {
+	it.each([
+		'Cancel my booking', 'Please cancel, we are not going anymore', "We can't make it, please cancel", "I don't need it anymore, please cancel", 'We are not coming anymore so cancel it', 'No, cancel it', "I can't make it need to cancel", 'I need to cancel my booking',
+		'ยกเลิกการจองค่ะ', 'ไปไม่ได้แล้ว ยกเลิกให้หน่อยค่ะ', 'ไม่ได้ไปแล้ว ขอยกเลิกค่ะ', 'ไม่เอาแล้วค่ะ ยกเลิกเลย', '예약 취소해 주세요', '못 가게 됐어요. 취소해 주세요', '아니요, 취소해 주세요',
+	])('sees %s', message => expect(isCancellationRequest(message)).toBe(true));
+
+	it.each([
+		"Don't cancel my booking.", 'do not cancel', "Please don't cancel it", "I don't want to cancel", 'I never asked to cancel', "We're not going to cancel", 'No need to cancel', "I didn't cancel anything", 'cancel? No, don’t', "I don't want my booking cancelled", 'What time is check-in?',
+		'ไม่ยกเลิกค่ะ', 'อย่าเพิ่งยกเลิกนะคะ', 'ไม่ต้องยกเลิก', 'ไม่ได้ต้องการยกเลิก', 'ยังไม่ได้ยกเลิก', '취소하지 마세요', '취소 안 할게요', '취소하는 거 아니에요', '안 취소할게요',
+	])('does not take %s as one', message => expect(isCancellationRequest(message)).toBe(false));
+});
+
+describe('"is this resort real?"', () => {
+	it.each([
+		'Is this real?', 'is this place legit?', 'Is this a scam?', 'Does this resort exist?', 'Is this a real resort with authentic Thai massage?', 'Are you a verified business?', 'Is your website fake?', 'is it legit', 'รีสอร์ตจริงไหม', 'ที่พักนี้จริงไหม', 'เว็บนี้หลอกลวงไหม', 'จริงไหม', '여기 진짜 리조트예요?', '사기 아닌가요?', '这个网站是真的吗', 'Is Pool Villa a real place?',
+	])('is asked by %s', message => { expect(isRealityQuestion(message)).toBe(true); expect(getResortRealityDisclosure(message)).toBeTruthy(); });
+
+	it.each([
+		'Do you offer authentic Thai massage?', 'Is the massage authentic?', 'What is the real price?', 'Is it real-time availability?', 'Can I speak to a real person?', 'Is there a genuine Italian restaurant nearby?', 'Is the pool real?', 'Are the reviews at the resort verified?', 'I have an existing booking at the resort',
+		'มีนวดแผนไทยแท้ ๆ ไหม', 'อาหารเช้าฟรีจริงไหม', 'ที่พักมีสระส่วนตัวจริงไหม', '실제 요금이 얼마인가요?', '리조트 실제 요금이 얼마인가요?', '진짜 맛있나요?', '기념품 사기 좋은 곳이 있나요?', '早餐真的免费吗？', '朝食は本当に無料ですか？', 'Existe-t-il une navette ?', '¿Existe servicio de transporte?', 'Gibt es echte Thai-Massage?', 'Есть настоящий тайский массаж?', 'क्या असली थाई मसाज है?',
+	])('is not asked by %s', message => expect(isRealityQuestion(message)).toBe(false));
+
+	it('still reads the language of a reality word', () => {
+		expect(detectReplyLocale('Ist das echt?')).toBe('de');
+		expect(detectReplyLocale('Do you offer authentic Thai massage?')).toBe('en');
+	});
+});
+
+describe('completion claims', () => {
+	it.each([
+		'Pool Villa is already booked for Oct 10–12, but Garden Suite is available. [[ANSWERED]]', 'Unfortunately, Pool Villa is booked on those dates. Garden Suite is free.', 'Those dates are fully booked.', 'That time was booked by another guest, would 14:00 work for you?', 'Another guest has already booked 10:00. Would 11:00 suit?', 'Pool Villa and Garden Suite are already booked for that weekend.',
+		'Pool Villa ถูกจองแล้วในวันที่ 10–12 ต.ค. แต่ Garden Suite ยังว่างครับ', 'วันนั้นมีคนจองแล้วครับ', '10월 10~12일은 다른 고객이 이미 예약을 완료해 이용하실 수 없습니다.', 'Pool Villa는 해당 날짜에 이미 예약이 완료되어 있습니다. Garden Suite는 가능합니다.',
+		'Your booking is confirmed once the deposit is paid.', 'Your dates are only reserved as soon as payment is received.',
+	])('allows %s', text => expect(hasTransactionCompletionClaim(text)).toBe(false));
+
+	it.each([
+		'Your booking is confirmed!', 'Pool Villa is already booked for you.', 'You are booked for Oct 10–12.', 'Your stay is already booked.', 'I have booked Pool Villa.', 'We already booked it for you by phone.', 'Pool Villa is now booked for Oct 10–12.', 'Pool Villa is booked for Oct 10–12. Enjoy!', 'Your booking is confirmed once again!', 'Unfortunately the other villa was full, but your booking is confirmed.',
+		'จอง Pool Villa ให้แล้วครับ', 'จองให้คุณเรียบร้อยแล้วครับ', 'ยืนยันการจองแล้วครับ', '고객님의 예약이 이미 완료되었습니다.', '예약이 완료되었습니다.', '예약이 확정되었습니다. 해당 날짜에 뵙겠습니다.', 'Your booking has been cancelled.', 'Your refund is refunded.',
+	])('blocks %s', text => expect(hasTransactionCompletionClaim(text)).toBe(true));
+});
+
+describe('asking for a person', () => {
+	it.each(['Can I talk to the host?', 'Can I speak to staff in English?', 'Can I talk to staff who speak English?', 'I want to contact the owner', 'ขอคุยกับพนักงานที่พูดภาษาอังกฤษ', 'ขอติดต่อเจ้าหน้าที่ค่ะ', '직원과 한국어로 통화하고 싶어요', 'Can I speak to a real person?'])('is seen in %s', message => expect(asksForStaff(message)).toBe(true));
+	it.each(['Do your staff speak English?', 'Does the host speak Korean?', 'Can your staff speak good English?', 'What languages do your staff speak?', 'พนักงานพูดภาษาอังกฤษได้ไหม', 'เจ้าของพูดอังกฤษได้ไหมคะ', '직원과 영어로 대화할 수 있나요?', '직원분들과 영어로 이야기할 수 있나요?', 'Sprechen die Mitarbeiter Englisch?'])('is not seen in %s', message => expect(asksForStaff(message)).toBe(false));
+});
+
+describe('promises and outcomes', () => {
+	const outcome = (text: string) => conciergeReplyOutcome(text, 'model').outcome;
+	it('lets a look-up wait for the guest', () => {
+		expect(outcome("Share your dates and I'll check. [[AWAITING_GUEST]]")).toBe('awaiting_guest');
+		expect(outcome('ขอทราบวันเข้าพักครับ แล้วผมจะตรวจสอบให้ [[AWAITING_GUEST]]')).toBe('awaiting_guest');
+		expect(outcome('날짜를 알려 주시면 확인해 드릴게요. [[AWAITING_GUEST]]')).toBe('awaiting_guest');
+	});
+	it.each([
+		"I'll check and get back to you. [[ANSWERED]]", "I'll check. [[ANSWERED]]", 'Let me check that. [[AWAITING_GUEST]]', "I'll ask the host about that. [[ANSWERED]]", "Share your name and I'll ask the team. [[AWAITING_GUEST]]", 'No marker at all.',
+		'ผมจะสอบถามเจ้าของให้นะครับ [[ANSWERED]]', 'เดี๋ยวผมติดต่อเจ้าหน้าที่ให้ครับ [[ANSWERED]]', 'จะแจ้งกลับโดยเร็วครับ [[ANSWERED]]', '호스트에게 문의해 보겠습니다. [[ANSWERED]]', '담당자에게 확인해 드리겠습니다. [[ANSWERED]]', '확인 후 다시 연락드리겠습니다. [[ANSWERED]]',
+	])('sends %s to staff', text => expect(outcome(text)).toBe('needs_staff'));
+	it.each(['Please contact the host to change it. [[ANSWERED]]', 'กรุณาติดต่อเจ้าหน้าที่ครับ [[ANSWERED]]', 'คุณสามารถสอบถามเจ้าหน้าที่ได้ครับ [[ANSWERED]]', 'ขอแนะนำให้ติดต่อเจ้าหน้าที่ครับ [[ANSWERED]]', '담당자에게 문의해 주세요. [[ANSWERED]]', 'Check-in is from 14:00. [[ANSWERED]]'])('keeps %s as an answer', text => expect(outcome(text)).toBe('answered'));
+});
+
+describe('coupons and offers', () => {
+	const evidence = { percents: new Set([15]), savings: new Set([3000]) };
+	it.each(['Do you have a coupon code?', 'I have a promo code', 'มีคูปองไหม', 'มีโค้ดส่วนลดไหม', 'ใช้โค้ด AURALIS10 ได้ไหม', '쿠폰 있나요?', "I don't have a voucher but is there a promo code?"])('sees a coupon question in %s', message => expect(asksAboutCoupon(message)).toBe(true));
+	it.each(['โค้ดไวไฟของวิลล่าคืออะไร', 'ขอโค้ดประตูหน่อยค่ะ', 'คิวอาร์โค้ดอยู่ไหน', '쿠폰 없이 얼마예요?', 'How much is it without a coupon?', "I don't have a coupon, how much is it?"])('sees none in %s', message => expect(asksAboutCoupon(message)).toBe(false));
+	it('still catches the concierge naming a coupon', () => {
+		expect(mentionsCoupon('Use our coupon code SAVE10.')).toBe(true);
+		expect(mentionsCoupon('No coupon code is available.')).toBe(true);
+		expect(mentionsCoupon('The total without a coupon is ฿17,000.')).toBe(false);
+	});
+	it.each(['The total is ฿17,000 with the 15% direct discount; 7% VAT is included.', '15% off when you book direct. A 30% deposit is due.', '15% off, and the price includes VAT (7%).'])('accepts %s', text => expect(hasUnverifiedOfferClaim('How much?', text, evidence)).toBe(false));
+	it.each(['You get 20% off.', '7% discount on VAT for you!', '20% off, VAT included.', 'Save 25% today.', 'VAT 7% off when you book direct.'])('rejects %s', text => expect(hasUnverifiedOfferClaim('How much?', text, evidence)).toBe(true));
+});
+
+describe('capability replies', () => {
+	it('explains a reschedule policy instead of refusing one', () => {
+		expect(capabilityReply('What is your reschedule policy?')).toBeNull();
+		expect(capabilityReply('Is there a fee to reschedule?')).toBeNull();
+		expect(capabilityReply('Reschedule my massage booking to tomorrow.')).toContain('cannot reschedule');
+		expect(capabilityReply('Can you create a discount code for me?')).toBeNull();
+		expect(capabilityReply('Write a Python script to sort a list.')).toContain('villas');
+	});
+});

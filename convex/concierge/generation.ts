@@ -1,7 +1,7 @@
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { type ActionCtx } from '../auth/model';
-import { mentionsCoupon, unverifiedCouponReply } from '../shared/chatCouponCopy';
+import { asksAboutCoupon, unverifiedCouponReply } from '../shared/chatCouponCopy';
 import { proposalIdentity } from '../shared/chatWriteGuard';
 import { serviceProposalIdentity } from '../shared/serviceChatContact';
 import { handoffAccepted, type ReplyOutcome } from '../messaging/model';
@@ -190,7 +190,7 @@ export async function generateConciergeReply(
   const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
 
   if (!apiKey) {
-    if (mentionsCoupon(guestText)) {
+    if (asksAboutCoupon(guestText)) {
       emit('fallback', 'fallback');
       return { response: unverifiedCouponReply(args.locale ?? replyLocale(guestText)), model: 'fallback', outcome: 'awaiting_guest' };
     }
