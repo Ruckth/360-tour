@@ -1109,7 +1109,7 @@ describe("on to the next box", () => {
     expect(last.value).toBe("12");
     expect(last.readOnly).toBe(true);
     expect(notice()).toContain("Next items not loaded yet.");
-    expect(loadOutbox(sessionId)?.map((entry) => entry.text)).toEqual(["12"]);
+    expect(loadOutbox(sessionId, null)?.map((entry) => entry.text)).toEqual(["12"]);
   });
 
   it("keeps the box locked where the phone won't move the focus by itself, until another box is tapped", async () => {
