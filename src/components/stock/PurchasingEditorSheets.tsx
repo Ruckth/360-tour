@@ -168,7 +168,8 @@ export function RequestEditorSheet({
   canSetReorderPoint?: boolean;
   initialLines?: StockLineDraft[];
   onClose: () => void;
-  onSaved: (requestId: Id<"purchaseRequests">, warning?: string) => void;
+  /** `variantIds` are the items on the saved request, which staff may have changed in the sheet. */
+  onSaved: (requestId: Id<"purchaseRequests">, warning?: string, variantIds?: Id<"productVariants">[]) => void;
 }) {
   const saveRequest = useMutation(api.commerce.purchasing.saveRequest);
   const submitRequest = useMutation(api.commerce.purchasing.submitRequestForApproval);
@@ -196,6 +197,7 @@ export function RequestEditorSheet({
     revision: number;
     reference?: string;
     snapshotKey: string;
+    variantIds?: Id<"productVariants">[];
   } | null>(() =>
     existing
       ? {
@@ -277,6 +279,7 @@ export function RequestEditorSheet({
           revision: nextRevision,
           reference: res.reference ?? activeDraft?.reference,
           snapshotKey: currentSnapshotKey,
+          variantIds: payloadLines.map((line) => line.variantId),
         };
         setSavedDraft(activeDraft);
         setSaveOpKey(createOperationKey("pr-save"));
@@ -306,8 +309,7 @@ export function RequestEditorSheet({
         }
       }
       if (activeDraft) {
-        if (warning) onSaved(activeDraft.requestId, warning);
-        else onSaved(activeDraft.requestId);
+        onSaved(activeDraft.requestId, warning, activeDraft.variantIds);
       }
     } catch (cause) {
       setError(parseStockError(cause, "Could not save purchase request.").message);
@@ -361,7 +363,7 @@ export function RequestEditorSheet({
               tone="info"
               title={`Draft ${savedDraft.reference ?? ""} saved (rev ${savedDraft.revision})`}
               action={
-                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId)}>
+                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId, undefined, savedDraft.variantIds)}>
                   Open saved draft
                 </Button>
               }

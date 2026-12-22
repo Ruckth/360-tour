@@ -922,9 +922,9 @@ export function StockBalancesView() {
           canSetReorderPoint={access.lead}
           initialLines={requestRows.map(newRequestLine)}
           onClose={() => setRequestRows(null)}
-          onSaved={(requestId, warning) => {
+          onSaved={(requestId, warning, variantIds = []) => {
             setRequestRows(null);
-            setAsked((current) => new Set([...current, ...requestRows.map((row) => `${branch.id}:${row.variantId}`)]));
+            setAsked((current) => new Set([...current, ...variantIds.map((id) => `${branch.id}:${id}`)]));
             const saved = t("requested");
             toast.show(warning ? `${saved} ${warning}` : saved, {
               label: t("openRequest"),

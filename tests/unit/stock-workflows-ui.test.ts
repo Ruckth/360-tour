@@ -1412,7 +1412,7 @@ describe("Stock UI components and workflow regressions", () => {
       expectedRevision: 1,
       operationKey: firstSubmitKey,
     });
-    expect(onSaved).toHaveBeenCalledWith("req_1");
+    expect(onSaved).toHaveBeenCalledWith("req_1", undefined, ["var_1"]);
   });
 
   it("distinguishes loading from an empty order picker and preserves the receipt draft across pages", async () => {
