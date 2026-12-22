@@ -59,3 +59,16 @@ export const scanSettled = () => open?.promise;
 export function endScanRun() {
   if (open) endNow?.();
 }
+
+/**
+ * A scan is not an edit: what a retry is recognised by (a post's key) stands through it. `posting`: true while a post
+ * is on its way, so a late put-back never undoes what a post since then has settled.
+ */
+export function useKeptThroughScan<T>(value: T, restore: (value: T) => void, posting: boolean) {
+  const posts = useRef(0);
+  useEffect(() => { if (posting) posts.current += 1; }, [posting]);
+  useScanParticipant(() => {
+    const sent = posts.current;
+    return () => { if (posts.current === sent) restore(value); };
+  });
+}

@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { formatMoney } from "@/shared/format";
 import { PurchasingForm } from "./PurchasingForm";
+import { useKeptThroughScan } from "./scan/scan-run";
 import {
   createOperationKey,
   parseOptionalSatang,
@@ -228,6 +229,8 @@ export function RequestEditorSheet({
   );
   const [saveOpKey, setSaveOpKey] = useState(() => createOperationKey("pr-save"));
   const [submitOpKey, setSubmitOpKey] = useState(() => createOperationKey("pr-submit"));
+  // A new request has no revision to check, so a scan must not give an unanswered save a new key.
+  useKeptThroughScan(saveOpKey, setSaveOpKey, saving);
   const [submitPendingDraft, setSubmitPendingDraft] = useState(false);
 
   const initialSnapshotKey = useMemo(
@@ -556,6 +559,8 @@ export function OrderEditorSheet({
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("po-save"));
   const [issueKey, setIssueKey] = useState(() => createOperationKey("po-issue"));
+  // A new order has no revision to check, so a scan must not give an unanswered save a new key.
+  useKeptThroughScan(opKey, setOpKey, saving);
   // The draft this sheet saved (or was opened on). Issuing can fail after saving: trying again issues the same draft.
   const [savedDraft, setSavedDraft] = useState(() => existing ? {
     orderId: existing.orderId, revision: existing.revision, reference: undefined as string | undefined,

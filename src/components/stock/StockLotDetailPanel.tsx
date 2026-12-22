@@ -17,6 +17,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { resortMidnight } from "convex/shared/time";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { useKeptThroughScan } from "./scan/scan-run";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { lotCodeText } from "./ExpiredLotsCard";
@@ -67,6 +68,8 @@ export function LotDetailPanel({
   const [reason, setReason] = useState("");
   const [requestId, setRequestId] = useState(() => createOperationKey("lot-op"));
   const [busy, setBusy] = useState(false);
+  // Adding to a lot checks no revision, so a scan must not give an unanswered post a new key.
+  useKeptThroughScan(requestId, setRequestId, busy);
   const [error, setError] = useState("");
   const [linkedLotSettled, setLinkedLotSettled] = useState(false);
   const lotCopy = useTranslations("Commerce.stock.lots");

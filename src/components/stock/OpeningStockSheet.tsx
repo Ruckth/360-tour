@@ -2,7 +2,7 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useMemo, useState, type FormEvent, type KeyboardEvent, useRef } from "react";
+import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslations } from "use-intl";
 import {
   Callout,
@@ -36,7 +36,7 @@ import {
   parseWholeQuantity,
   STOCK_MAX_LINES,
 } from "./stock-format";
-import { useScanParticipant } from "./scan/scan-run";
+import { useKeptThroughScan } from "./scan/scan-run";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 
@@ -116,12 +116,7 @@ export function OpeningStockSheet({
   const [error, setError] = useState("");
   const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-open"));
   // A barcode scanned into the sheet isn't a change to the entry: its attempt stands.
-  const posts = useRef(0);
-  useScanParticipant(() => {
-    const key = operationKey;
-    const sent = posts.current;
-    return () => { if (posts.current === sent) setOperationKey(key); };
-  });
+  useKeptThroughScan(operationKey, setOperationKey, saving);
 
   const dirty =
     note.trim() !== "" ||
