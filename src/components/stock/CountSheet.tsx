@@ -1,4 +1,4 @@
-import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ScanLine } from "lucide-react";
@@ -22,11 +22,14 @@ import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
   groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber, type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
+import { focusNextEntry } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
 import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
 import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
+import { CountLinePager, useCountLinePages } from "./CountLinePager";
 import { CountLotsScreen } from "./CountLotsScreen";
+import { CountNextBar } from "./CountNextBar";
 import { CountReviewView } from "./CountReviewView";
 import { RoundHeading, roundKind } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
@@ -171,11 +174,8 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const canEdit = (line: CountLine) => lineTakesCount(header, line);
   const blind = header.blind;
   const status = filter === "recount" ? "recount" as const : filter === "pending" ? "pending" as const : filter === "counted" || filter === "different" ? "counted" as const : undefined;
-  const lines = usePaginatedQuery(
-    api.commerce.stockCount.countLines,
-    header.state === "preparing" ? "skip" : { branchId, sessionId, ...(status ? { status } : {}) },
-    { initialNumItems: STOCK_PAGE_SIZE },
-  );
+  const listKey = status ?? "all";
+  const [lines, setLines] = useCountLinePages(listKey);
   const itemLines = (variantId: Variant | null | undefined) => variantId ? { branchId, sessionId, variantId } : "skip" as const;
   const pinnedLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(pinned));
   // The lot screen counts from every line of its item, not only the rows the filter loaded.
@@ -185,7 +185,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   // is a server error. Offline, counts kept on the phone survive leaving and send when this count is open
   // again, so it asks only if the phone couldn't keep them (storage refused them).
   useUnsavedGuard(autosave.conflicts.length > 0 || (autosave.status.pending > 0 && (autosave.online || !autosave.durable)));
-  const sticky = useStickyLines(lines.results, `${status ?? "all"}`);
+  const sticky = useStickyLines(lines.results, listKey);
   // A recount opens on the lines this person may count; lines sent back to another counter stay off it.
   const mineOnly = filter === "recount";
   const rows = mineOnly ? sticky.filter((line) => line.canCount !== false) : sticky;
@@ -196,6 +196,20 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
     .filter((item) => item.variantId !== pinnedItem?.variantId);
   const query = search.trim().toLowerCase();
   const shown = query ? items.filter((item) => item.lines.some((line) => [line.label, line.sku, line.barcode].some((text) => text?.toLowerCase().includes(query)))) : items;
+  const moreToCome = !query && (lines.status === "CanLoadMore" || lines.status === "LoadingMore");
+  // Enter in the last loaded box while more load: the first new box takes the focus when it arrives, unless the
+  // person has moved on or typed again meanwhile.
+  const atEnd = useRef<{ box: HTMLInputElement; text: string } | null>(null);
+  useEffect(() => {
+    const waiting = atEnd.current;
+    if (!waiting) return;
+    if (document.activeElement !== waiting.box || waiting.box.value !== waiting.text || focusNextEntry(waiting.box)) atEnd.current = null;
+  }, [shown.length]);
+  function nextBox(from: HTMLInputElement) {
+    if (focusNextEntry(from) || !moreToCome) return;
+    atEnd.current = { box: from, text: from.value };
+    if (lines.status === "CanLoadMore") lines.loadMore(STOCK_PAGE_SIZE);
+  }
   const labelOf = (lineId: Id<"stockCountLines">) => [...sticky, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 
   if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
@@ -314,7 +328,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           <ul>
             <ItemRow
               key={pinnedItem.variantId} t={t} item={pinnedItem} now={now} blind={blind} canEdit={canEdit} autosave={autosave}
-              onOpenLots={() => openItem(pinnedItem)} autoFocus
+              onOpenLots={() => openItem(pinnedItem)} onNext={nextBox} autoFocus
             />
           </ul>
         </Card>
@@ -337,22 +351,26 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
         ))}
       </div>
 
-      <Card className="overflow-hidden">
-        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 && (query || lines.status === "Exhausted") ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {shown.map((item) => (
-              <ItemRow key={item.variantId} t={t} item={item} now={now} blind={blind} canEdit={canEdit} autosave={autosave} onOpenLots={() => openItem(item)} />
-            ))}
-          </ul>
-        )}
-      </Card>
-      {lines.status === "CanLoadMore" || lines.status === "LoadingMore" ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-center" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
-          {t("sheet.loadMore")}
-        </Button>
-      ) : null}
+      {lines.status === "Failed" && shown.length === 0 && !query ? null : (
+        <Card className="overflow-hidden">
+          {/* Rows already here stay while the list loads again: the box being typed in never goes away. */}
+          {lines.status === "LoadingFirstPage" && sticky.length === 0 ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 && (query || lines.status === "Exhausted") ? (
+            <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {shown.map((item) => (
+                <ItemRow
+                  key={item.variantId} t={t} item={item} now={now} blind={blind} canEdit={canEdit} autosave={autosave}
+                  onOpenLots={() => openItem(item)} onNext={nextBox}
+                />
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+      <CountLinePager
+        t={t} branchId={branchId} sessionId={sessionId} status={status} listKey={listKey} rows={shown.length} ahead={!query} onPages={setLines}
+      />
 
       {/* Sticky inside the page, so it never covers the admin sidebar on a wide screen. */}
       {header.permissions.canSend && !nothingForYou ? (
@@ -378,6 +396,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           onDone={() => nextItem(lotsOpen.variantId)} onClose={() => { void autosave.flush(); setLotsOpen(null); }}
         />
       ) : null}
+      {editable && !lotsOpen ? <CountNextBar t={t} more={moreToCome} onNext={(from) => { void autosave.flush(); nextBox(from); }} /> : null}
       {sending ? <SendForReviewSheet t={t} branchId={branchId} branchName={branchName} header={header} autosave={autosave} onClose={() => setSending(false)} /> : null}
       {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={sessionId} onClose={() => setCancelling(false)} /> : null}
       {/* "Back online · 5 counts sent", above the send bar. */}
@@ -410,8 +429,9 @@ function readOnlyText(t: CountCopy, header: CountHeader) {
   return null;
 }
 
-function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus = false }: {
+function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, onNext, autoFocus = false }: {
   t: CountCopy; item: CountItem; now: number; blind: boolean; canEdit: (line: CountLine) => boolean; autosave: CountAutosave; onOpenLots: () => void;
+  onNext: (from: HTMLInputElement) => void;
   autoFocus?: boolean;
 }) {
   const line = item.lines[0];
@@ -457,7 +477,7 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus
           {tags}
         </span>
       </div>
-      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} autoFocus={autoFocus} /> : (
+      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} autoFocus={autoFocus} onNext={onNext} /> : (
         <span className="grid justify-items-end gap-0.5">
           <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>
           {/* A count typed here that the round no longer took. */}

@@ -14,7 +14,9 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDate } from "@/shared/format/dates";
 import { orderLotsForCounting, sheetSystemNumber, type CountLine } from "./count-display";
+import { focusNextEntry } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
+import { CountNextBar } from "./CountNextBar";
 import { CountEntry } from "./CountSheetParts";
 import type { CountAutosave } from "./use-count-autosave";
 
@@ -185,6 +187,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
         <span className="text-sm text-muted-foreground" role="status">{t("lots.progress", { count: counted, total: all.length })}</span>
         <Button type="button" className="min-h-11" onClick={onDone}>{editable ? t("lots.done") : t("close")}</Button>
       </div>
+      <CountNextBar t={t} onNext={(from) => { void autosave.flush(); focusNextEntry(from); }} />
     </EditorSheet>
   );
 }

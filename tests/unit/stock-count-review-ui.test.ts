@@ -31,7 +31,16 @@ const mock = vi.hoisted(() => ({
   asked: [] as string[],
   /** Paged queries with more pages to load (CanLoadMore); the rest are Exhausted. */
   more: new Set<string>(),
+  loadMore: vi.fn(),
+  /** Like Convex, a page keeps its rows from one render to the next until the test answers with others. */
+  kept: new Map<string, { from: unknown; rows: unknown[] }>(),
 }));
+const keptRows = (name: string, args: Args) => {
+  const from = mock.pages.get(name);
+  const key = `${name}:${JSON.stringify(args)}`;
+  if (!mock.kept.has(key) || mock.kept.get(key)!.from !== from) mock.kept.set(key, { from, rows: from?.(args) ?? [] });
+  return mock.kept.get(key)!.rows;
+};
 
 const answer = (ref: FunctionReference<"query">, args: Args) => {
   mock.asked.push(getFunctionName(ref));
@@ -47,9 +56,9 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (ref: FunctionReference<"query">, args: Args | "skip") => {
     if (args !== "skip") mock.asked.push(getFunctionName(ref));
     return {
-      results: args === "skip" ? [] : mock.pages.get(getFunctionName(ref))?.(args) ?? [],
+      results: args === "skip" ? [] : keptRows(getFunctionName(ref), args),
       status: args === "skip" ? "LoadingFirstPage" : mock.more.has(getFunctionName(ref)) ? "CanLoadMore" : "Exhausted",
-      loadMore: vi.fn(),
+      loadMore: mock.loadMore,
     };
   },
   useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Args) => answer(ref, args) }),
@@ -163,6 +172,8 @@ beforeEach(() => {
   mock.mutations.clear();
   mock.asked.length = 0;
   mock.more.clear();
+  mock.kept.clear();
+  mock.loadMore = vi.fn();
   query(count.countStartOptions, () => ({ bins: [], counters: [{ staffGrantId: "grant_ben", label: "Ben" }, { staffGrantId: "grant_nok", label: "Nok" }] }));
   query(api.commerce.stock.access, () => ({ read: true, lead: true, blockUnlocked: false, countRecountUnits: 4, lastFullCountAt: null, canStartCount: true, canCount: true }));
   root = createRoot(document.body.appendChild(document.createElement("div")));

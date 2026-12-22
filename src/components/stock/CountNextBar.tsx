@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { MOBILE_KEYBOARD_THRESHOLD } from "@/components/chat/session/keyboard-viewport";
+import { Button } from "@/components/ui/button";
+import { entryOf, keepClearOf, nextEntry } from "./count-entry-focus";
+import type { CountCopy } from "./count-errors";
+
+/** The bar and a little air: what a box must clear above the keyboard. */
+const BAR_PX = 72;
+/** A tap on the bar may take the focus off the box before it counts as a tap. */
+const LEAVE_MS = 200;
+
+function keyboardInset() {
+  const viewport = window.visualViewport;
+  return viewport ? Math.max(0, Math.round(window.innerHeight - (viewport.offsetTop + viewport.height))) : 0;
+}
+
+function onViewport(change: () => void) {
+  const viewport = window.visualViewport;
+  viewport?.addEventListener("resize", change);
+  viewport?.addEventListener("scroll", change);
+  return () => {
+    viewport?.removeEventListener("resize", change);
+    viewport?.removeEventListener("scroll", change);
+  };
+}
+
+/**
+ * "Next" above the on-screen keyboard while a count box has the focus. The iPhone number pad has no Enter key, so
+ * without it every next box takes a tap. Nothing shows with a hardware keyboard, where Enter does the same.
+ * Inside a dialog it must be rendered by the dialog, or a tap on it counts as a tap outside.
+ */
+export function CountNextBar({ t, more = false, onNext }: {
+  t: CountCopy;
+  /** Boxes are still to load after the last one on the page. */
+  more?: boolean;
+  /** Same as Enter in the box. */
+  onNext: (from: HTMLInputElement) => void;
+}) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<HTMLInputElement | null>(null);
+  const inset = useSyncExternalStore(onViewport, keyboardInset, () => 0);
+  const open = box !== null && inset > MOBILE_KEYBOARD_THRESHOLD;
+
+  useEffect(() => {
+    let leaving = 0;
+    function onFocusIn(event: FocusEvent) {
+      if (event.target instanceof Node && bar.current?.contains(event.target)) return;
+      window.clearTimeout(leaving);
+      setBox(entryOf(event.target));
+    }
+    function onFocusOut() {
+      window.clearTimeout(leaving);
+      leaving = window.setTimeout(() => setBox(null), LEAVE_MS);
+    }
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      window.clearTimeout(leaving);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
+
+  // The bar takes the strip the browser scrolled the box into. Once per box, so it never fights a finger.
+  useEffect(() => {
+    if (open && box) keepClearOf(box, keyboardInset() + BAR_PX);
+  }, [open, box]);
+
+  if (!open) return null;
+  const done = !more && !nextEntry(box);
+  return createPortal(
+    <div
+      ref={bar}
+      data-testid="count-next-bar"
+      className="pointer-events-auto fixed inset-x-0 z-[60] flex justify-end border-t border-border bg-background px-3 py-1.5"
+      style={{ bottom: inset }}
+      // The box keeps the focus, so the keyboard stays up.
+      onPointerDown={(event) => event.preventDefault()}
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <Button type="button" className="min-h-11 min-w-28" onClick={() => (done ? box.blur() : onNext(box))}>
+        {done ? t("entry.done") : t("entry.next")}
+      </Button>
+    </div>,
+    document.body,
+  );
+}

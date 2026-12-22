@@ -862,6 +862,220 @@ describe("open count", () => {
   });
 });
 
+/** Stands in for the browser's scroll watcher; `reach` says the end of the list is near the screen. */
+function scrollWatcher() {
+  const watching = new Set<(entries: { isIntersecting: boolean }[]) => void>();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private readonly tell: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { watching.add(this.tell); }
+    disconnect() { watching.delete(this.tell); }
+  });
+  return { watching, reach: () => act(async () => { for (const tell of [...watching]) tell([{ isIntersecting: true }]); }) };
+}
+
+describe("a slow or failed load", () => {
+  it("keeps the box being typed in when the list starts over", async () => {
+    vi.useFakeTimers();
+    await showSheet(header(), [line("Shampoo"), line("Conditioner")]);
+    const input = box("Shampoo");
+    await act(async () => { input.focus(); type(input, "12"); });
+    // The paging starts again from the top (its cursor went stale): nothing loaded for a moment.
+    mock.status = "LoadingFirstPage";
+    await showSheet(header(), []);
+    expect(box("Shampoo")).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("12");
+  });
+
+  it("asks for the next 25 before the end is reached, and keeps the button", async () => {
+    const { reach, watching } = scrollWatcher();
+    mock.status = "CanLoadMore";
+    const lines = [line("Shampoo"), line("Conditioner")];
+    await showSheet(header(), lines);
+    expect(mock.loadMore).not.toHaveBeenCalled();
+    await reach();
+    expect(mock.loadMore).toHaveBeenCalledTimes(1);
+    expect(mock.loadMore).toHaveBeenCalledWith(25);
+    expect(watching.size).toBe(0);
+    mock.status = "LoadingMore";
+    await showSheet(header(), lines);
+    expect(button("Load more items")!.disabled).toBe(true);
+    mock.status = "CanLoadMore";
+    await showSheet(header(), [...lines, line("Towel")]);
+    await reach();
+    expect(mock.loadMore).toHaveBeenCalledTimes(2);
+    await click(button("Load more items")!);
+    expect(mock.loadMore).toHaveBeenCalledTimes(3);
+  });
+
+  it("doesn't load by itself while a search narrows the list", async () => {
+    const { reach } = scrollWatcher();
+    mock.status = "CanLoadMore";
+    await showSheet(header(), [line("Shampoo"), line("Conditioner")]);
+    await act(async () => type(document.querySelector<HTMLInputElement>('input[type="search"]')!, "sham"));
+    await reach();
+    expect(mock.loadMore).not.toHaveBeenCalled();
+  });
+
+  it("waits for a tap after pages in a row that add nothing to see", async () => {
+    const { reach } = scrollWatcher();
+    const open = header({ blind: false, permissions: { canCount: false, notCounter: false, canLead: true, canSend: false, canCancel: false, canAddItems: false } });
+    const hidden: CountLine[] = [];
+    mock.status = "CanLoadMore";
+    await showSheet(open, hidden);
+    await click(button(/^Different/)!);
+    for (let page = 0; page < 9; page += 1) {
+      await reach();
+      hidden.push(line(`Same ${page}`, { status: "counted", changed: false }));
+      await showSheet(open, [...hidden]);
+    }
+    expect(mock.loadMore).toHaveBeenCalledTimes(5);
+    await click(button("Load more items")!);
+    expect(mock.loadMore).toHaveBeenCalledTimes(6);
+  });
+
+  it("keeps the rows and what was typed when a page fails, with a way to try again", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    saveCounts().mockImplementation(({ entries }: { entries: Entry[] }) => Promise.resolve({
+      revision: 1, results: entries.map((entry) => ({ kind: "saved", lineId: entry.lineId, clientKey: entry.clientKey, countedQty: entry.quantity, revision: 1 })),
+    }));
+    mock.status = "CanLoadMore";
+    const lines = [line("Shampoo"), line("Conditioner")];
+    await showSheet(header(), lines);
+    const input = box("Shampoo");
+    await act(async () => { input.focus(); type(input, "12"); });
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => { throw new Error("Server Error"); });
+    await render(createElement(CountSheet, { sessionId }));
+    expect(text()).toContain("Couldn't load more items. What you typed is kept.");
+    expect(button("Load more items")).toBeUndefined();
+    expect(box("Shampoo")).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("12");
+    // Saving doesn't depend on the list.
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(entriesOf(0)).toEqual([expect.objectContaining({ lineId: lines[0]._id, quantity: 12 })]);
+    const more = [...lines, line("Towel")];
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => more);
+    await click(button("Retry")!);
+    expect(text()).not.toContain("Couldn't load more items");
+    expect(box("Shampoo")).toBe(input);
+    expect(box("Towel")).not.toBeNull();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("says a first page failed instead of loading for ever", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await showSheet(header(), []);
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => { throw new Error("Server Error"); });
+    await render(createElement(CountSheet, { sessionId }));
+    expect(text()).toContain("Couldn't load more items");
+    expect(text()).not.toContain("No items here.");
+    vi.mocked(console.error).mockRestore();
+  });
+});
+
+describe("on to the next box", () => {
+  const enter = (input: HTMLInputElement) => act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  const bar = () => document.querySelector<HTMLElement>('[data-testid="count-next-bar"]');
+  /** A phone with its keyboard up: it covers the lowest 300 px of the page. */
+  function keyboard(height = 300) {
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: window.innerHeight - height });
+    vi.stubGlobal("visualViewport", viewport);
+    return { hide: () => act(async () => { viewport.height = window.innerHeight; viewport.dispatchEvent(new Event("resize")); }) };
+  }
+
+  it("goes on to the first new item once it arrives after Enter in the last box", async () => {
+    mock.status = "CanLoadMore";
+    const lines = [line("Shampoo"), line("Conditioner")];
+    await showSheet(header(), lines);
+    const last = box("Conditioner");
+    await act(async () => { last.focus(); type(last, "4"); });
+    await enter(last);
+    expect(mock.loadMore).toHaveBeenCalledWith(25);
+    expect(document.activeElement).toBe(last);
+    await showSheet(header(), [...lines, line("Towel")]);
+    expect(document.activeElement).toBe(box("Towel"));
+  });
+
+  it("stays in the box when the person types on while more items load", async () => {
+    mock.status = "CanLoadMore";
+    const lines = [line("Shampoo"), line("Conditioner")];
+    await showSheet(header(), lines);
+    const last = box("Conditioner");
+    await act(async () => { last.focus(); type(last, "4"); });
+    await enter(last);
+    await act(async () => type(last, "42"));
+    await showSheet(header(), [...lines, line("Towel")]);
+    expect(document.activeElement).toBe(last);
+    expect(last.value).toBe("42");
+  });
+
+  it("puts Next above an on-screen keyboard, and Done on the last box", async () => {
+    vi.useFakeTimers();
+    keyboard(300);
+    await showSheet(header(), [line("Shampoo"), line("Conditioner")]);
+    expect(bar()).toBeNull();
+    const first = box("Shampoo");
+    await act(async () => { first.focus(); type(first, "12"); });
+    expect(bar()!.style.bottom).toBe("300px");
+    // The tap leaves the focus in the box, so the keyboard stays up.
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    bar()!.querySelector("button")!.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    await click(button("Next")!);
+    expect(document.activeElement).toBe(box("Conditioner"));
+    // Like Enter, it saves without waiting for the pause after typing.
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+    expect(entriesOf(0)).toEqual([expect.objectContaining({ quantity: 12 })]);
+    expect(button("Next")).toBeUndefined();
+    await click(button("Done")!);
+    expect(document.activeElement).not.toBe(box("Conditioner"));
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(bar()).toBeNull();
+  });
+
+  it("keeps Next on the last loaded box while more items are to come", async () => {
+    keyboard();
+    mock.status = "CanLoadMore";
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => box("Shampoo").focus());
+    await click(button("Next")!);
+    expect(mock.loadMore).toHaveBeenCalledWith(25);
+  });
+
+  it("shows no bar without an on-screen keyboard", async () => {
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => box("Shampoo").focus());
+    expect(bar()).toBeNull();
+  });
+
+  it("shows no bar for the search box, and takes it away with the keyboard", async () => {
+    const phone = keyboard();
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => document.querySelector<HTMLInputElement>('input[type="search"]')!.focus());
+    expect(bar()).toBeNull();
+    await act(async () => box("Shampoo").focus());
+    expect(bar()).not.toBeNull();
+    await phone.hide();
+    expect(bar()).toBeNull();
+  });
+
+  it("works through an item's lots, inside its own screen", async () => {
+    keyboard();
+    const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2" })];
+    await showSheet(header(), [...lots, line("Shampoo")]);
+    await click(button(/Count lots/)!);
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('[data-testid="count-lots"] input[data-count-entry]')];
+    await act(async () => boxes[0].focus());
+    expect(document.querySelectorAll('[data-testid="count-next-bar"]')).toHaveLength(1);
+    await click(button("Next")!);
+    expect(document.activeElement).toBe(boxes[1]);
+    expect(button("Done")).toBeDefined();
+    expect(document.querySelector('[data-testid="count-lots"]')).not.toBeNull();
+  });
+});
+
 describe("scan", () => {
   const scan = async (code: string) => {
     const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
