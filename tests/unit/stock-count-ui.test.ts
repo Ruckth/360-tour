@@ -1519,6 +1519,66 @@ describe("a scan while a save is on its way", () => {
       expect(server.lines.get(shampoo._id)!.qty).toBeNull();
     });
 
+    // The half that looked like typing was saved, met another counter's count and raised a card offering it.
+    it("leaves no conflict card offering the half of a code", async () => {
+      for (const [before, stall] of [[1, 1200], [5, 1200]]) {
+        const shampoo = line("Shampoo");
+        const server = fakeServer();
+        server.lines.set(shampoo._id, { rev: 3, qty: 4 });
+        await showSheet(header(), [shampoo]);
+        await act(async () => box("Shampoo").focus());
+        await keys(box("Shampoo"), [...whole.slice(0, before)], 10);
+        await act(async () => { vi.advanceTimersByTime(stall); });
+        clock += stall;
+        await server.answerAll();
+        // The stop was long enough for the half to be saved and answered with a card.
+        expect(conflictCard()?.textContent, `${before} characters`).toContain(`Your count: ${Number(whole.slice(0, before))}.`);
+        await keys((document.activeElement instanceof HTMLInputElement ? document.activeElement : document.body) as HTMLInputElement, [...whole.slice(before), "Enter"], 10);
+        await settle(server);
+        expect(conflictCard()?.textContent ?? "", `${before} characters`).not.toContain("Your count: 8");
+        expect(box("Shampoo").value, `${before} characters`).toBe("");
+        expect(server.lines.get(shampoo._id)!.qty, `${before} characters`).toBe(4);
+        saveCounts().mockReset();
+        window.localStorage.clear();
+        await act(async () => root.unmount());
+        root = createRoot(document.body.appendChild(document.createElement("div")));
+      }
+    });
+
+    it("keeps the card for a number a person typed, through a scan that stops", async () => {
+      const shampoo = line("Shampoo");
+      const server = fakeServer();
+      server.lines.set(shampoo._id, { rev: 3, qty: 4 });
+      await showSheet(header(), [shampoo]);
+      await act(async () => box("Shampoo").focus());
+      await keys(box("Shampoo"), ["7"], 2000);
+      await act(async () => { vi.advanceTimersByTime(1500); });
+      clock += 1500;
+      await server.answerAll();
+      expect(conflictCard()!.textContent).toContain("Your count: 7.");
+      await keys(box("Shampoo"), [whole[0]], 800);
+      await act(async () => { vi.advanceTimersByTime(1200); });
+      clock += 1200;
+      await server.answerAll();
+      await keys((document.activeElement instanceof HTMLInputElement ? document.activeElement : document.body) as HTMLInputElement, [...whole.slice(1), "Enter"], 10);
+      await settle(server);
+      expect(conflictCard()!.textContent).toContain("Your count: 7.");
+      expect(box("Shampoo").value).toBe("7");
+      expect(server.lines.get(shampoo._id)!.qty).toBe(4);
+    });
+
+    it("saves nothing for a barcode pasted into a box", async () => {
+      const shampoo = line("Shampoo");
+      const server = fakeServer();
+      await showSheet(header(), [shampoo]);
+      for (const code of ["96385074", whole]) {
+        await typeAndWait(box("Shampoo"), code);
+        await settle(server);
+        expect(rowOf("variant_Shampoo"), code).toContain("That looks like a barcode.");
+      }
+      expect(saveCounts()).not.toHaveBeenCalled();
+    });
+
     it("keeps a 7 a person typed before scanning a known item", async () => {
       const shampoo = line("Shampoo");
       const server = fakeServer();

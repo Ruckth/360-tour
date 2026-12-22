@@ -1311,6 +1311,30 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       expect(field(sheet.id).value).toBe(initial);
     });
 
+    // A paste is no scan: nothing takes it back, so the box has to refuse it.
+    it.each(Object.entries(sheets))("never posts a barcode pasted into %s", async (_, sheet) => {
+      const post = getMutationSpy(api.commerce.stock.postOperation);
+      await sheet.open();
+      for (const code of ["96385074", whole]) {
+        await act(async () => setInputValue(field(sheet.id), code));
+        await submitForm();
+        expect(document.body.textContent, code).toContain("That looks like a barcode.");
+        expect(post, code).not.toHaveBeenCalled();
+      }
+    });
+
+    it("never posts a barcode pasted into Count mode", async () => {
+      const post = getMutationSpy(api.commerce.stock.postOperation);
+      await act(async () => root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))));
+      await act(async () => setInputValue(field("count-mode-input"), whole));
+      await act(async () => button("Next")!.click());
+      expect(document.body.textContent).toContain("That looks like a barcode.");
+      expect(field("count-mode-input").value).toBe(whole);
+      expect(post).not.toHaveBeenCalled();
+    });
+
     it("leaves Count mode's box as it was and goes to the item, showing no expected number", async () => {
       const counted = items.map((item) => ({ ...item, onHand: 4731 }));
       await act(async () => root.render(wrap(createElement(StockCountMode, {

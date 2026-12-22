@@ -119,15 +119,19 @@ export function parseOptionalSatang(raw: string): { ok: true; value: number | un
   if (!Number.isFinite(parsed) || parsed < 0) {
     return { ok: false, error: "Amount must be zero or more.", code: "format" };
   }
-  const satang = bahtToSatang(parsed);
+  // Compared before converting: a barcode typed here is past what satang can hold, and converting it throws.
+  const satang = parsed > MAX_MONEY ? parsed : bahtToSatang(parsed);
   if (satang > MAX_MONEY) {
     return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.`, code: "max" };
   }
   return { ok: true, value: satang };
 }
 
-/** An invoice total. Eight or more digits with no decimal point is a code a scanner left there, not an amount. */
-export function parseInvoiceTotal(raw: string): ReturnType<typeof parseOptionalSatang> {
+/**
+ * An amount on the receive sheet. Eight or more digits with no decimal point is a code a scanner or a paste left there,
+ * not an amount.
+ */
+export function parseReceiptAmount(raw: string): ReturnType<typeof parseOptionalSatang> {
   if (/^\d{8,}$/.test(raw.trim())) return { ok: false, error: barcodeLine, code: "format" };
   return parseOptionalSatang(raw);
 }

@@ -18,8 +18,7 @@ import {
   createOperationKey,
   expiredLotRefusal,
   lotExpiryCheck,
-  parseInvoiceTotal,
-  parseOptionalSatang,
+  parseReceiptAmount,
   parseStockError,
   type RejectReasonCodeValue,
   parseWholeQuantity,
@@ -540,7 +539,7 @@ export function ReceiveDeliverySheet({
       return;
     }
 
-    const invoiceParsed = parseInvoiceTotal(invoiceTotalText);
+    const invoiceParsed = parseReceiptAmount(invoiceTotalText);
     if (!invoiceParsed.ok) {
       setInvoiceTotalError(invoiceParsed.error);
       setError("Fix the invoice total before posting.");
@@ -615,7 +614,7 @@ export function ReceiveDeliverySheet({
     const directPayload: FunctionArgs<typeof api.commerce.purchasing.receiveWithoutOrder>["lines"] = [];
     for (const line of directLines) {
       const qtyParsed = parsePackQuantity(line, line);
-      const costParsed = parseOptionalSatang(line.unitCostText ?? "");
+      const costParsed = parseReceiptAmount(line.unitCostText ?? "");
       const isTracked = trackedVariantIds.has(line.variantId);
       const lotCode = (lotCodeByKey[line.variantId] ?? "").trim();
       const lotExpiry = lotExpiryByKey[line.variantId] ?? "";
