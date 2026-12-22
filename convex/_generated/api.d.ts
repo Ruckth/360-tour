@@ -73,6 +73,7 @@ import type * as bookings_private_bookingWrites from "../bookings/private/bookin
 import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupon.js";
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
 import type * as bookings_private_confirmationDelivery from "../bookings/private/confirmationDelivery.js";
+import type * as bookings_private_dateBlockWrites from "../bookings/private/dateBlockWrites.js";
 import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
 import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
 import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
@@ -213,6 +214,7 @@ import type * as concierge_staffTasks_lifecycle from "../concierge/staffTasks/li
 import type * as concierge_staffTasks_limits from "../concierge/staffTasks/limits.js";
 import type * as concierge_staffTasks_registry from "../concierge/staffTasks/registry.js";
 import type * as concierge_staffTasks_task from "../concierge/staffTasks/task.js";
+import type * as concierge_staffTasks_tasks_blockVillaDates from "../concierge/staffTasks/tasks/blockVillaDates.js";
 import type * as concierge_staffTasks_tasks_changeCostMethod from "../concierge/staffTasks/tasks/changeCostMethod.js";
 import type * as concierge_staffTasks_tasks_changeCoupon from "../concierge/staffTasks/tasks/changeCoupon.js";
 import type * as concierge_staffTasks_tasks_clearDuplicateSku from "../concierge/staffTasks/tasks/clearDuplicateSku.js";
@@ -224,10 +226,12 @@ import type * as concierge_staffTasks_tasks_draftTransfer from "../concierge/sta
 import type * as concierge_staffTasks_tasks_makeTrackingLink from "../concierge/staffTasks/tasks/makeTrackingLink.js";
 import type * as concierge_staffTasks_tasks_marketingParts from "../concierge/staffTasks/tasks/marketingParts.js";
 import type * as concierge_staffTasks_tasks_recordAdSpend from "../concierge/staffTasks/tasks/recordAdSpend.js";
+import type * as concierge_staffTasks_tasks_recordTimeOff from "../concierge/staffTasks/tasks/recordTimeOff.js";
 import type * as concierge_staffTasks_tasks_requestStock from "../concierge/staffTasks/tasks/requestStock.js";
 import type * as concierge_staffTasks_tasks_resumeWaitingEmail from "../concierge/staffTasks/tasks/resumeWaitingEmail.js";
 import type * as concierge_staffTasks_tasks_setReorderPoint from "../concierge/staffTasks/tasks/setReorderPoint.js";
 import type * as concierge_staffTasks_tasks_stockParts from "../concierge/staffTasks/tasks/stockParts.js";
+import type * as concierge_staffTasks_tasks_teachAnswer from "../concierge/staffTasks/tasks/teachAnswer.js";
 import type * as concierge_staffTasks_tools from "../concierge/staffTasks/tools.js";
 import type * as concierge_staffTasks_validators from "../concierge/staffTasks/validators.js";
 import type * as concierge_tables from "../concierge/tables.js";
@@ -826,6 +830,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/chatCoupon": typeof bookings_private_chatCoupon;
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;
   "bookings/private/confirmationDelivery": typeof bookings_private_confirmationDelivery;
+  "bookings/private/dateBlockWrites": typeof bookings_private_dateBlockWrites;
   "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
   "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
   "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
@@ -966,6 +971,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/limits": typeof concierge_staffTasks_limits;
   "concierge/staffTasks/registry": typeof concierge_staffTasks_registry;
   "concierge/staffTasks/task": typeof concierge_staffTasks_task;
+  "concierge/staffTasks/tasks/blockVillaDates": typeof concierge_staffTasks_tasks_blockVillaDates;
   "concierge/staffTasks/tasks/changeCostMethod": typeof concierge_staffTasks_tasks_changeCostMethod;
   "concierge/staffTasks/tasks/changeCoupon": typeof concierge_staffTasks_tasks_changeCoupon;
   "concierge/staffTasks/tasks/clearDuplicateSku": typeof concierge_staffTasks_tasks_clearDuplicateSku;
@@ -977,10 +983,12 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/tasks/makeTrackingLink": typeof concierge_staffTasks_tasks_makeTrackingLink;
   "concierge/staffTasks/tasks/marketingParts": typeof concierge_staffTasks_tasks_marketingParts;
   "concierge/staffTasks/tasks/recordAdSpend": typeof concierge_staffTasks_tasks_recordAdSpend;
+  "concierge/staffTasks/tasks/recordTimeOff": typeof concierge_staffTasks_tasks_recordTimeOff;
   "concierge/staffTasks/tasks/requestStock": typeof concierge_staffTasks_tasks_requestStock;
   "concierge/staffTasks/tasks/resumeWaitingEmail": typeof concierge_staffTasks_tasks_resumeWaitingEmail;
   "concierge/staffTasks/tasks/setReorderPoint": typeof concierge_staffTasks_tasks_setReorderPoint;
   "concierge/staffTasks/tasks/stockParts": typeof concierge_staffTasks_tasks_stockParts;
+  "concierge/staffTasks/tasks/teachAnswer": typeof concierge_staffTasks_tasks_teachAnswer;
   "concierge/staffTasks/tools": typeof concierge_staffTasks_tools;
   "concierge/staffTasks/validators": typeof concierge_staffTasks_validators;
   "concierge/tables": typeof concierge_tables;

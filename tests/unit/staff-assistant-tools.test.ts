@@ -5,7 +5,7 @@ import { staffCapabilities } from '../../convex/shared/staffTypes';
 import { TASKS } from '../../convex/concierge/staffTasks/registry';
 import { assistantToolsFor, buildToolset, toolTask, writeToolName } from '../../convex/concierge/staffTasks/tools';
 import type { ChatMessage, LlmResponse } from '../../convex/concierge/llm';
-import { assistantOutputTokens, runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
+import { ASSISTANT_LIMITS, assistantOutputTokens, runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
 import { staffAssistantSystemPrompt } from '../../convex/concierge/staffAssistantPrompt';
 
 /**
@@ -230,5 +230,77 @@ describe('Ask AI loop', () => {
       { type: 'function_call', call_id: 'c1', name: 'list_recent_changes', arguments: '{}', status: 'completed' },
     ]);
     expect(JSON.parse((seen[1].at(-1) as { content: string }).content)).toMatchObject({ ok: false, error: 'invalid_args' });
+  });
+
+  /** Runs one response's calls with tools that take turns, logging when each starts and ends. */
+  async function runCalls(names: string[], options: { deadlineAt?: number; card?: boolean } = {}) {
+    const tools = assistantToolsFor(owner);
+    const events: string[] = [];
+    let running = 0;
+    let mostAtOnce = 0;
+    const seen: ChatMessage[][] = [];
+    const replies: LlmResponse[] = [
+      { content: null, finishReason: 'tool_calls', tool_calls: names.map((name, index) => ({ id: `c${index}`, type: 'function', function: { name, arguments: '{}' } })) },
+      { content: 'ok', finishReason: 'stop' },
+    ];
+    let executed = 0;
+    const result = await runAssistantLoop({
+      messages: [{ role: 'user', content: 'go' }], tools, deadlineAt: options.deadlineAt ?? Date.now() + 10_000,
+      request: async (messages) => { seen.push(structuredClone(messages)); return replies.shift()!; },
+      execute: async (tool) => {
+        const id = ++executed;
+        events.push(`start ${id}`);
+        mostAtOnce = Math.max(mostAtOnce, ++running);
+        // Earlier calls finish later, so a result order that followed completion would show.
+        await new Promise(resolve => setTimeout(resolve, 40 - id * 5));
+        running--;
+        events.push(`end ${id}`);
+        const writes = tool.type === 'write' || tool.type === 'undo';
+        return { content: JSON.stringify({ call: id }), ...(writes && options.card !== false ? { changeId: `card${id}` } : {}) };
+      },
+    });
+    const answers = (seen[1] ?? []).filter(message => message.role === 'tool')
+      .map(message => message.role === 'tool' ? [message.tool_call_id, JSON.parse(message.content) as { call?: number; error?: string }] as const : null);
+    return { result, events, mostAtOnce, answers };
+  }
+
+  it('runs neighbouring reads at the same time and answers in the order asked', async () => {
+    const { events, mostAtOnce, answers, result } = await runCalls(['list_recent_changes', 'find_villas', 'find_coupons']);
+    expect(mostAtOnce).toBe(3);
+    expect(events.slice(0, 3)).toEqual(['start 1', 'start 2', 'start 3']);
+    expect(answers).toEqual([['c0', { call: 1 }], ['c1', { call: 2 }], ['c2', { call: 3 }]]);
+    expect(result.trace.map(call => call.name)).toEqual(['list_recent_changes', 'find_villas', 'find_coupons']);
+    for (const call of result.trace) expect(call.ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('never overlaps a write with anything, and keeps one card per message', async () => {
+    const { events, answers, result } = await runCalls(['find_villas', 'find_coupons', 'run_resume_waiting_email', 'find_links', 'run_resume_waiting_email']);
+    expect(events).toEqual(['start 1', 'start 2', 'end 2', 'end 1', 'start 3', 'end 3', 'start 4', 'end 4']);
+    expect(answers.map(answer => answer?.[0])).toEqual(['c0', 'c1', 'c2', 'c3', 'c4']);
+    expect(answers[4]?.[1]).toMatchObject({ error: 'one_at_a_time' });
+    expect(result.changeId).toBe('card3');
+    expect(result.trace[4].ms).toBe(0);
+  });
+
+  it('waits for a write that prepared no card before the next write runs', async () => {
+    const { events } = await runCalls(['run_resume_waiting_email', 'undo_change'], { card: false });
+    expect(events).toEqual(['start 1', 'end 1', 'start 2', 'end 2']);
+  });
+
+  it('keeps the tool budget and the deadline as before', async () => {
+    const eight = await runCalls(Array.from({ length: ASSISTANT_LIMITS.toolCalls + 2 }, () => 'find_villas'));
+    expect(eight.events.filter(event => event.startsWith('start'))).toHaveLength(ASSISTANT_LIMITS.toolCalls);
+    expect(eight.result.trace.slice(ASSISTANT_LIMITS.toolCalls).map(call => (JSON.parse(call.result) as { error: string }).error)).toEqual(['tool_budget', 'tool_budget']);
+
+    let at = 0;
+    const tools = assistantToolsFor(owner);
+    const replies: LlmResponse[] = [{ content: null, finishReason: 'tool_calls', tool_calls: [{ id: 'w', type: 'function', function: { name: 'run_resume_waiting_email', arguments: '{}' } }] }];
+    let ran = false;
+    await expect(runAssistantLoop({
+      messages: [{ role: 'user', content: 'go' }], tools, deadlineAt: 1000, now: () => at,
+      request: async () => { at = 1000; return replies.shift()!; },
+      execute: async () => { ran = true; return { content: '{}' }; },
+    })).rejects.toThrow('deadline');
+    expect(ran).toBe(false);
   });
 });

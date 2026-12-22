@@ -5,7 +5,7 @@ import { countWaitingEmail, emailInboundEnabled, resumeWaitingEmailBatch } from 
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { failRunning, finishRunning, recordProgress, runningStep } from '../lifecycle';
-import { defineStaffTask } from '../task';
+import { defineStaffTask, type StaffReadTool } from '../task';
 
 /**
  * Pilot task: restart inbound emails left waiting while inbound email was off or maintenance was on.
@@ -25,6 +25,28 @@ const resumedRows = (resumed: number): CardRow[] => [{ label: 'resumedEmails', v
 // The waiting count moves as mail arrives, so Confirm re-checks only the switches.
 const READY = { inboundOn: true, maintenanceOn: false };
 
+/** Counts and ages only: never an address, subject or anything from an email. */
+const checkWaitingEmail: StaffReadTool = {
+  name: 'check_waiting_email',
+  description: 'How many inbound emails are waiting to be processed, why, and how long the oldest has waited. It gives counts only, never addresses or email content.',
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  args: v.object({}),
+  toolParameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  async read(ctx) {
+    const waiting = await countWaitingEmail(ctx);
+    const inboundOn = emailInboundEnabled();
+    const maintenanceOn = maintenancePaused();
+    const why = !inboundOn ? 'Inbound email is turned off, so new mail is held.'
+      : maintenanceOn ? 'Maintenance is on, so mail is held.'
+        : 'Inbound email is on again: these were left behind while it was off or maintenance was on, or an earlier fetch failed.';
+    return {
+      waiting: waiting.count, ...(waiting.more ? { at_least: true } : {}),
+      ...(waiting.oldestAt === null ? {} : { oldest_waiting_hours: Math.floor((Date.now() - waiting.oldestAt) / 3_600_000), why }),
+      failed_before: waiting.failedBefore, inbound_email_on: inboundOn, maintenance_on: maintenanceOn,
+    };
+  },
+};
+
 export const resumeWaitingEmail = defineStaffTask({
   kind: KIND,
   op: 'run',
@@ -33,11 +55,11 @@ export const resumeWaitingEmail = defineStaffTask({
   impact: 'normal',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   offeredToAi: true,
-  description: 'Restart inbound emails that are waiting because inbound email was off or maintenance was on. Use after either has ended.',
+  description: 'Restart inbound emails that are waiting because inbound email was off or maintenance was on. Use after either has ended. To only answer how many are waiting, use check_waiting_email.',
   notFor: 'Only restarts emails guests already sent that are waiting; it never sends or drafts an email to anyone.',
   args: v.object({}),
   toolParameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
-  readTools: [],
+  readTools: [checkWaitingEmail],
   irreversible: 'Only restarts waiting emails',
   async preview(ctx) {
     refuseUnlessReady();

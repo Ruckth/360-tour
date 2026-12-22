@@ -2708,6 +2708,21 @@
           "title": "Draft a transfer",
           "description": "A draft only. Stock moves when someone sends it.",
           "domain": "Stock"
+        },
+        "teach_answer": {
+          "title": "Teach an answer",
+          "description": "Save a fact so guest chat can answer it.",
+          "domain": "Guest chat"
+        },
+        "block_villa_dates": {
+          "title": "Block villa dates",
+          "description": "Keep a villa from being booked on some nights.",
+          "domain": "Villas"
+        },
+        "record_time_off": {
+          "title": "Record time off",
+          "description": "Leave or a few hours away, so the person isn’t booked then.",
+          "domain": "Team"
         }
       },
       "forms": {
@@ -2798,6 +2813,24 @@
           "none": "No item matches.",
           "change": "Change",
           "onHand": "{count} on hand"
+        },
+        "teachAnswer": {
+          "intro": "Guest chat answers from this at once. Write only what is true.",
+          "titlePlaceholder": "e.g. Pool heating",
+          "termsHint": "Words a guest would ask with, in English.",
+          "noQuestion": "No question"
+        },
+        "blockDates": {
+          "chooseVilla": "Choose a villa",
+          "lastHint": "The villa is free for check-in the next day. The same day as the first for one night.",
+          "reasonPlaceholder": "e.g. Owner stay"
+        },
+        "timeOff": {
+          "chooseStaff": "Choose a person",
+          "startTime": "Starts at",
+          "endTime": "Ends at",
+          "timesHint": "Leave both times empty for whole days.",
+          "reasonPlaceholder": "e.g. Annual leave"
         }
       },
       "ops": {
@@ -2858,7 +2891,26 @@
         "transferTo": "To branch",
         "transferUnits": "Units",
         "transferState": "Transfer status",
-        "transferDraft": "Transfer"
+        "transferDraft": "Transfer",
+        "factTitle": "Title",
+        "factAnswer": "Answer",
+        "factSearchTerms": "English search words",
+        "villaScope": "Villa",
+        "resolvesQuestion": "Answers the question",
+        "factStatus": "Fact status",
+        "questionState": "Question",
+        "blockVilla": "Villa",
+        "firstNight": "First night blocked",
+        "lastNight": "Last night blocked",
+        "openAgain": "Open again for check-in",
+        "nightsBlocked": "Nights",
+        "blockState": "Date block",
+        "staffMember": "Staff member",
+        "firstDay": "First day off",
+        "lastDay": "Last day off",
+        "hours": "Hours",
+        "appointmentsInWay": "Booked appointments in the way",
+        "timeOffState": "Time off"
       },
       "values": {
         "none": "none",
@@ -2902,7 +2954,14 @@
           "forApproval": "A stock approver",
           "awaitingApproval": "Waiting for approval",
           "draftNotSent": "Draft, not sent",
-          "cancelled": "Cancelled"
+          "cancelled": "Cancelled",
+          "allVillas": "All villas",
+          "approved": "Answering guests",
+          "answered": "Answered",
+          "reopened": "Open again",
+          "blocked": "Blocked",
+          "removed": "Removed",
+          "allDay": "All day"
         }
       },
       "badges": {
@@ -3072,7 +3131,17 @@
         "INVALID_STOCK_QUANTITY": "Enter a whole number of units that fits.",
         "DATE_IN_PAST": "Choose a date from today on.",
         "INVALID_TRANSFER_BRANCHES": "Choose two different active branches.",
-        "INVALID_TRANSFER_ITEM": "That item can’t be transferred. Choose another."
+        "INVALID_TRANSFER_ITEM": "That item can’t be transferred. Choose another.",
+        "duplicate_fact": "A fact with this title already exists for that villa or for all villas. Change it on the Business facts screen.",
+        "too_many_facts": "There are too many facts to check for a duplicate. Add this one on the Business facts screen.",
+        "villa_inactive": "Choose a villa that is active.",
+        "question_closed": "That question was already answered or ignored.",
+        "question_other_villa": "That question is about another villa. Save it for that villa or for all villas.",
+        "dates_have_stay": "Those nights overlap a booked stay.",
+        "dates_have_block": "Those nights overlap another date block.",
+        "dates_have_import": "Those nights are taken on a connected calendar.",
+        "dates_unchecked": "There are too many blocks to check here. Use the calendar.",
+        "staff_has_appointments": "Reassign or cancel the appointments in that time first."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
@@ -3157,6 +3226,12 @@
           "ask_ai_off": "The AI chat is turned off. Use the Tasks menu.",
           "not_found": "This chat is gone. Start a new one."
         }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "Those nights overlap a booked stay: {from} to {to}.",
+        "dates_have_block": "Those nights overlap another date block: {from} to {to}.",
+        "dates_have_import": "Taken on a connected calendar: {from} to {to}.",
+        "staff_has_appointments": "{count, plural, one {# booked appointment is in the way. Reassign or cancel it first.} other {# booked appointments are in the way. Reassign or cancel them first.}}"
       }
     }
   }

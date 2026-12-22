@@ -1,12 +1,12 @@
 import { v } from 'convex/values';
-import { cancelCostMethodChange, changeCostMethod, costChangeProblem, findWaiting, readStockCosting, type CostChangeProblem } from '../../../commerce/model';
+import { cancelCostMethodChange, changeCostMethod, costChangeProblem, findWaiting, pendingCostChange, readStockCosting, type CostChangeProblem } from '../../../commerce/model';
 import {
-  COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, stockCostMethod, type CostMethod,
+  COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, methodAt, stockCostMethod, type CostMethod,
 } from '../../../shared/commerce/stockCost';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../../shared/time';
-import { defineStaffTask, writeOptions, type TaskPreview, type TaskReadCtx } from '../task';
+import { defineStaffTask, writeOptions, type StaffReadTool, type TaskPreview, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo } from '../validators';
 
 /**
@@ -88,6 +88,27 @@ function costUndo(undo: StaffTaskUndo): CostUndo {
   return undo;
 }
 
+/** The method in use, since when, and any change waiting to start. The approval reference is left out: only the owner writes it. */
+const checkCostMethod: StaffReadTool = {
+  name: 'check_cost_method',
+  description: "Which stock cost method the company uses now (fifo, or average = weighted average), since which day, and any change waiting to start with its start date. Days are resort time.",
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  args: v.object({}),
+  toolParameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  async read(ctx) {
+    const costing = await readStockCosting(ctx);
+    if (costing?.startedAt === undefined) return { valuation_started: false };
+    const now = Date.now();
+    // The newest change that has started; without one the first method still applies, from the day valuation started.
+    const since = Math.max(costing.startedAt, ...(costing.changes ?? []).map(change => change.effectiveAt).filter(at => at <= now));
+    const waiting = pendingCostChange(costing, now);
+    return {
+      valuation_started: true, method: methodAt(costing, now), since: resortLocalParts(since).date,
+      waiting_change: waiting ? { to: waiting.to, starts_on: resortLocalParts(waiting.effectiveAt).date } : null,
+    };
+  },
+};
+
 export const changeCostMethodTask = defineStaffTask({
   kind: KIND,
   op: 'update',
@@ -100,7 +121,7 @@ export const changeCostMethodTask = defineStaffTask({
   // Company-wide and, once the month starts, permanent: destructive, and a second identical call is refused, not repeated.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   offeredToAi: true,
-  description: "Change the company's stock cost method (FIFO or weighted average) from the 1st of a future month, after the Revenue Department approved the change. Needs from the owner: the approval reference (never make one up or guess it; if the owner has not given it, ask for it in a reply and prepare no card), the month it starts and a short reason. It can be undone until that month starts.",
+  description: "Change the company's stock cost method (FIFO or weighted average) from the 1st of a future month, after the Revenue Department approved the change. Needs from the owner: the approval reference (never make one up or guess it; if the owner has not given it, ask for it in a reply and prepare no card), the month it starts and a short reason. It can be undone until that month starts. To only answer which method is in use, use check_cost_method.",
   notFor: "Changing one product's cost or price, or correcting a stock count.",
   args: v.object({ method: stockCostMethod, startDate: v.string(), approvalRef: v.string(), reason: v.string() }),
   toolParameters: {
@@ -114,7 +135,7 @@ export const changeCostMethodTask = defineStaffTask({
     required: ['method', 'startDate', 'approvalRef', 'reason'],
     additionalProperties: false,
   },
-  readTools: [],
+  readTools: [checkCostMethod],
   async preview(ctx, _actor, args) {
     const effectiveAt = dayStart(args.startDate);
     if (effectiveAt === null) refuse('invalid_args', 'Enter the start as a date, YYYY-MM-DD.');

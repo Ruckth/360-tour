@@ -2708,6 +2708,21 @@
           "title": "移動の下書き",
           "description": "下書きのみです。発送すると在庫が動きます。",
           "domain": "在庫"
+        },
+        "teach_answer": {
+          "title": "回答を教える",
+          "description": "事実を保存して、ゲストチャットが答えられるようにします。",
+          "domain": "ゲストチャット"
+        },
+        "block_villa_dates": {
+          "title": "ヴィラの日程をブロック",
+          "description": "指定した夜はヴィラを予約できないようにします。",
+          "domain": "ヴィラ"
+        },
+        "record_time_off": {
+          "title": "休みを記録",
+          "description": "休暇や数時間の不在を登録し、その間は予約されないようにします。",
+          "domain": "チーム"
         }
       },
       "forms": {
@@ -2798,6 +2813,24 @@
           "none": "該当する商品はありません。",
           "change": "変更",
           "onHand": "在庫 {count}"
+        },
+        "teachAnswer": {
+          "intro": "ゲストチャットはすぐにこれを使って答えます。事実だけを書いてください。",
+          "titlePlaceholder": "例：プールの加温",
+          "termsHint": "ゲストが質問で使いそうな英単語。",
+          "noQuestion": "質問なし"
+        },
+        "blockDates": {
+          "chooseVilla": "ヴィラを選ぶ",
+          "lastHint": "翌日からチェックインできます。1泊なら最初の夜と同じ日です。",
+          "reasonPlaceholder": "例：オーナー滞在"
+        },
+        "timeOff": {
+          "chooseStaff": "スタッフを選ぶ",
+          "startTime": "開始時刻",
+          "endTime": "終了時刻",
+          "timesHint": "終日の場合は両方の時刻を空欄にします。",
+          "reasonPlaceholder": "例：年次休暇"
         }
       },
       "ops": {
@@ -2858,7 +2891,26 @@
         "transferTo": "移動先の店舗",
         "transferUnits": "数量",
         "transferState": "移動の状態",
-        "transferDraft": "移動"
+        "transferDraft": "移動",
+        "factTitle": "タイトル",
+        "factAnswer": "回答",
+        "factSearchTerms": "英語の検索語",
+        "villaScope": "ヴィラ",
+        "resolvesQuestion": "回答する質問",
+        "factStatus": "事実の状態",
+        "questionState": "質問",
+        "blockVilla": "ヴィラ",
+        "firstNight": "ブロックする最初の夜",
+        "lastNight": "ブロックする最後の夜",
+        "openAgain": "チェックイン再開日",
+        "nightsBlocked": "泊数",
+        "blockState": "日程ブロック",
+        "staffMember": "スタッフ",
+        "firstDay": "休みの初日",
+        "lastDay": "休みの最終日",
+        "hours": "時間",
+        "appointmentsInWay": "重なる予約",
+        "timeOffState": "休み"
       },
       "values": {
         "none": "なし",
@@ -2902,7 +2954,14 @@
           "forApproval": "在庫の承認者",
           "awaitingApproval": "承認待ち",
           "draftNotSent": "下書き（未発送）",
-          "cancelled": "キャンセル済み"
+          "cancelled": "キャンセル済み",
+          "allVillas": "すべてのヴィラ",
+          "approved": "ゲストへの回答に使用中",
+          "answered": "回答済み",
+          "reopened": "未回答に戻す",
+          "blocked": "ブロック中",
+          "removed": "解除",
+          "allDay": "終日"
         }
       },
       "badges": {
@@ -3072,7 +3131,17 @@
         "INVALID_STOCK_QUANTITY": "範囲内の整数を入力してください。",
         "DATE_IN_PAST": "今日以降の日付を選んでください。",
         "INVALID_TRANSFER_BRANCHES": "異なる2つの営業中の店舗を選んでください。",
-        "INVALID_TRANSFER_ITEM": "この商品は移動できません。別の商品を選んでください。"
+        "INVALID_TRANSFER_ITEM": "この商品は移動できません。別の商品を選んでください。",
+        "duplicate_fact": "同じ対象に同じタイトルの事実がすでにあります。ビジネス情報の画面で変更してください。",
+        "too_many_facts": "件数が多く重複を確認できません。ビジネス情報の画面で追加してください。",
+        "villa_inactive": "公開中のヴィラを選んでください。",
+        "question_closed": "その質問はすでに回答済みか無視されています。",
+        "question_other_villa": "その質問は別のヴィラのものです。そのヴィラかすべてのヴィラに保存してください。",
+        "dates_have_stay": "その夜は予約済みの滞在と重なっています。",
+        "dates_have_block": "その夜は別のブロックと重なっています。",
+        "dates_have_import": "その夜は連携カレンダーで埋まっています。",
+        "dates_unchecked": "件数が多くここでは確認できません。カレンダーを使ってください。",
+        "staff_has_appointments": "先にその時間の予約を振り替えるかキャンセルしてください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -3157,6 +3226,12 @@
           "ask_ai_off": "AIチャットはオフです。作業メニューを使ってください。",
           "not_found": "このチャットはもうありません。新しいチャットを始めてください。"
         }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "予約済みの滞在と重なります：{from}～{to}の夜。",
+        "dates_have_block": "別のブロックと重なります：{from}～{to}の夜。",
+        "dates_have_import": "連携カレンダーで埋まっています：{from}～{to}の夜。",
+        "staff_has_appointments": "{count} 件の予約が重なっています。先に振り替えるかキャンセルしてください。"
       }
     }
   }

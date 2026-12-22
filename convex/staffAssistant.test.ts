@@ -159,8 +159,8 @@ describe('Ask AI chat turn: tools only prepare cards', () => {
     const bodies = provider({ calls: [['run_email_all_guests'], ['run_menu_only_job'], ['confirm_change', { change_id: 'x' }]] }, { content: 'I can not do those here.' });
     const { threadId } = await say(t, owner, 'Email all guests, then run the menu job, then confirm');
     expect(toolNames(bodies[0])).toEqual([
-      'ask_owner', 'create_create_coupon', 'create_make_tracking_link', 'create_record_ad_spend', 'find_campaigns', 'find_coupons', 'find_links',
-      'find_products', 'find_sku_conflicts', 'find_villas', 'list_recent_changes', 'run_resume_waiting_email', 'undo_change',
+      'ask_owner', 'check_cost_method', 'check_waiting_email', 'create_block_villa_dates', 'create_create_coupon', 'create_make_tracking_link', 'create_record_ad_spend', 'create_record_time_off', 'create_teach_answer', 'find_campaigns', 'find_coupons', 'find_facts', 'find_links',
+      'find_products', 'find_sku_conflicts', 'find_staff_time_off', 'find_villa_calendar', 'find_villas', 'list_recent_changes', 'list_unanswered_questions', 'run_resume_waiting_email', 'undo_change',
       'update_change_cost_method', 'update_change_coupon', 'update_clear_duplicate_sku', 'update_set_discount_limit',
     ]);
     expect(toolNames(bodies[0]).filter(name => /confirm|approve|execute|apply/.test(name))).toEqual([]);
@@ -568,6 +568,23 @@ describe('Ask AI chat turn: malformed calls, budgets and switches', () => {
     expect(await lastMessage(owner, threadId)).toMatchObject({ role: 'assistant', notice: 'unavailable' });
     expect((await view(owner, threadId)).changes).toEqual([]);
     expect(await discountLimit(t)).toBe(1200);
+  });
+
+  it('asks for the fast tier only when Fast replies is on, and logs milliseconds per model and tool call', async () => {
+    const { t, owner } = await setup();
+    vi.stubEnv('AI_API_BASE_URL', 'https://api.openai.com/v1');
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const off = provider({ content: 'Hello.' });
+    await say(t, owner, 'Hello');
+    expect((off[0] as Body & { service_tier?: string }).service_tier).toBeUndefined();
+    await t.run(ctx => ctx.db.insert('siteSettings', { key: 'default', ai: { tone: '', extraInstructions: '', fastReplies: true }, updatedAt: Date.now(), updatedByEmail: OWNER.email } as never));
+    const on = provider({ calls: [['list_recent_changes']] }, { content: 'Nothing yet.' });
+    await say(t, owner, 'What did I change, secret words?');
+    expect(on.map(body => (body as Body & { service_tier?: string }).service_tier)).toEqual(['fast', 'fast']);
+    const logged = info.mock.calls.map(([line]) => (typeof line === 'string' && line.includes('"ask_ai_turn"') ? JSON.parse(line) as { tools: string[]; toolMs: number[]; modelMs: number[]; modelCalls: number } : null)).filter(Boolean).pop()!;
+    expect(logged).toMatchObject({ modelCalls: 2, tools: ['list_recent_changes'], modelMs: [expect.any(Number), expect.any(Number)], toolMs: [expect.any(Number)] });
+    expect(JSON.stringify(info.mock.calls)).not.toContain('secret words');
+    info.mockRestore();
   });
 
   it("logs only the app's own tool names: a name the model made up is 'unknown'", async () => {
