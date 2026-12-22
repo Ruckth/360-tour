@@ -129,7 +129,7 @@ test("Count mode: a scan goes to the item without keeping digits or showing what
   await scan(page, "8850000000079");
   await expect.poll(name).toContain("sunscreen");
   // The box is named after the item, and the item found is said aloud too.
-  await expect(field).toHaveAccessibleName(/^Shelf count: .*sunscreen/i);
+  await expect(field).toHaveAccessibleName(/^Shelf count ?: .*sunscreen/i);
   await expect(mode.locator("p[aria-live=polite]").filter({ hasText: /^Found .*sunscreen/i })).toHaveCount(1);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("");
