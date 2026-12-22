@@ -139,7 +139,7 @@ export async function readStockToday(ctx: QueryCtx, staff: StaffActor, branchId:
 
   const { db } = ctx;
   const [recount, expiredLots, due, transfersArriving, toApprove, requestsToOrder, heldDeliveries, toReview] = await Promise.all([
-    access.receiver || access.lead ? rows(db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
+    access.receiver ? rows(db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
       q.eq('branchId', branchId).eq('needsRecount', true))) : undefined,
     // The clock, as the expired lots list reads it: a lot can expire at any time of day.
     access.lead ? rows(lotsInExpiryWindow(ctx, branchId, 'expired', Date.now())) : undefined,
