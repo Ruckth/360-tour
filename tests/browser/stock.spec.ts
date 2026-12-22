@@ -151,6 +151,8 @@ test.describe("one real write per page", () => {
   test("Counts: a new count's lines are prepared by the scheduled job", async ({ page }) => {
     await open(page, "/admin/stock/counts", "lead", "stocktake");
     await page.getByRole("button", { name: "Start a count" }).first().click();
+    // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
+    await page.waitForTimeout(800);
     await page.getByRole("button", { name: "Start count", exact: true }).click();
     await expect(main(page).getByText("0 of 100 counted")).toBeVisible();
   });
