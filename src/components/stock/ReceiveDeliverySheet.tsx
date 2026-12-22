@@ -38,6 +38,7 @@ import {
 } from "./ReceiveDeliverySections";
 import { buildOrderReceiptLines, overReceiptErrors } from "./receive-order-lines";
 import { usePurchasingWords } from "./purchasing-words";
+import { useReceiveScan } from "./scan/use-receive-scan";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import type { StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
@@ -730,10 +731,11 @@ export function ReceiveDeliverySheet({
   const posted = acceptedLines.length ? { quantity: quantityText(acceptedLines) } : {};
   const totalHeld = heldLines.reduce((sum, h) => sum + (Number(h.quantityText) || 0), 0);
 
-  function addDirectItems(items: BalancePickerRow[]) {
+  /** `blank`: a scanned line, which gets no number even on a follow-up. */
+  function addDirectItems(items: BalancePickerRow[], blank = false) {
     setDirectLines((current) => [
       ...current,
-      ...items.map((item) => ({
+      ...items.filter((item) => !current.some((line) => line.variantId === item.variantId)).map((item) => ({
         variantId: item.variantId,
         productName: item.productName,
         variantLabel: item.label,
@@ -741,7 +743,7 @@ export function ReceiveDeliverySheet({
         onHand: item.onHand,
         onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
         lotTracked: item.lotTracked,
-        ...(followUp ? packDraft(followUp.quantity, item) : BLANK),
+        ...(followUp && !blank ? packDraft(followUp.quantity, item) : BLANK),
         unitCostText: "",
       })),
     ]);
@@ -749,6 +751,49 @@ export function ReceiveDeliverySheet({
     setConfirmBypassOpenOrders(false);
     setOpKey(createOperationKey("recv"));
   }
+
+  function changeMode(next: "po" | "direct") {
+    setMode(next);
+    setError("");
+    setDuplicateConflict(null);
+    setServerOpenOrderMatches(null);
+    setConfirmBypassOpenOrders(false);
+    setOpKey(createOperationKey("recv"));
+  }
+
+  const scan = useReceiveScan({
+    branchId,
+    mode,
+    selectedOrderId,
+    orderDetail,
+    fixedOrder: Boolean(initialOrderId),
+    allowDirectReceipt,
+    lineIds: directLines.map((line) => line.variantId),
+    saving,
+    mark: () => {
+      const before = {
+        acceptedByLine, rejectedByLine, sheetNumbered, poLineErrors, directLines, directLineErrors, serverOpenOrderMatches,
+        confirmBypassOpenOrders, heldLines, invoiceTotalText, invoiceTotalError, opKey,
+      };
+      return () => {
+        setAcceptedByLine(before.acceptedByLine);
+        setRejectedByLine(before.rejectedByLine);
+        setSheetNumbered(before.sheetNumbered);
+        setPoLineErrors(before.poLineErrors);
+        setDirectLines(before.directLines);
+        setDirectLineErrors(before.directLineErrors);
+        setServerOpenOrderMatches(before.serverOpenOrderMatches);
+        setConfirmBypassOpenOrders(before.confirmBypassOpenOrders);
+        setHeldLines(before.heldLines);
+        setInvoiceTotalText(before.invoiceTotalText);
+        setInvoiceTotalError(before.invoiceTotalError);
+        setOpKey(before.opKey);
+      };
+    },
+    switchToOrder: switchToMatchedOrder,
+    receiveWithoutOrder: () => changeMode("direct"),
+    addLine: (row) => addDirectItems([row], true),
+  });
 
   const matchedOrderIdSet = useMemo(
     () => new Set(proactiveOpenOrderMatches.map((m) => m.orderId)),
@@ -788,6 +833,9 @@ export function ReceiveDeliverySheet({
           submitDisabled={selfReceiptBlocked}
           footerSummary={totalHeld > 0 ? t("receive.held", { count: totalHeld }) : undefined}
         >
+          {scan.marker}
+          {scan.field}
+
           {followUp ? (
             <Callout tone="info" title="Linked correction follow-up">
               Select the single actual item received and enter exactly <strong>{followUp.quantity}</strong> accepted units.
@@ -804,12 +852,8 @@ export function ReceiveDeliverySheet({
               label="Receiving path"
               value={mode}
               onChange={(next) => {
-                setMode(next);
-                setError("");
-                setDuplicateConflict(null);
-                setServerOpenOrderMatches(null);
-                setConfirmBypassOpenOrders(false);
-                setOpKey(createOperationKey("recv"));
+                scan.drop();
+                changeMode(next);
               }}
               options={[
                 { value: "po", label: "Receive against an open order", hint: "Links receipt and updates On order" },
@@ -856,7 +900,7 @@ export function ReceiveDeliverySheet({
               trackedVariantIds={trackedVariantIds}
               poLineErrors={poLineErrors}
               eligibleHoldsByLine={eligibleHoldsByLine}
-              onSelectOrder={switchToMatchedOrder}
+              onSelectOrder={(orderId) => { scan.drop(); switchToMatchedOrder(orderId); }}
               onAcceptStaleOrder={() => {
                 if (!orderDetail) return;
                 // Compare each line's pinned due with the new revision; keep typed values and flag any that now exceed it.
@@ -960,7 +1004,7 @@ export function ReceiveDeliverySheet({
                 setDirectLineErrors((curr) => curr[variantId]?.lotExpiry ? { ...curr, [variantId]: { ...curr[variantId], lotExpiry: undefined } } : curr);
                 setOpKey(createOperationKey("recv"));
               }}
-              onSwitchToOrder={switchToMatchedOrder}
+              onSwitchToOrder={(orderId) => { scan.drop(); switchToMatchedOrder(orderId); }}
               onConfirmBypassChange={(checked) => { setConfirmBypassOpenOrders(checked); setOpKey(createOperationKey("recv")); }}
             />
           )}
@@ -1018,7 +1062,7 @@ export function ReceiveDeliverySheet({
           title={followUp ? "Select the actual item received" : "Add items to direct receipt"}
           {...(followUp
             ? { onSelect: (item: BalancePickerRow) => addDirectItems([item]) }
-            : { onSelectMany: addDirectItems })}
+            : { onSelectMany: (items: BalancePickerRow[]) => addDirectItems(items) })}
         />
 
         <StockVariantPickerDialog
