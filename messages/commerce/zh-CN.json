@@ -1645,6 +1645,7 @@
           "bulkAll": "全部 {count}",
           "bulkOpen": "选择原因",
           "bulkSaved": "已为 {count, plural, other {# 行}}保存原因。",
+          "bulkNone": "这些行都不需要原因。",
           "bulkRefused": "期间有 {count, plural, other {# 行}}发生变化。请检查后再选择原因。",
           "waitingRecount": "复盘结果回来后可再次批准。",
           "approve": "批准并调整库存",

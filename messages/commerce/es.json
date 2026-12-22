@@ -1645,6 +1645,7 @@
           "bulkAll": "Todas: {count}",
           "bulkOpen": "Elegir motivo",
           "bulkSaved": "Motivo guardado para {count, plural, one {# línea} other {# líneas}}.",
+          "bulkNone": "Ninguna de esas líneas necesitaba un motivo.",
           "bulkRefused": "{count, plural, one {# línea cambió mientras tanto. Revísala y elige su motivo.} other {# líneas cambiaron mientras tanto. Revísalas y elige sus motivos.}}",
           "waitingRecount": "Podrás aprobar de nuevo cuando vuelva el recuento repetido.",
           "approve": "Aprobar y ajustar stock",

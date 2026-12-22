@@ -1645,6 +1645,7 @@
           "bulkAll": "すべて · {count}",
           "bulkOpen": "理由を選ぶ",
           "bulkSaved": "{count, plural, other {#行}}の理由を保存しました。",
+          "bulkNone": "理由が必要な行はありませんでした。",
           "bulkRefused": "その間に{count, plural, other {#行}}が変更されました。確認してから理由を選んでください。",
           "waitingRecount": "再カウントが戻ると、再び承認できます。",
           "approve": "承認して在庫を調整",

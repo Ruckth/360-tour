@@ -1645,6 +1645,7 @@
           "bulkAll": "Toutes : {count}",
           "bulkOpen": "Choisir un motif",
           "bulkSaved": "Motif enregistré pour {count, plural, one {# ligne} other {# lignes}}.",
+          "bulkNone": "Aucune de ces lignes n’avait besoin d’un motif.",
           "bulkRefused": "{count, plural, one {# ligne a changé entre-temps. Vérifiez-la, puis choisissez son motif.} other {# lignes ont changé entre-temps. Vérifiez-les, puis choisissez leurs motifs.}}",
           "waitingRecount": "L'approbation rouvrira au retour du recomptage.",
           "approve": "Approuver et ajuster le stock",

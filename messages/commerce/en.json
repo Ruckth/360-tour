@@ -1645,6 +1645,7 @@
           "bulkAll": "All {count}",
           "bulkOpen": "Choose a reason",
           "bulkSaved": "Reason saved for {count, plural, one {# line} other {# lines}}.",
+          "bulkNone": "None of those lines needed a reason.",
           "bulkRefused": "{count, plural, one {# line changed meanwhile. Check it, then choose its reason.} other {# lines changed meanwhile. Check them, then choose their reasons.}}",
           "waitingRecount": "Approve opens again when the recount comes back.",
           "approve": "Approve and adjust stock",

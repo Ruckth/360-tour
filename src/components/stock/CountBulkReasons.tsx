@@ -56,7 +56,8 @@ export function useBulkReasons({ branchId, sessionId, rows, totals, complete, se
   const convex = useConvex();
   const setCountReasons = useMutation(api.commerce.stockCount.setCountReasons);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ saved: number; refused: number; error?: unknown } | null>(null);
+  // `none`: no line was left for the reason, which only shows once the pages not loaded yet have been read.
+  const [result, setResult] = useState<{ saved: number; refused: number; none?: boolean; error?: unknown } | null>(null);
   const lines = selected.length ? selected : linesWithoutReason(rows, complete);
   const known = selected.length > 0 || complete;
   // Lines still to load may go either way, so until then the reasons follow the round's totals.
@@ -86,8 +87,13 @@ export function useBulkReasons({ branchId, sessionId, rows, totals, complete, se
     setResult(null);
     try {
       const target = known ? lines : linesWithoutReason(await everyLine(), true);
+      const wanted = target.filter(inScope(scope));
+      if (!wanted.length) {
+        setResult({ saved: 0, refused: 0, none: true });
+        return true;
+      }
       const done = await saveReasons(
-        reasonEntries(target.filter(inScope(scope)), reason, note),
+        reasonEntries(wanted, reason, note),
         (entries) => setCountReasons({ branchId, sessionId, entries }),
       );
       setResult({ saved: done.saved.length, refused: done.refused.length, error: done.error });
@@ -214,6 +220,7 @@ export function BulkReasonResult({ t, bulk, focusRef }: { t: CountCopy; bulk: Bu
     <p ref={focusRef} tabIndex={-1} role="status" className={cn("text-sm outline-none", !result && !busy && "sr-only")} data-testid="count-bulk-result">
       {busy ? <span className="text-muted-foreground">{t("save.saving")}</span> : null}
       {result?.saved ? <span>{t("review.bulkSaved", { count: result.saved })} </span> : null}
+      {result?.none ? <span>{t("review.bulkNone")}</span> : null}
       {result?.refused ? <span className="text-destructive">{t("review.bulkRefused", { count: result.refused })} </span> : null}
       {result?.error === undefined ? null : <span className="text-destructive">{countError(t, result.error).text}</span>}
     </p>

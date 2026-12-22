@@ -1645,6 +1645,7 @@
           "bulkAll": "Alle {count}",
           "bulkOpen": "Grund wählen",
           "bulkSaved": "Grund für {count, plural, one {# Zeile} other {# Zeilen}} gespeichert.",
+          "bulkNone": "Keine dieser Zeilen brauchte einen Grund.",
           "bulkRefused": "{count, plural, one {# Zeile hat sich inzwischen geändert. Prüfen Sie sie und wählen Sie dann den Grund.} other {# Zeilen haben sich inzwischen geändert. Prüfen Sie sie und wählen Sie dann die Gründe.}}",
           "waitingRecount": "Die Freigabe ist wieder möglich, wenn die Nachzählung zurückkommt.",
           "approve": "Freigeben und Bestand anpassen",

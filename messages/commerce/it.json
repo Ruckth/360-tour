@@ -1645,6 +1645,7 @@
           "bulkAll": "Tutte: {count}",
           "bulkOpen": "Scegli un motivo",
           "bulkSaved": "Motivo salvato per {count, plural, one {# riga} other {# righe}}.",
+          "bulkNone": "Nessuna di quelle righe richiedeva un motivo.",
           "bulkRefused": "{count, plural, one {# riga è cambiata nel frattempo. Controllala, poi scegli il motivo.} other {# righe sono cambiate nel frattempo. Controllale, poi scegli i motivi.}}",
           "waitingRecount": "L'approvazione torna disponibile quando rientra il riconteggio.",
           "approve": "Approva e rettifica le giacenze",

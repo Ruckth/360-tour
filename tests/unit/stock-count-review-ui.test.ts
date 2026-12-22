@@ -359,6 +359,15 @@ describe("review (lead)", () => {
         .toEqual([scrub._id, singha._id, later[0]._id]);
     });
 
+    it("says so when every line a reason would go to already has one", async () => {
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 1 }), [sheets]);
+      query(count.countReviewLines, () => ({ page: [sheets, { ...scrub, reasonCode: "damaged" }, reviewLine("Robe", { diff: 3 })], isDone: true, continueCursor: "" }));
+      await click(chip("Short", "expired"));
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      expect(result()).toBe("None of those lines needed a reason.");
+    });
+
     it("says why nothing was saved once the round left review", async () => {
       await showReview({}, review({}, { missingReasons: 2 }), [scrub, singha]);
       mutation(count.setCountReasons).mockRejectedValue(refusal("COUNT_NOT_IN_REVIEW"));
@@ -401,6 +410,19 @@ describe("review (lead)", () => {
       expect(mock.loadMore).toHaveBeenCalledWith(25);
       mock.more.clear();
       await showReview({}, review({}, { missingReasons: 1 }), [sheets, { ...scrub, reasonCode: "damaged" }, singha]);
+      expect(focused()).toBe(singha.label);
+    });
+
+    it("doesn't stop at a lot line while later pages could still net it to zero", async () => {
+      const lotA = reviewLine("Serum", { variantId: "serum", lotId: "l1", diff: -2 });
+      const lotB = reviewLine("Serum", { variantId: "serum", lotId: "l2", diff: 2 });
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 1 }), [lotA]);
+      await click(button("1 without a reason")!);
+      expect(focused()).toBeNull();
+      expect(mock.loadMore).toHaveBeenCalledWith(25);
+      mock.more.clear();
+      await showReview({}, review({}, { missingReasons: 1 }), [lotA, lotB, singha]);
       expect(focused()).toBe(singha.label);
     });
 

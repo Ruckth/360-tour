@@ -22,7 +22,9 @@ export function useNextMissingReason({ lines, complete, canLoad, load }: {
   const seek = useCallback(() => {
     if (!seeking.current) return;
     const now = latest.current;
-    const missing = linesWithoutReason(now.lines, now.complete).filter((line) => !line.reasonCode);
+    const missing = linesWithoutReason(now.lines, now.complete)
+      // Whether a lot line needs one shows only with every line here, as its item's other lots may net it to zero.
+      .filter((line) => now.complete || !(line.lotId || line.foundLot));
     const from = now.lines.findIndex((line) => line._id === last.current);
     const next = missing.find((line) => now.lines.indexOf(line) > from) ?? (now.complete ? missing[0] : undefined);
     if (next) {
@@ -38,7 +40,7 @@ export function useNextMissingReason({ lines, complete, canLoad, load }: {
     }
   }, []);
 
-  useEffect(seek, [seek, lines.length, canLoad]);
+  useEffect(seek, [seek, lines.length, canLoad, complete]);
 
   return useCallback(() => {
     seeking.current = true;
