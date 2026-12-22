@@ -30,11 +30,11 @@ export const TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'list_services',
-      description: 'Browse active resort services. With no filters, returns categories first. Pass an exact category from that result, or query a service name, to get up to five services with current prices and a See all link.',
+      description: 'Browse active resort services. Search with English terms for all guest languages. With no filters, returns categories first. Pass an exact category from that result, or query a service name, to get up to five services with current prices and a See all link.',
       parameters: {
         type: 'object', properties: {
           category: { type: 'string', description: 'Exact category from list_services, such as Wellness' },
-          query: { type: 'string', description: 'Service name search, such as massage or yoga' },
+          query: { type: 'string', description: 'Service name search in English, such as massage or yoga; translate the guest\'s words first' },
           limit: { type: 'integer', minimum: 1, maximum: 5, description: 'Number of suggestions (default 5)' }
         }
       }

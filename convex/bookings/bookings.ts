@@ -9,7 +9,7 @@ import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
 import { writeBooking } from './private/money';
 import { bookingsByPhone } from './private/bookingPhone';
-import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource } from './private/bookingWrites';
+import { createBookingRecord, guestStayRefusal, loadProperty, quoteBookableStay, type BookingSource } from './private/bookingWrites';
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
@@ -352,6 +352,16 @@ async function prepareChatBookingRecord(ctx: MutationCtx, args: PrepareChatBooki
 		unpaidHoldMinutes: policy.newStayHoldMinutes
 	};
 }
+
+/** A ranged villa gets a booking link, not a proposal: refuse it for the same reasons a proposal would be. */
+export const checkChatRangedStay = internalQuery({
+	args: { propertySlug: v.string(), checkIn: v.string(), checkOut: v.string(), guests: v.number() },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		await quoteBookableStay(ctx, args);
+		return null;
+	}
+});
 
 export const prepareChatBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator),

@@ -40,16 +40,14 @@ export async function checkAvailability(ctx: ActionCtx, fnArgs: ToolArgs, proper
   const checkOut = String(fnArgs.checkOut);
 
   const nights = assertStayDates(checkIn, checkOut);
-  const available = await ctx.runQuery(api.bookings.calendar.availability.isAvailable, {
-    propertyId: property._id,
-    checkIn,
-    checkOut
-  });
+  const [available, ota] = await Promise.all([
+    ctx.runQuery(api.bookings.calendar.availability.isAvailable, { propertyId: property._id, checkIn, checkOut }),
+    property.rangedPrice ? [] : ownerOtaQuotes(ctx, property.slug, nights)
+  ]);
 
   const range = rangedStay(property, nights);
   if (range) return humanToolResult({ property: property.name, checkIn, checkOut, nights, available, range, currency: property.currency });
   const quote = calculateDirectQuote(property, nights);
-  const ota = await ownerOtaQuotes(ctx, property.slug, nights);
 
   return humanToolResult({
     property: property.name,

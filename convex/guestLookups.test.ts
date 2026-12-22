@@ -194,3 +194,25 @@ describe('get_my_bookings money', () => {
     expect(result.services).toEqual([]);
   });
 });
+
+describe('smaller tool fixes', () => {
+  const guest = { guests: 2, guestName: 'Rugby' };
+
+  it('gives a range villa no booking link for taken dates, with the same refusal as a fixed villa', async () => {
+    const { t, call, ranged } = await setup();
+    const free = await call('prepare_booking', { propertySlug: 'ranged-villa', checkIn, checkOut, ...guest });
+    expect(free.bookingUrl).toContain('unit=ranged-villa');
+    await t.run(ctx => ctx.db.insert('availability', { propertyId: ranged, date: checkIn, status: 'blocked', source: 'manual' }));
+    const taken = await call('prepare_booking', { propertySlug: 'ranged-villa', checkIn, checkOut, ...guest });
+    const fixed = await call('prepare_booking', { propertySlug: 'blocked-villa', checkIn, checkOut, ...guest });
+    expect(taken).toEqual(fixed);
+    expect(taken).toMatchObject({ ok: false, code: 'TOOL_FAILED' });
+    expect(taken.bookingUrl).toBeUndefined();
+  });
+
+  it('says what a rejected argument should look like', async () => {
+    const { call } = await setup();
+    expect((await call('prepare_service_booking', { action: 'delete' })).error).toBe('Invalid action: expected one of add, change, remove, review');
+    expect((await call('check_service_availability', { serviceSlug: 'chef', date: checkIn, time: '7pm' })).error).toBe('Invalid time: expected HH:mm');
+  });
+});
