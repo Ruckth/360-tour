@@ -8,7 +8,7 @@ import { ChoiceGroup, EditorSheet, FieldError, NumberField, SheetForm } from "@/
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
+import { ADJUST_REMOVE_REASONS, createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { useOpeningGuard } from "./use-opening-guard";
 
@@ -18,7 +18,6 @@ export type WrittenOffLot = FunctionReturnType<typeof api.commerce.stockLots.wri
 /** The lot as the table shows it. `available` is 0 for an expired lot, so free units come from the other three. */
 export type LotToWriteOff = { lotId: Id<"stockLots">; onHand: number; reserved: number; assigned: number; revision: number };
 
-const REASONS: readonly Reason[] = ["damaged", "expired", "lost", "other"];
 export const freeLotUnits = (lot: LotToWriteOff) => Math.max(0, lot.onHand - lot.reserved - (lot.assigned || 0));
 
 /** Takes units of one lot out of stock: how many, why, one button. The reason is never picked for them. */
@@ -102,7 +101,7 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
           {reviewed.onHand > free ? <p className="text-xs text-muted-foreground">{t("off.heldStay")}</p> : null}
         </div>
         <ChoiceGroup<Reason | ""> name="lot-off-reason" label={t("why")} value={reason} onChange={setReason} columns="grid-cols-2"
-          options={REASONS.map((value) => ({ value, label: reasons(value) }))} />
+          options={ADJUST_REMOVE_REASONS.map(({ code }) => ({ value: code, label: reasons(code) }))} />
         {reason === "other" ? (
           <div className="grid gap-1.5">
             <Label htmlFor="lot-off-text">{t("whatHappened")}</Label>
