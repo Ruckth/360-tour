@@ -261,6 +261,24 @@ export function ReceiveDeliverySheet({
     }
     return next;
   }
+  /** A line still showing what the sheet filled in follows the new due quantity; a number the person typed stays. */
+  function refillUntouched() {
+    const untouched = new Set(Object.keys(filledIn ?? {}).filter((id) => !packTextChanged(acceptedByLine[id] ?? BLANK, filledIn?.[id] ?? BLANK)));
+    const due = dueQuantities();
+    const refill = (current: Record<string, PackText>) => {
+      const next = { ...current };
+      for (const id of untouched) {
+        if (due[id]) next[id] = due[id];
+        else delete next[id];
+      }
+      return next;
+    };
+    if (untouched.size) {
+      setFilledIn((current) => current && refill(current));
+      setAcceptedByLine(refill);
+    }
+    return untouched;
+  }
   const selfReceiptBlocked = mode === "po" && Boolean(orderDetail?.selfReceiptBlocked);
   if (initialOrderId && !followUp && !undercount && !filledIn && orderDetail && !selfReceiptBlocked) {
     const due = dueQuantities();
@@ -839,6 +857,7 @@ export function ReceiveDeliverySheet({
               onAcceptStaleOrder={() => {
                 if (!orderDetail) return;
                 // Compare each line's pinned due with the new revision; keep typed values and flag any that now exceed it.
+                const refilled = refillUntouched();
                 const pinned = reviewedOrder?.dueByLine ?? {};
                 const changes = orderDetail.lines
                   .filter((line) => pinned[line._id] !== undefined && pinned[line._id] !== line.due)
@@ -849,7 +868,7 @@ export function ReceiveDeliverySheet({
                 let firstExceeding: string | undefined;
                 for (const change of changes) {
                   const line = orderDetail.lines.find((row) => row._id === change.lineId)!;
-                  const typed = acceptedUnits(line);
+                  const typed = refilled.has(line._id) ? 0 : acceptedUnits(line);
                   if (typed > change.after) {
                     const after = formatPackQuantity(change.after, line);
                     errors[change.lineId] = { accepted: `Due changed ${formatPackQuantity(change.before, line)} → ${after}. Enter ${after} or less, or hold the excess.` };

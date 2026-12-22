@@ -185,6 +185,39 @@ describe("receive from the order row", () => {
     clock.mockRestore();
   });
 
+  // A colleague receives part of the order while the sheet is open.
+  const afterColleague = async (before: ReturnType<typeof orderLine>[], after: ReturnType<typeof orderLine>[], typed: Record<string, string> = {}) => {
+    query(api.commerce.purchasing.order, orderDetail("1", before, { overReceiptTolerancePct: 25 }));
+    const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
+    await render(sheet());
+    for (const [id, value] of Object.entries(typed)) await type(`po-acc-${id}`, value);
+    query(api.commerce.purchasing.order, orderDetail("1", after, { overReceiptTolerancePct: 25, order: { revision: 2 } }));
+    await render(sheet());
+    await click("Review updated order");
+    return receive;
+  };
+
+  it("sends the new due quantity for lines it filled in, a typed number as typed, and nothing for a line no longer due", async () => {
+    const receive = await afterColleague(
+      [orderLine("a", 10), orderLine("b", 4), orderLine("c", 6)],
+      [orderLine("a", 8, { ordered: 10, accepted: 2 }), orderLine("b", 4), orderLine("c", 0, { ordered: 6, accepted: 6 })],
+      { b: "3" },
+    );
+    expect([field("po-acc-a").value, field("po-acc-b").value]).toEqual(["8", "3"]);
+    expect(submitButton()?.textContent).toBe("Receive 11 units");
+    await click("Receive 11 units");
+    expect(receive.mock.calls[0][0].lines).toEqual([{ orderLineId: "a", accepted: 8 }, { orderLineId: "b", accepted: 3 }]);
+  });
+
+  it("keeps a typed number that no longer fits and checks it against the new limit", async () => {
+    const receive = await afterColleague([orderLine("a", 10)], [orderLine("a", 4, { ordered: 10, accepted: 6 })], { a: "9" });
+    expect(field("po-acc-a").value).toBe("9");
+    expect(text()).toContain("Due changed 10 piece → 4 piece.");
+    await click("Receive 9 units");
+    expect(receive).not.toHaveBeenCalled();
+    expect(text()).toContain("At most 6 piece (4 piece due + 2 piece tolerance).");
+  });
+
   it("clears every quantity in one tap, and a sheet nobody typed in closes without asking", async () => {
     query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24)]));
     const onClose = vi.fn();
