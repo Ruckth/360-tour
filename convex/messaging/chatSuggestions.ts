@@ -1,7 +1,6 @@
-import { chatSuggestionsNextForSessionResult, chatSuggestionsMarkShownResult, chatSuggestionsMarkClickedResult } from './validators';
+import { chatSuggestionsNextForSessionResult, chatSuggestionsMarkShownResult, chatSuggestionsMarkClickedResult, suggestionKeyValidator } from './validators';
 import { ConvexError, v } from 'convex/values';
 import { guestMutation, guestQuery } from '../auth/model';
-import { STATIC_SUGGESTION_KEYS } from '../shared/chatSuggestions';
 
 const DEFAULT_LIMIT = 2;
 
@@ -9,7 +8,7 @@ const SCORE_ORDERED_CANDIDATE_SCAN_LIMIT = 100;
 
 const staticSuggestionRefValidator = v.object({
 	source: v.literal('static'),
-	suggestionId: v.union(...STATIC_SUGGESTION_KEYS.map(key => v.literal(key)))
+	suggestionId: suggestionKeyValidator
 });
 
 export const nextForSession = guestQuery({
@@ -17,7 +16,7 @@ export const nextForSession = guestQuery({
 	args: {
 		sessionId: v.id('conversations'),
 		guestToken: v.optional(v.string()),
-		candidateSuggestionIds: v.array(v.union(...STATIC_SUGGESTION_KEYS.map(key => v.literal(key)))),
+		candidateSuggestionIds: v.array(suggestionKeyValidator),
 		limit: v.optional(v.number())
 	},
 	handler: async (ctx, args) => {

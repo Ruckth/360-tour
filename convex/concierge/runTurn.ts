@@ -8,6 +8,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { generateConciergeReply, withReplyOutcome, type ConciergeReply, type ConciergeThought, type GenerateConciergeReplyArgs } from './generation';
 import { checkingDraft } from './staffDraft';
+import { tappedAnswer } from './quickAnswer';
 import { committedReply, proposalReply, toolFailureReply } from '../shared/conciergeCopy';
 import { presentStoredToolResult, storedProposalIsCurrent } from './tools/presentation';
 import { localizedGreetingReply } from '../shared/conciergeCopy';
@@ -89,6 +90,8 @@ async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
       return done({ response: toolFailureReply(event.messageText ?? ''), model: 'tool_recovery', outcome: 'needs_staff' });
     }
     if (event.eventType === 'follow') return done({ response: localizedGreetingReply(locale), model: 'follow', outcome: 'answered' });
+    const tapped = await tappedAnswer(ctx, event);
+    if (tapped) return done(tapped);
     const thought = await earlyDraft(ctx, args, event.draft);
     return done(withReplyOutcome(await generateConciergeReply(ctx, { ...turnArgs(event, session, burstText), durableTurn: args, ...(thought ? { thought } : {}) }, session)));
 }

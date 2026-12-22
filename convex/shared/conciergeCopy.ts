@@ -97,8 +97,9 @@ export function detectReplyLocale(text?: string) {
 }
 
 /**
- * LINE presentation helpers. Saved and coded answers are retired: every typed question and
- * every postback goes to the shared concierge (src/lib/chat/messaging-reply.ts). What remains
+ * LINE presentation helpers. Saved and coded answers are retired: every typed question goes to the
+ * shared concierge (convex/concierge/runTurn.ts). A tapped menu question may be answered from current
+ * villa records and Settings without the AI (./quickAnswers); every other postback is a concierge turn. What remains
  * here is policy-free presentation copy: the quick-reply menu, the follow greeting, and the
  * timeout/unknown fallbacks. Nothing here may state prices, discounts, cancellation, pickup or
  * other business policies; those come from current records through the concierge's tools.

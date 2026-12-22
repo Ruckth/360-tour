@@ -11,7 +11,7 @@ import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, reconcile, scheduleNext } from './pipeline';
 import { awaitingGuestYes, burstLocale, handOverToLateLines, lateRegenerateOn, turnOwnership } from './burst';
 import { draftFits } from './earlyDraft';
-import { runTurnHandler } from '../concierge/model';
+import { replyTimingLogLine, runTurnHandler } from '../concierge/model';
 import { fetchChannelProfile } from './channels/profile';
 import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
 import { withMessagingImages } from './channels/images';
@@ -442,6 +442,13 @@ export const run = internalAction({
     const claimed: Doc<'channelEvents'> | null = await ctx.runMutation(internal.messaging.worker.claim, { eventId, token: claimToken });
     if (!claimed) return;
     let event = claimed;
+    const claimedAt = Date.now();
+    let preparedAt = claimedAt;
+    const logTiming = () => {
+      if (event.arrivedAt === undefined) return;
+      console.info(replyTimingLogLine({ turnId: event.eventKey, channel: event.channel, model: event.responseModel, outcome: event.responseOutcome, draft: claimed.draft?.state,
+        arrivedAt: event.arrivedAt, claimedAt, preparedAt, sentAt: Date.now(), attempts: event.attempts ?? 1, coalesced: event.coalescedCount ?? 0 }));
+    };
     const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
     let loading: Promise<boolean> | undefined;
     const loadingController = new AbortController();
@@ -501,12 +508,15 @@ export const run = internalAction({
           if (first && again) loading = Promise.all([first, again]).then(([started]) => started);
         });
         if (!result) return;
+        preparedAt = Date.now();
         event.responseText = result.response;
+        event.responseModel = result.model;
+        event.responseOutcome = result.outcome;
         event.responseCardJson = result.card ? JSON.stringify(result.card) : undefined;
       }
       if (maintenancePaused()) return;
       if (event.channel === 'web') {
-        await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
+        if (await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken })) logTiming();
         return;
       }
       // A lagging loading request must not delay the reply or start after dispatch.
@@ -524,6 +534,7 @@ export const run = internalAction({
           claimToken,
           ...(result.providerMessageIds?.length ? { providerMessageIds: result.providerMessageIds } : {}),
         });
+        logTiming();
       } else {
         await ctx.runMutation(internal.messaging.worker.fail, {
           eventId,

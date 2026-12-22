@@ -101,5 +101,11 @@ export function useGuestSession(propertySlug: string | undefined, open: boolean,
     if (!invalidGuest(error)) return false;
     await restartSession(); return true;
   }, [restartSession]);
-  return { credentials, ready, error, ensureSession, restartSession, recoverInvalidSession };
+  /** The session this page already opened, if any. The server checks its token on every call, so a message need not wait for a touch. */
+  const openSession = useCallback((): GuestCredentials | null => {
+    if (!ready || error || !credentials || (handoffToken && claimed.current !== handoffToken)) return null;
+    const guestToken = getStoredGuestToken(credentials.sessionId);
+    return guestToken ? { sessionId: credentials.sessionId, guestToken } : null;
+  }, [credentials, error, handoffToken, ready]);
+  return { credentials, ready, error, openSession, ensureSession, restartSession, recoverInvalidSession };
 }

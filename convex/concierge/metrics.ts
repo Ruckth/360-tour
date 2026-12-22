@@ -169,6 +169,25 @@ export function conciergeTurnLogLine(input: {
   return scrubValue(JSON.stringify(serializeConciergeTurnLog(input)));
 }
 
+/**
+ * How long the guest waited for one reply, from their (newest) line to the answer sent: waiting for more lines and
+ * for the turn, working it out, and sending it. Counts and names only.
+ */
+export function replyTimingLogLine(input: {
+  turnId: string; channel: string; model?: string; outcome?: string; draft?: string;
+  arrivedAt: number; claimedAt: number; preparedAt: number; sentAt: number; attempts: number; coalesced: number;
+}): string {
+  const span = (from: number, to: number) => Math.max(0, Math.round(to - from));
+  return scrubValue(JSON.stringify({
+    event: "reply_timing", turnId: sanitizeName(input.turnId), channel: sanitizeName(input.channel),
+    ...(input.model ? { model: sanitizeName(input.model) } : {}), ...(input.outcome ? { outcome: sanitizeName(input.outcome) } : {}),
+    ...(input.draft ? { draft: sanitizeName(input.draft) } : {}),
+    waitMs: span(input.arrivedAt, input.claimedAt), generateMs: span(input.claimedAt, input.preparedAt),
+    deliverMs: span(input.preparedAt, input.sentAt), totalMs: span(input.arrivedAt, input.sentAt),
+    attempts: input.attempts, coalesced: input.coalesced,
+  }));
+}
+
 /** Emit exactly one structured console line for the turn. */
 export function emitConciergeTurnLog(input: {
   metrics: TurnMetrics;
