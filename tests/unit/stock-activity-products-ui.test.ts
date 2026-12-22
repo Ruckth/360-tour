@@ -325,7 +325,7 @@ describe("Products", () => {
     await show();
     await menu("Archive");
     expect(text()).toContain("A delivery of it is held for a decision at a branch.");
-    expect(text()).toContain("A purchase request for it is waiting for approval or an order.");
+    expect(text()).toContain("A purchase request for it is still a draft, waiting for approval or not ordered yet.");
     expect(text()).not.toContain("at another branch");
   });
 

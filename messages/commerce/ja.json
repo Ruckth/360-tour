@@ -2338,7 +2338,7 @@
         "archiveHeld": "お客様用に確保されている在庫があります。",
         "archiveElsewhere": "他の支店に在庫や未入荷の発注があるか、支店間で移動中の可能性があります。",
         "archiveDeliveryHeld": "この商品の入荷が、ある支店で判断待ちになっています。",
-        "archiveRequested": "この商品の購入依頼が、承認または発注を待っています。",
+        "archiveRequested": "この商品の購入依頼が、下書き、承認待ち、または未発注のままです。",
         "archiveUnissued": "未発行の発注、または未送付の移動にこの商品が含まれています。",
         "archiveCounting": "まだ開いている棚卸にこの商品が含まれています。",
         "archiveUnchecked": "履歴が多すぎて確認しきれないため、先に確認しています。",

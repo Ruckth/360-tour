@@ -605,6 +605,9 @@ const ARCHIVE_TRANSFERS = 10;
 /** Draft-phase orders and draft transfers, at all branches together, whose lines are read before the archive asks. */
 const ARCHIVE_DRAFTS = 12;
 
+/** A request in one of these can still be sent or approved. An approved one waits while units are left to order. */
+const UNSETTLED_REQUESTS: ReadonlySet<Doc<'purchaseRequestLines'>['requestStatus']> = new Set(['draft', 'needs_changes', 'awaiting_approval']);
+
 /** The product's variants at every branch, since products are shared by all of them; null when too many to check. */
 async function productPlaces(ctx: QueryCtx, productId: Id<'products'>) {
   const [variants, branches] = await Promise.all([
@@ -645,8 +648,8 @@ async function productInUse(ctx: QueryCtx, productId: Id<'products'>): Promise<b
 
 /**
  * Work still waiting on the product at any branch: a delivery held for a decision, a purchase request still to be
- * approved or ordered, or an open count that can still put units on it. `unchecked` means there is too much to check,
- * and `waiting` is then true as well.
+ * sent, approved or ordered, or an open count that can still put units on it. `unchecked` means there is too much to
+ * check, and `waiting` is then true as well.
  */
 async function productWaiting(ctx: QueryCtx, productId: Id<'products'>) {
   const scope = await productPlaces(ctx, productId);
@@ -659,7 +662,7 @@ async function productWaiting(ctx: QueryCtx, productId: Id<'products'>) {
     anyOpenCountHolds(ctx, scope.variants.map(variant => variant._id)),
   ]);
   const heldDelivery = deliveries.some(Boolean);
-  const requested = requests.some(lines => lines.some(line => line.requestStatus === 'awaiting_approval' || availableApproval(line) > 0));
+  const requested = requests.some(lines => lines.some(line => UNSETTLED_REQUESTS.has(line.requestStatus) || availableApproval(line) > 0));
   // More request lines than one read takes: an older one could still be waiting.
   const unchecked = !requested && requests.some(lines => lines.length > ARCHIVE_PLACES);
   return { waiting: heldDelivery || requested || counting || unchecked, heldDelivery, requested, counting, unchecked };

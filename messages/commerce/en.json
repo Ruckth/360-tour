@@ -2338,7 +2338,7 @@
         "archiveHeld": "Some units are held for customers.",
         "archiveElsewhere": "It may still have stock or open orders at another branch, or be on its way between branches.",
         "archiveDeliveryHeld": "A delivery of it is held for a decision at a branch.",
-        "archiveRequested": "A purchase request for it is waiting for approval or an order.",
+        "archiveRequested": "A purchase request for it is still a draft, waiting for approval or not ordered yet.",
         "archiveUnissued": "An order not yet issued, or a transfer not yet sent, includes it.",
         "archiveCounting": "A stock count that is still open includes it.",
         "archiveUnchecked": "There’s too much history to check, so we’re asking first.",

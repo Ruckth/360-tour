@@ -2338,7 +2338,7 @@
         "archiveHeld": "Einige Einheiten sind für Kunden reserviert.",
         "archiveElsewhere": "In einer anderen Filiale kann es noch Bestand oder offene Bestellungen geben, oder es ist zwischen Filialen unterwegs.",
         "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
-        "archiveRequested": "Eine Bedarfsanforderung dafür wartet auf Freigabe oder Bestellung.",
+        "archiveRequested": "Eine Bedarfsanforderung dafür ist noch ein Entwurf, wartet auf Freigabe oder ist noch nicht bestellt.",
         "archiveUnissued": "Eine noch nicht ausgegebene Bestellung oder noch nicht gesendete Umlagerung enthält es.",
         "archiveCounting": "Eine noch offene Inventur umfasst es.",
         "archiveUnchecked": "Der Verlauf ist zu umfangreich, um ihn zu prüfen, daher fragen wir nach.",

@@ -208,6 +208,9 @@ const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
   'a delivery held for a decision': f => heldDelivery(f, 'open'),
   'a delivery held at another branch': f => heldDelivery(f, 'open', f.otherBranchId),
   'a request waiting for approval': f => requestLine(f, 'awaiting_approval', 0, 0),
+  // Sending either of these later would fail on the archived item.
+  'a draft request': f => requestLine(f, 'draft', 0, 0),
+  'a request sent back for changes, at another branch': f => requestLine(f, 'needs_changes', 0, 0, f.otherBranchId),
   'an approved request not ordered yet, at another branch': f => requestLine(f, 'approved', 4, 3, f.otherBranchId),
   'more request lines than one check reads': async f => { for (let i = 0; i < 101; i++) await requestLine(f, 'closed', 0, 0); },
   'units on the way between branches': f => transfer(f, 'inTransit'),
@@ -237,7 +240,7 @@ it('does not ask about a request or held delivery that is finished with', async 
   await heldDelivery(f, 'declined');
   await requestLine(f, 'approved', 4, 4);
   await requestLine(f, 'approved', 0, 0);
-  for (const status of ['draft', 'needs_changes', 'declined', 'closed', 'deleted'] as const) await requestLine(f, status, 4, 0);
+  for (const status of ['declined', 'closed', 'deleted'] as const) await requestLine(f, status, 4, 0);
   await draftOrder(f, 'deleted');
   await transfer(f, 'cancelled');
   for (let i = 0; i < 12; i++) await draftOrder(f, 'draft', f.branchId, false);

@@ -2338,7 +2338,7 @@
         "archiveHeld": "Alcune unità sono riservate a clienti.",
         "archiveElsewhere": "Potrebbe avere stock o ordini aperti in un’altra filiale, o essere in viaggio tra filiali.",
         "archiveDeliveryHeld": "Una sua consegna è in attesa di una decisione in una filiale.",
-        "archiveRequested": "Una sua richiesta di acquisto attende l’approvazione o un ordine.",
+        "archiveRequested": "Una sua richiesta di acquisto è ancora una bozza, attende l’approvazione o non è ancora stata ordinata.",
         "archiveUnissued": "È incluso in un ordine non ancora emesso o in un trasferimento non ancora inviato.",
         "archiveCounting": "Un inventario ancora aperto lo include.",
         "archiveUnchecked": "La cronologia è troppo lunga da controllare, quindi chiediamo conferma.",

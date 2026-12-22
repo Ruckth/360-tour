@@ -2338,7 +2338,7 @@
         "archiveHeld": "部分数量已为顾客预留。",
         "archiveElsewhere": "其他分店可能仍有库存或未完成订单，或正在分店间调拨。",
         "archiveDeliveryHeld": "某分店有一批该商品的到货正暂扣待定。",
-        "archiveRequested": "有一份该商品的采购申请正等待审批或下单。",
+        "archiveRequested": "有一份该商品的采购申请仍是草稿、等待审批或尚未下单。",
         "archiveUnissued": "尚未发出的订单或尚未发送的调拨中包含它。",
         "archiveCounting": "它包含在一个尚未结束的盘点中。",
         "archiveUnchecked": "历史记录太多，无法全部检查，因此先向您确认。",

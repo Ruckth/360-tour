@@ -2338,7 +2338,7 @@
         "archiveHeld": "고객용으로 잡아 둔 수량이 있습니다.",
         "archiveElsewhere": "다른 지점에 재고나 진행 중인 발주가 있거나, 지점 간 이동 중일 수 있습니다.",
         "archiveDeliveryHeld": "이 품목의 입고 건이 한 지점에서 결정을 기다리며 보류 중입니다.",
-        "archiveRequested": "이 품목의 구매 요청이 승인 또는 발주를 기다리고 있습니다.",
+        "archiveRequested": "이 품목의 구매 요청이 아직 임시 저장, 승인 대기 또는 미발주 상태입니다.",
         "archiveUnissued": "아직 발행되지 않은 주문이나 아직 보내지 않은 이동에 포함되어 있습니다.",
         "archiveCounting": "아직 진행 중인 실사에 이 품목이 포함되어 있습니다.",
         "archiveUnchecked": "확인할 기록이 너무 많아 먼저 묻습니다.",
