@@ -62,10 +62,15 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
   const upNext = active ? nextInQueue(extended, results, active.layerId) : null;
 
   // The list moves on while a cost is being saved, so what comes next is read when the save ends.
-  const latest = useRef({ queue: extended, results });
+  const latest = useRef({ queue: extended, results, status });
   useEffect(() => {
-    latest.current = { queue: extended, results };
-  }, [extended, results]);
+    latest.current = { queue: extended, results, status };
+  }, [extended, results, status]);
+
+  /** Rows with nothing left to enter that the sheet passed on its way to the one it shows. */
+  const [passed, setPassed] = useState(0);
+  /** The sheet's row needs nothing more, and what comes after it hasn't arrived. */
+  const [held, setHeld] = useState<{ layerId: string; alreadyPassed: number } | null>(null);
 
   const ahead = active ? extended.length - extended.indexOf(active.layerId) - 1 : 0;
   // Nothing after this row has arrived, but the list hasn't ended: it isn't known to be the last.
@@ -78,11 +83,35 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
     if (++emptyPages.current.pages <= LOAD_AHEAD_PAGES || waiting) loadMore(STOCK_PAGE_SIZE);
   }, [active, status, ahead, waiting, extended.length, loadMore]);
 
-  /** Moves the sheet to the next row that still needs a cost, saying how many it passed; null when none is left. */
-  function advance(after: NeedsCostRow) {
-    const { next, skipped } = nextInQueue(latest.current.queue, latest.current.results, after.layerId);
-    if (next) setActive(next);
-    return { next, skipped };
+  if (held && held.layerId === active?.layerId && !waiting) {
+    setHeld(null);
+    if (upNext?.next) {
+      setActive(upNext.next);
+      setPassed(held.alreadyPassed + upNext.skipped);
+    } else setActive(null);
+  }
+
+  function open(row: NeedsCostRow | null) {
+    setActive(row);
+    setPassed(0);
+    setHeld(null);
+  }
+
+  /**
+   * Moves the sheet to the next row that still needs a cost, saying how many it passed. `held` when the list hasn't
+   * ended and that row is still to arrive: the sheet stays on this one until it does.
+   */
+  function advance(after: NeedsCostRow, alreadyPassed: number) {
+    const { queue: ids, results: rows, status: listStatus } = latest.current;
+    const { next, skipped } = nextInQueue(ids, rows, after.layerId);
+    if (next) {
+      setActive(next);
+      setPassed(alreadyPassed + skipped);
+      return { opened: true, held: false, skipped };
+    }
+    if (listStatus === "Exhausted") return { opened: false, held: false, skipped };
+    setHeld({ layerId: after.layerId, alreadyPassed });
+    return { opened: false, held: true, skipped };
   }
 
   function context(row: NeedsCostRow) {
@@ -123,7 +152,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                   </span>
                   <span className="text-xs">{rowState(row)}</span>
                 </div>
-                <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => setActive(row)}>{t("enter")}</Button>
+                <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => open(row)}>{t("enter")}</Button>
               </li>
             ))}
           </ul>
@@ -135,8 +164,9 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
         </div>
       ) : null}
       {active ? (
-        <EnterCostSheet row={active} context={context(active)} hasNext={Boolean(upNext?.next) || waiting} waiting={waiting} onAdvance={() => advance(active)}
-          onClose={() => setActive(null)} onSaved={onSaved} />
+        <EnterCostSheet row={active} context={context(active)} hasNext={Boolean(upNext?.next) || waiting} waiting={waiting}
+          held={held?.layerId === active.layerId} passed={passed} onAdvance={(alreadyPassed) => advance(active, alreadyPassed)}
+          onClose={() => open(null)} onSaved={onSaved} />
       ) : null}
     </div>
   );
@@ -146,10 +176,13 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
  * One row's cost. A cost can't be entered twice or taken back, so the button names it. With another row after this one
  * it saves and opens that one, keeping the reason but never the price.
  */
-function EnterCostSheet({ row, context, hasNext, waiting, onAdvance, onClose, onSaved }: {
+function EnterCostSheet({ row, context, hasNext, waiting, held, passed, onAdvance, onClose, onSaved }: {
   row: NeedsCostRow; context: string; hasNext: boolean;
   /** What comes next is still loading, so the save waits for it. */
-  waiting: boolean; onAdvance: () => { next: NeedsCostRow | null; skipped: number };
+  waiting: boolean;
+  /** This row is done with and the sheet only waits for the next one. */
+  held: boolean; passed: number;
+  onAdvance: (alreadyPassed: number) => { opened: boolean; held: boolean; skipped: number };
   onClose: () => void; onSaved: (message: string) => void;
 }) {
   const t = useTranslations("Commerce.stock.valuation.sheet");
@@ -163,9 +196,22 @@ function EnterCostSheet({ row, context, hasNext, waiting, onAdvance, onClose, on
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState("");
   const [keptReason, setKeptReason] = useState("");
-  const [passed, setPassed] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // The next row can open long after the save that asked for it, so it takes its own unit and price field here.
+  const [shownRow, setShownRow] = useState(row.layerId);
+  if (shownRow !== row.layerId) {
+    setShownRow(row.layerId);
+    setPer(pack ? "pack" : "unit");
+    setPrice("");
+    setError("");
+  }
+  const focusedRow = useRef(row.layerId);
+  useEffect(() => {
+    if (focusedRow.current === row.layerId) return;
+    focusedRow.current = row.layerId;
+    requestAnimationFrame(() => document.getElementById("enter-cost-price")?.focus());
+  }, [row.layerId]);
   const parsed = parseOptionalSatang(price);
   const { requestClose } = useStockDirtyGuard(price.trim() !== "" || reason.trim() !== keptReason, onClose, saving);
   const cost = parsed.ok && parsed.value !== undefined ? formatMoney(parsed.value) : null;
@@ -205,27 +251,26 @@ function EnterCostSheet({ row, context, hasNext, waiting, onAdvance, onClose, on
       const { message, payload } = parseStockError(cause, t("failed"));
       const entered = payload?.code === "STOCK_COST_NOT_NEEDED";
       // This row got a cost meanwhile: it is skipped like any other, and the price typed for it goes with it.
-      if (!entered || !hasNext || !openNext(1).opened) setError(entered ? t("alreadyEntered") : message);
+      if (!entered || !hasNext || !moveOn(1).stays) setError(entered ? t("alreadyEntered") : message);
       setSaving(false);
       return;
     }
-    const moved = hasNext ? openNext(0) : { opened: false, skipped: 0 };
+    const moved = hasNext ? moveOn(0) : { stays: false, opened: false, skipped: 0 };
     const saved = t("saved", { quantity: quantity(row.unitCost.quantity), item: row.itemLabel });
     onSaved(moved.opened || !moved.skipped ? saved : `${saved} ${t("skipped", { count: moved.skipped })}`);
-    if (moved.opened) setSaving(false);
+    if (moved.stays) setSaving(false);
     else onClose();
   }
 
-  /** Not opened when no row after this one still needs a cost. */
-  function openNext(alreadyPassed: number) {
-    const { next, skipped } = onAdvance();
-    if (!next) return { opened: false, skipped };
-    setPassed(alreadyPassed + skipped);
-    setPer(packOf(next) ? "pack" : "unit");
-    setPrice("");
-    setKeptReason(reason.trim());
-    requestAnimationFrame(() => document.getElementById("enter-cost-price")?.focus());
-    return { opened: true, skipped };
+  /** `stays` when the sheet goes on, to the next row or to wait for it; not when no row after this one needs a cost. */
+  function moveOn(alreadyPassed: number) {
+    const moved = onAdvance(alreadyPassed);
+    const stays = moved.opened || moved.held;
+    if (stays) {
+      setPrice("");
+      setKeptReason(reason.trim());
+    }
+    return { ...moved, stays };
   }
 
   return (
@@ -259,7 +304,7 @@ function EnterCostSheet({ row, context, hasNext, waiting, onAdvance, onClose, on
         ) : null}
         <div className="grid gap-1">
           <Label htmlFor="enter-cost-price">{t("priceLabel", { per: perLabel })}</Label>
-          <NumberField id="enter-cost-price" prefix="฿" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
+          <NumberField id="enter-cost-price" prefix="฿" inputMode="decimal" value={price} disabled={held} onChange={(event) => setPrice(event.target.value)} />
         </div>
         <p className="text-sm text-muted-foreground">
           {t(note)}{" "}

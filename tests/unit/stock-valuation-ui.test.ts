@@ -628,6 +628,59 @@ describe("stock valuation view", () => {
     expect(save().disabled).toBe(false);
   });
 
+  it.each([
+    ["the save lands", undefined],
+    ["the row turns out to be priced already", "STOCK_COST_NOT_NEEDED"],
+  ])("stays open while the next item loads, when someone else prices the only loaded one and then %s", async (_name, code) => {
+    const [soap, balm, candle] = [plainRow("soap", "Soap"), plainRow("balm", "Balm"), plainRow("candle", "Candle")];
+    const list = async (rows: unknown[], status: string) => {
+      mock.paginated.set(name(sv.listNeedsCost), rows);
+      mock.statuses.set(name(sv.listNeedsCost), status);
+      await act(async () => { url.search += "&live=1"; for (const listener of url.listeners) listener(); });
+    };
+    const enterCost = mutation(sv.enterCost).mockImplementationOnce(async () => {
+      // Balm, the only row loaded after this one, is priced elsewhere; the page after it isn't here yet.
+      await list(code ? [soap] : [], "LoadingMore");
+      if (code) throw Object.assign(new Error("refused"), { data: { code, message: "No" } });
+    });
+    mock.statuses.set(name(sv.listNeedsCost), "CanLoadMore");
+    await openCosts([soap, balm]);
+    await type(price(), "5");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-reason")!, "Invoice");
+    await submit();
+    const sheet = () => document.querySelector('[role="dialog"]')?.textContent;
+    expect(sheet()).toContain("Loading the next item…");
+    expect(button("Save and next")!.disabled).toBe(true);
+    expect(price().disabled).toBe(true);
+    expect(price().value).toBe("");
+    await submit();
+    expect(enterCost).toHaveBeenCalledOnce();
+    await list([candle], "Exhausted");
+    expect(sheet()).toContain("Candle");
+    expect(sheet()).toContain(code ? "Skipped 2 rows" : "Skipped 1 row: it already had a cost.");
+    expect(price().disabled).toBe(false);
+    expect(document.querySelector<HTMLInputElement>("#enter-cost-reason")!.value).toBe("Invoice");
+  });
+
+  it("closes once the list ends with nothing left to enter after a held row", async () => {
+    const soap = plainRow("soap", "Soap");
+    const balm = plainRow("balm", "Balm");
+    const list = async (status: string) => {
+      mock.paginated.set(name(sv.listNeedsCost), []);
+      mock.statuses.set(name(sv.listNeedsCost), status);
+      await act(async () => { url.search += "&live=1"; for (const listener of url.listeners) listener(); });
+    };
+    mutation(sv.enterCost).mockImplementationOnce(() => list("LoadingMore"));
+    mock.statuses.set(name(sv.listNeedsCost), "CanLoadMore");
+    await openCosts([soap, balm]);
+    await type(price(), "5");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-reason")!, "Invoice");
+    await submit();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await list("Exhausted");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it("keeps the page when a report fails: its figure is empty and its tab says why", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
     mock.queries.set(name(sm.losses), lossReport());
