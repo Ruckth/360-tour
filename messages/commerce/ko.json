@@ -1983,11 +1983,14 @@
           "submitCost": "{cost} 저장",
           "submitNext": "{cost} 저장 후 다음",
           "submitNextEmpty": "저장 후 다음",
+          "loadingNext": "다음 품목을 불러오는 중…",
           "skipped": "{count, plural, other {#개 행을 건너뛰었습니다. 이미 원가가 있습니다.}}"
         },
         "figures": {
           "incomplete": "아직 집계 중",
-          "notFinal": "미확정, 원가가 없거나 추정된 항목이 있음"
+          "notFinal": "미확정, 원가가 없거나 추정된 항목이 있음",
+          "loadFailed": "불러오지 못했습니다",
+          "reload": "페이지를 새로고침해 다시 시도하세요."
         }
       },
       "costQuality": {
@@ -2164,6 +2167,7 @@
         "takeOut": "{count, number}개 빼기",
         "takeOutBelowZero": "{count, number}개 빼고 0 미만으로 기록",
         "belowZeroConfirm": "선반을 세었습니다. 0 미만으로 기록하고 나중에 다시 셉니다.",
+        "correctedMeanwhile": "양식을 열어 둔 사이에 이 이동이 전부 정정되었습니다. 여기에 입력한 내용은 반영되지 않았습니다.",
         "staffPlaceholder": "이름이나 이메일의 일부",
         "looking": "이전 재고 이동을 찾는 중",
         "notYet": "최근 재고 이동에는 아직 일치하는 항목이 없습니다.",
@@ -2174,7 +2178,9 @@
         "elsewhere": {
           "count": "실사를 고치려면 품목을 다시 세세요.",
           "receipt": "공급업체 입고 내역에서 정정하세요.",
-          "transfer": "해당 이동에서 정정하세요.",
+          "transfer": "발송된 이동은 정정할 수 없습니다. 여기에서 품목을 실사하거나 조정하거나, 새 이동으로 수량을 돌려보내세요.",
+          "transferShort": "이동 부족분은 되돌릴 수 없습니다. 수량이 나오면 여기에서 품목을 실사하거나 조정하세요.",
+          "takenBack": "인도분에서 회수한 수량입니다. 재고가 맞지 않으면 여기에서 품목을 실사하거나 조정하세요.",
           "appointment": "해당 예약에서 정정하세요.",
           "sale": "판매 영수증에서 반품으로 정정하세요.",
           "lots": "품목의 로트에서 정정하세요.",
@@ -2189,6 +2195,8 @@
         "archiveBody": "새 발주에서 숨겨지며, 진행 중인 발주는 계속 입고할 수 있습니다.",
         "archiveHeld": "고객용으로 잡아 둔 수량이 있습니다.",
         "archiveElsewhere": "다른 지점에 재고나 진행 중인 발주가 있거나, 지점 간 이동 중일 수 있습니다.",
+        "archiveDeliveryHeld": "이 품목의 입고 건이 한 지점에서 결정을 기다리며 보류 중입니다.",
+        "archiveRequested": "이 품목의 구매 요청이 승인 또는 발주를 기다리고 있습니다.",
         "history": {
           "stockUnit": "재고 단위",
           "purchasePack": "구매 포장",

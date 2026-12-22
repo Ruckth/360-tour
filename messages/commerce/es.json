@@ -1983,11 +1983,14 @@
           "submitCost": "Guardar {cost}",
           "submitNext": "Guardar {cost} y siguiente",
           "submitNextEmpty": "Guardar y siguiente",
+          "loadingNext": "Cargando el siguiente artículo…",
           "skipped": "{count, plural, one {Se omitió # fila: ya tenía costo.} other {Se omitieron # filas: ya tenían costo.}}"
         },
         "figures": {
           "incomplete": "Aún incompleto",
-          "notFinal": "No definitivo, faltan costos o son estimados"
+          "notFinal": "No definitivo, faltan costos o son estimados",
+          "loadFailed": "No se pudo cargar",
+          "reload": "Vuelva a cargar la página para reintentarlo."
         }
       },
       "costQuality": {
@@ -2164,6 +2167,7 @@
         "takeOut": "Quitar {count, number} del stock",
         "takeOutBelowZero": "Quitar {count, number} y quedar bajo cero",
         "belowZeroConfirm": "He contado el estante. Registrar bajo cero y volver a contar después.",
+        "correctedMeanwhile": "Este movimiento se corrigió por completo mientras el formulario estaba abierto. No se registró nada de lo escrito aquí.",
         "staffPlaceholder": "Parte de un nombre o correo",
         "looking": "Buscando en movimientos anteriores",
         "notYet": "Aún no hay coincidencias en los movimientos más recientes.",
@@ -2174,7 +2178,9 @@
         "elsewhere": {
           "count": "Para corregir un conteo, vuelva a contar el artículo.",
           "receipt": "Corrija esto en su recepción del proveedor.",
-          "transfer": "Corrija esto en su traslado.",
+          "transfer": "Un traslado enviado no se puede corregir. Cuente o ajuste el artículo aquí, o devuelva las unidades con un nuevo traslado.",
+          "transferShort": "Un faltante de traslado no se puede revertir. Si aparecen las unidades, cuente o ajuste el artículo aquí.",
+          "takenBack": "Esto se recuperó de una entrega. Si el stock no cuadra, cuente o ajuste el artículo aquí.",
           "appointment": "Corrija esto en su cita.",
           "sale": "Corrija esto con una devolución en su recibo de venta.",
           "lots": "Corrija esto en los lotes del artículo.",
@@ -2189,6 +2195,8 @@
         "archiveBody": "Se oculta en pedidos nuevos; los pedidos abiertos aún se pueden recibir.",
         "archiveHeld": "Algunas unidades están reservadas para clientes.",
         "archiveElsewhere": "Puede tener stock o pedidos abiertos en otra sucursal, o estar en camino entre sucursales.",
+        "archiveDeliveryHeld": "Una entrega suya está retenida a la espera de una decisión en una sucursal.",
+        "archiveRequested": "Una solicitud de compra suya está pendiente de aprobación o de pedido.",
         "history": {
           "stockUnit": "Unidad de stock",
           "purchasePack": "Paquete de compra",

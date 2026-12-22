@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { expect, it } from 'vitest';
 import { api } from '../_generated/api';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { emptyStockRoles } from './private/stockAccess';
@@ -74,9 +74,10 @@ it('looks past the first page of rows for a staff, reason or item and type match
     expect(second.page).toMatchObject([{ kind: 'adjust', actorLabel: 'desk@example.com' }]);
   }
   const spa = await f.lead.query(stock.listActivity, { branchId: f.branchId, actor: 'spa', paginationOpts });
-  expect(spa.page).toHaveLength(25);
+  // A filtered step is every match among the hundred rows it looked at, not one screen page.
+  expect(spa.page).toHaveLength(100);
   const next = await f.lead.query(stock.listActivity, { branchId: f.branchId, actor: 'spa', paginationOpts: { numItems: 25, cursor: spa.continueCursor } });
-  expect(new Set([...spa.page, ...next.page].map(row => row._id)).size).toBe(50);
+  expect(new Set([...spa.page, ...next.page].map(row => row._id)).size).toBe(150);
 });
 
 it('tells only stock leads how many units a row can still put back', async () => {
@@ -98,14 +99,43 @@ it('tells only stock leads how many units a row can still put back', async () =>
 
 const archive = (f: Fixture, extra: { onlyUnused?: boolean } = {}) =>
   f.lead.mutation(stock.archiveProduct, { branchId: f.branchId, productId: f.productId, expectedRevision: 1, ...extra });
-const impact = (f: Fixture) => f.lead.query(stock.productArchiveImpact, { branchId: f.branchId, productId: f.productId });
+/** Both halves of the question the screen asks before it archives. */
+const impact = async (f: Fixture) => {
+  const args = { branchId: f.branchId, productId: f.productId };
+  const [used, waiting] = await Promise.all([f.lead.query(stock.productArchiveImpact, args), f.lead.query(stock.productArchiveWaiting, args)]);
+  return { ...used, ...waiting, asks: used.inUse || waiting.waiting };
+};
 
 it('archives an unused product without asking and restores it on Undo', async () => {
   const f = await fixture();
-  await expect(impact(f)).resolves.toMatchObject({ inUse: false, hasStock: false, hasReservations: false, openOrders: 0 });
+  await expect(impact(f)).resolves.toMatchObject({ asks: false, hasStock: false, hasReservations: false, openOrders: 0 });
   await archive(f, { onlyUnused: true });
   await f.lead.mutation(stock.restoreProduct, { branchId: f.branchId, productId: f.productId, expectedRevision: 2 });
   expect(await f.t.run(ctx => ctx.db.get(f.productId))).toMatchObject({ status: 'active', revision: 3 });
+});
+
+/** A purchase request line for the fixture's item, as a saved request would leave it. */
+const requestLine = (f: Fixture, requestStatus: Doc<'purchaseRequestLines'>['requestStatus'], approvedQuantity: number, committedQuantity: number, branchId = f.branchId) =>
+  f.t.run(async ctx => {
+    const requestId = await ctx.db.insert('purchaseRequests', {
+      branchId, reference: 'PR-1', referenceCode: 'PR-1', status: requestStatus, requesterKey: 'desk', requesterLabel: 'desk@example.com',
+      lineCount: 1, revision: 1, createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert('purchaseRequestLines', {
+      requestId, branchId, requesterKey: 'desk', variantId: f.variantId, item: { productName: 'Linen robe', variantLabel: 'Medium' },
+      quantity: 4, approvedQuantity, committedQuantity, requestStatus, sort: 0,
+    });
+  });
+const heldDelivery = (f: Fixture, status: 'open' | 'declined', branchId = f.branchId) => f.t.run(async ctx => {
+  const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+  const receiptId = await ctx.db.insert('supplierReceipts', {
+    branchId, reference: 'GR-1', kind: 'order', supplierId, supplier: { name: 'Coastal Supply' }, lineCount: 1,
+    acceptedUnits: 0, rejectedUnits: 0, heldUnits: 2, hasExceptions: true, actorKey: 'desk', actorLabel: 'desk@example.com', createdAt: 1, revision: 1,
+  });
+  await ctx.db.insert('purchaseHolds', {
+    branchId, status, receiptId, receiptReference: 'GR-1', variantId: f.variantId, item: { productName: 'Linen robe', variantLabel: 'Medium' },
+    quantity: 2, acceptedQuantity: 0, reason: 'Box opened', createdAt: 1, revision: 1,
+  });
 });
 
 const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
@@ -133,6 +163,11 @@ const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
       ordered: 4, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, unitCost: 100, open: true, sort: 0,
     });
   }),
+  'a delivery held for a decision': f => heldDelivery(f, 'open'),
+  'a delivery held at another branch': f => heldDelivery(f, 'open', f.otherBranchId),
+  'a request waiting for approval': f => requestLine(f, 'awaiting_approval', 0, 0),
+  'an approved request not ordered yet, at another branch': f => requestLine(f, 'approved', 4, 3, f.otherBranchId),
+  'more request lines than one check reads': async f => { for (let i = 0; i < 101; i++) await requestLine(f, 'closed', 0, 0); },
   'units on the way between branches': f => f.t.run(async ctx => {
     const transferId = await ctx.db.insert('stockTransfers', { originId: f.branchId, destinationId: f.otherBranchId, sourceKey: 'move', state: 'inTransit', createdBy: 'lead', createdAt: 1 });
     await ctx.db.insert('stockTransferLines', { transferId, variantId: f.variantId, quantity: 1, received: 0, allocations: [], receivedLots: [] });
@@ -142,14 +177,33 @@ const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
 it.each(Object.keys(uses))('asks first, and refuses a quiet archive, when the product has %s', async name => {
   const f = await fixture();
   // The screen saw an unused product; this arrives before its archive reaches the server.
-  await expect(impact(f)).resolves.toMatchObject({ inUse: false });
+  await expect(impact(f)).resolves.toMatchObject({ asks: false });
   await uses[name](f);
   await expect(archive(f, { onlyUnused: true })).rejects.toMatchObject({ data: { code: 'STOCK_PRODUCT_IN_USE' } });
   expect(await f.t.run(ctx => ctx.db.get(f.productId))).toMatchObject({ status: 'active', revision: 1 });
-  await expect(impact(f)).resolves.toMatchObject({ inUse: true });
+  await expect(impact(f)).resolves.toMatchObject({ asks: true });
   // Confirmed in the dialog, it archives as before.
   await archive(f);
   expect(await f.t.run(ctx => ctx.db.get(f.productId))).toMatchObject({ status: 'archived' });
+});
+
+it('does not ask about a request or held delivery that is finished with', async () => {
+  const f = await fixture();
+  await heldDelivery(f, 'declined');
+  await requestLine(f, 'approved', 4, 4);
+  await requestLine(f, 'approved', 0, 0);
+  for (const status of ['draft', 'needs_changes', 'declined', 'closed', 'deleted'] as const) await requestLine(f, status, 4, 0);
+  await expect(impact(f)).resolves.toMatchObject({ asks: false, heldDelivery: false, requested: false });
+  await archive(f, { onlyUnused: true });
+  expect(await f.t.run(ctx => ctx.db.get(f.productId))).toMatchObject({ status: 'archived' });
+});
+
+it('says which of a held delivery and a request the archive asks about', async () => {
+  const f = await fixture();
+  await requestLine(f, 'awaiting_approval', 0, 0);
+  await expect(impact(f)).resolves.toMatchObject({ asks: true, requested: true, heldDelivery: false });
+  await heldDelivery(f, 'open');
+  await expect(impact(f)).resolves.toMatchObject({ asks: true, requested: true, heldDelivery: true });
 });
 
 it('keeps archiving to product editors', async () => {

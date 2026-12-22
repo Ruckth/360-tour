@@ -1983,11 +1983,14 @@
           "submitCost": "Enregistrer {cost}",
           "submitNext": "Enregistrer {cost} et suivant",
           "submitNextEmpty": "Enregistrer et suivant",
+          "loadingNext": "Chargement de l’article suivant…",
           "skipped": "{count, plural, one {# ligne ignorée : elle avait déjà un coût.} other {# lignes ignorées : elles avaient déjà un coût.}}"
         },
         "figures": {
           "incomplete": "Pas encore complet",
-          "notFinal": "Non définitif, des coûts manquent ou sont estimés"
+          "notFinal": "Non définitif, des coûts manquent ou sont estimés",
+          "loadFailed": "Chargement impossible",
+          "reload": "Rechargez la page pour réessayer."
         }
       },
       "costQuality": {
@@ -2164,6 +2167,7 @@
         "takeOut": "Retirer {count, number} du stock",
         "takeOutBelowZero": "Retirer {count, number}, passer sous zéro",
         "belowZeroConfirm": "J’ai compté le rayon. Enregistrer sous zéro et recompter plus tard.",
+        "correctedMeanwhile": "Ce mouvement a été entièrement corrigé pendant que le formulaire était ouvert. Rien de ce qui a été saisi ici n’a été enregistré.",
         "staffPlaceholder": "Une partie du nom ou de l’e-mail",
         "looking": "Recherche dans les mouvements plus anciens",
         "notYet": "Aucun résultat pour l’instant dans les mouvements récents.",
@@ -2174,7 +2178,9 @@
         "elsewhere": {
           "count": "Pour corriger un comptage, recomptez l’article.",
           "receipt": "Corrigez ceci sur la réception fournisseur.",
-          "transfer": "Corrigez ceci sur le transfert.",
+          "transfer": "Un transfert envoyé ne peut pas être corrigé. Comptez ou ajustez l’article ici, ou renvoyez les unités par un nouveau transfert.",
+          "transferShort": "Un manquant de transfert ne peut pas être annulé. Si les unités réapparaissent, comptez ou ajustez l’article ici.",
+          "takenBack": "Ceci a été repris lors d’une remise. Si le stock est faux, comptez ou ajustez l’article ici.",
           "appointment": "Corrigez ceci sur le rendez-vous.",
           "sale": "Corrigez ceci par un retour sur le ticket de vente.",
           "lots": "Corrigez ceci dans les lots de l’article.",
@@ -2189,6 +2195,8 @@
         "archiveBody": "Masqué dans les nouvelles commandes ; les commandes ouvertes restent réceptionnables.",
         "archiveHeld": "Certaines unités sont réservées à des clients.",
         "archiveElsewhere": "Il peut rester du stock ou des commandes ouvertes dans une autre succursale, ou être en cours de transfert.",
+        "archiveDeliveryHeld": "Une livraison de cet article attend une décision dans une succursale.",
+        "archiveRequested": "Une demande d’achat pour cet article attend une approbation ou une commande.",
         "history": {
           "stockUnit": "Unité de stock",
           "purchasePack": "Conditionnement d’achat",

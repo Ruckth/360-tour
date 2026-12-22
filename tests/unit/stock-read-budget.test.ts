@@ -363,6 +363,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           activity_staff: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, actor: 'nobody', paginationOpts: page }),
           activity_item_reason: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, kind: 'write_off', reasonCode: 'damaged', paginationOpts: page }),
           archive_impact: await runProbe(stockEndpoints.productArchiveImpact as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          archive_waiting: await runProbe(stockEndpoints.productArchiveWaiting as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
           orders_open: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'phase', phase: 'open' }, paginationOpts: page }),
           orders_on_order: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'item', variantId: hotVariantId, openOnly: true }, paginationOpts: page }),
           count_lines: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, paginationOpts: page }),

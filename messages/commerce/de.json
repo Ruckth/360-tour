@@ -1983,11 +1983,14 @@
           "submitCost": "{cost} speichern",
           "submitNext": "{cost} speichern und weiter",
           "submitNextEmpty": "Speichern und weiter",
+          "loadingNext": "Nächster Artikel wird geladen…",
           "skipped": "{count, plural, one {# Zeile übersprungen: Kosten bereits eingetragen.} other {# Zeilen übersprungen: Kosten bereits eingetragen.}}"
         },
         "figures": {
           "incomplete": "Noch nicht vollständig",
-          "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt"
+          "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt",
+          "loadFailed": "Laden fehlgeschlagen",
+          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut."
         }
       },
       "costQuality": {
@@ -2164,6 +2167,7 @@
         "takeOut": "{count, number} ausbuchen",
         "takeOutBelowZero": "{count, number} ausbuchen, Bestand unter null",
         "belowZeroConfirm": "Ich habe das Regal gezählt. Unter null buchen und später nachzählen.",
+        "correctedMeanwhile": "Diese Buchung wurde vollständig korrigiert, während das Formular offen war. Ihre Eingaben wurden nicht gebucht.",
         "staffPlaceholder": "Teil eines Namens oder einer E-Mail",
         "looking": "Ältere Bewegungen werden durchsucht",
         "notYet": "Noch keine Treffer in den neuesten Bewegungen.",
@@ -2174,7 +2178,9 @@
         "elsewhere": {
           "count": "Eine Zählung korrigieren Sie, indem Sie den Artikel neu zählen.",
           "receipt": "Korrigieren Sie dies im Wareneingang.",
-          "transfer": "Korrigieren Sie dies in der Umlagerung.",
+          "transfer": "Eine versendete Umlagerung lässt sich nicht korrigieren. Zählen oder korrigieren Sie den Artikel hier, oder senden Sie die Einheiten mit einer neuen Umlagerung zurück.",
+          "transferShort": "Eine Fehlmenge aus einer Umlagerung lässt sich nicht zurücknehmen. Wenn die Einheiten auftauchen, zählen oder korrigieren Sie den Artikel hier.",
+          "takenBack": "Das wurde bei einer Übergabe zurückgenommen. Wenn der Bestand nicht stimmt, zählen oder korrigieren Sie den Artikel hier.",
           "appointment": "Korrigieren Sie dies im Termin.",
           "sale": "Korrigieren Sie dies mit einer Rückgabe auf dem Verkaufsbeleg.",
           "lots": "Korrigieren Sie dies in den Chargen des Artikels.",
@@ -2189,6 +2195,8 @@
         "archiveBody": "Erscheint nicht mehr in neuen Bestellungen; offene Bestellungen können weiter angenommen werden.",
         "archiveHeld": "Einige Einheiten sind für Kunden reserviert.",
         "archiveElsewhere": "In einer anderen Filiale kann es noch Bestand oder offene Bestellungen geben, oder es ist zwischen Filialen unterwegs.",
+        "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
+        "archiveRequested": "Eine Bedarfsanforderung dafür wartet auf Freigabe oder Bestellung.",
         "history": {
           "stockUnit": "Bestandseinheit",
           "purchasePack": "Einkaufsgebinde",

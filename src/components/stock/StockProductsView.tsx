@@ -133,16 +133,23 @@ export function StockProductsView() {
     let archived = false;
     try {
       const args = { branchId: branch.id, productId: product._id };
-      const impact = await client.query(api.commerce.stock.productArchiveImpact, args);
-      let ask = impact;
-      if (impact.inUse === false) {
+      // Stock and open orders, and apart from them deliveries and requests still waiting: each is its own read.
+      const check = async () => {
+        const [impact, waiting] = await Promise.all([
+          client.query(api.commerce.stock.productArchiveImpact, args),
+          client.query(api.commerce.stock.productArchiveWaiting, args),
+        ]);
+        return { ...impact, ...waiting };
+      };
+      let ask = await check();
+      if (ask.inUse === false && ask.waiting === false) {
         try {
           await archiveProduct({ ...args, expectedRevision: product.revision, onlyUnused: true });
           archived = true;
         } catch (cause) {
           // Stock, a hold or an order arrived since: ask as for any product in use.
           if (parseStockError(cause, "").payload?.code !== "STOCK_PRODUCT_IN_USE") throw cause;
-          ask = await client.query(api.commerce.stock.productArchiveImpact, args);
+          ask = await check();
         }
       }
       if (!archived) {
@@ -158,7 +165,9 @@ export function StockProductsView() {
                 {" "}({ask.partialOrders ? "at least " : ""}{ask.openOrders} open {ask.openOrders === 1 ? "order" : "orders"}) · {ask.variantCount} variants
               </span>
               {ask.hasReservations ? <span className="mt-1 block font-medium">{t("archiveHeld")}</span> : null}
-              {!usedHere ? <span className="mt-1 block font-medium">{t("archiveElsewhere")}</span> : null}
+              {ask.heldDelivery ? <span className="mt-1 block font-medium">{t("archiveDeliveryHeld")}</span> : null}
+              {ask.requested ? <span className="mt-1 block font-medium">{t("archiveRequested")}</span> : null}
+              {!usedHere && !ask.heldDelivery && !ask.requested ? <span className="mt-1 block font-medium">{t("archiveElsewhere")}</span> : null}
               {ask.hasStock || ask.partialVariants ? (
                 <ButtonLink href="/admin/stock/balances" variant="link" className="mt-1 px-0">View balances</ButtonLink>
               ) : null}

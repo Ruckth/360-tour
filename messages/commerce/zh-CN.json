@@ -1983,11 +1983,14 @@
           "submitCost": "保存 {cost}",
           "submitNext": "保存 {cost} 并继续",
           "submitNextEmpty": "保存并继续",
+          "loadingNext": "正在加载下一个商品…",
           "skipped": "{count, plural, other {已跳过 # 行：成本已录入。}}"
         },
         "figures": {
           "incomplete": "尚未完整",
-          "notFinal": "非最终值，部分成本缺失或为估算"
+          "notFinal": "非最终值，部分成本缺失或为估算",
+          "loadFailed": "无法加载",
+          "reload": "请刷新页面后重试。"
         }
       },
       "costQuality": {
@@ -2164,6 +2167,7 @@
         "takeOut": "从库存扣除 {count, number}",
         "takeOutBelowZero": "扣除 {count, number}，库存低于零",
         "belowZeroConfirm": "我已清点货架。先按低于零入账，稍后重新盘点。",
+        "correctedMeanwhile": "表单打开期间，这条变动已被全部更正。此处填写的内容没有记账。",
         "staffPlaceholder": "姓名或邮箱的一部分",
         "looking": "正在查找更早的库存变动",
         "notYet": "最近的库存变动中暂无匹配。",
@@ -2174,7 +2178,9 @@
         "elsewhere": {
           "count": "要更正盘点，请重新清点该商品。",
           "receipt": "请在供应商收货单上更正。",
-          "transfer": "请在调拨单上更正。",
+          "transfer": "已发出的调拨无法更正。请在此清点或调整该商品，或通过新的调拨把货退回。",
+          "transferShort": "调拨短缺无法撤销。如果货物找到了，请在此清点或调整该商品。",
+          "takenBack": "这是从交付中收回的。如果库存不对，请在此清点或调整该商品。",
           "appointment": "请在预约上更正。",
           "sale": "请在销售小票上通过退货更正。",
           "lots": "请在该商品的批次中更正。",
@@ -2189,6 +2195,8 @@
         "archiveBody": "不再出现在新订单中；未完成的订单仍可收货。",
         "archiveHeld": "部分数量已为顾客预留。",
         "archiveElsewhere": "其他分店可能仍有库存或未完成订单，或正在分店间调拨。",
+        "archiveDeliveryHeld": "某分店有一批该商品的到货正暂扣待定。",
+        "archiveRequested": "有一份该商品的采购申请正等待审批或下单。",
         "history": {
           "stockUnit": "库存单位",
           "purchasePack": "采购包装",

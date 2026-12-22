@@ -1983,11 +1983,14 @@
           "submitCost": "Save {cost}",
           "submitNext": "Save {cost} and next",
           "submitNextEmpty": "Save and next",
+          "loadingNext": "Loading the next item…",
           "skipped": "{count, plural, one {Skipped # row: it already had a cost.} other {Skipped # rows: they already had a cost.}}"
         },
         "figures": {
           "incomplete": "Not complete yet",
-          "notFinal": "Not final, some costs are missing or estimated"
+          "notFinal": "Not final, some costs are missing or estimated",
+          "loadFailed": "Couldn’t load",
+          "reload": "Reload the page to try again."
         }
       },
       "costQuality": {
@@ -2164,6 +2167,7 @@
         "takeOut": "Take out {count, number}",
         "takeOutBelowZero": "Take out {count, number}, go below zero",
         "belowZeroConfirm": "I counted the shelf. Post below zero and recount later.",
+        "correctedMeanwhile": "This movement was corrected in full while the form was open. Nothing typed here was posted.",
         "staffPlaceholder": "Part of a name or email",
         "looking": "Looking through older movements",
         "notYet": "No matches in the newest movements yet.",
@@ -2174,7 +2178,9 @@
         "elsewhere": {
           "count": "To fix a count, recount the item.",
           "receipt": "Correct this on its supplier receipt.",
-          "transfer": "Correct this on its transfer.",
+          "transfer": "A sent transfer can’t be corrected. Count or adjust the item here, or send the units back with a new transfer.",
+          "transferShort": "A transfer shortage can’t be reversed. If the units turn up, count or adjust the item here.",
+          "takenBack": "This was taken back from a handover. If the stock is wrong, count or adjust the item here.",
           "appointment": "Correct this on its appointment.",
           "sale": "Correct this with a return on its sales receipt.",
           "lots": "Correct this from the item’s lots.",
@@ -2189,6 +2195,8 @@
         "archiveBody": "Hides from new orders; open orders stay receivable.",
         "archiveHeld": "Some units are held for customers.",
         "archiveElsewhere": "It may still have stock or open orders at another branch, or be on its way between branches.",
+        "archiveDeliveryHeld": "A delivery of it is held for a decision at a branch.",
+        "archiveRequested": "A purchase request for it is waiting for approval or an order.",
         "history": {
           "stockUnit": "Stock unit",
           "purchasePack": "Purchase pack",
