@@ -203,7 +203,7 @@ export function ReceiveDeliverySheet({
   const [chosenHolds, setChosenHolds] = useState<Record<string, string>>({});
   // Everything the person has entered. A scan the sheet takes back leaves it as it was.
   const posting = useKeptPost({
-    prefix: "recv", saving, setSaving,
+    prefix: "recv", saving, setSaving, several: t("receive.severalUnanswered"),
     entry: [
       mode, selectedOrderId, supplier?.id, acceptedByLine, rejectedByLine, rejectReasonByLine, rejectCodeByLine, chosenHolds,
       lotCodeByKey, lotExpiryByKey, directLines, heldLines, deliveryReference, invoiceTotalText, note, reason, duplicateReason,
@@ -800,7 +800,7 @@ export function ReceiveDeliverySheet({
   }
 
   // Counts the taps a waiting receipt held back. Each brings up the button that sends it again, and goes to it; with
-  // more than one receipt waiting there is no button, only the words to check what posted.
+  // more than one receipt waiting there is no button, and the warning already says to check what posted.
   const [heldBack, setHeldBack] = useState(0);
   const sendSameButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (heldBack) sendSameButton.current?.focus(); }, [heldBack]);
@@ -901,7 +901,7 @@ export function ReceiveDeliverySheet({
           submitDisabled={selfReceiptBlocked}
           footerSummary={totalHeld > 0 || posting.warning || (heldBack > 0 && posting.only) ? (
             <>
-              {posting.warning ? <PostWarning>{heldBack > 0 && !posting.only ? t("receive.severalUnanswered") : posting.warning}</PostWarning> : null}
+              {posting.warning ? <PostWarning>{posting.warning}</PostWarning> : null}
               {heldBack > 0 && posting.only ? (
                 <Button ref={sendSameButton} type="button" variant="outline" disabled={saving} onClick={sendSameAgain}
                   className="my-1.5 h-auto min-h-11 whitespace-normal text-start">

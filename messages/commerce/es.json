@@ -2491,7 +2491,8 @@
           "lots": "Este artículo se lleva por lote. Cambia el lote:",
           "failed": "No se pudo confirmar. Inténtalo de nuevo.",
           "unanswered": "No llegó respuesta, puede que ya se haya registrado. Toca otra vez: no se registrará dos veces.",
-          "inDoubt": "El último intento no tuvo respuesta, puede que se haya registrado. Revisa los últimos movimientos antes de volver a registrar."
+          "inDoubt": "El último intento no tuvo respuesta, puede que se haya registrado. Revisa los últimos movimientos antes de volver a registrar.",
+          "severalInDoubt": "Puede que se haya registrado más de un intento. Revisa qué se guardó antes de volver a intentarlo."
         },
         "opening": {
           "record": "Registrar stock inicial",

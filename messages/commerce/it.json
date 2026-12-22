@@ -2491,7 +2491,8 @@
           "lots": "Questo articolo è gestito per lotto. Modifica il lotto:",
           "failed": "Impossibile confermare. Riprova.",
           "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte.",
-          "inDoubt": "L’ultimo tentativo è rimasto senza risposta, forse è registrato. Controlla gli ultimi movimenti prima di riprovare."
+          "inDoubt": "L’ultimo tentativo è rimasto senza risposta, forse è registrato. Controlla gli ultimi movimenti prima di riprovare.",
+          "severalInDoubt": "Forse è stato registrato più di un tentativo. Controlla cosa è stato salvato prima di riprovare."
         },
         "opening": {
           "record": "Registra stock iniziale",

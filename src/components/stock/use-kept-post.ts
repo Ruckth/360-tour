@@ -27,8 +27,10 @@ type Attempt = { key: string; entry: string; what?: string; doubt: boolean; agai
  * that very post. While a post is `unanswered`, a control that would rewrite the entry by itself leaves it, and offers
  * `only` where there is one: only a press that says it posts may post.
  */
-export function useKeptPost({ prefix, entry, saving, setSaving }: {
+export function useKeptPost({ prefix, entry, saving, setSaving, several }: {
   prefix: string; entry: unknown; saving: boolean; setSaving: (saving: boolean) => void;
+  /** What to warn with while more than one post is unanswered, where the sheet can name what it posts. */
+  several?: string;
 }) {
   const t = useTranslations("Commerce.stock.balances.adjust");
   const now = JSON.stringify(entry);
@@ -88,6 +90,9 @@ export function useKeptPost({ prefix, entry, saving, setSaving }: {
      * more, nothing says which arrived, and sending one that didn't would add it to another that did.
      */
     only: only && { what: only.what, send: () => void only.again() },
-    warning: inDoubt.length > 0 && !saving ? t(inDoubt.some((attempt) => attempt.entry === now) ? "unanswered" : "inDoubt") : null,
+    // With two in doubt no line may say it won't post twice: the one a tap doesn't resend may be in already.
+    warning: saving || !inDoubt.length ? null
+      : !only ? several ?? t("severalInDoubt")
+      : t(only.entry === now ? "unanswered" : "inDoubt"),
   };
 }

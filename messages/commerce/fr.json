@@ -2491,7 +2491,8 @@
           "lots": "Cet article est suivi par lot. Modifiez plutôt le lot :",
           "failed": "Impossible de confirmer. Réessayez.",
           "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois.",
-          "inDoubt": "Le dernier essai est resté sans réponse, c’est peut-être enregistré. Vérifiez les derniers mouvements avant de recommencer."
+          "inDoubt": "Le dernier essai est resté sans réponse, c’est peut-être enregistré. Vérifiez les derniers mouvements avant de recommencer.",
+          "severalInDoubt": "Plus d’un essai est peut-être enregistré. Vérifiez ce qui a été enregistré avant de recommencer."
         },
         "opening": {
           "record": "Enregistrer le stock initial",

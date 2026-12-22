@@ -2491,7 +2491,8 @@
           "lots": "This item is kept by lot. Change the lot instead:",
           "failed": "Couldn't confirm it saved. Try again.",
           "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice.",
-          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again."
+          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again.",
+          "severalInDoubt": "More than one try may have gone through. Check what was saved before trying again."
         },
         "opening": {
           "record": "Record opening stock",

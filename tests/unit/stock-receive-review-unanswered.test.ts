@@ -465,6 +465,9 @@ describe("a receive sheet with an unanswered post", () => {
       const large = (a: boolean, b: boolean) => (a ? 10 : 0) + (b ? 10 : 0);
       const taken = (a: boolean, b: boolean) => ({ movements: (a ? 2 : 0) + (b ? 2 : 0), small: small(a, b), large: large(a, b) });
       expect(await api_.stock()).toEqual(taken(first, second));
+      // Said at once, before anything is tapped: Post would add this receipt to whatever the other one put in.
+      expect(text()).toContain(words.severalUnanswered);
+      expect(text()).not.toContain(warnings.unanswered);
       // The screen catches up with whatever arrived, so Review is there to tap.
       await sheet.refresh();
       line = "answered";

@@ -235,6 +235,16 @@ describe.each(SHEETS)("$name whose answer was lost", ({ action, open, edit, move
     expect(call.mock.calls[1]![0].operationKey).not.toBe(call.mock.calls[0]![0].operationKey);
   });
 
+  it("never says it won't post twice with two in doubt", async () => {
+    server(action, { lose: 2 });
+    const field = await open(vi.fn());
+    await submit(field);
+    await edit();
+    await submit(field);
+    expect(text()).toContain(warnings.severalInDoubt);
+    expect(text()).not.toContain(warnings.unanswered);
+  });
+
   it("takes a new key once the server refused it", async () => {
     const { call } = server(action, { lose: 0, refuse: 1 });
     const field = await open(vi.fn());

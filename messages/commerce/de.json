@@ -2491,7 +2491,8 @@
           "lots": "Dieser Artikel wird nach Charge geführt. Ändere stattdessen die Charge:",
           "failed": "Speichern nicht bestätigt. Bitte erneut versuchen.",
           "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
-          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen.",
+          "severalInDoubt": "Vielleicht wurde mehr als ein Versuch gespeichert. Vor einem neuen Versuch prüfen, was gespeichert ist."
         },
         "opening": {
           "record": "Anfangsbestand erfassen",
