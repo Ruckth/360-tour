@@ -553,6 +553,40 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     }
   }
 
+  /**
+   * Call before keys that may turn out to be a scan land in a line's box. Returns how to put that line's count back as
+   * it was, so a barcode is never kept or sent as a quantity (the pause before a save outlasts a scan's keys).
+   */
+  function mark(lineId: LineId) {
+    const at = token.current;
+    const { drafts, due, conflicts } = store.current;
+    const draft = drafts.get(lineId);
+    const waiting = due.get(lineId);
+    const card = conflicts.get(lineId);
+    return () => {
+      // Another sheet holds the round now, or nothing typed was kept at all.
+      if (!at || token.current !== at) return;
+      const box = store.current;
+      const resend = box.due.get(lineId);
+      if (!draft) {
+        box.drafts.delete(lineId);
+      } else if (draft.state !== "saving" || box.flight.has(lineId)) {
+        box.drafts.set(lineId, draft);
+      } else if (resend?.key === draft.key) {
+        // Its send failed while the keys came in: it is this line's count again, to retry.
+        box.drafts.set(lineId, { ...draft, sent: true, state: "failed" });
+      } else {
+        box.drafts.delete(lineId);
+      }
+      if (waiting) box.due.set(lineId, waiting);
+      else if (resend && resend.key === draft?.key) box.due.delete(lineId);
+      const now = box.conflicts.get(lineId);
+      if (card && now) box.conflicts.set(lineId, { ...now, mine: card.mine, attempt: card.attempt });
+      if (box.drafts.get(lineId)?.state === "queued") schedule();
+      publish();
+    };
+  }
+
   /** The counter has seen the counts the round didn't take: they leave the screen and the phone. */
   function dismissRefused() {
     if (!token.current) return;
@@ -646,6 +680,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     /** "Matches the system" for a line of an open count: shows `shown`, saves the balance when it lands. */
     match: (line: LineRef, shown: number) => put(line, String(shown), true),
     settle,
+    mark,
     resolve,
     dismissRefused,
     flush: () => flush(),

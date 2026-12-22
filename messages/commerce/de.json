@@ -2340,7 +2340,8 @@
           "stockUnit": "Bestandseinheit",
           "purchasePack": "Einkaufsgebinde",
           "rangedPrice": "Preisspanne",
-          "termsChanged": "Bedingungen geändert"
+          "termsChanged": "Bedingungen geändert",
+          "barcode": "Barcode"
         }
       },
       "transfers": {
@@ -2520,6 +2521,48 @@
           "requestNext": "{count} weitere anfordern",
           "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
         }
+      },
+      "scan": {
+        "button": "Barcode scannen",
+        "camera": {
+          "title": "Barcode scannen",
+          "description": "Halten Sie den Barcode in den Rahmen.",
+          "view": "Kamerabild",
+          "starting": "Kamera wird gestartet…",
+          "scanning": "Barcode wird gesucht…",
+          "cancel": "Abbrechen",
+          "tryAgain": "Erneut versuchen",
+          "denied": "Der Kamerazugriff wurde verweigert. Erlauben Sie ihn in den Browsereinstellungen oder tippen Sie den Code ein.",
+          "noCamera": "Keine Kamera gefunden. Tippen Sie den Code ein.",
+          "insecure": "Die Kamera funktioniert nur auf einer sicheren Seite (https).",
+          "inUse": "Eine andere App verwendet die Kamera.",
+          "failed": "Die Kamera ist nicht gestartet. Tippen Sie den Code ein."
+        },
+        "add": {
+          "title": "Diesen Barcode einem Artikel zuordnen",
+          "pick": "Wählen Sie den Artikel mit dem Barcode {code}.",
+          "loading": "Wird geladen…",
+          "failed": "Der Barcode wurde nicht gespeichert. Versuchen Sie es erneut.",
+          "has": "{item} hat jetzt den Barcode {code}.",
+          "duplicate": "Dieser Barcode gehört bereits zu {item}.",
+          "cancel": "Abbrechen",
+          "replace": "{from} durch {to} ersetzen",
+          "confirm": "{code} hinzufügen"
+        },
+        "noMatch": "Kein Artikel hat den Code {code}.",
+        "addAction": "Diesen Barcode einem Artikel zuordnen",
+        "pickOne": "{count, plural, one {# Artikel verwendet} other {# Artikel verwenden}} diesen Code. Wählen Sie einen.",
+        "notOnOrder": "{item} steht nicht auf dieser Bestellung.",
+        "chooseOrder": "{item} steht auf mehreren offenen Bestellungen. Wählen Sie zuerst die Bestellung.",
+        "noOpenOrder": "{item} steht auf keiner offenen Bestellung.",
+        "full": "Diese Lieferung hat keinen Platz für eine weitere Position.",
+        "closeFirst": "Schließen Sie vor dem Scannen dieses Fenster.",
+        "findLabel": "Barcode oder SKU scannen oder eingeben",
+        "findPlaceholder": "Barcode oder SKU",
+        "lookupFailed": "Der Code konnte nicht gesucht werden. Versuchen Sie es erneut.",
+        "label": "Barcode",
+        "hint": "Eintippen oder von der Packung scannen.",
+        "checkDigit": "Die letzte Ziffer passt nicht zu diesem Barcode. Prüfen Sie die Nummer. Speichern ist trotzdem möglich."
       }
     },
     "calendar": {

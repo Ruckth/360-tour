@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -38,10 +38,13 @@ function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants
  * counting; those lock once saved. Each lot takes a count only when `canEdit` says so (a recount, new
  * stock during review).
  */
-export function CountLotsScreen({ t, branchId, sessionId, variantId, label, lines, blind, canEdit, canAddLots, autosave, foundFirst = false, onDone, onClose }: {
+export function CountLotsScreen({ t, branchId, sessionId, variantId, label, lines, blind, canEdit, canAddLots, autosave, foundFirst = false, scanMarker, onDone, onClose }: {
   t: CountCopy; branchId: Id<"branches">; sessionId: Id<"stockCountSessions">; variantId: Id<"productVariants">; label: string;
   lines: CountLine[] | undefined; blind: boolean; canEdit: (line: CountLine) => boolean; canAddLots: boolean; autosave: CountAutosave;
-  foundFirst?: boolean; onDone: () => void; onClose: () => void;
+  foundFirst?: boolean;
+  /** Marks this window as one where a scan still finds an item (`useScanTarget`). */
+  scanMarker?: ReactNode;
+  onDone: () => void; onClose: () => void;
 }) {
   const addFoundLot = useMutation(api.commerce.stockCount.addFoundLot);
   const [found, setFound] = useState<CountLine[]>([]);
@@ -107,6 +110,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
       }
     >
       <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-4 sm:px-6" data-testid="count-lots">
+        {scanMarker}
         {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
         {editable && matchable.length ? (
           <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { if (!justOpened()) matchAll(); }}>

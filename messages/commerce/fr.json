@@ -2340,7 +2340,8 @@
           "stockUnit": "Unité de stock",
           "purchasePack": "Conditionnement d’achat",
           "rangedPrice": "Fourchette de prix",
-          "termsChanged": "conditions modifiées"
+          "termsChanged": "conditions modifiées",
+          "barcode": "Code-barres"
         }
       },
       "transfers": {
@@ -2520,6 +2521,48 @@
           "requestNext": "Demander {count} de plus",
           "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}"
         }
+      },
+      "scan": {
+        "button": "Scanner un code-barres",
+        "camera": {
+          "title": "Scanner un code-barres",
+          "description": "Placez le code-barres dans le cadre.",
+          "view": "Image de la caméra",
+          "starting": "Démarrage de la caméra…",
+          "scanning": "Recherche d’un code-barres…",
+          "cancel": "Annuler",
+          "tryAgain": "Réessayer",
+          "denied": "L’accès à la caméra a été refusé. Autorisez-le dans les réglages du navigateur ou saisissez le code.",
+          "noCamera": "Aucune caméra trouvée. Saisissez le code.",
+          "insecure": "La caméra ne fonctionne que sur une page sécurisée (https).",
+          "inUse": "Une autre application utilise la caméra.",
+          "failed": "La caméra n’a pas démarré. Saisissez le code."
+        },
+        "add": {
+          "title": "Ajouter ce code-barres à un article",
+          "pick": "Choisissez l’article qui porte le code-barres {code}.",
+          "loading": "Chargement…",
+          "failed": "Le code-barres n’a pas été enregistré. Réessayez.",
+          "has": "{item} a maintenant le code-barres {code}.",
+          "duplicate": "Ce code-barres est déjà sur {item}.",
+          "cancel": "Annuler",
+          "replace": "Remplacer {from} par {to}",
+          "confirm": "Ajouter {code}"
+        },
+        "noMatch": "Aucun article n’a le code {code}.",
+        "addAction": "Ajouter ce code-barres à un article",
+        "pickOne": "{count, plural, one {# article utilise} other {# articles utilisent}} ce code. Choisissez-en un.",
+        "notOnOrder": "{item} n’est pas dans cette commande.",
+        "chooseOrder": "{item} figure dans plusieurs commandes ouvertes. Choisissez d’abord la commande.",
+        "noOpenOrder": "{item} ne figure dans aucune commande ouverte.",
+        "full": "Cette livraison ne peut pas recevoir une ligne de plus.",
+        "closeFirst": "Fermez cette fenêtre avant de scanner.",
+        "findLabel": "Scannez ou saisissez un code-barres ou un SKU",
+        "findPlaceholder": "Code-barres ou SKU",
+        "lookupFailed": "Impossible de rechercher le code. Réessayez.",
+        "label": "Code-barres",
+        "hint": "Saisissez-le ou scannez-le sur l’emballage.",
+        "checkDigit": "Le dernier chiffre ne correspond pas à ce code-barres. Vérifiez le numéro. Vous pouvez tout de même l’enregistrer."
       }
     },
     "calendar": {

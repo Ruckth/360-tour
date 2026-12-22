@@ -22,10 +22,8 @@ import type { CountAutosave, CountConflict } from "./use-count-autosave";
  * total saves about a second after the last change; a bad value stays in the box with the error
  * under it and is never saved.
  */
-export function CountEntry({ t, line, label, autosave, blind, autoFocus = false, onNext = focusNextEntry }: {
+export function CountEntry({ t, line, label, autosave, blind, onNext = focusNextEntry }: {
   t: CountCopy; line: CountLine; label: string; autosave: CountAutosave; blind: boolean;
-  /** A scanned item's box takes the focus, ready to count. */
-  autoFocus?: boolean;
   /** Enter after typing a total: on to the next box. */
   onNext?: (from: HTMLInputElement) => unknown;
 }) {
@@ -65,6 +63,7 @@ export function CountEntry({ t, line, label, autosave, blind, autoFocus = false,
         <Input
           id={id}
           data-count-entry=""
+          data-line={line._id}
           inputMode="numeric"
           enterKeyHint="next"
           autoComplete="off"
@@ -74,7 +73,6 @@ export function CountEntry({ t, line, label, autosave, blind, autoFocus = false,
           placeholder="–"
           value={text}
           disabled={disabled}
-          autoFocus={autoFocus}
           onChange={(event) => autosave.edit(line, event.target.value)}
           onBlur={() => autosave.settle(line._id)}
           onKeyDown={onKeyDown}

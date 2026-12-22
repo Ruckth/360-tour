@@ -2340,7 +2340,8 @@
           "stockUnit": "Unidad de stock",
           "purchasePack": "Paquete de compra",
           "rangedPrice": "Rango de precios",
-          "termsChanged": "condiciones cambiadas"
+          "termsChanged": "condiciones cambiadas",
+          "barcode": "Código de barras"
         }
       },
       "transfers": {
@@ -2520,6 +2521,48 @@
           "requestNext": "Solicitar {count} más",
           "requestedAll": "{count, plural, one {# artículo solicitado. No queda nada que solicitar aquí.} other {# artículos solicitados. No queda nada que solicitar aquí.}}"
         }
+      },
+      "scan": {
+        "button": "Escanear un código de barras",
+        "camera": {
+          "title": "Escanear un código de barras",
+          "description": "Coloca el código de barras dentro del recuadro.",
+          "view": "Imagen de la cámara",
+          "starting": "Iniciando la cámara…",
+          "scanning": "Buscando un código de barras…",
+          "cancel": "Cancelar",
+          "tryAgain": "Reintentar",
+          "denied": "Se denegó el acceso a la cámara. Permítelo en los ajustes del navegador o escribe el código.",
+          "noCamera": "No se encontró ninguna cámara. Escribe el código.",
+          "insecure": "La cámara solo funciona en una página segura (https).",
+          "inUse": "Otra aplicación está usando la cámara.",
+          "failed": "La cámara no se inició. Escribe el código."
+        },
+        "add": {
+          "title": "Añadir este código de barras a un artículo",
+          "pick": "Elige el artículo que tiene el código de barras {code}.",
+          "loading": "Cargando…",
+          "failed": "No se guardó el código de barras. Vuelve a intentarlo.",
+          "has": "{item} tiene ahora el código de barras {code}.",
+          "duplicate": "Ese código de barras ya es de {item}.",
+          "cancel": "Cancelar",
+          "replace": "Sustituir {from} por {to}",
+          "confirm": "Añadir {code}"
+        },
+        "noMatch": "Ningún artículo tiene el código {code}.",
+        "addAction": "Añadir este código de barras a un artículo",
+        "pickOne": "{count, plural, one {# artículo usa} other {# artículos usan}} este código. Elige uno.",
+        "notOnOrder": "{item} no está en este pedido.",
+        "chooseOrder": "{item} está en más de un pedido abierto. Elige primero el pedido.",
+        "noOpenOrder": "{item} no está en ningún pedido abierto.",
+        "full": "Esta entrega no admite otra línea.",
+        "closeFirst": "Cierra esta ventana antes de escanear.",
+        "findLabel": "Escanea o escribe un código de barras o SKU",
+        "findPlaceholder": "Código de barras o SKU",
+        "lookupFailed": "No se pudo buscar el código. Vuelve a intentarlo.",
+        "label": "Código de barras",
+        "hint": "Escríbelo o escanéalo del envase.",
+        "checkDigit": "El último dígito no encaja con este código de barras. Revisa el número. Aun así puedes guardarlo."
       }
     },
     "calendar": {

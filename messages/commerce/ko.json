@@ -2340,7 +2340,8 @@
           "stockUnit": "재고 단위",
           "purchasePack": "구매 포장",
           "rangedPrice": "가격 범위",
-          "termsChanged": "조건 변경됨"
+          "termsChanged": "조건 변경됨",
+          "barcode": "바코드"
         }
       },
       "transfers": {
@@ -2520,6 +2521,48 @@
           "requestNext": "{count}개 더 요청",
           "requestedAll": "{count}개를 요청했습니다. 여기서 더 요청할 항목이 없습니다."
         }
+      },
+      "scan": {
+        "button": "바코드 스캔",
+        "camera": {
+          "title": "바코드 스캔",
+          "description": "바코드를 틀 안에 맞추세요.",
+          "view": "카메라 화면",
+          "starting": "카메라를 켜는 중…",
+          "scanning": "바코드를 찾는 중…",
+          "cancel": "취소",
+          "tryAgain": "다시 시도",
+          "denied": "카메라 접근이 거부되었습니다. 브라우저 설정에서 허용하거나 코드를 입력하세요.",
+          "noCamera": "카메라를 찾을 수 없습니다. 코드를 입력하세요.",
+          "insecure": "카메라는 보안(https) 페이지에서만 작동합니다.",
+          "inUse": "다른 앱이 카메라를 사용 중입니다.",
+          "failed": "카메라를 켜지 못했습니다. 코드를 입력하세요."
+        },
+        "add": {
+          "title": "이 바코드를 상품에 추가",
+          "pick": "바코드 {code}의 상품을 선택하세요.",
+          "loading": "불러오는 중…",
+          "failed": "바코드가 저장되지 않았습니다. 다시 시도하세요.",
+          "has": "현재 {item}의 바코드는 {code}입니다.",
+          "duplicate": "이미 {item}에 있는 바코드입니다.",
+          "cancel": "취소",
+          "replace": "{from}을(를) {to}(으)로 바꾸기",
+          "confirm": "{code} 추가"
+        },
+        "noMatch": "코드 {code}인 상품이 없습니다.",
+        "addAction": "이 바코드를 상품에 추가",
+        "pickOne": "{count}개 상품이 이 코드를 사용합니다. 하나를 선택하세요.",
+        "notOnOrder": "{item}은(는) 이 주문에 없습니다.",
+        "chooseOrder": "{item}은(는) 여러 미완료 주문에 있습니다. 주문을 먼저 선택하세요.",
+        "noOpenOrder": "{item}은(는) 미완료 주문에 없습니다.",
+        "full": "이 입고에는 줄을 더 추가할 수 없습니다.",
+        "closeFirst": "스캔하기 전에 이 창을 닫으세요.",
+        "findLabel": "바코드나 SKU를 스캔하거나 입력",
+        "findPlaceholder": "바코드 또는 SKU",
+        "lookupFailed": "코드를 조회하지 못했습니다. 다시 시도하세요.",
+        "label": "바코드",
+        "hint": "직접 입력하거나 포장에서 스캔하세요.",
+        "checkDigit": "마지막 숫자가 이 바코드와 맞지 않습니다. 번호를 확인하세요. 그래도 저장할 수 있습니다."
       }
     },
     "calendar": {

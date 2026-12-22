@@ -2340,7 +2340,8 @@
           "stockUnit": "Unità di stock",
           "purchasePack": "Confezione di acquisto",
           "rangedPrice": "Fascia di prezzo",
-          "termsChanged": "condizioni modificate"
+          "termsChanged": "condizioni modificate",
+          "barcode": "Codice a barre"
         }
       },
       "transfers": {
@@ -2520,6 +2521,48 @@
           "requestNext": "Richiedi altri {count}",
           "requestedAll": "{count, plural, one {# articolo richiesto. Qui non resta nulla da richiedere.} other {# articoli richiesti. Qui non resta nulla da richiedere.}}"
         }
+      },
+      "scan": {
+        "button": "Scansiona un codice a barre",
+        "camera": {
+          "title": "Scansiona un codice a barre",
+          "description": "Tieni il codice a barre dentro il riquadro.",
+          "view": "Immagine della fotocamera",
+          "starting": "Avvio della fotocamera…",
+          "scanning": "Ricerca di un codice a barre…",
+          "cancel": "Annulla",
+          "tryAgain": "Riprova",
+          "denied": "L’accesso alla fotocamera è stato negato. Consentilo nelle impostazioni del browser o digita il codice.",
+          "noCamera": "Nessuna fotocamera trovata. Digita il codice.",
+          "insecure": "La fotocamera funziona solo su una pagina sicura (https).",
+          "inUse": "Un’altra app sta usando la fotocamera.",
+          "failed": "La fotocamera non si è avviata. Digita il codice."
+        },
+        "add": {
+          "title": "Aggiungi questo codice a barre a un articolo",
+          "pick": "Scegli l’articolo che ha il codice a barre {code}.",
+          "loading": "Caricamento…",
+          "failed": "Il codice a barre non è stato salvato. Riprova.",
+          "has": "{item} ora ha il codice a barre {code}.",
+          "duplicate": "Questo codice a barre è già di {item}.",
+          "cancel": "Annulla",
+          "replace": "Sostituisci {from} con {to}",
+          "confirm": "Aggiungi {code}"
+        },
+        "noMatch": "Nessun articolo ha il codice {code}.",
+        "addAction": "Aggiungi questo codice a barre a un articolo",
+        "pickOne": "{count, plural, one {# articolo usa} other {# articoli usano}} questo codice. Scegline uno.",
+        "notOnOrder": "{item} non è in questo ordine.",
+        "chooseOrder": "{item} è in più di un ordine aperto. Scegli prima l’ordine.",
+        "noOpenOrder": "{item} non è in nessun ordine aperto.",
+        "full": "Questa consegna non può avere un’altra riga.",
+        "closeFirst": "Chiudi questa finestra prima di scansionare.",
+        "findLabel": "Scansiona o digita un codice a barre o uno SKU",
+        "findPlaceholder": "Codice a barre o SKU",
+        "lookupFailed": "Impossibile cercare il codice. Riprova.",
+        "label": "Codice a barre",
+        "hint": "Digitalo o scansionalo dalla confezione.",
+        "checkDigit": "L’ultima cifra non corrisponde a questo codice a barre. Controlla il numero. Puoi salvarlo comunque."
       }
     },
     "calendar": {
