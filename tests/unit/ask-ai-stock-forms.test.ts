@@ -8,14 +8,18 @@ import commerce from "../../messages/commerce/en.json";
 
 /* The three stock task forms: the request each reports, and nothing without the stock role its task needs. */
 
-const mocks = vi.hoisted(() => ({ roles: { requester: true, lead: true } as Record<string, boolean> }));
+const mocks = vi.hoisted(() => ({
+  roles: { requester: true, lead: true } as Record<string, boolean>,
+  balances: undefined as unknown[] | undefined,
+  found: [] as unknown[],
+}));
 vi.mock("convex/react", () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
     const name = getFunctionName(ref);
     if (name === "commerce/stock:access") return mocks.roles;
-    if (name === "commerce/stock:selectedBalances") return [{ productName: "Linen robe", label: "Standard", onHand: 4 }];
-    return [];
+    if (name === "commerce/stock:selectedBalances") return mocks.balances;
+    return mocks.found;
   },
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
@@ -33,6 +37,8 @@ let host: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.roles = { requester: true, lead: true };
+  mocks.balances = [{ productName: "Linen robe", label: "Standard", onHand: 4 }];
+  mocks.found = [];
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -41,6 +47,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const words = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
@@ -61,6 +68,38 @@ describe("Ask AI stock forms", () => {
     const request = await show(Form, { ...item, ...fields });
     expect(request()).toEqual({ branch_id: "branch_1", ...item, ...fields });
     expect(host.textContent).toContain("Linen robe · Standard · 4 on hand");
+  });
+
+  it("says an item archived since then is no longer active, and lets another be picked", async () => {
+    mocks.balances = [];
+    await show(RequestStockForm, { ...item, quantity: 2 });
+    expect(host.textContent).toContain("That item is no longer active. Choose another.");
+    expect(host.textContent).not.toContain("Loading");
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Change")!.click());
+    expect(host.querySelector('input[type="search"]')).not.toBeNull();
+  });
+
+  it("keeps the focus in the form when an item is picked, and when it is changed", async () => {
+    vi.useFakeTimers();
+    mocks.found = [{ variantId: "variant_1", productName: "Linen robe", label: "Standard" }];
+    await show(RequestStockForm, {});
+    const search = () => host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search(), "robe");
+      search().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    const radio = host.querySelector<HTMLInputElement>('input[type="radio"]')!;
+    radio.focus();
+    await act(async () => radio.click());
+    expect(document.activeElement?.textContent).toBe("Change");
+    await act(async () => (document.activeElement as HTMLButtonElement).click());
+    expect(document.activeElement).toBe(search());
+  });
+
+  it("takes no focus when it opens on an item", async () => {
+    await show(RequestStockForm, { ...item, quantity: 2 });
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("reports nothing until an item and a whole number are in", async () => {

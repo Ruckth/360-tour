@@ -1,12 +1,13 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useDebounced } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
+import { cn } from "@/lib/utils";
 import { Field, PickerSelect, PillChoice, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
@@ -76,16 +77,32 @@ function ItemField({ branchId, value, onChange }: { branchId: BranchId; value: s
   const text = useDebounced(search.trim(), 300);
   const found = useQuery(api.commerce.stockSearch.items, !value && text.length >= 2 ? { branchId, search: text.slice(0, 100) } : "skip");
   const chosen = useQuery(api.commerce.stock.selectedBalances, value ? { branchId, variantIds: [value] } : "skip");
+  // Picking or changing the item removes the control that had the focus, which the dialog would then take: hand it
+  // to what replaced it.
+  const changeButton = useRef<HTMLButtonElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    (value ? changeButton : searchBox).current?.focus();
+  }, [value]);
+  const choose = (next: string) => {
+    moved.current = true;
+    onChange(next);
+  };
   if (value) {
     const row = chosen?.[0];
+    // The list leaves out an archived item: it answered, without this one.
+    const gone = chosen !== undefined && !row;
     return (
       <div className="grid min-w-0 gap-1.5">
         <p className="text-sm font-medium">{t("rows.stockItem")}</p>
         <div className="flex min-w-0 items-center gap-2 rounded-md border px-3 py-1">
-          <p role="status" className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
-            {row ? `${row.productName} · ${row.label} · ${t("forms.stock.onHand", { count: row.onHand })}` : t("forms.marketing.loading")}
+          <p role="status" className={cn("min-w-0 flex-1 text-sm [overflow-wrap:anywhere]", gone && "text-destructive")}>
+            {row ? `${row.productName} · ${row.label} · ${t("forms.stock.onHand", { count: row.onHand })}` : t(gone ? "reasons.ITEM_NOT_AVAILABLE" : "forms.marketing.loading")}
           </p>
-          <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => onChange("")}>{t("forms.stock.change")}</Button>
+          <Button ref={changeButton} type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => choose("")}>{t("forms.stock.change")}</Button>
         </div>
       </div>
     );
@@ -93,7 +110,7 @@ function ItemField({ branchId, value, onChange }: { branchId: BranchId; value: s
   return (
     <div className="grid min-w-0 gap-2">
       <Field id={id} label={t("rows.stockItem")}>
-        <Input id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100} autoComplete="off" placeholder={t("forms.stock.searchPlaceholder")} className="h-11" />
+        <Input ref={searchBox} id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100} autoComplete="off" placeholder={t("forms.stock.searchPlaceholder")} className="h-11" />
       </Field>
       {found?.length === 0 && text === search.trim() ? <p role="status" className="text-sm text-muted-foreground">{t("forms.stock.none")}</p> : null}
       {found?.length ? (
@@ -101,7 +118,7 @@ function ItemField({ branchId, value, onChange }: { branchId: BranchId; value: s
           name={`${id}-item`}
           legend={t("forms.stock.pick")}
           value={null}
-          onChange={onChange}
+          onChange={choose}
           options={found.map((item) => ({ value: item.variantId as string, label: `${item.productName} · ${item.label}` }))}
         />
       ) : null}
