@@ -1,7 +1,8 @@
-import { api } from '../../_generated/api';
+import { api, internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import type { ActionCtx } from '../../_generated/server';
 import { assertCapacity, assertStayDates } from '../../bookings/model';
+import { capacityFor } from '../../shared/guestCapacity';
 import { calculateStayRange } from '../../shared/stayRange';
 import { calculateDirectQuote, maxSavings } from '../../shared/pricing';
 import { humanToolResult } from './presentation';
@@ -130,4 +131,50 @@ export async function listProperties(properties: Doc<'properties'>[]): Promise<s
     };
   });
   return humanToolResult({ properties: list, currency: properties[0]?.currency ?? 'THB' });
+}
+
+
+/** Which villas are free for one stay, with the same availability and price rules as checkAvailability. */
+export async function findAvailableVillas(ctx: ActionCtx, fnArgs: ToolArgs, properties: Doc<'properties'>[]): Promise<string> {
+  const checkIn = String(fnArgs.checkIn);
+  const checkOut = String(fnArgs.checkOut);
+  const nights = assertStayDates(checkIn, checkOut);
+  const guests = typeof fnArgs.guests === 'number' ? fnArgs.guests : undefined;
+  const fits = (p: Doc<'properties'>) => guests === undefined || guests <= capacityFor(p, { staff: false });
+  const candidates = properties.filter(fits);
+  const freeIds = new Set(await ctx.runQuery(internal.bookings.calendar.availability.freeStays, {
+    propertyIds: candidates.map((p) => p._id), checkIn, checkOut
+  }));
+
+  const free = candidates.filter((p) => freeIds.has(p._id)).map((p) => {
+    const quote = calculateDirectQuote(p, nights);
+    return {
+      name: p.name,
+      slug: p.slug,
+      imageUrl: p.images[0],
+      tagline: p.tagline,
+      maxGuests: p.maxGuests,
+      bedrooms: p.bedrooms,
+      currency: p.currency,
+      nights,
+      ...(p.rangedPrice ? { range: rangedStay(p, nights) } : {
+        pricePerNight: p.pricePerNight,
+        listedTotal: quote.subtotal,
+        discountPercent: quote.discountPercent,
+        discountAmount: quote.discountAmount,
+        directTotal: quote.directTotal
+      })
+    };
+  });
+
+  return humanToolResult({
+    checkIn,
+    checkOut,
+    nights,
+    ...(guests !== undefined ? { guests } : {}),
+    currency: properties[0]?.currency ?? 'THB',
+    properties: free,
+    notAvailable: candidates.filter((p) => !freeIds.has(p._id)).map((p) => p.name),
+    tooSmall: properties.filter((p) => !fits(p)).map((p) => ({ name: p.name, slug: p.slug, maxGuests: p.maxGuests }))
+  });
 }

@@ -86,6 +86,23 @@ export const TOOLS: ToolDef[] = [
   {
     type: 'function',
     function: {
+      name: 'find_available_villas',
+      description:
+        'Which villas are free for specific dates, when the guest has not named one ("what is free next weekend for 4?"). Returns the free villas with their total price or price range and deposit, the booked ones by name, and villas too small for the party. One call covers every villa; do not call check_availability per villa.',
+      parameters: {
+        type: 'object',
+        properties: {
+          checkIn: { type: 'string', format: 'date', description: 'Check-in date in YYYY-MM-DD format' },
+          checkOut: { type: 'string', format: 'date', description: 'Check-out date in YYYY-MM-DD format' },
+          guests: { type: 'integer', minimum: 1, description: 'Number of guests, if known' }
+        },
+        required: ['checkIn', 'checkOut']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'calculate_price',
       description:
         'Price a stay by number of nights when the guest asks what it costs (no dates needed). Includes the direct discount, plus OTA comparison prices only when the owner has entered them.',

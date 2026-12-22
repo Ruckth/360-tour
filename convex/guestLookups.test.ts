@@ -1,0 +1,97 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import { describe, expect, it } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { ActionCtx } from './_generated/server';
+import type { Id } from './_generated/dataModel';
+import { executeTool } from './concierge/tools/dispatcher';
+import { replyCardFromTool } from './shared/replyCards';
+import schema from './schema';
+import { insertFixture } from './testing/completeFixture.test-support';
+
+const modules = import.meta.glob('./**/*.ts');
+const isoInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const checkIn = isoInDays(30);
+const checkOut = isoInDays(33);
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async ctx => {
+    const villa = (slug: string, extra: Record<string, unknown> = {}) => ctx.db.insert('properties', {
+      slug, name: slug, tagline: 'Private stay', description: 'Test villa', pricePerNight: 1000000, directDiscountPercent: 1500,
+      currency: 'THB', maxGuests: 4, bedrooms: 2, bathrooms: 2, area: 180, amenities: [], images: [], tourRoomIds: [], status: 'active', ...extra
+    });
+    const free = await villa('free-villa');
+    const booked = await villa('booked-villa');
+    const blocked = await villa('blocked-villa');
+    const backToBack = await villa('turnover-villa');
+    const ranged = await villa('ranged-villa', { rangedPrice: { minimum: 900000, maximum: 1200000, deposit: 200000, conditions: 'Depends on the season.' } });
+    const small = await villa('small-villa', { maxGuests: 2 });
+    await villa('draft-villa', { status: 'draft' });
+    const sessionId = await ctx.db.insert('conversations', { channel: 'whatsapp', visitorId: 'whatsapp:guest', visitorPhone: '66956823432', visitorName: 'Rugby', createdAt: Date.now() });
+    const stay = (propertyId: Id<'properties'>, from: string, to: string) => insertFixture(ctx, 'bookings', {
+      propertyId, guestName: 'Other', guestPhone: '+66000000000', accessToken: `token-${propertyId}-${from}`, source: 'web',
+      checkIn: from, checkOut: to, guests: 2, nights: 2, subtotal: 2000000, discountAmount: 0, total: 2000000, currency: 'THB',
+      paymentStatus: 'paid', status: 'confirmed', createdAt: Date.now()
+    });
+    await stay(booked, isoInDays(32), isoInDays(34));
+    await stay(backToBack, isoInDays(28), checkIn);
+    await stay(backToBack, checkOut, isoInDays(35));
+    await ctx.db.insert('availability', { propertyId: blocked, date: isoInDays(31), status: 'blocked', source: 'manual' });
+    return { sessionId, free, booked, blocked, backToBack, ranged, small };
+  });
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const ctx = { runQuery: t.query, runMutation: t.mutation } as unknown as ActionCtx;
+    const properties = await t.query(api.catalog.properties.list, {});
+    return JSON.parse(await executeTool(ctx, name, args, properties as never, { sessionId: ids.sessionId, siteUrl: 'https://resort.example', turnStartedAt: Date.now() }));
+  };
+  return { t, ...ids, call };
+}
+
+describe('find_available_villas', () => {
+  it('agrees with check_availability for every villa', async () => {
+    const { call } = await setup();
+    const result = await call('find_available_villas', { checkIn, checkOut });
+    const free = result.properties.map((p: { slug: string }) => p.slug).sort();
+    expect(free).toEqual(['free-villa', 'ranged-villa', 'small-villa', 'turnover-villa']);
+    expect(result.notAvailable.sort()).toEqual(['blocked-villa', 'booked-villa']);
+    for (const slug of ['free-villa', 'booked-villa', 'blocked-villa', 'turnover-villa', 'ranged-villa', 'small-villa']) {
+      const single = await call('check_availability', { propertySlug: slug, checkIn, checkOut });
+      expect([slug, single.available]).toEqual([slug, free.includes(slug)]);
+    }
+  });
+
+  it('prices a fixed villa and a range villa in baht, with the deposit', async () => {
+    const { call } = await setup();
+    const result = await call('find_available_villas', { checkIn, checkOut });
+    const bySlug = Object.fromEntries(result.properties.map((p: { slug: string }) => [p.slug, p]));
+    expect(bySlug['free-villa']).toMatchObject({ nights: 3, pricePerNight: 10000, listedTotal: 30000, discountPercent: 15, discountAmount: 4500, directTotal: 25500 });
+    expect(bySlug['ranged-villa'].range).toMatchObject({ minimumTotal: 22950, maximumTotal: 30600, dueNow: 6000 });
+    expect(bySlug['ranged-villa'].directTotal).toBeUndefined();
+  });
+
+  it('reports villas too small for the party separately', async () => {
+    const { call } = await setup();
+    const result = await call('find_available_villas', { checkIn, checkOut, guests: 3 });
+    expect(result.tooSmall).toEqual([{ name: 'small-villa', slug: 'small-villa', maxGuests: 2 }]);
+    expect(result.properties.map((p: { slug: string }) => p.slug)).not.toContain('small-villa');
+    expect(result.notAvailable).not.toContain('small-villa');
+  });
+
+  it('keeps the stay date rules and never answers for an inactive villa', async () => {
+    const { t, call, free } = await setup();
+    await expect(call('find_available_villas', { checkIn: isoInDays(-3), checkOut })).resolves.toMatchObject({ ok: false });
+    await expect(call('find_available_villas', { checkIn: checkOut, checkOut: checkIn })).resolves.toMatchObject({ ok: false });
+    await t.run(ctx => ctx.db.patch(free, { status: 'archived' }));
+    expect(await t.query(internal.bookings.calendar.availability.freeStays, { propertyIds: [free], checkIn, checkOut })).toEqual([]);
+  });
+
+  it('shows cards for the free villas only', async () => {
+    const { call } = await setup();
+    const result = await call('find_available_villas', { checkIn, checkOut, guests: 3 });
+    const card = replyCardFromTool({ name: 'find_available_villas', args: {}, result: JSON.stringify(result) }, { siteUrl: 'https://resort.example' });
+    expect(card?.kind).toBe('properties');
+    expect(card?.items.map(item => item.title).sort()).toEqual(['free-villa', 'ranged-villa', 'turnover-villa']);
+    expect(card?.items.find(item => item.title === 'free-villa')?.lines).toContain('Total: ฿25,500');
+  });
+});

@@ -23,7 +23,7 @@ export async function executeTool(
 
 import { cancelBooking, confirmBooking, getMyBookings, prepareBooking, previewCoupon } from './booking';
 import { searchBusinessFacts } from './facts';
-import { calculatePrice, checkAvailability, getPropertyDetails, listProperties } from './property';
+import { calculatePrice, checkAvailability, findAvailableVillas, getPropertyDetails, listProperties } from './property';
 import { checkServiceAvailability, confirmServiceBooking, listServices, prepareServiceBooking } from './service';
 
 async function executeValidatedTool(ctx: ActionCtx, fnName: string, fnArgs: ToolArgs, properties: Doc<'properties'>[], toolContext: ToolContext): Promise<string> {
@@ -34,6 +34,7 @@ async function executeValidatedTool(ctx: ActionCtx, fnName: string, fnArgs: Tool
     case 'prepare_service_booking': return prepareServiceBooking(ctx, fnName, fnArgs, toolContext);
     case 'confirm_service_booking': return confirmServiceBooking(ctx, fnName, toolContext);
     case 'check_availability': return checkAvailability(ctx, fnArgs, properties);
+    case 'find_available_villas': return findAvailableVillas(ctx, fnArgs, properties);
     case 'calculate_price': return calculatePrice(ctx, fnArgs, properties);
     case 'get_property_details': return getPropertyDetails(fnArgs, properties);
     case 'list_properties': return listProperties(properties);
