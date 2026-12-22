@@ -399,8 +399,7 @@ export function StockCountSheet({
       }
     >
       {/* Keeps the field focused through a tap on the post button, so nothing moves or changes under the finger. */}
-      {/* A touch screen's 44 px minimum would let the post button shrink under its own words. */}
-      <div className="contents [&_button[type=submit]]:min-w-fit" onMouseDown={keepFocusOnSubmit}>
+      <div className="contents" onMouseDown={keepFocusOnSubmit}>
         <SheetForm
           onSubmit={handleSubmit}
           onCancel={requestClose}

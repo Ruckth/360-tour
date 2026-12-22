@@ -311,6 +311,10 @@ export function useEditorForm<F extends object>(initial: () => F, onDirtyChange?
   return { form, set, submitted, saving, saveError, submit };
 }
 
+// On a phone the two share the row, but neither gets narrower than its words (a touch screen's 44 px minimum would let
+// it): they stack instead, and a label longer than the row wraps.
+const FOOTER_BUTTON = "flex-1 max-sm:h-auto max-sm:min-h-11 max-sm:min-w-fit! max-sm:whitespace-normal sm:flex-none";
+
 /** A sheet editor's form: scrolling fields, then the save error and Cancel / submit footer. */
 export function SheetForm({
   onSubmit,
@@ -355,11 +359,11 @@ export function SheetForm({
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {footerSummary ? <div className="min-w-0 text-xs text-muted-foreground">{footerSummary}</div> : <span />}
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none">
-            <Button type="button" variant="outline" onClick={onCancel} className="flex-1 sm:flex-none">
+          <div className={cn("flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none", footerSummary && "max-sm:basis-full")}>
+            <Button type="button" variant="outline" onClick={onCancel} className={FOOTER_BUTTON}>
               {cancelLabel ?? (readOnly ? "Close" : "Cancel")}
             </Button>
-            {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className="flex-1 sm:flex-none">
+            {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className={FOOTER_BUTTON}>
               {saving ? <Spinner label={savingLabel} className="text-current" /> : null}
               {submitLabel}
             </Button> : null}
