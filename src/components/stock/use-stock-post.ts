@@ -45,6 +45,16 @@ export function useStockPost<Result>(prefix: string) {
     setUnanswered(null);
   }
 
+  /** Call before keys that may turn out to be a scan: puts the attempt back, as `renew` for them would have ended it. */
+  function mark() {
+    const key = operationKey;
+    const pending = unanswered;
+    return () => {
+      setOperationKey(key);
+      setUnanswered(pending);
+    };
+  }
+
   /** `result` is what to report once it posted; it comes back with the operation, on a retry too. */
   async function send(args: PostArgs, result: Result): Promise<{ operationId: Id<"stockOperations">; result: Result }> {
     try {
@@ -61,5 +71,5 @@ export function useStockPost<Result>(prefix: string) {
     }
   }
 
-  return { renew, send, unanswered, inDoubt, preview: (args: PreviewArgs) => convex.query(api.commerce.stock.previewOperation, args) };
+  return { renew, mark, send, unanswered, inDoubt, preview: (args: PreviewArgs) => convex.query(api.commerce.stock.previewOperation, args) };
 }
