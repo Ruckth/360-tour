@@ -20,6 +20,10 @@ describe('Ask AI Tasks menu list', () => {
       { kind: 'make_tracking_link', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
       { kind: 'clear_duplicate_sku', op: 'update', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
       { kind: 'change_cost_method', op: 'update', impact: 'high', ownerOnly: true, undo: 'reverse', typedField: 'approvalRef' },
+      // The stock tasks also need the stock role at the branch they name, checked when the card is prepared.
+      { kind: 'request_stock', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'set_reorder_point', op: 'update', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'draft_transfer', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
     ]);
   });
 

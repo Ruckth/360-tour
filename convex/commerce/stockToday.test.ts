@@ -120,11 +120,15 @@ describe('low on stock', () => {
     expect((await f.see()).lowStock).toEqual({ count: 5, more: false });
   });
 
-  it('gives no number at all past that, rather than a partial one', async () => {
+  it('says it can’t count past that, rather than giving a partial number', async () => {
     const f = await fixture();
     await f.times(10, point(f, 1, 5));
     expect(await balances(f, { lowOnly: true })).toHaveLength(10);
-    expect(await f.see()).not.toHaveProperty('lowStock');
+    expect((await f.see()).lowStock).toEqual({ unknown: true });
+    // Also when none of them is low: the link stays, without a number.
+    const calm = await fixture();
+    await calm.times(10, point(calm, 9, 5));
+    expect((await calm.see()).lowStock).toEqual({ unknown: true });
   });
 });
 
@@ -134,19 +138,54 @@ it.each([0, 1, 9, 11])('counts %i deliveries due today or earlier as the order l
   for (const other of [f.order(addDaysIso(today, 1)), f.order(undefined), f.order(today, 'closed'), f.order(today, 'draft'), f.order(today, 'open', f.otherBranchId)]) await f.times(1, other);
   const list = async (kind: 'overdue' | 'dueSoon') => allPages(async paginationOpts => {
     const result = await f.boss.query(purchasing.orders, { branchId: f.branchId, view: { kind }, paginationOpts });
-    return { ...result, page: result.page.map(({ expectedDate, dueUnits }) => ({ expectedDate, dueUnits })) };
+    return { ...result, page: result.page.map(({ _id, expectedDate, dueUnits }) => ({ _id, expectedDate, dueUnits })) };
   });
   const due = [...await list('overdue'), ...await list('dueSoon')].filter(order => order.expectedDate! <= today);
   expect(due).toHaveLength(count);
   expect(due.every(order => order.dueUnits > 0)).toBe(true);
-  expect((await f.see()).deliveriesDue).toEqual(shown(count));
+  const waiting = shown(count);
+  expect((await f.see()).deliveriesDue).toEqual(waiting && { ...waiting, ...(count === 1 ? { orderId: due[0]._id } : {}) });
+});
+
+describe('deliveries this person may not receive', () => {
+  const separate = (f: Fixture) => f.t.run(ctx => ctx.db.insert('stockBranchPolicies', { branchId: f.branchId, directOrder: false, directReceipt: false, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 }));
+
+  it('says so only where the branch separates receiving and they issued every one', async () => {
+    const f = await fixture();
+    await f.times(2, f.order(today));
+    expect((await f.see()).deliveriesDue).toEqual({ count: 2, more: false });
+    await separate(f);
+    expect((await f.see()).deliveriesDue).toEqual({ count: 2, more: false, theirs: true });
+    // Someone else at the branch may receive them.
+    expect((await f.see(await f.person('nok', { receiver: true }))).deliveriesDue).toEqual({ count: 2, more: false });
+    // One issued by another person: there is a delivery this viewer can receive.
+    await f.t.run(async ctx => {
+      const first = (await ctx.db.query('purchaseOrders').first())!;
+      await ctx.db.patch(first._id, { createdByKey: 'nok' });
+    });
+    expect((await f.see()).deliveriesDue).toEqual({ count: 2, more: false });
+  });
+
+  it('names no order to open for the only delivery when it is their own', async () => {
+    const f = await fixture();
+    await separate(f);
+    await f.times(1, f.order(today));
+    expect((await f.see()).deliveriesDue).toEqual({ count: 1, more: false, theirs: true });
+  });
+
+  it('makes no claim past what it read', async () => {
+    const f = await fixture();
+    await separate(f);
+    await f.times(10, f.order(today));
+    expect((await f.see()).deliveriesDue).toEqual({ count: 9, more: true });
+  });
 });
 
 it('follows the day the page sends', async () => {
   const f = await fixture();
   await f.times(1, f.order(addDaysIso(today, 1)));
   expect(await f.see()).toEqual({});
-  expect(await f.see(f.boss, f.branchId, addDaysIso(today, 1))).toEqual({ deliveriesDue: { count: 1, more: false } });
+  expect(await f.see(f.boss, f.branchId, addDaysIso(today, 1))).toEqual({ deliveriesDue: { count: 1, more: false, orderId: expect.any(String) } });
   for (const bad of ['', '2026-02-30', 'today']) await expect(f.see(f.boss, f.branchId, bad)).rejects.toMatchObject(refusal('INVALID_DATE'));
 });
 
@@ -323,4 +362,24 @@ it('gives each role only its own jobs, and nothing without one', async () => {
   // The owner without stock roles, and staff who don't work at the branch.
   expect(await f.see(f.owner)).toEqual({});
   await expect(f.see(f.boss, f.otherBranchId)).rejects.toThrow();
+});
+
+describe('the approvals bell', () => {
+  const waiting = (who: Fixture['boss'], branchId: Id<'branches'>) => who.query(api.commerce.stockToday.requestsWaiting, { branchId });
+
+  it('gives an approver Today’s number, never counting their own, and nobody else anything', async () => {
+    const f = await fixture();
+    expect(await waiting(f.boss, f.branchId)).toBeNull();
+    await f.times(2, f.request('boss', 'awaiting_approval'));
+    expect(await waiting(f.boss, f.branchId)).toBeNull();
+    await f.times(3, f.request('nok', 'awaiting_approval'));
+    expect(await waiting(f.boss, f.branchId)).toEqual({ count: 3, more: false });
+    expect((await f.see()).requestsToApprove).toEqual({ count: 3, more: false });
+    for (const [name, roles] of [['r1', { requester: true }], ['r2', { buyer: true }], ['r3', {}]] as const) {
+      expect(await waiting(await f.person(name, roles), f.branchId)).toBeNull();
+    }
+    // The owner without the approver role here has nothing to approve from this link either.
+    expect(await waiting(f.owner, f.branchId)).toBeNull();
+    await expect(waiting(f.boss, f.otherBranchId)).rejects.toThrow();
+  });
 });

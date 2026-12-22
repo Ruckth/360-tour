@@ -24,8 +24,8 @@ export const requestStock = defineStaffTask({
   kind: 'request_stock',
   op: 'create',
   capability: 'checkout',
-  // Ask AI is for owners; what decides is the requester role at the branch, which an owner holds only when given.
-  ownerOnly: false,
+  // Ask AI is for owners, and on top of that needs the requester role at the branch, which an owner holds only when given.
+  ownerOnly: true,
   impact: 'normal',
   annotations: STOCK_TASK_FLAGS,
   offeredToAi: false,

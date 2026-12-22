@@ -35,8 +35,8 @@ export const setReorderPointTask = defineStaffTask({
   kind: 'set_reorder_point',
   op: 'update',
   capability: 'checkout',
-  // Ask AI is for owners; what decides is the stock lead role at the branch.
-  ownerOnly: false,
+  // Ask AI is for owners, and on top of that needs the stock lead role at the branch.
+  ownerOnly: true,
   impact: 'normal',
   annotations: STOCK_TASK_FLAGS,
   offeredToAi: false,

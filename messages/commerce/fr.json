@@ -2816,7 +2816,7 @@
         "stockItem": "Article",
         "requestedUnits": "Quantité",
         "needBy": "Pour le",
-        "requestNote": "Note",
+        "requestNote": "Remarque",
         "requestGoes": "Envoyée à",
         "stockRequest": "Demande",
         "requestState": "État de la demande",
