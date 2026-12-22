@@ -30,12 +30,15 @@ export function LotDetailPanel({
   branchName,
   variant,
   requestedLotId,
+  requestedLotCode,
   onSuccess,
 }: {
   branchId: Id<"branches">;
   branchName?: string;
   variant: BalancePickerRow;
   requestedLotId?: string | null;
+  /** The linked lot's code, when known: it is looked up if the lot has no units left to be listed. */
+  requestedLotCode?: string;
   /** `writtenOff`: units just left one lot, which the page can offer to undo. */
   onSuccess: (msg: string, writtenOff?: WrittenOffLot) => void;
 }) {
@@ -56,7 +59,7 @@ export function LotDetailPanel({
   // Pin observed lot on-hand balance when lot is selected so live changes require explicit review
   const [reviewedLot, setReviewedLot] = useState<{ lotId: Id<"stockLots">; onHand: number; revision: number } | null>(null);
   const [searchCode, setSearchCode] = useState("");
-  const [searchedCode, setSearchedCode] = useState("");
+  const [searchedCode, setSearchedCode] = useState(requestedLotCode ?? "");
   const historicalLot = useQuery(api.commerce.stockExpansion.findCountLot,
     mode === "count" && searchedCode ? { branchId, variantId: variant.variantId, code: searchedCode } : "skip");
   const [qtyText, setQtyText] = useState("");
@@ -83,7 +86,8 @@ export function LotDetailPanel({
   for (const lot of balances.lots) selectableLots.set(lot.lotId, lot);
   const lotChoices = [...selectableLots.values()];
   const linkedLot = requestedLotId ? selectableLots.get(requestedLotId) : undefined;
-  if (requestedLotId && !linkedLotSettled && balances.canAdjust && balances.tracking && session !== undefined) {
+  if (requestedLotId && !linkedLotSettled && balances.canAdjust && balances.tracking && session !== undefined &&
+    (linkedLot || !requestedLotCode || historicalLot !== undefined)) {
     setLinkedLotSettled(true);
     if (linkedLot) {
       setSelectedLotId(linkedLot.lotId);
@@ -427,6 +431,7 @@ export function LotDetailPanel({
                           <Label htmlFor="lot-exp">Expiry date</Label>
                           <DatePicker
                             id="lot-exp"
+                            yearSelect
                             value={lotExpiry}
                             onValueChange={(val) => {
                               setLotExpiry(val);
@@ -632,7 +637,7 @@ function LotConversionSheet({ branchId, variantId, onClose, onSuccess }: {
                   <label className="grid gap-1 text-sm">Code <Input value={lot.code} onChange={(event) => change("code", event.target.value)} /></label>
                   <div className="grid gap-1">
                     <Label htmlFor={`${lot.key}-expiry`}>Expiry date</Label>
-                    <DatePicker id={`${lot.key}-expiry`} value={lot.expiry} onValueChange={(value) => change("expiry", value)} />
+                    <DatePicker yearSelect id={`${lot.key}-expiry`} value={lot.expiry} onValueChange={(value) => change("expiry", value)} />
                   </div>
                   <label className="grid gap-1 text-sm">Quantity <NumberField value={lot.quantity} onChange={(event) => change("quantity", event.target.value)} /></label>
                   <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() =>

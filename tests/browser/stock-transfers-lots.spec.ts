@@ -175,3 +175,44 @@ test("someone who doesn't lead sees who counts lots, and no form", async ({ page
   await expect(page.getByText("A stock lead counts and adjusts lots. If a number looks wrong, tell them.")).toBeVisible();
   await expect(button(page, /^Write off lot/)).toHaveCount(0);
 });
+
+test("a wrong year on an expiry date: open the date, choose the year, choose the day", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots", "lead");
+  await tap(button(page, "Fix date · TS-1126"));
+  const field = page.getByLabel("Date printed on the box");
+  await tap(field);
+  const year = page.getByRole("combobox", { name: "year" });
+  expect((await year.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The keyboard reaches the list from the days.
+  await page.keyboard.press("Shift+Tab");
+  for (let i = 0; i < 2 && !(await year.evaluate((node) => node === document.activeElement)); i += 1) await page.keyboard.press("Shift+Tab");
+  await expect(year).toBeFocused();
+  const now = Number(await year.inputValue());
+  // The phone's own list: one tap to open it, one on the year.
+  await year.selectOption(String(now + 1));
+  taps += 2;
+  await expect(page.getByRole("grid")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await tap(page.getByRole("gridcell").getByRole("button").filter({ hasText: /^15$/ }).first());
+  await expect(page.getByTestId("fix-expiry")).toBeVisible();
+  await expect(field).toContainText(String(now + 1));
+  await tap(option(page, "Typed wrong"));
+  await tap(button(page, "Save new date"));
+  await expect(toast(page)).toContainText("Date fixed · TS-1126");
+  expect(taps).toBe(7);
+});
+
+test("a box in hand: type its lot code and go to the lot", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots", "lead");
+  const code = page.getByLabel("Find a lot by code");
+  await tap(code);
+  await code.fill("zz-nothing");
+  await expect(page.getByRole("status").filter({ hasText: "zz-nothing" })).toBeVisible();
+  await code.fill("AG-11");
+  await tap(button(page, /^AG-1125/));
+  await expect(page).toHaveURL(/lotId/);
+  await expect(code).toHaveValue("");
+  // The lot is selected, ready to count.
+  await expect(page.locator("#lot-select")).toContainText("AG-1125");
+  expect(taps).toBe(2);
+});

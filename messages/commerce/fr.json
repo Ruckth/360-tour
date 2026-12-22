@@ -1166,6 +1166,11 @@
           "done": "{units, plural, one {# unité de {code} passée en perte} other {# unités de {code} passées en perte}}",
           "leadCounts": "Un responsable du stock compte et ajuste les lots. Si un chiffre semble faux, prévenez-le.",
           "dateFixed": "Date corrigée · {code}"
+        },
+        "find": {
+          "label": "Trouver un lot par son code",
+          "none": "Aucun lot de cette succursale ne commence par « {code} ». Les majuscules doivent correspondre.",
+          "more": "D’autres lots correspondent. Saisissez la suite du code."
         }
       },
       "mode": {

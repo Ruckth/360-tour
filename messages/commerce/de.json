@@ -1166,6 +1166,11 @@
           "done": "{units, plural, one {# Einheit von {code} ausgebucht} other {# Einheiten von {code} ausgebucht}}",
           "leadCounts": "Die Lagerleitung zählt und korrigiert Chargen. Sagen Sie Bescheid, wenn eine Zahl nicht stimmt.",
           "dateFixed": "Datum korrigiert · {code}"
+        },
+        "find": {
+          "label": "Charge nach Code suchen",
+          "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Groß- und Kleinschreibung müssen stimmen.",
+          "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein."
         }
       },
       "mode": {

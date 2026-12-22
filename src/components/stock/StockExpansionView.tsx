@@ -40,6 +40,7 @@ import {
 import { useResolvedStockVariants, useStockDirtyGuard } from "./StockFormGuard";
 import { lotCodeText } from "./ExpiredLotsCard";
 import { LotDetailPanel } from "./StockLotDetailPanel";
+import { LotFind } from "./StockLotFind";
 import { MovementInspectSheet } from "./MovementInspectSheet";
 import { CreateTransferSheet } from "./CreateTransferSheet";
 import { readStockJobParams } from "./job-links";
@@ -112,6 +113,8 @@ export function StockExpansionView() {
     : (Object.keys(TRANSFER_STATE_META) as TransferState[]).find(value => value === searchParams.get("status")) ?? "all";
   const [createOriginId, setCreateOriginId] = useState<Id<"branches"> | null>(null);
   const [lotPickerOpen, setLotPickerOpen] = useState(false);
+  /** The lot picked in the code search, so the lot panel can select it even when it has no units left. */
+  const [foundLot, setFoundLot] = useState<{ lotId: string; code: string } | null>(null);
   /** The item a link starts a new transfer with. */
   const [startItem, setStartItem] = useState<{ branchId: Id<"branches">; variantId: Id<"productVariants"> } | null>(null);
   const [correctingMovementId, setCorrectingMovementId] = useState<Id<"stockMovements"> | null>(null);
@@ -341,6 +344,10 @@ export function StockExpansionView() {
         </div>
       ) : tab === "lots" ? (
         <div {...tabPanelProps("stock-expansion", "lots")} className="grid gap-4">
+          <LotFind key={branch.id} branchId={branch.id} onPick={(lot) => {
+            setFoundLot({ lotId: lot.lotId, code: lot.code });
+            updateSearch({ variantId: lot.variantId, lotId: lot.lotId, view: "lots" });
+          }} />
           <Card className="flex items-center justify-between gap-2 px-3 py-2">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
@@ -372,6 +379,7 @@ export function StockExpansionView() {
               branchName={branch.name}
               variant={selectedLotVariant}
               requestedLotId={lotIdParam}
+              requestedLotCode={foundLot && foundLot.lotId === lotIdParam ? foundLot.code : undefined}
               onSuccess={(msg, writtenOff) => toast.show(msg, writtenOff
                 ? undoStock({ branchId: branch.id, kind: "write_off", operationId: writtenOff.operationId, lineCount: 1 }) : undefined)}
             />
@@ -452,6 +460,7 @@ export function StockExpansionView() {
         movementId={correctingMovementId}
         access={access}
         reportContext={null}
+        initialMode="correct"
         onClose={() => setCorrectingMovementId(null)}
         onSuccess={(msg) => { setCorrectingMovementId(null); toast.show(msg); }}
       /> : null}

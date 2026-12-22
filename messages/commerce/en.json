@@ -1166,6 +1166,11 @@
           "done": "{units, plural, one {# unit of {code} written off} other {# units of {code} written off}}",
           "leadCounts": "A stock lead counts and adjusts lots. If a number looks wrong, tell them.",
           "dateFixed": "Date fixed · {code}"
+        },
+        "find": {
+          "label": "Find a lot by code",
+          "none": "No lot at this branch starts with “{code}”. Capital letters must match.",
+          "more": "More lots match. Type more of the code."
         }
       },
       "mode": {

@@ -737,7 +737,7 @@ describe('clearing Needs recount by counting every lot', () => {
     const lot = (code: string) => t.run(async ctx => {
       const row = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', code)).unique())!;
       const balance = (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q => q.eq('branchId', originId).eq('lotId', row._id)).unique())!;
-      return { lotId: row._id, ...balance };
+      return balance;
     });
     const countArgs = async (code: string, quantity?: number) => {
       const position = await lot(code);

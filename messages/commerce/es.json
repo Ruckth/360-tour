@@ -1166,6 +1166,11 @@
           "done": "{units, plural, one {# unidad de {code} dada de baja} other {# unidades de {code} dadas de baja}}",
           "leadCounts": "Un responsable de stock cuenta y ajusta los lotes. Si una cifra no cuadra, avísale.",
           "dateFixed": "Fecha corregida · {code}"
+        },
+        "find": {
+          "label": "Buscar un lote por código",
+          "none": "Ningún lote de esta sucursal empieza por «{code}». Deben coincidir las mayúsculas.",
+          "more": "Hay más lotes que coinciden. Escribe más del código."
         }
       },
       "mode": {

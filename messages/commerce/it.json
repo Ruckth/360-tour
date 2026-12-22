@@ -1166,6 +1166,11 @@
           "done": "{units, plural, one {# unità di {code} scaricata} other {# unità di {code} scaricate}}",
           "leadCounts": "Un responsabile di magazzino conta e rettifica i lotti. Se un numero non torna, avvisalo.",
           "dateFixed": "Data corretta · {code}"
+        },
+        "find": {
+          "label": "Trova un lotto dal codice",
+          "none": "Nessun lotto di questa sede inizia con «{code}». Le maiuscole devono coincidere.",
+          "more": "Ci sono altri lotti corrispondenti. Scrivi più caratteri del codice."
         }
       },
       "mode": {

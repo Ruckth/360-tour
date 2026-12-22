@@ -384,6 +384,17 @@ export function getCalendarFormatters(
   return getFormatters(locale);
 }
 
+/** Month and year names for a calendar caption that offers them as lists (Buddhist years for Thai). */
+export function getCalendarListFormatters(locale: string) {
+  const intlLocale = calendarIntlLocale(locale);
+  const month = new Intl.DateTimeFormat(intlLocale, { month: "long" });
+  const year = new Intl.DateTimeFormat(intlLocale, { year: "numeric" });
+  return {
+    formatMonthDropdown: (value: Date) => month.format(value),
+    formatYearDropdown: (value: Date) => year.format(value),
+  };
+}
+
 /** Calendar values are local date parts, never UTC timestamps. */
 export function dateToIso(date: Date | undefined): string {
   if (!date || !Number.isFinite(date.getTime())) return "";
