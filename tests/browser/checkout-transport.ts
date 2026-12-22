@@ -3,7 +3,8 @@ import { ConvexError } from "convex/values";
 import type { createFixtureBackend as createServerBackend } from "../support/checkout-backend";
 import { notifyFixtureStore, registerFixtureBackend } from "./convex-mock";
 type ServerBackend = Awaited<ReturnType<typeof createServerBackend>>;
-async function post<T>(body: unknown): Promise<T> {
+/** One call to a fixture database in the test server (tests/browser/vite.config.ts). */
+export async function post<T>(body: unknown): Promise<T> {
   const response = await fetch("/__checkout-fixture", {
     method: "POST",
     headers: { "content-type": "application/json" },
