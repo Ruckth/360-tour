@@ -89,6 +89,7 @@ type Step = { kind: 'delete' | 'recordAgain'; row: Doc<'marketingSpend'>; campai
 
 async function reviewUndo(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<Step> {
   await marketingActorFor(ctx, actor, 'spend');
+  if (undo.type !== 'fields') refuse('invalid_args', 'This undo does not match its change.');
   const [target] = undo.targets;
   if (undo.targets.length !== 1 || target.table !== 'marketingSpend') refuse('invalid_args', 'This undo does not match its change.');
   const row = await ctx.db.get(storedId(ctx, 'marketingSpend', target.id));

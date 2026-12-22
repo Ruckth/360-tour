@@ -114,6 +114,7 @@ type Step = { link: Doc<'marketingLinks'>; to: Doc<'marketingLinks'>['status'] }
 
 async function reviewUndo(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<Step> {
   await marketingActorFor(ctx, actor, 'publish');
+  if (undo.type !== 'fields') refuse('invalid_args', 'This undo does not match its change.');
   const [target] = undo.targets;
   if (undo.targets.length !== 1 || target.table !== 'marketingLinks') refuse('invalid_args', 'This undo does not match its change.');
   const link = await ctx.db.get(storedId(ctx, 'marketingLinks', target.id));

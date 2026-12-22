@@ -28,6 +28,7 @@ type Step =
 const STATUSES: readonly Status[] = ['draft', 'active', 'paused', 'archived'];
 
 function readStep(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): Step {
+  if (undo.type !== 'fields') refuse('invalid_args', 'This undo does not match its change.');
   const [target] = undo.targets;
   if (undo.targets.length !== 1 || target.table !== 'coupons') refuse('invalid_args', 'This undo does not match its change.');
   const couponId = storedId(ctx, 'coupons', target.id);
