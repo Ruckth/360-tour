@@ -700,6 +700,66 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(movements.filter((row) => row.sourceKey.startsWith(`count:${sessionId}:`))).toHaveLength(first.posted + second.posted);
   });
 
+  it('keeps a posting page of matching lot lines, each recording its count time, inside the budget', { timeout: 60_000 }, async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const { branchId, categoryId } = await t.run(async (ctx) => ({
+      branchId: await seedTestBranch(ctx, 'matched'), categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }),
+    }));
+    const lines: { variantId: Id<'productVariants'>; lotId: Id<'stockLots'>; label: string }[] = [];
+    // Twelve flagged items of ten lots each, so a page has 45 early lot lines and 5 last-line ones.
+    for (let i = 0; i < 12; i++) {
+      const name = `Matched ${i}`;
+      const variantId = await t.run(async (ctx) => {
+        const productId = await ctx.db.insert('products', {
+          categoryId, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: i, revision: 1,
+        });
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
+        await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
+        return variantId;
+      });
+      for (let j = 0; j < 10; j++) {
+        await t.run((ctx) => writeStockMovement(ctx, {
+          branchId, variantId, delta: 5, kind: 'opening', sourceKey: `m-${i}-${j}`, actor: 'seed',
+          lotReceipt: { code: `M-${i}-${j}`, expiresAt: now + (30 + j) * 86_400_000 },
+        }));
+      }
+      await t.run(async (ctx) => {
+        const lots = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', (q) =>
+          q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', true)).collect();
+        for (const lot of lots) lines.push({ variantId, lotId: lot.lotId, label: name });
+        const level = (await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', (q) => q.eq('variantId', variantId).eq('branchId', branchId)).unique())!;
+        await ctx.db.patch(level._id, { needsRecount: true, recountSince: now - 1 });
+      });
+    }
+    const sessionId = await t.run(async (ctx) => {
+      const sessionId = await ctx.db.insert('stockCountSessions', {
+        branchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', state: 'posting', open: false, recountUnits: 4,
+        createdBy: 'test|lead', createdByLabel: 'lead@example.com', startedAt: now, lastActivityAt: now, submittedAt: now,
+        approvedBy: 'test|lead', approvedByLabel: 'lead@example.com', approvedAt: now, postCursor: '',
+        totals: { lines: lines.length, counted: lines.length, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 2,
+      });
+      for (const line of lines) {
+        await ctx.db.insert('stockCountLines', {
+          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, countedQty: 5, countedAt: now,
+          systemAtCount: 5, diff: 0, changed: false, overRule: false, recountRound: 0, revision: 1,
+        });
+      }
+      return sessionId;
+    });
+    const page = await t.run(async (ctx) => {
+      const { db, stats } = countDb(ctx.db);
+      await postCountPage({ ...ctx, db } as unknown as MutationCtx, sessionId, '');
+      const stamped = (await ctx.db.query('stockLotBalances').collect()).filter((row) => row.countedAt === now).length;
+      return { ...stats, stamped };
+    });
+    expect(page.stamped).toBe(50);
+    expect(page.documents, 'matched posting page docs read').toBeLessThanOrEqual(1_000);
+    expect(page.ranges, 'matched posting page ranges').toBeLessThanOrEqual(400);
+    // A line and its lot's count time each, the round, and the zero movement that clears each finished item's flag.
+    expect(page.writes, 'matched posting page writes').toBeLessThanOrEqual(120);
+  });
+
   it('keeps the lot code search bounded when far more codes match than it shows', async () => {
     const t = convexTest(schema, modules);
     const identity = { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'test|owner' };
@@ -717,8 +777,9 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         categoryId, name: 'Serum', status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: 0, revision: 1,
       });
       const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
-      for (let i = 0; i < 500; i++) {
-        const lotId = await ctx.db.insert('stockLots', { variantId, code: `L-${String(i).padStart(4, '0')}`, expiresAt: now + 86_400_000 });
+      // 500 lots in capitals and 60 in lower case: two of the three ranges overflow or fill.
+      for (let i = 0; i < 560; i++) {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code: `${i < 500 ? 'L' : 'l'}-${String(i).padStart(4, '0')}`, expiresAt: now + 86_400_000 });
         await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: now + 86_400_000, onHand: 1, inStock: true });
       }
       return branchId;
@@ -726,9 +787,9 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     const { result, db } = await measure(t, stockLotEndpoints.findByCode, { branchId, code: 'L-' }, identity);
     expect((result as { more: boolean; lots: unknown[] }).lots).toHaveLength(20);
     expect((result as { more: boolean }).more).toBe(true);
-    // 51 codes, then one balance for each of the first 50 and the item of each of the 20 shown.
-    expect(db.documents, 'lot search docs read').toBeLessThanOrEqual(160);
-    expect(db.ranges, 'lot search ranges').toBeLessThanOrEqual(80);
+    // At most three ranges of 51 codes, one balance for each of the first 50 of each, and the items of the 20 shown.
+    expect(db.documents, 'lot search docs read').toBeLessThanOrEqual(340);
+    expect(db.ranges, 'lot search ranges').toBeLessThanOrEqual(130);
     expect(db.writes).toBe(0);
   });
 

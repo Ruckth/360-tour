@@ -430,6 +430,7 @@ export function StockExpansionView() {
           }))}
           originId={branch.id}
           originName={branch.name}
+          archivedItem={startItem !== null && startItems.length === 0}
           destinations={otherBranches}
           onClose={() => { setCreateOriginId(null); setStartItem(null); }}
           onCreated={(transferId, sent) => {

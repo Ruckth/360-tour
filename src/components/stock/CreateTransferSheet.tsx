@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { MAX_TRANSFER_LINES } from "convex/shared/commerce/caps";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import { EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Callout, EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,10 +29,13 @@ export function CreateTransferSheet({
   onCreated,
   draft,
   initialLines,
+  archivedItem = false,
 }: {
   draft?: TransferDetail;
   /** Items the new draft starts with (a shortcut from another view); an edit starts from its own lines. */
   initialLines?: readonly StockLineDraft[];
+  /** The item the shortcut named can't be transferred, so the sheet says why it starts without it. */
+  archivedItem?: boolean;
   originId: Id<"branches">;
   originName: string;
   destinations: readonly { id: Id<"branches">; name: string }[];
@@ -171,6 +174,8 @@ export function CreateTransferSheet({
           <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void submit(false)}>{t("saveDraft")}</Button>
         ) : !draft && access ? t("buyerSends") : undefined}
       >
+        {archivedItem && !lines.length ? <Callout tone="warning">{t("archivedItem")}</Callout> : null}
+
         <div className="grid gap-1.5">
           <Label htmlFor="transfer-dest">Destination branch</Label>
           <Select value={destinationId} onValueChange={setDestinationId}>

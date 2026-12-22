@@ -1169,8 +1169,9 @@
         },
         "find": {
           "label": "Find a lot by code",
-          "none": "No lot at this branch starts with “{code}”. Capital letters must match.",
-          "more": "More lots match. Type more of the code."
+          "none": "No lot at this branch starts with “{code}”. Check the capital letters.",
+          "more": "More lots match. Type more of the code.",
+          "tooMany": "Too many lots share “{code}” to search them all. Type more of the code, or choose the item below."
         }
       },
       "mode": {
@@ -2200,7 +2201,8 @@
         "notSent": "Draft saved, not sent. {reason}",
         "route": "{origin} → {branch}",
         "confirmSendBody": "{origin} → {branch} · {count, plural, one {# item} other {# items}} · {units, plural, one {# unit} other {# units}}. Stock leaves {origin} now.",
-        "sendUnknown": "Couldn't confirm the transfer was sent. Try again: it can't be sent twice."
+        "sendUnknown": "Couldn't confirm the transfer was sent. Try again: it can't be sent twice.",
+        "archivedItem": "That item is archived, so it wasn’t added. Choose another item."
       }
     },
     "calendar": {

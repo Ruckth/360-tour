@@ -1169,8 +1169,9 @@
         },
         "find": {
           "label": "Trova un lotto dal codice",
-          "none": "Nessun lotto di questa sede inizia con «{code}». Le maiuscole devono coincidere.",
-          "more": "Ci sono altri lotti corrispondenti. Scrivi più caratteri del codice."
+          "none": "Nessun lotto di questa sede inizia con «{code}». Controlla le maiuscole.",
+          "more": "Ci sono altri lotti corrispondenti. Scrivi più caratteri del codice.",
+          "tooMany": "Troppi lotti condividono «{code}» per cercarli tutti. Scrivi più caratteri del codice o scegli l’articolo qui sotto."
         }
       },
       "mode": {
@@ -2200,7 +2201,8 @@
         "notSent": "Bozza salvata, non inviata. {reason}",
         "route": "{origin} → {branch}",
         "confirmSendBody": "{origin} → {branch} · {count, plural, one {# articolo} other {# articoli}} · {units, plural, one {# unità} other {# unità}}. La merce lascia {origin} adesso.",
-        "sendUnknown": "Impossibile confermare l'invio. Riprova: non può essere inviato due volte."
+        "sendUnknown": "Impossibile confermare l'invio. Riprova: non può essere inviato due volte.",
+        "archivedItem": "Questo articolo è archiviato e non è stato aggiunto. Scegline un altro."
       }
     },
     "calendar": {

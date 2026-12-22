@@ -55,4 +55,10 @@ it("asks nothing until a code is typed, lists what it finds and hands the pick b
   mock.result = { more: false, lots: [] };
   await type("zz");
   expect(document.querySelector('[role="status"]')!.textContent).toContain("starts with “zz”");
+  // Not every match was read, so it can't say there is none, and doesn't say "more" twice.
+  mock.result = { more: true, lots: [] };
+  await type("L-");
+  expect(document.body.textContent).toContain("Too many lots share “L-”");
+  expect(document.body.textContent).not.toContain("starts with");
+  expect(document.body.textContent).not.toContain("More lots match.");
 });

@@ -864,11 +864,14 @@ describe('finding a lot by its code', () => {
     });
     const found = await owner.query(find, { branchId: originId, code: ' AB-1 ' });
     expect(found.more).toBe(false);
+    // The exact code first, though it has no units; capitals and lower case both match what was typed.
     expect(found.lots).toMatchObject([
-      { code: 'AB-12', onHand: 3, expired: true, label: 'Stock item', variantId },
       { code: 'AB-1', onHand: 0, expired: false },
+      { code: 'AB-12', onHand: 3, expired: true, label: 'Stock item', variantId },
+      { code: 'ab-13', onHand: 2 },
     ]);
-    expect((await owner.query(find, { branchId: originId, code: 'ab' })).lots.map(lot => lot.code)).toEqual(['ab-13']);
+    expect((await owner.query(find, { branchId: originId, code: 'ab' })).lots.map(lot => lot.code).sort()).toEqual(['AB-1', 'AB-12', 'ab-13']);
+    expect((await owner.query(find, { branchId: originId, code: 'Ab' })).lots.map(lot => lot.code).sort()).toEqual(['AB-1', 'AB-12', 'ab-13']);
     expect(await owner.query(find, { branchId: originId, code: '  ' })).toEqual({ more: false, lots: [] });
     await expect(receiver.query(find, { branchId: originId, code: 'AB' })).rejects.toThrow('access to this branch');
     await expect(t.query(find, { branchId: originId, code: 'AB' })).rejects.toThrow();
@@ -885,5 +888,21 @@ describe('finding a lot by its code', () => {
     const found = await owner.query(find, { branchId: originId, code: 'LOT-' });
     expect(found.more).toBe(true);
     expect(found.lots).toHaveLength(20);
+  });
+
+  it('lists a lot once when the typed code has no letters, and says there are more when this branch is left out', async () => {
+    const { t, owner, originId, destinationId, variantId } = await setup();
+    await t.run(async ctx => {
+      const add = async (code: string, branchId: typeof originId) => {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code, expiresAt: Date.now() + 1_000_000 });
+        await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: Date.now() + 1_000_000, onHand: 1, inStock: true });
+      };
+      await add('2027', originId);
+      for (let i = 0; i < 50; i++) await add(`L-${String(i).padStart(2, '0')}`, destinationId);
+      await add('L-99', originId);
+    });
+    expect((await owner.query(find, { branchId: originId, code: '20' })).lots).toHaveLength(1);
+    expect(await owner.query(find, { branchId: originId, code: 'L-' })).toEqual({ more: true, lots: [] });
+    expect((await owner.query(find, { branchId: originId, code: 'L-9' })).lots).toMatchObject([{ code: 'L-99' }]);
   });
 });

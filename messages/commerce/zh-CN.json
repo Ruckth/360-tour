@@ -1169,8 +1169,9 @@
         },
         "find": {
           "label": "按批号查找批次",
-          "none": "本门店没有以“{code}”开头的批次。区分大小写。",
-          "more": "还有更多匹配的批次。请输入更完整的批号。"
+          "none": "本门店没有以“{code}”开头的批次。请检查大小写。",
+          "more": "还有更多匹配的批次。请输入更完整的批号。",
+          "tooMany": "以“{code}”开头的批次过多，无法全部查找。请输入更完整的批号，或在下方选择商品。"
         }
       },
       "mode": {
@@ -2200,7 +2201,8 @@
         "notSent": "草稿已保存，但未发出。{reason}",
         "route": "{origin} → {branch}",
         "confirmSendBody": "{origin} → {branch} · {count, plural, other {# 种商品}} · {units, plural, other {# 件}}。库存将立即从 {origin} 扣减。",
-        "sendUnknown": "无法确认是否已发出。请重试：不会重复发出。"
+        "sendUnknown": "无法确认是否已发出。请重试：不会重复发出。",
+        "archivedItem": "该商品已归档，因此未添加。请选择其他商品。"
       }
     },
     "calendar": {

@@ -23,10 +23,11 @@ export function LotFind({ branchId, onPick }: { branchId: Id<"branches">; onPick
   return (
     <Card className="grid gap-2 px-3 py-2">
       <Label htmlFor={id}>{t("label")}</Label>
-      <Input id={id} className="pointer-coarse:min-h-11" value={code} maxLength={80} autoComplete="off" autoCapitalize="characters"
+      <Input id={id} className="pointer-coarse:min-h-11" value={code} maxLength={80} autoComplete="off" autoCapitalize="none" spellCheck={false}
         onChange={(event) => setCode(event.target.value)} />
       {!typed ? null : found === undefined ? <SkeletonRows label={t("label")} rows={1} /> : found.lots.length === 0 ? (
-        <p role="status" className="text-sm text-muted-foreground">{t("none", { code: typed })}</p>
+        // Not all matches were read when `more`, so this branch may well have one.
+        <p role="status" className="text-sm text-muted-foreground">{found.more ? t("tooMany", { code: typed }) : t("none", { code: typed })}</p>
       ) : (
         <ul className="divide-y divide-border">
           {found.lots.map((lot) => (
@@ -43,7 +44,7 @@ export function LotFind({ branchId, onPick }: { branchId: Id<"branches">; onPick
           ))}
         </ul>
       )}
-      {found?.more ? <p className="text-xs text-muted-foreground">{t("more")}</p> : null}
+      {found?.more && found.lots.length ? <p className="text-xs text-muted-foreground">{t("more")}</p> : null}
     </Card>
   );
 }

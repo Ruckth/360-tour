@@ -61,7 +61,8 @@ export function LotDetailPanel({
   const [searchCode, setSearchCode] = useState("");
   const [searchedCode, setSearchedCode] = useState(requestedLotCode ?? "");
   const historicalLot = useQuery(api.commerce.stockExpansion.findCountLot,
-    mode === "count" && searchedCode ? { branchId, variantId: variant.variantId, code: searchedCode } : "skip");
+    // Lead-only on the server, and a linked code reaches this panel for anyone who can search.
+    balances?.canAdjust && mode === "count" && searchedCode ? { branchId, variantId: variant.variantId, code: searchedCode } : "skip");
   const [qtyText, setQtyText] = useState("");
   const [reason, setReason] = useState("");
   const [requestId, setRequestId] = useState(() => createOperationKey("lot-op"));
@@ -456,7 +457,8 @@ export function LotDetailPanel({
                           </div>
                         ) : null}
                         <Label htmlFor="lot-select">Lot</Label>
-                        <Select value={selectedLotId} onValueChange={selectLot}>
+                        {/* The hidden native select answers "" when the chosen lot's option mounts in the same render. */}
+                        <Select value={selectedLotId} onValueChange={(next) => { if (next) selectLot(next); }}>
                           <SelectTrigger id="lot-select">
                             <SelectValue placeholder="Choose lot" />
                           </SelectTrigger>

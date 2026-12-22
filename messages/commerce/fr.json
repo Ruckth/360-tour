@@ -1169,8 +1169,9 @@
         },
         "find": {
           "label": "Trouver un lot par son code",
-          "none": "Aucun lot de cette succursale ne commence par « {code} ». Les majuscules doivent correspondre.",
-          "more": "D’autres lots correspondent. Saisissez la suite du code."
+          "none": "Aucun lot de cette succursale ne commence par « {code} ». Vérifiez les majuscules.",
+          "more": "D’autres lots correspondent. Saisissez la suite du code.",
+          "tooMany": "Trop de lots partagent « {code} » pour tous les parcourir. Saisissez la suite du code ou choisissez l’article ci-dessous."
         }
       },
       "mode": {
@@ -2200,7 +2201,8 @@
         "notSent": "Brouillon enregistré, non envoyé. {reason}",
         "route": "{origin} → {branch}",
         "confirmSendBody": "{origin} → {branch} · {count, plural, one {# article} other {# articles}} · {units, plural, one {# unité} other {# unités}}. Le stock quitte {origin} maintenant.",
-        "sendUnknown": "Impossible de confirmer l'envoi. Réessayez : il ne peut pas partir deux fois."
+        "sendUnknown": "Impossible de confirmer l'envoi. Réessayez : il ne peut pas partir deux fois.",
+        "archivedItem": "Cet article est archivé et n’a pas été ajouté. Choisissez-en un autre."
       }
     },
     "calendar": {

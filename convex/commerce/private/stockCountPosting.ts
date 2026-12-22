@@ -173,11 +173,21 @@ async function clearsRecount(ctx: MutationCtx, line: Line, plan: Plan, level: Le
   return lots.every(lot => covered.has(lot.lotId));
 }
 
+/**
+ * Records that a posted line's lot was counted, matching or not. The time is the count's own, which may be before
+ * something that happened since. A flag without a time can't be compared, so a round leaves no count time for it.
+ */
+async function recordLotCount(ctx: MutationCtx, line: Line, lotId: Id<'stockLots'> | undefined, level: Level) {
+  if (!lotId || line.countedAt === undefined || (level?.needsRecount && level.recountSince === undefined)) return;
+  await markLotCounted(ctx, line.branchId, lotId, line.countedAt);
+}
+
 async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfItemHere: boolean): Promise<'posted' | 'skipped' | 'none'> {
   const diff = line.diff ?? 0;
   const level = await readStockLevel(ctx, line.branchId, line.variantId);
   const done = (patch: Partial<Line>) => ctx.db.patch(line._id, { frozenDelta: diff, ...patch });
   if (diff === 0 && !(level?.needsRecount && lastOfItemHere)) {
+    await recordLotCount(ctx, line, line.lotId, level);
     await done({ postedDelta: 0 });
     return 'none';
   }
@@ -205,6 +215,7 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
   }
   const markRecount = plan.delta !== 0 && plan.note !== undefined && CLAMPS.has(plan.note);
   if (plan.delta === 0 && !clear && !markRecount) {
+    if (!plan.note) await recordLotCount(ctx, line, plan.lotId ?? line.lotId, level);
     await done({ postedDelta: 0, postSkip: plan.note });
     return 'none';
   }
@@ -226,11 +237,7 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
     const lotId = plan.lotId ?? (plan.lotReceipt ? (await lotByCode(ctx, line.variantId, plan.lotReceipt.code))?._id : undefined);
     await moveBinStock(ctx, actor, { ...scope, from: null, to: plan.binIn, lotId, quantity: plan.delta, requestKey: `${key}:in` });
   }
-  // The lot was counted when its line was, which may be before something that happened since. A flag without a time
-  // can't be compared, so a round leaves no count time behind for it.
-  if (plan.lotId && !plan.note && line.countedAt !== undefined && !(level?.needsRecount && level.recountSince === undefined)) {
-    await markLotCounted(ctx, line.branchId, plan.lotId, line.countedAt);
-  }
+  if (!plan.note) await recordLotCount(ctx, line, plan.lotId ?? line.lotId, level);
   await done({ movementId, postedDelta: plan.delta, postSkip: plan.note });
   return 'posted';
 }

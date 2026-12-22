@@ -1169,8 +1169,9 @@
         },
         "find": {
           "label": "Buscar un lote por código",
-          "none": "Ningún lote de esta sucursal empieza por «{code}». Deben coincidir las mayúsculas.",
-          "more": "Hay más lotes que coinciden. Escribe más del código."
+          "none": "Ningún lote de esta sucursal empieza por «{code}». Revisa las mayúsculas.",
+          "more": "Hay más lotes que coinciden. Escribe más del código.",
+          "tooMany": "Demasiados lotes comparten «{code}» para buscarlos todos. Escribe más del código o elige el artículo abajo."
         }
       },
       "mode": {
@@ -2200,7 +2201,8 @@
         "notSent": "Borrador guardado, sin enviar. {reason}",
         "route": "{origin} → {branch}",
         "confirmSendBody": "{origin} → {branch} · {count, plural, one {# artículo} other {# artículos}} · {units, plural, one {# unidad} other {# unidades}}. El stock sale de {origin} ahora.",
-        "sendUnknown": "No se pudo confirmar el envío. Inténtalo de nuevo: no puede enviarse dos veces."
+        "sendUnknown": "No se pudo confirmar el envío. Inténtalo de nuevo: no puede enviarse dos veces.",
+        "archivedItem": "Ese artículo está archivado y no se ha añadido. Elige otro."
       }
     },
     "calendar": {

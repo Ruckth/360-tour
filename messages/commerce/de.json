@@ -1169,8 +1169,9 @@
         },
         "find": {
           "label": "Charge nach Code suchen",
-          "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Groß- und Kleinschreibung müssen stimmen.",
-          "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein."
+          "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Prüfen Sie Groß- und Kleinschreibung.",
+          "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein.",
+          "tooMany": "Zu viele Chargen beginnen mit „{code}“, um alle zu durchsuchen. Geben Sie mehr vom Code ein oder wählen Sie unten den Artikel."
         }
       },
       "mode": {
@@ -2200,7 +2201,8 @@
         "notSent": "Entwurf gespeichert, nicht gesendet. {reason}",
         "route": "{origin} → {branch}",
         "confirmSendBody": "{origin} → {branch} · {count, plural, one {# Artikel} other {# Artikel}} · {units, plural, one {# Einheit} other {# Einheiten}}. Der Bestand verlässt {origin} jetzt.",
-        "sendUnknown": "Der Versand konnte nicht bestätigt werden. Versuchen Sie es erneut: Er kann nicht doppelt gesendet werden."
+        "sendUnknown": "Der Versand konnte nicht bestätigt werden. Versuchen Sie es erneut: Er kann nicht doppelt gesendet werden.",
+        "archivedItem": "Dieser Artikel ist archiviert und wurde nicht hinzugefügt. Wählen Sie einen anderen."
       }
     },
     "calendar": {
