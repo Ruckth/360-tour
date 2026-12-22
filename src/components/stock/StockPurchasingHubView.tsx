@@ -45,7 +45,7 @@ import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker"
 
 import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { useMayReadStock } from "./use-may-read-stock";
-import { ApproveRequestSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, warmUp } from "./lazy-sheets";
+import { nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
 
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -391,7 +391,7 @@ export function StockPurchasingHubView() {
   const orderActions = access.receiver && orderRows.some(awaitsDelivery);
 
   return (
-    <div className="grid gap-3" {...warmUp(ReceiveDeliverySheet, RequestEditorSheet, OrderEditorSheet, ApproveRequestSheet)}>
+    <div className="grid gap-3">
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -410,6 +410,7 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "receipts" ? "default" : "ghost"}
+              {...nearby(ReceiveDeliverySheet)}
               onClick={() => {
                 setReceivePrefill({ lines: [], variantIds: [] });
                 setReceiveOpen(true);
@@ -424,6 +425,7 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "requests" ? "default" : "ghost"}
+              {...nearby(RequestEditorSheet)}
               onClick={() => {
                 setNewRequestPrefill([]);
                 setNewRequestOpen(true);
@@ -438,6 +440,7 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "orders" ? "default" : "ghost"}
+              {...nearby(OrderEditorSheet)}
               onClick={() => {
                 setNewOrderForHold(null);
                 setNewOrderPrefill([]);
@@ -629,7 +632,7 @@ export function StockPurchasingHubView() {
                 <EmptyState compact
                   action={
                     access.requester ? (
-                      <Button type="button" size="sm" onClick={() => setNewRequestOpen(true)}>
+                      <Button type="button" size="sm" {...nearby(RequestEditorSheet)} onClick={() => setNewRequestOpen(true)}>
                         New purchase request
                       </Button>
                     ) : null

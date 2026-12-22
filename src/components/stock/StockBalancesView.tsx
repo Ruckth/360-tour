@@ -51,7 +51,7 @@ import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
-import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, OpeningStockSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmWhen, warmUp } from "./lazy-sheets";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -189,7 +189,7 @@ export function StockBalancesView() {
   const recountCount = counting?.recountCount ?? 0;
 
   // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
-  useWarmWhen(access?.receiver === true, StockCountSheet, StockCountMode);
+  useWarmOnTouch(access?.receiver === true, StockCountSheet, StockCountMode);
 
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
   const undoChange = useChangeUndo();
@@ -411,7 +411,7 @@ export function StockBalancesView() {
   }
 
   return (
-    <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")} {...warmUp(ReceiveDeliverySheet, StockCountSheet, StockCountMode, StockAdjustSheet, OpeningStockSheet, RequestEditorSheet, BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet)}>
+    <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")}>
       {nextBatchPrompt ? (
         <Callout
           tone="info"
@@ -463,7 +463,7 @@ export function StockBalancesView() {
           {access.receiver ? (
             <Button
               type="button"
-              onClick={() => startPurchasingAction("receive", [])}
+              {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", [])}
             >
               <PackageCheck aria-hidden className="size-4" />
               Receive
@@ -473,14 +473,14 @@ export function StockBalancesView() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => startPurchasingAction("request", [])}
+              {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", [])}
             >
               <ShoppingCart aria-hidden className="size-4" />
               Request stock
             </Button>
           ) : null}
           {access.canManageGrants ? (
-            <Button type="button" variant="ghost" size="sm" className="size-11 sm:w-auto" title="Branch stock access" onClick={() => setSettingsOpen(true)}>
+            <Button type="button" variant="ghost" size="sm" className="size-11 sm:w-auto" title="Branch stock access" {...nearby(BranchStockAccessSheet)} onClick={() => setSettingsOpen(true)}>
               <ShieldCheck aria-hidden className="size-4" />
               <span className="sr-only sm:not-sr-only">Branch stock access</span>
             </Button>
@@ -493,7 +493,7 @@ export function StockBalancesView() {
           tone="info"
           title="You have no stock role here yet"
           action={
-            <Button type="button" size="sm" onClick={() => setSettingsOpen(true)}>
+            <Button type="button" size="sm" {...nearby(BranchStockAccessSheet)} onClick={() => setSettingsOpen(true)}>
               Configure grants
             </Button>
           }
@@ -504,7 +504,7 @@ export function StockBalancesView() {
         <>
           {access.read && view !== COMPARE_VIEW ? (
             <LotsBoundary resetKey={branch.id}>
-              <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
+              <ExpiredLotsSection branchId={branch.id} reviewNear={nearby(ExpiredLotsReviewSheet)} onReview={() => setExpiredReviewBranch(branch.id)} />
             </LotsBoundary>
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
@@ -554,12 +554,12 @@ export function StockBalancesView() {
               </p>
             ) : null}
             {view === "recount" && access.receiver && countAllSize > 0 ? (
-              <Button type="button" size="sm" className="hidden lg:inline-flex" onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
+              <Button type="button" size="sm" className="hidden lg:inline-flex" {...nearby(StockCountSheet)} onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
                 {t(status === "Exhausted" ? "countAll" : "countThese", { count: countAllSize })}
               </Button>
             ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (
-              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" onClick={() => setRequestRows(requestAll)}>
+              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
@@ -571,7 +571,7 @@ export function StockBalancesView() {
                   variant="default"
                   size="sm"
                   className="min-h-11"
-                  onClick={() => openBatch("countMode", countableVisibleRows, activeScopeLabel)}
+                  {...nearby(StockCountMode)} onClick={() => openBatch("countMode", countableVisibleRows, activeScopeLabel)}
                 >
                   <Smartphone aria-hidden className="size-4" />
                   Count mode
@@ -624,12 +624,12 @@ export function StockBalancesView() {
               <span className="mr-auto text-sm font-medium">{selectedRows.length} selected</span>
               {selectedOnOrderTotal > 0 ? <span className="text-xs text-muted-foreground max-lg:sr-only">({selectedOnOrderTotal} already on order)</span> : null}
               {access.receiver && allSelectedNeverStocked ? (
-                <Button size="sm" className="max-sm:min-h-11" onClick={() => openBatch("opening", selectedRows, "Selected items")}>
+                <Button size="sm" className="max-sm:min-h-11" {...nearby(OpeningStockSheet)} onClick={() => openBatch("opening", selectedRows, "Selected items")}>
                   <span className="hidden sm:inline">Record opening stock ({selectedRows.length})</span>
                   <span className="sm:hidden">Opening stock</span>
                 </Button>
               ) : access.receiver && selectedUntrackedRows.length > 0 ? (
-                <Button size="sm" className="max-sm:min-h-11" onClick={() => openBatch("count", selectedRows, "Selected items")}>
+                <Button size="sm" className="max-sm:min-h-11" {...nearby(StockCountSheet)} onClick={() => openBatch("count", selectedRows, "Selected items")}>
                   {selectedTrackedRows.length > 0 ? "Count untracked" : "Count selected"}
                 </Button>
               ) : access.receiver && selectedTrackedRows.length > 0 ? (
@@ -637,10 +637,11 @@ export function StockBalancesView() {
                   {!access.lead ? t("viewLots") : selectedTrackedRows.length === 1 ? "Open lots" : "Open first item’s lots"}
                 </ButtonLink>
               ) : null}
-              {access.receiver ? <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
-              {access.requester ? <Button variant="outline" size="sm" className={access.receiver ? "hidden sm:inline-flex" : "max-sm:min-h-11"} onClick={() => startPurchasingAction("request", selectedRows)}>Request {selectedRows.length}</Button> : null}
-              {access.directOrder ? <Button variant="outline" size="sm" className={access.receiver || access.requester ? "hidden sm:inline-flex" : "max-sm:min-h-11"} onClick={() => startPurchasingAction("order", selectedRows)}>Create order</Button> : null}
-              <MoreMenu label="More stock actions" className="shrink-0 sm:hidden" items={[
+              {access.receiver ? <Button variant="outline" size="sm" className="hidden sm:inline-flex" {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
+              {access.requester ? <Button variant="outline" size="sm" className={access.receiver ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", selectedRows)}>Request {selectedRows.length}</Button> : null}
+              {access.directOrder ? <Button variant="outline" size="sm" className={access.receiver || access.requester ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(OrderEditorSheet)} onClick={() => startPurchasingAction("order", selectedRows)}>Create order</Button> : null}
+              <MoreMenu label="More stock actions" className="shrink-0 sm:hidden"
+                onOpen={whenOpened(access.receiver && ReceiveDeliverySheet, access.requester && RequestEditorSheet, access.directOrder && OrderEditorSheet)} items={[
                 { label: `Receive ${selectedRows.length}`, hidden: !access.receiver, onSelect: () => startPurchasingAction("receive", selectedRows) },
                 { label: `Request ${selectedRows.length}`, hidden: !access.requester || !access.receiver, onSelect: () => startPurchasingAction("request", selectedRows) },
                 { label: "Create order", hidden: !access.directOrder || (!access.receiver && !access.requester), onSelect: () => startPurchasingAction("order", selectedRows) },

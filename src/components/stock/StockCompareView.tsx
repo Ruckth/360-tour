@@ -20,7 +20,7 @@ import { StockCompareCellSheet } from "./StockCompareCellSheet";
 import {
   cellIncoming, cellSpare, cellStatuses, STATUS_TONE, suggestedTransferQuantity, type CompareBranch, type CompareCell, type CompareRow,
 } from "./stock-compare";
-import { CreateTransferSheet, warmUp } from "./lazy-sheets";
+import { CreateTransferSheet } from "./lazy-sheets";
 
 /** Smaller than the other Balances lists (the server allows 20): each item reads a cell at every branch. */
 const COMPARE_PAGE_SIZE = 20;
@@ -155,7 +155,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
   };
 
   return (
-    <div className="grid gap-3" {...warmUp(CreateTransferSheet)}>
+    <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedTabs
           label={t("filtersLabel")}

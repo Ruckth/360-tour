@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
 import type { StockModeAccess } from "./StockSettingsSheet";
-import { StockSettingsSheet, warmUp } from "./lazy-sheets";
+import { nearby, StockSettingsSheet } from "./lazy-sheets";
 
 /** StatusBadge tones for the checkout stock mode: Off neutral, Warn warning, Block danger. */
 const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning", block: "danger" };
@@ -65,14 +65,14 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
   );
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined} {...warmUp(StockSettingsSheet)}>
+    <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
       {access.canChangeMode ? (
         <button
           type="button"
           aria-label={sentence}
           aria-haspopup="dialog"
           disabled={offline}
-          onClick={() => setOpen(true)}
+          {...nearby(StockSettingsSheet)} onClick={() => setOpen(true)}
           className="inline-flex min-h-11 items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
         >
           {badge}

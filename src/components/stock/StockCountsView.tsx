@@ -20,7 +20,7 @@ import { CancelCountSheet } from "./CountSheetParts";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useMayReadStock } from "./use-may-read-stock";
-import { StartCountSheet, warmUp } from "./lazy-sheets";
+import { nearby, StartCountSheet } from "./lazy-sheets";
 
 /**
  * Stock › Counts: what waits for this person on top, then the branch's open round and its history. Leads start a
@@ -55,14 +55,14 @@ export function StockCountsView() {
   const viewOnly = !access.canCount && !access.canStartCount;
   const start = access.canStartCount ? (
     // A branch has one open round at a time, so starting isn't the next step while there is one.
-    <Button type="button" variant={anyOpen ? "outline" : "default"} className="min-h-11" onClick={() => setStarting(true)}>
+    <Button type="button" variant={anyOpen ? "outline" : "default"} className="min-h-11" {...nearby(StartCountSheet)} onClick={() => setStarting(true)}>
       <Plus aria-hidden className="size-4" />
       {t("list.start")}
     </Button>
   ) : null;
 
   return (
-    <div className="grid gap-5" data-testid="stock-counts" {...warmUp(StartCountSheet)}>
+    <div className="grid gap-5" data-testid="stock-counts">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="font-serif text-xl font-semibold text-foreground">{t("list.title")}</h2>

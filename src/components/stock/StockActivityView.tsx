@@ -38,7 +38,7 @@ import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useMayReadStock } from "./use-may-read-stock";
-import { MovementInspectSheet, warmUp } from "./lazy-sheets";
+import { MovementInspectSheet, nearby } from "./lazy-sheets";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -242,7 +242,7 @@ export function StockActivityView() {
   ];
 
   return (
-    <div className="grid gap-5" {...warmUp(MovementInspectSheet)}>
+    <div className="grid gap-5">
       <NoticeBar notice={notice} onClose={clear} />
       {linkedMovementId ? linkedMovement === undefined ? (
         <SkeletonRows label="Loading linked stock movement" rows={1} />
@@ -337,7 +337,7 @@ export function StockActivityView() {
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
                         <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
-                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} onClick={() => openMovement(row._id)}>
+                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
                             <span className="truncate text-sm font-medium">{row.itemLabel}</span>
                             <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
                             <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}</span>
@@ -345,7 +345,7 @@ export function StockActivityView() {
                             <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
                           </button>
                           {row.reversibleQuantity ? (
-                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
+                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
                           ) : null}
                         </div>
                       ))}
@@ -366,7 +366,7 @@ export function StockActivityView() {
                       <Fragment key={key}>
                         {heading ? <tr><th colSpan={access.lead ? 7 : 6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
                         {rows.map(row => (
-                          <tr key={row._id} className="cursor-pointer hover:bg-muted/40" onClick={() => openMovement(row._id)}>
+                          <tr key={row._id} className="cursor-pointer hover:bg-muted/40" {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
                             <td className="truncate whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{staffDateTime(row.createdAt)}</td>
                             <td className="px-3 py-2">
                               <button type="button" className="block w-full truncate text-left font-medium" title={row.itemLabel} onClick={event => { event.stopPropagation(); openMovement(row._id); }}>{row.itemLabel}</button>
@@ -382,7 +382,7 @@ export function StockActivityView() {
                             {access.lead ? (
                               <td className="px-3 py-2 text-right">
                                 {row.reversibleQuantity ? (
-                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
+                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
                                 ) : null}
                               </td>
                             ) : null}
@@ -463,6 +463,7 @@ export function StockActivityView() {
                         type="button"
                         variant="outline"
                         size="sm"
+                        {...nearby(MovementInspectSheet)}
                         onClick={() => {
                           setCorrecting(false);
                           setActiveReportContext(report);
