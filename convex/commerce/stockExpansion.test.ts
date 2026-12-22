@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import { CHECKOUT_STOCK_HOLD_MS } from '../shared/commerce/caps';
 import schema from '../schema';
@@ -668,4 +668,52 @@ it('counts the expiry tabs within a bound and marks the lot the till sells next'
   expect(bulk.page).toHaveLength(10);
   expect(bulk.page.every(row => !row.sellsFirst)).toBe(true);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+describe('receiving a transfer short in one step', () => {
+  async function sent(quantity: number) {
+    const fx = await setup();
+    const { t, owner, originId, destinationId, variantId } = fx;
+    await t.run(ctx => writeStockMovement(ctx, { branchId: originId, variantId, delta: 30, kind: 'opening', sourceKey: 'opening', actor: 'seed' }));
+    const transferId = await owner.mutation(endpoints.createTransfer, { originId, destinationId, lines: [{ variantId, quantity }], requestId: 'draft' });
+    await owner.mutation(endpoints.sendTransfer, { transferId, revision: 0 });
+    const read = async () => (await owner.query(endpoints.transferDetail, { transferId, branchId: destinationId }))!;
+    const onHand = () => t.run(async ctx => (await readStockLevel(ctx, destinationId, variantId))?.onHand ?? 0);
+    return { ...fx, transferId, lineId: (await read()).lines[0]!._id, read, onHand };
+  }
+
+  it('receives what arrived and closes the rest, once per key', async () => {
+    const { t, owner, transferId, lineId, read, onHand } = await sent(24);
+    const args = { transferId, requestId: 'short-1', reason: 'Lost in transit', lines: [{ lineId, quantity: 22 }], short: [{ lineId, quantity: 2 }] };
+    const result = await owner.mutation(endpoints.receiveTransferShort, args);
+    expect(await owner.mutation(endpoints.receiveTransferShort, args)).toEqual(result);
+    expect(await read()).toMatchObject({ transfer: { state: 'short', shortageReason: 'Lost in transit' }, lines: [{ received: 22 }] });
+    expect(await onHand()).toBe(22);
+    const events = await t.run(ctx => ctx.db.query('stockTransferEvents').withIndex('by_transferId', q => q.eq('transferId', transferId)).collect());
+    expect(events.map(event => event.kind)).toEqual(['receive', 'short']);
+    await expect(owner.mutation(endpoints.receiveTransferShort, { ...args, reason: 'Damaged in transit' })).rejects.toThrow('different action');
+  });
+
+  it('needs both roles: a receiver who does not lead posts nothing, and neither does a lead who does not receive', async () => {
+    const { t, receiver, transferId, lineId, read, onHand } = await sent(5);
+    const args = { transferId, requestId: 'short-1', reason: 'Lost in transit', lines: [{ lineId, quantity: 3 }], short: [{ lineId, quantity: 2 }] };
+    await expect(receiver.mutation(endpoints.receiveTransferShort, args)).rejects.toThrow('required stock permission');
+    await t.run(async ctx => {
+      const staff = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'receiver@example.com')).unique())!;
+      const grant = (await ctx.db.query('stockGrants').collect()).find(row => row.staffGrantId === staff._id)!;
+      await ctx.db.patch(grant._id, { roles: { requester: false, buyer: false, receiver: false, lead: true, approver: false } });
+    });
+    await expect(receiver.mutation(endpoints.receiveTransferShort, args)).rejects.toThrow('required stock permission');
+    expect((await read()).transfer.state).toBe('inTransit');
+    expect(await onHand()).toBe(0);
+  });
+
+  it('posts nothing when the missing units are not what was reviewed, or nothing is missing', async () => {
+    const { owner, transferId, lineId, read, onHand } = await sent(5);
+    const args = { transferId, requestId: 'short-1', reason: 'Lost in transit', lines: [{ lineId, quantity: 3 }], short: [{ lineId, quantity: 1 }] };
+    await expect(owner.mutation(endpoints.receiveTransferShort, args)).rejects.toThrow('Outstanding quantities changed');
+    await expect(owner.mutation(endpoints.receiveTransferShort, { ...args, lines: [{ lineId, quantity: 5 }], short: [] })).rejects.toThrow('already closed');
+    expect(await read()).toMatchObject({ transfer: { state: 'inTransit' }, lines: [{ received: 0 }] });
+    expect(await onHand()).toBe(0);
+  });
 });

@@ -253,3 +253,17 @@ export async function closeStockTransfer(
     transferId: id, kind, reason, ...event, actor: actor.tokenIdentifier, actorLabel: actor.email, actingBranchId, createdAt: now, receipts: [], shortages,
   });
 }
+
+/**
+ * A receipt and the closing of what is missing, as one change: the two steps above with their own role checks and
+ * keys, so a retry replays both and a refusal of either posts nothing.
+ */
+export async function receiveStockTransferShort(
+  ctx: MutationCtx, actor: StaffActor, id: TransferId, requestId: string,
+  input: { lines: TransferReceiptLine[]; short: { lineId: TransferLineId; quantity: number }[]; reason: string },
+) {
+  const key = stockText(requestId, 150, 'a request reference');
+  const receiptId = await receiveStockTransfer(ctx, actor, id, `${key}:receive`, input.lines);
+  const shortageId = await closeStockTransfer(ctx, actor, id, `${key}:short`, 'short', input.reason, undefined, input.short);
+  return { receiptId, shortageId };
+}

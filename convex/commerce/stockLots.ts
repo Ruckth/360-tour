@@ -235,6 +235,66 @@ export const writeOffExpiredLots = staffMutation({
   },
 });
 
+/** Why units of one lot leave stock: the codes an adjustment of any other item uses, so Losses groups them together. */
+const lotWriteOffReason = v.union(v.literal('damaged'), v.literal('expired'), v.literal('lost'), v.literal('other'));
+
+/**
+ * Writes off some free units of one lot. A lead's own write-off, like an adjustment of an item without lots: one
+ * operation, one `write_off` movement on that lot, which the correction path can undo into the same lot.
+ */
+export const writeOffLotUnits = staffMutation({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: {
+    branchId: v.id('branches'), lotId: v.id('stockLots'), operationKey: v.string(),
+    /** The lot's revision the sheet showed; stock that moved since refuses the write-off. */
+    expectedRevision: v.number(), quantity: v.number(),
+    reasonCode: lotWriteOffReason, reason: v.optional(v.string()),
+  },
+  returns: v.object({ operationId: v.id('stockOperations'), movementId: v.id('stockMovements') }),
+  handler: async (ctx, { operationKey, ...input }) => {
+    const { branchId, lotId, reasonCode } = input;
+    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    const quantity = stockQuantity(input.quantity, 'Quantity', 1);
+    const reason = stockText(input.reason, 'Reason', 500);
+    if (reasonCode === 'other' && !reason) stockError('STOCK_REASON_REQUIRED', 'Enter a reason for this stock change.');
+    const key = await stockOperationKey(ctx, ctx.staff, branchId, 'lot_write_off', operationKey, input);
+    if (key.previous) {
+      const operation = await ctx.db.get(ctx.db.normalizeId('stockOperations', key.previous.resultId)!);
+      if (!operation) stockError('STOCK_OPERATION_NOT_FOUND', 'This write-off no longer exists.');
+      return { operationId: operation._id, movementId: operation.lines[0]!.movementId };
+    }
+    const balance = await readLotHere(ctx, branchId, lotId);
+    if (!balance) stockError('STOCK_LOT_NOT_FOUND', 'This lot has no stock at the selected branch.', { lotId });
+    if ((balance.revision ?? 0) !== input.expectedRevision) {
+      stockError('STALE_STOCK_LOT', 'Stock changed after your review. Reload the lots and review again.', { lotId });
+    }
+    const now = Date.now();
+    const { variantId } = balance;
+    const level = await readStockLevel(ctx, branchId, variantId);
+    const { lots } = await stockAvailability(ctx, { branchId, variantId }, level?.onHand ?? 0, now);
+    // Bin moves and new holds leave the lot's revision alone, so the free units are checked here as well.
+    const writable = Math.max(0, lots.find(lot => lot.lotId === lotId)?.available ?? 0);
+    if (quantity > writable) {
+      stockError('STOCK_LOT_NOT_FREE', 'Fewer units of this lot are free now. Held units and units in bins stay in stock.', { lotId, writable });
+    }
+    const header = {
+      branchId, createdAt: now, actor: ctx.staff.tokenIdentifier, actorLabel: ctx.staff.email, reasonCode, ...(reason ? { reason } : {}),
+    };
+    const operationId = await ctx.db.insert('stockOperations', { ...header, kind: 'adjust', lines: [] });
+    const movement = await writeStockMovement(ctx, {
+      ...header, kind: 'write_off', variantId, delta: -quantity,
+      sourceKey: `stock:${operationId}:${lotId}:${reasonCode}`, sourceId: operationId, sourceRef: operationId,
+      lotAllocations: [{ lotId, quantity }],
+    }, level);
+    await ctx.db.patch(operationId, { lines: [{
+      variantId, quantity: -quantity, before: movement.before, after: movement.after, delta: -quantity,
+      revision: level?.revision ?? 0, needsRecount: level?.needsRecount ?? false, movementId: movement.movementId,
+    }] });
+    await key.save('operation', operationId);
+    return { operationId, movementId: movement.movementId };
+  },
+});
+
 /**
  * One-time operator command: fills `receivedAt` on lots made before the field existed, from each lot's
  * earliest receipt (`lotArrivalKinds`). Lots with no receipt stay empty and never get the typed-wrong check.

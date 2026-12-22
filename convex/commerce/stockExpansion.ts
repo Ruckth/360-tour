@@ -20,7 +20,7 @@ import { readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
 import {
-  closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, sendStockTransfer, transferLines,
+  closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, receiveStockTransferShort, sendStockTransfer, transferLines,
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
 import { appendRecordHistory } from '../audit/model';
@@ -91,6 +91,24 @@ export const receiveTransfer = staffMutation({
     })),
   },
   handler: (ctx, args) => receiveStockTransfer(ctx, ctx.staff, args.transferId, args.requestId, args.lines),
+});
+
+/**
+ * Receives what arrived and closes the rest short, in one transaction. Needs both roles the two steps need: receiver
+ * to receive, lead to close. `short` is what the sheet said is missing after this receipt; anything else is refused.
+ */
+export const receiveTransferShort = staffMutation({
+  capability: 'checkout',
+  scope: 'selectedBranch',
+  args: {
+    transferId, requestId: v.string(), reason: v.string(),
+    lines: v.array(v.object({
+      lineId: v.id('stockTransferLines'), quantity: v.number(), allocations: v.optional(v.array(lotAllocation)),
+    })),
+    short: v.array(v.object({ lineId: v.id('stockTransferLines'), quantity: v.number() })),
+  },
+  returns: v.object({ receiptId: v.id('stockTransferEvents'), shortageId: v.id('stockTransferEvents') }),
+  handler: (ctx, { transferId, requestId, ...input }) => receiveStockTransferShort(ctx, ctx.staff, transferId, requestId, input),
 });
 
 export const closeTransferShort = staffMutation({
@@ -508,7 +526,7 @@ export const branchExpiry = staffQuery({
     }
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
       const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);
-      return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
+      return { _id: row._id, lotId: row.lotId, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
         code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
         /** The placeholder lot for units returned before tracking: no real code or date. */
         unidentified: isPlaceholderLot(lot?.code) };
@@ -548,7 +566,8 @@ export const adjustLot = staffMutation({
     return writeStockMovement(ctx, {
       branchId: args.branchId, variantId: args.variantId, kind: 'lot_adjustment',
       delta: change.kind === 'add' ? quantity : -quantity,
-      sourceKey: await lotOperationKey('adjust', ctx.staff.tokenIdentifier, args.branchId, requestId), actor: ctx.staff.tokenIdentifier, reason,
+      sourceKey: await lotOperationKey('adjust', ctx.staff.tokenIdentifier, args.branchId, requestId), actor: ctx.staff.tokenIdentifier,
+      actorLabel: ctx.staff.email, reason,
       lotReceipt: change.kind === 'add' ? change.lot : undefined,
       lotAllocations: change.kind === 'remove' ? [{ lotId: change.lotId, quantity }] : undefined,
     });
