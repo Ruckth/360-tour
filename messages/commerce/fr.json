@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}",
         "label": "Stock à traiter",
         "lowStockUnknown": "Vérifier le stock bas",
-        "deliveriesDueTheirs": "{count, plural, one {{total} livraison attendue, à réceptionner par une autre personne} other {{total} livraisons attendues, à réceptionner par une autre personne}}"
+        "deliveriesDueTheirs": "{count, plural, one {{total} livraison attendue, à réceptionner par une autre personne} other {{total} livraisons attendues, à réceptionner par une autre personne}}",
+        "more": "+{count, plural, one {{count} autre} other {{count} autres}}",
+        "moreLabel": "{count, plural, one {{count} autre tâche de stock} other {{count} autres tâches de stock}}"
       },
       "states": {
         "needsRecount": "Recomptage requis"

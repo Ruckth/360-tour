@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, one {{total} inventario da verificare} other {{total} inventari da verificare}}",
         "label": "Da fare in magazzino",
         "lowStockUnknown": "Controlla scorte basse",
-        "deliveriesDueTheirs": "{count, plural, one {{total} consegna prevista, la riceve un’altra persona} other {{total} consegne previste, le riceve un’altra persona}}"
+        "deliveriesDueTheirs": "{count, plural, one {{total} consegna prevista, la riceve un’altra persona} other {{total} consegne previste, le riceve un’altra persona}}",
+        "more": "+{count, plural, one {{count} altra} other {{count} altre}}",
+        "moreLabel": "{count, plural, one {{count} altra attività di magazzino} other {{count} altre attività di magazzino}}"
       },
       "states": {
         "needsRecount": "Da ricontare"

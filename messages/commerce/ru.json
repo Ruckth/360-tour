@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, one {{total} подсчёт проверить} few {{total} подсчёта проверить} many {{total} подсчётов проверить} other {{total} подсчёта проверить}}",
         "label": "Задачи по складу",
         "lowStockUnknown": "Проверить остатки",
-        "deliveriesDueTheirs": "{count, plural, one {{total} поставка ожидается, примет другой сотрудник} few {{total} поставки ожидаются, примет другой сотрудник} many {{total} поставок ожидается, примет другой сотрудник} other {{total} поставки ожидаются, примет другой сотрудник}}"
+        "deliveriesDueTheirs": "{count, plural, one {{total} поставка ожидается, примет другой сотрудник} few {{total} поставки ожидаются, примет другой сотрудник} many {{total} поставок ожидается, примет другой сотрудник} other {{total} поставки ожидаются, примет другой сотрудник}}",
+        "more": "ещё {count}",
+        "moreLabel": "{count, plural, one {Ещё {count} задача по складу} few {Ещё {count} задачи по складу} many {Ещё {count} задач по складу} other {Ещё {count} задачи по складу}}"
       },
       "states": {
         "needsRecount": "Нужен пересчёт"

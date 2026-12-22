@@ -62,7 +62,7 @@ describe("Today's Stock line", () => {
       requestsToApprove: { count: 2, more: false },
     };
     mocks.low = { unknown: true };
-    await show(line());
+    await show(line(), "manager", true);
     expect(links()).toEqual([
       ["1 delivery due", "/admin/stock/purchasing/orders/order_1?receive=1"],
       ["9+ transfers arriving", "/admin/stock/expansion?view=transfers&direction=destination&status=inTransit"],
@@ -70,21 +70,50 @@ describe("Today's Stock line", () => {
       ["Check low stock", "/admin/stock/balances?view=low-stock"],
     ]);
     mocks.low = { count: 3, more: false };
-    await show(line());
+    await show(line(), "manager", true);
     expect(links().at(-1)).toEqual(["3 items low on stock", "/admin/stock/balances?view=low-stock"]);
   });
 
-  it("keeps the room while only the low-stock count is still to come, and shows the rest at once", async () => {
+  it("waits for both reads, so a late job never pushes a link away from under a finger", async () => {
     mocks.low = undefined;
-    mocks.answer = {};
-    await show(line(), "manager", true);
-    expect(held()).not.toBeNull();
     mocks.answer = { recount: { count: 2, more: false } };
     await show(line(), "manager", true);
-    expect(links()).toHaveLength(1);
+    expect(held()).not.toBeNull();
+    expect(links()).toEqual([]);
     mocks.low = { count: 1, more: false };
     await show(line(), "manager", true);
     expect(links()).toHaveLength(2);
+  });
+
+  it("puts the most urgent jobs first, and deliveries for someone else last", async () => {
+    const two = { count: 2, more: false };
+    mocks.answer = {
+      recount: two, requestsToOrder: two, deliveriesDue: two, heldDeliveries: two,
+      countsToReview: two, requestsToApprove: two, transfersArriving: two, expiredLots: two,
+    };
+    mocks.low = two;
+    const opens = () => links().map(([, href]) => href!.replace("/admin/stock/", ""));
+    const order = [
+      "purchasing?tab=orders&orderFilter=due", "balances?job=expired", "expansion?view=transfers&direction=destination&status=inTransit",
+      "purchasing?tab=requests&requestFilter=awaiting_approval", "counts", "purchasing?tab=holds&holdStatus=open",
+      "purchasing?tab=requests&requestFilter=approved", "balances?view=low-stock", "balances?view=recount&job=count",
+    ];
+    await show(line(), "manager", true);
+    expect(opens()).toEqual(order);
+    mocks.answer = { ...(mocks.answer as object), deliveriesDue: { ...two, theirs: true } };
+    await show(line(), "manager", true);
+    expect(opens()).toEqual([...order.slice(1), order[0]]);
+  });
+
+  it("doesn't ask for low stock without a stock role there, and doesn't wait for it", async () => {
+    mocks.low = undefined;
+    mocks.answer = { countsToReview: { count: 1, more: false } };
+    await show(line(), "owner");
+    expect(links()).toHaveLength(1);
+    await show(line(), "manager");
+    expect(mocks.calls.filter((name) => name.endsWith(":lowStock"))).toEqual([]);
+    await show(line(), "manager", true);
+    expect(mocks.calls.filter((name) => name.endsWith(":lowStock"))).not.toEqual([]);
   });
 
   it("promises no receiving on deliveries someone else has to receive", async () => {
@@ -98,9 +127,8 @@ describe("Today's Stock line", () => {
     const room = held()!.className;
     mocks.answer = { recount: { count: 2, more: false }, expiredLots: { count: 1, more: false } };
     await show(line(), "manager", true);
-    // The same height as the room that was held, whatever comes: one row that scrolls.
-    for (const height of room.split(" ")) expect(host.querySelector("ul")!.classList).toContain(height);
-    expect(host.querySelector("ul")!.classList).toContain("overflow-x-auto");
+    // The same height as the room that was held, whatever comes.
+    for (const height of room.split(" ")) expect(host.querySelector("nav > div")!.classList).toContain(height);
     mocks.answer = {};
     await show(line(), "manager", true);
     expect(host.innerHTML).toBe("");

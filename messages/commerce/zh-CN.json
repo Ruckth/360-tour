@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, other {{total} 次盘点待审核}}",
         "label": "库存待办",
         "lowStockUnknown": "查看库存不足商品",
-        "deliveriesDueTheirs": "{count, plural, other {{total} 批到货到期（需由他人收货）}}"
+        "deliveriesDueTheirs": "{count, plural, other {{total} 批到货到期（需由他人收货）}}",
+        "more": "+{count} 项",
+        "moreLabel": "{count, plural, other {还有 {count} 项库存待办}}"
       },
       "states": {
         "needsRecount": "需复盘"

@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, one {{total} recuento por revisar} other {{total} recuentos por revisar}}",
         "label": "Tareas de stock",
         "lowStockUnknown": "Revisar stock bajo",
-        "deliveriesDueTheirs": "{count, plural, one {{total} entrega prevista, la recibe otra persona} other {{total} entregas previstas, las recibe otra persona}}"
+        "deliveriesDueTheirs": "{count, plural, one {{total} entrega prevista, la recibe otra persona} other {{total} entregas previstas, las recibe otra persona}}",
+        "more": "+{count} más",
+        "moreLabel": "{count, plural, one {{count} tarea de stock más} other {{count} tareas de stock más}}"
       },
       "states": {
         "needsRecount": "Requiere recuento"

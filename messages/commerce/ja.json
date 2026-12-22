@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}",
         "label": "在庫の作業",
         "lowStockUnknown": "在庫少の品を確認",
-        "deliveriesDueTheirs": "{count, plural, other {到着予定の納品 {total}件（別の受領担当者が対応）}}"
+        "deliveriesDueTheirs": "{count, plural, other {到着予定の納品 {total}件（別の受領担当者が対応）}}",
+        "more": "他{count}件",
+        "moreLabel": "{count, plural, other {ほかの在庫タスク{count}件}}"
       },
       "states": {
         "needsRecount": "再棚卸が必要"

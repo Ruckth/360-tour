@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}",
         "label": "Offene Lageraufgaben",
         "lowStockUnknown": "Niedrigen Bestand prüfen",
-        "deliveriesDueTheirs": "{count, plural, one {{total} Lieferung fällig, Annahme durch jemand anderen} other {{total} Lieferungen fällig, Annahme durch jemand anderen}}"
+        "deliveriesDueTheirs": "{count, plural, one {{total} Lieferung fällig, Annahme durch jemand anderen} other {{total} Lieferungen fällig, Annahme durch jemand anderen}}",
+        "more": "+{count} weitere",
+        "moreLabel": "{count, plural, one {{count} weitere Lageraufgabe} other {{count} weitere Lageraufgaben}}"
       },
       "states": {
         "needsRecount": "Nachzählung nötig"

@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}",
         "label": "Stock to do",
         "lowStockUnknown": "Check low stock",
-        "deliveriesDueTheirs": "{count, plural, one {{total} delivery due, for another receiver} other {{total} deliveries due, for another receiver}}"
+        "deliveriesDueTheirs": "{count, plural, one {{total} delivery due, for another receiver} other {{total} deliveries due, for another receiver}}",
+        "more": "+{count} more",
+        "moreLabel": "{count, plural, one {{count} more stock job} other {{count} more stock jobs}}"
       },
       "states": {
         "needsRecount": "Needs recount"

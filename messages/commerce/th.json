@@ -967,7 +967,9 @@
         "countsToReview": "{count, plural, other {{total} การนับรอตรวจ}}",
         "label": "งานสต็อก",
         "lowStockUnknown": "ตรวจสต็อกใกล้หมด",
-        "deliveriesDueTheirs": "{count, plural, other {{total} การส่งของถึงกำหนด (ต้องให้คนอื่นรับ)}}"
+        "deliveriesDueTheirs": "{count, plural, other {{total} การส่งของถึงกำหนด (ต้องให้คนอื่นรับ)}}",
+        "more": "+อีก {count}",
+        "moreLabel": "{count, plural, other {งานสต็อกอีก {count} รายการ}}"
       },
       "states": {
         "needsRecount": "ต้องนับใหม่"
