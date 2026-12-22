@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { errorText } from "@/shared/format/errors";
+import { parseWholeQuantity } from "./stock-format";
 
 const unassigned = "unassigned";
 
@@ -104,7 +105,9 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
         </div> : data.bins.length > 0 ? <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
           event.preventDefault();
           if (pending) return;
-          const change = { branchId, variantId, from: binId(from), to: binId(to), ...(lot ? { lotId: lot.id } : {}), quantity: Number(units) };
+          const parsed = parseWholeQuantity(units, { allowZero: false, label: "Units" });
+          if (!parsed.ok || parsed.value === undefined) { setMessage(parsed.ok ? "" : parsed.error); return; }
+          const change = { branchId, variantId, from: binId(from), to: binId(to), ...(lot ? { lotId: lot.id } : {}), quantity: parsed.value };
           void move({ ...change, requestKey: crypto.randomUUID() });
         }}>
           <label className="grid gap-1">From

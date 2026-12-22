@@ -3,6 +3,7 @@ import type { FunctionArgs } from "convex/server";
 import { useRef, useState } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { scanSettled, useScanParticipant } from "./scan/scan-run";
 import { createOperationKey, parseStockError } from "./stock-format";
 
 type PostArgs = Omit<FunctionArgs<typeof api.commerce.stock.postOperation>, "operationKey">;
@@ -45,23 +46,26 @@ export function useStockPost<Result>(prefix: string) {
     setUnanswered(null);
   }
 
-  /** Call before keys that may turn out to be a scan: puts the attempt back, as `renew` for them would have ended it. */
-  function mark() {
+  // A barcode scanned into the sheet isn't a change to the entry: the attempt, and an unanswered post, stand.
+  useScanParticipant(() => {
     const key = operationKey;
     const pending = unanswered;
     return () => {
       setOperationKey(key);
       setUnanswered(pending);
     };
-  }
+  });
 
   /** `result` is what to report once it posted; it comes back with the operation, on a retry too. */
   async function send(args: PostArgs, result: Result): Promise<{ operationId: Id<"stockOperations">; result: Result }> {
     try {
       const operationId = await post({ ...args, operationKey });
+      // An answer that lands while keys are coming in is noted after they are judged, or putting them back would undo it.
+      await scanSettled();
       setInDoubt(false);
       return { operationId, result };
     } catch (cause) {
+      await scanSettled();
       // With a code the server refused it, so nothing posted. That answers for an earlier try only when this was its resend.
       const refused = Boolean(parseStockError(cause, "").payload?.code);
       setUnanswered(refused ? null : { args, result });
@@ -71,5 +75,5 @@ export function useStockPost<Result>(prefix: string) {
     }
   }
 
-  return { renew, mark, send, unanswered, inDoubt, preview: (args: PreviewArgs) => convex.query(api.commerce.stock.previewOperation, args) };
+  return { renew, send, unanswered, inDoubt, preview: (args: PreviewArgs) => convex.query(api.commerce.stock.previewOperation, args) };
 }

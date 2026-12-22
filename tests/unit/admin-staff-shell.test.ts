@@ -4,6 +4,8 @@ import type { Window as HappyDOMWindow } from 'happy-dom';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { IntlProvider } from 'use-intl';
+import commerce from '../../messages/commerce/en.json';
 import { getFunctionName, type FunctionReference } from 'convex/server';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { branchStorageKeys } from '@/components/admin/branch/branch-selection';
@@ -270,8 +272,9 @@ it('keeps a pending Marketing invite reachable after a desk invite is claimed', 
 it('recovers a first Stock bookmark in place with an assigned branch', async () => {
   state.pathname = '/admin/stock/balances';
   state.access = staffAccessFor('manager', 'first-stock@example.com', [KOH_SAMUI, PHUKET]);
-  await act(async () => root.render(createElement(AdminShell, null,
-    createElement(StockSectionShell, null, 'Branch stock balances'))));
+  const intl = { locale: 'en', messages: commerce, timeZone: 'Asia/Bangkok', children: null };
+  const page = createElement(IntlProvider, intl, createElement(StockSectionShell, null, 'Branch stock balances'));
+  await act(async () => root.render(createElement(AdminShell, null, page)));
   const prompt = document.querySelector('section[aria-labelledby="stock-choose-branch"]')!;
   expect(prompt.textContent).toContain('Select a working branch');
   expect(document.body.textContent).not.toContain('Branch stock balances');

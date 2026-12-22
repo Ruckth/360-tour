@@ -32,6 +32,7 @@ import { PostWarning } from "./PostWarning";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
+import { useScanParticipant } from "./scan/scan-run";
 import { useScanTarget } from "./scan/use-scan-target";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { formatNumber } from "@/shared/format";
@@ -93,7 +94,7 @@ export function StockCountMode({
   onSuccess: (posted: CountPosted, rest: BalanceRow[]) => void;
 }) {
   const t = useTranslations("Commerce.stock.balances.count");
-  const { renew, mark: markPost, send, unanswered, inDoubt, preview: readPreview } = useStockPost<CountPosted>("stock-count-mode");
+  const { renew, send, unanswered, inDoubt, preview: readPreview } = useStockPost<CountPosted>("stock-count-mode");
   // Freeze ordered non-lot target snapshot at launch so live query updates never shift item index
   const [openedItems] = useState<BalanceRow[]>(() => items.filter((item) => !item.lotTracked));
   const defaultBlind = useMemo(() => openedItems.slice(0, STOCK_MAX_LINES).some((item) => item.needsRecount), [openedItems]);
@@ -133,6 +134,8 @@ export function StockCountMode({
   const lookups = useLatest();
   /** What a scan found, other than one item of this count. */
   const [found, setFound] = useState<{ code: string; matches: ScanMatch[] | "failed" } | null>(null);
+  // Said aloud after a scan: the box is only called "Shelf count".
+  const [said, setSaid] = useState("");
   // Bumped to put the focus back after a scan, on the same item too.
   const [refocus, setRefocus] = useState(0);
   const selectNext = useRef(false);
@@ -150,6 +153,7 @@ export function StockCountMode({
   function dropScan() {
     lookups.cancel();
     setFound(null);
+    setSaid("");
   }
 
   /** Goes to a found item of this count, ready to type over, without showing what was expected of it. */
@@ -165,6 +169,7 @@ export function StockCountMode({
         return next;
       });
     }
+    setSaid(tScan("found", { item: `${match.productName} · ${match.label}` }));
     selectNext.current = true;
     setStep("counting");
     goTo(at);
@@ -177,6 +182,7 @@ export function StockCountMode({
     inputRef.current?.blur();
     scanLeaving.current = false;
     setFound(null);
+    setSaid("");
     const answer = await lookups.run(() => convex.query(api.commerce.stockScan.find, { branchId, code }));
     if (!answer) return;
     if ("error" in answer) return setFound({ code, matches: "failed" });
@@ -185,21 +191,18 @@ export function StockCountMode({
     setFound({ code, matches: answer.value });
   }
 
-  const scan = useScanTarget({
-    onScan: (code) => void scanned(code),
-    // A barcode's digits must not stay as a shelf count, nor count as having typed one.
-    mark: () => {
-      const entered = counts;
-      const left = seen;
-      const problem = error;
-      const post = markPost();
-      return () => {
-        setCounts(entered);
-        setSeen(left);
-        setError(problem);
-        post();
-      };
-    },
+  const scan = useScanTarget({ onScan: (code) => void scanned(code) });
+  // A barcode's digits must not stay as a shelf count, nor count as having typed one.
+  useScanParticipant((_, into) => {
+    if (into === "text") return;
+    const entered = counts;
+    const left = seen;
+    const problem = error;
+    return () => {
+      setCounts(entered);
+      setSeen(left);
+      setError(problem);
+    };
   });
 
   const { enteredLines, invalidEntries } = useMemo(() => {
@@ -464,6 +467,7 @@ export function StockCountMode({
         <DialogDescription className="sr-only">
           Count one item at a time and review variances before posting one stock count operation.
         </DialogDescription>
+        <p className="sr-only" aria-live="polite">{said}</p>
         <header className="flex items-center justify-between gap-2 border-b border-border px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
           <div className="min-w-0">
             <DialogTitle className="truncate font-serif text-base font-semibold">

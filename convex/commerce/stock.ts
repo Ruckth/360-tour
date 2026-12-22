@@ -23,7 +23,7 @@ import {
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
 import { barcodeForms, BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode } from '../shared/commerce/barcode';
 import { duplicateBarcode, findVariantsByBarcode, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
-import { activeStockVariants, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
+import { activeStockVariants, byCodeOrder, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
@@ -577,19 +577,22 @@ export const listProducts = staffQuery({
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const term = stockSearchTerm(search);
     const options = stockPage(paginationOpts);
+    // What the code finds by SKU or barcode goes first; a barcode never hides what matches by name.
+    let first: Doc<'products'>[] = [];
+    let skuProductId: Id<'products'> | undefined;
     if (term) {
       const match = await findStockSku(ctx, term);
+      skuProductId = match?.productId;
       const product = match && await stockRead(ctx, () => ctx.db.get(match.productId));
-      if (product && (!status || product.status === status)) {
-        return await withProductCategories(ctx, { page: options.cursor ? [] : [product], isDone: true, continueCursor: '' });
+      const bySku = product && (!status || product.status === status) ? [product] : [];
+      const coded = looksLikeBarcode(term) ? await findVariantsByBarcode(ctx, term) : [];
+      const ids = [...new Set(coded.filter(variant => status === 'archived' || variant.status !== 'archived').map(variant => variant.productId))];
+      const byBarcode = (await Promise.all(ids.map(id => stockRead(ctx, () => ctx.db.get(id)))))
+        .filter(row => row !== null).filter(row => (status ? row.status === status : row.status !== 'archived'));
+      if (bySku.length && !byBarcode.length) {
+        return await withProductCategories(ctx, { page: options.cursor ? [] : bySku, isDone: true, continueCursor: '' });
       }
-      const coded = !match && looksLikeBarcode(term) ? await findVariantsByBarcode(ctx, term) : [];
-      if (coded.length) {
-        const ids = [...new Set(coded.map(variant => variant.productId))];
-        const found = (await Promise.all(ids.map(id => stockRead(ctx, () => ctx.db.get(id)))))
-          .filter(row => row !== null).filter(row => (status ? row.status === status : row.status !== 'archived'));
-        if (found.length) return await withProductCategories(ctx, { page: options.cursor ? [] : found, isDone: true, continueCursor: '' });
-      }
+      first = byCodeOrder(term, bySku, byBarcode, row => row._id);
     }
     const result = budgetPage(ctx, term
       ? await ctx.db.query('products').withSearchIndex('search_name', q => {
@@ -597,7 +600,10 @@ export const listProducts = staffQuery({
         return status ? result.eq('status', status) : result;
       }).paginate(options)
       : await ctx.db.query('products').withIndex('by_status_and_sort', q => q.eq('status', status ?? 'active')).paginate(options));
-    return await withProductCategories(ctx, result);
+    if (!first.length) return await withProductCategories(ctx, result);
+    const listed = new Set([...first.map(row => row._id), skuProductId]);
+    const page = result.page.filter(row => !listed.has(row._id));
+    return await withProductCategories(ctx, { ...result, page: options.cursor ? page : [...first, ...page] });
   },
 });
 
@@ -970,6 +976,16 @@ async function changeProductStatus(
   if (product.status === status) return productId;
   if (status === 'active' && product.status !== 'archived') {
     stockError('STOCK_PRODUCT_NOT_ARCHIVED', 'Only archived products can be restored.');
+  }
+  // A barcode another item took while this product was archived would be on two items once it is back.
+  if (status === 'active') {
+    const variants = await stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_productId',
+      q => q.eq('productId', productId)).take(STOCK_LINE_LIMIT + 1));
+    const own = new Set(variants.map(variant => variant._id));
+    for (const variant of variants) {
+      const barcode = normalizeBarcode(variant.barcode);
+      if (variant.status !== 'archived' && barcode) await requireFreeBarcode(ctx, barcode, own);
+    }
   }
   const fields = { status };
   await recordCatalogueEdit(ctx, actor.email, { targetType: 'product', targetId: productId }, expectedRevision, {

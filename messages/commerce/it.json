@@ -1440,7 +1440,8 @@
           "invalidCount": "{count, plural, one {# conteggio non salvato} other {# conteggi non salvati}}. Correggi il numero nella casella.",
           "short": "Mancano {count}",
           "over": "In più {count}",
-          "match": "Corrisponde"
+          "match": "Corrisponde",
+          "barcode": "Sembra un codice a barre."
         },
         "save": {
           "saving": "Salvataggio…",
@@ -2562,7 +2563,9 @@
         "lookupFailed": "Impossibile cercare il codice. Riprova.",
         "label": "Codice a barre",
         "hint": "Digitalo o scansionalo dalla confezione.",
-        "checkDigit": "L’ultima cifra non corrisponde a questo codice a barre. Controlla il numero. Puoi salvarlo comunque."
+        "checkDigit": "L’ultima cifra non corrisponde a questo codice a barre. Controlla il numero. Puoi salvarlo comunque.",
+        "looksLikeBarcode": "Sembra un codice a barre.",
+        "found": "Trovato: {item}."
       }
     },
     "calendar": {

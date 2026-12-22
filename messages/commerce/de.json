@@ -1440,7 +1440,8 @@
           "invalidCount": "{count, plural, one {# Zählung nicht gespeichert} other {# Zählungen nicht gespeichert}}. Korrigieren Sie die Zahl im Feld.",
           "short": "Fehlt {count}",
           "over": "Mehr {count}",
-          "match": "Stimmt"
+          "match": "Stimmt",
+          "barcode": "Das sieht nach einem Barcode aus."
         },
         "save": {
           "saving": "Wird gespeichert…",
@@ -2562,7 +2563,9 @@
         "lookupFailed": "Der Code konnte nicht gesucht werden. Versuchen Sie es erneut.",
         "label": "Barcode",
         "hint": "Eintippen oder von der Packung scannen.",
-        "checkDigit": "Die letzte Ziffer passt nicht zu diesem Barcode. Prüfen Sie die Nummer. Speichern ist trotzdem möglich."
+        "checkDigit": "Die letzte Ziffer passt nicht zu diesem Barcode. Prüfen Sie die Nummer. Speichern ist trotzdem möglich.",
+        "looksLikeBarcode": "Das sieht nach einem Barcode aus.",
+        "found": "{item} gefunden."
       }
     },
     "calendar": {

@@ -580,7 +580,7 @@ export function StockBalancesView() {
                   value={search}
                   onChange={(value) => { lookups.cancel(); setLastScan(null); replaceFilters("catalog", value); }}
                   label="Search catalog by name or SKU"
-                  placeholder="Search item name or SKU…"
+                  placeholder="Name or SKU…"
                 />
                 <ScanButton onCode={scanned} />
               </div>

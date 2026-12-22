@@ -5,15 +5,16 @@ export const BARCODE_MAX_LENGTH = 64;
 export const normalizeBarcode = (value: string | null | undefined) => (value ?? '').normalize('NFKC').trim();
 
 /**
- * Every way one barcode may be written. A UPC-A (12 digits) is read by some scanners as an EAN-13 with a leading 0,
- * so the two are the same code.
+ * Every way one barcode may be written. An EAN or UPC is the same number with zeros in front, up to 14 digits: some
+ * scanners read a UPC-A (12) as an EAN-13, and a spreadsheet import drops the leading zeros.
  */
 export function barcodeForms(value: string): string[] {
   const code = normalizeBarcode(value);
   if (!code) return [];
-  if (/^\d{12}$/.test(code)) return [code, `0${code}`];
-  if (/^0\d{12}$/.test(code)) return [code, code.slice(1)];
-  return [code];
+  const core = /^\d{7,14}$/.test(code) ? code.replace(/^0+/, '') : '';
+  // Shorter than that without its zeros, it is some other kind of code.
+  if (core.length < 7) return [code];
+  return [...new Set([code, core, ...[8, 11, 12, 13, 14].filter(length => length >= core.length).map(length => core.padStart(length, '0'))])];
 }
 
 export const sameBarcode = (a: string | null | undefined, b: string | null | undefined) => {

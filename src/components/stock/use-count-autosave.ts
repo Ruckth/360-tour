@@ -10,6 +10,7 @@ import {
   type ConflictAttempt, type OutboxEntry,
 } from "./count-outbox";
 import { claimSheet } from "./count-sheet-lock";
+import { endScanRun, scanSettled } from "./scan/scan-run";
 import { createOperationKey } from "./stock-format";
 
 type LineId = Id<"stockCountLines">;
@@ -271,8 +272,11 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     if (delivery.lines.size) backend.current.onDelivered?.(delivery.lines.size, delivery.back);
   }, []);
 
-  const flush = useCallback(async function send(includeFailed = false) {
+  const flush = useCallback(async function send(includeFailed = false): Promise<void> {
     window.clearTimeout(timer.current);
+    // Keys are coming that may be a scan: send what is there once they are judged, so no part of a barcode goes out.
+    const scanning = scanSettled();
+    if (scanning) return scanning.then(() => send(includeFailed));
     // Offline, every count waits on the phone. A sheet without the lock sends nothing.
     // The hold this send belongs to. Once the lock moves on (taken over, or this sheet closed), its answers
     // still land on the phone, but only for its own keys (`answerOutbox`), and it sends nothing more.
@@ -329,6 +333,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       try {
         const { branchId, sessionId, saveCounts } = backend.current;
         const { results } = await saveCounts({ branchId, sessionId, entries });
+        // Applied to the counts as they were before any keys still coming in.
+        await scanSettled();
         let any = false;
         results.forEach((result, index) => {
           const sentEntry = chunk.find((entry) => entry.key === result.clientKey);
@@ -373,6 +379,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
         });
         if (any && live()) setSavedAt(Date.now());
       } catch (error) {
+        await scanSettled();
         const code = codeOf(error);
         // The server holds one of these keys with other details (see `restoreOutbox`), which fails the whole
         // batch. The rest go again one at a time; the key it holds is let go, since the server keeps that save
@@ -443,7 +450,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   }, [delay, flush]);
 
   // Counts typed just before leaving, and counts that failed, still go out; their keys make a resend harmless.
-  useEffect(() => () => { void flush(true); }, [flush]);
+  useEffect(() => () => { endScanRun(); void flush(true); }, [flush]);
 
   /** Sends the counts the phone keeps, then says how many went in. A delivery already under way goes on. */
   const deliver = useCallback((back: boolean) => {

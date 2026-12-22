@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+/*
+ * What a handheld scanner, good or bad, leaves in a quantity box. The box is a controlled React input behind the real
+ * scan listener; keys carry their own time stamps and the timers follow them. Whatever the timing, the box ends as it
+ * was, or holds something the quantity rule refuses: never a number made out of a barcode that could be saved or posted.
+ */
+import { act, createElement, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Every position of every code is many keys, each its own React update.
+vi.setConfig({ testTimeout: 120_000 });
+import { useScanTarget } from "@/components/stock/scan/use-scan-target";
+import { parseWholeQuantity } from "@/components/stock/stock-format";
+
+let root: Root;
+let clock = 0;
+let scanned: string[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  clock = 10_000;
+  scanned = [];
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function Sheet({ initial }: { initial: string }) {
+  const [value, setValue] = useState(initial);
+  // The real screens leave the box a scan was read in.
+  const scan = useScanTarget({ onScan: (code) => { scanned.push(code); (document.activeElement as HTMLElement | null)?.blur(); } });
+  return createElement("form", null, scan.marker,
+    createElement("input", { id: "qty", inputMode: "numeric", value, onChange: (event: { target: HTMLInputElement }) => setValue(event.target.value) }),
+    createElement("button", { type: "button", id: "post" }, "Post"));
+}
+
+const box = () => document.getElementById("qty") as HTMLInputElement;
+async function mount(initial: string, select = false) {
+  await act(async () => root.render(createElement(Sheet, { key: `${clock}${initial}`, initial })));
+  box().focus();
+  if (select) box().select(); else box().setSelectionRange(initial.length, initial.length);
+}
+
+/** Time passes, then a key goes down on whatever has the focus; unless it is stopped, it does what a browser would. */
+async function key(name: string, gap: number) {
+  await act(async () => { vi.advanceTimersByTime(gap); });
+  clock += gap;
+  const target = (document.activeElement ?? document.body) as HTMLInputElement;
+  const event = new KeyboardEvent("keydown", { key: name, code: /\d/.test(name) ? `Digit${name}` : "", bubbles: true, cancelable: true });
+  Object.defineProperty(event, "timeStamp", { value: clock });
+  await act(async () => { target.dispatchEvent(event); });
+  if (!event.defaultPrevented && name.length === 1 && target instanceof HTMLInputElement) {
+    const [from, to] = [target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length];
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(target, target.value.slice(0, from) + name + target.value.slice(to));
+      target.setSelectionRange(from + 1, from + 1);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  return event;
+}
+
+type End = "Enter" | "Tab" | "CRLF" | "none";
+/** A scan: `gaps[i]` is the pause before character `i` (the first one comes long after whatever went before). */
+async function scanIn(code: string, gaps: number[], end: End) {
+  let prevented = 0;
+  for (let i = 0; i < code.length; i += 1) await key(code[i], i ? gaps[i] : 2000);
+  if (end !== "none") {
+    if ((await key(end === "Tab" ? "Tab" : "Enter", 5)).defaultPrevented) prevented += 1;
+    if (end === "CRLF") await key("Enter", 5);
+  }
+  await act(async () => { vi.advanceTimersByTime(2000); });
+  clock += 2000;
+  return { prevented };
+}
+
+const steady = (code: string, gap: number) => [...code].map(() => gap);
+const stalled = (code: string, at: number, stall: number) => [...code].map((_, i) => (i === at ? stall : 10));
+/** Seeded, so a failure can be run again. */
+function jitter(code: string, seed: number) {
+  let state = seed;
+  return [...code].map(() => { state = (state * 48271) % 2147483647; return state % 5 === 0 ? 60 + (state % 221) : 3 + (state % 90); });
+}
+
+const CODES = ["12345670", "036000291452", "8850000000024", "18850000000021", "00000000000017", "ABC-1234-XY"];
+const ENDS: End[] = ["Enter", "Tab", "CRLF", "none"];
+const STATES: { name: string; initial: string; select?: boolean }[] = [
+  { name: "empty", initial: "" }, { name: "filled", initial: "24" }, { name: "selected", initial: "24", select: true },
+];
+const usable = (value: string) => parseWholeQuantity(value, { allowZero: true }).ok;
+
+/** The box after a scan: as it was, or refused. */
+function expectHarmless(initial: string, what: string) {
+  const value = box().value;
+  if (value !== initial) expect(usable(value), `${what}: box "${value}"`).toBe(false);
+}
+
+describe("a scan with one pause of up to 300 ms anywhere", () => {
+  for (const code of CODES) {
+    it(`takes every character of ${code} out again and looks up the whole code`, async () => {
+      for (const state of STATES) {
+        for (let at = 1; at < code.length; at += 1) {
+          for (const stall of [60, 120, 200, 280]) {
+            const end = ENDS[(at + stall) % ENDS.length];
+            await mount(state.initial, state.select);
+            scanned = [];
+            await scanIn(code, stalled(code, at, stall), end);
+            const what = `${state.name}, ${stall} ms before character ${at}, ${end}`;
+            expect(box().value, what).toBe(state.initial);
+            expect(scanned, what).toEqual([code]);
+          }
+        }
+      }
+    });
+  }
+
+  it("ends on every suffix at every speed up to 50 ms", async () => {
+    for (const code of CODES) {
+      for (const gap of [5, 30, 49]) {
+        for (const end of ENDS) {
+          await mount("24");
+          scanned = [];
+          const { prevented } = await scanIn(code, steady(code, gap), end);
+          expect(box().value, `${code} ${gap} ${end}`).toBe("24");
+          expect(scanned, `${code} ${gap} ${end}`).toEqual([code]);
+          if (end !== "none") expect(prevented, `${code} ${gap} ${end}`).toBe(1);
+        }
+      }
+    }
+  });
+});
+
+describe("a slow or uneven scanner", () => {
+  it("leaves the box as it was or with something the quantity rule refuses", async () => {
+    for (const code of CODES) {
+      for (const state of STATES) {
+        for (const gap of [51, 80, 120]) {
+          for (const end of ENDS) {
+            await mount(state.initial, state.select);
+            await scanIn(code, steady(code, gap), end);
+            expectHarmless(state.initial, `${code} ${state.name} ${gap} ms ${end}`);
+          }
+        }
+        for (let seed = 1; seed <= 25; seed += 1) {
+          await mount(state.initial, state.select);
+          await scanIn(code, jitter(code, seed), ENDS[seed % ENDS.length]);
+          expectHarmless(state.initial, `${code} ${state.name} jitter ${seed}`);
+        }
+      }
+    }
+  });
+});
+
+describe("a scan that stops for more than 300 ms", () => {
+  it("still leaves no usable number, once three characters had come", async () => {
+    for (const code of CODES) {
+      for (const state of STATES) {
+        for (let at = 3; at < code.length; at += 1) {
+          for (const stall of [320, 600, 850]) {
+            const end = ENDS[(at + stall) % ENDS.length];
+            await mount(state.initial, state.select);
+            await scanIn(code, stalled(code, at, stall), end);
+            expectHarmless(state.initial, `${code} ${state.name} ${stall} ms before character ${at}, ${end}`);
+          }
+        }
+      }
+    }
+  });
+
+  it("can leave the one or two characters that came before the stop: the known gap", async () => {
+    await mount("");
+    await scanIn("8850000000024", stalled("8850000000024", 2, 600), "Enter");
+    expect(box().value).toBe("88");
+  });
+});
+
+describe("a person typing", () => {
+  it("keeps four or five digits typed fast on a number pad and ended with Enter", async () => {
+    for (const typed of ["1250", "12500"]) {
+      await mount("");
+      scanned = [];
+      const { prevented } = await scanIn(typed, steady(typed, 20), "Enter");
+      expect([box().value, scanned, prevented], typed).toEqual([typed, [], 0]);
+    }
+  });
+
+  it("keeps a count typed just before a scan", async () => {
+    await mount("");
+    await key("2", 2000);
+    await key("4", 140);
+    scanned = [];
+    for (let i = 0; i < 13; i += 1) await key("8850000000024"[i], i ? 10 : 400);
+    await key("Enter", 10);
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect([box().value, scanned]).toEqual(["24", ["8850000000024"]]);
+  });
+});

@@ -239,7 +239,8 @@ it('clears a blank imported SKU from the pending range during backfill', async (
 
 it('finds a pre-backfill SKU in branch item pickers and filters archived variants and products', async () => {
   const { t, manager, branchId, otherBranchId, productId, variantId } = await fixture();
-  await t.run(ctx => ctx.db.patch(variantId, { sku: ' ＲＯＢ-０１９ ', normalizedSku: undefined, searchText: undefined }));
+  // An empty search text, not a missing one: a code is also looked up there, and convex-test cannot search a missing field.
+  await t.run(ctx => ctx.db.patch(variantId, { sku: ' ＲＯＢ-０１９ ', normalizedSku: undefined, searchText: '' }));
   await manager.mutation(stock.setReorderPoint, { branchId, variantId, quantity: 2, expectedRevision: 0 });
   const picker = { branchId, search: 'Rob-019', paginationOpts, includeReorderPoint: true };
   await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject({

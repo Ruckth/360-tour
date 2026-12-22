@@ -1440,7 +1440,8 @@
           "invalidCount": "{count, plural, one {# recuento sin guardar} other {# recuentos sin guardar}}. Corrige el número en la casilla.",
           "short": "Faltan {count}",
           "over": "Sobran {count}",
-          "match": "Coincide"
+          "match": "Coincide",
+          "barcode": "Esto parece un código de barras."
         },
         "save": {
           "saving": "Guardando…",
@@ -2562,7 +2563,9 @@
         "lookupFailed": "No se pudo buscar el código. Vuelve a intentarlo.",
         "label": "Código de barras",
         "hint": "Escríbelo o escanéalo del envase.",
-        "checkDigit": "El último dígito no encaja con este código de barras. Revisa el número. Aun así puedes guardarlo."
+        "checkDigit": "El último dígito no encaja con este código de barras. Revisa el número. Aun así puedes guardarlo.",
+        "looksLikeBarcode": "Esto parece un código de barras.",
+        "found": "Encontrado: {item}."
       }
     },
     "calendar": {

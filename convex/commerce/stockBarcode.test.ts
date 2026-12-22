@@ -177,3 +177,72 @@ it('finds a count item by a barcode given to it after the round started, without
   expect(shared).toMatchObject({ kind: 'choose' });
   expect(JSON.stringify(shared)).not.toMatch(/onHand|snapshot/i);
 });
+
+it('shows both items when one code is a SKU of one and a barcode of another', async () => {
+  const f = await fixture();
+  await f.lead.mutation(scan.setBarcode, { branchId: f.branchId, variantId: f.plain, barcode: 'ROB-1', expected: null });
+  await f.t.run(ctx => ctx.db.patch(f.upc, { sku: '8850000000017', normalizedSku: '8850000000017' }));
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.plain, f.upc] } });
+  // The SKU one first for a typed code, the barcode one first for a printed number.
+  for (const [code, order] of [['ROB-1', [f.robe, f.plain]], ['8850000000017', [f.robe, f.upc]]] as const) {
+    const found = await f.receiver.query(scan.find, { branchId: f.branchId, code });
+    expect(found.map(row => row.variantId), code).toEqual(order);
+    const counted = await f.receiver.query(count.findCountItem, { branchId: f.branchId, sessionId, code });
+    expect(counted.kind === 'choose' && counted.options.map(row => row.variantId), code).toEqual(order);
+    const listed = await f.lead.query(stock.listBalances, { branchId: f.branchId, search: code, paginationOpts });
+    expect(listed.page.slice(0, 2).map(row => row.variantId), code).toEqual(order);
+  }
+});
+
+it('lists a barcode match first without hiding what matches by name', async () => {
+  const f = await fixture();
+  const categoryId = f.categoryId;
+  const calendar = await f.t.run(ctx => seedCountItem(ctx, f.branchId, categoryId, { name: 'Calendar 2024', sku: 'CAL-1' }));
+  const products = async (search: string) =>
+    (await f.lead.query(stock.listProducts, { branchId: f.branchId, search, paginationOpts })).page.map(row => row.name);
+  const items = async (search: string) =>
+    (await f.lead.query(stock.listBalances, { branchId: f.branchId, search, paginationOpts })).page.map(row => row.variantId);
+  await expect(products('2024')).resolves.toEqual(['Calendar 2024']);
+  await f.lead.mutation(scan.setBarcode, { branchId: f.branchId, variantId: f.plain, barcode: '2024', expected: null });
+  await expect(products('2024')).resolves.toEqual(['Candle', 'Calendar 2024']);
+  await expect(items('2024')).resolves.toEqual([f.plain, calendar]);
+  // An archived size's barcode doesn't bring its product up.
+  await f.t.run(ctx => ctx.db.patch(f.plain, { status: 'archived' }));
+  await expect(products('2024')).resolves.toEqual(['Calendar 2024']);
+});
+
+it('refuses to restore a product whose barcode is now on another item', async () => {
+  const f = await fixture();
+  // Archiving a product leaves its sizes as they were.
+  await f.t.run(ctx => ctx.db.patch(f.old, { barcode: '8850000000017', status: 'active' }));
+  const { product } = await f.productOf(f.old);
+  const restore = () => f.lead.mutation(stock.restoreProduct, { branchId: f.branchId, productId: product._id, expectedRevision: product.revision });
+  await expect(restore()).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_BARCODE', item: 'Robe · Standard' } });
+  expect((await f.productOf(f.old)).product.status).toBe('archived');
+  await f.t.run(ctx => ctx.db.patch(f.old, { barcode: '8850000000048' }));
+  await restore();
+  expect((await f.productOf(f.old)).product.status).toBe('active');
+});
+
+it('finds a stored barcode that lost its leading zero, past any number of archived holders', async () => {
+  const f = await fixture();
+  await f.t.run(ctx => ctx.db.patch(f.upc, { barcode: '36000291452' }));
+  await expect(f.receiver.query(scan.find, { branchId: f.branchId, code: '036000291452' })).resolves.toMatchObject([{ variantId: f.upc }]);
+  await expect(f.lead.mutation(scan.setBarcode, { branchId: f.branchId, variantId: f.plain, barcode: '036000291452', expected: null }))
+    .rejects.toMatchObject(refusal('DUPLICATE_STOCK_BARCODE'));
+  const live = await f.t.run(async ctx => {
+    for (let index = 0; index < 25; index += 1) {
+      await seedCountItem(ctx, f.branchId, f.categoryId, { name: `Retired ${index}`, barcode: '8850000000086', status: 'archived' });
+    }
+    return seedCountItem(ctx, f.branchId, f.categoryId, { name: 'New line', barcode: '8850000000086' });
+  });
+  await expect(f.receiver.query(scan.find, { branchId: f.branchId, code: '8850000000086' })).resolves.toMatchObject([{ variantId: live }]);
+});
+
+it('writes history for the item only, not an empty entry for its product', async () => {
+  const f = await fixture();
+  await f.lead.mutation(scan.setBarcode, { branchId: f.branchId, variantId: f.plain, barcode: '8850000000055', expected: null });
+  const { product } = await f.productOf(f.plain);
+  const history = await f.lead.query(stock.productHistory, { branchId: f.branchId, productId: product._id, allTargets: true, paginationOpts });
+  expect(history.page.map(row => row.targetType)).toEqual(['variant']);
+});

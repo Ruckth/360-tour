@@ -1440,7 +1440,8 @@
           "invalidCount": "{count, plural, one {# comptage non enregistré} other {# comptages non enregistrés}}. Corrigez le nombre dans la case.",
           "short": "Manque {count}",
           "over": "Surplus {count}",
-          "match": "Conforme"
+          "match": "Conforme",
+          "barcode": "Cela ressemble à un code-barres."
         },
         "save": {
           "saving": "Enregistrement…",
@@ -2562,7 +2563,9 @@
         "lookupFailed": "Impossible de rechercher le code. Réessayez.",
         "label": "Code-barres",
         "hint": "Saisissez-le ou scannez-le sur l’emballage.",
-        "checkDigit": "Le dernier chiffre ne correspond pas à ce code-barres. Vérifiez le numéro. Vous pouvez tout de même l’enregistrer."
+        "checkDigit": "Le dernier chiffre ne correspond pas à ce code-barres. Vérifiez le numéro. Vous pouvez tout de même l’enregistrer.",
+        "looksLikeBarcode": "Cela ressemble à un code-barres.",
+        "found": "Article trouvé : {item}."
       }
     },
     "calendar": {

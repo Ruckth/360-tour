@@ -4,7 +4,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { cameraScanFormats } from "./camera-support";
+import { cameraScanFormats, knownScanFormats } from "./camera-support";
 
 type ScanDialog = ComponentType<{ formats: string[]; onDecode: (code: string) => void; onClose: () => void; onClosed: (event: Event) => void }>;
 
@@ -19,10 +19,12 @@ export function ScanButton({ onCode, onOpenChange, className }: {
   className?: string;
 }) {
   const t = useTranslations("Commerce.stock.scan");
-  const [formats, setFormats] = useState<string[]>([]);
+  const [formats, setFormats] = useState(knownScanFormats);
   const [Scanner, setScanner] = useState<ScanDialog | null>(null);
   const [state, setState] = useState<"closed" | "loading" | "open" | "failed">("closed");
   const decoded = useRef<string | null>(null);
+  // The box the person was in when they tapped, to go back to if they cancel.
+  const from = useRef<Element | null>(null);
   useEffect(() => {
     let live = true;
     void cameraScanFormats().then((found) => { if (live && found.length) setFormats(found); });
@@ -54,6 +56,8 @@ export function ScanButton({ onCode, onOpenChange, className }: {
       <Button
         type="button" variant="outline" size="icon" className={cn("size-11 shrink-0", className)}
         aria-label={t("button")} title={t("button")} aria-haspopup="dialog" aria-busy={state === "loading" || undefined} onClick={openScanner}
+        // Before the tap takes the focus.
+        onPointerDown={() => { from.current = document.activeElement; }}
       >
         {state === "loading" ? <Spinner label={t("camera.starting")} className="text-current" /> : <ScanBarcode aria-hidden className="size-5" />}
       </Button>
@@ -64,7 +68,15 @@ export function ScanButton({ onCode, onOpenChange, className }: {
           onClose={() => setOpen(false)}
           onClosed={(event) => {
             const code = decoded.current;
-            if (code === null) return;
+            const box = from.current;
+            from.current = null;
+            if (code === null) {
+              if (box instanceof HTMLInputElement && box.isConnected) {
+                event.preventDefault();
+                box.focus();
+              }
+              return;
+            }
             // What the code opens takes the focus; it must not come back to this button.
             decoded.current = null;
             event.preventDefault();

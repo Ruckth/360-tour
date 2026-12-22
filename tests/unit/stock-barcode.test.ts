@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { barcodeCheckDigitOk, barcodeForms, looksLikeBarcode, normalizeBarcode, sameBarcode } from '../../convex/shared/commerce/barcode';
-import { createScanReader, SCAN_IDLE_MS } from '../../src/components/stock/scan/scan-keys';
+import { createScanReader } from '../../src/components/stock/scan/scan-keys';
 
 describe('barcodes', () => {
   it('trims and folds full-width digits, and treats UPC-A and its EAN-13 form as one', () => {
     expect(normalizeBarcode('  ８８５０１２３ ')).toBe('8850123');
     expect(normalizeBarcode(undefined)).toBe('');
-    expect(barcodeForms('036000291452')).toEqual(['036000291452', '0036000291452']);
-    expect(barcodeForms('0036000291452')).toEqual(['0036000291452', '036000291452']);
+    // The same number with its zeros in front taken away or added, the code as given first.
+    for (const code of ['036000291452', '0036000291452', '36000291452']) {
+      expect(barcodeForms(code)[0], code).toBe(code);
+      expect(barcodeForms(code), code).toEqual(expect.arrayContaining(['036000291452', '0036000291452', '36000291452']));
+    }
+    // Other codes, and numbers too short without their zeros, are only themselves.
+    expect(barcodeForms('ABC-01234')).toEqual(['ABC-01234']);
+    expect(barcodeForms('00001234')).toEqual(['00001234']);
     expect(barcodeForms('  ')).toEqual([]);
     expect(sameBarcode('036000291452', ' 0036000291452')).toBe(true);
     expect(sameBarcode('', '')).toBe(false);
@@ -53,17 +59,30 @@ describe('handheld scanner keys', () => {
   });
 
   it('reads key positions when the keyboard layout is not Latin', () => {
-    const thai: [string, string][] = [['ๆ', 'Digit8'], ['ไ', 'Digit8'], ['ำ', 'Digit5'], ['พ', 'Digit0']];
-    expect(scanned(type([...thai, 'Enter']).steps)).toEqual(['8850']);
+    const thai: [string, string][] = [['ๆ', 'Digit8'], ['ไ', 'Digit8'], ['ำ', 'Digit5'], ['พ', 'Digit0'], ['ๅ', 'Digit1'], ['/', 'Digit2']];
+    expect(scanned(type([...thai, 'Enter']).steps)).toEqual(['885012']);
   });
 
-  it('takes a long run with no end key after silence, and not a short one', () => {
-    const long = type([...'885012345']).reader;
-    expect(long.waiting()).toBe(true);
-    expect(long.idle()).toBe('885012345');
-    const short = type([...'8850']).reader;
-    expect(short.waiting()).toBe(false);
-    expect(short.idle()).toBeNull();
-    expect(SCAN_IDLE_MS).toBeGreaterThan(0);
+  it('takes a long run with no end key after silence, and holds a short one for the rest of it', () => {
+    expect(type([...'885012345']).reader.stop()).toMatchObject({ kind: 'scan', code: '885012345' });
+    expect(type([...'885']).reader.stop()).toEqual({ kind: 'end', hold: true });
+    // A word typed fast is not looked up; a code with letters needs eight characters with no end key.
+    expect(type([...'towel']).reader.stop()).toMatchObject({ kind: 'end' });
+  });
+
+  it('takes the whole run as a scan when any stretch of it is as fast as a scanner', () => {
+    const reader = createScanReader();
+    let at = 1000;
+    const key = (value: string, gap: number) => reader.push({ key: value, code: `Digit${value}`, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, repeat: false, isComposing: false, timeStamp: (at += gap) });
+    [...'885'].forEach((digit) => key(digit, 10));
+    key('0', 200);
+    [...'123'].forEach((digit) => key(digit, 10));
+    expect(reader.push({ key: 'Enter', code: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, repeat: false, isComposing: false, timeStamp: at + 10 })).toMatchObject({ kind: 'scan', code: '8850123' });
+  });
+
+  it('leaves a short number typed fast on a number pad as a number', () => {
+    expect(scanned(type([...'1250', 'Enter']).steps)).toEqual([]);
+    expect(scanned(type([...'12500', 'Enter']).steps)).toEqual([]);
+    expect(scanned(type([...'125000', 'Enter']).steps)).toEqual(['125000']);
   });
 });

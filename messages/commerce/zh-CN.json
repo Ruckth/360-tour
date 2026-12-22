@@ -1440,7 +1440,8 @@
           "invalidCount": "有 {count} 个数量未保存。请修正框中的数字。",
           "short": "短少 {count}",
           "over": "多出 {count}",
-          "match": "一致"
+          "match": "一致",
+          "barcode": "这看起来像条形码。"
         },
         "save": {
           "saving": "正在保存…",
@@ -2562,7 +2563,9 @@
         "lookupFailed": "无法查询该编码。请重试。",
         "label": "条形码",
         "hint": "手动输入，或扫描包装。",
-        "checkDigit": "最后一位与此条形码不符。请核对号码。仍可保存。"
+        "checkDigit": "最后一位与此条形码不符。请核对号码。仍可保存。",
+        "looksLikeBarcode": "这看起来像条形码。",
+        "found": "已找到{item}。"
       }
     },
     "calendar": {

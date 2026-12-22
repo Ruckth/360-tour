@@ -12,7 +12,7 @@ import { activeAtBranch, activeLeads, readStockAccess, requireStockAccess } from
 import { expansionError, readBinPositions, readsTracking, stockItemLabel, stockText as lotText } from './stockAvailability';
 import { barcodeForms, normalizeBarcode } from '../../shared/commerce/barcode';
 import { liveBarcodeHolders } from './stockBarcode';
-import { findStockSku } from './stockCatalog';
+import { byCodeOrder, findStockSku } from './stockCatalog';
 import {
   changeTotals, COUNT_LINE_CAP, countLineBase, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem,
   insertCountLines, lineTotals, lotByCode, newStockMessage, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
@@ -389,8 +389,8 @@ export async function readCountItemLines(ctx: QueryCtx, actor: StaffActor, args:
 }
 
 /**
- * Scan or type a code: the barcode copied onto the round's lines and the catalogue's (added since the round started),
- * else the catalogue SKU. A match says whether the item is counted by lot (`lots`); the sheet reads its lines with
+ * Scan or type a code: the barcode copied onto the round's lines, the catalogue's (added since the round started) and
+ * the catalogue SKU. A match says whether the item is counted by lot (`lots`); the sheet reads its lines with
  * `readCountItemLines`. Several items with one code come back to choose from. Nothing about quantities: blind stays blind.
  */
 export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
@@ -418,11 +418,11 @@ export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   };
   for (const line of byBarcode) add(line.variantId, line.label, [line]);
   for (const { variant } of await liveBarcodeHolders(ctx, code)) await addVariant(variant);
-  if (!groups.size) {
-    const variant = await findStockSku(ctx, code);
-    if (variant) await addVariant(variant);
-  }
-  const options = [...groups.values()];
+  const bySku = await findStockSku(ctx, code);
+  // An archived item that isn't in the round gives way to one with this barcode.
+  if (bySku && !(bySku.status === 'archived' && groups.size)) await addVariant(bySku);
+  const all = [...groups.values()];
+  const options = byCodeOrder(code, all.filter(option => option.variantId === bySku?._id), all.filter(option => option.variantId !== bySku?._id), option => option.variantId);
   if (!options.length) return { kind: 'none' as const };
   if (options.length > 1) return { kind: 'choose' as const, options };
   const [{ inCount, ...only }] = options;

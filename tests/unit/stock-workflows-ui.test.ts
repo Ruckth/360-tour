@@ -630,7 +630,7 @@ describe("Stock UI components and workflow regressions", () => {
 
   it("StockSectionShell leaves branch context to the header and exposes the active page and branch recovery", async () => {
     mockNav.segment = "purchasing";
-    await act(async () => root.render(createElement(StockSectionShell, null, "Active stock view")));
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, "Active stock view"))));
 
     const nav = document.querySelector('nav[aria-label="Stock pages"]');
     expect(nav).toBeTruthy();
@@ -649,7 +649,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).toContain("Active stock view");
 
     mockBranch.current = null;
-    await act(async () => root.render(createElement(StockSectionShell, null, "Should hide")));
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, "Should hide"))));
     expect(document.body.textContent).toContain("Select a working branch");
     expect(document.body.textContent).not.toContain("Should hide");
   });

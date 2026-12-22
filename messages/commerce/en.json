@@ -1440,7 +1440,8 @@
           "invalidCount": "{count, plural, one {# count not saved} other {# counts not saved}}. Fix the number in the box.",
           "short": "Short {count}",
           "over": "Over {count}",
-          "match": "Matches"
+          "match": "Matches",
+          "barcode": "That looks like a barcode."
         },
         "save": {
           "saving": "Saving…",
@@ -2562,7 +2563,9 @@
         "lookupFailed": "The code couldn’t be looked up. Try again.",
         "label": "Barcode",
         "hint": "Type it, or scan it from the packet.",
-        "checkDigit": "The last digit doesn’t fit this barcode. Check the number. You can still save it."
+        "checkDigit": "The last digit doesn’t fit this barcode. Check the number. You can still save it.",
+        "looksLikeBarcode": "That looks like a barcode.",
+        "found": "Found {item}."
       }
     },
     "calendar": {

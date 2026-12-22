@@ -37,6 +37,7 @@ import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./Co
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
+import { useScanParticipant } from "./scan/scan-run";
 import { useScanTarget } from "./scan/use-scan-target";
 import { SendForReviewSheet } from "./SendForReviewSheet";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
@@ -257,10 +258,8 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
     setSearch("");
     void lookUp(code, from);
   }
-  const scan = useScanTarget({
-    onScan: scanned,
-    mark: (field) => field.dataset.line ? autosave.mark(field.dataset.line as Id<"stockCountLines">) : undefined,
-  });
+  const scan = useScanTarget({ onScan: scanned });
+  useScanParticipant((field) => field?.dataset.line ? autosave.mark(field.dataset.line as Id<"stockCountLines">) : undefined);
 
   useEffect(() => {
     if (!wanted) return;

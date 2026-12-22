@@ -1,11 +1,11 @@
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { staffMutation, staffQuery } from '../auth/model';
-import { BARCODE_MAX_LENGTH, isPrintedNumber, normalizeBarcode } from '../shared/commerce/barcode';
+import { BARCODE_MAX_LENGTH, normalizeBarcode } from '../shared/commerce/barcode';
 import { catalogueFields, recordCatalogueEdit } from './private/adjustments';
 import { requireStockAccess } from './private/stockAccess';
-import { activeBarcodeHolders, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
-import { findStockSku, refreshStockSearch } from './private/stockCatalog';
+import { requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
+import { activeItemsByCode, refreshStockSearch } from './private/stockCatalog';
 import { stockError, stockRead } from './private/stockLedger';
 
 const branchIdArg = { branchId: v.id('branches') };
@@ -13,10 +13,7 @@ const selected = 'selectedBranch' as const;
 const itemFields = { variantId: v.id('productVariants'), productName: v.string(), label: v.string() };
 const item = (variant: Doc<'productVariants'>, product: Doc<'products'>) => ({ variantId: variant._id, productName: product.name, label: variant.label });
 
-/**
- * What a scanned or typed code means, in the order stock search uses: the item with that SKU, else the items in use
- * with that barcode. A printed EAN or UPC number is a barcode first.
- */
+/** What a scanned or typed code means: the item with that SKU and the items with that barcode, to choose from if several. */
 export const find = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, code: v.string() },
@@ -25,16 +22,7 @@ export const find = staffQuery({
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const code = normalizeBarcode(typed);
     if (!code || code.length > 100) stockError('INVALID_STOCK_TEXT', 'Enter a barcode or SKU of up to 100 characters.');
-    const barcoded = async () => (await activeBarcodeHolders(ctx, code)).map(({ variant, product }) => item(variant, product));
-    const bySku = async () => {
-      const variant = await findStockSku(ctx, code);
-      if (!variant || variant.status !== 'active') return [];
-      const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
-      return product?.status === 'active' ? [item(variant, product)] : [];
-    };
-    const [first, second] = isPrintedNumber(code) ? [barcoded, bySku] : [bySku, barcoded];
-    const found = await first();
-    return found.length ? found : await second();
+    return (await activeItemsByCode(ctx, code)).all.map(({ variant, product }) => item(variant, product));
   },
 });
 
@@ -76,13 +64,8 @@ export const setBarcode = staffMutation({
     }
     await requireFreeBarcode(ctx, barcode, new Set([variantId]));
     // The product revision moves with it, so an open product editor reviews the change before saving over it.
-    await recordCatalogueEdit(ctx, ctx.staff.email, { targetType: 'product', targetId: product._id }, product.revision, {
-      before: {}, after: {},
-      apply: async ({ revisionAfter }) => {
-        await ctx.db.patch(product._id, { revision: revisionAfter });
-        return [];
-      },
-    });
+    // The history entry is the item's.
+    await ctx.db.patch(product._id, { revision: product.revision + 1 });
     await recordCatalogueEdit(ctx, ctx.staff.email, { targetType: 'variant', targetId: variantId }, variant.revision, {
       ...await catalogueFields(variant, { barcode }),
       apply: async ({ revisionAfter }) => {

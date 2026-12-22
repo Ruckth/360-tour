@@ -36,6 +36,7 @@ type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
 export function StockProductsView() {
   const rangeT = useTranslations("Commerce.range");
   const t = useTranslations("Commerce.stock.products");
+  const scanT = useTranslations("Commerce.stock.scan");
   const { current: branch } = useAdminBranch();
   const confirm = useConfirm();
   const client = useConvex();
@@ -225,7 +226,9 @@ export function StockProductsView() {
       setStatusFilter("active");
       show(`Restored ${product.name}.`, "success");
     } catch (cause) {
-      show(parseStockError(cause, "Could not restore this product.").message, "danger");
+      const { message, payload } = parseStockError(cause, "Could not restore this product.");
+      const taken = payload as { code?: string; item?: string } | null;
+      show(taken?.code === "DUPLICATE_STOCK_BARCODE" && taken.item ? scanT("add.duplicate", { item: taken.item }) : message, "danger");
     } finally {
       setPending(false);
     }

@@ -5,8 +5,8 @@ import { barcodeForms, normalizeBarcode } from '../../shared/commerce/barcode';
 import { requireStockAccess } from './stockAccess';
 import { stockError, stockRead } from './stockLedger';
 
-/** Rows read per lookup. More than this many items on one barcode can't be told apart on a screen anyway. */
-const READ = 20;
+/** Rows read per lookup, archived ones included: a barcode stays on every retired product that had it. */
+const READ = 100;
 
 export async function requireProductEditor(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
   await requireStockAccess(ctx, actor, branchId, 'lead');
@@ -23,7 +23,7 @@ export async function findVariantsByBarcode(ctx: QueryCtx, value: string): Promi
   const [exact, loose] = await Promise.all([
     Promise.all(forms.map(form => stockRead(ctx, () => ctx.db.query('productVariants')
       .withIndex('by_barcode', q => q.eq('barcode', form)).take(READ)))),
-    stockRead(ctx, () => ctx.db.query('productVariants').withSearchIndex('search_stock', q => q.search('searchText', forms[0])).take(READ)),
+    stockRead(ctx, () => ctx.db.query('productVariants').withSearchIndex('search_stock', q => q.search('searchText', forms.join(' '))).take(READ)),
   ]);
   const found = new Map<Id<'productVariants'>, Doc<'productVariants'>>();
   for (const variant of [...exact.flat(), ...loose.filter(row => forms.includes(normalizeBarcode(row.barcode)))]) {

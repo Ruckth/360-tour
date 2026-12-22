@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
+import { useTranslations } from "use-intl";
 import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChoices } from "@/components/admin/branch/BranchScreens";
@@ -7,6 +8,9 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { OpenHoldBadge } from "./open-hold-count";
 import { StockModeChip } from "./StockModeChip";
 import { StockGoLiveEntry } from "./StockGoLive";
+import { StockKeyGuard } from "./scan/StockKeyGuard";
+import { cameraScanFormats } from "./scan/camera-support";
+import { setBarcodeQuantityLine } from "./stock-format";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
 
 /** The Stock pages as links; on phones "Transfers & Lots" reads "Lots" (its full name stays for screen readers). */
@@ -22,8 +26,14 @@ const STOCK_SECTIONS = ADMIN_STOCK_PAGES.map(({ id, label }) => ({
 export function StockSectionShell({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment("/admin/stock");
   const { current: branch, branches } = useAdminBranch();
+  // The quantity rule is shared and has no language of its own.
+  const looksLikeBarcode = useTranslations("Commerce.stock.scan")("looksLikeBarcode");
+  useLayoutEffect(() => setBarcodeQuantityLine(looksLikeBarcode), [looksLikeBarcode]);
+  // Asked early, so a camera button doesn't turn up late in a sheet's Tab order.
+  useEffect(() => { void cameraScanFormats(); }, []);
 
   return (
+    <StockKeyGuard>
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
         <div className="mx-auto w-full max-w-7xl px-4 pt-2 sm:px-6">
@@ -52,5 +62,6 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
         </div>
       )}
     </div>
+    </StockKeyGuard>
   );
 }

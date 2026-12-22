@@ -36,6 +36,7 @@ import {
   parseWholeQuantity,
   STOCK_MAX_LINES,
 } from "./stock-format";
+import { useScanParticipant } from "./scan/scan-run";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
@@ -113,6 +114,11 @@ export function OpeningStockSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-open"));
+  // A barcode scanned into the sheet isn't a change to the entry: its attempt stands.
+  useScanParticipant(() => {
+    const key = operationKey;
+    return () => setOperationKey(key);
+  });
 
   const dirty =
     note.trim() !== "" ||

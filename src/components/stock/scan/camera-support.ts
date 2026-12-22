@@ -14,6 +14,10 @@ const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "co
 
 const detector = () => (window as unknown as { BarcodeDetector?: Detector }).BarcodeDetector;
 
+let known: string[] = [];
+/** What an earlier look found, so a camera button can be there from its first render. */
+export const knownScanFormats = () => known;
+
 /** The formats to read, or none where this browser or device can't scan. */
 export async function cameraScanFormats(): Promise<string[]> {
   const reader = detector();
@@ -23,7 +27,8 @@ export async function cameraScanFormats(): Promise<string[]> {
     const [supported, found] = await Promise.all([reader.getSupportedFormats(), devices.enumerateDevices()]);
     // An Android phone without Google Play services has the class and reads nothing.
     if (!supported.includes("ean_13") || !found.some((device) => device.kind === "videoinput")) return [];
-    return FORMATS.filter((format) => supported.includes(format));
+    known = FORMATS.filter((format) => supported.includes(format));
+    return known;
   } catch {
     return [];
   }

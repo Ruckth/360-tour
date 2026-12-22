@@ -39,6 +39,7 @@ import {
 import { buildOrderReceiptLines, overReceiptErrors } from "./receive-order-lines";
 import { usePurchasingWords } from "./purchasing-words";
 import { useReceiveScan } from "./scan/use-receive-scan";
+import { scanSettled } from "./scan/scan-run";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import type { StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
@@ -569,6 +570,8 @@ export function ReceiveDeliverySheet({
         const res = await postStockWithRetry(() => receivePO(poPayload));
         onPosted(res.id as Id<"supplierReceipts">, posted);
       } catch (cause) {
+        // Keys still coming may be a scan, which puts the sheet back; the answer goes on top of that.
+        await scanSettled();
         handleReceiveError(cause);
       }
       return;
@@ -660,6 +663,7 @@ export function ReceiveDeliverySheet({
       const res = await postStockWithRetry(() => receiveDirect(directArgs));
       onPosted(res.id as Id<"supplierReceipts">, posted);
     } catch (cause) {
+      await scanSettled();
       handleReceiveError(cause);
     }
   }

@@ -126,6 +126,13 @@ export function parseOptionalSatang(raw: string): { ok: true; value: number | un
   return { ok: true, value: satang };
 }
 
+/** A quantity has at most seven characters (the stock cap is 1,000,000). Longer is a barcode a scanner typed in. */
+export const QUANTITY_MAX_CHARS = 7;
+let barcodeLine = "That looks like a barcode.";
+/** The Stock pages put the line in the reader's language. */
+export const setBarcodeQuantityLine = (line: string) => { barcodeLine = line; };
+export const barcodeQuantityLine = () => barcodeLine;
+
 /** Parse a whole-number quantity string. */
 export function parseWholeQuantity(
   raw: string,
@@ -137,6 +144,7 @@ export function parseWholeQuantity(
     if (allowBlank) return { ok: true, value: undefined };
     return { ok: false, error: `${label} is required.` };
   }
+  if (trimmed.length > QUANTITY_MAX_CHARS) return { ok: false, error: barcodeLine };
   if (!/^\d+$/.test(trimmed)) {
     return { ok: false, error: `${label} must be a whole number.` };
   }
