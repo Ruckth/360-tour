@@ -1508,6 +1508,21 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       expect(labels).not.toContain("Count all 4");
     });
 
+    it("keeps Count all's number while a longer list is being looked up", async () => {
+      const rows = Array.from({ length: 5 }, (_, i) => makeRow({ variantId: `flag_${i}` as Id<"productVariants">, productName: `Flag ${i}`, needsRecount: true }));
+      const labels = () => [...document.querySelectorAll("button")].map((b) => b.textContent);
+      mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_1"] }));
+      await load("view=recount", { receiver: true }, rows.slice(0, 4));
+      expect(labels()).toContain("Count all 3");
+      // Load more: the lookup starts again, and the held item stays out of the number meanwhile.
+      mockConvex.queries.mockImplementation(lookupOut);
+      await load("view=recount", { receiver: true }, rows);
+      expect(labels()).toContain("Count all 4");
+      mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_1", "flag_4"] }));
+      await load("view=recount", { receiver: true }, rows);
+      expect(labels()).toContain("Count all 3");
+    });
+
     it("leaves items in an open count out before cutting the recount sheet to 50, and says more are waiting", async () => {
       const rows = Array.from({ length: 60 }, (_, i) => makeRow({ variantId: `flag_${i}` as Id<"productVariants">, productName: `Flag ${i}`, needsRecount: true }));
       mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: rows.slice(0, 5).map((row) => row.variantId) }));

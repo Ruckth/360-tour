@@ -332,7 +332,14 @@ export function StockBalancesView() {
   // What an open round holds isn't counted here, so it isn't in the number on "Count all". Asked before the tap, it is
   // also known as the count opens.
   const visibleHeld = useItemsInOpenCount(branch?.id ?? null, view === "recount" && access?.receiver ? countableVisibleRows : []);
-  const countAllSize = countableVisibleRows.filter((row) => !visibleHeld.held.has(row.variantId)).length;
+  // A longer list is looked up afresh: until that answers, the button's number keeps this branch's last held items out,
+  // so it doesn't jump. Only the number: what a sheet may show waits for its own lookup.
+  const [lastHeld, setLastHeld] = useState({ branchId: branch?.id, held: visibleHeld.held });
+  if (!visibleHeld.loading && (lastHeld.held !== visibleHeld.held || lastHeld.branchId !== branch?.id)) {
+    setLastHeld({ branchId: branch?.id, held: visibleHeld.held });
+  }
+  const notCounted = visibleHeld.loading && lastHeld.branchId === branch?.id ? lastHeld.held : visibleHeld.held;
+  const countAllSize = countableVisibleRows.filter((row) => !notCounted.has(row.variantId)).length;
   const selectedIncoming = useQuery(
     api.commerce.purchasing.incoming,
     branch && access?.read && selectedRows.length > 0
