@@ -2546,7 +2546,7 @@
           "has": "{item} a maintenant le code-barres {code}.",
           "duplicate": "Ce code-barres est déjà sur {item}.",
           "cancel": "Annuler",
-          "replace": "Remplacer {from} par {to}",
+          "replace": "Remplacer {before} par {after}",
           "confirm": "Ajouter {code}"
         },
         "noMatch": "Aucun article n’a le code {code}.",

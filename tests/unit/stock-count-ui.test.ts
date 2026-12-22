@@ -1343,6 +1343,8 @@ describe("scan", () => {
     await act(async () => type(search, code));
     await act(async () => { search.form!.requestSubmit(); });
     for (let i = 0; i < 5; i += 1) await act(async () => {});
+    // The found box is focused a tick later, after whatever closed has handed the focus on.
+    await act(() => new Promise<void>((done) => setTimeout(done)));
   };
 
   it("pins a scanned item from far down the sheet, ready to count, without paging through the sheet", async () => {

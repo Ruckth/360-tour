@@ -2546,7 +2546,7 @@
           "has": "{item} hat jetzt den Barcode {code}.",
           "duplicate": "Dieser Barcode gehört bereits zu {item}.",
           "cancel": "Abbrechen",
-          "replace": "{from} durch {to} ersetzen",
+          "replace": "{before} durch {after} ersetzen",
           "confirm": "{code} hinzufügen"
         },
         "noMatch": "Kein Artikel hat den Code {code}.",

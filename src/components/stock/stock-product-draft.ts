@@ -134,7 +134,10 @@ export function reviewProductDraft(
       priceBaht: pricing.priceBaht,
       label: reviewField(`${live.key}-label`, `${base.label} label`, base.label, live.label, local.label),
       sku: reviewField(`${live.key}-sku`, `${base.label} SKU`, base.sku, live.sku, local.sku),
-      barcode: reviewField(`${live.key}-barcode`, `${base.label} ${barcodeWord}`, base.barcode ?? "", live.barcode ?? "", local.barcode ?? ""),
+      // Absent on a variant none of the three has one for.
+      ...(base.barcode || live.barcode || local.barcode
+        ? { barcode: reviewField(`${live.key}-barcode`, `${base.label} ${barcodeWord}`, base.barcode ?? "", live.barcode ?? "", local.barcode ?? "") }
+        : {}),
       status: reviewField(`${live.key}-status`, `${base.label} status`, base.status, live.status, local.status),
     });
   }

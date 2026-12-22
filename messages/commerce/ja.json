@@ -2546,7 +2546,7 @@
           "has": "{item} の現在のバーコードは {code} です。",
           "duplicate": "このバーコードはすでに {item} に登録されています。",
           "cancel": "キャンセル",
-          "replace": "{from} を {to} に置き換える",
+          "replace": "{before} を {after} に置き換える",
           "confirm": "{code} を登録"
         },
         "noMatch": "コード {code} の商品はありません。",

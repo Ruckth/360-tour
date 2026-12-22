@@ -2546,7 +2546,7 @@
           "has": "현재 {item}의 바코드는 {code}입니다.",
           "duplicate": "이미 {item}에 있는 바코드입니다.",
           "cancel": "취소",
-          "replace": "{from}을(를) {to}(으)로 바꾸기",
+          "replace": "{before}을(를) {after}(으)로 바꾸기",
           "confirm": "{code} 추가"
         },
         "noMatch": "코드 {code}인 상품이 없습니다.",

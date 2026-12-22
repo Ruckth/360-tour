@@ -2546,7 +2546,7 @@
           "has": "ตอนนี้ {item} มีบาร์โค้ด {code}",
           "duplicate": "บาร์โค้ดนี้เป็นของ {item} อยู่แล้ว",
           "cancel": "ยกเลิก",
-          "replace": "เปลี่ยน {from} เป็น {to}",
+          "replace": "เปลี่ยน {before} เป็น {after}",
           "confirm": "เพิ่ม {code}"
         },
         "noMatch": "ไม่มีสินค้าที่ใช้รหัส {code}",

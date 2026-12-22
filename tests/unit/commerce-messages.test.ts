@@ -64,9 +64,9 @@ const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "�
 /**
  * Loanwords these languages use as is at a till: Spa, Shop, Stock, Code, Name, PromptPay; the SI "s" for seconds;
  * FIFO, the abbreviation the German, Spanish, Italian and Indian texts of IAS 2 use (French says PEPS, Russian ФИФО);
- * and Chat / Chats, which German, Spanish and Italian use as is.
+ * Chat / Chats, which German, Spanish and Italian use as is; and Barcode, German's own word.
  */
-const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds|stock\.valuation\.methods\.fifo|assistant\.values\.method\.fifo|assistant\.page\.pane\.chat|assistant\.chat\.chats)$/;
+const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds|stock\.valuation\.methods\.fifo|assistant\.values\.method\.fifo|assistant\.page\.pane\.chat|assistant\.chat\.chats|stock\.scan\.label|stock\.products\.history\.barcode)$/;
 /** Same text as English is fine only where the message is nothing but arguments and symbols. */
 const symbolsOnly = (message: string) => message.replace(/\{[^}]*\}/g, "").replace(/[\s·→–×:()]/g, "") === "";
 

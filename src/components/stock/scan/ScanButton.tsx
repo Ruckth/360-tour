@@ -25,7 +25,7 @@ export function ScanButton({ onCode, onOpenChange, className }: {
   const decoded = useRef<string | null>(null);
   useEffect(() => {
     let live = true;
-    void cameraScanFormats().then((found) => { if (live) setFormats(found); });
+    void cameraScanFormats().then((found) => { if (live && found.length) setFormats(found); });
     return () => { live = false; };
   }, []);
   if (!formats.length) return null;

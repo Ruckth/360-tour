@@ -2546,7 +2546,7 @@
           "has": "{item} 现在的条形码是 {code}。",
           "duplicate": "该条形码已用于 {item}。",
           "cancel": "取消",
-          "replace": "将 {from} 替换为 {to}",
+          "replace": "将 {before} 替换为 {after}",
           "confirm": "添加 {code}"
         },
         "noMatch": "没有编码为 {code} 的商品。",

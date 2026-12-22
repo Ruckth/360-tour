@@ -2546,7 +2546,7 @@
           "has": "अभी {item} का बारकोड {code} है।",
           "duplicate": "यह बारकोड पहले से {item} पर है।",
           "cancel": "रद्द करें",
-          "replace": "{from} को {to} से बदलें",
+          "replace": "{before} को {after} से बदलें",
           "confirm": "{code} जोड़ें"
         },
         "noMatch": "किसी आइटम का कोड {code} नहीं है।",

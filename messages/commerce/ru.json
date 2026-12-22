@@ -2546,7 +2546,7 @@
           "has": "Сейчас у товара {item} штрихкод {code}.",
           "duplicate": "Этот штрихкод уже у товара {item}.",
           "cancel": "Отмена",
-          "replace": "Заменить {from} на {to}",
+          "replace": "Заменить {before} на {after}",
           "confirm": "Добавить {code}"
         },
         "noMatch": "Нет товара с кодом {code}.",

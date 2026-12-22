@@ -2546,7 +2546,7 @@
           "has": "{item} has the barcode {code} now.",
           "duplicate": "That barcode is already on {item}.",
           "cancel": "Cancel",
-          "replace": "Replace {from} with {to}",
+          "replace": "Replace {before} with {after}",
           "confirm": "Add {code}"
         },
         "noMatch": "No item has the code {code}.",
