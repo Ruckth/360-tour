@@ -1641,6 +1641,7 @@
           "jumpMissing": "{count} sin motivo",
           "bulkMissing": "Un motivo para {count, plural, one {la línea sin motivo} other {las # líneas sin motivo}}",
           "bulkSelected": "Un motivo para {count, plural, one {# línea seleccionada} other {# líneas seleccionadas}}",
+          "bulkReplaces": "{count, plural, one {# de {total} ya tiene un motivo y cambiará} other {# de {total} ya tienen un motivo y cambiarán}}",
           "bulkAll": "Todas: {count}",
           "bulkOpen": "Elegir motivo",
           "bulkSaved": "Motivo guardado para {count, plural, one {# línea} other {# líneas}}.",

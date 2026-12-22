@@ -1641,6 +1641,7 @@
           "jumpMissing": "{count} 行缺原因",
           "bulkMissing": "为 {count, plural, other {# 行}}无原因的记录统一选择原因",
           "bulkSelected": "为已选的 {count, plural, other {# 行}}统一选择原因",
+          "bulkReplaces": "{total} 项中有 {count} 项已有原因，将被替换",
           "bulkAll": "全部 {count}",
           "bulkOpen": "选择原因",
           "bulkSaved": "已为 {count, plural, other {# 行}}保存原因。",

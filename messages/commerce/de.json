@@ -1641,6 +1641,7 @@
           "jumpMissing": "{count} ohne Grund",
           "bulkMissing": "Ein Grund für {count, plural, one {die Zeile ohne Grund} other {alle # Zeilen ohne Grund}}",
           "bulkSelected": "Ein Grund für {count, plural, one {# ausgewählte Zeile} other {# ausgewählte Zeilen}}",
+          "bulkReplaces": "{count, plural, one {# von {total} hat schon einen Grund, der ersetzt wird} other {# von {total} haben schon einen Grund, der ersetzt wird}}",
           "bulkAll": "Alle {count}",
           "bulkOpen": "Grund wählen",
           "bulkSaved": "Grund für {count, plural, one {# Zeile} other {# Zeilen}} gespeichert.",

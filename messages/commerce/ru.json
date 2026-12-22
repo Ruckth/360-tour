@@ -1641,6 +1641,7 @@
           "jumpMissing": "Без причины: {count}",
           "bulkMissing": "Одна причина для всех строк без причины: {count}",
           "bulkSelected": "Одна причина для отмеченных строк: {count}",
+          "bulkReplaces": "{count, plural, one {У # из {total} уже есть причина, она изменится} other {У # из {total} уже есть причина, она изменится}}",
           "bulkAll": "Все: {count}",
           "bulkOpen": "Выбрать причину",
           "bulkSaved": "Причина сохранена. Строк: {count}.",

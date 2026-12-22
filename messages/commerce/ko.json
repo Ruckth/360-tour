@@ -1641,6 +1641,7 @@
           "jumpMissing": "사유 없음 {count}건",
           "bulkMissing": "사유가 없는 {count, plural, other {#줄 모두}}에 같은 사유 적용",
           "bulkSelected": "선택한 {count, plural, other {#줄}}에 같은 사유 적용",
+          "bulkReplaces": "{total}개 중 {count}개는 이미 사유가 있으며 바뀝니다",
           "bulkAll": "모두 · {count}",
           "bulkOpen": "사유 고르기",
           "bulkSaved": "{count, plural, other {#줄}}의 사유를 저장했습니다.",

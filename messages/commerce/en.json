@@ -1641,6 +1641,7 @@
           "jumpMissing": "{count} without a reason",
           "bulkMissing": "One reason for {count, plural, one {the line without one} other {all # lines without one}}",
           "bulkSelected": "One reason for {count, plural, one {# selected line} other {# selected lines}}",
+          "bulkReplaces": "{count, plural, one {# of {total} already has a reason and will change} other {# of {total} already have a reason and will change}}",
           "bulkAll": "All {count}",
           "bulkOpen": "Choose a reason",
           "bulkSaved": "Reason saved for {count, plural, one {# line} other {# lines}}.",

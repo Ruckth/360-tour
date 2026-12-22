@@ -1641,6 +1641,7 @@
           "jumpMissing": "ยังไม่มีเหตุผล {count}",
           "bulkMissing": "ใช้เหตุผลเดียวกับ {count, plural, other {# รายการ}}ที่ยังไม่มีเหตุผล",
           "bulkSelected": "ใช้เหตุผลเดียวกับ {count, plural, other {# รายการ}}ที่เลือก",
+          "bulkReplaces": "{count} จาก {total} รายการมีเหตุผลอยู่แล้ว และจะถูกเปลี่ยน",
           "bulkAll": "ทั้งหมด {count}",
           "bulkOpen": "เลือกเหตุผล",
           "bulkSaved": "บันทึกเหตุผลให้ {count, plural, other {# รายการ}}แล้ว",

@@ -61,6 +61,9 @@ export function useBulkReasons({ branchId, sessionId, rows, totals, complete, se
   const known = selected.length > 0 || complete;
   // Lines still to load may go either way, so until then the reasons follow the round's totals.
   const groups = known ? reasonGroups(lines) : reasonGroupsFor(totals.short, totals.over);
+  // Ticked lines that already have a reason get the new one, so a row says how many first. Without ticks only lines
+  // that have none are written.
+  const replaces = (scope: ReasonScope) => (busy ? 0 : selected.filter(inScope(scope)).filter((line) => line.reasonCode).length);
 
   async function everyLine() {
     const all = new Map<LineId, CountReviewLine>();
@@ -98,7 +101,7 @@ export function useBulkReasons({ branchId, sessionId, rows, totals, complete, se
     }
   }
 
-  return { lines, groups, known, busy, result, apply };
+  return { lines, groups, known, replaces, busy, result, apply };
 }
 
 export type BulkReasons = ReturnType<typeof useBulkReasons>;
@@ -127,10 +130,12 @@ export function BulkReasonChoices({ t, bulk, onDone }: { t: CountCopy; bulk: Bul
     <div className="grid gap-3" aria-busy={bulk.busy}>
       {groups.map((group) => {
         const label = labelOf(group.scope, group.count);
+        const replaced = bulk.replaces(group.scope);
         return (
           <div key={group.scope} className="grid gap-1.5" role="group" aria-label={label}>
             {/* One row for every line needs no name of its own: the title says how many. */}
             {groups.length > 1 ? <span aria-hidden className="text-xs text-muted-foreground">{label}</span> : null}
+            {replaced ? <p className="text-xs font-medium text-amber-700 dark:text-amber-300">{t("review.bulkReplaces", { count: replaced, total: group.count })}</p> : null}
             <div className="flex flex-wrap gap-1.5">
               {group.reasons.map((reason) => (
                 <ReasonChip

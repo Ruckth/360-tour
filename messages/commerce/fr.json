@@ -1641,6 +1641,7 @@
           "jumpMissing": "{count} sans motif",
           "bulkMissing": "Un motif pour {count, plural, one {la ligne sans motif} other {les # lignes sans motif}}",
           "bulkSelected": "Un motif pour {count, plural, one {# ligne sélectionnée} other {# lignes sélectionnées}}",
+          "bulkReplaces": "{count, plural, one {# sur {total} a déjà un motif, qui sera remplacé} other {# sur {total} ont déjà un motif, qui sera remplacé}}",
           "bulkAll": "Toutes : {count}",
           "bulkOpen": "Choisir un motif",
           "bulkSaved": "Motif enregistré pour {count, plural, one {# ligne} other {# lignes}}.",

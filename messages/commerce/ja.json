@@ -1641,6 +1641,7 @@
           "jumpMissing": "理由なし {count}件",
           "bulkMissing": "理由のない{count, plural, other {#行すべて}}に同じ理由を付ける",
           "bulkSelected": "選択した{count, plural, other {#行}}に同じ理由を付ける",
+          "bulkReplaces": "{total}件中{count}件は理由が入力済みで、置き換わります",
           "bulkAll": "すべて · {count}",
           "bulkOpen": "理由を選ぶ",
           "bulkSaved": "{count, plural, other {#行}}の理由を保存しました。",

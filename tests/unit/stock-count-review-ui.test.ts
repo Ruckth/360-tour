@@ -311,6 +311,25 @@ describe("review (lead)", () => {
       expect(button("Approve and adjust stock")!.disabled).toBe(false);
     });
 
+    it("says which ticked lines already have a reason before it is replaced, and never writes an unticked one", async () => {
+      const note = { ...oil, reasonCode: "other" as const, note: "Broke in transit" };
+      await showReview({}, review({}, { missingReasons: 2 }), [scrub, singha, note, sheets]);
+      expect(card()!.textContent).not.toContain("will change");
+      for (const label of ["Singha 330 ml", "Massage oil 1 L", "Disposable massage sheet"]) await click(row(label).querySelector('input[type="checkbox"]')!);
+      const rowOf = (scope: string) => card()!.querySelector(`[role="group"][aria-label="${scope}"]`)!.textContent;
+      // The sheets count over and the oil has its note: each row says what it would replace.
+      expect(rowOf("All 3")).toContain("2 of 3 already have a reason and will change");
+      expect(rowOf("Short · 2")).toContain("1 of 2 already has a reason and will change");
+      expect(rowOf("Over · 1")).toContain("1 of 1 already has a reason and will change");
+      await click(button("Choose a reason")!);
+      const sheet = document.querySelector('[data-testid="count-bulk-sheet"]')!;
+      expect(sheet.textContent).toContain("2 of 3 already have a reason and will change");
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      await click(chip("All 3", "entry_error", sheet));
+      expect((mutation(count.setCountReasons).mock.lastCall![0] as { entries: { lineId: string }[] }).entries.map((entry) => entry.lineId))
+        .toEqual([singha._id, note._id, sheets._id]);
+    });
+
     it("saves the others when a line changed meanwhile, keeps that one selected and says so", async () => {
       await showReview({}, review({}, { missingReasons: 3 }), [scrub, singha, oil]);
       mutation(count.setCountReasons).mockImplementation(async ({ entries }: { entries: { lineId: string }[] }) => {
