@@ -13,6 +13,9 @@ import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ProductEditorSheet } from "@/components/stock/ProductEditorSheet";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockProductsView } from "@/components/stock/StockProductsView";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const mock = vi.hoisted(() => ({
   queries: new Map<string, unknown>(),

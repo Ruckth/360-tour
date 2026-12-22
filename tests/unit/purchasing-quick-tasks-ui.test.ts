@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import commerce from "../../messages/commerce/en.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { HeldGoodsPanel } from "@/components/stock/HeldGoodsPanel";
@@ -15,7 +15,9 @@ import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
 import { StockPurchasingHubView } from "@/components/stock/StockPurchasingHubView";
 import { SupplierReceiptDetailView } from "@/components/stock/SupplierReceiptDetailView";
 import type { Href } from "@/platform/href";
-import { HeldExtraSheet as LazyHeldExtraSheet } from "@/components/stock/lazy-sheets";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 // Stock › Purchasing quick tasks: from the row to the last button, and what each of them must refuse.
 const convex = vi.hoisted(() => ({
@@ -103,9 +105,6 @@ const type = (id: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(id), value);
   field(id).dispatchEvent(new Event("input", { bubbles: true }));
 });
-
-// These tests read a sheet the moment it opens, as it opens once its code has been fetched.
-beforeAll(async () => { await LazyHeldExtraSheet.preload(); });
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -19,6 +19,9 @@ import { SupplierReceiptDetailView } from "@/components/stock/SupplierReceiptDet
 import {
   CORRECTION_REASON_CHIPS, expiredLotRefusal, holdAge, invoiceVariance, overReceiptAllowance, REJECT_REASON_OPTIONS, rejectReasonLabel,
 } from "@/components/stock/stock-format";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 // Receiving UI regressions: P26–P34 and T23–T25.
 const mockConvex = vi.hoisted(() => ({

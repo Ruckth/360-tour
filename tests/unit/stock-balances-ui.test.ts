@@ -17,6 +17,9 @@ import { useFilledList } from "@/components/stock/use-filled-list";
 import { ReasonField } from "@/components/ui/reason-field";
 import { commerceIntl } from "../support/commerce-intl";
 import { StaffAccessProvider, type useStaffAccess } from "@/components/admin/staff-access";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const mockNav = vi.hoisted(() => ({
   segment: "balances" as string | null,

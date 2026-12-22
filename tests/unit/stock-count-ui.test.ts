@@ -17,6 +17,9 @@ import { loadOutbox, saveOutbox } from "@/components/stock/count-outbox";
 import { StartCountSheet } from "@/components/stock/StartCountSheet";
 import { StockCountsView } from "@/components/stock/StockCountsView";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const branchId = "branch_1" as Id<"branches">;
 const sessionId = "session_1" as Id<"stockCountSessions">;

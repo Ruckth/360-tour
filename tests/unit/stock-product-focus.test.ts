@@ -5,10 +5,12 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { StockProductsView } from "@/components/stock/StockProductsView";
-import { ProductEditorSheet as LazyProductEditorSheet } from "@/components/stock/lazy-sheets";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
@@ -32,9 +34,6 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ current: { id: "branch_1", name: "Koh Samui" } }),
 }));
-
-// These tests read a sheet the moment it opens, as it opens once its code has been fetched.
-beforeAll(async () => { await LazyProductEditorSheet.preload(); });
 
 describe("Stock product focus", () => {
   let root: Root;

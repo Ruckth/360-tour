@@ -7,7 +7,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PackedLotEditor } from "@/components/checkout/PackedLotEditor";
 import { StockBinPanel, type BinRelocation } from "@/components/stock/StockBinPanel";
 import { ReturnLotChoice } from "@/components/checkout/ReturnLotChoice";
@@ -47,7 +47,9 @@ import { StockSectionShell } from "@/components/stock/StockSectionNav";
 import { StockVariantPickerDialog } from "@/components/stock/StockVariantPicker";
 import type { StockLineDraft } from "@/components/stock/stock-types";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { ProductEditorSheet as LazyProductEditorSheet } from "@/components/stock/lazy-sheets";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
@@ -140,9 +142,6 @@ function getMutationSpy(ref: FunctionReference<"mutation">) {
   }
   return fn;
 }
-
-// These tests read a sheet the moment it opens, as it opens once its code has been fetched.
-beforeAll(async () => { await LazyProductEditorSheet.preload(); });
 
 describe("stock formatting and validation helpers", () => {
   it("round-trips filtered purchasing queues and excludes editor flags and unsafe return targets", () => {
