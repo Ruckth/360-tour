@@ -2436,6 +2436,7 @@
           "progress": "{total}개 중 {entered}개 입력 · {changed}개 다름",
           "lots": "로트별로 세세요:",
           "lotsLead": "재고 책임자가 로트별로 셉니다:",
+          "checking": "진행 중인 실사를 확인하는 중…",
           "inRound": "열려 있는 실사 “{scope}”에 포함됨: 그곳에서 세세요",
           "openRound": "그 실사 열기",
           "stale": "세는 동안 재고가 바뀌었습니다. 위의 새 재고를 적용한 뒤 기록하세요.",
