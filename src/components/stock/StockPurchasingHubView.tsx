@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "use-intl";
 import { resortTodayIso } from "convex/shared/time";
-import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { EmptyState, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
@@ -108,6 +108,9 @@ export function StockPurchasingHubView() {
   const returnTo = queue.returnTo ?? null;
   const purchaseReference = queue.reference ?? "";
   const receiptReference = queue.receiptReference ?? "";
+  // The fields follow the URL key by key; the searches start once typing pauses. A link's reference searches at once.
+  const purchaseTerm = useDebounced(purchaseReference);
+  const receiptTerm = useDebounced(receiptReference);
 
   function updateSearch(values: Partial<Record<keyof typeof queue, string | undefined>>) {
     const next = new URLSearchParams(searchParams);
@@ -327,7 +330,7 @@ export function StockPurchasingHubView() {
     return { kind: "phase" as const, phase: "open" as const };
   })();
 
-  const searchingPurchases = (tab === "requests" || tab === "orders") && purchaseReference.trim() !== "";
+  const searchingPurchases = (tab === "requests" || tab === "orders") && purchaseTerm.trim() !== "";
   const {
     results: requestRows,
     status: reqStatus,
@@ -350,23 +353,23 @@ export function StockPurchasingHubView() {
 
   const purchaseMatch = useQuery(
     api.commerce.purchasing.purchaseReference,
-    branch && mayRead && searchingPurchases ? { branchId: branch.id, reference: purchaseReference } : "skip",
+    branch && mayRead && searchingPurchases ? { branchId: branch.id, reference: purchaseTerm } : "skip",
   );
   const receiptExceptions = queue.receiptFilter === "exceptions" && !rawSupplier;
   const receiptSearchArgs = branch && mayRead && tab === "receipts" && (!rawSupplier || filter?.supplier)
     ? { branchId: branch.id, supplierId: rawSupplier ? filter?.supplier?.id : undefined, ...(receiptExceptions ? { exceptionsOnly: true } : {}) } : null;
-  const searchingReceipts = !rawSupplier && !receiptExceptions && receiptReference.trim() !== "";
+  const searchingReceipts = !rawSupplier && !receiptExceptions && receiptTerm.trim() !== "";
   const receiptList = usePaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs
-      ? { ...receiptSearchArgs, match: searchingReceipts ? { kind: "delivery", reference: receiptReference } : undefined }
+      ? { ...receiptSearchArgs, match: searchingReceipts ? { kind: "delivery", reference: receiptTerm } : undefined }
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
   const receiptByReference = usePaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs && searchingReceipts
-      ? { ...receiptSearchArgs, match: { kind: "receipt", reference: receiptReference } }
+      ? { ...receiptSearchArgs, match: { kind: "receipt", reference: receiptTerm } }
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );

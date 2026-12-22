@@ -59,10 +59,6 @@ export function StockProductsView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const mayRead = useMayReadStock(branch?.id, access);
-  const categories = useQuery(
-    api.commerce.stock.listCategories,
-    branch && mayRead ? { branchId: branch.id } : "skip",
-  );
   const { results: products, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listProducts,
     branch && mayRead
@@ -380,7 +376,6 @@ export function StockProductsView() {
         <ProductEditorSheet
           branchId={branch.id}
           productId={editingProductId === "new" ? undefined : editingProductId}
-          categories={categories ?? []}
           onClose={closeEditor}
           onCloseAutoFocus={restoreSheetFocus}
           onSaved={(productId) => {

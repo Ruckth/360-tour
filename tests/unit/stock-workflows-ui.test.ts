@@ -418,6 +418,7 @@ describe("Stock UI components and workflow regressions", () => {
     mockConvex.query.mockImplementation((name) => {
       if (name === getFunctionName(api.commerce.stock.access)) return { read: true, canManageProducts: true, receiver, directReceipt: receiver };
       if (name === getFunctionName(api.commerce.stock.getProduct)) return { product, variants };
+      if (name === getFunctionName(api.commerce.stock.listCategories)) return [];
       if (name === getFunctionName(api.commerce.stock.selectedBalances)) {
         return [{
           variantId: "var_2", productName: product.name, label: "500 ml", sku: "OIL-500",

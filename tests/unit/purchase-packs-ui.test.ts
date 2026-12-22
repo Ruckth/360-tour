@@ -196,8 +196,9 @@ describe("purchase pack screens", () => {
 
   it("sets the pack as one sentence with a live example and shows its error beside the fields", async () => {
     const save = mutation(api.commerce.stock.saveProduct);
+    mockConvex.query.mockImplementation((name) => (name === getFunctionName(api.commerce.stock.listCategories) ? [] : undefined));
     await render(createElement(ProductEditorSheet, {
-      branchId: "branch_1" as Id<"branches">, categories: [], onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
+      branchId: "branch_1" as Id<"branches">, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
     }));
     const field = (prefix: string) => input(`[id^="${prefix}"]`);
     await act(async () => {

@@ -1790,7 +1790,7 @@ describe("stale round card", () => {
   it("keeps the reminder and Cancel count on a round that has waited a week for this person's approval", async () => {
     query(api.commerce.stock.access, () => access());
     openRound(8 * day + 3_600_000, { state: "review", submittedAt: Date.now() - 8 * day });
-    query(api.commerce.stockCount.countReview, () => ({ permissions: { canApprove: true } }));
+    query(api.commerce.stockCount.countApproval, () => ({ canApprove: true }));
     const cancel = mutation(api.commerce.stockCount.cancelCount).mockResolvedValue(null);
     await render(createElement(StockCountsView));
     const approve = () => document.querySelector('[data-testid="count-card-approve"]');

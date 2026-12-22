@@ -192,6 +192,7 @@ const LIMITS: Record<string, [number, number]> = {
   itemsInOpenCount: [7, 7],
   listCounts: [11, 10],
   countReview: [63, 31],
+  countApproval: [10, 10],
   countSession: [7, 9],
   activity: [31, 16],
   activityStaff: [57, 13],
