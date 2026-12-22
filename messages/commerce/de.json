@@ -2713,6 +2713,11 @@
           "title": "Antwort beibringen",
           "description": "Eine Tatsache speichern, damit der Gästechat antworten kann.",
           "domain": "Gästechat"
+        },
+        "block_villa_dates": {
+          "title": "Villa-Termine sperren",
+          "description": "Eine Villa für bestimmte Nächte nicht buchbar machen.",
+          "domain": "Villen"
         }
       },
       "forms": {
@@ -2809,6 +2814,11 @@
           "titlePlaceholder": "z. B. Poolheizung",
           "termsHint": "Englische Wörter, mit denen ein Gast fragen würde.",
           "noQuestion": "Keine Frage"
+        },
+        "blockDates": {
+          "chooseVilla": "Villa wählen",
+          "lastHint": "Am Folgetag ist die Anreise möglich. Bei einer Nacht dasselbe Datum.",
+          "reasonPlaceholder": "z. B. Eigennutzung"
         }
       },
       "ops": {
@@ -2876,7 +2886,13 @@
         "villaScope": "Unterkunft",
         "resolvesQuestion": "Beantwortet die Frage",
         "factStatus": "Status der Tatsache",
-        "questionState": "Frage"
+        "questionState": "Frage",
+        "blockVilla": "Unterkunft",
+        "firstNight": "Erste gesperrte Nacht",
+        "lastNight": "Letzte gesperrte Nacht",
+        "openAgain": "Wieder Anreise möglich",
+        "nightsBlocked": "Nächte",
+        "blockState": "Terminsperre"
       },
       "values": {
         "none": "keine",
@@ -2924,7 +2940,9 @@
           "allVillas": "Alle Villen",
           "approved": "Wird für Gäste verwendet",
           "answered": "Beantwortet",
-          "reopened": "Wieder offen"
+          "reopened": "Wieder offen",
+          "blocked": "Gesperrt",
+          "removed": "Entfernt"
         }
       },
       "badges": {
@@ -3099,7 +3117,11 @@
         "too_many_facts": "Zu viele Einträge, um Dubletten zu prüfen. Fügen Sie ihn bei den Geschäftsinfos hinzu.",
         "villa_inactive": "Wählen Sie eine aktive Villa.",
         "question_closed": "Diese Frage wurde schon beantwortet oder ignoriert.",
-        "question_other_villa": "Die Frage betrifft eine andere Villa. Speichern Sie für diese oder für alle Villen."
+        "question_other_villa": "Die Frage betrifft eine andere Villa. Speichern Sie für diese oder für alle Villen.",
+        "dates_have_stay": "Diese Nächte überschneiden sich mit einer Buchung.",
+        "dates_have_block": "Diese Nächte überschneiden sich mit einer anderen Sperre.",
+        "dates_have_import": "Diese Nächte sind in einem verbundenen Kalender belegt.",
+        "dates_unchecked": "Zu viele Sperren zum Prüfen. Nutzen Sie den Kalender."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -3184,6 +3206,11 @@
           "ask_ai_off": "Der KI-Chat ist ausgeschaltet. Nutzen Sie das Aufgabenmenü.",
           "not_found": "Diesen Chat gibt es nicht mehr. Starten Sie einen neuen."
         }
+      },
+      "reasonDates": {
+        "dates_have_stay": "Überschneidung mit einer Buchung: Nächte {from} bis {to}.",
+        "dates_have_block": "Überschneidung mit einer anderen Sperre: Nächte {from} bis {to}.",
+        "dates_have_import": "In einem verbundenen Kalender belegt: {from} bis {to}."
       }
     }
   }

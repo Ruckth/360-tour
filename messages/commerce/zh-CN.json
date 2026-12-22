@@ -2713,6 +2713,11 @@
           "title": "教会一个回答",
           "description": "保存一条事实，让客人聊天能够回答。",
           "domain": "客人聊天"
+        },
+        "block_villa_dates": {
+          "title": "关闭别墅日期",
+          "description": "让别墅在某些晚上不可预订。",
+          "domain": "别墅"
         }
       },
       "forms": {
@@ -2809,6 +2814,11 @@
           "titlePlaceholder": "例如：泳池加热",
           "termsHint": "客人提问时会用到的英文词。",
           "noQuestion": "不关联问题"
+        },
+        "blockDates": {
+          "chooseVilla": "选择别墅",
+          "lastHint": "次日即可入住。只关一晚时与首晚相同。",
+          "reasonPlaceholder": "例如：业主入住"
         }
       },
       "ops": {
@@ -2876,7 +2886,13 @@
         "villaScope": "别墅",
         "resolvesQuestion": "回答的问题",
         "factStatus": "事实状态",
-        "questionState": "问题"
+        "questionState": "问题",
+        "blockVilla": "别墅",
+        "firstNight": "首个关闭的晚上",
+        "lastNight": "最后一个关闭的晚上",
+        "openAgain": "可再次入住日期",
+        "nightsBlocked": "晚数",
+        "blockState": "日期关闭"
       },
       "values": {
         "none": "无",
@@ -2924,7 +2940,9 @@
           "allVillas": "所有别墅",
           "approved": "正在用于回答客人",
           "answered": "已回答",
-          "reopened": "重新待回答"
+          "reopened": "重新待回答",
+          "blocked": "已关闭",
+          "removed": "已移除"
         }
       },
       "badges": {
@@ -3099,7 +3117,11 @@
         "too_many_facts": "事实太多，无法查重。请在业务事实页面添加。",
         "villa_inactive": "请选择启用中的别墅。",
         "question_closed": "该问题已回答或已忽略。",
-        "question_other_villa": "该问题属于另一栋别墅。请保存到那栋别墅或所有别墅。"
+        "question_other_villa": "该问题属于另一栋别墅。请保存到那栋别墅或所有别墅。",
+        "dates_have_stay": "这些晚上与已预订的入住重叠。",
+        "dates_have_block": "这些晚上与其他关闭日期重叠。",
+        "dates_have_import": "这些晚上在已连接的日历中已被占用。",
+        "dates_unchecked": "关闭记录过多，无法在此检查。请使用日历。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -3184,6 +3206,11 @@
           "ask_ai_off": "AI 对话已关闭。请使用任务菜单。",
           "not_found": "此对话已不存在。请开始新对话。"
         }
+      },
+      "reasonDates": {
+        "dates_have_stay": "与已预订的入住重叠：{from} 至 {to}。",
+        "dates_have_block": "与其他关闭日期重叠：{from} 至 {to}。",
+        "dates_have_import": "已连接日历中已占用：{from} 至 {to}。"
       }
     }
   }

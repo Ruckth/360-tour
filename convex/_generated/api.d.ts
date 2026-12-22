@@ -73,6 +73,7 @@ import type * as bookings_private_bookingWrites from "../bookings/private/bookin
 import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupon.js";
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
 import type * as bookings_private_confirmationDelivery from "../bookings/private/confirmationDelivery.js";
+import type * as bookings_private_dateBlockWrites from "../bookings/private/dateBlockWrites.js";
 import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
 import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
 import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
@@ -212,6 +213,7 @@ import type * as concierge_staffTasks_lifecycle from "../concierge/staffTasks/li
 import type * as concierge_staffTasks_limits from "../concierge/staffTasks/limits.js";
 import type * as concierge_staffTasks_registry from "../concierge/staffTasks/registry.js";
 import type * as concierge_staffTasks_task from "../concierge/staffTasks/task.js";
+import type * as concierge_staffTasks_tasks_blockVillaDates from "../concierge/staffTasks/tasks/blockVillaDates.js";
 import type * as concierge_staffTasks_tasks_changeCostMethod from "../concierge/staffTasks/tasks/changeCostMethod.js";
 import type * as concierge_staffTasks_tasks_changeCoupon from "../concierge/staffTasks/tasks/changeCoupon.js";
 import type * as concierge_staffTasks_tasks_clearDuplicateSku from "../concierge/staffTasks/tasks/clearDuplicateSku.js";
@@ -823,6 +825,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/chatCoupon": typeof bookings_private_chatCoupon;
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;
   "bookings/private/confirmationDelivery": typeof bookings_private_confirmationDelivery;
+  "bookings/private/dateBlockWrites": typeof bookings_private_dateBlockWrites;
   "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
   "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
   "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
@@ -962,6 +965,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/limits": typeof concierge_staffTasks_limits;
   "concierge/staffTasks/registry": typeof concierge_staffTasks_registry;
   "concierge/staffTasks/task": typeof concierge_staffTasks_task;
+  "concierge/staffTasks/tasks/blockVillaDates": typeof concierge_staffTasks_tasks_blockVillaDates;
   "concierge/staffTasks/tasks/changeCostMethod": typeof concierge_staffTasks_tasks_changeCostMethod;
   "concierge/staffTasks/tasks/changeCoupon": typeof concierge_staffTasks_tasks_changeCoupon;
   "concierge/staffTasks/tasks/clearDuplicateSku": typeof concierge_staffTasks_tasks_clearDuplicateSku;

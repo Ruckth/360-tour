@@ -107,9 +107,16 @@ export function askerName(format: CardFormat, name: string | null): string {
   return name ?? format.t("card.someoneElse");
 }
 
-/** The words for a refusal's code (`refuse(code, …)`, verbatim); an unknown (newer) code reads generically. */
-export function reasonText(format: CardFormat, reasonKey: string | null | undefined): string {
+/**
+ * The words for a refusal's code (`refuse(code, …)`, verbatim); an unknown (newer) code reads generically. A date
+ * clash that came with its nights names them (`reasonDates.<code>`).
+ */
+export function reasonText(format: CardFormat, reasonKey: string | null | undefined, dates?: { from: string; to: string }): string {
   const key = reasonKey ? (REASON_ALIASES[reasonKey] ?? reasonKey) : null;
+  if (key && dates && format.has(`reasonDates.${key}`)) {
+    const day = (value: string) => formatDate(value, { locale: dateLocale(format.locale) });
+    return format.t(`reasonDates.${key}`, { from: day(dates.from), to: day(dates.to) });
+  }
   return key && format.has(`reasons.${key}`) ? format.t(`reasons.${key}`) : format.t("reasons.default");
 }
 

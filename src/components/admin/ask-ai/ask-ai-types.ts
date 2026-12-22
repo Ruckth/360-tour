@@ -22,7 +22,8 @@ export type UndoPolicy =
   | { kind: "none" };
 
 /** A refusal the server explained: the reason's key (`Commerce.assistant.reasons.<key>`). */
-export type AskAiRefusal = { reasonKey: string };
+/** `dates`: the nights a date clash is about, when the server names them. */
+export type AskAiRefusal = { reasonKey: string; dates?: { from: string; to: string } };
 
 export type AskAiChange = {
   id: string;

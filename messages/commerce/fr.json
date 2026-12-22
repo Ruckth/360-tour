@@ -2713,6 +2713,11 @@
           "title": "Apprendre une réponse",
           "description": "Enregistrez un fait pour que le chat client puisse répondre.",
           "domain": "Chat client"
+        },
+        "block_villa_dates": {
+          "title": "Bloquer des dates",
+          "description": "Empêcher la réservation d’une villa certaines nuits.",
+          "domain": "Hébergements"
         }
       },
       "forms": {
@@ -2809,6 +2814,11 @@
           "titlePlaceholder": "p. ex. chauffage de la piscine",
           "termsHint": "Mots anglais qu’un client emploierait.",
           "noQuestion": "Aucune question"
+        },
+        "blockDates": {
+          "chooseVilla": "Choisir une villa",
+          "lastHint": "L’arrivée est possible le lendemain. Même date pour une seule nuit.",
+          "reasonPlaceholder": "p. ex. séjour du propriétaire"
         }
       },
       "ops": {
@@ -2876,7 +2886,13 @@
         "villaScope": "Logement",
         "resolvesQuestion": "Répond à la question",
         "factStatus": "État du fait",
-        "questionState": "Question client"
+        "questionState": "Question client",
+        "blockVilla": "Logement",
+        "firstNight": "Première nuit bloquée",
+        "lastNight": "Dernière nuit bloquée",
+        "openAgain": "Arrivée de nouveau possible",
+        "nightsBlocked": "Nuits",
+        "blockState": "Blocage"
       },
       "values": {
         "none": "aucun",
@@ -2924,7 +2940,9 @@
           "allVillas": "Toutes les villas",
           "approved": "Utilisé pour répondre aux clients",
           "answered": "Répondue",
-          "reopened": "Rouverte"
+          "reopened": "Rouverte",
+          "blocked": "Bloqué",
+          "removed": "Retiré"
         }
       },
       "badges": {
@@ -3099,7 +3117,11 @@
         "too_many_facts": "Trop de faits pour vérifier les doublons. Ajoutez-le dans l’écran des informations.",
         "villa_inactive": "Choisissez une villa active.",
         "question_closed": "Cette question a déjà reçu une réponse ou a été ignorée.",
-        "question_other_villa": "La question concerne une autre villa. Enregistrez pour celle-ci ou pour toutes."
+        "question_other_villa": "La question concerne une autre villa. Enregistrez pour celle-ci ou pour toutes.",
+        "dates_have_stay": "Ces nuits chevauchent un séjour réservé.",
+        "dates_have_block": "Ces nuits chevauchent un autre blocage.",
+        "dates_have_import": "Ces nuits sont prises dans un calendrier connecté.",
+        "dates_unchecked": "Trop de blocages à vérifier ici. Utilisez le calendrier."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -3184,6 +3206,11 @@
           "ask_ai_off": "Le chat IA est désactivé. Utilisez le menu Tâches.",
           "not_found": "Cette discussion n’existe plus. Commencez-en une nouvelle."
         }
+      },
+      "reasonDates": {
+        "dates_have_stay": "Chevauche un séjour réservé : nuits du {from} au {to}.",
+        "dates_have_block": "Chevauche un autre blocage : nuits du {from} au {to}.",
+        "dates_have_import": "Pris dans un calendrier connecté : du {from} au {to}."
       }
     }
   }

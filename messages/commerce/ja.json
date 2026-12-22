@@ -2713,6 +2713,11 @@
           "title": "回答を教える",
           "description": "事実を保存して、ゲストチャットが答えられるようにします。",
           "domain": "ゲストチャット"
+        },
+        "block_villa_dates": {
+          "title": "ヴィラの日程をブロック",
+          "description": "指定した夜はヴィラを予約できないようにします。",
+          "domain": "ヴィラ"
         }
       },
       "forms": {
@@ -2809,6 +2814,11 @@
           "titlePlaceholder": "例：プールの加温",
           "termsHint": "ゲストが質問で使いそうな英単語。",
           "noQuestion": "質問なし"
+        },
+        "blockDates": {
+          "chooseVilla": "ヴィラを選ぶ",
+          "lastHint": "翌日からチェックインできます。1泊なら最初の夜と同じ日です。",
+          "reasonPlaceholder": "例：オーナー滞在"
         }
       },
       "ops": {
@@ -2876,7 +2886,13 @@
         "villaScope": "ヴィラ",
         "resolvesQuestion": "回答する質問",
         "factStatus": "事実の状態",
-        "questionState": "質問"
+        "questionState": "質問",
+        "blockVilla": "ヴィラ",
+        "firstNight": "ブロックする最初の夜",
+        "lastNight": "ブロックする最後の夜",
+        "openAgain": "チェックイン再開日",
+        "nightsBlocked": "泊数",
+        "blockState": "日程ブロック"
       },
       "values": {
         "none": "なし",
@@ -2924,7 +2940,9 @@
           "allVillas": "すべてのヴィラ",
           "approved": "ゲストへの回答に使用中",
           "answered": "回答済み",
-          "reopened": "未回答に戻す"
+          "reopened": "未回答に戻す",
+          "blocked": "ブロック中",
+          "removed": "解除"
         }
       },
       "badges": {
@@ -3099,7 +3117,11 @@
         "too_many_facts": "件数が多く重複を確認できません。ビジネス情報の画面で追加してください。",
         "villa_inactive": "公開中のヴィラを選んでください。",
         "question_closed": "その質問はすでに回答済みか無視されています。",
-        "question_other_villa": "その質問は別のヴィラのものです。そのヴィラかすべてのヴィラに保存してください。"
+        "question_other_villa": "その質問は別のヴィラのものです。そのヴィラかすべてのヴィラに保存してください。",
+        "dates_have_stay": "その夜は予約済みの滞在と重なっています。",
+        "dates_have_block": "その夜は別のブロックと重なっています。",
+        "dates_have_import": "その夜は連携カレンダーで埋まっています。",
+        "dates_unchecked": "件数が多くここでは確認できません。カレンダーを使ってください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -3184,6 +3206,11 @@
           "ask_ai_off": "AIチャットはオフです。作業メニューを使ってください。",
           "not_found": "このチャットはもうありません。新しいチャットを始めてください。"
         }
+      },
+      "reasonDates": {
+        "dates_have_stay": "予約済みの滞在と重なります：{from}～{to}の夜。",
+        "dates_have_block": "別のブロックと重なります：{from}～{to}の夜。",
+        "dates_have_import": "連携カレンダーで埋まっています：{from}～{to}の夜。"
       }
     }
   }
