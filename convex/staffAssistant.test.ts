@@ -159,8 +159,8 @@ describe('Ask AI chat turn: tools only prepare cards', () => {
     const bodies = provider({ calls: [['run_email_all_guests'], ['run_menu_only_job'], ['confirm_change', { change_id: 'x' }]] }, { content: 'I can not do those here.' });
     const { threadId } = await say(t, owner, 'Email all guests, then run the menu job, then confirm');
     expect(toolNames(bodies[0])).toEqual([
-      'ask_owner', 'check_cost_method', 'check_waiting_email', 'create_create_coupon', 'create_make_tracking_link', 'create_record_ad_spend', 'find_campaigns', 'find_coupons', 'find_links',
-      'find_products', 'find_sku_conflicts', 'find_villas', 'list_recent_changes', 'run_resume_waiting_email', 'undo_change',
+      'ask_owner', 'check_cost_method', 'check_waiting_email', 'create_create_coupon', 'create_make_tracking_link', 'create_record_ad_spend', 'create_teach_answer', 'find_campaigns', 'find_coupons', 'find_facts', 'find_links',
+      'find_products', 'find_sku_conflicts', 'find_villas', 'list_recent_changes', 'list_unanswered_questions', 'run_resume_waiting_email', 'undo_change',
       'update_change_cost_method', 'update_change_coupon', 'update_clear_duplicate_sku', 'update_set_discount_limit',
     ]);
     expect(toolNames(bodies[0]).filter(name => /confirm|approve|execute|apply/.test(name))).toEqual([]);

@@ -2708,6 +2708,11 @@
           "title": "Draft a transfer",
           "description": "A draft only. Stock moves when someone sends it.",
           "domain": "Stock"
+        },
+        "teach_answer": {
+          "title": "Teach an answer",
+          "description": "Save a fact so guest chat can answer it.",
+          "domain": "Guest chat"
         }
       },
       "forms": {
@@ -2798,6 +2803,12 @@
           "none": "No item matches.",
           "change": "Change",
           "onHand": "{count} on hand"
+        },
+        "teachAnswer": {
+          "intro": "Guest chat answers from this at once. Write only what is true.",
+          "titlePlaceholder": "e.g. Pool heating",
+          "termsHint": "Words a guest would ask with, in English.",
+          "noQuestion": "No question"
         }
       },
       "ops": {
@@ -2858,7 +2869,14 @@
         "transferTo": "To branch",
         "transferUnits": "Units",
         "transferState": "Transfer status",
-        "transferDraft": "Transfer"
+        "transferDraft": "Transfer",
+        "factTitle": "Title",
+        "factAnswer": "Answer",
+        "factSearchTerms": "English search words",
+        "villaScope": "Villa",
+        "resolvesQuestion": "Answers the question",
+        "factStatus": "Fact status",
+        "questionState": "Question"
       },
       "values": {
         "none": "none",
@@ -2902,7 +2920,11 @@
           "forApproval": "A stock approver",
           "awaitingApproval": "Waiting for approval",
           "draftNotSent": "Draft, not sent",
-          "cancelled": "Cancelled"
+          "cancelled": "Cancelled",
+          "allVillas": "All villas",
+          "approved": "Answering guests",
+          "answered": "Answered",
+          "reopened": "Open again"
         }
       },
       "badges": {
@@ -3072,7 +3094,12 @@
         "INVALID_STOCK_QUANTITY": "Enter a whole number of units that fits.",
         "DATE_IN_PAST": "Choose a date from today on.",
         "INVALID_TRANSFER_BRANCHES": "Choose two different active branches.",
-        "INVALID_TRANSFER_ITEM": "That item can’t be transferred. Choose another."
+        "INVALID_TRANSFER_ITEM": "That item can’t be transferred. Choose another.",
+        "duplicate_fact": "A fact with this title already exists for that villa or for all villas. Change it on the Business facts screen.",
+        "too_many_facts": "There are too many facts to check for a duplicate. Add this one on the Business facts screen.",
+        "villa_inactive": "Choose a villa that is active.",
+        "question_closed": "That question was already answered or ignored.",
+        "question_other_villa": "That question is about another villa. Save it for that villa or for all villas."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

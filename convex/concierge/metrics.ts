@@ -124,8 +124,8 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // 7+ consecutive digits (optionally grouped by spaces/dashes/dots/parens): phone-like runs.
 const PHONE_RE = /\+?\d(?:[\d\s().-]{5,}\d)/g;
 
-/** Scrub any residual PII that could appear in a name-ish field. */
-function scrubValue(value: string): string {
+/** Replaces email addresses and phone-like numbers, for logs and for guest text shown to the Ask AI model. */
+export function scrubValue(value: string): string {
   return value.replace(EMAIL_RE, "[redacted-email]").replace(PHONE_RE, "[redacted-number]");
 }
 

@@ -11,6 +11,7 @@ import { makeTrackingLink } from './tasks/makeTrackingLink';
 import { requestStock } from './tasks/requestStock';
 import { setReorderPointTask } from './tasks/setReorderPoint';
 import { draftTransfer } from './tasks/draftTransfer';
+import { teachAnswer } from './tasks/teachAnswer';
 
 export { canRunTask, type AnyStaffTask, type StaffReadTool, type StaffTask, type TaskAnnotations, type TaskPreview, type TaskRun } from './task';
 
@@ -26,6 +27,7 @@ export const TASKS: readonly AnyStaffTask[] = [
   requestStock,
   setReorderPointTask,
   draftTransfer,
+  teachAnswer,
 ];
 
 export function taskByKind(kind: string, tasks: readonly AnyStaffTask[] = TASKS) {
@@ -49,4 +51,5 @@ export const staffTaskRequest = v.union(
   v.object({ kind: v.literal(requestStock.kind), args: requestStock.args }),
   v.object({ kind: v.literal(setReorderPointTask.kind), args: setReorderPointTask.args }),
   v.object({ kind: v.literal(draftTransfer.kind), args: draftTransfer.args }),
+  v.object({ kind: v.literal(teachAnswer.kind), args: teachAnswer.args }),
 );

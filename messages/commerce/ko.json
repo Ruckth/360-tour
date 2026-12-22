@@ -2708,6 +2708,11 @@
           "title": "이동 초안 만들기",
           "description": "초안만 만듭니다. 발송해야 재고가 이동합니다.",
           "domain": "재고"
+        },
+        "teach_answer": {
+          "title": "답변 가르치기",
+          "description": "게스트 채팅이 답할 수 있도록 사실을 저장합니다.",
+          "domain": "게스트 채팅"
         }
       },
       "forms": {
@@ -2798,6 +2803,12 @@
           "none": "일치하는 품목이 없습니다.",
           "change": "변경",
           "onHand": "보유 {count}"
+        },
+        "teachAnswer": {
+          "intro": "게스트 채팅이 바로 이 내용으로 답합니다. 사실만 적어 주세요.",
+          "titlePlaceholder": "예: 수영장 온수",
+          "termsHint": "게스트가 질문할 때 쓸 영어 단어.",
+          "noQuestion": "질문 없음"
         }
       },
       "ops": {
@@ -2858,7 +2869,14 @@
         "transferTo": "받는 지점",
         "transferUnits": "수량",
         "transferState": "이동 상태",
-        "transferDraft": "이동"
+        "transferDraft": "이동",
+        "factTitle": "제목",
+        "factAnswer": "답변",
+        "factSearchTerms": "영어 검색어",
+        "villaScope": "빌라",
+        "resolvesQuestion": "답하는 질문",
+        "factStatus": "사실 상태",
+        "questionState": "질문"
       },
       "values": {
         "none": "없음",
@@ -2902,7 +2920,11 @@
           "forApproval": "재고 승인자",
           "awaitingApproval": "승인 대기",
           "draftNotSent": "초안, 미발송",
-          "cancelled": "취소됨"
+          "cancelled": "취소됨",
+          "allVillas": "모든 빌라",
+          "approved": "게스트 응대에 사용 중",
+          "answered": "답변됨",
+          "reopened": "다시 미답변"
         }
       },
       "badges": {
@@ -3072,7 +3094,12 @@
         "INVALID_STOCK_QUANTITY": "범위 안의 정수를 입력하세요.",
         "DATE_IN_PAST": "오늘 이후 날짜를 선택하세요.",
         "INVALID_TRANSFER_BRANCHES": "서로 다른 운영 중인 두 지점을 선택하세요.",
-        "INVALID_TRANSFER_ITEM": "이 품목은 이동할 수 없습니다. 다른 품목을 선택하세요."
+        "INVALID_TRANSFER_ITEM": "이 품목은 이동할 수 없습니다. 다른 품목을 선택하세요.",
+        "duplicate_fact": "같은 대상에 같은 제목의 사실이 이미 있습니다. 비즈니스 정보 화면에서 수정하세요.",
+        "too_many_facts": "사실이 너무 많아 중복을 확인할 수 없습니다. 비즈니스 정보 화면에서 추가하세요.",
+        "villa_inactive": "운영 중인 빌라를 선택하세요.",
+        "question_closed": "그 질문은 이미 답변되었거나 무시되었습니다.",
+        "question_other_villa": "그 질문은 다른 빌라에 대한 것입니다. 해당 빌라나 모든 빌라에 저장하세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."

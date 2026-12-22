@@ -2708,6 +2708,11 @@
           "title": "Prepara un trasferimento",
           "description": "Solo una bozza. Le scorte si muovono alla spedizione.",
           "domain": "Magazzino"
+        },
+        "teach_answer": {
+          "title": "Insegna una risposta",
+          "description": "Salva un’informazione così la chat ospiti può rispondere.",
+          "domain": "Chat ospiti"
         }
       },
       "forms": {
@@ -2798,6 +2803,12 @@
           "none": "Nessun articolo trovato.",
           "change": "Cambia",
           "onHand": "{count} disponibili"
+        },
+        "teachAnswer": {
+          "intro": "La chat ospiti lo usa subito. Scrivi solo cose vere.",
+          "titlePlaceholder": "es. riscaldamento piscina",
+          "termsHint": "Parole inglesi che userebbe un ospite.",
+          "noQuestion": "Nessuna domanda"
         }
       },
       "ops": {
@@ -2858,7 +2869,14 @@
         "transferTo": "Alla sede",
         "transferUnits": "Quantità",
         "transferState": "Stato del trasferimento",
-        "transferDraft": "Trasferimento"
+        "transferDraft": "Trasferimento",
+        "factTitle": "Titolo",
+        "factAnswer": "Risposta",
+        "factSearchTerms": "Parole di ricerca in inglese",
+        "villaScope": "Alloggio",
+        "resolvesQuestion": "Risponde alla domanda",
+        "factStatus": "Stato dell’informazione",
+        "questionState": "Domanda"
       },
       "values": {
         "none": "nessuno",
@@ -2902,7 +2920,11 @@
           "forApproval": "Un approvatore di magazzino",
           "awaitingApproval": "In attesa di approvazione",
           "draftNotSent": "Bozza, non spedito",
-          "cancelled": "Annullato"
+          "cancelled": "Annullato",
+          "allVillas": "Tutte le ville",
+          "approved": "Usata per rispondere",
+          "answered": "Con risposta",
+          "reopened": "Di nuovo aperta"
         }
       },
       "badges": {
@@ -3072,7 +3094,12 @@
         "INVALID_STOCK_QUANTITY": "Inserisci un numero intero di unità valido.",
         "DATE_IN_PAST": "Scegli una data da oggi in poi.",
         "INVALID_TRANSFER_BRANCHES": "Scegli due sedi attive diverse.",
-        "INVALID_TRANSFER_ITEM": "Questo articolo non si può trasferire. Scegline un altro."
+        "INVALID_TRANSFER_ITEM": "Questo articolo non si può trasferire. Scegline un altro.",
+        "duplicate_fact": "Esiste già un’informazione con questo titolo per lo stesso ambito. Modificala nella schermata delle informazioni.",
+        "too_many_facts": "Troppe informazioni per controllare i duplicati. Aggiungila nella schermata delle informazioni.",
+        "villa_inactive": "Scegli una villa attiva.",
+        "question_closed": "Quella domanda ha già risposta o è stata ignorata.",
+        "question_other_villa": "La domanda riguarda un’altra villa. Salva per quella o per tutte."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."

@@ -2708,6 +2708,11 @@
           "title": "Umlagerung entwerfen",
           "description": "Nur ein Entwurf. Der Bestand bewegt sich erst beim Versenden.",
           "domain": "Lager"
+        },
+        "teach_answer": {
+          "title": "Antwort beibringen",
+          "description": "Eine Tatsache speichern, damit der Gästechat antworten kann.",
+          "domain": "Gästechat"
         }
       },
       "forms": {
@@ -2798,6 +2803,12 @@
           "none": "Kein passender Artikel.",
           "change": "Ändern",
           "onHand": "{count} auf Lager"
+        },
+        "teachAnswer": {
+          "intro": "Der Gästechat antwortet sofort damit. Schreiben Sie nur, was stimmt.",
+          "titlePlaceholder": "z. B. Poolheizung",
+          "termsHint": "Englische Wörter, mit denen ein Gast fragen würde.",
+          "noQuestion": "Keine Frage"
         }
       },
       "ops": {
@@ -2858,7 +2869,14 @@
         "transferTo": "An Standort",
         "transferUnits": "Menge",
         "transferState": "Status der Umlagerung",
-        "transferDraft": "Umlagerung"
+        "transferDraft": "Umlagerung",
+        "factTitle": "Titel",
+        "factAnswer": "Antwort",
+        "factSearchTerms": "Englische Suchwörter",
+        "villaScope": "Unterkunft",
+        "resolvesQuestion": "Beantwortet die Frage",
+        "factStatus": "Status der Tatsache",
+        "questionState": "Frage"
       },
       "values": {
         "none": "keine",
@@ -2902,7 +2920,11 @@
           "forApproval": "Eine Freigabeperson für das Lager",
           "awaitingApproval": "Wartet auf Freigabe",
           "draftNotSent": "Entwurf, nicht versendet",
-          "cancelled": "Storniert"
+          "cancelled": "Storniert",
+          "allVillas": "Alle Villen",
+          "approved": "Wird für Gäste verwendet",
+          "answered": "Beantwortet",
+          "reopened": "Wieder offen"
         }
       },
       "badges": {
@@ -3072,7 +3094,12 @@
         "INVALID_STOCK_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
         "DATE_IN_PAST": "Bitte ein Datum ab heute wählen.",
         "INVALID_TRANSFER_BRANCHES": "Bitte zwei verschiedene aktive Standorte wählen.",
-        "INVALID_TRANSFER_ITEM": "Dieser Artikel kann nicht umgelagert werden. Bitte einen anderen wählen."
+        "INVALID_TRANSFER_ITEM": "Dieser Artikel kann nicht umgelagert werden. Bitte einen anderen wählen.",
+        "duplicate_fact": "Eine Tatsache mit diesem Titel gibt es für diesen Bereich schon. Ändern Sie sie bei den Geschäftsinfos.",
+        "too_many_facts": "Zu viele Einträge, um Dubletten zu prüfen. Fügen Sie ihn bei den Geschäftsinfos hinzu.",
+        "villa_inactive": "Wählen Sie eine aktive Villa.",
+        "question_closed": "Diese Frage wurde schon beantwortet oder ignoriert.",
+        "question_other_villa": "Die Frage betrifft eine andere Villa. Speichern Sie für diese oder für alle Villen."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

@@ -2708,6 +2708,11 @@
           "title": "起草调拨单",
           "description": "仅为草稿。有人发出后库存才变动。",
           "domain": "库存"
+        },
+        "teach_answer": {
+          "title": "教会一个回答",
+          "description": "保存一条事实，让客人聊天能够回答。",
+          "domain": "客人聊天"
         }
       },
       "forms": {
@@ -2798,6 +2803,12 @@
           "none": "没有匹配的商品。",
           "change": "更换",
           "onHand": "现有 {count}"
+        },
+        "teachAnswer": {
+          "intro": "客人聊天会立即据此回答。请只写属实内容。",
+          "titlePlaceholder": "例如：泳池加热",
+          "termsHint": "客人提问时会用到的英文词。",
+          "noQuestion": "不关联问题"
         }
       },
       "ops": {
@@ -2858,7 +2869,14 @@
         "transferTo": "调入门店",
         "transferUnits": "数量",
         "transferState": "调拨状态",
-        "transferDraft": "调拨单"
+        "transferDraft": "调拨单",
+        "factTitle": "标题",
+        "factAnswer": "回答",
+        "factSearchTerms": "英文搜索词",
+        "villaScope": "别墅",
+        "resolvesQuestion": "回答的问题",
+        "factStatus": "事实状态",
+        "questionState": "问题"
       },
       "values": {
         "none": "无",
@@ -2902,7 +2920,11 @@
           "forApproval": "库存审批人",
           "awaitingApproval": "等待审批",
           "draftNotSent": "草稿，未发出",
-          "cancelled": "已取消"
+          "cancelled": "已取消",
+          "allVillas": "所有别墅",
+          "approved": "正在用于回答客人",
+          "answered": "已回答",
+          "reopened": "重新待回答"
         }
       },
       "badges": {
@@ -3072,7 +3094,12 @@
         "INVALID_STOCK_QUANTITY": "请输入范围内的整数数量。",
         "DATE_IN_PAST": "请选择今天或之后的日期。",
         "INVALID_TRANSFER_BRANCHES": "请选择两个不同的营业门店。",
-        "INVALID_TRANSFER_ITEM": "该商品无法调拨，请另选。"
+        "INVALID_TRANSFER_ITEM": "该商品无法调拨，请另选。",
+        "duplicate_fact": "同一范围内已有此标题的事实。请在业务事实页面修改。",
+        "too_many_facts": "事实太多，无法查重。请在业务事实页面添加。",
+        "villa_inactive": "请选择启用中的别墅。",
+        "question_closed": "该问题已回答或已忽略。",
+        "question_other_villa": "该问题属于另一栋别墅。请保存到那栋别墅或所有别墅。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

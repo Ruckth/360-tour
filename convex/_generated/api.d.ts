@@ -227,6 +227,7 @@ import type * as concierge_staffTasks_tasks_requestStock from "../concierge/staf
 import type * as concierge_staffTasks_tasks_resumeWaitingEmail from "../concierge/staffTasks/tasks/resumeWaitingEmail.js";
 import type * as concierge_staffTasks_tasks_setReorderPoint from "../concierge/staffTasks/tasks/setReorderPoint.js";
 import type * as concierge_staffTasks_tasks_stockParts from "../concierge/staffTasks/tasks/stockParts.js";
+import type * as concierge_staffTasks_tasks_teachAnswer from "../concierge/staffTasks/tasks/teachAnswer.js";
 import type * as concierge_staffTasks_tools from "../concierge/staffTasks/tools.js";
 import type * as concierge_staffTasks_validators from "../concierge/staffTasks/validators.js";
 import type * as concierge_tables from "../concierge/tables.js";
@@ -976,6 +977,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/tasks/resumeWaitingEmail": typeof concierge_staffTasks_tasks_resumeWaitingEmail;
   "concierge/staffTasks/tasks/setReorderPoint": typeof concierge_staffTasks_tasks_setReorderPoint;
   "concierge/staffTasks/tasks/stockParts": typeof concierge_staffTasks_tasks_stockParts;
+  "concierge/staffTasks/tasks/teachAnswer": typeof concierge_staffTasks_tasks_teachAnswer;
   "concierge/staffTasks/tools": typeof concierge_staffTasks_tools;
   "concierge/staffTasks/validators": typeof concierge_staffTasks_validators;
   "concierge/tables": typeof concierge_tables;
