@@ -33,7 +33,8 @@ const NONE: ReadonlySet<LineId> = new Set();
 /**
  * Stock › Counts › one round, for a lead or the owner once it is sent: the units summary, the changed lines with
  * their system numbers, reasons (one for many lines, or line by line), ticks to give lines a reason or send them
- * back, the approver's state and the confirm step; then posting progress (Retry when it stopped). Counters never reach this page: system numbers come only from countReview.
+ * back, the approver's state and the confirm step; then posting progress (Retry when it stopped). Counters never
+ * reach this page: system numbers come only from countReview.
  */
 export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader;
