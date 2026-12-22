@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { useLocale } from "use-intl";
 import { Package, Plus } from "lucide-react";
-import { useDeferredValue, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useDeferredValue, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +16,13 @@ import { RangePickups } from "./RangePickups";
 import { MAX_QTY } from "convex/shared/orderMath";
 import type { Run } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { Spinner } from "@/components/ui/spinner";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { InlineErrorBoundary } from "./ErrorBoundary";
+import type { RecountTarget } from "./CheckoutRecount";
+
+const CheckoutRecount = lazy(() => import("./CheckoutRecount"));
 
 type Variant = FunctionReturnType<typeof api.pos.retail.browse>["page"][number];
 // A selected pickup day expires at 23:59:59 Bangkok, one second before midnight.
@@ -39,6 +46,12 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
   const variants = usePaginatedQuery(api.pos.retail.browse, branchId ? { branchId, search: query } : "skip", { initialNumItems: 24 });
   const add = useMutation(api.pos.retail.add);
   const branchLabel = useId();
+  // Quick counts are the receiver's (commerce/private/stockAuthz); asked only when a product shown needs one.
+  const { capabilities } = useStaffAccess();
+  const askToCount = !!branchId && (capabilities.operations || capabilities.stock === true) && variants.results.some(variant => variant.needsRecount);
+  const stockRoles = useQueryStatus(api.commerce.stock.access, askToCount ? { branchId } : "skip");
+  const canCount = stockRoles.data?.receiver === true;
+  const [recount, setRecount] = useState<RecountTarget & { attempt: number }>();
 
   if (branches === undefined) return <p role="status" className="text-sm text-muted-foreground">{t("retail.loadingBranches")}</p>;
   if (!selected) return <p role="status" className="text-sm text-muted-foreground">{orderBranchId ? t("retail.orderBranchUnavailable") : t("retail.noBranch")}</p>;
@@ -64,16 +77,26 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
       {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
       <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
-          <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy} add={async (quantity, clientKey, pickupBy, acceptedLocale) =>
+          <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy}
+            onRecount={canCount && variant.needsRecount ? () => setRecount(last => ({ branchId: selected.branchId, branchName: selected.name, variantId: variant.variantId, attempt: (last?.attempt ?? 0) + 1 })) : undefined}
+            add={async (quantity, clientKey, pickupBy, acceptedLocale) =>
             await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, acceptedRange: variant.rangedPrice, acceptedLocale, pickupBy, quantity, clientKey }))} />
         ))}
       </div>
       {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
+      {/* Outside the tiles' forms: a submit inside the sheet must never reach one of them. */}
+      {recount ? (
+        <InlineErrorBoundary key={recount.attempt} message={t("stock.recount.failed")}>
+          <Suspense fallback={<Spinner label={t("stock.recount.loading")} />}>
+            <CheckoutRecount branchId={recount.branchId} branchName={recount.branchName} variantId={recount.variantId} onClose={() => setRecount(undefined)} />
+          </Suspense>
+        </InlineErrorBoundary>
+      ) : null}
     </section>
   );
 }
 
-function ProductTile({ variant, firstPickupDate, busy, add }: { variant: Variant; firstPickupDate: string; busy: boolean; add(quantity: number, clientKey: string, pickupBy?: number, acceptedLocale?: string): Promise<boolean> }) {
+function ProductTile({ variant, firstPickupDate, busy, onRecount, add }: { variant: Variant; firstPickupDate: string; busy: boolean; onRecount?: () => void; add(quantity: number, clientKey: string, pickupBy?: number, acceptedLocale?: string): Promise<boolean> }) {
   const { t, money } = useCommerceCopy();
   const locale = useLocale();
   const [quantity, setQuantity] = useState("1");
@@ -114,7 +137,9 @@ function ProductTile({ variant, firstPickupDate, busy, add }: { variant: Variant
   return (
     <form onSubmit={event => void submit(event)} className="grid min-w-0 gap-2 rounded-xl border bg-card p-3">
       <div className="flex items-start gap-2"><Package aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" /><p className="min-w-0 break-words text-sm font-medium">{name}</p></div>
-      <p className="text-xs text-muted-foreground">{variant.sku ? `${variant.sku} · ` : ""}{t("retail.onHand", { count: variant.onHand })}{variant.needsRecount ? ` · ${t("stock.states.needsRecount")}` : ""}</p>
+      <p className="text-xs text-muted-foreground">{variant.sku ? `${variant.sku} · ` : ""}{t("retail.onHand", { count: variant.onHand })}{variant.needsRecount ? <>{" · "}{onRecount
+        ? <button type="button" aria-label={`${t("stock.states.needsRecount")}: ${name}`} className="-my-3.5 inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-2" onClick={onRecount}>{t("stock.states.needsRecount")}</button>
+        : t("stock.states.needsRecount")}</> : null}</p>
       <p className="text-sm font-medium tabular-nums">{range ? money(range.minimum) + "–" + money(range.maximum) : money(variant.price)}</p>
       {range && <div className="grid gap-2 rounded-md border p-3 text-sm">
         <p><b>{t("range.conditions")}</b><br />{range.conditions}</p>

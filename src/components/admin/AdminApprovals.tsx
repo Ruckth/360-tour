@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useRequestsWaiting } from "./use-requests-waiting";
 
 /*
  * Approvals in the admin: one queue and panel for the whole frame (AdminApprovalsQueue), and a
@@ -51,10 +52,11 @@ export function useAdminApprovals(): ApprovalsHandle | null {
 export function AdminApprovalsQueue() {
   const store = useContext(StoreContext);
   const holds = useOpenHoldLabel();
+  const requests = useRequestsWaiting();
   if (!store) return null;
   return (
     <InlineErrorBoundary message="Approvals didn’t load." renderFallback={(retry) => <Unavailable publish={store.set} retry={retry} />}>
-      <CheckoutStaffControls heldGoods={holds} publish={store.set} />
+      <CheckoutStaffControls heldGoods={holds} requests={requests} publish={store.set} />
     </InlineErrorBoundary>
   );
 }
@@ -117,7 +119,7 @@ export function ApprovalsNavButton({ look, side = "bottom", onOpen }: { look: ke
     );
   }
 
-  const { count, more, heldGoods, open } = approvals;
+  const { count, more, heldGoods, requests, open } = approvals;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -132,6 +134,7 @@ export function ApprovalsNavButton({ look, side = "bottom", onOpen }: { look: ke
           <Bell aria-hidden className="size-5" />
           <span className="sr-only">Approvals</span>
           {heldGoods ? <span className="sr-only">, {heldGoods}</span> : null}
+          {requests ? <span className="sr-only">, {requests.label}</span> : null}
           {count ? (
             <span data-approval-count="" className={COUNT}>
               {count}{more ? "+" : ""}
