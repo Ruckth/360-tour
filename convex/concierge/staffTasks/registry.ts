@@ -8,6 +8,9 @@ import { createCoupon } from './tasks/createCoupon';
 import { changeCoupon } from './tasks/changeCoupon';
 import { recordAdSpend } from './tasks/recordAdSpend';
 import { makeTrackingLink } from './tasks/makeTrackingLink';
+import { requestStock } from './tasks/requestStock';
+import { setReorderPointTask } from './tasks/setReorderPoint';
+import { draftTransfer } from './tasks/draftTransfer';
 
 export { canRunTask, type AnyStaffTask, type StaffReadTool, type StaffTask, type TaskAnnotations, type TaskPreview, type TaskRun } from './task';
 
@@ -20,6 +23,9 @@ export const TASKS: readonly AnyStaffTask[] = [
   makeTrackingLink,
   clearDuplicateSku,
   changeCostMethodTask,
+  requestStock,
+  setReorderPointTask,
+  draftTransfer,
 ];
 
 export function taskByKind(kind: string, tasks: readonly AnyStaffTask[] = TASKS) {
@@ -40,4 +46,7 @@ export const staffTaskRequest = v.union(
   v.object({ kind: v.literal(makeTrackingLink.kind), args: makeTrackingLink.args }),
   v.object({ kind: v.literal(clearDuplicateSku.kind), args: clearDuplicateSku.args }),
   v.object({ kind: v.literal(changeCostMethodTask.kind), args: changeCostMethodTask.args }),
+  v.object({ kind: v.literal(requestStock.kind), args: requestStock.args }),
+  v.object({ kind: v.literal(setReorderPointTask.kind), args: setReorderPointTask.args }),
+  v.object({ kind: v.literal(draftTransfer.kind), args: draftTransfer.args }),
 );
