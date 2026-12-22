@@ -2236,6 +2236,7 @@
           "changed": "El pedido cambió mientras esto estaba abierto. Revísalo e inténtalo de nuevo.",
           "supplierNeeded": "Elige quién suministró esta mercancía.",
           "receiverNeeded": "Estas unidades las tiene que aceptar alguien de recepción. Crea un pedido vinculado para ellas.",
+          "createLinked": "Crear pedido vinculado",
           "done": "{quantity} en stock con {reference}.",
           "sentForApproval": "{reference} se envió para su aprobación. Las unidades siguen retenidas hasta entonces.",
           "openOrder": "Abrir {reference}"

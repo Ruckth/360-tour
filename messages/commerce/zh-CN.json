@@ -2236,6 +2236,7 @@
           "changed": "打开期间订单有变化。请核对后重试。",
           "supplierNeeded": "请选择这批货物的供应商。",
           "receiverNeeded": "这些数量须由收货员验收。请为它们创建关联订单。",
+          "createLinked": "创建关联订单",
           "done": "已按 {reference} 入库 {quantity}。",
           "sentForApproval": "{reference} 已提交批准。批准前货物继续暂扣。",
           "openOrder": "打开 {reference}"

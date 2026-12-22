@@ -560,7 +560,7 @@ describe("held goods", () => {
     expect(onNotice).toHaveBeenCalledWith("PO-9 was sent for approval. The units stay held until it is approved.");
   });
 
-  it.each([{ kind: "order_closed", orderId: "1", orderReference: "PO-1" }, null])(
+  it.each([{ kind: "order_closed", orderId: "1", orderReference: "PO-1" }, { kind: "no_order" }])(
     "offers a buyer who doesn't receive the linked order itself, not a one-step accept (%o)", async (acceptPath) => {
       const onCreateLinkedOrder = vi.fn();
       await panel(hold({ acceptPath }), {}, { receiver: false, onCreateLinkedOrder });
@@ -568,6 +568,20 @@ describe("held goods", () => {
       await click("Create linked order");
       expect(onCreateLinkedOrder).toHaveBeenCalledOnce();
     });
+
+  const replacement = { orderId: "9", orderReference: "PO-9" };
+  const closed = { kind: "order_closed", orderId: "1", orderReference: "PO-1", replacement };
+  it.each([
+    ["a buyer who doesn't receive", closed, { receiver: false }, {}],
+    ["a buyer who receives", closed, { receiver: true }, {}],
+    ["separate receiving", closed, { receiver: true }, { separateReceiving: true }],
+    ["goods without an order", { kind: "no_order", replacement }, { receiver: false }, {}],
+  ])("opens the linked order the goods already have instead of offering another (%s)", async (_, acceptPath, who, rules) => {
+    await panel(hold({ acceptPath }), rules, who);
+    expect([...document.querySelectorAll("a")].find((el) => el.textContent === "Open PO-9")?.getAttribute("href")).toContain("orders/9");
+    expect(button("Create linked order")).toBeUndefined();
+    expect(button("Accept extra Sun hat · Standard")).toBeUndefined();
+  });
 
   it("says in the sheet when only a receiver can accept the units, and hands over to the linked order", async () => {
     query(api.commerce.purchasingShortcuts.heldExtraPlan, { kind: "blocked", code: "RECEIVER_NEEDED", message: "server words" });

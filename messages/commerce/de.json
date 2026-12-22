@@ -2236,6 +2236,7 @@
           "changed": "Die Bestellung wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
           "supplierNeeded": "Wählen Sie, wer diese Ware geliefert hat.",
           "receiverNeeded": "Diese Einheiten muss eine Person mit Wareneingangsrecht annehmen. Legen Sie dafür eine verknüpfte Bestellung an.",
+          "createLinked": "Verknüpfte Bestellung erstellen",
           "done": "{quantity} auf {reference} in den Bestand aufgenommen.",
           "sentForApproval": "{reference} wurde zur Genehmigung gesendet. Die Einheiten bleiben bis dahin zurückgehalten.",
           "openOrder": "{reference} öffnen"

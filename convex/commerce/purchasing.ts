@@ -480,12 +480,14 @@ export const reverseReturn = staffMutation({
 });
 
 const holdOrderRef = { orderId: v.id('purchaseOrders'), orderReference: v.string(), status: orderStatus };
+/** A draft or open linked order the goods already have: a second one would be refused. */
+const holdReplacement = { replacement: v.optional(v.object({ orderId: v.id('purchaseOrders'), orderReference: v.string() })) };
 /** How an open hold can be accepted now (null for resolved holds). */
 export const holdAcceptPathValidator = v.union(
   v.object({ kind: v.literal('own_order'), ...holdOrderRef, orderLineId: v.id('purchaseOrderLines'), due: v.number(), selfReceiptBlocked: v.boolean() }),
-  v.object({ kind: v.literal('no_due'), ...holdOrderRef }),
-  v.object({ kind: v.literal('order_closed'), ...holdOrderRef }),
-  v.object({ kind: v.literal('no_order') }),
+  v.object({ kind: v.literal('no_due'), ...holdOrderRef, ...holdReplacement }),
+  v.object({ kind: v.literal('order_closed'), ...holdOrderRef, ...holdReplacement }),
+  v.object({ kind: v.literal('no_order'), ...holdReplacement }),
   v.null(),
 );
 export const holdQueueRowValidator = v.object({

@@ -2236,6 +2236,7 @@
           "changed": "L'ordine è cambiato mentre questa scheda era aperta. Controllalo e riprova.",
           "supplierNeeded": "Scegli chi ha fornito questa merce.",
           "receiverNeeded": "Queste unità devono essere accettate da chi riceve la merce. Crea un ordine collegato.",
+          "createLinked": "Crea ordine collegato",
           "done": "{quantity} a magazzino con {reference}.",
           "sentForApproval": "{reference} è stato inviato per l'approvazione. Fino ad allora le unità restano trattenute.",
           "openOrder": "Apri {reference}"

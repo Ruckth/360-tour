@@ -2236,6 +2236,7 @@
           "changed": "The order changed while this was open. Check it, then try again.",
           "supplierNeeded": "Choose who supplied these goods.",
           "receiverNeeded": "A receiver has to accept these units. Create a linked order for them.",
+          "createLinked": "Create linked order",
           "done": "{quantity} accepted into stock on {reference}.",
           "sentForApproval": "{reference} was sent for approval. The units stay held until it is approved.",
           "openOrder": "Open {reference}"

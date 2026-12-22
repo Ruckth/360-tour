@@ -312,8 +312,8 @@ export function HeldGoodsPanel({
 
 /**
  * What a buyer can do with open held goods: accept what the order still needs, or accept units beyond it. The longer
- * ways stay in the menu, and in view where one person can't do both: a branch that separates ordering from receiving, or
- * a buyer who doesn't receive and whose units need a new order.
+ * ways stay in the menu, and in view where one step won't do: a branch that separates ordering from receiving, or units
+ * that need a new order while the buyer doesn't receive or one is already raised. A raised one is opened, not repeated.
  */
 function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreateLinkedOrder, onDecline }: {
   hold: HeldGoodsRow;
@@ -330,9 +330,12 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
   const item = `${hold.item.productName} · ${hold.item.variantLabel}`;
   const { separateReceiving } = access.policy;
   const amend = path?.kind === "no_due" ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
-  const canLink = access.directOrder && path?.kind !== "own_order";
-  // No order, or a closed one, means a new order, which someone who receives has to accept.
-  const longWay = separateReceiving || (!access.receiver && (!path || path.kind === "order_closed"));
+  const raised = path && path.kind !== "own_order" && path.replacement
+    ? { label: t("held.openOrder", { reference: path.replacement.orderReference }), href: orderHref(path.replacement.orderId) }
+    : null;
+  const canLink = access.directOrder && path?.kind !== "own_order" && !raised;
+  const needsNewOrder = path?.kind === "no_order" || path?.kind === "order_closed";
+  const longWay = separateReceiving || (needsNewOrder && (!access.receiver || Boolean(raised)));
   return (
     <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
       {path?.kind === "own_order" ? (
@@ -345,7 +348,8 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
       ) : longWay ? (
         <>
           {amend ? <ButtonLink href={amend.href} size="sm" variant="outline">{amend.label}</ButtonLink> : null}
-          {canLink ? <Button type="button" size="sm" variant="outline" onClick={onCreateLinkedOrder}>Create linked order</Button> : null}
+          {raised ? <ButtonLink href={raised.href} size="sm" variant="outline">{raised.label}</ButtonLink> : null}
+          {canLink ? <Button type="button" size="sm" variant="outline" onClick={onCreateLinkedOrder}>{t("held.createLinked")}</Button> : null}
         </>
       ) : amend || canLink ? (
         <Button type="button" size="sm" aria-label={t("held.extraFor", { item })} onClick={onAcceptExtra}>
@@ -361,7 +365,8 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
         label={t("held.more", { item })}
         items={[
           { label: amend?.label ?? "", hidden: longWay || !amend, onSelect: () => { if (amend) router.push(amend.href); } },
-          { label: "Create linked order", hidden: longWay || !canLink, onSelect: onCreateLinkedOrder },
+          { label: raised?.label ?? "", hidden: longWay || !raised, onSelect: () => { if (raised) router.push(raised.href); } },
+          { label: t("held.createLinked"), hidden: longWay || !canLink, onSelect: onCreateLinkedOrder },
         ]}
       />
     </div>

@@ -2236,6 +2236,7 @@
           "changed": "開いている間に発注書が変わりました。確認してからもう一度お試しください。",
           "supplierNeeded": "この商品を納品した仕入先を選んでください。",
           "receiverNeeded": "この数量は受け入れ担当者が受け入れる必要があります。関連する発注を作成してください。",
+          "createLinked": "関連発注書を作成",
           "done": "{reference}で{quantity}を在庫に入れました。",
           "sentForApproval": "{reference}を承認に回しました。承認されるまで商品は保留のままです。",
           "openOrder": "{reference}を開く"

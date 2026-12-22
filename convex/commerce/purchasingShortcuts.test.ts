@@ -417,6 +417,30 @@ it('needs a receiver as well as a buyer to receive a new order, and leaves nothi
   expect(await s.onOrder()).toBe(0);
 });
 
+it('names the linked order the goods already have, so no second one is offered', async () => {
+  const s = await setup();
+  const { ann, branchId, hat, supplierId } = s;
+  const first = await s.order([{ quantity: 10, unitCost: 25_000 }]);
+  await s.receive(first, [10], { quantity: 6 });
+  const path = async () => (await s.as('buyer').query(p.holds, { branchId, status: 'open', ...page })).page[0].acceptPath;
+  expect(await path()).not.toHaveProperty('replacement');
+  const holdId = (await s.openHold())._id;
+  const save = () => ann.mutation(p.saveOrder, { branchId, supplierId, forHoldId: holdId, lines: [{ variantId: hat, quantity: 6 }], operationKey: key() });
+  const draft = await save();
+  const orderId = draft.id as Id<'purchaseOrders'>;
+  // Its number and nothing about what it costs, as a draft and once issued.
+  const named = { kind: 'order_closed', replacement: { orderId, orderReference: draft.reference } };
+  expect(await path()).toMatchObject(named);
+  expect(Object.keys((await path() as { replacement: object }).replacement)).toEqual(['orderId', 'orderReference']);
+  expect(await code(save())).toBe('REPLACEMENT_EXISTS');
+  await ann.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: draft.revision!, operationKey: key() });
+  expect(await path()).toMatchObject(named);
+  // A cancelled one is no longer in the way.
+  const { order } = await ann.query(p.order, { orderId });
+  await ann.mutation(p.closePurchaseOrderRemainder, { orderId, expectedRevision: order.revision, reason: 'No stock', operationKey: key() });
+  expect(await path()).not.toHaveProperty('replacement');
+});
+
 it('adds an item its open order never had, at a price the buyer gives', async () => {
   const s = await setup();
   const orderId = await s.order([{ variantId: s.cap, quantity: 5, unitCost: 10_000 }]);

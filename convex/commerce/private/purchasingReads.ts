@@ -545,18 +545,27 @@ export async function getReceipt(ctx: QueryCtx, staff: StaffActor, receiptId: Id
 
 export type HoldQueueFilter = { receiptReference?: string; variantId?: Id<'productVariants'> };
 
+/** The goods' draft or open linked order, if any, from one indexed read. */
+async function holdReplacement(ctx: QueryCtx, holdId: Id<'purchaseHolds'>) {
+  // The phases sort closed, deleted, draft, open: from `draft` up are the live ones `otherHoldReplacement` refuses over.
+  const order = await stockRead(ctx, () => ctx.db.query('purchaseOrders').withIndex('by_forHoldId_and_phase', q =>
+    q.eq('forHoldId', holdId).gte('phase', 'draft')).first());
+  return order ? { replacement: { orderId: order._id, orderReference: order.reference } } : {};
+}
+
 /**
  * How an open hold can be accepted now: on its own open order line with units still due, by amending an open order
- * with nothing due, or (closed order, or no order) only by a linked replacement order or a decline.
+ * with nothing due, or (closed order, or no order) only by a linked replacement order or a decline. Away from their own
+ * order, goods that already have a linked order say which one.
  */
 async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, me: string, access: StockAccess) {
   if (hold.status !== 'open') return null;
   const target = hold.orderId ? await openLineForHold(ctx, hold) : null;
-  if (!target) return { kind: 'no_order' as const };
+  if (!target) return { kind: 'no_order' as const, ...await holdReplacement(ctx, hold._id) };
   const { order, line } = target;
   const base = { orderId: order._id, orderReference: order.reference, status: order.status };
-  if (!ISSUED_OPEN.includes(order.status)) return { kind: 'order_closed' as const, ...base };
-  if (!line) return { kind: 'no_due' as const, ...base };
+  if (!ISSUED_OPEN.includes(order.status)) return { kind: 'order_closed' as const, ...base, ...await holdReplacement(ctx, hold._id) };
+  if (!line) return { kind: 'no_due' as const, ...base, ...await holdReplacement(ctx, hold._id) };
   return {
     kind: 'own_order' as const, ...base, orderLineId: line._id, due: lineDue(line),
     // Accepting posts a receipt, so the branch may refuse it from the order's issuer.

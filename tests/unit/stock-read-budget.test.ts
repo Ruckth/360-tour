@@ -1074,6 +1074,19 @@ describe('Held goods queue budget', () => {
     const second = await read();
     expect(second.db.documents).toBe(first.db.documents);
     expect(second.db.ranges).toBe(first.db.ranges);
+    // Rows that look for a linked order instead: nothing due on their order, and one linked order each.
+    await t.run(async ctx => {
+      for (const line of await ctx.db.query('purchaseOrderLines').collect()) await ctx.db.patch(line._id, { accepted: 1, open: false });
+      for (const hold of await ctx.db.query('purchaseHolds').collect()) {
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `${hold.orderReference}-R`, referenceCode: `${hold.orderReference}-R`, status: 'draft', phase: 'draft', forHoldId: hold._id, supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 0, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 2, acceptedUnits: 0, dueUnits: 2, totalCost: 0, createdByKey: 'buyer', createdByLabel: 'Buyer', createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const linked = await read();
+    const paths = (linked.result as { page: { acceptPath: { kind: string; replacement?: object } }[] }).page;
+    expect(paths.every(row => row.acceptPath.kind === 'no_due' && row.acceptPath.replacement)).toBe(true);
+    // A row: the hold, its receipt, order, order line and linked order; plus access.
+    expect(linked.db.documents).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 5 + 10);
+    expect(linked.db.ranges).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 4 + 10);
   }, 60_000);
 });
 
