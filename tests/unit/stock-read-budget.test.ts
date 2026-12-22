@@ -16,6 +16,7 @@ import * as expansionEndpoints from '../../convex/commerce/stockExpansion';
 import * as todayEndpoints from '../../convex/commerce/stockToday';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
+import * as scanEndpoints from '../../convex/commerce/stockScan';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
 import { postCountPage } from '../../convex/commerce/private/stockCountPosting';
 import type { MutationCtx } from '../../convex/_generated/server';
@@ -201,12 +202,14 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           revision: 1,
         });
         const label = '50ml';
-        const search = stockSearchFields({ name, status: 'active' }, { label, sku, barcode: undefined });
+        const barcode = i === 0 ? '8850000000017' : undefined;
+        const search = stockSearchFields({ name, status: 'active' }, { label, sku, barcode });
         const variantId = await ctx.db.insert('productVariants', {
           productId,
           optionValueIds: [],
           label,
           sku,
+          barcode,
           price: 25000,
           status: 'active',
           revision: 1,
@@ -383,6 +386,14 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           balances_low: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, lowOnly: true, includeReorderPoint: true, paginationOpts: page }),
           balances_last_movements: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: { numItems: 5, cursor: null } }),
           count_items_held: await runProbe(countEndpoints.itemsInOpenCount as unknown as RawHandler, { branchId: setup.hotBranchId, variantIds: fiftyVariants }),
+          // A scan: by barcode, by SKU, and a code nothing has.
+          scan_barcode: await runProbe(scanEndpoints.find as unknown as RawHandler, { branchId: setup.hotBranchId, code: '8850000000017' }),
+          scan_sku: await runProbe(scanEndpoints.find as unknown as RawHandler, { branchId: setup.hotBranchId, code: 'HOT-SKU-0001' }),
+          scan_unknown: await runProbe(scanEndpoints.find as unknown as RawHandler, { branchId: setup.hotBranchId, code: '8859999999999' }),
+          scan_item: await runProbe(scanEndpoints.barcodeOf as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId }),
+          count_find: await runProbe(countEndpoints.findCountItem as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, code: '8850000000017' }),
+          balances_barcode: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, search: '8850000000017', includeReorderPoint: true, paginationOpts: page }),
+          products_barcode: await runProbe(stockEndpoints.listProducts as unknown as RawHandler, { branchId: setup.hotBranchId, search: '8850000000017', paginationOpts: page }),
           activity_hot: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: page }),
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
           activity_staff: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, actor: 'nobody', paginationOpts: page }),
