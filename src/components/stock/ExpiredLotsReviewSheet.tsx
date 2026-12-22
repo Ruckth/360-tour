@@ -245,8 +245,11 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
     );
     footer = (
       <>
-        <Button type="button" variant="outline" onClick={() => setPhase({ kind: "review" })} disabled={saving}>{t("back")}</Button>
-        <Button type="button" onClick={() => void submit()} disabled={saving}>{saving ? t("saving") : t("confirm", { units, count: ticked.length })}</Button>
+        {/* A second tap meant for the button before must not answer the question: on a phone Back takes its place. */}
+        <Button type="button" variant="outline" className="order-1 w-full sm:order-none sm:w-auto" onClick={() => setPhase({ kind: "review" })} disabled={saving}>{t("back")}</Button>
+        <Button type="button" className="w-full sm:w-auto" onClick={(event) => { if (event.detail < 2) void submit(); }} disabled={saving}>
+          {saving ? t("saving") : t("confirm", { units, count: ticked.length })}
+        </Button>
       </>
     );
   } else {

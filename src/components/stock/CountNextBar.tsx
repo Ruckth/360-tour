@@ -10,6 +10,13 @@ const BAR_PX = 72;
 /** A tap on the bar may take the focus off the box before it counts as a tap. */
 const LEAVE_MS = 200;
 
+/** Height the keyboard takes from the screen. A pinch zoom also shrinks what is visible, so the scale is taken out. */
+function keyboardHeight() {
+  const viewport = window.visualViewport;
+  return viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height * viewport.scale)) : 0;
+}
+
+/** How much of the page's foot the keyboard covers now: less than its height once the phone moved the page up for a low box. */
 function keyboardInset() {
   const viewport = window.visualViewport;
   return viewport ? Math.max(0, Math.round(window.innerHeight - (viewport.offsetTop + viewport.height))) : 0;
@@ -28,7 +35,8 @@ function onViewport(change: () => void) {
 /**
  * "Next" above the on-screen keyboard while a count box has the focus. The iPhone number pad has no Enter key, so
  * without it every next box takes a tap. Nothing shows with a hardware keyboard, where Enter does the same.
- * Inside a dialog it must be rendered by the dialog, or a tap on it counts as a tap outside.
+ * Render it at the end of what scrolls: it adds room there, so the last box can come up from behind it. Inside a
+ * dialog it must be rendered by the dialog, or a tap on it counts as a tap outside.
  */
 export function CountNextBar({ t, more = false, onNext }: {
   t: CountCopy;
@@ -40,7 +48,8 @@ export function CountNextBar({ t, more = false, onNext }: {
   const bar = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<HTMLInputElement | null>(null);
   const inset = useSyncExternalStore(onViewport, keyboardInset, () => 0);
-  const open = box !== null && inset > MOBILE_KEYBOARD_THRESHOLD;
+  const keyboard = useSyncExternalStore(onViewport, keyboardHeight, () => 0);
+  const open = box !== null && keyboard > MOBILE_KEYBOARD_THRESHOLD;
 
   useEffect(() => {
     let leaving = 0;
@@ -69,20 +78,25 @@ export function CountNextBar({ t, more = false, onNext }: {
 
   if (!open) return null;
   const done = !more && !nextEntry(box);
-  return createPortal(
-    <div
-      ref={bar}
-      data-testid="count-next-bar"
-      className="pointer-events-auto fixed inset-x-0 z-[60] flex justify-end border-t border-border bg-background px-3 py-1.5"
-      style={{ bottom: inset }}
-      // The box keeps the focus, so the keyboard stays up.
-      onPointerDown={(event) => event.preventDefault()}
-      onMouseDown={(event) => event.preventDefault()}
-    >
-      <Button type="button" className="min-h-11 min-w-28" onClick={() => (done ? box.blur() : onNext(box))}>
-        {done ? t("entry.done") : t("entry.next")}
-      </Button>
-    </div>,
-    document.body,
+  return (
+    <>
+      <div aria-hidden style={{ height: keyboard + BAR_PX }} />
+      {createPortal(
+        <div
+          ref={bar}
+          data-testid="count-next-bar"
+          className="pointer-events-auto fixed inset-x-0 z-[60] flex justify-end border-t border-border bg-background px-3 py-1.5"
+          style={{ bottom: inset }}
+          // The box keeps the focus, so the keyboard stays up.
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <Button type="button" className="min-h-11 min-w-28" onClick={() => (done ? box.blur() : onNext(box))}>
+            {done ? t("entry.done") : t("entry.next")}
+          </Button>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

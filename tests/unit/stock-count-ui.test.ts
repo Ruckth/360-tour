@@ -980,9 +980,13 @@ describe("on to the next box", () => {
   const bar = () => document.querySelector<HTMLElement>('[data-testid="count-next-bar"]');
   /** A phone with its keyboard up: it covers the lowest 300 px of the page. */
   function keyboard(height = 300) {
-    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: window.innerHeight - height });
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, scale: 1, height: window.innerHeight - height });
     vi.stubGlobal("visualViewport", viewport);
-    return { hide: () => act(async () => { viewport.height = window.innerHeight; viewport.dispatchEvent(new Event("resize")); }) };
+    return {
+      hide: () => act(async () => { viewport.height = window.innerHeight; viewport.dispatchEvent(new Event("resize")); }),
+      /** An iPhone moves what is visible down the page to show a low box. */
+      pan: (px: number) => act(async () => { viewport.offsetTop = px; viewport.dispatchEvent(new Event("scroll")); }),
+    };
   }
 
   it("goes on to the first new item once it arrives after Enter in the last box", async () => {
@@ -1059,6 +1063,17 @@ describe("on to the next box", () => {
     expect(bar()).not.toBeNull();
     await phone.hide();
     expect(bar()).toBeNull();
+  });
+
+  it("stays above the keyboard when the phone moves the page up for a low box", async () => {
+    const phone = keyboard(300);
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => box("Shampoo").focus());
+    await phone.pan(120);
+    expect(bar()!.style.bottom).toBe("180px");
+    await phone.pan(300);
+    expect(bar()!.style.bottom).toBe("0px");
+    expect(button("Done")).toBeDefined();
   });
 
   it("works through an item's lots, inside its own screen", async () => {
