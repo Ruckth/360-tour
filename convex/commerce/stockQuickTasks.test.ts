@@ -71,8 +71,12 @@ it('looks past the first page of rows for a staff, reason or item and type match
     f.lead.query(stock.listActivity, { branchId: f.branchId, ...filter, paginationOpts: { numItems: 25, cursor } });
   /** Every step from the top until one has a match: the pages it took. */
   const steps = async (filter: Parameters<typeof page>[0]) => {
-    const pages = [await page(filter, null)];
-    while (!pages.at(-1)!.page.length && !pages.at(-1)!.isDone) pages.push(await page(filter, pages.at(-1)!.continueCursor));
+    let last = await page(filter, null);
+    const pages = [last];
+    while (!last.page.length && !last.isDone) {
+      last = await page(filter, last.continueCursor);
+      pages.push(last);
+    }
     return pages;
   };
   for (const filter of [{ actor: 'desk' }, { reasonCode: 'damaged' }, { variantId: f.variantId, kind: 'adjust' as const }]) {
