@@ -7,7 +7,7 @@ import { requireStaff } from '../auth/model';
 import { addDaysIso } from '../shared/dates';
 import { resortTodayIso } from '../shared/time';
 import { addCountStaff, allPages, countBase, fakeCountTimers, refusal, seedCountItem } from '../testing/stockCount.test-support';
-import type { StockRoles } from './private/stockAccess';
+import { emptyStockRoles, type StockRoles } from './private/stockAccess';
 import { readCountAccess } from './private/stockCount';
 import { approvalFor } from './private/stockCountReview';
 import { mayApproveForToday } from './private/stockToday';
@@ -382,11 +382,25 @@ it('gives each role only its own jobs, and nothing without one', async () => {
   expect(await jobs({ approver: true }, 'r2')).toEqual(['requestsToApprove']);
   expect(await jobs({ buyer: true }, 'r3')).toEqual(['heldDeliveries', 'requestsToOrder']);
   expect(await jobs({ receiver: true }, 'r4')).toEqual(['deliveriesDue', 'recount', 'transfersArriving']);
-  expect(await jobs({ lead: true }, 'r5')).toEqual(['expiredLots', 'recount']);
+  // Only a receiver may post the counts, so a lead without that role isn't sent to them.
+  expect(await jobs({ lead: true }, 'r5')).toEqual(['expiredLots']);
   expect(await jobs({}, 'r6')).toEqual([]);
   // The owner without stock roles, and staff who don't work at the branch.
   expect(await f.see(f.owner)).toEqual({});
   await expect(f.see(f.boss, f.otherBranchId)).rejects.toThrow();
+});
+
+it('asks only a receiver for recounts, an owner holding that role included', async () => {
+  const f = await fixture();
+  await f.times(1, f.item({ onHand: 1, needsRecount: true }));
+  const lead = await f.person('kai', { lead: true });
+  expect((await f.see(lead)).recount).toBeUndefined();
+  // Room for the line is still held for them: they have other jobs there.
+  expect((await lead.query(api.auth.staffAccess.myAccess, {})).stockBranchIds).toEqual([f.branchId]);
+  expect((await f.see(await f.person('nok', { receiver: true, lead: true }))).recount).toEqual(shown(1));
+  const staffGrantId = await f.t.run(async ctx => (await ctx.db.query('staffGrants').filter(q => q.eq(q.field('role'), 'owner')).first())!._id);
+  await f.owner.mutation(stock.setGrant, { branchId: f.branchId, staffGrantId, roles: { ...emptyStockRoles, receiver: true }, expectedRevision: 0 });
+  expect((await f.see(f.owner)).recount).toEqual(shown(1));
 });
 
 it('tells sign-in where a person holds a stock role, so Today knows to hold the line before it answers', async () => {

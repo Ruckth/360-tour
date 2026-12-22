@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, one {{total} Umlagerung unterwegs hierher} other {{total} Umlagerungen unterwegs hierher}}",
         "requestsToApprove": "{count, plural, one {{total} Anforderung zu genehmigen} other {{total} Anforderungen zu genehmigen}}",
         "requestsToOrder": "{count, plural, one {{total} genehmigte Anforderung zu bestellen} other {{total} genehmigte Anforderungen zu bestellen}}",
-        "heldDeliveries": "{count, plural, one {{total} zurückgehaltene Lieferung zu klären} other {{total} zurückgehaltene Lieferungen zu klären}}",
+        "heldDeliveries": "Zurückgehaltene Ware: {total} zu klären",
         "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}",
         "label": "Offene Lageraufgaben",
         "lowStockUnknown": "Niedrigen Bestand prüfen",
@@ -2339,8 +2339,9 @@
         "archiveHeld": "Einige Einheiten sind für Kunden reserviert.",
         "archiveElsewhere": "In einer anderen Filiale kann es noch Bestand oder offene Bestellungen geben, oder es ist zwischen Filialen unterwegs.",
         "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
-        "archiveRequested": "Eine Bedarfsanforderung dafür wartet auf Freigabe oder Bestellung.",
+        "archiveRequested": "Eine Bedarfsanforderung dafür ist noch ein Entwurf, wartet auf Freigabe oder ist noch nicht bestellt.",
         "archiveUnissued": "Eine noch nicht ausgegebene Bestellung oder noch nicht gesendete Umlagerung enthält es.",
+        "archiveCounting": "Eine noch offene Inventur umfasst es.",
         "archiveUnchecked": "Der Verlauf ist zu umfangreich, um ihn zu prüfen, daher fragen wir nach.",
         "history": {
           "stockUnit": "Bestandseinheit",
@@ -2495,7 +2496,7 @@
           "once": "Der Anfangsbestand wird nur einmal erfasst. Verwende stattdessen Zählen."
         },
         "view": {
-          "receiverOnly": "Das können hier nur Personen, die Ware annehmen und zählen.",
+          "receiverOnly": "Das können hier nur Personen, die Ware annehmen.",
           "leadOnly": "Abschreiben kann hier nur eine Lagerleitung.",
           "expiredLead": "Abgelaufene Chargen kann hier nur eine Lagerleitung prüfen.",
           "lotLead": "{item} wird nach Charge geführt. Das erledigt eine Lagerleitung Charge für Charge.",
@@ -2507,7 +2508,7 @@
           "counted": "{count, plural, one {# Artikel gezählt} other {# Artikel gezählt}}",
           "countAll": "{count, plural, one {# Artikel zählen} other {Alle # zählen}}",
           "countThese": "{count, plural, one {Diesen Artikel zählen} other {Diese # zählen}}",
-          "whoCounts": "Diese Zählungen buchen Personen, die Ware annehmen und zählen",
+          "whoCounts": "Diese Zählungen buchen Personen, die Ware annehmen",
           "whoCountsLead": "Du kannst für diese Artikel stattdessen eine Bestandszählung starten.",
           "whoCountsAsk": "Bitte jemanden mit Annahmerolle in dieser Filiale, sie zu zählen.",
           "openCounts": "Zählungen öffnen",

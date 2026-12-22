@@ -619,6 +619,7 @@ describe("held goods", () => {
     ["a buyer who receives", closed, { receiver: true }, {}],
     ["separate receiving", closed, { receiver: true }, { separateReceiving: true }],
     ["goods without an order", { kind: "no_order", replacement }, { receiver: false }, {}],
+    ["an order with nothing due", { kind: "no_due", orderId: "1", orderReference: "PO-1", replacement }, { receiver: true }, {}],
   ])("opens the linked order the goods already have instead of offering another (%s)", async (_, acceptPath, who, rules) => {
     await panel(hold({ acceptPath }), rules, who);
     expect([...document.querySelectorAll("a")].find((el) => el.textContent === "Open PO-9")?.getAttribute("href")).toContain("orders/9");

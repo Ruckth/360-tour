@@ -1471,7 +1471,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     it("tells a lead without the receiver role who counts, and opens nothing", async () => {
       await load("view=recount&job=count", { lead: true });
       expect(dialog()).toBeNull();
-      expect(document.body.textContent).toContain("Receivers and counters post these counts");
+      expect(document.body.textContent).toContain("Receivers post these counts");
       expect(document.querySelector('a[href="/admin/stock/counts"]')).not.toBeNull();
       expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/balances?view=recount", expect.anything());
     });

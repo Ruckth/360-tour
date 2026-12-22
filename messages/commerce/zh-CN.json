@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, other {{total} 笔调拨即将到达}}",
         "requestsToApprove": "{count, plural, other {{total} 份申请待批准}}",
         "requestsToOrder": "{count, plural, other {{total} 份已批准申请待下单}}",
-        "heldDeliveries": "{count, plural, other {{total} 批暂扣到货待处理}}",
+        "heldDeliveries": "{total} 项暂扣货物待处理",
         "countsToReview": "{count, plural, other {{total} 次盘点待审核}}",
         "label": "库存待办",
         "lowStockUnknown": "查看库存不足商品",
@@ -2339,8 +2339,9 @@
         "archiveHeld": "部分数量已为顾客预留。",
         "archiveElsewhere": "其他分店可能仍有库存或未完成订单，或正在分店间调拨。",
         "archiveDeliveryHeld": "某分店有一批该商品的到货正暂扣待定。",
-        "archiveRequested": "有一份该商品的采购申请正等待审批或下单。",
+        "archiveRequested": "有一份该商品的采购申请仍是草稿、等待审批或尚未下单。",
         "archiveUnissued": "尚未发出的订单或尚未发送的调拨中包含它。",
+        "archiveCounting": "它包含在一个尚未结束的盘点中。",
         "archiveUnchecked": "历史记录太多，无法全部检查，因此先向您确认。",
         "history": {
           "stockUnit": "库存单位",
@@ -2495,7 +2496,7 @@
           "once": "期初库存只能记录一次。请改用盘点。"
         },
         "view": {
-          "receiverOnly": "这里只有收货和盘点人员可以操作。",
+          "receiverOnly": "这里只有收货人员可以操作。",
           "leadOnly": "这里只有库存主管可以报废。",
           "expiredLead": "这里只有库存主管可以检查过期批次。",
           "lotLead": "{item} 按批次管理，由库存主管逐批处理。",
@@ -2507,7 +2508,7 @@
           "counted": "{count, plural, other {已盘点 # 项商品}}",
           "countAll": "{count, plural, other {盘点全部 # 项}}",
           "countThese": "{count, plural, other {盘点这 # 项}}",
-          "whoCounts": "这些盘点由收货和盘点人员提交",
+          "whoCounts": "这些盘点由收货人员提交",
           "whoCountsLead": "你可以改为对这些商品发起库存盘点。",
           "whoCountsAsk": "请让本分店的收货人员盘点。",
           "openCounts": "打开盘点",

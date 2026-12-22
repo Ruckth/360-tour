@@ -441,6 +441,25 @@ it('names the linked order the goods already have, so no second one is offered',
   expect(await path()).not.toHaveProperty('replacement');
 });
 
+it('leaves held units to their linked order, also one raised after the sheet was opened', async () => {
+  const s = await setup();
+  const orderId = await openWithExtra(s);
+  const { hold, plan, accept } = await extra(s);
+  expect(plan).toMatchObject({ kind: 'amend' });
+  const linked = await s.ann.mutation(p.saveOrder, {
+    branchId: s.branchId, supplierId: s.supplierId, forHoldId: hold._id, lines: [{ variantId: s.hat, quantity: 6 }], operationKey: key(),
+  });
+  // As a draft and once issued, the linked order is the one that takes the units.
+  for (const issue of [false, true]) {
+    if (issue) await s.ann.mutation(p.issuePurchaseOrder, { orderId: linked.id as Id<'purchaseOrders'>, expectedRevision: linked.revision!, operationKey: key() });
+    expect(await s.as('buyer').query(quick.heldExtraPlan, { holdId: hold._id }))
+      .toMatchObject({ kind: 'blocked', code: 'REPLACEMENT_EXISTS', orderReference: linked.reference });
+    expect(await code(accept())).toBe('REPLACEMENT_EXISTS');
+  }
+  expect(await s.onHand()).toBe(10);
+  expect((await s.detail(orderId)).order.issuedRevision).toBe(1);
+});
+
 it('adds an item its open order never had, at a price the buyer gives', async () => {
   const s = await setup();
   const orderId = await s.order([{ variantId: s.cap, quantity: 5, unitCost: 10_000 }]);

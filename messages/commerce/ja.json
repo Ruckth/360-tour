@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, other {こちらへ移動中の在庫 {total}件}}",
         "requestsToApprove": "{count, plural, other {承認待ちの依頼 {total}件}}",
         "requestsToOrder": "{count, plural, other {発注が必要な承認済み依頼 {total}件}}",
-        "heldDeliveries": "{count, plural, other {対応が必要な保留中の納品 {total}件}}",
+        "heldDeliveries": "対応が必要な保留品 {total}件",
         "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}",
         "label": "在庫の作業",
         "lowStockUnknown": "在庫少の品を確認",
@@ -2339,8 +2339,9 @@
         "archiveHeld": "お客様用に確保されている在庫があります。",
         "archiveElsewhere": "他の支店に在庫や未入荷の発注があるか、支店間で移動中の可能性があります。",
         "archiveDeliveryHeld": "この商品の入荷が、ある支店で判断待ちになっています。",
-        "archiveRequested": "この商品の購入依頼が、承認または発注を待っています。",
+        "archiveRequested": "この商品の購入依頼が、下書き、承認待ち、または未発注のままです。",
         "archiveUnissued": "未発行の発注、または未送付の移動にこの商品が含まれています。",
+        "archiveCounting": "まだ開いている棚卸にこの商品が含まれています。",
         "archiveUnchecked": "履歴が多すぎて確認しきれないため、先に確認しています。",
         "history": {
           "stockUnit": "在庫単位",
@@ -2495,7 +2496,7 @@
           "once": "開始在庫の記録は一度だけです。代わりに「数える」を使ってください。"
         },
         "view": {
-          "receiverOnly": "ここでは入荷・棚卸し担当だけが行えます。",
+          "receiverOnly": "ここでは入荷担当だけが行えます。",
           "leadOnly": "ここで廃棄できるのは在庫責任者だけです。",
           "expiredLead": "ここで期限切れロットを確認できるのは在庫責任者だけです。",
           "lotLead": "{item} はロットで管理しています。在庫責任者がロットごとに行います。",
@@ -2507,7 +2508,7 @@
           "counted": "{count, plural, other {# 件を数えました}}",
           "countAll": "{count, plural, other {全 # 件を数える}}",
           "countThese": "{count, plural, other {この # 件を数える}}",
-          "whoCounts": "この数は入荷・棚卸し担当が記録します",
+          "whoCounts": "この数は入荷担当が記録します",
           "whoCountsLead": "代わりに、これらの商品の棚卸しを始められます。",
           "whoCountsAsk": "この店舗の入荷担当に数えてもらってください。",
           "openCounts": "棚卸しを開く",

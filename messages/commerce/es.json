@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, one {{total} traslado en camino} other {{total} traslados en camino}}",
         "requestsToApprove": "{count, plural, one {{total} solicitud por aprobar} other {{total} solicitudes por aprobar}}",
         "requestsToOrder": "{count, plural, one {{total} solicitud aprobada por pedir} other {{total} solicitudes aprobadas por pedir}}",
-        "heldDeliveries": "{count, plural, one {{total} entrega retenida por resolver} other {{total} entregas retenidas por resolver}}",
+        "heldDeliveries": "Mercancía retenida: {total} por resolver",
         "countsToReview": "{count, plural, one {{total} recuento por revisar} other {{total} recuentos por revisar}}",
         "label": "Tareas de stock",
         "lowStockUnknown": "Revisar stock bajo",
@@ -2339,8 +2339,9 @@
         "archiveHeld": "Algunas unidades están reservadas para clientes.",
         "archiveElsewhere": "Puede tener stock o pedidos abiertos en otra sucursal, o estar en camino entre sucursales.",
         "archiveDeliveryHeld": "Una entrega suya está retenida a la espera de una decisión en una sucursal.",
-        "archiveRequested": "Una solicitud de compra suya está pendiente de aprobación o de pedido.",
+        "archiveRequested": "Una solicitud de compra suya sigue en borrador, pendiente de aprobación o sin pedir.",
         "archiveUnissued": "Lo incluye un pedido aún sin emitir o un traslado aún sin enviar.",
+        "archiveCounting": "Un recuento todavía abierto lo incluye.",
         "archiveUnchecked": "Hay demasiado historial para revisarlo, así que preguntamos primero.",
         "history": {
           "stockUnit": "Unidad de stock",
@@ -2495,7 +2496,7 @@
           "once": "El stock inicial se registra una sola vez. Usa Contar."
         },
         "view": {
-          "receiverOnly": "Aquí solo pueden hacerlo quienes reciben y cuentan.",
+          "receiverOnly": "Aquí solo pueden hacerlo quienes reciben.",
           "leadOnly": "Aquí solo un responsable de stock puede dar de baja.",
           "expiredLead": "Aquí solo un responsable de stock puede revisar los lotes caducados.",
           "lotLead": "{item} se lleva por lote. Un responsable de stock lo hace lote por lote.",
@@ -2507,7 +2508,7 @@
           "counted": "{count, plural, one {# artículo contado} other {# artículos contados}}",
           "countAll": "{count, plural, one {Contar # artículo} other {Contar los #}}",
           "countThese": "{count, plural, one {Contar este artículo} other {Contar estos #}}",
-          "whoCounts": "Quienes reciben y cuentan registran estos conteos",
+          "whoCounts": "Quienes reciben registran estos conteos",
           "whoCountsLead": "Puedes iniciar un conteo de stock para estos artículos.",
           "whoCountsAsk": "Pide a alguien que reciba en esta sucursal que los cuente.",
           "openCounts": "Abrir Conteos",

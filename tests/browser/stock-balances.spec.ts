@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /* Quick stock tasks on Balances, on a phone, against the app's own server functions (stock-fixture.tsx). */
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -37,8 +38,7 @@ test("a lead writes off one damaged unit from the row, then undoes it", async ({
   const sheet = page.getByRole("dialog", { name: /^Write off/ });
   await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
   await sheet.getByText("Damaged", { exact: true }).tap();
-  // A press this soon after the sheet opens is taken for the second half of a double tap.
-  await page.waitForTimeout(800);
+  await readingTheSheet(sheet.getByRole("button", { name: "Write off 1", exact: true }));
   await sheet.getByRole("button", { name: "Write off 1", exact: true }).tap();
   await expect(toast(page)).toContainText("11 → 10");
   await expect(item).toContainText("10 piece");
@@ -124,7 +124,7 @@ test("the recount link opens the count for a receiver and says who counts to a l
   await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
 
   await open(page, "/admin/stock/balances?view=recount&job=count", "lead");
-  await expect(page.getByText("Receivers and counters post these counts")).toBeVisible();
+  await expect(page.getByText("Receivers post these counts")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).not.toHaveURL(/job/);
 });
@@ -171,9 +171,7 @@ test("low items are requested where they are listed", async ({ page }) => {
   const requestAll = page.getByRole("button", { name: /^Request (all )?\d/ });
   await requestAll.tap();
   const submit = page.getByRole("dialog", { name: /^Request stock/ }).getByRole("button", { name: /submit/i });
-  await expect(submit).toBeVisible();
-  // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
-  await page.waitForTimeout(800);
+  await readingTheSheet(submit);
   await submit.tap();
   await expect(toast(page)).toContainText("Request saved");
   await expect(page).toHaveURL(/view%3Dlow-stock|view=low-stock/);

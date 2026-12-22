@@ -134,7 +134,7 @@ export function StockProductsView() {
     let archived = false;
     try {
       const args = { branchId: branch.id, productId: product._id };
-      // Stock and open orders, deliveries and requests still waiting, and unissued drafts: each is its own read.
+      // Stock and open orders, then deliveries, requests and counts still waiting, then unissued drafts: each is its own read.
       const check = async () => {
         const [impact, waiting, drafts] = await Promise.all([
           client.query(api.commerce.stock.productArchiveImpact, args),
@@ -170,8 +170,9 @@ export function StockProductsView() {
               {ask.heldDelivery ? <span className="mt-1 block font-medium">{t("archiveDeliveryHeld")}</span> : null}
               {ask.requested ? <span className="mt-1 block font-medium">{t("archiveRequested")}</span> : null}
               {ask.unissued ? <span className="mt-1 block font-medium">{t("archiveUnissued")}</span> : null}
+              {ask.counting ? <span className="mt-1 block font-medium">{t("archiveCounting")}</span> : null}
               {ask.unchecked ? <span className="mt-1 block font-medium">{t("archiveUnchecked")}</span> : null}
-              {!usedHere && !ask.heldDelivery && !ask.requested && !ask.unissued && !ask.unchecked
+              {ask.inUse && !usedHere && !ask.heldDelivery && !ask.requested && !ask.unissued && !ask.unchecked
                 ? <span className="mt-1 block font-medium">{t("archiveElsewhere")}</span> : null}
               {ask.hasStock || ask.partialVariants ? (
                 <ButtonLink href="/admin/stock/balances" variant="link" className="mt-1 px-0">View balances</ButtonLink>

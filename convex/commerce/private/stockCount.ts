@@ -885,10 +885,19 @@ export async function readItemsInOpenCount(ctx: QueryCtx, actor: StaffActor, bra
   return inRound.length ? { sessionId: session._id, scopeLabel: await countScopeLabel(ctx, session), variantIds: inRound } : null;
 }
 
+const openRounds = (ctx: QueryCtx) => stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_open', q => q.eq('open', true)).take(MAX_OPEN_ROUNDS));
+
+/** Whether any branch's open round holds one of these items, on the same test as the quick count's. */
+export async function anyOpenCountHolds(ctx: QueryCtx, variantIds: Id<'productVariants'>[]) {
+  for (const session of await openRounds(ctx)) {
+    for (const variantId of variantIds) if (await roundHoldsItem(ctx, session, variantId)) return true;
+  }
+  return false;
+}
+
 /** Lot tracking changes an item at every branch, so it waits for every open round that holds the item. */
 export async function refuseItemInAnyOpenCount(ctx: QueryCtx, variantId: Id<'productVariants'>) {
-  const sessions = await stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_open', q => q.eq('open', true)).take(MAX_OPEN_ROUNDS));
-  for (const session of sessions) await refuseItemsInRound(ctx, session, [variantId]);
+  for (const session of await openRounds(ctx)) await refuseItemsInRound(ctx, session, [variantId]);
 }
 
 // ── Pause sales ───────────────────────────────────────────────────────────

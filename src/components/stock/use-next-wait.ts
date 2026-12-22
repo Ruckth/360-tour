@@ -3,7 +3,7 @@ import { focusNextEntry, lockBox, nextEntry, typesInBox } from "./count-entry-fo
 import type { CountLinePages } from "./CountLinePager";
 
 /** After this long without the next items the person is told. */
-export const SLOW_LOAD_MS = 5000;
+const SLOW_LOAD_MS = 5000;
 
 export type NextWait = {
   /** The next items failed to load, take long, or the phone is offline. */

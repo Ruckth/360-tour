@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
+import { locales } from "../../src/i18n/routing";
 
 /*
  * Stock where staff already are, on a phone: Today's Stock line, items in admin Search, and "Needs recount" at
@@ -260,6 +261,17 @@ for (const width of [390, 1280]) {
       await noSideways(page);
     });
   }
+}
+
+// First in the row, a job may wrap inside it but not spill out: "held goods" runs long in some languages.
+for (const locale of locales) {
+  test(`held goods first in the line fits a phone (${locale})`, async ({ page }) => {
+    await answer(page, { heldDeliveries: waiting(9, true), requestsToOrder: waiting(9, true) }, null);
+    await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale })}`);
+    await page.locator("[data-signed-in=receiver]").waitFor();
+    await expect(line(page).getByRole("link").first()).toHaveAttribute("href", /tab=holds/);
+    await expectWhole(page);
+  });
 }
 
 test("the line refits when the phone turns and when the language is longer", async ({ page }) => {

@@ -130,6 +130,14 @@ it('archives an unused product without asking and restores it on Undo', async ()
   expect(await f.t.run(ctx => ctx.db.get(f.productId))).toMatchObject({ status: 'active', revision: 3 });
 });
 
+/** An open count round, as starting one leaves it. */
+const openCount = (f: Fixture, scope: Doc<'stockCountSessions'>['scope'], branchId = f.branchId, itemIds?: Id<'productVariants'>[]) =>
+  f.t.run(ctx => ctx.db.insert('stockCountSessions', {
+    branchId, scope, itemIds, blind: true, salesMode: 'keep', state: 'counting', open: true, recountUnits: 4,
+    createdBy: 'lead', createdByLabel: 'lead@example.com', startedAt: 1, lastActivityAt: 1,
+    totals: { lines: 0, counted: 0, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 1,
+  }));
+
 /** A purchase request line for the fixture's item, as a saved request would leave it. */
 const requestLine = (f: Fixture, requestStatus: Doc<'purchaseRequestLines'>['requestStatus'], approvedQuantity: number, committedQuantity: number, branchId = f.branchId) =>
   f.t.run(async ctx => {
@@ -200,9 +208,14 @@ const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
   'a delivery held for a decision': f => heldDelivery(f, 'open'),
   'a delivery held at another branch': f => heldDelivery(f, 'open', f.otherBranchId),
   'a request waiting for approval': f => requestLine(f, 'awaiting_approval', 0, 0),
+  // Sending either of these later would fail on the archived item.
+  'a draft request': f => requestLine(f, 'draft', 0, 0),
+  'a request sent back for changes, at another branch': f => requestLine(f, 'needs_changes', 0, 0, f.otherBranchId),
   'an approved request not ordered yet, at another branch': f => requestLine(f, 'approved', 4, 3, f.otherBranchId),
   'more request lines than one check reads': async f => { for (let i = 0; i < 101; i++) await requestLine(f, 'closed', 0, 0); },
   'units on the way between branches': f => transfer(f, 'inTransit'),
+  'an open count that picked it': f => openCount(f, { kind: 'items' }, f.branchId, [f.variantId]),
+  'an open whole-branch count at another branch': f => openCount(f, { kind: 'branch' }, f.otherBranchId),
   'a saved draft order': f => draftOrder(f, 'draft'),
   'an order waiting for approval, at another branch': f => draftOrder(f, 'awaiting_approval', f.otherBranchId),
   'a transfer not sent yet': f => transfer(f, 'draft'),
@@ -227,7 +240,7 @@ it('does not ask about a request or held delivery that is finished with', async 
   await heldDelivery(f, 'declined');
   await requestLine(f, 'approved', 4, 4);
   await requestLine(f, 'approved', 0, 0);
-  for (const status of ['draft', 'needs_changes', 'declined', 'closed', 'deleted'] as const) await requestLine(f, status, 4, 0);
+  for (const status of ['declined', 'closed', 'deleted'] as const) await requestLine(f, status, 4, 0);
   await draftOrder(f, 'deleted');
   await transfer(f, 'cancelled');
   for (let i = 0; i < 12; i++) await draftOrder(f, 'draft', f.branchId, false);
@@ -242,6 +255,15 @@ it('says which of a held delivery and a request the archive asks about', async (
   await expect(impact(f)).resolves.toMatchObject({ asks: true, requested: true, heldDelivery: false });
   await heldDelivery(f, 'open');
   await expect(impact(f)).resolves.toMatchObject({ asks: true, requested: true, heldDelivery: true });
+});
+
+it('says when an open count is why the archive asks', async () => {
+  const f = await fixture();
+  await openCount(f, { kind: 'items' }, f.otherBranchId, []);
+  await expect(impact(f)).resolves.toMatchObject({ asks: false, counting: false });
+  await openCount(f, { kind: 'branch' });
+  // Not stock in use: the question mustn't point at stock or orders elsewhere.
+  await expect(impact(f)).resolves.toMatchObject({ asks: true, counting: true, inUse: false, unchecked: false });
 });
 
 it('says whether the archive asks about an unissued draft, or had too much to check', async () => {

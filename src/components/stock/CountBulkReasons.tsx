@@ -114,7 +114,7 @@ export function useBulkReasons({ branchId, sessionId, rows, totals, complete, se
 export type BulkReasons = ReturnType<typeof useBulkReasons>;
 
 /** The reasons, each saying which lines it goes to. One tap saves; Other asks for its note first. Nothing is chosen for the lead. */
-export function BulkReasonChoices({ t, bulk, onDone, ignore }: {
+function BulkReasonChoices({ t, bulk, onDone, ignore }: {
   t: CountCopy; bulk: BulkReasons; onDone?: () => void;
   /** Asked on a tap on a reason; `true` drops it. */
   ignore?: () => boolean;

@@ -36,7 +36,7 @@ import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
 import { supplyItem } from './private/serviceUse';
 import { availableApproval } from './private/purchasingCore';
-import { refuseItemsInOpenCount } from './private/stockCount';
+import { anyOpenCountHolds, refuseItemsInOpenCount } from './private/stockCount';
 import { costInput, enteredValue } from '../shared/commerce/stockCost';
 
 const branchIdArg = { branchId: v.id('branches') };
@@ -615,6 +615,9 @@ const ARCHIVE_TRANSFERS = 10;
 /** Draft-phase orders and draft transfers, at all branches together, whose lines are read before the archive asks. */
 const ARCHIVE_DRAFTS = 12;
 
+/** A request in one of these can still be sent or approved. An approved one waits while units are left to order. */
+const UNSETTLED_REQUESTS: ReadonlySet<Doc<'purchaseRequestLines'>['requestStatus']> = new Set(['draft', 'needs_changes', 'awaiting_approval']);
+
 /** The product's variants at every branch, since products are shared by all of them; null when too many to check. */
 async function productPlaces(ctx: QueryCtx, productId: Id<'products'>) {
   const [variants, branches] = await Promise.all([
@@ -654,23 +657,25 @@ async function productInUse(ctx: QueryCtx, productId: Id<'products'>): Promise<b
 }
 
 /**
- * Work still waiting on the product at any branch: a delivery held for a decision, or a purchase request still to be
- * approved or ordered. `unchecked` means there is too much to check, and `waiting` is then true as well.
+ * Work still waiting on the product at any branch: a delivery held for a decision, a purchase request still to be
+ * sent, approved or ordered, or an open count that can still put units on it. `unchecked` means there is too much to
+ * check, and `waiting` is then true as well.
  */
 async function productWaiting(ctx: QueryCtx, productId: Id<'products'>) {
   const scope = await productPlaces(ctx, productId);
-  if (!scope) return { waiting: true, heldDelivery: false, requested: false, unchecked: true };
-  const [deliveries, requests] = await Promise.all([
+  if (!scope) return { waiting: true, heldDelivery: false, requested: false, counting: false, unchecked: true };
+  const [deliveries, requests, counting] = await Promise.all([
     Promise.all(scope.places.map(({ branchId, variantId }) => stockRead(ctx, () => ctx.db.query('purchaseHolds')
       .withIndex('by_branchId_and_status_and_variantId', q => q.eq('branchId', branchId).eq('status', 'open').eq('variantId', variantId)).first()))),
     Promise.all(scope.places.map(({ branchId, variantId }) => stockRead(ctx, () => ctx.db.query('purchaseRequestLines')
       .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId).eq('variantId', variantId)).order('desc').take(ARCHIVE_PLACES + 1)))),
+    anyOpenCountHolds(ctx, scope.variants.map(variant => variant._id)),
   ]);
   const heldDelivery = deliveries.some(Boolean);
-  const requested = requests.some(lines => lines.some(line => line.requestStatus === 'awaiting_approval' || availableApproval(line) > 0));
+  const requested = requests.some(lines => lines.some(line => UNSETTLED_REQUESTS.has(line.requestStatus) || availableApproval(line) > 0));
   // More request lines than one read takes: an older one could still be waiting.
   const unchecked = !requested && requests.some(lines => lines.length > ARCHIVE_PLACES);
-  return { waiting: heldDelivery || requested || unchecked, heldDelivery, requested, unchecked };
+  return { waiting: heldDelivery || requested || counting || unchecked, heldDelivery, requested, counting, unchecked };
 }
 
 /**
@@ -997,7 +1002,7 @@ export const archiveProduct = staffMutation({
       const usedNow = await productInUse(ctx, args.productId) || (await productWaiting(ctx, args.productId)).waiting;
       const drafts = usedNow ? null : await productUnissued(ctx, args.productId);
       if (!drafts || drafts.unissued || drafts.unchecked) {
-        stockError('STOCK_PRODUCT_IN_USE', 'This product now has stock, holds, open orders or purchase requests. Check them before archiving.');
+        stockError('STOCK_PRODUCT_IN_USE', 'This product now has stock, holds, open orders, purchase requests or an open count. Check them before archiving.');
       }
     }
     return await changeProductStatus(ctx, ctx.staff, args, 'archived');

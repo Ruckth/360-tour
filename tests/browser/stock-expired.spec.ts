@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /*
  * Expired lots on Balances, on the app's own server functions (stock-fixture.tsx): the resort day has three expired
@@ -9,8 +10,6 @@ async function open(page: Page, as: "lead" | "receiver") {
   await page.locator(`[data-signed-in=${as}]`).waitFor({ timeout: 60_000 });
 }
 const card = (page: Page) => page.getByTestId("expired-lots-card");
-/** A sheet that opens ready to post ignores a press made at once (use-opening-guard). */
-const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test.describe("on a phone", () => {
@@ -26,8 +25,7 @@ test.describe("on a phone", () => {
     await card(page).getByRole("button", { name: "Review 3 lots" }).tap();
     const sheet = page.getByRole("dialog");
     const writeOff = sheet.getByRole("button", { name: "Write off 3 lots · 16 units" });
-    await expect(writeOff).toBeVisible();
-    await readingTheSheet(page);
+    await readingTheSheet(writeOff);
     // A double tap asks and goes back: it never answers the question.
     const place = (await writeOff.boundingBox())!;
     for (let taps = 0; taps < 2; taps += 1) await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
@@ -59,15 +57,14 @@ test.describe("on a phone", () => {
     await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
     const adjust = page.getByRole("dialog", { name: /^Write off/ });
     await adjust.getByText("Damaged", { exact: true }).tap();
-    await readingTheSheet(page);
+    await readingTheSheet(adjust.getByRole("button", { name: "Write off 1", exact: true }));
     await adjust.getByRole("button", { name: "Write off 1", exact: true }).tap();
     // The toast's button, also while a sheet hides the toast behind it.
     const undo = page.getByTestId("toast").locator("button", { hasText: "Undo" });
     await expect(undo).toHaveCount(1);
     await card(page).getByRole("button", { name: "Review 3 lots" }).tap();
     const sheet = page.getByRole("dialog");
-    await expect(sheet.getByRole("button", { name: /^Write off 3 lots/ })).toBeVisible();
-    await readingTheSheet(page);
+    await readingTheSheet(sheet.getByRole("button", { name: /^Write off 3 lots/ }));
     await sheet.getByRole("button", { name: /^Write off 3 lots/ }).tap();
     // Still there just before the post: it has not merely run out of time.
     await expect(undo).toHaveCount(1);
@@ -96,8 +93,7 @@ test("keeps the table on a desk screen", async ({ page }) => {
   await expect(card(page).getByRole("table", { name: "Expired lots" }).getByRole("row")).toHaveCount(4);
   await expect(card(page)).toContainText("Write them off, or fix the date if it was typed wrong.");
   await card(page).getByRole("button", { name: "Review 3 lots" }).click();
-  await expect(page.getByRole("button", { name: "Write off 3 lots · 16 units" })).toBeVisible();
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("button", { name: "Write off 3 lots · 16 units" }));
   await page.getByRole("button", { name: "Write off 3 lots · 16 units" }).dblclick();
   await expect(page.getByRole("dialog")).toContainText("Write off 16 units from 3 lots?");
   await expect(page.getByRole("dialog").getByRole("button", { name: "Write off 16 units from 3 lots" })).toBeEnabled();
