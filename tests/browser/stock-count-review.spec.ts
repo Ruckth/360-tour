@@ -129,6 +129,21 @@ test.describe("a sent count on the real functions", () => {
 
     const panel = page.getByTestId("count-bulk-reasons");
     await expect(panel).toContainText("One reason for all 5 lines without one");
+    // The heading has the phone's width: the title on one line, and no address split over two.
+    const linesOf = (text: string) => page.getByTestId("count-review").evaluate((review, wanted) => {
+      const walker = document.createTreeWalker(review, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent!.indexOf(wanted);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + wanted.length);
+        return range.getClientRects().length;
+      }
+      return 0;
+    }, text);
+    expect(await linesOf("Review count · Koh Samui")).toBe(1);
+    expect(await linesOf("ploy@example.com")).toBe(1);
     await expect(panel.locator('[aria-pressed="true"]')).toHaveCount(0);
     const bar = page.getByTestId("count-review-bar");
     await expect(bar.getByRole("button", { name: "Approve and adjust stock" })).toBeDisabled();
