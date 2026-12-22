@@ -77,6 +77,8 @@ test("Next sits above the phone's keyboard and moves on with it open", async ({ 
   const place = (await bar.boundingBox())!;
   expect(Math.round(place.y + place.height), "its foot is on the keyboard").toBe(480);
   expect(await smallTargets(page, '[data-testid="count-next-bar"]')).toEqual([]);
+  expect(await page.evaluate(() => [500, 640, 770].map((y) => Boolean(document.elementFromPoint(320, y)?.closest('[data-testid="count-next-bar"]')))),
+    "nothing of the page to tap between the bar and the keys").toEqual([true, true, true]);
 
   await bar.getByRole("button", { name: "Next" }).tap();
   await expect(oil).toBeFocused();

@@ -100,6 +100,8 @@ export function CountNextBar({ t, more = false, onNext }: {
           <Button type="button" className="min-h-11 min-w-28" onClick={() => (done ? box.blur() : onNext(box))}>
             {done ? t("entry.done") : t("entry.next")}
           </Button>
+          {/* Safari leaves a gap above its keys: no page shows through it, and a tap just under Next presses nothing. */}
+          <div aria-hidden className="absolute inset-x-0 top-full bg-background" style={{ height: inset }} />
         </div>,
         document.body,
       )}
