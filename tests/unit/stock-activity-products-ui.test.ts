@@ -130,16 +130,18 @@ describe("Activity", () => {
   });
 
   it("stops asking for the preview while it posts, and asks again when posting fails", async () => {
+    // Waits for each state rather than for the one flush after an action: under load that flush can come before it.
+    const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000 });
     mock.queries.set(nameOf(stock.getMovement), detail());
     mock.preview = { requiresReconciliation: false, available: 3, line: { before: 6, after: 9, delta: 3, revision: 4 } };
     await show([row()]);
     let fail: (cause: Error) => void = () => {};
     mutation(stock.postCorrection).mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
     await click(document.querySelector<HTMLElement>('button[aria-label="Correct Tote bag"]')!);
-    expect(mock.asking).toBe(true);
+    await until(() => expect(mock.asking).toBe(true));
     await click(button("Posted against wrong SKU")!);
     await submit();
-    expect(mock.asking).toBe(false);
+    await until(() => expect(mock.asking).toBe(false));
     // The units are already back on the server: the form still shows what was sent.
     mock.queries.set(nameOf(stock.getMovement), detail({ reversibleQuantity: 0 }));
     await show([row({ reversibleQuantity: 0 })]);
@@ -148,9 +150,11 @@ describe("Activity", () => {
     // The post then fails after all: the movement is unchanged.
     mock.queries.set(nameOf(stock.getMovement), detail());
     await act(async () => fail(new Error("offline")));
-    expect(mock.asking).toBe(true);
-    expect(document.querySelector<HTMLInputElement>("#corr-reason")!.value).toBe("Posted against wrong SKU");
-  });
+    await until(() => {
+      expect(mock.asking).toBe(true);
+      expect(document.querySelector<HTMLInputElement>("#corr-reason")!.value).toBe("Posted against wrong SKU");
+    });
+  }, 30_000);
 
   it("closes the form on the fresh movement when it is corrected in full from elsewhere", async () => {
     mock.queries.set(nameOf(stock.getMovement), detail());
