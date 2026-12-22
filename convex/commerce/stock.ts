@@ -104,7 +104,8 @@ export const setReorderPoint = staffMutation({
     ...branchIdArg, variantId: v.id('productVariants'),
     quantity: v.union(v.number(), v.null()), expectedRevision: v.number(),
   },
-  returns: v.null(),
+  // The revision this call wrote, or null when the point already was that and nothing changed.
+  returns: v.union(v.number(), v.null()),
   handler: async (ctx, { branchId, variantId, quantity, expectedRevision }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
     if (quantity !== null) stockQuantity(quantity, 'Reorder point', 0, PURCHASING_MAX_QUANTITY);
@@ -120,7 +121,7 @@ export const setReorderPoint = staffMutation({
     const patch = { quantity: quantity ?? undefined, revision: revision + 1, changedAt: Date.now(), changedBy: ctx.staff.email };
     if (current) await ctx.db.patch(current._id, patch);
     else await ctx.db.insert('stockReorderPoints', { branchId, variantId, ...patch });
-    return null;
+    return patch.revision;
   },
 });
 

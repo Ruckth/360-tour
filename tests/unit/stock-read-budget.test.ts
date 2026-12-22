@@ -377,6 +377,12 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         return {
           balances_default: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
           balances_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, paginationOpts: page }),
+          // What the Balances page sends: each row with its reorder point.
+          balances_page: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, includeReorderPoint: true, paginationOpts: page }),
+          balances_page_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, includeReorderPoint: true, paginationOpts: page }),
+          balances_low: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, lowOnly: true, includeReorderPoint: true, paginationOpts: page }),
+          balances_last_movements: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: { numItems: 5, cursor: null } }),
+          count_items_held: await runProbe(countEndpoints.itemsInOpenCount as unknown as RawHandler, { branchId: setup.hotBranchId, variantIds: fiftyVariants }),
           activity_hot: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: page }),
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
           activity_staff: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, actor: 'nobody', paginationOpts: page }),
@@ -433,11 +439,13 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
 
     for (const [name, s1] of Object.entries(m1x)) {
       const s2 = m2x[name as keyof typeof m2x];
+      // A page of 25 items with their reorder points reads one more range an item; a check of 50 items, one an item.
+      const ranges = name.startsWith('balances_page') || name === 'balances_low' || name === 'count_items_held' ? 90 : 60;
       expect(s1.db.documents, `${name} 1x docs`).toBeLessThanOrEqual(150);
-      expect(s1.db.ranges, `${name} 1x ranges`).toBeLessThanOrEqual(60);
+      expect(s1.db.ranges, `${name} 1x ranges`).toBeLessThanOrEqual(ranges);
       expect(s1.db.bytes, `${name} 1x bytes`).toBeLessThanOrEqual(256 * 1024);
       expect(s2.db.documents, `${name} 2x docs`).toBeLessThanOrEqual(150);
-      expect(s2.db.ranges, `${name} 2x ranges`).toBeLessThanOrEqual(60);
+      expect(s2.db.ranges, `${name} 2x ranges`).toBeLessThanOrEqual(ranges);
       expect(s2.db.bytes, `${name} 2x bytes`).toBeLessThanOrEqual(256 * 1024);
       if (s1.db.documents > 0) {
         expect((s2.db.documents - s1.db.documents) / s1.db.documents, `${name} 1x->2x doc growth`).toBeLessThanOrEqual(0.1);
@@ -1338,4 +1346,56 @@ describe('Last supplier and price budget', () => {
     expect(counted.db.documents - notCounted.db.documents).toBeLessThanOrEqual(14);
     expect(counted.db.ranges - notCounted.db.ranges).toBeLessThanOrEqual(5);
   }, 60_000);
+});
+
+describe('the quick count’s open-count lookup, at its worst', () => {
+  // A round still preparing has no line for an item yet, so a category round reads the item and its product, and a bin
+  // round reads its bin positions: the most one item may have (128). The sheet asks about 50 items at a time.
+  it.each(['category', 'bin'] as const)('keeps 50 items inside the invocation budget for a %s round', { timeout: 60_000 }, async (kind) => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const identity = { issuer: 'test', subject: 'counter', tokenIdentifier: 'test|counter', email: 'counter@example.com', emailVerified: true };
+    const { branchId, categoryId, bins } = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx, 'held-lookup');
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email: identity.email, role: 'manager', branchIds: [branchId], tokenIdentifier: identity.tokenIdentifier,
+        revision: 1, createdAt: now, updatedAt: now, updatedByEmail: 'owner@example.com',
+      });
+      await ctx.db.insert('stockGrants', {
+        branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: true, lead: false },
+        revision: 1, changedBy: 'owner', changedAt: now,
+      });
+      const bins: Id<'stockBins'>[] = [];
+      for (let b = 0; b < (kind === 'bin' ? 128 : 0); b++) bins.push(await ctx.db.insert('stockBins', { branchId, name: `Shelf ${b}`, normalizedName: `shelf ${b}` }));
+      return { branchId, categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }), bins };
+    });
+    const variantIds: Id<'productVariants'>[] = [];
+    for (let i = 0; i < 50; i++) {
+      variantIds.push(await t.run(async (ctx) => {
+        const name = `Item ${i}`;
+        const productId = await ctx.db.insert('products', {
+          categoryId, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: i, revision: 1,
+        });
+        const variantId = await ctx.db.insert('productVariants', {
+          productId, optionValueIds: [], label: '50ml', sku: `HELD-${i}`, price: 100, status: 'active', revision: 1,
+          ...stockSearchFields({ name, status: 'active' }, { label: '50ml', sku: `HELD-${i}`, barcode: undefined }),
+        });
+        for (const binId of bins) await ctx.db.insert('stockBinPositions', { branchId, variantId, binId, quantity: 1 });
+        return variantId;
+      }));
+    }
+    const sessionId = await t.run((ctx) => ctx.db.insert('stockCountSessions', {
+      branchId, scope: kind === 'bin' ? { kind, binId: bins.at(-1)! } : { kind, categoryId }, state: 'preparing', open: true,
+      blind: true, salesMode: 'keep', recountUnits: 4, createdBy: identity.tokenIdentifier, createdByLabel: identity.email,
+      startedAt: now, lastActivityAt: now, totals: { lines: 0, counted: 0, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 0,
+    }));
+
+    const { result, db } = await measure(t, countEndpoints.itemsInOpenCount, { branchId, variantIds }, identity);
+    expect(result).toMatchObject({ sessionId, variantIds });
+    // Inside the invocation budget (2,000 ranges, 16,000 docs, 8 MiB). Measured: category 156 ranges, 105 docs;
+    // bin 106 ranges, 6,405 docs (1.4 MB).
+    expect(db.ranges).toBeLessThanOrEqual(200);
+    expect(db.documents).toBeLessThanOrEqual(kind === 'bin' ? 6600 : 150);
+    expect(db.bytes).toBeLessThanOrEqual(2 * 1024 * 1024);
+  });
 });

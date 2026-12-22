@@ -184,8 +184,11 @@ export function RequestEditorSheet({
   canSetReorderPoint?: boolean;
   initialLines?: StockLineDraft[];
   onClose: () => void;
-  /** `warning` is the server's note on a submitted request, e.g. that nobody else can approve it. */
-  onSaved: (requestId: Id<"purchaseRequests">, saved: { submitted: boolean; warning?: string }) => void;
+  /**
+   * `warning` is the server's note on a submitted request, e.g. that nobody else can approve it. `variantIds` are
+   * the items on the saved request, which staff may have changed in the sheet.
+   */
+  onSaved: (requestId: Id<"purchaseRequests">, saved: { submitted: boolean; warning?: string }, variantIds?: Id<"productVariants">[]) => void;
 }) {
   const t = useTranslations("Commerce.stock.purchasing.request");
   const saveRequest = useMutation(api.commerce.purchasing.saveRequest);
@@ -213,6 +216,7 @@ export function RequestEditorSheet({
     revision: number;
     reference?: string;
     snapshotKey: string;
+    variantIds?: Id<"productVariants">[];
   } | null>(() =>
     existing
       ? {
@@ -293,6 +297,7 @@ export function RequestEditorSheet({
           revision: nextRevision,
           reference: res.reference ?? activeDraft?.reference,
           snapshotKey: currentSnapshotKey,
+          variantIds: payloadLines.map((line) => line.variantId),
         };
         setSavedDraft(activeDraft);
         setSaveOpKey(createOperationKey("pr-save"));
@@ -321,7 +326,7 @@ export function RequestEditorSheet({
           return;
         }
       }
-      if (activeDraft) onSaved(activeDraft.requestId, { submitted: submitNow, ...(warning ? { warning } : {}) });
+      if (activeDraft) onSaved(activeDraft.requestId, { submitted: submitNow, ...(warning ? { warning } : {}) }, activeDraft.variantIds);
     } catch (cause) {
       setError(parseStockError(cause, "Could not save purchase request.").message);
       setSaving(false);
@@ -371,7 +376,7 @@ export function RequestEditorSheet({
               tone="info"
               title={`Draft ${savedDraft.reference ?? ""} saved (rev ${savedDraft.revision})`}
               action={
-                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId, { submitted: false })}>
+                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId, { submitted: false }, savedDraft.variantIds)}>
                   Open saved draft
                 </Button>
               }

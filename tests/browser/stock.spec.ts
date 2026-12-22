@@ -80,10 +80,10 @@ test.describe("one real write per page", () => {
     await open(page, "/admin/stock/balances");
     const row = await balanceRow(page, "reed diffuser", "RET-DIF-100");
     await expect(row).toContainText("11 piece");
-    await row.getByRole("button", { name: "Adjust" }).click();
-    await page.getByLabel(/^Quantity to remove/).fill("2");
+    await row.getByRole("button", { name: "Write off", exact: true }).click();
+    await page.getByLabel("Units", { exact: true }).fill("2");
     await page.getByText("Damaged", { exact: true }).click();
-    await page.getByRole("button", { name: "Save adjustment" }).click();
+    await page.getByRole("button", { name: "Write off 2" }).click();
     await expect(row).toContainText("9 piece");
   });
 
@@ -162,7 +162,9 @@ test("links and Back move between pages on the same database", async ({ page }) 
   await page.getByRole("button", { name: "Count selected" }).click();
   for (const input of await page.getByLabel(/^Counted quantity for/).all()) await input.fill("20");
   await page.getByRole("button", { name: "Shelf recount" }).click();
-  await page.getByRole("button", { name: "Post count" }).click();
+  // Past the half second in which a second tap is ignored once a difference shows.
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: /^Post 4 counts/ }).click();
   await expect(page.getByRole("tab", { name: "Needs recount", exact: true })).toBeVisible();
   await sidebarLink(page, "Activity").click();
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();

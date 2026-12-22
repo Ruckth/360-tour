@@ -762,6 +762,7 @@ describe("Stock UI components and workflow regressions", () => {
             branchId: "branch_1" as Id<"branches">,
             branchName: "Koh Samui",
             item: baseItem,
+            direction: "remove",
             liveItem: baseItem,
             onClose,
             onSuccess,
@@ -783,10 +784,9 @@ describe("Stock UI components and workflow regressions", () => {
       document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(postOp).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Choose an adjustment reason.");
+    expect(document.body.textContent).toContain("Only 3 on hand.");
     await act(async () => reason.click());
     expect(hasDirtyUnsavedGuard()).toBe(true);
-    expect(document.body.textContent).toContain("Removing 10 exceeds On hand (3).");
     expect(qtyInput.value).toBe("10");
     expect(noteInput.value).toBe("Broken bottle");
 
@@ -815,6 +815,7 @@ describe("Stock UI components and workflow regressions", () => {
             branchId: "branch_1" as Id<"branches">,
             branchName: "Koh Samui",
             item: baseItem,
+            direction: "remove",
             liveItem: staleItem,
             onClose,
             onSuccess,
@@ -822,7 +823,7 @@ describe("Stock UI components and workflow regressions", () => {
         ),
       ),
     );
-    expect(document.body.textContent).toContain("Stock balance changed while editing");
+    expect(document.body.textContent).toContain("Stock changed just now");
     expect(qtyInput.value).toBe("2");
 
     await act(async () => {
@@ -840,7 +841,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(qtyInput.value).toBe("2");
 
     // Explicit review accepts revision 2 and submits with expectedRevision: 2
-    const reviewBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Review updated balance"));
+    const reviewBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Use the new balance"));
     await act(async () => reviewBtn!.click());
     await act(async () => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -1677,7 +1678,7 @@ describe("Stock UI components and workflow regressions", () => {
       expectedRevision: 1,
       operationKey: firstSubmitKey,
     });
-    expect(onSaved).toHaveBeenCalledWith("req_1", { submitted: true });
+    expect(onSaved).toHaveBeenCalledWith("req_1", { submitted: true }, ["var_1"]);
   });
 
   it("distinguishes loading from an empty order picker and preserves the receipt draft across pages", async () => {

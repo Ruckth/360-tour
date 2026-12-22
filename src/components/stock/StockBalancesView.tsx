@@ -2,6 +2,7 @@ import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
+  ArrowRight,
   CheckCircle2,
   PackageCheck,
   ShieldCheck,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "use-intl";
 import {
   EmptyState,
   SearchBox,
@@ -20,19 +22,26 @@ import {
   useSelection,
 } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
-import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
+import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { TONES } from "@/components/admin/status-tones";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MoreMenu } from "@/components/ui/more-menu";
+import { Spinner } from "@/components/ui/spinner";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
+import { Toast, useToast } from "@/components/ui/toast";
+import { formatNumber } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
+import { countsToReviewHref, readStockJobParams } from "./job-links";
+import { MovementInspectSheet } from "./MovementInspectSheet";
+import { newRequestLine, RequestEditorSheet } from "./PurchasingEditorSheets";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
+import { ReorderPointDialog } from "./ReorderPointDialog";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
 import { CompareTabLabel, StockCompareSection } from "./StockCompareView";
@@ -47,6 +56,10 @@ import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
+import { StockLastMovements } from "./StockLastMovements";
+import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
+import { useFilledList } from "./use-filled-list";
+import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -55,26 +68,50 @@ type BatchSession = {
   batchNumber: number;
   totalBatches: number;
   scopeLabel: string;
+  /** Opened by a link: the list behind it has never shown its On hand, and waits until the count is done. */
+  fromLink?: boolean;
 };
+
+/** What a link asked this page to open. It waits for the branch it was opened on, then is used once. */
+type RouteAction = { branchId: Id<"branches"> | null } & (
+  | { kind: "receive" | "count" | "writeOff"; variantId: Id<"productVariants"> }
+  | { kind: "countList" | "expired" }
+);
+const ONE_SHOT_PARAMS = ["receiveVariantId", "countVariantId", "writeOffVariantId", "job"] as const;
+
+function readRouteAction(params: URLSearchParams, branchId: Id<"branches"> | null): RouteAction | null {
+  const { job, writeOffVariantId } = readStockJobParams(params);
+  const receive = params.get("receiveVariantId") as Id<"productVariants"> | null;
+  const count = params.get("countVariantId") as Id<"productVariants"> | null;
+  if (receive) return { kind: "receive", variantId: receive, branchId };
+  if (count) return { kind: "count", variantId: count, branchId };
+  if (writeOffVariantId) return { kind: "writeOff", variantId: writeOffVariantId, branchId };
+  if (job === "expired") return { kind: "expired", branchId };
+  return job === "count" && params.get("view") === "recount" ? { kind: "countList", branchId } : null;
+}
 
 type BalanceView = "catalog" | "low-stock" | "recount" | typeof COMPARE_VIEW;
 
-function createBatchSession(kind: BatchSession["kind"], rows: BalanceRow[], scopeLabel: string, batchNumber = 1, totalBatches?: number): BatchSession | null {
-  const source = kind === "countMode" ? rows.filter((row) => !row.lotTracked) : rows;
+/** Opening stock is cut into batches here. A count takes every row and cuts its own, after leaving out what it can't post. */
+function createBatchSession(kind: BatchSession["kind"], rows: BalanceRow[], scopeLabel: string, batchNumber = 1): BatchSession | null {
+  const countable = rows.filter((row) => !row.lotTracked);
+  // The count sheet keeps lot-tracked rows to say where they are counted.
+  const source = kind === "countMode" ? countable : rows;
   if (source.length === 0) return null;
-  const total = totalBatches ?? Math.max(1, Math.ceil(source.length / STOCK_MAX_LINES));
+  const lines = kind === "opening" ? rows.length : countable.length;
   return {
     kind,
-    batch: source.slice(0, STOCK_MAX_LINES),
-    remaining: source.slice(STOCK_MAX_LINES),
+    batch: kind === "opening" ? source.slice(0, STOCK_MAX_LINES) : source,
+    remaining: kind === "opening" ? source.slice(STOCK_MAX_LINES) : [],
     batchNumber,
-    totalBatches: total,
+    totalBatches: batchNumber - 1 + Math.max(1, Math.ceil(lines / STOCK_MAX_LINES)),
     scopeLabel,
   };
 }
 
 export function StockBalancesView() {
-  const { current: branch } = useAdminBranch();
+  const t = useTranslations("Commerce.stock.balances.view");
+  const { current: branch, branches } = useAdminBranch();
   const router = useRouter();
   // This page's own URL: a navigation to another page that has started doesn't empty its filters.
   const searchParams = usePageSearchParams();
@@ -97,8 +134,6 @@ export function StockBalancesView() {
     }
   }
   const search = box.search;
-  const receiveVariantParam = searchParams.get("receiveVariantId") as Id<"productVariants"> | null;
-  const countVariantParam = searchParams.get("countVariantId") as Id<"productVariants"> | null;
 
   const debouncedSearch = useDebounced(search.trim(), 200);
   const [mobileSelectMode, setMobileSelectMode] = useState(false);
@@ -134,31 +169,30 @@ export function StockBalancesView() {
   const [binTarget, setBinTarget] = useState<{ branchId: Id<"branches">; row: BalanceRow } | null>(null);
   const [batchSession, setBatchSession] = useState<BatchSession | null>(null);
   const [nextBatchPrompt, setNextBatchPrompt] = useState<BatchSession | null>(null);
-  const [adjustTarget, setAdjustTarget] = useState<BalanceRow | null>(null);
+  const [adjustTarget, setAdjustTarget] = useState<{ row: BalanceRow; direction: "remove" | "add" } | null>(null);
+  const [reorderTarget, setReorderTarget] = useState<BalanceRow | null>(null);
+  const [movementsTarget, setMovementsTarget] = useState<BalanceRow | null>(null);
+  // Undoing it would take stock below zero: staff correct it by hand.
+  const [correctingId, setCorrectingId] = useState<Id<"stockMovements"> | null>(null);
+  const [requestRows, setRequestRows] = useState<BalanceRow[] | null>(null);
+  // A saved request isn't on order yet, so this visit remembers what it asked for, by branch and item.
+  const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   const [receivePrefillItems, setReceivePrefillItems] = useState<BalanceRow[] | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expansionRedirectId, setExpansionRedirectId] = useState<Id<"productVariants"> | null>(null);
   const [expiredReviewBranch, setExpiredReviewBranch] = useState<Id<"branches"> | null>(null);
 
   // Consumed one-shot route prefill flags (stripped from URL with replace so Back doesn't reopen)
-  const [pendingRouteAction, setPendingRouteAction] = useState<{
-    kind: "receive" | "count";
-    variantId: Id<"productVariants">;
-    branchId: Id<"branches"> | null;
-  } | null>(() =>
-    receiveVariantParam
-      ? { kind: "receive", variantId: receiveVariantParam, branchId: branch?.id ?? null }
-      : countVariantParam
-        ? { kind: "count", variantId: countVariantParam, branchId: branch?.id ?? null }
-        : null,
-  );
-  const [consumedRouteFlagKey, setConsumedRouteFlagKey] = useState(() =>
-    receiveVariantParam || countVariantParam ? `${receiveVariantParam ?? ""}|${countVariantParam ?? ""}` : "",
-  );
+  const routeFlagKey = ONE_SHOT_PARAMS.map((name) => searchParams.get(name) ?? "").join("|").replace(/^\|+$/, "");
+  const [pendingRouteAction, setPendingRouteAction] = useState<RouteAction | null>(() => readRouteAction(searchParams, branch?.id ?? null));
+  const [consumedRouteFlagKey, setConsumedRouteFlagKey] = useState(routeFlagKey);
 
-  const { notice, show, clear } = useNotice();
+  const toast = useToast();
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+
+  const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
+  const undoChange = useChangeUndo();
 
   // The branches this person reads, for All branches: the tab shows only with two or more.
   const compare = useQuery(api.commerce.stockCompare.branches, branch && access?.read ? {} : "skip");
@@ -181,17 +215,23 @@ export function StockBalancesView() {
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
+  // Low stock is filtered after paging, so a page can come back short; a recount link wants a whole sheet of items.
+  const fillingCount = view === "recount" && pendingRouteAction?.kind === "countList" && access?.receiver === true;
+  // The sheet's 50 are items it can post: lot-tracked ones and ones in an open count don't fill it.
+  const linkRows = useMemo(() => (fillingCount ? results.filter((row) => !row.lotTracked) : []), [fillingCount, results]);
+  const linkHeld = useItemsInOpenCount(branch?.id ?? null, linkRows);
+  const filled = useFilledList({
+    active: view === LOW_STOCK_VIEW || fillingCount, listKey: `${branch?.id ?? ""}|${view}|${debouncedSearch}`,
+    target: fillingCount ? STOCK_MAX_LINES : STOCK_PAGE_SIZE,
+    count: fillingCount ? linkRows.filter((row) => !linkHeld.held.has(row.variantId)).length : results.length, status, loadMore,
+  });
 
-  // Guarded render sync for newly arriving receiveVariantId / countVariantId route flags
-  const routeFlagKey =
-    receiveVariantParam || countVariantParam ? `${receiveVariantParam ?? ""}|${countVariantParam ?? ""}` : "";
+  // Guarded render sync for a link that arrives while this page is already open
   if (consumedRouteFlagKey !== routeFlagKey) {
     setConsumedRouteFlagKey(routeFlagKey);
-    setExpansionRedirectId(null);
-    if (receiveVariantParam) {
-      setPendingRouteAction({ kind: "receive", variantId: receiveVariantParam, branchId: branch?.id ?? null });
-    } else if (countVariantParam) {
-      setPendingRouteAction({ kind: "count", variantId: countVariantParam, branchId: branch?.id ?? null });
+    if (routeFlagKey) {
+      setExpansionRedirectId(null);
+      setPendingRouteAction(readRouteAction(searchParams, branch?.id ?? null));
     }
   }
 
@@ -200,7 +240,7 @@ export function StockBalancesView() {
   // Built from the latest committed URL: with nothing owed, only the flags go and everything else stays as
   // it is. While staff are on their way elsewhere it waits: Back to this entry settles the router here again.
   const flagUsed = Boolean(routeFlagKey) && !pendingRouteAction;
-  const settledHref = stripSearchParams(STOCK_BALANCES_PATH, box.owed ? pageParams(box.owed) : searchParams, flagUsed ? ["receiveVariantId", "countVariantId"] : []);
+  const settledHref = stripSearchParams(STOCK_BALANCES_PATH, box.owed ? pageParams(box.owed) : searchParams, flagUsed ? ONE_SHOT_PARAMS : []);
   useEffect(() => {
     if (settledEntry === null) return;
     if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: STOCK_BALANCES_PATH });
@@ -215,10 +255,8 @@ export function StockBalancesView() {
     }
   }
 
-  const prefillVariantIds = useMemo(
-    () => (pendingRouteAction ? [pendingRouteAction.variantId] : []),
-    [pendingRouteAction],
-  );
+  const prefillVariantId = pendingRouteAction && "variantId" in pendingRouteAction ? pendingRouteAction.variantId : null;
+  const prefillVariantIds = useMemo(() => (prefillVariantId ? [prefillVariantId] : []), [prefillVariantId]);
   const { items: resolvedRouteItems, loading: routePrefillLoading } = useResolvedStockVariants(
     branch?.id ?? null,
     prefillVariantIds,
@@ -229,29 +267,41 @@ export function StockBalancesView() {
   );
 
   if (pendingRouteAction && branch && pendingRouteAction.branchId === branch.id && access !== undefined) {
-    if (!access.read) {
+    const refuse = (message?: string) => {
       setPendingRouteAction(null);
-    } else if (pendingRouteAction.kind === "receive" && !access.receiver) {
-      setPendingRouteAction(null);
-      show("Receiver / Counter access is required for that stock action.", "danger");
+      if (message) toast.fail(message);
+    };
+    const { kind } = pendingRouteAction;
+    if (!access.read) refuse();
+    else if (kind === "receive" && !access.receiver) refuse(t("receiverOnly"));
+    else if (kind === "writeOff" && !access.lead) refuse(t("leadOnly"));
+    else if (kind === "expired") {
+      if (access.lead) setExpiredReviewBranch(branch.id);
+      refuse(access.lead ? undefined : t("expiredLead"));
+    } else if (kind === "countList") {
+      // People who can't post a quick count read who can, above the list.
+      if (view !== "recount" || !access.receiver) refuse();
+      else if (status !== "LoadingFirstPage" && !filled.looking && !linkHeld.loading) {
+        setPendingRouteAction(null);
+        const session = createBatchSession("count", results, "Needs recount");
+        if (session) setBatchSession({ ...session, fromLink: true });
+      }
     } else if (!routePrefillLoading) {
       const item = resolvedRouteItems[0];
-      setPendingRouteAction(null);
-      if (!item) {
-        show("That item could not be prefilled — it may be archived or unavailable for this branch.", "danger");
-      } else if (pendingRouteAction.kind === "count") {
-        if (item.lotTracked) {
-          if (!access.lead && !access.receiver) {
-            show("Stock lead access is required to count lot-tracked items.", "danger");
-          } else {
-            setExpansionRedirectId(item.variantId);
-          }
-        } else if (!access.receiver) {
-          show("Receiver / Counter access is required for that stock action.", "danger");
-        } else {
-          setBatchSession(createBatchSession("count", [item], "Linked item"));
-        }
+      const name = item ? `${item.productName} · ${item.label}` : "";
+      if (!item) refuse("That item could not be prefilled — it may be archived or unavailable for this branch.");
+      else if (item.lotTracked && kind !== "receive") {
+        // Lots are counted and written off lot by lot, by leads.
+        if (access.lead) setExpansionRedirectId(item.variantId);
+        refuse(access.lead ? undefined : t("lotLead", { item: name }));
+      } else if (kind === "writeOff") {
+        if (item.onHand > 0) setAdjustTarget({ row: item, direction: "remove" });
+        refuse(item.onHand > 0 ? undefined : t("nothingToWriteOff", { item: name }));
+      } else if (kind === "count") {
+        if (access.receiver) setBatchSession(createBatchSession("count", [item], "Linked item"));
+        refuse(access.receiver ? undefined : t("receiverOnly"));
       } else {
+        setPendingRouteAction(null);
         setReceivePrefillItems([item]);
       }
     }
@@ -330,28 +380,34 @@ export function StockBalancesView() {
     setBatchSession(session);
   }
 
-  function completeBatch(session: BatchSession, successMessage: string) {
+  const nameOf = (row: { productName: string; label: string }) => `${row.productName} · ${row.label}`;
+  const requests = access.requester;
+  // Units already on open orders count: an item they cover isn't requested twice.
+  const shortRows = view === LOW_STOCK_VIEW ? results.filter((row) => row.onHand + row.onOrder <= (row.reorderPoint ?? 0)) : [];
+  const unasked = shortRows.filter((row) => !asked.has(`${branch.id}:${row.variantId}`));
+  const askedCount = shortRows.length - unasked.length;
+  const requestAll = unasked.slice(0, STOCK_MAX_LINES);
+  const moreLow = status !== "Exhausted" || unasked.length > requestAll.length;
+  const nothingLeft = askedCount > 0 && requestAll.length === 0;
+  const covered = view === LOW_STOCK_VIEW ? results.length - shortRows.length : 0;
+
+  function countedMessage({ lines }: CountPosted, rows: readonly BalanceRow[]) {
+    const [line] = lines;
+    const row = rows.find((candidate) => candidate.variantId === line?.variantId);
+    if (lines.length !== 1 || !row) return t("counted", { count: lines.length });
+    return line.before === line.after ? t("confirmed", { item: nameOf(row), quantity: formatNumber(line.after) })
+      : t("set", { item: nameOf(row), before: formatNumber(line.before), after: formatNumber(line.after) });
+  }
+
+  function completeBatch(session: BatchSession, successMessage: string, rest: BalanceRow[]) {
     setBatchSession(null);
     selection.clear();
-    show(successMessage, "success");
-    if (session.remaining.length > 0) {
-      setNextBatchPrompt(
-        createBatchSession(
-          session.kind,
-          session.remaining,
-          session.scopeLabel,
-          session.batchNumber + 1,
-          session.totalBatches,
-        ),
-      );
-    } else {
-      setNextBatchPrompt(null);
-    }
+    toast.show(successMessage);
+    setNextBatchPrompt(createBatchSession(session.kind, rest, session.scopeLabel, session.batchNumber + 1));
   }
 
   return (
     <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")}>
-      <NoticeBar notice={notice} onClose={clear} />
       {nextBatchPrompt ? (
         <Callout
           tone="info"
@@ -367,7 +423,7 @@ export function StockBalancesView() {
                   setNextBatchPrompt(null);
                 }}
               >
-                Start batch {nextBatchPrompt.batchNumber} ({nextBatchPrompt.batch.length} of {nextBatchPrompt.batch.length + nextBatchPrompt.remaining.length} remaining)
+                Start batch {nextBatchPrompt.batchNumber} ({Math.min(nextBatchPrompt.batch.length, STOCK_MAX_LINES)} of {nextBatchPrompt.batch.length + nextBatchPrompt.remaining.length} remaining)
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setNextBatchPrompt(null)}>
                 Dismiss
@@ -488,10 +544,21 @@ export function StockBalancesView() {
                 label="Search catalog by name or SKU"
                 placeholder="Search item name or SKU…"
               />
-            ) : view === "recount" && (results.length > 0 || status === "LoadingFirstPage") ? (
+            ) : view === "recount" && access.receiver && (results.length > 0 || status === "LoadingFirstPage") ? (
               <p className="text-xs text-muted-foreground">
                 Post a verified count to clear each flag.
               </p>
+            ) : null}
+            {view === "recount" && access.receiver && countableVisibleRows.length > 0 ? (
+              <Button type="button" size="sm" className="hidden lg:inline-flex" onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
+                {t(status === "Exhausted" ? "countAll" : "countThese", { count: countableVisibleRows.length })}
+              </Button>
+            ) : null}
+            {requests && requestAll.length > 0 && !filled.looking ? (
+              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" onClick={() => setRequestRows(requestAll)}>
+                <ShoppingCart aria-hidden className="size-4" />
+                {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
+              </Button>
             ) : null}
             <div className={cn("flex items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
               {access.receiver && countableVisibleRows.length > 0 ? (
@@ -524,6 +591,24 @@ export function StockBalancesView() {
             </div>
           </div>
 
+          {requests && !filled.looking && results.length > 0 && view === LOW_STOCK_VIEW && (moreLow || nothingLeft || covered > 0) ? (
+            <p className="text-xs text-muted-foreground">
+              {[
+                moreLow && requestAll.length > 0 ? t("requestMore", { count: requestAll.length }) : "",
+                nothingLeft ? t("requestedAll", { count: askedCount }) : "",
+                covered > 0 ? t("covered", { count: covered }) : "",
+              ].filter(Boolean).join(" ")}
+            </p>
+          ) : null}
+          {view === "recount" && results.length > 0 && !access.receiver ? (
+            <Callout tone="info" role="status" title={t("whoCounts")}
+              action={access.lead ? <ButtonLink href={countsToReviewHref()} size="sm" variant="outline" className="min-h-11 sm:min-h-9">{t("openCounts")}</ButtonLink> : undefined}>
+              {t(access.lead ? "whoCountsLead" : "whoCountsAsk")}
+            </Callout>
+          ) : view === "recount" && !access.lead && results.some((row) => row.lotTracked) ? (
+            <p className="text-xs text-muted-foreground">{t("lotsLead")}</p>
+          ) : null}
+
           {selection.selectedKeys.length > 0 ? (
             <StickyActionBar
               position="fixed"
@@ -545,7 +630,7 @@ export function StockBalancesView() {
                 </Button>
               ) : access.receiver && selectedTrackedRows.length > 0 ? (
                 <ButtonLink size="sm" className="max-sm:min-h-11" href={stockLotHref(selectedTrackedRows[0].variantId, currentBalancesHref)}>
-                  {selectedTrackedRows.length === 1 ? "Open lots" : "Open first item’s lots"}
+                  {!access.lead ? t("viewLots") : selectedTrackedRows.length === 1 ? "Open lots" : "Open first item’s lots"}
                 </ButtonLink>
               ) : null}
               {access.receiver ? <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
@@ -571,9 +656,9 @@ export function StockBalancesView() {
           <Card className="@container/balances overflow-hidden">
             {(access.receiver || access.lead) && selectedTrackedRows.length > 0 && !allSelectedNeverStocked ? (
               <div className="border-b border-border bg-muted/20 px-4 py-3">
-                <Callout tone="info" role="status" title="Lot-tracked items use per-lot counting">
+                <Callout tone="info" role="status" title={access.lead ? "Lot-tracked items use per-lot counting" : t("lotsLead")}>
                   <p className="text-xs">
-                    {access.receiver && selectedUntrackedRows.length > 0
+                    {!access.lead ? t("lotsLeadHint") : access.receiver && selectedUntrackedRows.length > 0
                       ? `Bulk Count applies only to the ${selectedUntrackedRows.length} untracked ${selectedUntrackedRows.length === 1 ? "item" : "items"}. Open lot view to count each lot-tracked item:`
                       : "Lot-tracked items must be counted per lot in Transfers & Lots:"}
                   </p>
@@ -585,7 +670,7 @@ export function StockBalancesView() {
                         size="sm"
                         variant="outline"
                       >
-                        Open lots: {row.productName} · {row.label}
+                        {access.lead ? "Open lots" : t("viewLots")}: {row.productName} · {row.label}
                       </ButtonLink>
                     ))}
                   </div>
@@ -593,7 +678,7 @@ export function StockBalancesView() {
               </div>
             ) : null}
 
-            {status === "LoadingFirstPage" ? (
+            {status === "LoadingFirstPage" || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink ? (
               <SkeletonRows label="Loading stock balances" rows={6} />
             ) : results.length === 0 ? (
               view === "recount" ? (
@@ -614,8 +699,8 @@ export function StockBalancesView() {
                   </Button>
                 </div>
               ) : view === LOW_STOCK_VIEW ? (
-                <EmptyState compact>
-                  {status === "Exhausted" ? `No items are at or below their reorder point at ${branch.name}.` : "No items at or below their reorder point on the loaded pages."}
+                <EmptyState compact action={filled.paused ? <Button type="button" variant="outline" size="sm" onClick={filled.more}>{t("keepLooking")}</Button> : undefined}>
+                  {status === "Exhausted" ? `No items are at or below their reorder point at ${branch.name}.` : t("noneYet")}
                 </EmptyState>
               ) : (
                 <EmptyState compact
@@ -668,9 +753,12 @@ export function StockBalancesView() {
                       onToggleSelect={() => selection.toggle(row.variantId)}
                       onOpenOpening={() => openBatch("opening", [row], "Single item")}
                       onOpenCount={() => openBatch("count", [row], "Single item")}
-                      onOpenAdjust={() => setAdjustTarget(row)}
+                      canTransfer={branches.length > 1}
+                      onOpenAdjust={(direction) => setAdjustTarget({ row, direction })}
+                      onOpenReorder={() => setReorderTarget(row)}
+                      onOpenMovements={() => setMovementsTarget(row)}
                       onOpenBin={() => setBinTarget({ branchId: branch.id, row })}
-                      onPurchasingAction={(action) => startPurchasingAction(action, [row])}
+                      onPurchasingAction={(action) => (action === "request" ? setRequestRows([row]) : startPurchasingAction(action, [row]))}
                       onNavigate={(href) => router.push(href)}
                     />
                   ))}
@@ -680,9 +768,14 @@ export function StockBalancesView() {
           </Card>
           )}
 
-          {status === "CanLoadMore" && view !== COMPARE_VIEW ? (
+          {filled.looking ? (
+            <p role="status" className="flex items-center justify-center gap-2 py-2 text-sm text-muted-foreground">
+              <Spinner aria-hidden className="size-4" />
+              {t("looking")}
+            </p>
+          ) : status === "CanLoadMore" && view !== COMPARE_VIEW && (view !== LOW_STOCK_VIEW || results.length > 0) ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+              <Button type="button" variant="outline" onClick={() => (view === LOW_STOCK_VIEW ? filled.more() : loadMore(STOCK_PAGE_SIZE))}>
                 Load more items
               </Button>
             </div>
@@ -732,8 +825,11 @@ export function StockBalancesView() {
               ? `${batchSession.scopeLabel} · Batch ${batchSession.batchNumber}/${batchSession.totalBatches}`
               : undefined
           }
+          lead={access.lead}
+          returnTo={currentBalancesHref}
+          hasMore={batchSession.fromLink && status === "CanLoadMore"}
           onClose={() => setBatchSession(null)}
-          onSuccess={() => completeBatch(batchSession, "Stock count posted and recorded in Activity.")}
+          onSuccess={(posted, rest) => completeBatch(batchSession, countedMessage(posted, batchSession.batch), rest)}
         />
       ) : null}
 
@@ -749,12 +845,10 @@ export function StockBalancesView() {
           batchInfo={{
             batchNumber: batchSession.batchNumber,
             totalBatches: batchSession.totalBatches,
-            remainingCount: batchSession.remaining.length,
+            remainingCount: Math.max(0, batchSession.batch.length - STOCK_MAX_LINES),
           }}
           onClose={() => setBatchSession(null)}
-          onSuccess={(count) =>
-            completeBatch(batchSession, `Stock count posted for ${count} ${count === 1 ? "item" : "items"}.`)
-          }
+          onSuccess={(posted, rest) => completeBatch(batchSession, countedMessage(posted, batchSession.batch), rest)}
         />
       ) : null}
 
@@ -762,12 +856,81 @@ export function StockBalancesView() {
         <StockAdjustSheet
           branchId={branch.id}
           branchName={branch.name}
-          item={adjustTarget}
-          liveItem={results.find((row) => row.variantId === adjustTarget.variantId)}
+          item={adjustTarget.row}
+          direction={adjustTarget.direction}
+          liveItem={results.find((row) => row.variantId === adjustTarget.row.variantId)}
+          returnTo={currentBalancesHref}
           onClose={() => setAdjustTarget(null)}
-          onSuccess={() => {
+          onSuccess={({ operationId, kind, quantity, before, after }) => {
             setAdjustTarget(null);
-            show("Stock adjustment posted.", "success");
+            toast.show(
+              t(adjustTarget.direction === "remove" ? "wroteOff" : "addedBack", {
+                item: nameOf(adjustTarget.row), quantity: formatNumber(quantity), before: formatNumber(before), after: formatNumber(after),
+              }),
+              undoStock({ branchId: branch.id, kind, operationId, lineCount: 1 }),
+            );
+          }}
+        />
+      ) : null}
+
+      {reorderTarget ? (
+        <ReorderPointDialog
+          branchId={branch.id}
+          item={reorderTarget}
+          liveItem={results.find((row) => row.variantId === reorderTarget.variantId)}
+          onClose={() => setReorderTarget(null)}
+          onSaved={({ after, restore }) => {
+            setReorderTarget(null);
+            toast.show(
+              after === undefined ? t("reorderCleared", { item: nameOf(reorderTarget) }) : t("reorderSet", { item: nameOf(reorderTarget), quantity: formatNumber(after) }),
+              restore ? undoChange(restore) : undefined,
+            );
+          }}
+        />
+      ) : null}
+
+      {movementsTarget ? (
+        <StockLastMovements
+          branchId={branch.id}
+          item={results.find((row) => row.variantId === movementsTarget.variantId) ?? movementsTarget}
+          returnTo={currentBalancesHref}
+          onClose={() => setMovementsTarget(null)}
+        />
+      ) : null}
+
+      {correctingId ? (
+        <MovementInspectSheet
+          key={correctingId}
+          branchId={branch.id}
+          movementId={correctingId}
+          initialMode="correct"
+          access={access}
+          reportContext={null}
+          returnTo={currentBalancesHref}
+          onClose={() => setCorrectingId(null)}
+          onSuccess={(message) => {
+            setCorrectingId(null);
+            toast.show(message);
+          }}
+        />
+      ) : null}
+
+      {requestRows ? (
+        <RequestEditorSheet
+          branchId={branch.id}
+          branchName={branch.name}
+          canSetReorderPoint={access.lead}
+          initialLines={requestRows.map(newRequestLine)}
+          onClose={() => setRequestRows(null)}
+          onSaved={(requestId, { warning }, variantIds = []) => {
+            setRequestRows(null);
+            setAsked((current) => new Set([...current, ...variantIds.map((id) => `${branch.id}:${id}`)]));
+            const saved = t("requested");
+            toast.show(warning ? `${saved} ${warning}` : saved, {
+              label: t("openRequest"),
+              icon: ArrowRight,
+              run: () => router.push(`/admin/stock/purchasing/requests/${requestId}?returnTo=${encodedReturnTo}`),
+            });
           }}
         />
       ) : null}
@@ -786,7 +949,7 @@ export function StockBalancesView() {
           }
           onRedirectToCount={(row) => openBatch("count", [row], "Redirected from opening")}
           onClose={() => setBatchSession(null)}
-          onSuccess={() => completeBatch(batchSession, "Opening stock recorded.")}
+          onSuccess={() => completeBatch(batchSession, "Opening stock recorded.", batchSession.remaining)}
         />
       ) : null}
 
@@ -799,9 +962,10 @@ export function StockBalancesView() {
           branchId={branch.id}
           branchName={branch.name}
           onClose={() => setSettingsOpen(false)}
-          onSaved={(msg) => show(msg, "success")}
+          onSaved={(msg) => toast.show(msg)}
         />
       ) : null}
+      <Toast {...toast} />
     </div>
   );
 }

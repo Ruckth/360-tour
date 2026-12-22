@@ -759,6 +759,18 @@ it('refuses a quick count for an item of a Bin or Category round that is still p
   await expect(quick(f.unstocked, 1, 'q4')).resolves.toBeTruthy();
 });
 
+it('names the items a quick count would be refused for, to receivers only', async () => {
+  const f = await fixture();
+  const ask = (who: typeof f.receiver, variantIds: Id<'productVariants'>[], branchId = f.branchId) => who.query(count.itemsInOpenCount, { branchId, variantIds });
+  await expect(ask(f.receiver, [f.robe])).resolves.toBeNull();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  await expect(ask(f.receiver, [f.unstocked, f.robe, f.robe])).resolves.toEqual({ sessionId, scopeLabel: 'Koh Samui', variantIds: [f.robe] });
+  await expect(ask(f.receiver, [f.unstocked])).resolves.toBeNull();
+  await expect(ask(f.receiver, [f.robe], f.otherBranchId)).resolves.toBeNull();
+  await expect(ask(f.requester, [f.robe])).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await expect(ask(f.receiver, Array.from({ length: 51 }, () => f.robe))).rejects.toMatchObject(refusal('INVALID_STOCK_LINES'));
+});
+
 it('refuses to switch lot tracking on for an item in an open round at any branch', async () => {
   const f = await fixture();
   await f.t.run(async ctx => {

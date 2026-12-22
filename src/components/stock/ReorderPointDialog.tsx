@@ -1,0 +1,106 @@
+import { useMutation } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
+import { FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import { formatNumber } from "@/shared/format";
+import type { BalanceRow } from "./StockBalanceRow";
+import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { parseStockError, parseWholeQuantity } from "./stock-format";
+
+export type ReorderPointSaved = {
+  before: number | undefined;
+  after: number | undefined;
+  /** Puts the old point back. Absent when this save changed nothing. */
+  restore?: () => Promise<unknown>;
+};
+
+/** Sets the branch's reorder point for one item. Posts no stock. */
+export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved }: {
+  branchId: Id<"branches">;
+  item: BalanceRow;
+  liveItem?: BalanceRow;
+  onClose: () => void;
+  onSaved: (saved: ReorderPointSaved) => void;
+}) {
+  const t = useTranslations("Commerce.stock.balances.reorder");
+  const save = useMutation(api.commerce.stock.setReorderPoint);
+  const [reviewed, setReviewed] = useState({ point: item.reorderPoint, revision: item.reorderPointRevision ?? 0 });
+  const [text, setText] = useState(item.reorderPoint?.toString() ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const parsed = parseWholeQuantity(text, { allowBlank: true, allowZero: true, label: t("title") });
+  const next = parsed.ok ? parsed.value : undefined;
+  const unchanged = parsed.ok && next === reviewed.point;
+  const live = liveItem ?? item;
+  const stale = (live.reorderPointRevision ?? 0) !== reviewed.revision && !saving;
+  const { requestClose } = useStockDirtyGuard(text.trim() !== (reviewed.point?.toString() ?? ""), onClose, saving);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (saving || stale || unchanged) return;
+    if (!parsed.ok) {
+      setError(parsed.error);
+      document.getElementById("reorder-point")?.focus();
+      return;
+    }
+    setSaving(true);
+    setError("");
+    const scope = { branchId, variantId: item.variantId };
+    try {
+      // Nothing comes back when the point already was this (someone else saved it first): there is nothing to undo.
+      const written = await save({ ...scope, quantity: next ?? null, expectedRevision: reviewed.revision });
+      onSaved({
+        before: reviewed.point, after: next,
+        restore: typeof written === "number"
+          ? () => save({ ...scope, quantity: reviewed.point ?? null, expectedRevision: written })
+          : undefined,
+      });
+    } catch (cause) {
+      setError(parseStockError(cause, t("failed")).message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && requestClose()}>
+      <DialogContent className="sm:max-w-md" onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        document.querySelector<HTMLInputElement>("#reorder-point")?.select();
+      }}>
+        <DialogHeader>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{item.productName} · {item.label}</DialogDescription>
+        </DialogHeader>
+        <form noValidate onSubmit={submit} className="grid gap-4">
+          {stale ? (
+            <StockStaleBanner title={t("stale")} description={live.reorderPoint === undefined ? t("staleNone") : t("staleNow", { quantity: formatNumber(live.reorderPoint) })}
+              actionLabel={t("review")} onReview={() => {
+                setReviewed({ point: live.reorderPoint, revision: live.reorderPointRevision ?? 0 });
+                setError("");
+              }} />
+          ) : null}
+          <div className="grid gap-1.5">
+            <Label htmlFor="reorder-point">{t("label")}</Label>
+            <NumberField id="reorder-point" value={text} className="min-h-11" aria-invalid={error || !parsed.ok ? true : undefined}
+              aria-describedby="reorder-point-hint reorder-point-error" onChange={(event) => { setText(event.target.value); setError(""); }} />
+            <p id="reorder-point-hint" className="text-xs text-muted-foreground">{t("hint")}</p>
+            <FieldError id="reorder-point-error">{error || (parsed.ok ? "" : parsed.error)}</FieldError>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={requestClose}>{t("cancel")}</Button>
+            <Button type="submit" disabled={saving || stale || unchanged}>
+              {saving ? <Spinner label={t("saving")} className="text-current" /> : null}
+              {next !== undefined ? t("save", { quantity: formatNumber(next) }) : parsed.ok && reviewed.point !== undefined ? t("clear") : t("set")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
