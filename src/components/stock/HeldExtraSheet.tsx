@@ -24,7 +24,7 @@ import { SupplierPickerField } from "./SupplierPicker";
 type Plan = FunctionReturnType<typeof api.commerce.purchasingShortcuts.heldExtraPlan>;
 type OpenPlan = Extract<NonNullable<Plan>, { kind: "amend" | "new_order" }>;
 
-export type ExtraAccepted = { quantity: string; receiptReference: string } | { awaitingApproval: true; orderReference: string };
+type ExtraAccepted = { quantity: string; receiptReference: string } | { awaitingApproval: true; orderReference: string };
 
 const isOpen = (plan: Plan | undefined): plan is OpenPlan => Boolean(plan && plan.kind !== "blocked");
 /** Changes when another tap would do something else than the one the buyer read. */
