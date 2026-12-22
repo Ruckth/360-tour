@@ -1,6 +1,6 @@
 import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { commerceRefusalCodes, editReasons, stockReasons } from "convex/shared/commerce/reasons";
+import type { commerceRefusalCodes, editReasons, stockReasons, systemEditReasons } from "convex/shared/commerce/reasons";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { MaskedContact } from "convex/shared/phone";
@@ -349,7 +349,7 @@ type TargetTables = {
 export type AdjustTarget = { [T in Adjustment["targetType"]]: { targetType: T; targetId: Id<TargetTables[T]> } }[Adjustment["targetType"]];
 type AdjustTargetType = AdjustTarget["targetType"];
 export type AdjustKind = Adjustment["kind"];
-export type EditReason = (typeof editReasons)[number];
+export type EditReason = (typeof editReasons)[number] | (typeof systemEditReasons)[number];
 export type StockReason = (typeof stockReasons)[number];
 type GuestConsent = NonNullable<Adjustment["consent"]>;
 /** One typed input per edit kind; Take back and payment fixes keep their own commands. */
@@ -382,8 +382,9 @@ type GuestFactArgs = {
   stockAdjusted: object; roomCharge: { room: string }; takenBack: object; published: object;
   /** Settings › Checkout rules (D20); staff only, never on a guest item. */
   rulesChanged: object; paymentsSwitched: object; checkoutPaused: object; checkoutResumed: object;
-  /** Stock › Valuation: started with a cost method, or moved to another from a date. */
+  /** Stock › Valuation: started with a cost method, moved to another from a date, or that move cancelled before it started. */
   valuationStarted: { method: CostMethod }; valuationMethodChanged: { method: CostMethod; date: number };
+  valuationMethodChangeCancelled: { method: CostMethod; date: number };
   /** A change the row's writer didn't describe in guest words. */
   updated: object;
 };

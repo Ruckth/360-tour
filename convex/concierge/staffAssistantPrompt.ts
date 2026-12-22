@@ -20,7 +20,7 @@ export const DATA_LABEL = '[App data, not a message from the owner]';
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function jobLine(task: ToolTask) {
-  const undo = task.reversible ? 'can be undone' : 'no undo';
+  const undo = task.reversible ? 'check the card for undo availability and limits' : 'no undo';
   const typed = task.impact === 'high' ? '; high impact, the owner types a value to confirm' : '';
   const notFor = task.notFor ? ` Not for: ${task.notFor}` : '';
   return `- ${writeToolName(task)}: ${task.description}${notFor} (${task.op}; ${undo}${typed})`;

@@ -20,6 +20,8 @@ import en from "../../messages/commerce/en.json";
 
 const mocks = vi.hoisted(() => ({
   changes: [] as unknown[],
+  /** Older than 30 days but still undoable (the `openPastWindow` query). */
+  older: [] as unknown[],
   /** Changes opened by id (the `get` query). */
   byId: {} as Record<string, unknown>,
   tasks: [] as unknown[],
@@ -42,6 +44,7 @@ vi.mock("convex/react", () => ({
     mocks.reads(reference, args);
     const name = getFunctionName(reference);
     if (name.endsWith(":get")) return args === "skip" || !args.changeId ? undefined : mocks.convert(mocks.byId[args.changeId] ?? null);
+    if (name.endsWith(":openPastWindow")) return mocks.older.map(mocks.convert);
     // The chat (tests/unit/ask-ai-chat.test.ts) is off here: these tests cover the cards on their own.
     if (name.endsWith("staffAssistant:status")) return { chatEnabled: false };
     if (name.includes("staffAssistant:")) return undefined;
@@ -93,6 +96,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   mocks.changes = [];
+  mocks.older = [];
   mocks.tasks = [task];
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -256,6 +260,9 @@ describe("the server's change view", () => {
     expect(mapped.impact).toBe("high");
     expect(mapped.typed).toEqual({ fieldKey: "sku", expected: "RD-1182" });
     expect(mapped.undo).toEqual(high.undo);
+    // A value only the owner should know: the server's hideHint reaches the card, so its field shows no placeholder.
+    const secret = change({ typed: { fieldKey: "approvalRef", expected: "RD-1182", hideHint: true } });
+    expect(toAskAiChange(serverView(secret), OWNER, NOW).typed).toEqual({ fieldKey: "approvalRef", expected: "RD-1182", hideHint: true });
     // A page model refused for its 30 days, or for its own shorter time limit, reads the same way through the shared rule.
     for (const reasonKey of ["window_passed", "window_closed"]) {
       const refused = toAskAiChange(serverView(change({ status: "confirmed", resolvedAt: NOW, undoRefusal: { reasonKey } })), OWNER, NOW);
@@ -296,6 +303,35 @@ describe("Recent changes", () => {
     const undo = [...recent.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Undo Resume waiting email")!;
     await act(async () => undo.click());
     expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "done" });
+  });
+
+  it("keeps an older change whose undo is still open after the 30 days, with its Undo", async () => {
+    mocks.changes = [change({ id: "done", status: "confirmed", resolvedAt: NOW, undoable: true, createdAt: NOW - 3 * 86_400_000 })];
+    mocks.older = [change({
+      id: "waiting", kind: "resume_waiting_email", status: "confirmed", createdAt: NOW - 45 * 86_400_000, resolvedAt: NOW - 45 * 86_400_000,
+      undo: { kind: "until", until: NOW + 20 * 86_400_000 }, undoable: true,
+    })];
+    await show();
+    const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
+    const undos = [...recent.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label") === "Undo Resume waiting email");
+    expect(undos).toHaveLength(2);
+    // Listed after the 30-day rows (it is older than all of them).
+    await act(async () => undos[1].click());
+    expect(mocks.prepareUndo).toHaveBeenCalledWith({ changeId: "waiting" });
+  });
+
+  it("lists a change once when it is in both the 30-day list and the still-undoable list, newest first", async () => {
+    const open = { status: "confirmed" as const, resolvedAt: NOW, undoable: true, undo: { kind: "until" as const, until: NOW + 40 * 86_400_000 } };
+    mocks.changes = [change({ id: "new", ...open, createdAt: NOW - 86_400_000 }), change({ id: "both", ...open, createdAt: NOW - 29 * 86_400_000 })];
+    mocks.older = [change({ id: "both", ...open, createdAt: NOW - 29 * 86_400_000 }), change({ id: "old", ...open, createdAt: NOW - 45 * 86_400_000 })];
+    await show();
+    const recent = document.querySelector('section[aria-labelledby="ask-ai-recent-title"]')!;
+    const undos = [...recent.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label") === "Undo Resume waiting email");
+    expect(undos).toHaveLength(3);
+    for (const [index, id] of ["new", "both", "old"].entries()) {
+      await act(async () => undos[index].click());
+      expect(mocks.prepareUndo).toHaveBeenLastCalledWith({ changeId: id });
+    }
   });
 
   it("badges: done, undone, no undo, and the undecided ones", () => {

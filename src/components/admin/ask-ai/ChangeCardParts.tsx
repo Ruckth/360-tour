@@ -5,7 +5,7 @@ import type { Tone } from "@/components/admin/status-tones";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { askerName, formatInstant, formatWhen, noUndoText, reasonText, rowLabel, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
+import { askerName, formatUndoLimit, formatWhen, noUndoText, reasonText, rowLabel, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
 import { minutesLeft, neverRan, newestLink, undoRoleOf, type CardState } from "./card-state";
@@ -84,7 +84,8 @@ export function CardTypedField({ id, change, value, onChange, disabled, matches,
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={typed.expected}
+        // The value as a hint, unless only the owner should know it (an approval reference the chat must not supply).
+        placeholder={typed.hideHint ? undefined : typed.expected}
         autoComplete="off"
         spellCheck={false}
         disabled={disabled}
@@ -223,7 +224,7 @@ export function undoLineFor(change: AskAiChange, state: CardState, format: CardF
     return { Icon: Undo2, text: format.has(own) ? t(own) : t(done ? "undoLine.reverseDone" : "undoLine.reverse") };
   }
   if (change.undo.kind === "until") {
-    return { Icon: Clock, text: t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatInstant(change.undo.until, format) }) };
+    return { Icon: Clock, text: t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatUndoLimit(change.undo.until, format) }) };
   }
   return { Icon: Check, text: done && format.has(`irreversible.${change.kind}`) ? t(`irreversible.${change.kind}`) : noUndoText(format, change.kind) };
 }

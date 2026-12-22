@@ -18,6 +18,8 @@ describe('Ask AI Tasks menu list', () => {
       { kind: 'change_coupon', op: 'update', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
       { kind: 'record_ad_spend', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
       { kind: 'make_tracking_link', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'clear_duplicate_sku', op: 'update', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'change_cost_method', op: 'update', impact: 'high', ownerOnly: true, undo: 'reverse', typedField: 'approvalRef' },
     ]);
   });
 

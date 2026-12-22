@@ -532,6 +532,7 @@
         "guestRequest": "Wunsch des Gastes",
         "staffMistake": "Fehler des Personals",
         "priceChange": "Preisänderung",
+        "cancelledBeforeStart": "Vor dem Beginn zurückgenommen",
         "other": "Sonstiges"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "Kasse pausiert",
         "checkoutResumed": "Kasse wieder geöffnet",
         "valuationStarted": "Bewertung gestartet ({method})",
-        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt"
+        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt",
+        "valuationMethodChangeCancelled": "Umstellung der Bewertungsmethode auf {method} ab {date} storniert"
       },
       "showStaff": "Personalansicht",
       "close": "Schließen",
@@ -2228,7 +2230,7 @@
         "back": "Zurück",
         "prepare": "Karte erstellen",
         "editing": "Bearbeiten · {title}",
-        "tagCan": "Rückgängig möglich",
+        "tagCan": "Eingeschränkt rückgängig",
         "tagOwner": "Inhaber"
       },
       "taskInfo": {
@@ -2261,6 +2263,16 @@
           "title": "Tracking-Link erstellen",
           "description": "Ein Kurzlink für eine Kampagne, der die Buchungsseite, eine Villa oder das Spa-Menü öffnet.",
           "domain": "Werbung"
+        },
+        "clear_duplicate_sku": {
+          "title": "Doppelte SKU entfernen",
+          "description": "Wenn Varianten dieselbe SKU haben, bleibt sie bei einer und wird bei den anderen entfernt.",
+          "domain": "Bestand"
+        },
+        "change_cost_method": {
+          "title": "Bestandsbewertungsmethode ändern",
+          "description": "Nach Genehmigung durch das Finanzamt (Revenue Department) ab dem 1. eines kommenden Monats auf FIFO oder gewichteten Durchschnitt umstellen.",
+          "domain": "Lager"
         }
       },
       "forms": {
@@ -2313,6 +2325,32 @@
           "villaDraft": "{name} (nicht auf der Website)",
           "villaHidden": "Diese Villa ist noch nicht auf der Website, daher wird der Link als Entwurf gespeichert.",
           "noCoupon": "Kein Gutschein"
+        },
+        "duplicateSku": {
+          "searchLabel": "SKU oder Produktname",
+          "searchPlaceholder": "z. B. ROB-019",
+          "searchHint": "Zeigt die Varianten, die sich eine SKU teilen.",
+          "searching": "Suche läuft…",
+          "none": "Keine doppelte SKU gefunden.",
+          "pickKeep": "Welche Variante behält die SKU?",
+          "shared": "{count} Varianten haben {code}",
+          "sharedMany": "Mehr als {count} Varianten haben {code}",
+          "keeps": "Behält die SKU",
+          "clears": "Wird entfernt",
+          "archived": "Archiviert",
+          "archivedCannotKeep": "Eine archivierte Variante kann die SKU nicht behalten.",
+          "more": "Weitere Varianten haben diese SKU. Eine Karte entfernt sie bei höchstens {max}; erstelle für den Rest eine weitere Karte."
+        },
+        "costMethod": {
+          "intro": "Nur verwenden, wenn das Revenue Department die Änderung genehmigt hat. Ab dem Startdatum wird jeder Artikel im Bestand nach der neuen Methode bewertet. Bis dahin lässt es sich rückgängig machen; danach bleibt es.",
+          "method": "Neue Methode",
+          "start": "Beginnt am",
+          "startHint": "Der 1. eines Monats, der noch nicht begonnen hat (Resortzeit).",
+          "approvalRef": "Genehmigungsnummer",
+          "approvalRefHint": "Wie auf der Genehmigung des Revenue Department angegeben. Zur Bestätigung tippen Sie sie erneut ein.",
+          "reason": "Grund",
+          "reasonPlaceholder": "z. B. Umstellung auf gewichteten Durchschnitt genehmigt",
+          "choose": "Auswählen…"
         }
       },
       "ops": {
@@ -2346,7 +2384,20 @@
         "linkCoupon": "Vorgeschlagener Gutschein",
         "linkStatus": "Linkstatus",
         "whyDraft": "Warum ein Entwurf",
-        "campaignStatus": "Kampagnenstatus"
+        "campaignStatus": "Kampagnenstatus",
+        "reason": "Grund",
+        "skuKeptBy": "Behält die SKU",
+        "variant": "Variante",
+        "sku": "SKU-Code",
+        "skusCleared": "Entfernte SKUs",
+        "skusRestored": "Wiederhergestellte SKUs",
+        "costMethod": "Bewertungsmethode",
+        "startsOn": "Beginnt am",
+        "approvalRef": "Genehmigungsnummer",
+        "costChange": "Methodenänderung",
+        "cancelsChangeTo": "Zurückgenommene Umstellung auf",
+        "plannedStart": "Sollte beginnen am",
+        "staysOn": "Bleibt bei"
       },
       "values": {
         "none": "keine",
@@ -2362,6 +2413,10 @@
           "maintenance": {
             "on": "Läuft",
             "off": "Läuft nicht"
+          },
+          "costChange": {
+            "on": "Wartet auf Beginn",
+            "off": "Storniert"
           }
         },
         "choice": {
@@ -2522,7 +2577,21 @@
         "stale_link": "Jemand hat diesen Link gerade geändert. Prüfe ihn und versuche es erneut.",
         "window_closed": "Die Zeit zum Rückgängigmachen ist abgelaufen.",
         "campaign_archived": "Diese Kampagne ist archiviert. Wähle eine Kampagne, die nicht archiviert ist.",
-        "link_archived": "Archivierte Links lassen sich nicht ändern. Erstelle stattdessen einen neuen Link."
+        "link_archived": "Archivierte Links lassen sich nicht ändern. Erstelle stattdessen einen neuen Link.",
+        "sku_conflict_changed": "Diese Varianten teilen sich die SKU nicht mehr. Suche sie erneut.",
+        "sku_taken": "Eine andere Variante hat diese SKU jetzt, daher kann sie nicht wiederhergestellt werden. Ändere eine davon von Hand.",
+        "sku_keeper_archived": "Die Variante, die die SKU behält, ist archiviert. Wähle eine aktive Variante, die sie behält.",
+        "sku_too_many_holders": "Zu viele Varianten teilen diese SKU, um sie sicher zu prüfen. Ändere sie im Bildschirm Produkte.",
+        "PRODUCT_SEARCH_NOT_READY": "Die Produktsuche wird noch vorbereitet. Versuche es später erneut.",
+        "valuation_not_started": "Die Bestandsbewertung hat noch nicht begonnen, daher gibt es noch keine Methode zu ändern.",
+        "cost_start_passed": "Dieser Monat hat bereits begonnen. Wählen Sie einen späteren Monat.",
+        "cost_start_not_month_start": "Eine neue Bewertungsmethode beginnt am 1. eines Monats.",
+        "cost_change_pending": "Eine Methodenänderung wartet bereits auf ihren Beginn. Machen Sie sie zuerst rückgängig oder warten Sie, bis sie beginnt.",
+        "same_cost_method": "Das Unternehmen verwendet diese Methode ab diesem Monat bereits.",
+        "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen.",
+        "typed_not_given": "Schreiben Sie den Wert zuerst selbst in den Chat. Die KI verwendet nur Werte, die Sie angegeben haben.",
+        "cost_start_too_far": "Eine neue Methode kann höchstens 12 Monate im Voraus beginnen. Wählen Sie einen Monat innerhalb der nächsten 12.",
+        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -2553,6 +2622,7 @@
         "showRedo": "Wiederholen-Karte anzeigen"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Zu viele Varianten teilen diese SKU. Diese Änderung kann nicht rückgängig gemacht werden.",
         "default": "Nicht rückgängig zu machen",
         "resume_waiting_email": "Kein Rückgängig nötig"
       },
@@ -2566,16 +2636,18 @@
         "inputLabel": "Nachricht an „KI fragen“",
         "placeholder": "Fragen Sie in eigenen Worten, z. B. „mach das rückgängig“",
         "send": "Senden",
-        "disclaimer": "KI kann Fehler machen. Nichts ändert sich, bevor Sie bestätigen, und Sie können es rückgängig machen.",
+        "disclaimer": "KI kann Fehler machen. Prüfen Sie die Karte vor der Bestätigung.",
         "typing": "„KI fragen“ antwortet…",
         "empty": {
           "title": "Was soll erledigt werden?",
           "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
         },
         "starters": {
+          "clear_duplicate_sku": "Doppelte SKU entfernen",
           "label": "Ideen zum Start",
           "resume_waiting_email": "Setze die wartenden E-Mails nach der Wartung fort",
-          "undo": "Mach meine letzte Änderung rückgängig"
+          "undo": "Mach meine letzte Änderung rückgängig",
+          "change_cost_method": "Bestandsbewertungsmethode ab nächstem Monat ändern"
         },
         "choicesLabel": "Schnellantworten",
         "chats": "Chats",

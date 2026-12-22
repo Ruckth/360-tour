@@ -532,6 +532,7 @@
         "guestRequest": "Petición del cliente",
         "staffMistake": "Error del personal",
         "priceChange": "Cambio de precio",
+        "cancelledBeforeStart": "Cancelado antes de empezar",
         "other": "Otro"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "Caja en pausa",
         "checkoutResumed": "Caja reanudada",
         "valuationStarted": "Valoración iniciada ({method})",
-        "valuationMethodChanged": "Método de valoración cambiado a {method} desde el {date}"
+        "valuationMethodChanged": "Método de valoración cambiado a {method} desde el {date}",
+        "valuationMethodChangeCancelled": "Cancelado el cambio del método de valoración a {method} desde el {date}"
       },
       "showStaff": "Vista del personal",
       "close": "Cerrar",
@@ -2228,7 +2230,7 @@
         "back": "Atrás",
         "prepare": "Preparar tarjeta",
         "editing": "Editar · {title}",
-        "tagCan": "Se puede deshacer",
+        "tagCan": "Deshacer con límites",
         "tagOwner": "Propietario"
       },
       "taskInfo": {
@@ -2261,6 +2263,16 @@
           "title": "Crear un enlace de seguimiento",
           "description": "Un enlace corto para una campaña que abre la página de reservas, una villa o el menú del spa.",
           "domain": "Promoción"
+        },
+        "clear_duplicate_sku": {
+          "title": "Quitar un SKU duplicado",
+          "description": "Cuando varias variantes comparten un SKU, se queda en una y se quita de las demás.",
+          "domain": "Inventario"
+        },
+        "change_cost_method": {
+          "title": "Cambiar el método de valoración del stock",
+          "description": "Tras la aprobación del Revenue Department, pasar a FIFO o promedio ponderado desde el día 1 de un próximo mes.",
+          "domain": "Inventario"
         }
       },
       "forms": {
@@ -2313,6 +2325,32 @@
           "villaDraft": "{name} (no está en la web)",
           "villaHidden": "Esta villa aún no está en la web, así que el enlace se guarda como borrador.",
           "noCoupon": "Sin cupón"
+        },
+        "duplicateSku": {
+          "searchLabel": "SKU o nombre del producto",
+          "searchPlaceholder": "p. ej. ROB-019",
+          "searchHint": "Muestra las variantes que comparten un SKU.",
+          "searching": "Buscando…",
+          "none": "No se encontró ningún SKU duplicado.",
+          "pickKeep": "¿Qué variante conserva el SKU?",
+          "shared": "{count} variantes comparten {code}",
+          "sharedMany": "Más de {count} variantes comparten {code}",
+          "keeps": "Conserva el SKU",
+          "clears": "Se quitará",
+          "archived": "Archivada",
+          "archivedCannotKeep": "Una variante archivada no puede conservar el SKU.",
+          "more": "Hay más variantes con este SKU. Una tarjeta lo quita de hasta {max}; prepara otra tarjeta para el resto."
+        },
+        "costMethod": {
+          "intro": "Úsalo solo cuando el Revenue Department haya aprobado el cambio. Desde la fecha de inicio, cada artículo en stock se valora con el nuevo método. Puedes deshacerlo hasta entonces; una vez que empieza, se queda.",
+          "method": "Nuevo método",
+          "start": "Empieza el",
+          "startHint": "El día 1 de un mes que aún no ha empezado, en hora del resort.",
+          "approvalRef": "Referencia de aprobación",
+          "approvalRefHint": "Tal como figura en la aprobación del Revenue Department. La escribirás de nuevo para confirmar.",
+          "reason": "Motivo",
+          "reasonPlaceholder": "p. ej., aprobado el cambio a promedio ponderado",
+          "choose": "Elegir…"
         }
       },
       "ops": {
@@ -2346,7 +2384,20 @@
         "linkCoupon": "Cupón sugerido",
         "linkStatus": "Estado del enlace",
         "whyDraft": "Por qué un borrador",
-        "campaignStatus": "Estado de la campaña"
+        "campaignStatus": "Estado de la campaña",
+        "reason": "Motivo",
+        "skuKeptBy": "Conserva el SKU",
+        "variant": "Variante",
+        "sku": "Código SKU",
+        "skusCleared": "SKU quitados",
+        "skusRestored": "SKU restaurados",
+        "costMethod": "Método de coste",
+        "startsOn": "Empieza el",
+        "approvalRef": "Referencia de aprobación",
+        "costChange": "Cambio de método",
+        "cancelsChangeTo": "Cancela el cambio a",
+        "plannedStart": "Iba a empezar el",
+        "staysOn": "Se mantiene"
       },
       "values": {
         "none": "ninguno",
@@ -2362,6 +2413,10 @@
           "maintenance": {
             "on": "En curso",
             "off": "No está en curso"
+          },
+          "costChange": {
+            "on": "En espera de empezar",
+            "off": "Cancelado"
           }
         },
         "choice": {
@@ -2522,7 +2577,21 @@
         "stale_link": "Alguien acaba de cambiar este enlace. Revísalo y vuelve a intentarlo.",
         "window_closed": "Ya pasó el plazo para deshacer esto.",
         "campaign_archived": "Esta campaña está archivada. Elige una campaña sin archivar.",
-        "link_archived": "Los enlaces archivados no se pueden cambiar. Crea un enlace nuevo."
+        "link_archived": "Los enlaces archivados no se pueden cambiar. Crea un enlace nuevo.",
+        "sku_conflict_changed": "Estas variantes ya no comparten este SKU. Búscalo de nuevo.",
+        "sku_taken": "Otra variante tiene ahora este SKU, así que no se puede restaurar. Cambia una de ellas a mano.",
+        "sku_keeper_archived": "La variante que conserva el SKU está archivada. Elige una variante activa para conservarlo.",
+        "sku_too_many_holders": "Demasiadas variantes comparten este SKU para comprobarlo con seguridad. Cámbialo en la pantalla Productos.",
+        "PRODUCT_SEARCH_NOT_READY": "La búsqueda de productos aún se está preparando. Inténtalo más tarde.",
+        "valuation_not_started": "La valoración del stock no ha empezado, así que aún no hay método que cambiar.",
+        "cost_start_passed": "Ese mes ya ha empezado. Elige un mes posterior.",
+        "cost_start_not_month_start": "Un nuevo método de coste empieza el día 1 de un mes.",
+        "cost_change_pending": "Ya hay un cambio de método esperando a empezar. Deshazlo primero o espera a que empiece.",
+        "same_cost_method": "La empresa ya usa este método desde ese mes.",
+        "cost_change_started": "Este cambio ya ha empezado, así que ya no se puede deshacer.",
+        "typed_not_given": "Escribe tú primero el valor en el chat. La IA solo usa valores que tú le hayas dado.",
+        "cost_start_too_far": "Un nuevo método puede empezar como máximo dentro de 12 meses. Elige un mes de los próximos 12.",
+        "undo_chain_too_long": "Este cambio se deshizo y se volvió a aplicar demasiadas veces. Hazlo de nuevo a mano."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -2553,6 +2622,7 @@
         "showRedo": "Ver el rehacer"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Demasiadas variantes comparten este SKU. No se puede deshacer este cambio.",
         "default": "No se puede deshacer",
         "resume_waiting_email": "No hace falta deshacer"
       },
@@ -2566,16 +2636,18 @@
         "inputLabel": "Mensaje para Preguntar a la IA",
         "placeholder": "Pídelo con tus palabras, p. ej. «deshaz eso»",
         "send": "Enviar",
-        "disclaimer": "La IA puede equivocarse. Nada cambia hasta que confirmas, y puedes deshacerlo.",
+        "disclaimer": "La IA puede equivocarse. Revisa la tarjeta antes de confirmar.",
         "typing": "Preguntar a la IA está respondiendo…",
         "empty": {
           "title": "¿Qué necesitas hacer?",
           "body": "Pídelo con tus palabras o elige un trabajo en Tareas. La IA solo prepara una tarjeta: nada se ejecuta hasta que la confirmes."
         },
         "starters": {
+          "clear_duplicate_sku": "Quitar un SKU duplicado",
           "label": "Ideas para empezar",
           "resume_waiting_email": "Reanuda los correos en espera tras el mantenimiento",
-          "undo": "Deshaz mi último cambio"
+          "undo": "Deshaz mi último cambio",
+          "change_cost_method": "Cambiar el método de valoración del stock desde el mes que viene"
         },
         "choicesLabel": "Respuestas rápidas",
         "chats": "Chats",

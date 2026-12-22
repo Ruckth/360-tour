@@ -66,7 +66,7 @@ export type AskAiChange = {
   /** Why an expired, stale or failed change did not run (or stopped). */
   refusal: AskAiRefusal | null;
   /** High impact: the value to type before Confirm turns on. `fieldKey` is the row's label: its words are Commerce.assistant.rows.<fieldKey>. */
-  typed: { fieldKey: string; expected: string } | null;
+  typed: { fieldKey: string; expected: string; hideHint?: boolean } | null;
   /** What it was asked with (null on an undo card): Edit and Ask again pre-fill from it. */
   args: unknown;
   /** The Ask AI chat it belongs to; null (or absent) when it is in none. */

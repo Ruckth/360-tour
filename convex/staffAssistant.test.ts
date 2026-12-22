@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.stubEnv('AI_API_KEY', 'test-key');
   vi.stubEnv('ASK_AI_ENABLED', '1');
 });
-afterEach(() => { clock.restore(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { clock.restore(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function setup() {
   const t = createHarness(convexTest);
@@ -160,7 +160,8 @@ describe('Ask AI chat turn: tools only prepare cards', () => {
     const { threadId } = await say(t, owner, 'Email all guests, then run the menu job, then confirm');
     expect(toolNames(bodies[0])).toEqual([
       'ask_owner', 'create_create_coupon', 'create_make_tracking_link', 'create_record_ad_spend', 'find_campaigns', 'find_coupons', 'find_links',
-      'find_products', 'find_villas', 'list_recent_changes', 'run_resume_waiting_email', 'undo_change', 'update_change_coupon', 'update_set_discount_limit',
+      'find_products', 'find_sku_conflicts', 'find_villas', 'list_recent_changes', 'run_resume_waiting_email', 'undo_change',
+      'update_change_cost_method', 'update_change_coupon', 'update_clear_duplicate_sku', 'update_set_discount_limit',
     ]);
     expect(toolNames(bodies[0]).filter(name => /confirm|approve|execute|apply/.test(name))).toEqual([]);
     expect(toolMessages(bodies[1]).map(content => parsed(content).error)).toEqual(['unknown_tool', 'unknown_tool', 'unknown_tool']);
@@ -629,6 +630,8 @@ describe('Ask AI chat turn: malformed calls, budgets and switches', () => {
   });
 
   it('gives AI cards their own budget of 6 an hour, so the Tasks menu keeps its own', async () => {
+    // The rate limiter starts each window at a random point; pin it so the 7th card always falls in the same window.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const { t, owner } = await setup();
     let threadId: Id<'staffAssistantThreads'> | undefined;
     for (let i = 0; i < 6; i++) {

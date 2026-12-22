@@ -2,7 +2,7 @@ import type { Auth, GenericDatabaseReader } from 'convex/server';
 import type { ObjectType, PropertyValidators, VObject } from 'convex/values';
 import type { DataModel, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx, StaffActor, StaffCapability } from '../../auth/model';
-import type { CardRow, StaffTaskOp } from '../../shared/staffTasks';
+import type { CardRow, RecordOrigin, StaffTaskOp } from '../../shared/staffTasks';
 import type { ToolDef } from '../llm';
 import type { StaffTaskUndo, TaskArgs, TaskExpect, TaskResult } from './validators';
 
@@ -39,8 +39,12 @@ export type TaskAnnotations = { readOnlyHint: boolean; destructiveHint: boolean;
 
 export type ToolParameters = ToolDef['function']['parameters'];
 
-/** What the server shows on the card and what Confirm re-checks. `undoUntil`: the reverse stops working then. */
-export type TaskPreview<Expect extends TaskExpect = TaskExpect> = { rows: CardRow[]; expect: Expect; undoUntil?: number };
+/**
+ * What the server shows on the card and what Confirm re-checks. `undoUntil`: the reverse stops working then; the card's
+ * "Undo until" shows it before anything runs, so it must equal the `until` of the undo payload the run returns.
+ * If only this request is irreversible, include that decision in `expect` so Confirm detects a change in eligibility.
+ */
+export type TaskPreview<Expect extends TaskExpect = TaskExpect> = { rows: CardRow[]; expect: Expect; undoUntil?: number; irreversible?: boolean };
 
 /**
  * A finished run returns its result and, for a reversible task, the undo payload. A long run returns
@@ -49,6 +53,11 @@ export type TaskPreview<Expect extends TaskExpect = TaskExpect> = { rows: CardRo
  */
 export type TaskRun = { result: TaskResult; undo?: StaffTaskUndo; continuing?: { state: TaskExpect } };
 export type RunMeta = { changeId: Id<'staffTaskChanges'> };
+
+// Use one request key per confirmed change, including every undo and redo.
+export const writeOptions = (changeId: RunMeta['changeId']) => ({
+  clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } satisfies RecordOrigin,
+});
 
 /** A read tool the AI may call to find records (PR3). Never writes, so it is always readOnlyHint: true. */
 export type StaffReadTool = {
@@ -99,8 +108,13 @@ export type StaffTask<Fields extends PropertyValidators = PropertyValidators, Ex
   run(ctx: MutationCtx, actor: StaffActor, args: ObjectType<Fields>, expect: Expect, meta: RunMeta): Promise<TaskRun>;
 } & ({ impact: 'normal' } | {
   impact: 'high';
-  /** A required, non-blank string arg the person types again before Confirm. */
+  /** A required, non-blank string arg the person types again before Confirm (on the forward card and on a redo). */
   typedField: keyof Fields & string;
+  /**
+   * The value is one only the owner has (an approval reference): the chat may prepare the card only with a value the
+   * owner wrote in that conversation, and the card never offers the value as the typed field's hint.
+   */
+  typedFromOwner?: true;
 })
   & ({ reverse: Reverse; irreversible?: never } | { irreversible: string; reverse?: never });
 

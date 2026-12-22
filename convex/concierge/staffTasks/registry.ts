@@ -1,6 +1,8 @@
 import { v } from 'convex/values';
 import type { StaffActor } from '../../auth/model';
 import { canRunTask, type AnyStaffTask } from './task';
+import { clearDuplicateSku } from './tasks/clearDuplicateSku';
+import { changeCostMethodTask } from './tasks/changeCostMethod';
 import { resumeWaitingEmail } from './tasks/resumeWaitingEmail';
 import { createCoupon } from './tasks/createCoupon';
 import { changeCoupon } from './tasks/changeCoupon';
@@ -16,6 +18,8 @@ export const TASKS: readonly AnyStaffTask[] = [
   changeCoupon,
   recordAdSpend,
   makeTrackingLink,
+  clearDuplicateSku,
+  changeCostMethodTask,
 ];
 
 export function taskByKind(kind: string, tasks: readonly AnyStaffTask[] = TASKS) {
@@ -34,4 +38,6 @@ export const staffTaskRequest = v.union(
   v.object({ kind: v.literal(changeCoupon.kind), args: changeCoupon.args }),
   v.object({ kind: v.literal(recordAdSpend.kind), args: recordAdSpend.args }),
   v.object({ kind: v.literal(makeTrackingLink.kind), args: makeTrackingLink.args }),
+  v.object({ kind: v.literal(clearDuplicateSku.kind), args: clearDuplicateSku.args }),
+  v.object({ kind: v.literal(changeCostMethodTask.kind), args: changeCostMethodTask.args }),
 );

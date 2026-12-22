@@ -9,6 +9,12 @@ import { defineStaffTask, type AnyStaffTask, type TaskReadCtx } from '../concier
 import type { StaffTaskUndo } from '../concierge/staffTasks/validators';
 import { refuse } from '../shared/refuse';
 
+/** The fixture task's own undo payload (record revisions and before-values); other kinds belong to real tasks. */
+function fieldTargets(undo: StaffTaskUndo) {
+  if (undo.type !== 'fields') throw new Error('Expected a fields undo payload');
+  return undo.targets;
+}
+
 /**
  * Ask AI chat test fixtures (never deployed: *.test-support files are not Convex modules). A reversible task the
  * AI may prepare, with a read tool over product names, plus two tasks the AI must never be offered.
@@ -62,13 +68,13 @@ export const discountTask = defineStaffTask({
   },
   reverse: {
     async preview(ctx, _actor, undo) {
-      const [target] = undo.targets;
+      const [target] = fieldTargets(undo);
       const row = await readRules(ctx);
       if (!row || row._id !== target.id || row.revision !== target.revisionAfter) refuseChangedSince();
       return { rows: limitRow(row.discountLimitPercent, Number(target.before.discountLimitPercent)), expect: { revision: row.revision } };
     },
     async run(ctx, actor, undo, _expect, { changeId }) {
-      return await writeLimit(ctx, actor, Number(undo.targets[0].before.discountLimitPercent), changeId);
+      return await writeLimit(ctx, actor, Number(fieldTargets(undo)[0].before.discountLimitPercent), changeId);
     },
   },
 });

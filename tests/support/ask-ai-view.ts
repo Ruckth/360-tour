@@ -11,7 +11,7 @@ export function serverView(change: AskAiChange) {
     kind: change.kind, op: change.op, source: change.source,
     card: { rows: [...change.rows], undo: line, ...(change.typed ? { typedLabel: change.typed.fieldKey } : {}) },
     args: change.args as Record<string, string | number | boolean | null | (string | number)[]> | null,
-    typed: change.typed ? { labelKey: change.typed.fieldKey, expected: change.typed.expected } : null,
+    typed: change.typed ? { labelKey: change.typed.fieldKey, expected: change.typed.expected, ...(change.typed.hideHint ? { hideHint: true as const } : {}) } : null,
     status: change.status, createdAt: change.createdAt, expiresAt: change.expiresAt,
     claimedAt: change.claimedAt ?? undefined, resolvedAt: resolvedAtFor(change),
     refusal: change.refusal?.reasonKey, cancelReason: change.cancelReason ?? undefined,

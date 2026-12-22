@@ -102,6 +102,15 @@ describe("card states", () => {
     expect(button("Undo")).toBeUndefined();
   });
 
+  it("warns before confirming a large SKU repair and shows no Undo afterwards", async () => {
+    const sku = change({ kind: "clear_duplicate_sku", op: "update", rows: [] });
+    await card({ change: sku, ...calls() });
+    expect(text()).toContain("Too many variants share this SKU. This change cannot be undone.");
+    await card({ change: { ...sku, status: "confirmed", resolvedAt: AT }, ...calls() });
+    expect(text()).toContain("This change cannot be undone.");
+    expect(button("Undo")).toBeUndefined();
+  });
+
   it("undo-pending: an undo card says so and confirms the undo, with no Edit", async () => {
     await card({ change: reversible({ undoOf: "c0" }), ...calls() });
     expect(text()).toContain("Undo · Resume waiting email");
@@ -204,7 +213,7 @@ describe("card states", () => {
   });
 
   it("every code the engine stores or throws has its own words, not the generic line", async () => {
-    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "window_closed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized"]) {
+    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "window_closed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized", "typed_not_given", "undo_chain_too_long", "cost_start_too_far"]) {
       expect(en.Commerce.assistant.reasons[code as keyof typeof en.Commerce.assistant.reasons], code).toBeTruthy();
     }
     await card({ change: change({ status: "failed", refusal: { reasonKey: "digest_mismatch" } }) });
@@ -424,6 +433,17 @@ describe("Undo visibility", () => {
     expect(text()).toContain("Undo until 31 Jan 2027");
   });
 
+  it("names the last whole day when the deadline is resort midnight, and keeps the time otherwise", async () => {
+    // Resort midnight on 1 Jan 2027 (17:00 UTC the day before): open through 31 Dec.
+    await card({ change: done({ undo: { kind: "until", until: Date.UTC(2026, 11, 31, 17) } }), onUndo: async () => {} });
+    expect(text()).toContain("Undo until 31 Dec 2026");
+    expect(text()).not.toContain("00:00");
+    await card({ change: done({ undo: { kind: "until", until: Date.UTC(2026, 11, 31, 17) } }), onUndo: async () => {} }, th, "th");
+    expect(text()).toContain("ย้อนกลับได้ถึง 31 ธ.ค. 2569");
+    await card({ change: done({ undo: { kind: "until", until: Date.UTC(2026, 11, 31, 18, 30) } }), onUndo: async () => {} });
+    expect(text()).toContain("Undo until 1 Jan 2027, 01:30");
+  });
+
   it("a refused Undo leaves the card as it was and names the reason", async () => {
     const onUndo = vi.fn(async () => { throw Object.assign(new Error("x"), { data: { code: "changed_since" } }); });
     await card({ change: done({}), onUndo });
@@ -440,7 +460,7 @@ describe("typed confirmation", () => {
     await card({ change: high(), ...handlers });
     expect(text()).toContain("High impact");
     const input = document.querySelector<HTMLInputElement>('input[placeholder="RD-1182"]')!;
-    expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe("Type the Waiting emails to confirm");
+    expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe("Type to confirm: Waiting emails");
     expect(button("Confirm")!.disabled).toBe(true);
     await type(input, "RD-118");
     expect(button("Confirm")!.disabled).toBe(true);
@@ -462,6 +482,27 @@ describe("typed confirmation", () => {
     expect(await attempt("ผ้าเช็ดตัว ขนาดใหญ่", "ผ้าเช็ดตัว   ขนาดใหญ่")).toBe(true);
     expect(await attempt("RD-1182", "rd-1182")).toBe(false);
     expect(await attempt("ผ้าเช็ดตัว", "ผ้าเช็ดตัวx")).toBe(false);
+  });
+
+  it("gives no hint when only the owner should know the value, and still gates Confirm", async () => {
+    await card({ change: high({ typed: { fieldKey: "approvalRef", expected: "RD-1182", hideHint: true } }), ...calls() });
+    const input = document.querySelector<HTMLInputElement>("input")!;
+    expect(input.placeholder).toBe("");
+    expect(text()).not.toContain("RD-1182");
+    expect(button("Confirm")!.disabled).toBe(true);
+    await type(input, "RD-1182");
+    expect(button("Confirm")!.disabled).toBe(false);
+  });
+
+  it("a redo of a high-impact change asks for the value too", async () => {
+    const handlers = calls();
+    await card({ change: high({ undoOf: "c0", undoChain: { role: "redo", latest: null, inPlace: true }, undo: { kind: "reverse" } }), ...handlers });
+    const input = document.querySelector<HTMLInputElement>('input[placeholder="RD-1182"]')!;
+    expect(input).toBeTruthy();
+    expect(button("Confirm redo")!.disabled).toBe(true);
+    await type(input, "RD-1182");
+    await click("Confirm redo");
+    expect(handlers.onConfirm).toHaveBeenCalledWith("RD-1182");
   });
 
   it("an ordinary card needs no typing", async () => {

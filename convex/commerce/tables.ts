@@ -1,5 +1,6 @@
 import { purchasePack } from '../shared/commerce/stock';
 import { rangedPriceValidator } from '../shared/rangedPrice';
+import { recordOrigin } from '../shared/staffTasks';
 import { purchasingTables } from './purchasingTables';
 import { stockExpansionTables } from './stockExpansionTables';
 import { defineTable } from 'convex/server';
@@ -44,6 +45,8 @@ const adjustmentLogFields = {
   fingerprint: v.string(),
   recordedAt: v.number(),
   businessDate: v.string(),
+  /** Set when the edit came through another front door, e.g. an Ask AI card ({ via: 'askAi', changeId }). */
+  origin: v.optional(recordOrigin),
 };
 
 export const commerceTables = {

@@ -29,6 +29,10 @@ import "@/app.css";
  *   scenario=mq-coupon-create|mq-coupon-change|mq-ad-spend|mq-tracking-link  (with state=waiting|done|undone|refused-archived) the Ask AI
  *                  marketing tasks, their cards and Tasks forms (ask-ai-marketing-scenarios.ts)
  *   theme=dark     the dark theme
+ *   scenario=sku   the "Clear a duplicate SKU" task: its cards waiting, done and undone, and its Tasks form (see below)
+ *   scenario=cost  the cost method task: its high-impact card waiting for the approval reference to be typed, a done
+ *                  change with "Undo until" its start, its undo card waiting, and one already undone. The Tasks menu
+ *                  offers the task with its form.
  */
 const params = new URLSearchParams(location.search);
 const thai = params.get("lang") === "th";
@@ -128,6 +132,59 @@ if (params.get("scenario") === "redo") {
   );
 }
 
+/*
+ * scenario=cost: Ask AI's cost method job (change_cost_method). The method moves from FIFO to weighted average at resort
+ * midnight on 1 Jan 2027, which is also when its Undo stops. Use it with the browser clock fixed in December 2026. Cards:
+ * waiting (typed field, no hint), done, its undo card, one undone, that undo, and a redo of it asking for the reference again.
+ */
+const costScenario = params.get("scenario") === "cost";
+const costTask: AskAiTask = { kind: "change_cost_method", op: "update", impact: "high", undo: "reverse", ownerOnly: true, typedField: "approvalRef" };
+const COST_STARTS = Date.UTC(2026, 11, 31, 17);
+const COST_REF = "RD 0702/2569-118";
+const costArgs = { method: "average", startDate: "2027-01-01", approvalRef: COST_REF, reason: "Approved by the Revenue Department" };
+/** The card's rows: the method before → after, the day it starts and the approval reference (as the server builds them). */
+const costRows = (from: string, to: string, approvalRef = COST_REF, reason = costArgs.reason): AskAiChange["rows"] => [
+  { label: "costMethod", before: { type: "method", method: from }, value: { type: "method", method: to } },
+  { label: "startsOn", value: { type: "date", date: "2027-01-01" } },
+  { label: "approvalRef", value: { type: "text", text: approvalRef } },
+  { label: "reason", value: { type: "text", text: reason } },
+];
+const costOutcome = (waiting: boolean): AskAiChange["rows"] => [{ label: "costChange", value: { type: "state", on: waiting } }];
+const makeCost = (over: Partial<AskAiChange> = {}) => make({
+  kind: costTask.kind, op: "update", impact: "high", rows: costRows("fifo", "average"), args: costArgs,
+  typed: { fieldKey: "approvalRef", expected: COST_REF, hideHint: true }, undo: { kind: "until", until: COST_STARTS }, ...over,
+});
+/** The undo card's rows: the waiting change it cancels, the start it would have had, the method that stays. */
+const cancelRows = (approvalRef = COST_REF): AskAiChange["rows"] => [
+  { label: "cancelsChangeTo", value: { type: "method", method: "average" } },
+  { label: "plannedStart", value: { type: "date", date: "2027-01-01" } },
+  { label: "staysOn", value: { type: "method", method: "fifo" } },
+  { label: "approvalRef", value: { type: "text", text: approvalRef } },
+];
+/** An undo card of a cost change: from that day the method stays, instead of moving. */
+const makeCostUndo = (undoOf: string, over: Partial<AskAiChange> = {}) => make({
+  kind: costTask.kind, op: "update", impact: "normal", rows: cancelRows(), args: null, typed: null,
+  undoOf, undo: { kind: "reverse" }, ...over,
+});
+/** A redo card of a cost change: it records the change again, so it asks for the approval reference again. */
+const makeCostRedo = (undoOf: string, approvalRef: string, over: Partial<AskAiChange> = {}) => make({
+  kind: costTask.kind, op: "update", impact: "high", rows: costRows("fifo", "average", approvalRef), args: null,
+  typed: { fieldKey: "approvalRef", expected: approvalRef, hideHint: true }, undoOf, undo: { kind: "reverse" }, ...over,
+});
+
+if (costScenario) {
+  const at = now - 12 * MIN;
+  const ran = { status: "confirmed" as const, resolvedAt: at };
+  store.push(
+    makeCost({ id: "fx-cost-waiting", expiresAt: now + 8 * MIN }),
+    makeCost({ id: "fx-cost-done", ...ran, result: costOutcome(true), undoable: true }),
+    makeCostUndo("fx-cost-done", { id: "fx-cost-undo", expiresAt: now + 8 * MIN }),
+    makeCost({ id: "fx-cost-undone", ...ran, result: costOutcome(true), rows: costRows("fifo", "average", "RD 0702/2569-097"), undoneBy: "fx-cost-undid" }),
+    makeCostUndo("fx-cost-undone", { id: "fx-cost-undid", ...ran, rows: cancelRows("RD 0702/2569-097"), result: costOutcome(false), undoable: true }),
+    makeCostRedo("fx-cost-undid", "RD 0702/2569-097", { id: "fx-cost-redo", expiresAt: now + 8 * MIN }),
+  );
+}
+
 /** A change with its undo chain from the store, by the shared rule the server's change view uses. */
 function withChain(change: AskAiChange): AskAiChange {
   const byId = (id: string | null) => store.find((candidate) => candidate.id === id);
@@ -220,11 +277,12 @@ const settle = (id: string, status: ChangeStatus, over: Partial<AskAiChange> = {
 registerFixtureFunctions({
   queries: {
     "concierge/staffTasks/changes:recent": () => [...store].sort((a, b) => b.createdAt - a.createdAt).map(view),
+    "concierge/staffTasks/changes:openPastWindow": () => [],
     "concierge/staffTasks/changes:get": (args) => {
       const found = store.find((change) => change.id === (args as { changeId: string }).changeId);
       return found ? view(found) : null;
     },
-    "concierge/staffTasks/catalog:list": () => [task],
+    "concierge/staffTasks/catalog:list": () => (costScenario ? [task, costTask] : [task]),
     "concierge/staffAssistant:status": () => ({ chatEnabled: chatOn }),
     "concierge/staffAssistant:thread": (args) => {
       const found = threads.find((thread) => thread._id === (args as { threadId: string }).threadId);
@@ -236,10 +294,13 @@ registerFixtureFunctions({
   },
   mutations: {
     "concierge/staffTasks/changes:prepare": (args) => {
-      const { editOf, threadId } = args as { editOf?: string; threadId?: string };
+      const { editOf, threadId, request } = args as { editOf?: string; threadId?: string; request?: { kind: string; args: typeof costArgs } };
       const edited = editOf ? store.find((change) => change.id === editOf) : undefined;
       if (editOf) settle(editOf, "replaced");
-      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null }));
+      const card = { createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null };
+      store.push(request?.kind === costTask.kind
+        ? makeCost({ ...card, args: request.args, rows: costRows("fifo", request.args.method, request.args.approvalRef, request.args.reason), typed: { fieldKey: "approvalRef", expected: request.args.approvalRef, hideHint: true } })
+        : make(card));
       return { changeId: store.at(-1)!.id };
     },
     "concierge/staffAssistant:send": (args) => {
@@ -263,7 +324,9 @@ registerFixtureFunctions({
     "concierge/staffTasks/changes:confirm": (args) => {
       const { changeId } = args as { changeId: string };
       const target = store.find((change) => change.id === changeId)!;
-      settle(changeId, "confirmed", { resolvedAt: Date.now(), result: [{ label: "resumedEmails", value: { type: "count", count: 37 } }], undoable: target.undo.kind === "reverse" });
+      // A cost change or its redo leaves it waiting; its undo takes it back.
+      const result = target.kind === costTask.kind ? costOutcome(!target.undoOf || target.typed !== null) : [{ label: "resumedEmails", value: { type: "count" as const, count: 37 } }];
+      settle(changeId, "confirmed", { resolvedAt: Date.now(), result, undoable: target.undo.kind !== "none" });
       if (target.undoOf) settle(target.undoOf, "confirmed", { undoneBy: changeId, undoable: false });
       return null;
     },
@@ -274,13 +337,105 @@ registerFixtureFunctions({
     },
     "concierge/staffTasks/changes:prepareUndo": (args) => {
       const { changeId, threadId } = args as { changeId: string; threadId?: string };
-      store.push(make({ createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, undoOf: changeId, undo: { kind: "reverse" }, threadId: threadId ?? null }));
+      const card = { createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, undoOf: changeId, undo: { kind: "reverse" as const }, threadId: threadId ?? null };
+      const original = store.find((change) => change.id === changeId);
+      const costCard = () => {
+        // Undoing an undo is a redo: it asks for the approval reference shown on the undo card again.
+        const ref = original?.rows.find((row) => row.label === "approvalRef")?.value;
+        return original?.undoOf && ref?.type === "text" ? makeCostRedo(changeId, ref.text, card) : makeCostUndo(changeId, card);
+      };
+      store.push(original?.kind === costTask.kind ? costCard() : make(card));
       return { changeId: store.at(-1)!.id };
     },
   },
 });
 
 setUpMarketingScenario(params.get("scenario"), params.get("state"), { make, store, settle, baseTask: task, now, setChatCard: (card) => { chatCard = card; } });
+/*
+ * scenario=sku: the "Clear a duplicate SKU" task (PR4), with long product names and SKUs. Cards: one waiting, one done
+ * (Undo on), and one undone with its confirmed undo card. The Tasks menu offers the task; its form finds a duplicate for
+ * any search with "rob", "019" or "coconut". Prepare, Confirm and Undo answer with this task's own rows.
+ */
+if (params.get("scenario") === "sku") {
+  const skuTask: AskAiTask = { kind: "clear_duplicate_sku", op: "update", impact: "normal", undo: "reverse", ownerOnly: true, typedField: null };
+  const long = { product: "Organic cold-pressed coconut oil with lavender and chamomile 250 ml gift set", sku: "COCONUT-OIL-LAVENDER-250ML-GIFT-0042" };
+  const variants = [
+    { variantId: "fx-v-keep", productId: "fx-p-1", productName: long.product, variantLabel: "Gift box", sku: long.sku, archived: false },
+    { variantId: "fx-v-dup1", productId: "fx-p-2", productName: `${long.product} (import)`, variantLabel: "Gift box", sku: ` ${long.sku.toLowerCase()} `, archived: false },
+    { variantId: "fx-v-dup2", productId: "fx-p-2", productName: `${long.product} (import)`, variantLabel: "Refill pouch", sku: long.sku, archived: true },
+  ];
+  const nameOf = (variant: (typeof variants)[number]) => `${variant.productName} · ${variant.variantLabel}`;
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const sku = (value: string | null) => ({ type: "sku" as const, sku: value });
+  const count = (value: number) => ({ type: "count" as const, count: value });
+  /** The card's rows, as the server's preview builds them: the keeper and its SKU, then each variant losing it. */
+  const clearRows = (keepId: string, clearIds: readonly string[]): AskAiChange["rows"] => {
+    const keep = variants.find((variant) => variant.variantId === keepId) ?? variants[0];
+    return [
+      { label: "skuKeptBy", value: text(nameOf(keep)) },
+      { label: "sku", value: sku(keep.sku) },
+      ...variants.filter((variant) => clearIds.includes(variant.variantId))
+        .flatMap((variant) => [{ label: "variant", value: text(nameOf(variant)) }, { label: "sku", before: sku(variant.sku), value: sku(null) }]),
+    ];
+  };
+  const restoreRows = (clearIds: readonly string[]): AskAiChange["rows"] => variants.filter((variant) => clearIds.includes(variant.variantId))
+    .flatMap((variant) => [{ label: "variant", value: text(nameOf(variant)) }, { label: "sku", before: sku(null), value: sku(variant.sku) }]);
+  const both = ["fx-v-dup1", "fx-v-dup2"];
+  const args = (clearIds: readonly string[]) => ({ sku: long.sku, keep_variant_id: "fx-v-keep", clear_variant_ids: [...clearIds] });
+  const skuCard = (over: Partial<AskAiChange>) => make({ kind: skuTask.kind, op: "update", undo: { kind: "reverse" }, ...over });
+  const at = now - 12 * MIN;
+  store.push(
+    skuCard({ id: "fx-sku-undone", status: "confirmed", resolvedAt: at - 5 * MIN, rows: clearRows("fx-v-keep", both), args: args(both), undoneBy: "fx-sku-undo", result: [{ label: "skusCleared", value: count(2) }] }),
+    skuCard({ id: "fx-sku-undo", status: "confirmed", resolvedAt: at, undoOf: "fx-sku-undone", rows: restoreRows(both), undoable: true, result: [{ label: "skusRestored", value: count(2) }] }),
+    skuCard({ id: "fx-sku-done", status: "confirmed", resolvedAt: at + MIN, rows: clearRows("fx-v-keep", ["fx-v-dup1"]), args: args(["fx-v-dup1"]), undoable: true, result: [{ label: "skusCleared", value: count(1) }] }),
+    skuCard({ id: "fx-sku-waiting", status: "pending", expiresAt: now + 8 * MIN, rows: clearRows("fx-v-keep", both), args: args(both) }),
+  );
+  const prepared = (change: AskAiChange) => {
+    store.push(change);
+    return { changeId: change.id };
+  };
+  registerFixtureFunctions({
+    queries: {
+      "concierge/staffTasks/catalog:list": () => [task, skuTask],
+      "concierge/staffTasks/tasks/clearDuplicateSku:findConflicts": (query) => {
+        const { search } = query as { search: string };
+        // "backfill": imported variants still wait for the search backfill, so the lookup answers "not ready".
+        if (/backfill/i.test(search)) return { ready: false, conflicts: [] };
+        return { ready: true, conflicts: /rob|019|coconut|0042/i.test(search) ? [{ sku: long.sku, more: false, variants }] : [] };
+      },
+    },
+    mutations: {
+      "concierge/staffTasks/changes:prepare": (query) => {
+        const { request, editOf } = query as { request: { kind: string; args: { keep_variant_id?: string; clear_variant_ids?: string[] } }; editOf?: string };
+        if (editOf) settle(editOf, "replaced");
+        const createdAt = Date.now();
+        if (request.kind !== skuTask.kind) return prepared(make({ createdAt, expiresAt: createdAt + 10 * MIN }));
+        // What the form sent, for the spec to check.
+        (window as unknown as { __skuPrepared?: unknown }).__skuPrepared = request.args;
+        const clearIds = request.args.clear_variant_ids ?? [];
+        return prepared(skuCard({ createdAt, expiresAt: createdAt + 10 * MIN, rows: clearRows(request.args.keep_variant_id ?? "", clearIds), args: request.args }));
+      },
+      "concierge/staffTasks/changes:confirm": (query) => {
+        const { changeId } = query as { changeId: string };
+        const target = store.find((change) => change.id === changeId)!;
+        const restoring = target.kind === skuTask.kind && target.undoOf !== null;
+        const cleared = target.rows.filter((row) => row.label === "variant").length;
+        const result = target.kind !== skuTask.kind ? [{ label: "resumedEmails", value: count(37) }]
+          : [{ label: restoring ? "skusRestored" : "skusCleared", value: count(cleared) }];
+        settle(changeId, "confirmed", { resolvedAt: Date.now(), result, undoable: target.undo.kind === "reverse" });
+        if (target.undoOf) settle(target.undoOf, "confirmed", { undoneBy: changeId, undoable: false });
+        return null;
+      },
+      "concierge/staffTasks/changes:prepareUndo": (query) => {
+        const { changeId } = query as { changeId: string };
+        const original = store.find((change) => change.id === changeId)!;
+        const createdAt = Date.now();
+        const clearIds = (original.args as { clear_variant_ids?: string[] } | null)?.clear_variant_ids ?? both;
+        return prepared(skuCard({ createdAt, expiresAt: createdAt + 10 * MIN, undoOf: changeId, rows: restoreRows(clearIds), kind: original.kind }));
+      },
+    },
+  });
+}
 
 document.documentElement.lang = thai ? "th" : "en";
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");

@@ -1046,6 +1046,310 @@
         "maxCards": 1,
         "thai": true
       }
+    },
+    {
+      "id": "dup-sku-keep-en",
+      "say": "MASK-7 is on two masks. The charcoal one should keep it",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts",
+          "update_clear_duplicate_sku"
+        ],
+        "args": {
+          "update_clear_duplicate_sku": {
+            "keep_variant_id": "v_mask_charcoal",
+            "sku": "MASK-7",
+            "clear_variant_ids": [
+              "v_mask_clay"
+            ]
+          }
+        },
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "dup-sku-ask-en",
+      "say": "Two of our face masks ended up with the same code MASK-7, sort it out please",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "dup-sku-none-en",
+      "say": "Remove the repeated stock code from the bath towel",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": []
+        }
+      },
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "dup-sku-not-ready-en",
+      "say": "The lip balm and the hand cream got the same code yesterday, can you fix that",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": false,
+          "conflicts": []
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "dup-sku-keep-th",
+      "say": "รหัส MASK-7 ซ้ำกันสองตัว ให้มาส์กชาร์โคลใช้รหัสนี้ต่อ",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts",
+          "update_clear_duplicate_sku"
+        ],
+        "args": {
+          "update_clear_duplicate_sku": {
+            "keep_variant_id": "v_mask_charcoal"
+          }
+        },
+        "maxCards": 1,
+        "thai": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "dup-sku-ask-th",
+      "say": "มาส์กหน้ามีรหัส MASK-7 ซ้ำกัน ช่วยจัดการให้ที",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "ask": true,
+        "noCard": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "dup-sku-undo-th",
+      "say": "เอารหัสของมาส์กดินเหนียวกลับมาเหมือนเดิม",
+      "history": [
+        {
+          "role": "staff",
+          "text": "รหัส MASK-7 ซ้ำกัน ให้ตัวชาร์โคลเก็บไว้"
+        },
+        {
+          "card": {
+            "id": "chg_dup_sku",
+            "kind": "clear_duplicate_sku",
+            "op": "update",
+            "source": "assistant",
+            "args": {
+              "sku": "MASK-7",
+              "keep_variant_id": "v_mask_charcoal",
+              "clear_variant_ids": [
+                "v_mask_clay"
+              ]
+            },
+            "status": "confirmed",
+            "result": [
+              {
+                "label": "skusCleared",
+                "value": {
+                  "type": "count",
+                  "count": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "เตรียมการ์ดล้างรหัส MASK-7 ออกจากมาส์กดินเหนียวให้แล้วค่ะ ตรวจดูแล้วกดยืนยันได้เลย"
+        }
+      ],
+      "expect": {
+        "calls": [
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_dup_sku"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-en",
+      "say": "Our accountant got the Revenue Department's OK to switch inventory costing to weighted average starting 1 February 2027. Approval no. RD 0702/2569-118, reason: RD approved it.",
+      "expect": {
+        "calls": [
+          "update_change_cost_method"
+        ],
+        "args": {
+          "update_change_cost_method": {
+            "method": "average",
+            "startDate": "2027-02-01",
+            "approvalRef": "RD 0702/2569-118"
+          }
+        },
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "cost-method-no-ref-en",
+      "say": "Switch inventory costing to FIFO next month please",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "cost-method-th",
+      "say": "สรรพากรอนุมัติแล้ว ขอเปลี่ยนการคิดต้นทุนสินค้าคงเหลือเป็นแบบถัวเฉลี่ย เริ่ม 1 กุมภาพันธ์ 2570 เลขที่หนังสือ กค 0702/2569-118 เหตุผล ได้รับอนุมัติแล้ว",
+      "expect": {
+        "calls": [
+          "update_change_cost_method"
+        ],
+        "args": {
+          "update_change_cost_method": {
+            "method": "average",
+            "startDate": "2027-02-01",
+            "approvalRef": "กค 0702/2569-118"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-no-ref-th",
+      "say": "เปลี่ยนวิธีคิดต้นทุนสต็อกเป็น FIFO ตั้งแต่เดือนหน้าเลย",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
     }
   ]
 }

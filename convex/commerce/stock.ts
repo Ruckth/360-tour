@@ -14,7 +14,8 @@ import { requireBranchAccess } from '../branches/model';
 import { budgetPage } from '../lib/readBudget';
 import { reorderAlert } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
-import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
+import { catalogueFields, recordCatalogueEdit, SKU_REPAIR_ACTOR } from './private/adjustments';
+import { clearDuplicateSku } from './private/skuRepair';
 import {
   canReadStockCost, listBranchStockGrants, purchasingPolicyPatch, readPolicyForSave, readStockAccess, requireStockAccess, sellModeOf, writeStockPolicy,
   type StockPermission,
@@ -836,33 +837,11 @@ export const clearConflictingSku = internalMutation({
     expectedSku: v.string(), expectedProductRevision: v.number(),
   },
   returns: v.null(),
+  // The same helper as Ask AI's "Clear a duplicate SKU" card, as the system actor with the edit log's own keys.
   handler: async (ctx, { variantId, keepVariantId, expectedSku, expectedProductRevision }) => {
-    const [variant, keep] = await Promise.all([
-      stockRead(ctx, () => ctx.db.get(variantId)), stockRead(ctx, () => ctx.db.get(keepVariantId)),
-    ]);
-    if (!variant || !variant.sku || variant.sku !== expectedSku || !keep?.sku || variantId === keepVariantId ||
-        normalizeStockSku(variant.sku) !== normalizeStockSku(keep.sku)) {
-      stockError('STOCK_SKU_CONFLICT_CHANGED', 'Review both variants and their current SKUs before clearing the duplicate.');
-    }
-    const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
-    if (!product || product.revision !== expectedProductRevision) {
-      stockError('STALE_STOCK_PRODUCT', 'Review the current product revision before clearing its duplicate SKU.');
-    }
-    await recordSkuRepairEdit(ctx, { targetType: 'product', targetId: product._id }, product.revision, {
-      before: {}, after: {},
-      apply: async ({ revisionAfter }) => {
-        await ctx.db.patch(product._id, { revision: revisionAfter });
-        return [];
-      },
-    });
-    await recordSkuRepairEdit(ctx, { targetType: 'variant', targetId: variantId }, variant.revision, {
-      ...await catalogueFields(variant, { sku: undefined }),
-      apply: async ({ revisionAfter }) => {
-        const search = stockSearchFields(product, { ...variant, sku: undefined });
-        await ctx.db.patch(variantId, { sku: undefined, ...search, revision: revisionAfter });
-        return [];
-      },
-    });
+    await clearDuplicateSku(ctx, SKU_REPAIR_ACTOR, {
+      keepVariantId, clearVariantIds: [variantId], expected: [{ variantId, sku: expectedSku, productRevision: expectedProductRevision }],
+    }, { undo: false });
     return null;
   },
 });

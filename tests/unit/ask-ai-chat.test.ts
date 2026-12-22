@@ -48,6 +48,7 @@ vi.mock("convex/react", () => ({
     if (name.endsWith("staffAssistant:status")) return mocks.chatEnabled === undefined ? undefined : { chatEnabled: mocks.chatEnabled };
     if (name.endsWith("staffAssistant:thread")) return mocks.threadById[args.threadId] ?? null;
     if (name.endsWith(":get")) return undefined;
+    if (name.endsWith(":openPastWindow")) return [];
     return [task];
   },
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
@@ -136,7 +137,7 @@ describe("the chat", () => {
     expect(button("Resume the emails waiting after maintenance")).toBeTruthy();
     expect(button("Undo my last change")).toBeTruthy();
     expect(box()).toBeTruthy();
-    expect(text()).toContain("AI can make mistakes. Nothing changes until you confirm, and you can undo it.");
+    expect(text()).toContain("AI can make mistakes. Check the card before you confirm.");
     expect(button("Chats")).toBeTruthy();
     expect(button("New chat")?.disabled).toBe(true);
     expect(button("Tasks")).toBeTruthy();
