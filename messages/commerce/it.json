@@ -2196,6 +2196,7 @@
           "progress": "{entered} di {total} contati · {changed} diversi",
           "lots": "Conta questi per lotto:",
           "lotsLead": "Un responsabile dello stock conta questi per lotto:",
+          "checking": "Controllo dei conteggi aperti…",
           "inRound": "Nel conteggio aperto “{scope}”: contali lì",
           "openRound": "Apri quel conteggio",
           "stale": "Lo stock è cambiato mentre contavi. Usa il nuovo saldo qui sopra, poi registra.",

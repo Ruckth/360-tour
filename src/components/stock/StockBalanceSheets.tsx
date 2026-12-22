@@ -32,7 +32,7 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { CheckingLines, OpenCountCallout, useFocusWhenChecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -114,7 +114,7 @@ export function StockCountSheet({
     Object.fromEntries(openedItems.map((item) => [item.variantId, ""])),
   );
   // Items an open round holds are left out before the sheet is cut to the lines one post takes.
-  const { round, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => (counts[variantId] ?? "").trim() !== "");
+  const { round, checking, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => (counts[variantId] ?? "").trim() !== "");
   const [reason, setReason] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const secondTap = useSecondTapGuard();
@@ -122,6 +122,8 @@ export function StockCountSheet({
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const firstField = () => document.getElementById(`count-qty-${countableItems[0]?.variantId}`);
+  const holdFocus = useFocusWhenChecked(checking, firstField);
 
   const dirty = Object.values(counts).some((val) => val.trim() !== "") || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
@@ -354,7 +356,8 @@ export function StockCountSheet({
       wide={useCompactGrid}
       onClose={requestClose}
       onOpenAutoFocus={(event) => {
-        const first = document.getElementById(`count-qty-${countableItems[0]?.variantId}`);
+        if (holdFocus(event)) return;
+        const first = firstField();
         if (!first) return;
         event.preventDefault();
         first.focus();
@@ -438,6 +441,8 @@ export function StockCountSheet({
 
           {countableItems.length > 0 ? (
             <>
+              <div className={cn("relative", checking && "invisible")}>
+              {checking ? <CheckingLines /> : null}
               {useCompactGrid ? (
                 <div className="overflow-hidden rounded-lg border border-border">
                   <table role="table" className="block w-full text-left text-sm sm:table">
@@ -550,7 +555,7 @@ export function StockCountSheet({
                               {item.sku ? ` · ${item.sku}` : ""}
                             </p>
                           </div>
-                          <span className="font-mono text-xs text-muted-foreground">
+                          <span className="w-full text-right font-mono text-xs text-muted-foreground">
                             <span>{showExpected ? "Expected: " : t("blind")}</span>
                             <strong className="text-foreground">{showExpected ? reviewed.onHand : "\u00a0"}</strong>
                             {showExpected && isLineStale && live ? (
@@ -581,11 +586,12 @@ export function StockCountSheet({
                           {/* Its own line, there before it has anything to say, so showing it moves nothing. */}
                           <div className={cn("flex w-full flex-wrap items-center justify-end gap-2", !(showExpected && delta !== null) && "invisible")}>
                             <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                              {showExpected && delta !== null
-                                ? `${reviewed.onHand} → ${parsedValue}${item.needsRecount ? " · Clears Needs recount" : ""}`
-                                : "—"}
+                              {showExpected && delta !== null ? `${reviewed.onHand} → ${parsedValue}` : "—"}
                             </span>
                             <VarianceBadge delta={showExpected ? delta : null} />
+                            {item.needsRecount ? (
+                              <span className="w-full text-right text-xs text-muted-foreground">Clears Needs recount</span>
+                            ) : null}
                           </div>
                         </div>
                       </li>
@@ -593,6 +599,7 @@ export function StockCountSheet({
                   })}
                 </ul>
               )}
+              </div>
 
               {showReason ? (
                 <ReasonField

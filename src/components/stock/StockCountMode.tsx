@@ -26,7 +26,7 @@ import {
   STOCK_MAX_LINES,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { CheckingLines, OpenCountCallout, useFocusWhenChecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { formatNumber } from "@/shared/format";
@@ -101,7 +101,7 @@ export function StockCountMode({
   // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
   const [counts, setCounts] = useState<Record<string, string | null>>({});
   // Items an open round holds are left out before the count is cut to the lines one post takes.
-  const { round, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => Boolean(counts[variantId]?.trim()));
+  const { round, checking, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => Boolean(counts[variantId]?.trim()));
   const index = Math.max(0, Math.min(openedIndex, countableItems.length - 1));
   const secondTap = useSecondTapGuard();
   const [reason, setReason] = useState("");
@@ -112,6 +112,7 @@ export function StockCountMode({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const currentItem = countableItems[index];
+  const holdFocus = useFocusWhenChecked(checking, () => inputRef.current);
 
   useEffect(() => {
     if (step === "counting") {
@@ -202,11 +203,9 @@ export function StockCountMode({
     if (currentItem) setSeen((current) => new Set(current).add(currentItem.variantId));
   }
 
-  /** The summary's Post button sits where Summary was: a double tap must not post what it has only just shown. */
+  /** The summary's Post button sits where Summary was: the second tap of a double tap must not post. */
   function showSummary() {
-    if (blindCount && enteredLines.some((entry) => entry.quantity !== reviewedByVariant[entry.variantId].onHand)) {
-      secondTap.arm();
-    }
+    secondTap.arm();
     setStep("summary");
   }
 
@@ -368,6 +367,7 @@ export function StockCountMode({
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent
         showCloseButton={false}
+        onOpenAutoFocus={holdFocus}
         className="fixed inset-0 top-0 left-0 z-50 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none max-md:inset-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
       >
         <DialogDescription className="sr-only">
@@ -437,7 +437,8 @@ export function StockCountMode({
         </div>
 
         {step === "counting" && currentItem && currentReviewed ? (
-          <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6">
+          <div className={cn("relative flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6", checking && "invisible")}>
+            {checking ? <CheckingLines /> : null}
             <div className="mx-auto grid w-full max-w-md gap-5">
               {round ? <OpenCountCallout round={round} items={inRound} /> : null}
               {moreWaiting}

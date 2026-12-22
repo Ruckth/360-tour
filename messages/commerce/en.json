@@ -2196,6 +2196,7 @@
           "progress": "{entered} of {total} counted · {changed} differ",
           "lots": "Count these by lot:",
           "lotsLead": "A stock lead counts these by lot:",
+          "checking": "Checking open counts…",
           "inRound": "In the open count “{scope}”: count them there",
           "openRound": "Open that count",
           "stale": "Stock changed while you counted. Use the new balance above, then post.",

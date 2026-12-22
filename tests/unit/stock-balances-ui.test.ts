@@ -925,6 +925,31 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(fields()).toEqual([...ids(5, 53), "count-qty-flag_54"]);
   });
 
+  it("keeps the lines unseen until the open-count lookup answers, and shows them when it fails", async () => {
+    mockConvex.queries.mockImplementation(() => ({}));
+    await countSheet(flagged(2));
+    expect(field("count-qty-flag_0").closest(".invisible")).not.toBeNull();
+    mockConvex.queries.mockImplementation((requests) => Object.fromEntries(Object.keys(requests).map((key) => [key, new Error("Server Error")])));
+    await countSheet(flagged(2));
+    expect(field("count-qty-flag_0").closest(".invisible")).toBeNull();
+  });
+
+  it("ignores the second tap of a double tap on Summary, when everything matches too", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockResolvedValue("op_1");
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    const items = flagged(1);
+    await act(async () => root.render(wrap(createElement(StockCountMode, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    await typeInto("count-mode-input", "8");
+    await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Summary")!.click());
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    pause();
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(1);
+  });
+
   it("asks about the open count with two live reads at most, however many items it is given", async () => {
     await countSheet(flagged(260));
     const asked = mockConvex.queries.mock.calls.flatMap(([requests]) => Object.values(requests))
@@ -1024,6 +1049,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     await act(async () => button("Review (1)")!.click());
     expect(document.body.textContent).toContain("2 not counted stay flagged");
     mockConvex.query.mockImplementation((_name, args) => ({ requiresReason: false, lines: preview(args).lines.map((line) => ({ ...line, before: 4731 })) }));
+    pause();
     await submitForm();
     expect(document.body.textContent).toContain("No answer came back, so it may have posted.");
     mockConvex.queries.mockImplementation(openCount(null, () => new Error("Not enough stock")));

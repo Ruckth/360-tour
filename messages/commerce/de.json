@@ -2196,6 +2196,7 @@
           "progress": "{entered} von {total} gezählt · {changed} abweichend",
           "lots": "Diese nach Charge zählen:",
           "lotsLead": "Diese zählt eine Lagerleitung nach Charge:",
+          "checking": "Offene Zählungen werden geprüft…",
           "inRound": "In der offenen Zählung „{scope}“: bitte dort zählen",
           "openRound": "Zählung öffnen",
           "stale": "Der Bestand hat sich beim Zählen geändert. Übernimm oben den neuen Bestand und buche dann.",

@@ -2,10 +2,11 @@ import { useQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { ButtonLink } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { countsToReviewHref } from "./job-links";
 import { STOCK_MAX_LINES } from "./stock-format";
 import type { BalanceRow } from "./StockBalanceRow";
@@ -65,11 +66,44 @@ export function useQuickCountLines(branchId: Id<"branches">, items: readonly Bal
   const lines = fixed ?? fits;
   return {
     round,
+    /** The first answer isn't in, so which lines these are isn't known yet: nobody may type on them. */
+    checking: !fixed && loading,
     inRound: items.filter((item) => held.has(item.variantId)),
     countableItems: lines.filter((item) => !held.has(item.variantId) || typed(item.variantId)),
     /** What didn't fit, for the next count. */
     rest: items.filter((item) => !held.has(item.variantId) && !lines.includes(item)),
   };
+}
+
+/**
+ * While the lines can't be typed on, the dialog holds the focus; when they can, the first box takes it, unless the
+ * person has put it somewhere else. Call the result from `onOpenAutoFocus`: true means it was handled.
+ */
+export function useFocusWhenChecked(checking: boolean, first: () => HTMLElement | null) {
+  const holder = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (checking || !holder.current) return;
+    if (document.activeElement === holder.current || document.activeElement === document.body) first()?.focus();
+    holder.current = null;
+  });
+  return (event: Event) => {
+    if (!checking) return false;
+    event.preventDefault();
+    holder.current = event.currentTarget as HTMLElement;
+    holder.current.focus();
+    return true;
+  };
+}
+
+/** Said over the lines' place, which is kept invisible (`relative invisible`) until the first answer. */
+export function CheckingLines() {
+  const t = useTranslations("Commerce.stock.balances.count");
+  return (
+    <p role="status" className="visible absolute inset-x-0 top-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+      <Spinner label={t("checking")} />
+      <span aria-hidden>{t("checking")}</span>
+    </p>
+  );
 }
 
 export function OpenCountCallout({ round, items }: { round: OpenRound; items: readonly BalanceRow[] }) {

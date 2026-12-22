@@ -2196,6 +2196,7 @@
           "progress": "{entered} sur {total} comptés · {changed} avec écart",
           "lots": "Comptez ceux-ci par lot :",
           "lotsLead": "Un responsable du stock compte ceux-ci par lot :",
+          "checking": "Vérification des inventaires en cours…",
           "inRound": "Dans le comptage ouvert « {scope} » : comptez-les là-bas",
           "openRound": "Ouvrir ce comptage",
           "stale": "Le stock a changé pendant le comptage. Utilisez le nouveau solde ci-dessus, puis validez.",
