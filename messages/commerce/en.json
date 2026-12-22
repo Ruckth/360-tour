@@ -964,7 +964,10 @@
         "requestsToApprove": "{count, plural, one {{total} request to approve} other {{total} requests to approve}}",
         "requestsToOrder": "{count, plural, one {{total} approved request to order} other {{total} approved requests to order}}",
         "heldDeliveries": "{count, plural, one {{total} held delivery to settle} other {{total} held deliveries to settle}}",
-        "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}"
+        "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}",
+        "label": "Stock to do",
+        "lowStockUnknown": "Low stock",
+        "deliveriesDueTheirs": "{count, plural, one {{total} delivery due, for another receiver} other {{total} deliveries due, for another receiver}}"
       },
       "states": {
         "needsRecount": "Needs recount"
@@ -2499,6 +2502,16 @@
           "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
           "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}"
         }
+      },
+      "search": {
+        "heading": "Stock",
+        "onHand": "{count} on hand",
+        "onOrder": "{count} on order",
+        "failed": "Stock search didn’t load."
+      },
+      "recount": {
+        "loading": "Loading count…",
+        "failed": "The count didn’t load. Try again."
       }
     },
     "calendar": {
@@ -2647,6 +2660,21 @@
           "title": "Change the stock cost method",
           "description": "After Revenue Department approval, move to FIFO or weighted average from the 1st of a coming month.",
           "domain": "Stock"
+        },
+        "request_stock": {
+          "title": "Request stock",
+          "description": "One item, sent for approval. It orders nothing.",
+          "domain": "Stock"
+        },
+        "set_reorder_point": {
+          "title": "Set a reorder point",
+          "description": "At or below it, the item shows as low on stock.",
+          "domain": "Stock"
+        },
+        "draft_transfer": {
+          "title": "Draft a transfer",
+          "description": "A draft only. Stock moves when someone sends it.",
+          "domain": "Stock"
         }
       },
       "forms": {
@@ -2725,6 +2753,18 @@
           "reason": "Reason",
           "reasonPlaceholder": "e.g. Approved to move to weighted average",
           "choose": "Choose…"
+        },
+        "stock": {
+          "chooseBranch": "Choose a branch",
+          "needs": {
+            "requester": "You need the stock requester role at this branch.",
+            "lead": "You need the stock lead role at this branch."
+          },
+          "searchPlaceholder": "Name or SKU",
+          "pick": "Pick the item",
+          "none": "No item matches.",
+          "change": "Change",
+          "onHand": "{count} on hand"
         }
       },
       "ops": {
@@ -2771,7 +2811,21 @@
         "costChange": "Method change",
         "cancelsChangeTo": "Cancels the change to",
         "plannedStart": "Was to start on",
-        "staysOn": "Stays on"
+        "staysOn": "Stays on",
+        "stockBranch": "Branch",
+        "stockItem": "Item",
+        "requestedUnits": "Units",
+        "needBy": "Needed by",
+        "requestNote": "Note",
+        "requestGoes": "Goes to",
+        "stockRequest": "Request",
+        "requestState": "Request status",
+        "reorderPoint": "Reorder point",
+        "transferFrom": "From branch",
+        "transferTo": "To branch",
+        "transferUnits": "Units",
+        "transferState": "Transfer status",
+        "transferDraft": "Transfer"
       },
       "values": {
         "none": "none",
@@ -2810,7 +2864,12 @@
           "spaMenu": "Spa menu",
           "noPublishRight": "Your Marketing access saves drafts only",
           "villaHidden": "The villa isn’t on the website yet",
-          "ended": "Ended"
+          "ended": "Ended",
+          "noOtherApprover": "No other approver yet",
+          "forApproval": "A stock approver",
+          "awaitingApproval": "Waiting for approval",
+          "draftNotSent": "Draft, not sent",
+          "cancelled": "Cancelled"
         }
       },
       "badges": {
@@ -2894,7 +2953,10 @@
           "create_coupon": "Undo archives it (its code stays reserved), or pauses it if already used",
           "change_coupon": "Undo puts it back while nobody has changed it since",
           "record_ad_spend": "Undo deletes this spend entry",
-          "make_tracking_link": "Undo available for 10 min, until someone opens the link"
+          "make_tracking_link": "Undo available for 10 min, until someone opens the link",
+          "request_stock": "Undo takes it back while it still waits",
+          "set_reorder_point": "Undo puts it back while nobody has changed it since",
+          "draft_transfer": "Undo cancels the draft while it is unchanged"
         }
       },
       "irreversible": {
@@ -2965,7 +3027,18 @@
         "cost_change_started": "This change has already started, so it can no longer be undone.",
         "typed_not_given": "Write it in the chat yourself first. The AI only uses a value you gave it.",
         "cost_start_too_far": "A new cost method can start at most 12 months ahead. Pick a month within the next 12.",
-        "undo_chain_too_long": "This change was undone and put back too many times. Make it again by hand instead."
+        "undo_chain_too_long": "This change was undone and put back too many times. Make it again by hand instead.",
+        "reorder_point_unchanged": "The reorder point is already this number.",
+        "STOCK_FORBIDDEN": "You don’t have the stock role this needs at this branch.",
+        "ITEM_NOT_AVAILABLE": "That item is no longer active. Choose another.",
+        "ITEM_INACTIVE": "That item is no longer active. Choose another.",
+        "ITEM_NOT_FOUND": "That item is no longer active. Choose another.",
+        "STALE_REORDER_POINT": "The reorder point changed just now. Check it and try again.",
+        "INVALID_QUANTITY": "Enter a whole number of units that fits.",
+        "INVALID_STOCK_QUANTITY": "Enter a whole number of units that fits.",
+        "DATE_IN_PAST": "Choose a date from today on.",
+        "INVALID_TRANSFER_BRANCHES": "Choose two different active branches.",
+        "INVALID_TRANSFER_ITEM": "That item can’t be transferred. Choose another."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
