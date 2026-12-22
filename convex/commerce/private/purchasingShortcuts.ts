@@ -94,6 +94,9 @@ async function planExtra(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, access: Stoc
   if (target?.line) return { kind: 'blocked', code: 'STILL_DUE' };
   // Whoever adds the units issues the order's current revision, and an issuer may not receive it at this branch.
   if (access.policy.separateReceiving) return { kind: 'blocked', code: 'SELF_RECEIPT' };
+  // A live linked order takes these units when it arrives: raising their own order as well would take them twice.
+  const other = await otherHoldReplacement(ctx, hold._id);
+  if (other) return { kind: 'blocked', code: 'REPLACEMENT_EXISTS', order: other };
   if (target && ISSUED_OPEN.includes(target.order.status) && !target.order.replacesReturnId) {
     const { order } = target;
     const lines = await readOrderLines(ctx, order._id);
@@ -107,8 +110,6 @@ async function planExtra(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, access: Stoc
     }
   }
   if (!access.directOrder) return { kind: 'blocked', code: 'DIRECT_ORDER_DISABLED' };
-  const other = await otherHoldReplacement(ctx, hold._id);
-  if (other) return { kind: 'blocked', code: 'REPLACEMENT_EXISTS', order: other };
   return { kind: 'new_order', receipt: await stockRead(ctx, () => ctx.db.get(hold.receiptId)), max: remaining };
 }
 
