@@ -37,7 +37,7 @@ export function HeldLotFields({ lot, onEdit }: { lot: ReturnType<typeof useHeldL
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor={lot.expiryId}>Lot expiry (required)</Label>
-        <DatePicker id={lot.expiryId} value={lot.expiry} onValueChange={(value) => { lot.setExpiry(value); onEdit(); }} placeholder="Select expiry date" />
+        <DatePicker yearSelect id={lot.expiryId} value={lot.expiry} onValueChange={(value) => { lot.setExpiry(value); onEdit(); }} placeholder="Select expiry date" />
         <LotExpiryNotice date={lot.expiry} />
       </div>
     </div>

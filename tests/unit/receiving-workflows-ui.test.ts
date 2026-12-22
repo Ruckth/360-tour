@@ -52,8 +52,8 @@ vi.mock("@/platform/navigation", () => ({
 vi.mock("@/components/ui/date-picker", async () => {
   const { createElement: h } = await import("react");
   return {
-    DatePicker: ({ id, value, onValueChange }: { id?: string; value?: string; onValueChange: (value: string) => void }) =>
-      h("input", { id, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange(event.target.value) }),
+    DatePicker: ({ id, value, onValueChange, yearSelect }: { id?: string; value?: string; onValueChange: (value: string) => void; yearSelect?: boolean }) =>
+      h("input", { id, value: value ?? "", "data-year-list": yearSelect || undefined, onChange: (event: { target: { value: string } }) => onValueChange(event.target.value) }),
   };
 });
 vi.mock("@/components/admin/branch/branch-context", () => ({
@@ -287,6 +287,8 @@ describe("receiving sheets and queue", () => {
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
     }), thai);
     await act(async () => button(thai.Commerce.stock.purchasing.held.accept)!.click());
+    // An expiry date can be years away, so the calendar has its year list.
+    expect(document.querySelector("#hold-acc-lot-exp")?.getAttribute("data-year-list")).toBe("true");
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot")!, "L-1"));
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso()));
     expect(text()).toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);

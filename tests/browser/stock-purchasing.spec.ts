@@ -333,3 +333,16 @@ for (const [size, width, height, touch] of [["desktop", 1280, 800, false], ["tab
     });
   });
 }
+
+test("an expiry date years away: the receive sheet's calendar has a year list", async ({ page }) => {
+  await open(page, `${HUB}?tab=orders`, "receiver");
+  // On a phone the button reads "Receive".
+  await main(page).getByRole("button", { name: "Receive", exact: true }).tap();
+  await page.getByRole("dialog").getByText("Receive without PO", { exact: true }).tap();
+  await page.getByRole("button", { name: "Add delivered item", exact: true }).tap();
+  await page.getByRole("dialog").getByRole("button", { name: /^Jasmine body lotion/ }).tap();
+  await page.getByRole("button", { name: "Add 1 item" }).tap();
+  await page.getByLabel("Lot expiry date (required)").tap();
+  await expect(page.getByRole("combobox", { name: "year" })).toBeVisible();
+  expect(await sidewaysScroll(page)).toBe(0);
+});

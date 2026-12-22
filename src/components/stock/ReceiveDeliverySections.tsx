@@ -458,6 +458,7 @@ export function ReceivePurchaseOrderSection({
                           Lot expiry date (required)
                         </Label>
                         <DatePicker
+                          yearSelect
                           id={`po-lot-exp-${line._id}`}
                           value={lotExpiryByKey[line._id] ?? ""}
                           onValueChange={(val) => onLotExpiryChange(line._id, val)}
@@ -582,6 +583,7 @@ export function ReceiveDirectSection({
                   Lot expiry date (required)
                 </Label>
                 <DatePicker
+                  yearSelect
                   id={expId}
                   value={lotExpiryByKey[line.variantId] ?? ""}
                   onValueChange={(val) => onLotExpiryChange(line.variantId, val)}
