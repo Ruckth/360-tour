@@ -133,6 +133,8 @@ export function StockActivityView() {
   }, [rawSelectedVariant, resolvedInitialVariants]);
 
   const staff = useDebounced(actorFilter.trim());
+  // A name typed but not searched yet: an empty list says nothing about it.
+  const staffAhead = actorFilter.trim() !== staff;
   const queryArgs = useMemo(() => {
     if (!branch || !mayRead) return "skip" as const;
     const from = fromDate ? resortMidnight(fromDate) : undefined;
@@ -313,7 +315,7 @@ export function StockActivityView() {
               <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading stock movements" rows={6} />
-            ) : movements.length === 0 && looking ? (
+            ) : movements.length === 0 && (looking || staffAhead) ? (
               <SkeletonRows label={t("looking")} rows={3} />
             ) : movements.length === 0 ? (
               <EmptyState compact

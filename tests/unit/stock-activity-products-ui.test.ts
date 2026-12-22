@@ -256,6 +256,16 @@ describe("Activity", () => {
     expect(mock.loadMore).toHaveBeenCalledTimes(steps + 1);
   }, 30_000);
 
+  it("says it is looking, not that nothing was found, while a typed name has yet to be searched", async () => {
+    await show([], true);
+    expect(text()).toContain("No movements match these filters.");
+    await click(button("Staff")!);
+    await type(document.querySelector<HTMLInputElement>('input[aria-label="Staff name or email"]')!, "des");
+    expect(text()).not.toContain("No movements match these filters.");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(text()).toContain("No movements match these filters.");
+  });
+
   it("stops by itself once the page is full", async () => {
     await show([], true, "CanLoadMore");
     await click(button("Staff")!);

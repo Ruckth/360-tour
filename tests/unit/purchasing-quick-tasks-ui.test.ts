@@ -124,6 +124,28 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe("a reference being typed", () => {
+  const paused = () => act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+  const at = async (search: string) => {
+    nav.search = new URLSearchParams(search);
+    await render(createElement(StockPurchasingHubView));
+  };
+
+  it.each([
+    ["a purchase reference", "tab=orders&reference=PO-9", "No matching purchase documents at Koh Samui."],
+    ["a receipt reference", "tab=receipts&receiptReference=GR-9", "No receipts match this reference."],
+  ])("does not call %s not found before it has been searched", async (_, search, nothing) => {
+    signIn({ buyer: true });
+    query(api.commerce.purchasing.purchaseReference, { requests: [], orders: [] });
+    await at(search);
+    expect(text()).toContain(nothing);
+    await at(`${search}0`);
+    expect(text()).not.toContain(nothing);
+    await paused();
+    expect(text()).toContain(nothing);
+  });
+});
+
 describe("receive from the order row", () => {
   it("fills in what is due, names the units on the button and stays on the list", async () => {
     signIn({ receiver: true });
