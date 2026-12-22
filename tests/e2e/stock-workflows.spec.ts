@@ -108,7 +108,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await form.getByLabel('Accepted now').fill('5');
   await form.getByLabel('Delivery reference / invoice #').fill(`SLIP-${token}`);
   await expect(form.getByLabel('Lot code (required for accepted units)')).toBeVisible();
-  await form.getByRole('button', { name: /Post receipt.*5 units accepted/ }).click();
+  await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form.getByText(`Enter a lot code for ${name}.`)).toBeVisible();
   await expect(form.getByLabel('Accepted now')).toHaveValue('5');
   await form.getByLabel('Lot code (required for accepted units)').fill(`LOT-${token}`);
@@ -118,7 +118,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   const expiryDay = page.locator(`[data-day="${expires}"] button`);
   if (!await expiryDay.isVisible()) await page.getByRole('button', { name: /next month/i }).click();
   await expiryDay.click();
-  await form.getByRole('button', { name: /Post receipt.*5 units accepted/ }).click();
+  await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form).toBeHidden();
   await expect(page.locator('[aria-label="Receipt quantities"]')).toHaveText('Accepted5Rejected0Order due now2');
   await page.getByRole('link', { name: 'Stock movement', exact: true }).click();
@@ -222,7 +222,7 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
     return url.pathname === '/admin/stock/purchasing' && !url.searchParams.has('new') && !url.searchParams.has('variants');
   }).toBe(true);
 
-  await requestDialog.getByRole('button', { name: 'Save & submit for approval', exact: true }).click();
+  await requestDialog.getByRole('button', { name: 'Submit request', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/stock\/purchasing\/requests\//);
   await expect(page.getByText(name)).toBeVisible();
 

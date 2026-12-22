@@ -1,0 +1,203 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createTranslator } from "use-intl";
+import { locales } from "../../src/i18n/routing";
+import type { StockPerson } from "../support/stock-people";
+
+/*
+ * Stock › Purchasing on a phone, by taps: each job starts at its list row and ends on the button that names the change,
+ * on the app's own server functions (stock-fixture.tsx).
+ */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+type StockWindow = { stockFixture: { as: (person: StockPerson, href?: string) => void } };
+const HUB = "/admin/stock/purchasing";
+
+test.setTimeout(120_000);
+const errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors.length = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+});
+test.afterEach(() => { expect(errors).toEqual([]); });
+
+async function open(page: Page, path: string, as: StockPerson) {
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path, as })}`);
+  // The first page of a run also waits for the dev server to build the fixture.
+  await page.locator(`[data-signed-in=${as}]`).waitFor({ timeout: 90_000 });
+}
+async function switchTo(page: Page, person: StockPerson, href: string) {
+  await page.evaluate(([person, href]) => (window as unknown as StockWindow).stockFixture.as(person, href), [person, href] as const);
+  await expect(page.locator(`[data-signed-in=${person}]`)).toBeVisible();
+}
+const main = (page: Page) => page.locator("main");
+/** Every page part keeps its own live region, so the toast is found by its words. */
+const expectToast = (page: Page, text: string | RegExp) => expect(page.getByTestId("toast").filter({ hasText: text })).toBeVisible();
+const shot = async (page: Page, name: string) => {
+  if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/${name}.png` });
+};
+const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** The sheet's last button: its words fit inside it, it is tall enough to tap, and the sheet has no sideways scroll. */
+async function lastButton(page: Page, name: string | RegExp) {
+  const button = page.getByRole("dialog").getByRole("button", { name, exact: true });
+  await expect(button).toBeVisible();
+  const fit = await button.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return { spill: el.scrollWidth - el.clientWidth, height: box.height, inside: box.left >= 0 && box.right <= innerWidth };
+  });
+  expect(fit).toEqual({ spill: 0, height: expect.any(Number), inside: true });
+  expect(fit.height).toBeGreaterThanOrEqual(44);
+  return button;
+}
+/** On hand of an item, from its Balances row. */
+async function expectOnHand(page: Page, search: string, sku: string, onHand: string) {
+  await switchTo(page, "lead", "/admin/stock/balances");
+  await page.getByLabel("Search catalog by name or SKU").fill(search);
+  await expect(page.getByRole("row").filter({ hasText: sku })).toContainText(onHand);
+}
+
+test("receive: the row's button opens what is due, and one more tap puts 48 units into stock", async ({ page }) => {
+  await open(page, `${HUB}?tab=orders&orderFilter=due`, "receiver");
+  const row = page.getByRole("row").filter({ hasText: "Andaman Linen Supply" });
+  await expect(row).toHaveCount(1);
+  expect(await sidewaysScroll(page)).toBe(0);
+  await shot(page, "receive-1-list");
+  await row.getByRole("button", { name: /^Receive PO-/ }).tap();
+  const receive = await lastButton(page, "Receive 48 units");
+  await shot(page, "receive-2-sheet");
+  await receive.tap();
+  await expectToast(page, "48 units received on PO-");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await shot(page, "receive-3-done");
+  await expectOnHand(page, "bath towel", "LIN-TWB-WHI", "108 piece");
+});
+
+test("receive: a short delivery is changed on the line, and the button follows", async ({ page }) => {
+  await open(page, `${HUB}?tab=orders&orderFilter=due`, "receiver");
+  await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();
+  const [bath, hand] = [page.getByLabel("Accepted now").first(), page.getByLabel("Accepted now").last()];
+  await expect(bath).toHaveValue("24");
+  await bath.fill("20");
+  await lastButton(page, "Receive 44 units");
+  await page.getByRole("button", { name: "Clear all" }).tap();
+  await expect(hand).toHaveValue("");
+  await lastButton(page, "Post receipt");
+});
+
+test("approve: someone else's request from its row", async ({ page }) => {
+  await open(page, `${HUB}?tab=requests&requestFilter=awaiting_approval`, "approver");
+  await shot(page, "approve-1-list");
+  await page.getByRole("button", { name: /^Approve PR-/ }).tap();
+  await expect(page.getByRole("dialog")).toContainText("Requested by");
+  const approve = await lastButton(page, "Approve request");
+  await shot(page, "approve-2-sheet");
+  await approve.tap();
+  await expectToast(page, /PR-\S+ approved\./);
+  await expect(page.getByRole("button", { name: /^Approve PR-/ })).toHaveCount(0);
+});
+
+test("create and issue: the last supplier is there, the last price is one tap, one button issues", async ({ page }) => {
+  await open(page, `${HUB}?tab=requests&requestFilter=approved`, "buyer");
+  await shot(page, "order-1-list");
+  await page.getByRole("button", { name: /^Create order from PR-/ }).tap();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("Samui Fruit & Nut");
+  await expect(sheet.getByLabel(/^Unit cost|^Price per/)).toHaveValue("");
+  await shot(page, "order-2-sheet");
+  await sheet.getByRole("button", { name: "Last price ฿45", exact: true }).tap();
+  await expect(sheet.getByLabel(/^Unit cost|^Price per/)).toHaveValue("45");
+  await shot(page, "order-3-price");
+  await (await lastButton(page, "Issue order")).tap();
+  await expect(page).toHaveURL(/orders/);
+  await expect(main(page).getByText("Ordered", { exact: true }).first()).toBeVisible();
+  await shot(page, "order-4-issued");
+  // Nothing is left to order: the request leaves the list, so it can't be ordered twice.
+  await switchTo(page, "buyer", `${HUB}?tab=requests&requestFilter=approved`);
+  await expect(main(page).getByText("No purchase requests match this view.")).toBeVisible();
+});
+
+test("held: units the order still needs, then units beyond a closed order", async ({ page }) => {
+  await open(page, `${HUB}?tab=holds&holdStatus=open`, "buyer");
+  await shot(page, "held-1-list");
+  await page.getByRole("button", { name: /^Accept .*[Ff]oot soak/ }).tap();
+  await (await lastButton(page, "Accept 6 units")).tap();
+  await expectToast(page, "6 units accepted into stock on GR-");
+  await page.getByRole("button", { name: /^Accept extra .*hat/i }).tap();
+  const accept = await lastButton(page, "Create order and accept 6");
+  await shot(page, "held-2-closed-order");
+  await accept.tap();
+  await expectToast(page, "6 units accepted into stock on GR-");
+  await expect(main(page).getByText(/No unresolved held goods/)).toBeVisible();
+});
+
+test("held extra: units beyond an open order are added to it and accepted in one tap", async ({ page }) => {
+  // The driver brought all the bath towels and six more, and the hand towels come later.
+  await open(page, `${HUB}?tab=orders&orderFilter=due`, "receiver");
+  await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Accepted now").last().fill("");
+  await sheet.getByRole("button", { name: /held/i }).last().tap();
+  const picker = page.getByRole("dialog").last();
+  await picker.getByLabel("Search items by name or SKU").fill("bath towel");
+  await picker.getByRole("button", { name: /^Bath towel/ }).tap();
+  // The tap that closes the picker must not also count as a tap outside the sheet.
+  await expect(page.getByText("Discard unsaved changes?")).toHaveCount(0);
+  await sheet.locator('[id^="held-qty-"]').fill("6");
+  await sheet.locator('[id^="held-reason-"]').fill("Six more than ordered");
+  const receive = await lastButton(page, "Receive 24 units");
+  await expect(sheet).toContainText("6 units held for the buyer");
+  await shot(page, "receive-4-with-held");
+  await receive.tap();
+  await expectToast(page, "24 units received");
+
+  await switchTo(page, "buyer", `${HUB}?tab=holds&holdStatus=open`);
+  await page.getByRole("button", { name: /^Accept extra Bath towel/ }).tap();
+  const accept = await lastButton(page, "Add to order and accept 6");
+  await shot(page, "held-3-open-order");
+  await accept.tap();
+  await expectToast(page, "6 units accepted into stock on GR-");
+  await expect(page.getByRole("button", { name: /^Accept extra Bath towel/ })).toHaveCount(0);
+  await expectOnHand(page, "bath towel", "LIN-TWB-WHI", "114 piece");
+});
+
+test("the last button's words fit on a phone in every language", async ({ page }) => {
+  const labels = locales.flatMap((locale) => {
+    const messages = JSON.parse(readFileSync(`messages/commerce/${locale}.json`, "utf8")) as Record<string, unknown>;
+    const t = createTranslator({ locale, messages, namespace: "Commerce.stock" as never }) as unknown as (key: string, values?: object) => string;
+    const units = t("words.unit", { count: 1248 });
+    return [
+      t("purchasing.receive.submit", { quantity: `1,248 ${units}` }), t("purchasing.receive.submitNone"), t("purchasing.request.submit"), t("purchasing.order.issue"),
+      t("purchasing.order.sendForApproval"), t("purchasing.held.submit", { quantity: `1,248 ${units}` }), t("purchasing.held.addAndAccept", { quantity: "1,248" }), t("purchasing.held.createAndAccept", { quantity: "1,248" }),
+    ].map((label) => `${locale}: ${label}`);
+  });
+  await open(page, `${HUB}?tab=requests&requestFilter=approved`, "buyer");
+  await page.getByRole("button", { name: /^Create order from PR-/ }).tap();
+  const button = await lastButton(page, "Issue order");
+  // The widest footer: a draft button and Cancel share it.
+  const squeezed = await button.evaluate((el, labels) => labels.filter((label) => {
+    el.textContent = label.slice(label.indexOf(": ") + 2);
+    const box = el.getBoundingClientRect(), footer = el.closest("form")!.lastElementChild!;
+    return el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight || box.right > innerWidth || box.height < 44 || footer.scrollWidth > footer.clientWidth;
+  }), labels);
+  expect(squeezed).toEqual([]);
+});
+
+for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180], [1280, 800]]) {
+  test(`order and request rows with their buttons don't scroll sideways at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, `${HUB}?tab=orders&orderFilter=open`, "owner");
+    const orders = page.getByRole("region", { name: "Purchase orders" });
+    await expect(orders.getByRole("button", { name: /^Receive PO-/ }).first()).toBeVisible();
+    await shot(page, `orders-${width}`);
+    await expect.poll(() => orders.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await switchTo(page, "owner", `${HUB}?tab=requests&requestFilter=all`);
+    const requests = page.getByRole("region", { name: "Purchase requests" });
+    await expect(requests.getByRole("button", { name: /^(Approve|Create order from) PR-/ }).first()).toBeVisible();
+    await shot(page, `requests-${width}`);
+    await expect.poll(() => requests.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await sidewaysScroll(page)).toBe(0);
+  });
+}

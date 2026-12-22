@@ -92,7 +92,7 @@ test.describe("one real write per page", () => {
     await page.getByRole("button", { name: "Receive delivery" }).click();
     await page.getByRole("button", { name: /Andaman Linen Supply/ }).click();
     await page.getByRole("button", { name: "Receive all remaining" }).click();
-    await page.getByRole("button", { name: "Post receipt (48 piece accepted)" }).click();
+    await page.getByRole("button", { name: "Receive 48 units" }).click();
     await expect(page).toHaveURL(/receipts/);
     await sidebarLink(page, "Balances").click();
     await expect(await balanceRow(page, "bath towel", "LIN-TWB-WHI")).toContainText("108 piece");
@@ -105,7 +105,7 @@ test.describe("one real write per page", () => {
     await link.click();
     await expect(main(page).getByText("Awaiting approval")).toBeVisible();
     const request = new URL(page.url()).searchParams.get("path")!;
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
     await page.getByRole("button", { name: "Approve request" }).click();
     await expect(main(page).getByText("Purchase request approved.")).toBeVisible();
     await switchTo(page, "buyer", request);
