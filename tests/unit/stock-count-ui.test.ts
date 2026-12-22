@@ -1076,6 +1076,21 @@ describe("on to the next box", () => {
     expect(button("Done")).toBeDefined();
   });
 
+  it("sits on an iPhone's keyboard, where Safari shrinks the window's own height too", async () => {
+    // Measured on iOS 26.5: the page is 695 px high, 385 of them stay visible, and innerHeight follows the scroll.
+    const phone = Object.assign(new EventTarget(), { offsetTop: 95, scale: 1, height: 385 });
+    vi.stubGlobal("visualViewport", phone);
+    vi.stubGlobal("innerHeight", 621);
+    const page = vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(695);
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => box("Shampoo").focus());
+    expect(bar()!.style.bottom).toBe("215px");
+    vi.stubGlobal("innerHeight", 385);
+    await act(async () => { phone.offsetTop = 310; phone.dispatchEvent(new Event("scroll")); });
+    expect(bar()!.style.bottom).toBe("0px");
+    page.mockRestore();
+  });
+
   it("works through an item's lots, inside its own screen", async () => {
     keyboard();
     const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2" })];

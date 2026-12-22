@@ -84,8 +84,8 @@ test("Next sits above the phone's keyboard and moves on with it open", async ({ 
   await bar.getByRole("button", { name: "Next" }).tap();
   // The serum is counted lot by lot on its own screen, so the next box is the toner's.
   await expect(toner).toBeFocused();
-  const box = (await toner.boundingBox())!;
-  expect(box.y + box.height, "the box is clear of the bar").toBeLessThanOrEqual(place.y);
+  // The last box of a short page: the page makes room to bring it up, and scrolls there smoothly.
+  await expect.poll(async () => { const box = (await toner.boundingBox())!; return box.y + box.height; }, { message: "the box is clear of the bar" }).toBeLessThanOrEqual(place.y);
   await bar.getByRole("button", { name: "Done" }).tap();
   await expect(toner).not.toBeFocused();
   await expect(bar).toHaveCount(0);
@@ -141,7 +141,8 @@ test("a whole stocktake: 100 counts typed with Enter, no Load more, one reason, 
   await expect(page.getByTestId("count-progress")).toHaveText("100 of 100 counted · 100%", { timeout: 20_000 });
   await tap(page.getByRole("button", { name: "Review and send" }));
   await tap(page.getByRole("dialog").getByRole("button", { name: "Send for review" }));
-  await expect(page.getByText(/^Sent for review/).first()).toBeVisible({ timeout: 20_000 });
+  // Four eyes: the lead who counted sees the review, but someone else approves it.
+  await expect(page.getByText("so another lead must approve it.")).toBeVisible({ timeout: 20_000 });
 
   await page.evaluate(() => (window as unknown as { stockFixture: { as: (person: string, href: string) => void } }).stockFixture.as("owner", "/admin/stock/counts"));
   await page.locator("[data-signed-in=owner]").waitFor();

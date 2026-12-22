@@ -10,16 +10,22 @@ const BAR_PX = 72;
 /** A tap on the bar may take the focus off the box before it counts as a tap. */
 const LEAVE_MS = 200;
 
+/**
+ * Height of the page a fixed bar is placed in. An iPhone lowers innerHeight while its keyboard is up, down to what is
+ * still visible, and Android leaves its hidden address bar out of clientHeight: the larger one is right on both.
+ */
+const pageHeight = () => Math.max(window.innerHeight, document.documentElement.clientHeight);
+
 /** Height the keyboard takes from the screen. A pinch zoom also shrinks what is visible, so the scale is taken out. */
 function keyboardHeight() {
   const viewport = window.visualViewport;
-  return viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height * viewport.scale)) : 0;
+  return viewport ? Math.max(0, Math.round(pageHeight() - viewport.height * viewport.scale)) : 0;
 }
 
 /** How much of the page's foot the keyboard covers now: less than its height once the phone moved the page up for a low box. */
 function keyboardInset() {
   const viewport = window.visualViewport;
-  return viewport ? Math.max(0, Math.round(window.innerHeight - (viewport.offsetTop + viewport.height))) : 0;
+  return viewport ? Math.max(0, Math.round(pageHeight() - (viewport.offsetTop + viewport.height))) : 0;
 }
 
 function onViewport(change: () => void) {
