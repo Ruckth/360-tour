@@ -113,6 +113,54 @@ it('lists the deliveries due by a day, soonest first, as Today counts them', asy
   expect(await code(due('tomorrow'))).toBe('INVALID_DATE');
 });
 
+// ---------- Separate ordering and receiving ----------
+
+it('says whose receipt the branch would refuse because they issued the order', async () => {
+  const s = await setup();
+  const orderId = await s.order([{ quantity: 4, unitCost: 100 }], { by: 'ann', expectedDate: today() });
+  const due = async (by: Person) => (await s.as(by).query(p.orders, { branchId: s.branchId, view: { kind: 'due', today: today() }, ...page })).page.map(row => row.selfReceiptBlocked);
+  const receive = async (by: Person) => {
+    const { order, lines } = await s.detail(orderId);
+    return s.as(by).mutation(p.receivePurchaseOrder, {
+      orderId, expectedIssuedRevision: order.issuedRevision, operationKey: key(), lines: [{ orderLineId: lines[0]._id, accepted: 1 }],
+    });
+  };
+  // Without the policy the issuer may receive.
+  expect(await due('ann')).toEqual([false]);
+  expect((await s.detail(orderId, 'ann')).selfReceiptBlocked).toBe(false);
+  await s.setPolicy({ separateReceiving: true });
+  expect(await due('ann')).toEqual([true]);
+  expect((await s.detail(orderId, 'ann')).selfReceiptBlocked).toBe(true);
+  expect(await code(receive('ann'))).toBe('SELF_RECEIPT');
+  // Another receiver still sees it as theirs to post.
+  expect(await due('ben')).toEqual([false]);
+  expect((await s.detail(orderId, 'ben')).selfReceiptBlocked).toBe(false);
+  await receive('ben');
+  // Whoever issues the next revision is refused instead.
+  const { order, lines } = await s.detail(orderId);
+  await s.as('ben').mutation(p.amendPurchaseOrder, {
+    orderId, expectedRevision: order.revision, reason: 'Supplier can send more', lines: [{ orderLineId: lines[0]._id, due: 5 }], operationKey: key(),
+  });
+  expect(await due('ann')).toEqual([false]);
+  expect(await due('ben')).toEqual([true]);
+  expect(await code(receive('ben'))).toBe('SELF_RECEIPT');
+});
+
+it('says when the buyer of held goods issued the order that still needs them', async () => {
+  const s = await setup();
+  const orderId = await s.order([{ quantity: 4, unitCost: 100 }], { by: 'ann' });
+  await s.receive(orderId, [2], { quantity: 2 });
+  await s.setPolicy({ separateReceiving: true });
+  const path = async (by: Person) => (await s.as(by).query(p.holds, { branchId: s.branchId, status: 'open', ...page })).page[0].acceptPath;
+  expect(await path('ann')).toMatchObject({ kind: 'own_order', selfReceiptBlocked: true });
+  expect(await path('ben')).toMatchObject({ kind: 'own_order', selfReceiptBlocked: false });
+  const hold = await s.openHold();
+  const accept = (by: Person) => s.as(by).mutation(p.acceptHeldGoods, { holdId: hold._id, expectedRevision: hold.revision, quantity: 2, operationKey: key() });
+  expect(await code(accept('ann'))).toBe('SELF_RECEIPT');
+  await accept('ben');
+  expect(await s.onHand()).toBe(4);
+});
+
 // ---------- Who may approve an issue ----------
 
 it('says who may approve an order over the limit, by the rules the server enforces', async () => {

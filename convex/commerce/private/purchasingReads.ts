@@ -14,7 +14,7 @@ import {
   readOrderLines, readRequestLines, staffDisplayName, type StockAccess,
 } from './purchasingCore';
 import { readStockLevel } from './stockLedger';
-import { assessCorrection, eligibleUnits, openLineForHold, openLineReport } from './purchasingReceipts';
+import { assessCorrection, eligibleUnits, openLineForHold, openLineReport, selfReceiptBlocked } from './purchasingReceipts';
 import { supplierNameKey } from './purchasingSuppliers';
 import { readStockAccess } from './stockAccess';
 import { otherApproverCount } from './stockAccess';
@@ -313,6 +313,12 @@ export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branc
   const { buyer } = access;
   const costs = canSeeCosts(access);
   const { view, branchId } = args;
+  const me = actorOf(staff).actorKey;
+  const row = async (order: Doc<'purchaseOrders'>, line?: Doc<'purchaseOrderLines'>) => ({
+    ...orderRow(order, buyer, costs), line: line ? orderLineRow(line, costs) : null,
+    // Only a receiver has a receipt to be refused.
+    selfReceiptBlocked: access.receiver && await selfReceiptBlocked(ctx, order, me, access.policy),
+  });
   if (view.kind === 'openSearch') {
     const term = view.search.trim().slice(0, PURCHASING_TEXT_LIMITS.name);
     const supplierTerms = term.match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 16).join(' ');
@@ -327,7 +333,7 @@ export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branc
           q.search('supplier.name', supplierTerms).eq('branchId', branchId).eq('phase', 'open'))
         : ctx.db.query('purchaseOrders').withIndex('by_branchId_and_phase_and_reference', q =>
           q.eq('branchId', branchId).eq('phase', 'open').eq('reference', ''));
-    return mapPage(ctx, headers.paginate(page(args.paginationOpts)), order => ({ ...orderRow(order, buyer, costs), line: null }));
+    return mapPage(ctx, headers.paginate(page(args.paginationOpts)), order => row(order));
   }
   if (view.kind === 'item') {
     const lines = view.openOnly
@@ -335,7 +341,7 @@ export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branc
       : ctx.db.query('purchaseOrderLines').withIndex('by_branchId_and_variantId_and_open', q => q.eq('branchId', branchId).eq('variantId', view.variantId));
     return mapPage(ctx, lines.order('desc').paginate(page(args.paginationOpts)), async line => {
       const order = await get(ctx, line.orderId);
-      return order && order.status !== 'deleted' ? { ...orderRow(order, buyer, costs), line: orderLineRow(line, costs) } : null;
+      return order && order.status !== 'deleted' ? row(order, line) : null;
     });
   }
   if (view.kind === 'overdue' || view.kind === 'dueSoon') {
@@ -344,11 +350,11 @@ export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branc
       const open = q.eq('branchId', branchId).eq('phase', 'open');
       return view.kind === 'overdue' ? open.gt('expectedDate', '').lt('expectedDate', today) : open.gte('expectedDate', today).lte('expectedDate', addDays(today, 6));
     });
-    return mapPage(ctx, range.order('asc').paginate(page(args.paginationOpts)), order => ({ ...orderRow(order, buyer, costs), line: null }));
+    return mapPage(ctx, range.order('asc').paginate(page(args.paginationOpts)), order => row(order));
   }
   if (view.kind === 'due') {
     if (!isIsoDate(view.today)) fail('INVALID_DATE', 'Send today as YYYY-MM-DD.');
-    return mapPage(ctx, ordersDueBy(ctx, branchId, view.today).paginate(page(args.paginationOpts)), order => ({ ...orderRow(order, buyer, costs), line: null }));
+    return mapPage(ctx, ordersDueBy(ctx, branchId, view.today).paginate(page(args.paginationOpts)), order => row(order));
   }
   const headers = view.kind === 'phase'
     ? ctx.db.query('purchaseOrders').withIndex('by_branchId_and_phase_and_updatedAt', q => q.eq('branchId', branchId).eq('phase', view.phase))
@@ -356,7 +362,7 @@ export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branc
       ? ctx.db.query('purchaseOrders').withIndex('by_branchId_and_status_and_updatedAt', q => q.eq('branchId', branchId).eq('status', view.status))
       : ctx.db.query('purchaseOrders').withIndex('by_branchId_and_supplierId_and_updatedAt', q => q.eq('branchId', branchId).eq('supplierId', view.supplierId));
   return mapPage(ctx, headers.order('desc').paginate(page(args.paginationOpts)), order =>
-    order.status === 'deleted' && view.kind !== 'status' ? null : { ...orderRow(order, buyer, costs), line: null });
+    order.status === 'deleted' && view.kind !== 'status' ? null : row(order));
 }
 
 async function readableOrder(ctx: QueryCtx, staff: StaffActor, orderId: Id<'purchaseOrders'>) {
@@ -386,6 +392,7 @@ export async function getOrder(ctx: QueryCtx, staff: StaffActor, orderId: Id<'pu
     addableRequestLines: await addableRequestLines(ctx, order, request, lines),
     holds: related.map(holdRow), acceptableHolds: ISSUED_OPEN.includes(order.status) ? acceptableHolds(order, lines, related) : [],
     permissions: permissions(access), issueDecision: issueDecision(order, actorOf(staff).actorKey, access),
+    selfReceiptBlocked: await selfReceiptBlocked(ctx, order, actorOf(staff).actorKey, access.policy),
     overReceiptTolerancePct: order.replacesReturnId ? 0 : access.policy.overReceiptTolerancePct,
     returnsAwaitingCredit: await returnsAwaitingCredit(ctx, order._id),
     sourceRequest: request ? { id: request._id, reference: request.reference, status: request.status } : null,
@@ -542,7 +549,7 @@ export type HoldQueueFilter = { receiptReference?: string; variantId?: Id<'produ
  * How an open hold can be accepted now: on its own open order line with units still due, by amending an open order
  * with nothing due, or (closed order, or no order) only by a linked replacement order or a decline.
  */
-async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>) {
+async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, me: string, access: StockAccess) {
   if (hold.status !== 'open') return null;
   const target = hold.orderId ? await openLineForHold(ctx, hold) : null;
   if (!target) return { kind: 'no_order' as const };
@@ -550,7 +557,11 @@ async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>) {
   const base = { orderId: order._id, orderReference: order.reference, status: order.status };
   if (!ISSUED_OPEN.includes(order.status)) return { kind: 'order_closed' as const, ...base };
   if (!line) return { kind: 'no_due' as const, ...base };
-  return { kind: 'own_order' as const, ...base, orderLineId: line._id, due: lineDue(line) };
+  return {
+    kind: 'own_order' as const, ...base, orderLineId: line._id, due: lineDue(line),
+    // Accepting posts a receipt, so the branch may refuse it from the order's issuer.
+    selfReceiptBlocked: access.buyer && await selfReceiptBlocked(ctx, order, me, access.policy),
+  };
 }
 
 /**
@@ -562,7 +573,8 @@ async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>) {
 export async function listHolds(ctx: QueryCtx, staff: StaffActor, args: {
   branchId: Id<'branches'>; status: Doc<'purchaseHolds'>['status']; paginationOpts: PaginationOptions;
 } & HoldQueueFilter) {
-  await purchasingAccess(ctx, staff, args.branchId, 'read');
+  const access = await purchasingAccess(ctx, staff, args.branchId, 'read');
+  const me = actorOf(staff).actorKey;
   const { branchId, status, variantId } = args;
   const reference = args.receiptReference?.trim().slice(0, PURCHASING_TEXT_LIMITS.reference).toUpperCase();
   const range = reference
@@ -577,7 +589,7 @@ export async function listHolds(ctx: QueryCtx, staff: StaffActor, args: {
     return {
       ...holdRow(hold), ...(supplierName ? { supplierName } : {}),
       unresolved: hold.status === 'open' ? hold.quantity - hold.acceptedQuantity : 0,
-      acceptPath: await holdAcceptPath(ctx, hold),
+      acceptPath: await holdAcceptPath(ctx, hold, me, access),
     };
   });
 }
