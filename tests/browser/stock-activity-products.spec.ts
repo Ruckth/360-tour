@@ -34,8 +34,7 @@ for (const { name, ...viewport } of SCREENS) {
       await open(page, "/admin/stock", "lead");
       let taps = 1; // Stock itself
       const tap = async (target: Locator) => { taps++; await target.click(); };
-      await tap(page.getByLabel("Search catalog by name or SKU"));
-      await page.keyboard.type("tote");
+      await page.getByLabel("Search catalog by name or SKU").fill("tote"); // typed, not tapped
       await tap(page.getByRole("button", { name: /^(More actions|Actions|More) .*tote/i }).first());
       await tap(page.getByRole("menuitem", { name: "View Activity" }));
       const correct = page.getByRole("button", { name: /^Correct Beach tote bag/ }).first();
@@ -45,13 +44,13 @@ for (const { name, ...viewport } of SCREENS) {
       await page.screenshot({ path: info.outputPath("activity.png") });
       await tap(correct);
       await expect(page.getByRole("button", { name: "Put back 3" })).toBeVisible();
-      await expect(page.getByLabel("Reason for correction")).toHaveValue("");
+      await expect(page.locator("#corr-reason")).toHaveValue("");
       await page.screenshot({ path: info.outputPath("correct.png") });
       await tap(page.getByRole("button", { name: "Duplicate entry" }));
       await tap(page.getByRole("button", { name: "Put back 3" }));
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(main(page).getByText("+3").filter({ visible: true }).first()).toBeVisible();
-      expect(taps).toBeLessThanOrEqual(7);
+      expect(taps).toBe(6);
       console.log(`fixold ${name}: ${taps} taps`);
       expect(errors).toEqual([]);
     });
@@ -82,22 +81,29 @@ for (const { name, ...viewport } of SCREENS) {
       }
       await expect(sheet).toHaveCount(0);
       await expect(main(page).getByText("Every unit in stock has a cost.")).toBeVisible();
-      expect(taps).toBeLessThanOrEqual(10);
+      expect(taps).toBe(10);
       console.log(`costs ${name}: ${taps} taps`);
       expect(errors).toEqual([]);
     });
 
     test("month: value, margin and losses on top say what their tabs say", async ({ page }, info) => {
       await open(page, "/admin/stock/valuation", "owner");
-      const figure = (label: RegExp) => main(page).locator("dl, [data-slot=stat-strip]").first().getByText(label);
-      await expect(figure(/^Margin/).first()).toBeVisible();
+      // The figure of one label: on top, and in the open tab's own strip under it.
+      const figures = (label: string) => main(page).locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator(".font-mono");
+      await expect(figures("Margin").first()).toHaveText(/฿/);
+      await expect(figures("Net loss").first()).toHaveText(/฿/);
+      await expect(figures("Stock value")).toHaveCount(1);
       await expect(main(page).getByText("…", { exact: true })).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("valuation.png") });
       await fits(page);
       await page.getByRole("tab", { name: "Margins" }).click();
       await expect(page).toHaveURL(/section%3Dmargins|section=margins/);
+      await expect(figures("Margin")).toHaveCount(2);
+      expect(new Set(await figures("Margin").allInnerTexts()).size).toBe(1);
       await page.screenshot({ path: info.outputPath("margins.png"), fullPage: true });
       await page.getByRole("tab", { name: "Losses" }).click();
+      await expect(figures("Net loss")).toHaveCount(2);
+      expect(new Set(await figures("Net loss").allInnerTexts()).size).toBe(1);
       await page.screenshot({ path: info.outputPath("losses.png"), fullPage: true });
       await fits(page);
       expect(errors).toEqual([]);
