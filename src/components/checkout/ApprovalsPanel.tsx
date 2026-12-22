@@ -209,7 +209,7 @@ function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string |
             <Suspense fallback={<Spinner label="Loading approvals" />}>
               <ApprovalsList
                 rows={sortedRows} states={states} history={history} verifying={checking} selectedId={selected?._id ?? null} count={count} more={more} searching={searching}
-                loadingMore={page.status === "LoadingMore"} onMore={() => page.loadMore(APPROVAL_PAGE)} onSelect={setSelectedId} onDecided={onDecided}
+                loadingMore={page.status === "LoadingMore"} elsewhere={!!requests} onMore={() => page.loadMore(APPROVAL_PAGE)} onSelect={setSelectedId} onDecided={onDecided}
               />
             </Suspense>
           )}

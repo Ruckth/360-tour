@@ -143,8 +143,12 @@ test("the approvals bell links an approver to the requests waiting, with Today's
   const words = await today.innerText();
   await page.getByRole("button", { name: "Menu", exact: true }).tap();
   await page.getByTestId("approvals-button").filter({ visible: true }).tap();
-  const link = page.getByRole("dialog", { name: "Approvals" }).getByRole("link", { name: words });
+  const panel = page.getByRole("dialog", { name: "Approvals" });
+  const link = panel.getByRole("link", { name: words });
   await expectTarget(link);
+  // No cashier request is waiting either, but "Nothing waiting." under a request to approve would contradict it.
+  await expect(panel.getByText("Loading approvals")).toHaveCount(0);
+  await expect(panel.getByText("Nothing waiting.")).toHaveCount(0);
   await link.tap();
   await expect.poll(() => address(page).searchParams.get("requestFilter")).toBe("awaiting_approval");
   await expect(page.getByRole("button", { name: /^Approve PR-/ })).toBeVisible();
