@@ -112,7 +112,9 @@ it('supplies branch reorder points to both request lookups without changing stoc
   await expect(manager.mutation(stock.setReorderPoint, { ...args, branchId: otherBranchId }))
     .rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
   await expect(manager.mutation(stock.setReorderPoint, { ...args, quantity: 1.5 })).rejects.toThrow();
-  await manager.mutation(stock.setReorderPoint, args);
+  // It answers with the revision it wrote, and with null when the point already was that: only a write can be undone.
+  await expect(manager.mutation(stock.setReorderPoint, args)).resolves.toBe(1);
+  await expect(manager.mutation(stock.setReorderPoint, args)).resolves.toBeNull();
   const ordinary = await cashier.query(stock.listBalances, { branchId, search: 'robe', paginationOpts });
   expect(ordinary.page[0]).toMatchObject({ variantId, onHand: 0, onOrder: 0 });
   expect(ordinary.page[0]).not.toHaveProperty('reorderPoint');

@@ -919,8 +919,9 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
   });
 
   it("saves a reorder point with the revision staff saw, and its Undo sends the one the save left", async () => {
-    const save = getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(null);
-    const onSaved = vi.fn<(saved: { restore: () => Promise<unknown> }) => void>();
+    // The server answers with the revision it wrote.
+    const save = getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(5);
+    const onSaved = vi.fn<(saved: { restore?: () => Promise<unknown> }) => void>();
     const item = makeRow({ reorderPoint: 10, reorderPointRevision: 4 });
     await act(async () => root.render(wrap(createElement(ReorderPointDialog, { branchId: "branch_1" as Id<"branches">, item, onClose: vi.fn(), onSaved }))));
     const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -931,6 +932,16 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(save).toHaveBeenLastCalledWith({ branchId: "branch_1", variantId: "var_1", quantity: 15, expectedRevision: 4 });
     await onSaved.mock.calls[0][0].restore();
     expect(save).toHaveBeenLastCalledWith({ branchId: "branch_1", variantId: "var_1", quantity: 10, expectedRevision: 5 });
+  });
+
+  it("offers no Undo for a reorder point someone else had already saved", async () => {
+    getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(null);
+    const onSaved = vi.fn<(saved: { restore?: () => Promise<unknown> }) => void>();
+    const item = makeRow({ reorderPoint: 10, reorderPointRevision: 4 });
+    await act(async () => root.render(wrap(createElement(ReorderPointDialog, { branchId: "branch_1" as Id<"branches">, item, onClose: vi.fn(), onSaved }))));
+    await act(async () => setInputValue(document.getElementById("reorder-point") as HTMLInputElement, "15"));
+    await submitForm();
+    expect(onSaved.mock.calls[0][0].restore).toBeUndefined();
   });
 
   it("keeps a filtered list loading until it is full, stops after six pages, and goes on when asked", async () => {

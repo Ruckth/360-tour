@@ -878,7 +878,7 @@ export function StockBalancesView() {
             setReorderTarget(null);
             toast.show(
               after === undefined ? t("reorderCleared", { item: nameOf(reorderTarget) }) : t("reorderSet", { item: nameOf(reorderTarget), quantity: formatNumber(after) }),
-              undoChange(restore),
+              restore ? undoChange(restore) : undefined,
             );
           }}
         />

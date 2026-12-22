@@ -16,8 +16,8 @@ import { parseStockError, parseWholeQuantity } from "./stock-format";
 export type ReorderPointSaved = {
   before: number | undefined;
   after: number | undefined;
-  /** Puts the old point back; refused if anyone changed it since this save. */
-  restore: () => Promise<unknown>;
+  /** Puts the old point back. Absent when this save changed nothing. */
+  restore?: () => Promise<unknown>;
 };
 
 /** Sets the branch's reorder point for one item. Posts no stock. */
@@ -53,10 +53,13 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
     setError("");
     const scope = { branchId, variantId: item.variantId };
     try {
-      await save({ ...scope, quantity: next ?? null, expectedRevision: reviewed.revision });
+      // Nothing comes back when the point already was this (someone else saved it first): there is nothing to undo.
+      const written = await save({ ...scope, quantity: next ?? null, expectedRevision: reviewed.revision });
       onSaved({
         before: reviewed.point, after: next,
-        restore: () => save({ ...scope, quantity: reviewed.point ?? null, expectedRevision: reviewed.revision + 1 }),
+        restore: typeof written === "number"
+          ? () => save({ ...scope, quantity: reviewed.point ?? null, expectedRevision: written })
+          : undefined,
       });
     } catch (cause) {
       setError(parseStockError(cause, t("failed")).message);
