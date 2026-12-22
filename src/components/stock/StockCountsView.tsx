@@ -1,5 +1,6 @@
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ClipboardList, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
@@ -15,6 +16,7 @@ import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { CountStaleCard, CountWaitingCard, useWaitingCount } from "./CountListCards";
+import { CancelCountSheet } from "./CountSheetParts";
 import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 
@@ -33,6 +35,8 @@ export function StockCountsView() {
     { initialNumItems: STOCK_PAGE_SIZE },
   );
   const [starting, setStarting] = useState(false);
+  // Held here, not on a card: the card goes as soon as its round is cancelled.
+  const [cancelling, setCancelling] = useState<Id<"stockCountSessions"> | null>(null);
   const waiting = useWaitingCount({ branchId: branch?.id, rounds: rounds.results, lead: Boolean(access?.canStartCount) });
 
   if (!branch) return null;
@@ -63,8 +67,8 @@ export function StockCountsView() {
       </div>
 
       {viewOnly ? <Callout role="status">{t("list.viewOnly")}</Callout> : null}
-      {waiting ? <CountWaitingCard t={t} waiting={waiting} /> : null}
-      {access.canStartCount ? <CountStaleCard t={t} branchId={branch.id} branchName={branch.name} rounds={open} /> : null}
+      {waiting ? <CountWaitingCard t={t} branchName={branch.name} waiting={waiting} onCancel={setCancelling} /> : null}
+      {access.canStartCount ? <CountStaleCard t={t} branchName={branch.name} rounds={open} onCancel={setCancelling} /> : null}
       {access.lastFullCountAt !== null ? (
         <p className="text-sm text-muted-foreground" data-testid="last-full-count">
           {t("list.lastFull", { branch: branch.name, date: staffDate(access.lastFullCountAt) })}
@@ -101,6 +105,8 @@ export function StockCountsView() {
           ) : null}
         </>
       )}
+
+      {cancelling ? <CancelCountSheet t={t} branchId={branch.id} sessionId={cancelling} onClose={() => setCancelling(null)} /> : null}
 
       {starting ? (
         <StartCountSheet

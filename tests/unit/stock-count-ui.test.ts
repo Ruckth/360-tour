@@ -1655,6 +1655,26 @@ describe("stale round card", () => {
     expect(cancel).toHaveBeenCalledWith({ branchId, sessionId: "session_old", reason: "Abandoned" });
   });
 
+  it("keeps the reminder and Cancel count on a round that has waited a week for this person's approval", async () => {
+    query(api.commerce.stock.access, () => access());
+    openRound(8 * day + 3_600_000, { state: "review", submittedAt: Date.now() - 8 * day });
+    query(api.commerce.stockCount.countReview, () => ({ permissions: { canApprove: true } }));
+    const cancel = mutation(api.commerce.stockCount.cancelCount).mockResolvedValue(null);
+    await render(createElement(StockCountsView));
+    const approve = () => document.querySelector('[data-testid="count-card-approve"]');
+    expect(card()).toBeNull();
+    expect(approve()!.textContent).toContain("The Koh Samui count has had no new counts for 8 days.");
+    expect(approve()!.querySelector('a[href="/admin/stock/counts/session_old"]')!.textContent).toBe("Review");
+    await click([...approve()!.querySelectorAll("button")].find((item) => item.textContent === "Cancel count")!);
+    const reason = document.querySelector<HTMLTextAreaElement>("#cancel-count-reason")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(reason, "Abandoned");
+      reason.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click([...document.querySelectorAll("button")].filter((item) => item.textContent?.trim() === "Cancel count").at(-1)!);
+    expect(cancel).toHaveBeenCalledWith({ branchId, sessionId: "session_old", reason: "Abandoned" });
+  });
+
   it("says nothing before 7 days, nor about a round that is posting", async () => {
     query(api.commerce.stock.access, () => access());
     openRound(7 * day - 60_000);
