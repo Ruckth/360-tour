@@ -44,7 +44,7 @@ export function HeldGoodsPanel({
   onNotice,
 }: {
   branch: { id: Id<"branches">; name: string };
-  access: { buyer: boolean; directOrder: boolean; policy: { separateReceiving: boolean } };
+  access: { buyer: boolean; receiver: boolean; directOrder: boolean; policy: { separateReceiving: boolean } };
   status: HoldStatus;
   onStatusChange: (status: HoldStatus) => void;
   detailHref: (path: `${"orders" | "receipts"}/${string}`) => Href;
@@ -283,6 +283,10 @@ export function HeldGoodsPanel({
           branchId={branch.id}
           hold={current(acceptingExtra)!}
           orderHref={(orderId) => detailHref(`orders/${orderId}`)}
+          onCreateLinkedOrder={(hold) => {
+            setAcceptingExtra(null);
+            onCreateLinkedOrder(hold);
+          }}
           onClose={() => setAcceptingExtra(null)}
           onDone={(result) => {
             setAcceptingExtra(null);
@@ -308,11 +312,12 @@ export function HeldGoodsPanel({
 
 /**
  * What a buyer can do with open held goods: accept what the order still needs, or accept units beyond it. The longer
- * ways stay in the menu, and in view at a branch that separates ordering from receiving, where one person can't do both.
+ * ways stay in the menu, and in view where one person can't do both: a branch that separates ordering from receiving, or
+ * a buyer who doesn't receive and whose units need a new order.
  */
 function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreateLinkedOrder, onDecline }: {
   hold: HeldGoodsRow;
-  access: { directOrder: boolean; policy: { separateReceiving: boolean } };
+  access: { receiver: boolean; directOrder: boolean; policy: { separateReceiving: boolean } };
   orderHref: (orderId: Id<"purchaseOrders">) => Href;
   onAccept: () => void;
   onAcceptExtra: () => void;
@@ -326,6 +331,8 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
   const { separateReceiving } = access.policy;
   const amend = path?.kind === "no_due" ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
   const canLink = access.directOrder && path?.kind !== "own_order";
+  // No order, or a closed one, means a new order, which someone who receives has to accept.
+  const longWay = separateReceiving || (!access.receiver && (!path || path.kind === "order_closed"));
   return (
     <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
       {path?.kind === "own_order" ? (
@@ -335,7 +342,7 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
             {t("held.accept")}
           </Button>
         )
-      ) : separateReceiving ? (
+      ) : longWay ? (
         <>
           {amend ? <ButtonLink href={amend.href} size="sm" variant="outline">{amend.label}</ButtonLink> : null}
           {canLink ? <Button type="button" size="sm" variant="outline" onClick={onCreateLinkedOrder}>Create linked order</Button> : null}
@@ -353,8 +360,8 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
       <MoreMenu
         label={t("held.more", { item })}
         items={[
-          { label: amend?.label ?? "", hidden: separateReceiving || !amend, onSelect: () => { if (amend) router.push(amend.href); } },
-          { label: "Create linked order", hidden: separateReceiving || !canLink, onSelect: onCreateLinkedOrder },
+          { label: amend?.label ?? "", hidden: longWay || !amend, onSelect: () => { if (amend) router.push(amend.href); } },
+          { label: "Create linked order", hidden: longWay || !canLink, onSelect: onCreateLinkedOrder },
         ]}
       />
     </div>

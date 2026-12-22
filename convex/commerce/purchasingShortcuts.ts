@@ -1,6 +1,6 @@
 /**
  * Stock › Purchasing shortcuts: what an order is filled in with, and accepting held goods beyond their order in one
- * step. Buyers only, checked at the record's branch.
+ * step. Buyers only, checked at the record's branch; a step that receives a new order needs a receiver as well.
  */
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
@@ -38,7 +38,7 @@ export const heldExtraPlan = staffQuery({
   returns: v.union(
     v.object({
       kind: v.literal('blocked'), message: v.string(),
-      code: v.union(v.literal('STILL_DUE'), v.literal('SELF_RECEIPT'), v.literal('DIRECT_ORDER_DISABLED'), v.literal('REPLACEMENT_EXISTS')),
+      code: v.union(v.literal('STILL_DUE'), v.literal('SELF_RECEIPT'), v.literal('DIRECT_ORDER_DISABLED'), v.literal('REPLACEMENT_EXISTS'), v.literal('RECEIVER_NEEDED')),
       orderId: v.optional(v.id('purchaseOrders')), orderReference: v.optional(v.string()),
     }),
     v.object({

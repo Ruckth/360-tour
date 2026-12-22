@@ -84,6 +84,8 @@ const BLOCKED: Record<Extract<ExtraPlan, { kind: 'blocked' }>['code'], string> =
   DIRECT_ORDER_DISABLED: 'Direct orders are off for this branch. Start from an approved request.',
   REPLACEMENT_EXISTS: 'These held goods already have a replacement order. Use or cancel that order first.',
 };
+/** A new linked order is received like any order, so one step needs the receiver role too. Amending needs only the buyer. */
+const RECEIVER_NEEDED = 'A receiver has to accept these units. Create a linked order for them.';
 
 async function planExtra(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, access: StockAccess): Promise<ExtraPlan> {
   const remaining = hold.quantity - hold.acceptedQuantity;
@@ -122,6 +124,7 @@ export async function readExtraPlan(ctx: QueryCtx, staff: StaffActor, holdId: Id
       ...('order' in plan ? { orderId: plan.order._id, orderReference: plan.order.reference } : {}),
     };
   }
+  if (plan.kind === 'new_order' && !access.receiver) return { kind: 'blocked' as const, code: 'RECEIVER_NEEDED' as const, message: RECEIVER_NEEDED };
   const { directOrderLimit } = access.policy;
   const [variant, last] = await Promise.all([
     stockRead(ctx, () => ctx.db.get(hold.variantId)), lastPurchase(ctx, hold.branchId, hold.variantId),
@@ -162,8 +165,9 @@ export type AcceptExtraArgs = {
 
 /**
  * Accept held units beyond the order in one transaction: amend their order (or raise a linked one), then receive them
- * on it. Each step is the command the longer way runs, with its own checks: buyer role, direct-order policy, order
- * limit and four eyes, revisions, one replacement per hold, separate receiving and lots. Any refusal undoes both steps.
+ * on it. Each step is the command the longer way runs, with its own checks: buyer role, receiver role for a new order,
+ * direct-order policy, order limit and four eyes, revisions, one replacement per hold, separate receiving and lots. Any
+ * refusal undoes both steps.
  * A new order above the direct order limit is sent for approval instead (`awaitingApproval`), and nothing is accepted.
  */
 export async function acceptHeldExtra(ctx: MutationCtx, staff: StaffActor, args: AcceptExtraArgs) {
@@ -180,6 +184,8 @@ export async function acceptHeldExtra(ctx: MutationCtx, staff: StaffActor, args:
     if (plan.kind === 'blocked') fail(plan.code, BLOCKED[plan.code], 'order' in plan ? { orderId: plan.order._id, reference: plan.order.reference } : {});
     const { way } = args;
     if (plan.kind !== way.kind) fail('STALE', 'The order changed. Review how these units will be added.');
+    // Before anything is written: the new order below is received as any order is, by a receiver.
+    if (plan.kind === 'new_order') await purchasingAccess(ctx, staff, hold.branchId, 'receiver');
     const step = (name: string) => `hold-extra-${name}:${commandId}`;
     const why = `Held goods ${hold.receiptReference} accepted beyond the order`.slice(0, PURCHASING_TEXT_LIMITS.reason);
     const price = {
@@ -210,6 +216,6 @@ export async function acceptHeldExtra(ctx: MutationCtx, staff: StaffActor, args:
     return receiveOrder(ctx, staff, {
       orderId, expectedIssuedRevision: 1, reason: why, operationKey: step('receive'),
       lines: [{ orderLineId: line._id, accepted: units, holdId: hold._id, ...(args.lotReceipt ? { lotReceipt: args.lotReceipt } : {}) }],
-    }, 'buyer');
+    });
   });
 }

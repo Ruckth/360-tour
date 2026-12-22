@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { extraApprovalReason } from "convex/shared/commerce/orderLimit";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet, FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import type { Href } from "@/platform/href";
@@ -34,6 +34,8 @@ type SheetProps = {
   branchId: Id<"branches">;
   hold: HeldGoodsRow;
   orderHref: (orderId: Id<"purchaseOrders">) => Href;
+  /** The longer way, for a buyer who doesn't receive: order now, a receiver accepts. */
+  onCreateLinkedOrder: (hold: HeldGoodsRow) => void;
   onClose: () => void;
   onDone: (result: ExtraAccepted) => void;
 };
@@ -43,7 +45,7 @@ type SheetProps = {
  * step, so either both happen or nothing does. The sheet names the order, the units and the price first.
  */
 export function HeldExtraSheet(props: SheetProps) {
-  const { hold, orderHref, onClose } = props;
+  const { hold, orderHref, onCreateLinkedOrder, onClose } = props;
   const { t, quantity } = usePurchasingWords();
   const plan = useQuery(api.commerce.purchasingShortcuts.heldExtraPlan, { holdId: hold._id });
   // The plan the buyer reviews stays put: a change while the sheet is open is shown, never slipped in.
@@ -58,10 +60,12 @@ export function HeldExtraSheet(props: SheetProps) {
       <div className="px-5 py-5 sm:px-6">
         {plan === undefined ? <SkeletonRows label={t("held.loading")} rows={3} />
           : plan?.kind === "blocked" ? (
-            <Callout tone="warning" action={plan.orderId ? (
+            <Callout tone="warning" action={plan.code === "RECEIVER_NEEDED" ? (
+              <Button type="button" size="sm" onClick={() => onCreateLinkedOrder(hold)}>Create linked order</Button>
+            ) : plan.orderId ? (
               <ButtonLink href={orderHref(plan.orderId)} size="sm" variant="outline">{t("held.openOrder", { reference: plan.orderReference ?? "" })}</ButtonLink>
             ) : undefined}>
-              {plan.message}
+              {plan.code === "RECEIVER_NEEDED" ? t("held.receiverNeeded") : plan.message}
             </Callout>
           ) : <Callout tone="info">{t("held.gone")}</Callout>}
       </div>

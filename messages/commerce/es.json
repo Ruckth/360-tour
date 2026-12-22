@@ -2235,6 +2235,7 @@
           "orderOverLimit": "Supera el límite de pedido directo de {limit}. El pedido pasa a otra persona para su aprobación y las unidades siguen retenidas.",
           "changed": "El pedido cambió mientras esto estaba abierto. Revísalo e inténtalo de nuevo.",
           "supplierNeeded": "Elige quién suministró esta mercancía.",
+          "receiverNeeded": "Estas unidades las tiene que aceptar alguien de recepción. Crea un pedido vinculado para ellas.",
           "done": "{quantity} en stock con {reference}.",
           "sentForApproval": "{reference} se envió para su aprobación. Las unidades siguen retenidas hasta entonces.",
           "openOrder": "Abrir {reference}"

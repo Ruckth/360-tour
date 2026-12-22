@@ -2235,6 +2235,7 @@
           "orderOverLimit": "Au-dessus de la limite de commande directe de {limit}. La commande part pour approbation à une autre personne et les unités restent retenues.",
           "changed": "La commande a changé entre-temps. Vérifiez-la, puis réessayez.",
           "supplierNeeded": "Choisissez qui a fourni cette marchandise.",
+          "receiverNeeded": "Une personne chargée de la réception doit accepter ces unités. Créez une commande liée pour elles.",
           "done": "{quantity} en stock avec {reference}.",
           "sentForApproval": "{reference} a été envoyée pour approbation. Les unités restent retenues d'ici là.",
           "openOrder": "Ouvrir {reference}"

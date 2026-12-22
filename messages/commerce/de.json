@@ -2235,6 +2235,7 @@
           "orderOverLimit": "Über dem Limit für Direktbestellungen von {limit}. Die Bestellung geht zur Genehmigung an eine andere Person, die Einheiten bleiben zurückgehalten.",
           "changed": "Die Bestellung wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
           "supplierNeeded": "Wählen Sie, wer diese Ware geliefert hat.",
+          "receiverNeeded": "Diese Einheiten muss eine Person mit Wareneingangsrecht annehmen. Legen Sie dafür eine verknüpfte Bestellung an.",
           "done": "{quantity} auf {reference} in den Bestand aufgenommen.",
           "sentForApproval": "{reference} wurde zur Genehmigung gesendet. Die Einheiten bleiben bis dahin zurückgehalten.",
           "openOrder": "{reference} öffnen"

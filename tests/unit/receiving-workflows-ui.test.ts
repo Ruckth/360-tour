@@ -220,7 +220,7 @@ describe("receiving sheets and queue", () => {
     ];
     mockConvex.paginated.mockImplementation(() => ({ results: rows, status: "Exhausted", loadMore: vi.fn() }));
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: true, policy: { separateReceiving: false } }, status: "open",
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, receiver: true, directOrder: true, policy: { separateReceiving: false } }, status: "open",
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(`/admin/stock/purchasing/${path}`), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
     }));
     expect(text()).toContain("6 unresolved");
@@ -257,7 +257,7 @@ describe("receiving sheets and queue", () => {
     mockConvex.paginated.mockImplementation(() => ({ results: [row, sameReceipt], status: "Exhausted", loadMore: vi.fn() }));
     const onNotice = vi.fn();
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: false, policy: { separateReceiving: false } }, status: "open",
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, receiver: true, directOrder: false, policy: { separateReceiving: false } }, status: "open",
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice,
     }));
     const receiptLinks = [...document.querySelectorAll("a")].filter(link => link.textContent?.trim() === "GR-1");
@@ -283,7 +283,7 @@ describe("receiving sheets and queue", () => {
     };
     mockConvex.paginated.mockImplementation(() => ({ results: [row], status: "Exhausted", loadMore: vi.fn() }));
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: false, policy: { separateReceiving: false } }, status: "open",
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, receiver: true, directOrder: false, policy: { separateReceiving: false } }, status: "open",
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
     }), thai);
     await act(async () => button(thai.Commerce.stock.purchasing.held.accept)!.click());

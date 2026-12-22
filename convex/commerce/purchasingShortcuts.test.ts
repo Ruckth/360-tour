@@ -22,7 +22,7 @@ const PEOPLE = {
   /** Every role. */
   ann: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
   ben: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
-  buyer: { ...none, buyer: true }, receiver: { ...none, receiver: true }, approver: { ...none, approver: true }, lead: { ...none, lead: true },
+  buyer: { ...none, buyer: true }, buyerReceiver: { ...none, buyer: true, receiver: true }, receiver: { ...none, receiver: true }, approver: { ...none, approver: true }, lead: { ...none, lead: true },
 };
 type Person = keyof typeof PEOPLE;
 let keySeq = 0;
@@ -337,7 +337,7 @@ it('raises a linked order for held units whose order is closed, and accepts them
   const s = await setup();
   const orderId = await s.order([{ quantity: 10, unitCost: 25_000 }], { expectedDate: today() });
   await s.receive(orderId, [10], { quantity: 6 });
-  const { hold, plan, accept } = await extra(s);
+  const { hold, plan, accept } = await extra(s, 'buyerReceiver');
   expect(plan).toMatchObject({ kind: 'new_order', max: 6, supplier: { id: s.supplierId }, lastPrice: { unitCost: 25_000 } });
   const other = await s.addSupplier('Blue Coast');
   expect(await code(accept({ way: { kind: 'new_order', supplierId: other } }))).toBe('SUPPLIER_MISMATCH');
@@ -352,6 +352,24 @@ it('raises a linked order for held units whose order is closed, and accepts them
   expect(rows[1].expectedDate).toBeUndefined();
   expect((await s.ann.query(p.receipt, { receiptId: receipt.id as Id<'supplierReceipts'> })).receipt.orderId).toBe(rows[1]._id);
   expect((await s.t.run(ctx => ctx.db.get(hold._id)))).toMatchObject({ status: 'accepted', acceptedQuantity: 6, acceptedOrderId: rows[1]._id });
+});
+
+it('needs a receiver as well as a buyer to receive a new order, and leaves nothing behind otherwise', async () => {
+  const s = await setup();
+  const orderId = await s.order([{ quantity: 10, unitCost: 25_000 }]);
+  await s.receive(orderId, [10], { quantity: 6 });
+  const hold = await s.openHold();
+  const everything = () => s.t.run(ctx => Promise.all(Object.keys(schema.tables).map(name => ctx.db.query(name as 'products').collect())));
+  const before = await everything();
+  // The buyer is told up front, so their button names the longer way instead.
+  expect(await s.as('buyer').query(quick.heldExtraPlan, { holdId: hold._id })).toMatchObject({ kind: 'blocked', code: 'RECEIVER_NEEDED' });
+  for (const person of ['buyer', 'receiver'] as const) {
+    expect(await code((await extra(s, 'buyerReceiver')).accept({ unitCost: 25_000 }, person))).toBe('STOCK_FORBIDDEN');
+  }
+  expect(await everything()).toEqual(before);
+  await (await extra(s, 'buyerReceiver')).accept({ unitCost: 25_000 });
+  expect(await s.onHand()).toBe(16);
+  expect(await s.onOrder()).toBe(0);
 });
 
 it('adds an item its open order never had, at a price the buyer gives', async () => {
@@ -392,14 +410,14 @@ it('sends a new linked order above the limit for approval and accepts nothing', 
   const orderId = await s.order([{ quantity: 10, unitCost: 25_000 }]);
   await s.receive(orderId, [10], { quantity: 6 });
   await s.setPolicy({ directOrderLimit: 100_000 });
-  const { hold, plan, accept } = await extra(s);
+  const { hold, plan, accept } = await extra(s, 'buyerReceiver');
   expect(plan).toMatchObject({ kind: 'new_order', limit: { limit: 100_000, value: 0 } });
   const sent = await accept({ unitCost: 25_000 });
   expect(sent.awaitingApproval).toBe(true);
   expect(await s.onHand()).toBe(10);
   expect(await s.openHold()).toMatchObject({ _id: hold._id, unresolved: 6 });
   // The order waits for a different approver, and the hold can't get a second one.
-  expect(await s.as('buyer').query(quick.heldExtraPlan, { holdId: hold._id })).toMatchObject({ kind: 'blocked', code: 'REPLACEMENT_EXISTS', orderReference: sent.reference });
+  expect(await s.as('buyerReceiver').query(quick.heldExtraPlan, { holdId: hold._id })).toMatchObject({ kind: 'blocked', code: 'REPLACEMENT_EXISTS', orderReference: sent.reference });
   expect(await code(accept({ unitCost: 100 }))).toBe('REPLACEMENT_EXISTS');
 });
 
@@ -462,7 +480,7 @@ it('takes a new order instead where the order line already took more than it ord
   await s.setPolicy({ overReceiptTolerancePct: 10 });
   const orderId = await s.order([{ quantity: 10, unitCost: 100 }, { variantId: s.cap, quantity: 5, unitCost: 100 }]);
   await s.receive(orderId, [11, 0], { quantity: 6 });
-  const { plan, accept } = await extra(s);
+  const { plan, accept } = await extra(s, 'buyerReceiver');
   expect(plan).toMatchObject({ kind: 'new_order' });
   await accept();
   expect(await s.onHand()).toBe(17);

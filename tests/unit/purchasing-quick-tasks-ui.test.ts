@@ -429,12 +429,12 @@ describe("held goods", () => {
     variantId: "v1", item: item("Sun hat", "piece"), quantity: 6, acceptedQuantity: 0, unresolved: 6, reason: "More than we ordered", createdAt: Date.now(), revision: 2,
     acceptPath: { kind: "no_due", orderId: "1", orderReference: "PO-1" }, ...more,
   });
-  const panel = async (row: ReturnType<typeof hold>, rules: Partial<typeof policy> = {}) => {
+  const panel = async (row: ReturnType<typeof hold>, rules: Partial<typeof policy> = {}, { receiver = true, onCreateLinkedOrder = vi.fn() } = {}) => {
     page(api.commerce.purchasing.holds, [row]);
     const onNotice = vi.fn();
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: branchId, name: "Koh Samui" }, access: { buyer: true, directOrder: true, policy: { ...policy, ...rules } }, status: "open",
-      onStatusChange: vi.fn(), detailHref: (path: string) => `/${path}` as Href, onCreateLinkedOrder: vi.fn(), onNotice,
+      branch: { id: branchId, name: "Koh Samui" }, access: { buyer: true, receiver, directOrder: true, policy: { ...policy, ...rules } }, status: "open",
+      onStatusChange: vi.fn(), detailHref: (path: string) => `/${path}` as Href, onCreateLinkedOrder, onNotice,
     }));
     return onNotice;
   };
@@ -491,6 +491,28 @@ describe("held goods", () => {
     await click("Send for approval");
     expect(accept()).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ way: { kind: "new_order", supplierId: "sup_1" }, unitCost: 32_000 }));
     expect(onNotice).toHaveBeenCalledWith("PO-9 was sent for approval. The units stay held until it is approved.");
+  });
+
+  it.each([{ kind: "order_closed", orderId: "1", orderReference: "PO-1" }, null])(
+    "offers a buyer who doesn't receive the linked order itself, not a one-step accept (%o)", async (acceptPath) => {
+      const onCreateLinkedOrder = vi.fn();
+      await panel(hold({ acceptPath }), {}, { receiver: false, onCreateLinkedOrder });
+      expect(button("Accept extra Sun hat · Standard")).toBeUndefined();
+      await click("Create linked order");
+      expect(onCreateLinkedOrder).toHaveBeenCalledOnce();
+    });
+
+  it("says in the sheet when only a receiver can accept the units, and hands over to the linked order", async () => {
+    query(api.commerce.purchasingShortcuts.heldExtraPlan, { kind: "blocked", code: "RECEIVER_NEEDED", message: "server words" });
+    const onCreateLinkedOrder = vi.fn();
+    await panel(hold(), {}, { receiver: false, onCreateLinkedOrder });
+    await click("Accept extra Sun hat · Standard");
+    expect(text()).toContain("A receiver has to accept these units.");
+    expect(text()).not.toContain("server words");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((el) => el.textContent === "Create linked order")!.click());
+    expect(onCreateLinkedOrder).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _id: "hold_1" }));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(accept()).not.toHaveBeenCalled();
   });
 
   it("asks for another look when the order changed while the sheet was open", async () => {
