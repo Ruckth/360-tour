@@ -31,4 +31,4 @@ export {
   checkRequestTakeBack, checkReorderPointTask, checkStockRequest, checkTransferCancel, checkTransferTask, sendStockRequest,
   takeBackStockRequest, type StockRequestInput, type TransferInput,
 } from './private/stockTasks';
-export { closeStockTransfer, createTransferDraft } from './private/stockTransfers';
+export { closeStockTransfer, createTransferDraft, transferReference } from './private/stockTransfers';

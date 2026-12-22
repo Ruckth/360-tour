@@ -15,6 +15,9 @@ type TransferDraftLine = { variantId: Id<'productVariants'>; quantity: number };
 type TransferReceiptLine = { lineId: TransferLineId; quantity: number; allocations?: Allocation[] };
 type TransferEventKind = Doc<'stockTransferEvents'>['kind'];
 
+/** The number staff read a transfer by. */
+export const transferReference = (transferId: TransferId) => 'TR-' + transferId.slice(-10).toUpperCase();
+
 export async function loadTransfer(ctx: QueryCtx, transferId: TransferId) {
   const transfer = await ctx.db.get(transferId);
   if (!transfer) expansionError('STOCK_TRANSFER_NOT_FOUND', 'The stock transfer does not exist.');

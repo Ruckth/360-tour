@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { checkTransferCancel, checkTransferTask, closeStockTransfer, createTransferDraft } from '../../../commerce/model';
+import { checkTransferCancel, checkTransferTask, closeStockTransfer, createTransferDraft, transferReference } from '../../../commerce/model';
 import { refuseChangedSince } from '../lifecycle';
 import { defineStaffTask, writeOptions } from '../task';
 import { BRANCH_PARAMETER, choiceRow, closedRedo, ITEM_PARAMETER, row, STOCK_TASK_FLAGS, undoTargetOf, units, UNITS_PARAMETER } from './stockParts';
@@ -18,8 +18,6 @@ const input = (request: typeof args.type) => ({
   originId: request.branch_id, destinationId: request.destination_id, variantId: request.variant_id, quantity: request.quantity,
   ...(request.note ? { note: request.note } : {}),
 });
-
-const reference = (transferId: string) => 'TR-' + transferId.slice(-10).toUpperCase();
 
 export const draftTransfer = defineStaffTask({
   kind: 'draft_transfer',
@@ -59,7 +57,7 @@ export const draftTransfer = defineStaffTask({
       originId, destinationId, note, lines: [{ variantId, quantity }], requestId: writeOptions(changeId).clientKey,
     });
     return {
-      result: { rows: [row('transferDraft', reference(transferId)), choiceRow('transferState', 'draftNotSent')] },
+      result: { rows: [row('transferDraft', transferReference(transferId)), choiceRow('transferState', 'draftNotSent')] },
       undo: { type: 'fields', targets: [{ table: 'stockTransfers', id: transferId, revisionAfter: 0, before: {} }] },
     };
   },
@@ -69,7 +67,7 @@ export const draftTransfer = defineStaffTask({
       const draft = await checkTransferCancel(ctx, actor, target.id, target.revisionAfter);
       if (!draft) refuseChangedSince();
       return {
-        rows: [row('transferFrom', draft.originName), row('transferDraft', reference(target.id)), choiceRow('transferState', 'cancelled')],
+        rows: [row('transferFrom', draft.originName), row('transferDraft', transferReference(target.id)), choiceRow('transferState', 'cancelled')],
         expect: { revision: target.revisionAfter },
         irreversible: true,
       };
