@@ -44,6 +44,7 @@ import { StockVariantPickerDialog } from "./StockVariantPicker";
 import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker";
 
 import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
+import { useMayReadStock } from "./use-may-read-stock";
 
 export { OrderEditorSheet, RequestEditorSheet } from "./PurchasingEditorSheets";
 
@@ -121,6 +122,8 @@ export function StockPurchasingHubView() {
   const { notice, show, clear } = useNotice();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchWideRequests = Boolean(access?.approver || access?.buyer || access?.lead);
+  // Orders and receipts are asked alongside `access`. Requests wait for it: the default view depends on the role.
+  const mayRead = useMayReadStock(branch?.id, access);
 
   const requestFilter = queue.requestFilter ?? "default";
   const reqFilterMode = !branchWideRequests && (requestFilter === "approved" || requestFilter === "fully_ordered" || requestFilter === "all" || requestFilter === "awaiting_approval")
@@ -208,7 +211,7 @@ export function StockPurchasingHubView() {
   const rawSupplier = (tab === "orders" || tab === "receipts") && orderFilterMode === "supplier" ? queue.supplierId : undefined;
   const filter = useQuery(
     api.commerce.purchasing.queueFilter,
-    branch && access?.read && (rawVariant || rawSupplier)
+    branch && mayRead && (rawVariant || rawSupplier)
       ? { branchId: branch.id, variant: rawVariant, supplier: rawSupplier }
       : "skip",
   );
@@ -288,7 +291,7 @@ export function StockPurchasingHubView() {
   }
 
   const requestCounts = useQuery(api.commerce.purchasing.myRequestCountsAt,
-    branch && access?.read && tab === "requests" ? { branchId: branch.id } : "skip");
+    branch && mayRead && tab === "requests" ? { branchId: branch.id } : "skip");
   const changesCount = requestCounts?.needsChanges;
   const changesLabel = changesCount === undefined ? "" : changesCount >= 100 ? " (100+)" : ` (${changesCount})`;
   const resolvedRequestView = (() => {
@@ -341,16 +344,16 @@ export function StockPurchasingHubView() {
     loadMore: loadMoreOrders,
   } = usePaginatedQuery(
     api.commerce.purchasing.orders,
-    branch && access?.read && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
+    branch && mayRead && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
   const purchaseMatch = useQuery(
     api.commerce.purchasing.purchaseReference,
-    branch && access?.read && searchingPurchases ? { branchId: branch.id, reference: purchaseReference } : "skip",
+    branch && mayRead && searchingPurchases ? { branchId: branch.id, reference: purchaseReference } : "skip",
   );
   const receiptExceptions = queue.receiptFilter === "exceptions" && !rawSupplier;
-  const receiptSearchArgs = branch && access?.read && tab === "receipts" && (!rawSupplier || filter?.supplier)
+  const receiptSearchArgs = branch && mayRead && tab === "receipts" && (!rawSupplier || filter?.supplier)
     ? { branchId: branch.id, supplierId: rawSupplier ? filter?.supplier?.id : undefined, ...(receiptExceptions ? { exceptionsOnly: true } : {}) } : null;
   const searchingReceipts = !rawSupplier && !receiptExceptions && receiptReference.trim() !== "";
   const receiptList = usePaginatedQuery(

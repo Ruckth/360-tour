@@ -29,6 +29,7 @@ import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { ProductEditorSheet } from "./ProductEditorSheet";
+import { useMayReadStock } from "./use-may-read-stock";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -57,13 +58,14 @@ export function StockProductsView() {
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const mayRead = useMayReadStock(branch?.id, access);
   const categories = useQuery(
     api.commerce.stock.listCategories,
-    branch && access?.read ? { branchId: branch.id } : "skip",
+    branch && mayRead ? { branchId: branch.id } : "skip",
   );
   const { results: products, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listProducts,
-    branch && access?.read
+    branch && mayRead
       ? {
           branchId: branch.id,
           status: statusFilter,

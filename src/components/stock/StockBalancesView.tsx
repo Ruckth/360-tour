@@ -60,6 +60,7 @@ import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
+import { useMayReadStock } from "./use-may-read-stock";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -191,19 +192,21 @@ export function StockBalancesView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
-  const counting = useQuery(api.commerce.stock.recountSummary, branch && access?.read ? { branchId: branch.id } : "skip");
+  // Asked alongside `access` for someone whose account names this branch, so the rows don't wait for two answers.
+  const mayRead = useMayReadStock(branch?.id, access);
+  const counting = useQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
   const recountCount = counting?.recountCount ?? 0;
 
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
   const undoChange = useChangeUndo();
 
   // The branches this person reads, for All branches: the tab shows only with two or more.
-  const compare = useQuery(api.commerce.stockCompare.branches, branch && access?.read ? {} : "skip");
+  const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
 
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
-    branch && access?.read && view !== COMPARE_VIEW
+    branch && mayRead && view !== COMPARE_VIEW
       ? {
           branchId: branch.id,
           includeReorderPoint: true,

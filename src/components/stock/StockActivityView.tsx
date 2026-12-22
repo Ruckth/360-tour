@@ -38,6 +38,7 @@ import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useMayReadStock } from "./use-may-read-stock";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -102,7 +103,8 @@ export function StockActivityView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
-  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && access?.read && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
+  const mayRead = useMayReadStock(branchId, access);
+  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
   const activeMovementId = selectedMovementId ?? (linkedMovement ? linkedMovementId : null);
   const movementParams = new URLSearchParams(searchParams);
   if (activeMovementId) movementParams.set("movementId", activeMovementId);
@@ -132,7 +134,7 @@ export function StockActivityView() {
 
   const staff = useDebounced(actorFilter.trim());
   const queryArgs = useMemo(() => {
-    if (!branch || !access?.read) return "skip" as const;
+    if (!branch || !mayRead) return "skip" as const;
     const from = fromDate ? resortMidnight(fromDate) : undefined;
     const to = toDate ? resortDateTime(toDate, "23:59") + 59_999 : undefined;
     if (from !== undefined && to !== undefined && to < from) return "skip" as const;
@@ -145,7 +147,7 @@ export function StockActivityView() {
       ...(staff ? { actor: staff } : {}),
       ...(reasonCodeFilter ? { reasonCode: reasonCodeFilter.trim() } : {}),
     };
-  }, [branch, access?.read, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
+  }, [branch, mayRead, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
 
   const dateRangeInvalid = Boolean(fromDate && toDate && toDate < fromDate);
 

@@ -16,6 +16,7 @@ import { balanceStatusBadges } from "@/components/stock/stock-format";
 import { useFilledList } from "@/components/stock/use-filled-list";
 import { ReasonField } from "@/components/ui/reason-field";
 import { commerceIntl } from "../support/commerce-intl";
+import { StaffAccessProvider, type useStaffAccess } from "@/components/admin/staff-access";
 
 const mockNav = vi.hoisted(() => ({
   segment: "balances" as string | null,
@@ -1280,6 +1281,35 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(document.querySelector('a[href="/admin/stock/counts/session_1"]')).not.toBeNull();
     expect(document.getElementById("count-qty-var_1")).not.toBeNull();
     expect(document.getElementById("count-qty-var_2")).toBeNull();
+  });
+
+  describe("asking for the list alongside stock access", () => {
+    const asked = () => mockConvex.paginated.mock.calls.some(([name]) => name === getFunctionName(api.commerce.stock.listBalances));
+    const account = (stockBranchIds?: string[]) => ({
+      email: "nok@example.com", role: "manager", capabilities: { operations: true }, branches: [], ...(stockBranchIds ? { stockBranchIds } : {}),
+    }) as unknown as ReturnType<typeof useStaffAccess>;
+    const show = async (stockBranchIds: string[] | undefined, access: unknown) => {
+      mockConvex.paginated.mockClear();
+      mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.stock.access) ? access : undefined);
+      await act(async () => root.render(wrap(createElement(StaffAccessProvider, { access: account(stockBranchIds) }, createElement(StockBalancesView)))));
+    };
+
+    it("asks before access answers when the account names a stock role at this branch", async () => {
+      await show(["branch_1"], undefined);
+      expect(asked()).toBe(true);
+    });
+
+    it("waits for access for anyone else, including a role at another branch", async () => {
+      await show(undefined, undefined);
+      await show(["branch_2"], undefined);
+      expect(asked()).toBe(false);
+    });
+
+    it("drops the list and shows the quiet no-access page when access says no", async () => {
+      await show(["branch_1"], { read: false, canManageGrants: false });
+      expect(asked()).toBe(false);
+      expect(document.body.textContent).toContain("Stock access required");
+    });
   });
 
   describe("jobs opened by a link", () => {

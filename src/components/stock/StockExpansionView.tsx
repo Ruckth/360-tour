@@ -51,6 +51,7 @@ import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useT
 import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { useMayReadStock } from "./use-may-read-stock";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
 
@@ -104,11 +105,14 @@ export function StockExpansionView() {
   // per branch, so receiving the last one doesn't switch the list; a direction in the URL always wins.
   const [arriving, setArriving] = useState<{ branchId: Id<"branches">; incoming: boolean } | null>(null);
   const listNamed = searchParams.has("direction") || searchParams.has("status");
-  const askArriving = Boolean(branch && (access?.receiver || access?.lead) && tab === "transfers" && !listNamed && !activeTransferId &&
+  // Asked alongside `access` for someone with a role here; the answer only counts once `access` says they can act on it.
+  const mayRead = useMayReadStock(branch?.id, access);
+  const mayReceive = access ? access.receiver || access.lead : mayRead;
+  const askArriving = Boolean(branch && mayReceive && tab === "transfers" && !listNamed && !activeTransferId &&
     !newTransferVariantId && arriving?.branchId !== branch.id);
   const { results: arrivingTransfers, status: arrivingStatus } = usePaginatedQuery(api.commerce.stockExpansion.listTransfers,
     branch && askArriving ? { branchId: branch.id, direction: "destination", state: "inTransit" } : "skip", { initialNumItems: 1 });
-  if (branch && askArriving && arrivingStatus !== "LoadingFirstPage") setArriving({ branchId: branch.id, incoming: arrivingTransfers.length > 0 });
+  if (branch && askArriving && access && arrivingStatus !== "LoadingFirstPage") setArriving({ branchId: branch.id, incoming: arrivingTransfers.length > 0 });
   const incomingFirst = arriving !== null && arriving.branchId === branch?.id && arriving.incoming;
   const direction: TransferDirection = searchParams.get("direction") === "destination" || (!listNamed && incomingFirst) ? "destination" : "origin";
   const state = !listNamed && incomingFirst ? "inTransit"
@@ -188,7 +192,7 @@ export function StockExpansionView() {
 
   const { results: transfers, status: transferStatus, loadMore } = usePaginatedQuery(
     api.commerce.stockExpansion.listTransfers,
-    branch && access?.read && tab === "transfers" && !askArriving ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
+    branch && mayRead && tab === "transfers" && !askArriving ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
