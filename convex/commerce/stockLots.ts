@@ -235,6 +235,118 @@ export const writeOffExpiredLots = staffMutation({
   },
 });
 
+/** Why units of one lot leave stock: the codes an adjustment of any other item uses, so Losses groups them together. */
+const lotWriteOffReason = v.union(v.literal('damaged'), v.literal('expired'), v.literal('lost'), v.literal('other'));
+
+/**
+ * Writes off some free units of one lot. A lead's own write-off, like an adjustment of an item without lots: one
+ * operation, one `write_off` movement on that lot, which the correction path can undo into the same lot.
+ */
+export const writeOffLotUnits = staffMutation({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: {
+    branchId: v.id('branches'), lotId: v.id('stockLots'), operationKey: v.string(),
+    /** The lot's revision the sheet showed; stock that moved since refuses the write-off. */
+    expectedRevision: v.number(), quantity: v.number(),
+    reasonCode: lotWriteOffReason, reason: v.optional(v.string()),
+  },
+  returns: v.object({ operationId: v.id('stockOperations'), movementId: v.id('stockMovements') }),
+  handler: async (ctx, { operationKey, ...input }) => {
+    const { branchId, lotId, reasonCode } = input;
+    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    const quantity = stockQuantity(input.quantity, 'Quantity', 1);
+    const reason = stockText(input.reason, 'Reason', 500);
+    if (reasonCode === 'other' && !reason) stockError('STOCK_REASON_REQUIRED', 'Enter a reason for this stock change.');
+    const key = await stockOperationKey(ctx, ctx.staff, branchId, 'lot_write_off', operationKey, input);
+    if (key.previous) {
+      const operation = await ctx.db.get(ctx.db.normalizeId('stockOperations', key.previous.resultId)!);
+      if (!operation) stockError('STOCK_OPERATION_NOT_FOUND', 'This write-off no longer exists.');
+      return { operationId: operation._id, movementId: operation.lines[0]!.movementId };
+    }
+    const balance = await readLotHere(ctx, branchId, lotId);
+    if (!balance) stockError('STOCK_LOT_NOT_FOUND', 'This lot has no stock at the selected branch.', { lotId });
+    if ((balance.revision ?? 0) !== input.expectedRevision) {
+      stockError('STALE_STOCK_LOT', 'Stock changed after your review. Reload the lots and review again.', { lotId });
+    }
+    const now = Date.now();
+    const { variantId } = balance;
+    const level = await readStockLevel(ctx, branchId, variantId);
+    const { lots } = await stockAvailability(ctx, { branchId, variantId }, level?.onHand ?? 0, now);
+    // Bin moves and new holds leave the lot's revision alone, so the free units are checked here as well.
+    const writable = Math.max(0, lots.find(lot => lot.lotId === lotId)?.available ?? 0);
+    if (quantity > writable) {
+      stockError('STOCK_LOT_NOT_FREE', 'Fewer units of this lot are free now. Held units and units in bins stay in stock.', { lotId, writable });
+    }
+    const header = {
+      branchId, createdAt: now, actor: ctx.staff.tokenIdentifier, actorLabel: ctx.staff.email, reasonCode, ...(reason ? { reason } : {}),
+    };
+    const operationId = await ctx.db.insert('stockOperations', { ...header, kind: 'adjust', lines: [] });
+    const movement = await writeStockMovement(ctx, {
+      ...header, kind: 'write_off', variantId, delta: -quantity,
+      sourceKey: `stock:${operationId}:${lotId}:${reasonCode}`, sourceId: operationId, sourceRef: operationId,
+      lotAllocations: [{ lotId, quantity }],
+    }, level);
+    await ctx.db.patch(operationId, { lines: [{
+      variantId, quantity: -quantity, before: movement.before, after: movement.after, delta: -quantity,
+      revision: level?.revision ?? 0, needsRecount: level?.needsRecount ?? false, movementId: movement.movementId,
+    }] });
+    await key.save('operation', operationId);
+    return { operationId, movementId: movement.movementId };
+  },
+});
+
+/** Lots read for each letter case of a code search, across all branches, and how many of this branch's are listed. */
+const CODE_SEARCH_READ = 50;
+const CODE_SEARCH_SHOWN = 20;
+
+/**
+ * Finds this branch's lots by the start of their code: as typed, in capitals and in lower case (a mixed-case code is
+ * found only as typed). An exact code comes first. `more`: not everything that starts this way was read or is
+ * listed, so an empty list then doesn't mean there is no such lot.
+ */
+export const findByCode = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), code: v.string() },
+  returns: v.object({
+    more: v.boolean(),
+    lots: v.array(v.object({
+      lotId: v.id('stockLots'), variantId: v.id('productVariants'), code: v.string(),
+      productName: v.optional(v.string()), label: v.optional(v.string()),
+      expiresAt: v.number(), expired: v.boolean(), onHand: v.number(),
+    })),
+  }),
+  handler: async (ctx, { branchId, ...args }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    if (!args.code.trim()) return { more: false, lots: [] };
+    const code = lotText(args.code, 80, 'a lot code');
+    const forms = [...new Set([code, code.toUpperCase(), code.toLowerCase()])];
+    const ranges = await Promise.all(forms.map(form => expansionRead(ctx, () => ctx.db.query('stockLots')
+      .withIndex('by_code', q => q.gte('code', form).lt('code', `${form}\u{10FFFF}`))
+      .take(CODE_SEARCH_READ + 1))));
+    const found = [...new Map(ranges.flatMap(range => range.slice(0, CODE_SEARCH_READ)).map(lot => [lot._id, lot])).values()];
+    // The code as typed ranks above its capitals or lower case form.
+    const rank = (lotCode: string) => lotCode === code ? 2 : forms.includes(lotCode) ? 1 : 0;
+    const now = Date.now();
+    const rows = (await Promise.all(found.map(async lot => {
+      if (isPlaceholderLot(lot.code)) return [];
+      const balance = await readLotHere(ctx, branchId, lot._id);
+      return balance ? [{ lot, balance }] : [];
+    }))).flat();
+    // Exact codes, then lots with units; the order read holds within each group.
+    rows.sort((a, b) => rank(b.lot.code) - rank(a.lot.code) || Number(b.balance.onHand > 0) - Number(a.balance.onHand > 0));
+    return {
+      more: ranges.some(range => range.length > CODE_SEARCH_READ) || rows.length > CODE_SEARCH_SHOWN,
+      lots: await Promise.all(rows.slice(0, CODE_SEARCH_SHOWN).map(async ({ lot, balance }) => {
+        const variant = await expansionRead(ctx, () => ctx.db.get(lot.variantId));
+        return {
+          lotId: lot._id, variantId: lot.variantId, code: lot.code, productName: variant?.productName, label: variant?.label,
+          expiresAt: lot.expiresAt, expired: lot.expiresAt <= now, onHand: balance.onHand,
+        };
+      })),
+    };
+  },
+});
+
 /**
  * One-time operator command: fills `receivedAt` on lots made before the field existed, from each lot's
  * earliest receipt (`lotArrivalKinds`). Lots with no receipt stay empty and never get the typed-wrong check.

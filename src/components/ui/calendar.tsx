@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   DayPicker,
   getDefaultClassNames,
@@ -15,6 +15,8 @@ export function Calendar({
   ...props
 }: DayPickerProps & { appearance?: "default" | "booking"; compact?: boolean }) {
   const defaultClassNames = getDefaultClassNames();
+  // A caption with a month or year list (opt-in) needs taller, tappable controls; the plain caption is unchanged.
+  const dropdown = props.captionLayout?.startsWith("dropdown") ?? false;
 
   return (
     <DayPicker
@@ -24,9 +26,19 @@ export function Calendar({
         root: cn(defaultClassNames.root, "relative"),
         months: "flex flex-col gap-4",
         month: "relative space-y-4",
-        month_caption:
+        month_caption: cn(
           "pointer-events-none flex h-9 items-center justify-center px-10",
-        caption_label: "text-sm font-semibold text-foreground",
+          dropdown && "pointer-coarse:h-11 pointer-coarse:px-12",
+        ),
+        caption_label: cn(
+          "text-sm font-semibold text-foreground",
+          dropdown && "inline-flex items-center gap-1",
+        ),
+        dropdowns: "flex items-center gap-2 text-sm font-semibold text-foreground",
+        dropdown_root:
+          "pointer-events-auto relative inline-flex h-9 pointer-coarse:h-11 items-center rounded-md px-2 ring-1 ring-inset ring-border has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+        // The real list lies over its label; 16px text keeps iOS from zooming the page.
+        dropdown: "absolute inset-0 w-full cursor-pointer text-base opacity-0",
         nav: "pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between",
         button_previous:
           "pointer-events-auto inline-flex h-8 w-8 pointer-coarse:size-11 items-center justify-center rounded-full bg-transparent p-0 text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35",
@@ -60,7 +72,9 @@ export function Calendar({
       }}
       components={{
         Chevron: ({ orientation }) =>
-          orientation === "left" ? (
+          orientation === "down" ? (
+            <ChevronDown aria-hidden className="h-4 w-4" />
+          ) : orientation === "left" ? (
             <ChevronLeft className="h-4 w-4" />
           ) : (
             <ChevronRight className="h-4 w-4" />

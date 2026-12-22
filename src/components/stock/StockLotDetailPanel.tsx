@@ -21,6 +21,7 @@ import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { lotCodeText } from "./ExpiredLotsCard";
 import { CorrectLotSheet, type LotLabel } from "./StockLotCorrection";
+import { freeLotUnits, LotWriteOffSheet, type LotToWriteOff, type WrittenOffLot } from "./LotWriteOffSheet";
 import { LotHistory } from "./StockLotHistory";
 import type { BalancePickerRow } from "./StockVariantPicker";
 
@@ -29,13 +30,17 @@ export function LotDetailPanel({
   branchName,
   variant,
   requestedLotId,
+  requestedLotCode,
   onSuccess,
 }: {
   branchId: Id<"branches">;
   branchName?: string;
   variant: BalancePickerRow;
   requestedLotId?: string | null;
-  onSuccess: (msg: string) => void;
+  /** The linked lot's code, when known: it is looked up if the lot has no units left to be listed. */
+  requestedLotCode?: string;
+  /** `writtenOff`: units just left one lot, which the page can offer to undo. */
+  onSuccess: (msg: string, writtenOff?: WrittenOffLot) => void;
 }) {
   const balances = useQuery(api.commerce.stockExpansion.lotBalances, { branchId, variantId: variant.variantId });
   const enableTracking = useMutation(api.commerce.stockExpansion.enableLotTracking);
@@ -47,16 +52,17 @@ export function LotDetailPanel({
   const session = useQuery(api.commerce.stockExpansion.readLotCountSession, balances?.canAdjust && balances.tracking ? scope : "skip");
 
   const [conversionOpen, setConversionOpen] = useState(false);
-  const [mode, setMode] = useState<"add" | "remove" | "count">(requestedLotId ? "count" : "add");
+  const [mode, setMode] = useState<"add" | "count">(requestedLotId ? "count" : "add");
   const [lotCode, setLotCode] = useState("");
   const [lotExpiry, setLotExpiry] = useState("");
   const [selectedLotId, setSelectedLotId] = useState<string>("");
   // Pin observed lot on-hand balance when lot is selected so live changes require explicit review
   const [reviewedLot, setReviewedLot] = useState<{ lotId: Id<"stockLots">; onHand: number; revision: number } | null>(null);
   const [searchCode, setSearchCode] = useState("");
-  const [searchedCode, setSearchedCode] = useState("");
+  const [searchedCode, setSearchedCode] = useState(requestedLotCode ?? "");
   const historicalLot = useQuery(api.commerce.stockExpansion.findCountLot,
-    mode === "count" && searchedCode ? { branchId, variantId: variant.variantId, code: searchedCode } : "skip");
+    // Lead-only on the server, and a linked code reaches this panel for anyone who can search.
+    balances?.canAdjust && mode === "count" && searchedCode ? { branchId, variantId: variant.variantId, code: searchedCode } : "skip");
   const [qtyText, setQtyText] = useState("");
   const [reason, setReason] = useState("");
   const [requestId, setRequestId] = useState(() => createOperationKey("lot-op"));
@@ -65,6 +71,7 @@ export function LotDetailPanel({
   const [linkedLotSettled, setLinkedLotSettled] = useState(false);
   const lotCopy = useTranslations("Commerce.stock.lots");
   const [correcting, setCorrecting] = useState<LotLabel | null>(null);
+  const [writingOff, setWritingOff] = useState<(LotToWriteOff & { code: string }) | null>(null);
   const [historyLot, setHistoryLot] = useState<{ lotId: Id<"stockLots">; code: string } | null>(null);
 
   const isLotDirty = qtyText.trim() !== "" || reason.trim() !== "" || lotCode.trim() !== "" || lotExpiry !== "";
@@ -80,7 +87,8 @@ export function LotDetailPanel({
   for (const lot of balances.lots) selectableLots.set(lot.lotId, lot);
   const lotChoices = [...selectableLots.values()];
   const linkedLot = requestedLotId ? selectableLots.get(requestedLotId) : undefined;
-  if (requestedLotId && !linkedLotSettled && balances.canAdjust && balances.tracking && session !== undefined) {
+  if (requestedLotId && !linkedLotSettled && balances.canAdjust && balances.tracking && session !== undefined &&
+    (linkedLot || !requestedLotCode || historicalLot !== undefined)) {
     setLinkedLotSettled(true);
     if (linkedLot) {
       setSelectedLotId(linkedLot.lotId);
@@ -137,7 +145,7 @@ export function LotDetailPanel({
       document.getElementById(lotCode.trim() ? "lot-exp" : "lot-code")?.focus();
       return;
     }
-    if ((mode === "remove" || mode === "count") && !selectedLotId) {
+    if (mode === "count" && !selectedLotId) {
       setError("Choose the lot first.");
       document.getElementById("lot-select")?.focus();
       return;
@@ -180,10 +188,7 @@ export function LotDetailPanel({
         requestId,
         reason: reason.trim(),
         quantity: parsedQty.value,
-        change:
-          mode === "add"
-            ? { kind: "add", lot: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } }
-            : { kind: "remove", lotId: selectedLotId as Id<"stockLots"> },
+        change: { kind: "add", lot: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } },
       });
       setQtyText("");
       setReason("");
@@ -314,9 +319,15 @@ export function LotDetailPanel({
                       <td data-label="Sellable" className="font-mono tabular-nums text-right">
                         {lot.available}
                       </td>
-                      <td data-label={lotCopy("actions")} className="text-right">
+                      <td data-label={lotCopy("actions")} className={cn(list.wide, "text-right")}>
                         {code ? (
                           <span className="inline-flex flex-wrap justify-end gap-1">
+                            {balances.canAdjust && freeLotUnits(lot) > 0 ? (
+                              <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" aria-label={lotCopy("off.title", { code })}
+                                onClick={() => setWritingOff({ lotId: lot.lotId, onHand: lot.onHand, reserved: lot.reserved, assigned: lot.assigned, revision: lot.revision, code })}>
+                                {lotCopy("off.action")}
+                              </Button>
+                            ) : null}
                             {lot.unidentified ? null : (
                               <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8"
                                 aria-label={lotCopy(balances.canCorrect ? "correct.actionFor" : "correct.viewFor", { code })}
@@ -398,11 +409,9 @@ export function LotDetailPanel({
                         setError("");
                         setRequestId(createOperationKey("lot-op"));
                       }}
-                      columns="sm:grid-cols-3"
                       options={[
                         { value: "count", label: "Verify lot count", hint: "Reconcile shelf qty for one lot" },
                         { value: "add", label: "Add to lot", hint: "Record lot code & expiry" },
-                        { value: "remove", label: "Remove from lot", hint: "Deduct expired or damaged units" },
                       ]}
                     />
                     {mode === "add" ? (
@@ -423,6 +432,7 @@ export function LotDetailPanel({
                           <Label htmlFor="lot-exp">Expiry date</Label>
                           <DatePicker
                             id="lot-exp"
+                            yearSelect
                             value={lotExpiry}
                             onValueChange={(val) => {
                               setLotExpiry(val);
@@ -447,7 +457,8 @@ export function LotDetailPanel({
                           </div>
                         ) : null}
                         <Label htmlFor="lot-select">Lot</Label>
-                        <Select value={selectedLotId} onValueChange={selectLot}>
+                        {/* The hidden native select answers "" when the chosen lot's option mounts in the same render. */}
+                        <Select value={selectedLotId} onValueChange={(next) => { if (next) selectLot(next); }}>
                           <SelectTrigger id="lot-select">
                             <SelectValue placeholder="Choose lot" />
                           </SelectTrigger>
@@ -504,12 +515,19 @@ export function LotDetailPanel({
               </details>
             </Card>
           ) : (
-            <Callout tone="info" title="View-only lot balances">
-              Stock lead access is required to post lot counts or adjustments for {branchName ?? "this branch"}.
-            </Callout>
+            <p className="px-1 text-sm text-muted-foreground">{lotCopy("off.leadCounts")}</p>
           )}
         </>
       )}
+      {writingOff ? (
+        <LotWriteOffSheet branchId={branchId} lot={writingOff} live={balances.lots.find((row) => row.lotId === writingOff.lotId)} code={writingOff.code}
+          itemName={[variant.productName, variant.label].filter(Boolean).join(" · ")}
+          onClose={() => setWritingOff(null)}
+          onPosted={(posted) => {
+            setWritingOff(null);
+            onSuccess(lotCopy("off.done", { units: posted.units, code: posted.code }), posted);
+          }} />
+      ) : null}
       {correcting ? (
         <CorrectLotSheet branchId={branchId} branchName={branchName ?? ""} lot={correcting} editable={balances?.canCorrect}
           onClose={() => setCorrecting(null)}
@@ -621,7 +639,7 @@ function LotConversionSheet({ branchId, variantId, onClose, onSuccess }: {
                   <label className="grid gap-1 text-sm">Code <Input value={lot.code} onChange={(event) => change("code", event.target.value)} /></label>
                   <div className="grid gap-1">
                     <Label htmlFor={`${lot.key}-expiry`}>Expiry date</Label>
-                    <DatePicker id={`${lot.key}-expiry`} value={lot.expiry} onValueChange={(value) => change("expiry", value)} />
+                    <DatePicker yearSelect id={`${lot.key}-expiry`} value={lot.expiry} onValueChange={(value) => change("expiry", value)} />
                   </div>
                   <label className="grid gap-1 text-sm">Quantity <NumberField value={lot.quantity} onChange={(event) => change("quantity", event.target.value)} /></label>
                   <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() =>

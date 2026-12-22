@@ -304,7 +304,7 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
       </dl>
       <div className="grid gap-1.5">
         <Label htmlFor="fix-expiry-date">{t("fix.dateLabel")}</Label>
-        <DatePicker id="fix-expiry-date" value={iso} onValueChange={(value) => {
+        <DatePicker yearSelect id="fix-expiry-date" value={iso} onValueChange={(value) => {
           setDate(value);
           setRefusal(null);
         }} aria-invalid={beforeArrival || held > 0} aria-describedby={beforeArrival || held ? "fix-expiry-date-error" : undefined} />
@@ -522,7 +522,7 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy, o
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="correct-lot-expiry">{t("correct.expiry")}</Label>
-          <DatePicker id="correct-lot-expiry" value={form.expiry} aria-invalid={beforeArrival || held > 0}
+          <DatePicker yearSelect id="correct-lot-expiry" value={form.expiry} aria-invalid={beforeArrival || held > 0}
             aria-describedby={beforeArrival || held ? "correct-lot-expiry-error" : undefined} onValueChange={(value) => edit({ expiry: value })} />
         </div>
         <div className="grid gap-1.5">

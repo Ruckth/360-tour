@@ -523,6 +523,67 @@ describe('losses', () => {
     }
   });
 
+  it.each(methods)('moves a lot write-off to its reason without changing the total or the cost it uses (%s)', async method => {
+    /** Two lots at two prices, then 6 units leave the first: the old way (a lot adjustment) or the new one. */
+    async function run(remove: 'lot_adjustment' | 'write_off') {
+      const fx = await setup();
+      await fx.start(method);
+      const scope = { branchId: fx.beach, variantId: fx.shampoo };
+      await fx.owner.mutation(api.commerce.stockExpansion.enableLotTracking, scope);
+      const expiresAt = Date.now() + 90 * 86_400_000;
+      await fx.move(fx.beach, fx.shampoo, 4, 'direct_receipt', { cost: { value: 40_000 }, lotReceipt: { code: 'L-1', expiresAt } });
+      await fx.move(fx.beach, fx.shampoo, 6, 'direct_receipt', { cost: { value: 90_000 }, lotReceipt: { code: 'L-2', expiresAt: expiresAt + 1 } });
+      const lot = async () => (await fx.owner.query(api.commerce.stockExpansion.lotBalances, scope)).lots.find(row => row.code === 'L-2')!;
+      const { lotId, revision } = await lot();
+      if (remove === 'write_off') {
+        await fx.owner.mutation(api.commerce.stockLots.writeOffLotUnits, { branchId: fx.beach, lotId, operationKey: 'off', expectedRevision: revision, quantity: 5, reasonCode: 'damaged' });
+      } else {
+        await fx.owner.mutation(api.commerce.stockExpansion.adjustLot, { ...scope, requestId: 'off', reason: 'Broken', quantity: 5, change: { kind: 'remove', lotId } });
+      }
+      await fx.settle();
+      const layers = await fx.t.run(ctx => ctx.db.query('stockValuationLayers').collect());
+      return {
+        lot: (await lot()).onHand, report: await fx.losses(fx.beach),
+        layers: layers.map(({ quantity, value, remainingQty, remainingValue, cost, source, open }) => ({ quantity, value, remainingQty, remainingValue, cost, source, open })),
+      };
+    }
+    const before = await run('lot_adjustment');
+    const after = await run('write_off');
+    // An old lot adjustment still reads as it did: its own row, no reason.
+    expect(before.report.rows).toEqual([expect.objectContaining({ kind: 'lot_adjustment', reasonCode: null, lostUnits: 5 })]);
+    expect(after.report.rows).toEqual([expect.objectContaining({ kind: 'write_off', reasonCode: 'damaged', lostUnits: 5 })]);
+    expect(before.report.totals.lostValue).toBeGreaterThan(0);
+    expect(after.report.totals).toEqual(before.report.totals);
+    expect(after.layers).toEqual(before.layers);
+    expect(after.lot).toBe(before.lot);
+  });
+
+  it('loses the same for a transfer received short in one step as in two', async () => {
+    async function run(oneStep: boolean) {
+      const fx = await setup();
+      await fx.start('fifo');
+      await fx.receive(fx.beach, fx.shampoo, 10, 10_000);
+      const { createTransfer, sendTransfer, receiveTransfer, closeTransferShort, receiveTransferShort } = api.commerce.stockExpansion;
+      const transferId = await fx.owner.mutation(createTransfer, { originId: fx.beach, destinationId: fx.town, requestId: 'to-town', lines: [{ variantId: fx.shampoo, quantity: 6 }] });
+      await fx.owner.mutation(sendTransfer, { transferId, revision: 0 });
+      const lineId = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!._id;
+      const lines = [{ lineId, quantity: 4 }];
+      const short = [{ lineId, quantity: 2 }];
+      if (oneStep) await fx.owner.mutation(receiveTransferShort, { transferId, requestId: 'one', reason: 'Damaged in transit', lines, short });
+      else {
+        await fx.owner.mutation(receiveTransfer, { transferId, requestId: 'two', lines });
+        await fx.owner.mutation(closeTransferShort, { transferId, requestId: 'three', reason: 'Broken in the van', reviewed: short });
+      }
+      await fx.settle();
+      const { rows, totals } = await fx.losses(fx.town);
+      return { rows: rows.map(row => ({ ...row, branchId: 'town' })), totals };
+    }
+    const twoSteps = await run(false);
+    expect(twoSteps.rows).toEqual([expect.objectContaining({ kind: 'transfer_short', reasonCode: null, lostUnits: 2, lostValue: 20_000 })]);
+    // The reason stays words on the transfer, so its row is still "lost in transit".
+    expect(await run(true)).toEqual(twoSteps);
+  });
+
   it('counts the units a transfer line never received when nothing is in transit to value them, at no known cost', async () => {
     const fx = await setup();
     await fx.start('fifo');

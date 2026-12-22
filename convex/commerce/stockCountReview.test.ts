@@ -375,6 +375,8 @@ it('clamps a lot line that would take the lot below 0 and marks the item for a r
   expect(await f.level(f.serum)).toMatchObject({ onHand: 6, needsRecount: true });
   const stored = await f.t.run(ctx => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed_and_reasonCode', q => q.eq('sessionId', sessionId).eq('changed', true)).unique());
   expect(stored).toMatchObject({ frozenDelta: -3, postedDelta: -1, postSkip: 'lot_below_zero' });
+  // A clamped lot is to be counted again, so it gets no count time.
+  expect((await f.lotBalance(f.lot0390))!.countedAt).toBeUndefined();
   expect(await f.session(sessionId)).toMatchObject({ postedLines: 1, skippedLines: 0 });
 });
 
@@ -385,6 +387,8 @@ it('posts lots netting to zero as two movements', async () => {
   await f.drain();
   expect((await f.countMovements()).map(row => row.delta).sort()).toEqual([-2, 2]);
   expect([(await f.lotBalance(f.lot0390))!.onHand, (await f.lotBalance(f.lot0431))!.onHand]).toEqual([6, 4]);
+  // Nothing needs a recount, so no count time is kept.
+  for (const lotId of [f.lot0390, f.lot0431]) expect((await f.lotBalance(lotId))!.countedAt).toBeUndefined();
   expect((await f.level(f.serum))!.onHand).toBe(10);
 });
 
@@ -486,6 +490,116 @@ it('moves a bin shortfall to Unassigned before posting, and a Bin round moves fo
   expect([level.onHand, inBins]).toEqual([2, 2]);
   // A bin count never clears Needs recount.
   expect(level.needsRecount).toBeFalsy();
+});
+
+/** Raises Needs recount on the serum, as a shortage would, at this moment. */
+async function flagSerum(f: Fixture) {
+  const level = (await f.level(f.serum))!;
+  await f.t.run(ctx => ctx.db.patch(level._id, { needsRecount: true, recountSince: Date.now() }));
+  tick();
+}
+
+/** Posts a partial round that counted one serum lot as the system has it. */
+async function postMatched(f: Fixture, code: 'L-0390' | 'L-0431', afterCount?: () => Promise<void>) {
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  await f.countAs(sessionId, { [`Serum ${code}`]: code === 'L-0390' ? 4 : 6 });
+  await afterCount?.();
+  await f.send(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.countMovements()).toEqual([]);
+}
+
+async function countSerumLot(f: Fixture, lotId: Id<'stockLots'>) {
+  tick();
+  const position = (await f.lotBalance(lotId))!;
+  await f.lead.mutation(api.commerce.stockExpansion.countLot, {
+    branchId: f.branchId, variantId: f.serum, lotId, expectedRevision: position.revision ?? 0, expectedOnHand: position.onHand,
+    quantity: position.onHand, requestId: `lot-${lotId}`, reason: 'Shelf count',
+  });
+}
+
+// The first lot's line is not the item's last and the second one's is: posting takes a different path for each.
+it.each([['L-0390', 'lot0390', 'lot0431'], ['L-0431', 'lot0431', 'lot0390']] as const)(
+  'records a lot that matched in a round (%s), so counting the other one clears Needs recount', async (code, matched, other) => {
+    const f = await fixture();
+    await flagSerum(f);
+    await postMatched(f, code);
+    expect((await f.lotBalance(f[matched]))!.countedAt).toBeGreaterThan((await f.level(f.serum))!.recountSince!);
+    // The lot the round did not count has no time, and the flag stays until it is counted.
+    expect((await f.lotBalance(f[other]))!.countedAt).toBeUndefined();
+    expect((await f.level(f.serum))!.needsRecount).toBe(true);
+    await countSerumLot(f, f[other]);
+    expect((await f.level(f.serum))!.needsRecount).toBe(false);
+  });
+
+it.each([['L-0390', 'lot0390', 'lot0431'], ['L-0431', 'lot0431', 'lot0390']] as const)(
+  'dates a matching count (%s) from when it was counted, so one from before the flag never clears it', async (code, matched, other) => {
+    const f = await fixture();
+    await postMatched(f, code, async () => { tick(); await flagSerum(f); });
+    expect((await f.lotBalance(f[matched]))!.countedAt).toBeLessThan((await f.level(f.serum))!.recountSince!);
+    await countSerumLot(f, f[other]);
+    expect((await f.level(f.serum))!.needsRecount).toBe(true);
+  });
+
+it.each([['matching', 1], ['different', 0]] as const)('records no lot count for a bin line (%s): the lot’s other units were not counted', async (_, quantity) => {
+  const f = await fixture();
+  await f.t.run(ctx => ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId: f.lot0390, quantity: 1 }));
+  await flagSerum(f);
+  const sessionId = await f.start({ scope: { kind: 'bin', binId: f.binId } });
+  await f.countAs(sessionId, { 'Serum L-0390': quantity });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  expect((await f.lotBalance(f.lot0390))!.countedAt).toBeUndefined();
+  await countSerumLot(f, f.lot0431);
+  expect((await f.level(f.serum))!.needsRecount).toBe(true);
+});
+
+it.each([['an addition keeps the first counter’s time', 'add', 1, true], ['a count that replaces it takes the new time', 'replace', 4, false]] as const)(
+  'dates a lot line counted by two people: %s', async (_, mode, quantity, stillFlagged) => {
+    const f = await fixture();
+    const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+    await f.countAs(sessionId, { 'Serum L-0390': 3 });
+    tick();
+    await flagSerum(f);
+    const line = await f.line(sessionId, 'Serum', 'L-0390');
+    await f.as('aom@example.com', 'second').mutation(count.saveCounts, {
+      branchId: f.branchId, sessionId, entries: [{ lineId: line._id, quantity, mode, clientKey: 'second', expectedRevision: line.revision }],
+    });
+    await f.send(sessionId);
+    await f.reasonAll(sessionId);
+    await f.approve(sessionId);
+    await f.drain();
+    await countSerumLot(f, f.lot0431);
+    expect((await f.level(f.serum))!.needsRecount).toBe(stillFlagged);
+  });
+
+it('clears Needs recount at posting when a round counted every line, even before the flag was raised', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  await f.countAs(sessionId, { 'Serum L-0390': 4, 'Serum L-0431': 6 });
+  tick();
+  await flagSerum(f);
+  await f.send(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  expect((await f.level(f.serum))!.needsRecount).toBe(false);
+});
+
+it('records a newly found lot’s count time once posting creates the lot', async () => {
+  const f = await fixture();
+  await flagSerum(f);
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0500', expiresAt: Date.now() + 60 * DAY });
+  await f.countAs(sessionId, { 'Serum L-0500': 3 });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  const found = await f.t.run(ctx => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0500')).unique());
+  expect((await f.lotBalance(found!._id))!.countedAt).toBeGreaterThan((await f.level(f.serum))!.recountSince!);
 });
 
 it('clears Needs recount only on items the round fully counted and that end at 0 or more', async () => {

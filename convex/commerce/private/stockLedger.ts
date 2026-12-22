@@ -101,7 +101,7 @@ function sameLegacyMovement(row: Doc<'stockMovements'>, input: StockMovementInpu
     input.lotAllocations === undefined && input.lotReceipt === undefined && input.reservationId === undefined;
 }
 
-async function movementFingerprint(input: StockMovementInput) {
+export async function movementFingerprint(input: StockMovementInput) {
   return sha256(JSON.stringify([
     input.branchId, input.variantId, input.delta, input.kind, input.actor, input.actorLabel,
     input.reason, input.reasonCode, input.sourceRef, input.sourceId, input.originalMovementId,
@@ -172,8 +172,14 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   const finalizeExpansion = await prepareStockExpansionMovement(ctx, input, before, after, bins);
   const needsRecount = input.clearRecount ? false : input.markRecount || after < 0 || stock?.needsRecount;
   const revision = (stock?.revision ?? 0) + 1;
+  // A new reason to recount makes earlier lot counts too old. A movement that only carries the flag along doesn't:
+  // that includes a delivery into stock that is already below zero.
+  const raised = !input.clearRecount && (input.markRecount || after < 0 && (delta < 0 || !stock?.needsRecount));
   if (delta || input.clearRecount || input.markRecount || !stock) {
-    const patch = { onHand: after, revision, needsRecount };
+    const patch = {
+      onHand: after, revision, needsRecount,
+      ...(input.clearRecount ? { recountSince: undefined } : raised ? { recountSince: Date.now() } : {}),
+    };
     reserveWrites(ctx, 1);
     if (stock) await ctx.db.patch(stock._id, patch);
     else await ctx.db.insert('stockLevels', { branchId, variantId, productId, ...patch });

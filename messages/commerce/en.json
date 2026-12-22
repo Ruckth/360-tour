@@ -1152,6 +1152,26 @@
         "receiving": {
           "expiresSoon": "This lot expires in {count, plural, one {# day} other {# days}}. Check the date on the box. If it's right, you can still receive it.",
           "alreadyExpired": "This lot has already expired. Check the date on the box."
+        },
+        "off": {
+          "action": "Write off",
+          "title": "Write off lot {code}",
+          "free": "{count, plural, one {# free unit} other {# free units}}",
+          "quantity": "Units to write off",
+          "range": "Enter a whole quantity between 1 and {max}.",
+          "heldStay": "Held units and units in bins stay in stock.",
+          "pickReason": "Choose a reason.",
+          "changed": "This lot changed while you were looking.",
+          "failed": "Couldn't confirm the write-off. Try again.",
+          "done": "{units, plural, one {# unit of {code} written off} other {# units of {code} written off}}",
+          "leadCounts": "A stock lead counts and adjusts lots. If a number looks wrong, tell them.",
+          "dateFixed": "Date fixed · {code}"
+        },
+        "find": {
+          "label": "Find a lot by code",
+          "none": "No lot at this branch starts with “{code}”. Check the capital letters.",
+          "more": "More lots match. Type more of the code.",
+          "tooMany": "Too many lots share “{code}” to search them all. Type more of the code, or choose the item below."
         }
       },
       "mode": {
@@ -2301,6 +2321,44 @@
           "rangedPrice": "Price range",
           "termsChanged": "terms changed"
         }
+      },
+      "transfers": {
+        "receive": "Receive",
+        "receiveAll": "Receive all {units}",
+        "receiveSome": "Receive {units}",
+        "receiveLeave": "Receive {units}, leave {count} open",
+        "receiveClose": "Receive {units}, close {count} short",
+        "range": "Enter a whole quantity between 0 and {max}.",
+        "missing": "{count, plural, one {What happened to the # missing unit?} other {What happened to the # missing units?}}",
+        "staysOpen": "{count, plural, one {# unit stays open. A stock lead can close it.} other {# units stay open. A stock lead can close them.}}",
+        "pickCause": "Choose what happened to the missing units.",
+        "cause": {
+          "open": "Still on the way",
+          "lost": "Lost",
+          "damaged": "Damaged",
+          "sentShort": "Sent short"
+        },
+        "shortage": {
+          "lost": "Lost in transit",
+          "damaged": "Damaged in transit",
+          "sentShort": "Sent short"
+        },
+        "confirmReceive": "{units, plural, one {Receive # unit?} other {Receive # units?}}",
+        "confirmShort": "Receive {units} and close {count} short?",
+        "closesNote": "The missing units are recorded as a loss and the transfer closes.",
+        "received": "{units, plural, one {# unit received} other {# units received}}",
+        "receivedShort": "Received {units}, closed {count} short",
+        "createSend": "Create & send",
+        "saveDraft": "Save draft",
+        "buyerSends": "A buyer sends it. Nothing leaves stock until then.",
+        "confirmSend": "{units, plural, one {Send # unit to {branch}?} other {Send # units to {branch}?}}",
+        "sendUnits": "{units, plural, one {Send # unit} other {Send # units}}",
+        "sent": "{units, plural, one {# unit sent to {branch}} other {# units sent to {branch}}}",
+        "notSent": "Draft saved, not sent. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# item} other {# items}} · {units, plural, one {# unit} other {# units}}. Stock leaves {origin} now.",
+        "sendUnknown": "Couldn't confirm the transfer was sent. Try again: it can't be sent twice.",
+        "archivedItem": "That item is archived, so it wasn’t added. Choose another item."
       }
     },
     "calendar": {

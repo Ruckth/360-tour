@@ -1152,6 +1152,26 @@
         "receiving": {
           "expiresSoon": "Este lote caduca en {count, plural, one {# día} other {# días}}. Revisa la fecha en la caja. Si es correcta, puedes recibirlo igualmente.",
           "alreadyExpired": "Este lote ya ha caducado. Revisa la fecha en la caja."
+        },
+        "off": {
+          "action": "Dar de baja",
+          "title": "Dar de baja el lote {code}",
+          "free": "{count, plural, one {# unidad libre} other {# unidades libres}}",
+          "quantity": "Unidades que dar de baja",
+          "range": "Introduce una cantidad entera entre 1 y {max}.",
+          "heldStay": "Las unidades reservadas y en ubicaciones se quedan en stock.",
+          "pickReason": "Elige un motivo.",
+          "changed": "Este lote ha cambiado mientras lo mirabas.",
+          "failed": "No se pudo confirmar la baja. Inténtalo de nuevo.",
+          "done": "{units, plural, one {# unidad de {code} dada de baja} other {# unidades de {code} dadas de baja}}",
+          "leadCounts": "Un responsable de stock cuenta y ajusta los lotes. Si una cifra no cuadra, avísale.",
+          "dateFixed": "Fecha corregida · {code}"
+        },
+        "find": {
+          "label": "Buscar un lote por código",
+          "none": "Ningún lote de esta sucursal empieza por «{code}». Revisa las mayúsculas.",
+          "more": "Hay más lotes que coinciden. Escribe más del código.",
+          "tooMany": "Demasiados lotes comparten «{code}» para buscarlos todos. Escribe más del código o elige el artículo abajo."
         }
       },
       "mode": {
@@ -2301,6 +2321,44 @@
           "rangedPrice": "Rango de precios",
           "termsChanged": "condiciones cambiadas"
         }
+      },
+      "transfers": {
+        "receive": "Recibir",
+        "receiveAll": "Recibir las {units}",
+        "receiveSome": "Recibir {units}",
+        "receiveLeave": "Recibir {units}, dejar {count} pendientes",
+        "receiveClose": "Recibir {units}, cerrar con {count} de menos",
+        "range": "Introduce una cantidad entera entre 0 y {max}.",
+        "missing": "{count, plural, one {¿Qué pasó con la # unidad que falta?} other {¿Qué pasó con las # unidades que faltan?}}",
+        "staysOpen": "{count, plural, one {# unidad queda pendiente. Un responsable de stock puede cerrarla.} other {# unidades quedan pendientes. Un responsable de stock puede cerrarlas.}}",
+        "pickCause": "Elige qué pasó con las unidades que faltan.",
+        "cause": {
+          "open": "Aún en camino",
+          "lost": "Perdidas",
+          "damaged": "Dañadas",
+          "sentShort": "Enviadas de menos"
+        },
+        "shortage": {
+          "lost": "Perdidas en tránsito",
+          "damaged": "Dañadas en tránsito",
+          "sentShort": "Enviadas de menos"
+        },
+        "confirmReceive": "{units, plural, one {¿Recibir # unidad?} other {¿Recibir # unidades?}}",
+        "confirmShort": "¿Recibir {units} y cerrar con {count} de menos?",
+        "closesNote": "Las unidades que faltan se registran como pérdida y el traslado se cierra.",
+        "received": "{units, plural, one {# unidad recibida} other {# unidades recibidas}}",
+        "receivedShort": "Recibidas {units}, cerrado con {count} de menos",
+        "createSend": "Crear y enviar",
+        "saveDraft": "Guardar borrador",
+        "buyerSends": "Lo envía un comprador. Hasta entonces no sale nada del stock.",
+        "confirmSend": "{units, plural, one {¿Enviar # unidad a {branch}?} other {¿Enviar # unidades a {branch}?}}",
+        "sendUnits": "{units, plural, one {Enviar # unidad} other {Enviar # unidades}}",
+        "sent": "{units, plural, one {# unidad enviada a {branch}} other {# unidades enviadas a {branch}}}",
+        "notSent": "Borrador guardado, sin enviar. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# artículo} other {# artículos}} · {units, plural, one {# unidad} other {# unidades}}. El stock sale de {origin} ahora.",
+        "sendUnknown": "No se pudo confirmar el envío. Inténtalo de nuevo: no puede enviarse dos veces.",
+        "archivedItem": "Ese artículo está archivado y no se ha añadido. Elige otro."
       }
     },
     "calendar": {

@@ -1152,6 +1152,26 @@
         "receiving": {
           "expiresSoon": "ล็อตนี้จะหมดอายุในอีก {count, plural, other {# วัน}} โปรดตรวจวันที่บนกล่อง ถ้าถูกต้องก็ยังรับเข้าได้",
           "alreadyExpired": "ล็อตนี้หมดอายุแล้ว โปรดตรวจวันที่บนกล่อง"
+        },
+        "off": {
+          "action": "ตัดออก",
+          "title": "ตัดล็อต {code} ออก",
+          "free": "{count, plural, other {ตัดได้ # ชิ้น}}",
+          "quantity": "จำนวนที่ตัดออก",
+          "range": "ใส่จำนวนเต็มระหว่าง 1 ถึง {max}",
+          "heldStay": "ของที่จองไว้และของในช่องเก็บยังอยู่ในสต็อก",
+          "pickReason": "เลือกเหตุผล",
+          "changed": "ล็อตนี้เปลี่ยนไประหว่างที่คุณดูอยู่",
+          "failed": "ยืนยันการตัดออกไม่ได้ ลองอีกครั้ง",
+          "done": "{units, plural, other {ตัด {code} ออกแล้ว # ชิ้น}}",
+          "leadCounts": "หัวหน้าสต็อกเป็นคนนับและปรับล็อต ถ้าตัวเลขดูไม่ถูก ให้แจ้งหัวหน้า",
+          "dateFixed": "แก้วันแล้ว · {code}"
+        },
+        "find": {
+          "label": "ค้นหาล็อตด้วยรหัส",
+          "none": "ไม่มีล็อตในสาขานี้ที่ขึ้นต้นด้วย “{code}” ตรวจตัวพิมพ์ใหญ่และเล็ก",
+          "more": "ยังมีล็อตอื่นที่ตรงกัน พิมพ์รหัสให้ยาวขึ้น",
+          "tooMany": "มีล็อตที่ขึ้นต้นด้วย “{code}” มากเกินกว่าจะค้นได้ทั้งหมด พิมพ์รหัสให้ยาวขึ้น หรือเลือกสินค้าด้านล่าง"
         }
       },
       "mode": {
@@ -2301,6 +2321,44 @@
           "rangedPrice": "ช่วงราคา",
           "termsChanged": "เปลี่ยนเงื่อนไข"
         }
+      },
+      "transfers": {
+        "receive": "รับของ",
+        "receiveAll": "รับทั้งหมด {units}",
+        "receiveSome": "รับ {units}",
+        "receiveLeave": "รับ {units} ค้างไว้ {count}",
+        "receiveClose": "รับ {units} ปิดยอดขาด {count}",
+        "range": "ใส่จำนวนเต็มระหว่าง 0 ถึง {max}",
+        "missing": "{count, plural, other {ของที่ขาด # ชิ้นเกิดอะไรขึ้น}}",
+        "staysOpen": "{count, plural, other {ค้างรับ # ชิ้น หัวหน้าสต็อกปิดยอดได้}}",
+        "pickCause": "เลือกว่าเกิดอะไรขึ้นกับของที่ขาด",
+        "cause": {
+          "open": "ยังอยู่ระหว่างทาง",
+          "lost": "สูญหาย",
+          "damaged": "เสียหาย",
+          "sentShort": "ส่งมาไม่ครบ"
+        },
+        "shortage": {
+          "lost": "สูญหายระหว่างทาง",
+          "damaged": "เสียหายระหว่างทาง",
+          "sentShort": "ส่งมาไม่ครบ"
+        },
+        "confirmReceive": "{units, plural, other {รับของ # ชิ้นไหม}}",
+        "confirmShort": "รับ {units} และปิดยอดขาด {count} ไหม",
+        "closesNote": "ของที่ขาดจะบันทึกเป็นของสูญเสีย และรายการโอนนี้จะปิด",
+        "received": "{units, plural, other {รับแล้ว # ชิ้น}}",
+        "receivedShort": "รับแล้ว {units} ปิดยอดขาด {count}",
+        "createSend": "สร้างและส่ง",
+        "saveDraft": "บันทึกร่าง",
+        "buyerSends": "ฝ่ายจัดซื้อเป็นคนส่ง ก่อนส่งสต็อกจะยังไม่ลด",
+        "confirmSend": "{units, plural, other {ส่ง # ชิ้นไป {branch} ไหม}}",
+        "sendUnits": "{units, plural, other {ส่ง # ชิ้น}}",
+        "sent": "{units, plural, other {ส่ง # ชิ้นไป {branch} แล้ว}}",
+        "notSent": "บันทึกร่างแล้ว แต่ยังไม่ได้ส่ง {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# รายการ}} · {units, plural, other {# ชิ้น}} สต็อกจะออกจาก {origin} ทันที",
+        "sendUnknown": "ยืนยันการส่งไม่ได้ ลองอีกครั้ง ระบบจะไม่ส่งซ้ำ",
+        "archivedItem": "สินค้านี้ถูกเก็บถาวรแล้ว จึงไม่ได้เพิ่ม กรุณาเลือกสินค้าอื่น"
       }
     },
     "calendar": {
