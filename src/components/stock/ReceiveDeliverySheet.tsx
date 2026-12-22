@@ -12,6 +12,7 @@ import {
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { resortMidnight } from "convex/shared/time";
 import { isStockWriteConflict, postStockWithRetry } from "@/lib/stock-posting";
+import { PostWarning } from "./PostWarning";
 import { PurchasingForm } from "./PurchasingForm";
 import {
   createOperationKey,
@@ -70,6 +71,9 @@ const NO_PREFILLED_VARIANTS: readonly Id<"productVariants">[] = [];
  * - Proactively prompts matched open POs before allowing direct-receipt bypass
  * - Pins PO revision on load and guards unsaved inputs with `useUnsavedGuard`
  */
+/** One post as it was sent: what the person had entered, and what to report once it is in. */
+type Attempt = { entry: string; posted: { quantity?: string }; post: () => Promise<{ id: string }> };
+
 export function ReceiveDeliverySheet({
   branchId,
   branchName,
@@ -102,6 +106,7 @@ export function ReceiveDeliverySheet({
 }) {
   const { t, quantity: quantityText } = usePurchasingWords();
   const expiredLotMessage = useTranslations("Commerce.stock.lots.receiving")("alreadyExpired");
+  const tPost = useTranslations("Commerce.stock.balances.adjust");
   const [mode, setMode] = useState<"po" | "direct">(() => {
     if (initialOrderId) return "po";
     if (initialMode === "direct" && allowDirectReceipt) return "direct";
@@ -199,6 +204,11 @@ export function ReceiveDeliverySheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("recv"));
+  // A post that got no answer may have gone through. It is kept, and `inDoubt` lasts until something tells.
+  const [unanswered, setUnanswered] = useState<Attempt | null>(null);
+  const [inDoubt, setInDoubt] = useState(false);
+  /** Holds the person chose themselves; the sheet also picks one by itself as the order loads. */
+  const [chosenHolds, setChosenHolds] = useState<Record<string, string>>({});
 
   // Query lot-tracking status for all currently mounted PO or direct receipt rows (bounded <= 50)
   const mountedVariantIds = useMemo(() => {
@@ -486,10 +496,35 @@ export function ReceiveDeliverySheet({
     };
   }
 
+  // What the person has entered. While it is as it was sent, an unanswered post is sent again exactly so, under its key,
+  // and the server answers with the first receipt. A changed entry is a new receipt under a new key, with the warning
+  // still up (`useStockPost`'s rule). A scan the sheet takes back leaves the entry as it was.
+  const entry = JSON.stringify([
+    mode, selectedOrderId, supplier?.id, acceptedByLine, rejectedByLine, rejectReasonByLine, rejectCodeByLine, chosenHolds,
+    lotCodeByKey, lotExpiryByKey, directLines, heldLines, deliveryReference, invoiceTotalText, note, reason, duplicateReason,
+  ]);
+  const resend = unanswered?.entry === entry ? unanswered : null;
+  const warning = inDoubt && !saving ? tPost(resend ? "unanswered" : "inDoubt") : null;
+
+  async function send(attempt: Attempt) {
+    setSaving(true);
+    try {
+      const res = await postStockWithRetry(attempt.post);
+      onPosted(res.id as Id<"supplierReceipts">, attempt.posted);
+    } catch (cause) {
+      // Keys still coming may be a scan, which puts the sheet back; the answer goes on top of that.
+      await scanSettled();
+      handleReceiveError(cause, attempt);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
     setPoLineErrors({});
+    // Not checked again: the order on screen may have moved because of this very post.
+    if (resend) return send(resend);
+    const operationKey = unanswered ? createOperationKey("recv") : opKey;
 
     const heldCheck = validateHeldLines();
     if (!heldCheck.ok) {
@@ -551,7 +586,6 @@ export function ReceiveDeliverySheet({
         return;
       }
 
-      setSaving(true);
       const poPayload: ReceiveOrderArgs = {
         orderId: orderDetail.order._id,
         expectedIssuedRevision: reviewedOrder?.issuedRevision ?? orderDetail.order.issuedRevision,
@@ -564,17 +598,9 @@ export function ReceiveDeliverySheet({
         undercount: !followUpCheck.value ? undercount : undefined,
         held: heldCheck.value.length ? heldCheck.value : undefined,
         lines: lineInputs,
-        operationKey: opKey,
+        operationKey,
       };
-      try {
-        const res = await postStockWithRetry(() => receivePO(poPayload));
-        onPosted(res.id as Id<"supplierReceipts">, posted);
-      } catch (cause) {
-        // Keys still coming may be a scan, which puts the sheet back; the answer goes on top of that.
-        await scanSettled();
-        handleReceiveError(cause);
-      }
-      return;
+      return send({ entry, posted, post: () => receivePO(poPayload) });
     }
 
     // Direct receipt without PO
@@ -643,7 +669,6 @@ export function ReceiveDeliverySheet({
       return;
     }
 
-    setSaving(true);
     const directArgs: FunctionArgs<typeof api.commerce.purchasing.receiveWithoutOrder> = {
       branchId,
       supplierId: supplier?.id,
@@ -657,24 +682,28 @@ export function ReceiveDeliverySheet({
       undercount: !followUpCheck.value ? undercount : undefined,
       held: heldCheck.value.length ? heldCheck.value : undefined,
       lines: directPayload,
-      operationKey: opKey,
+      operationKey,
     };
-    try {
-      const res = await postStockWithRetry(() => receiveDirect(directArgs));
-      onPosted(res.id as Id<"supplierReceipts">, posted);
-    } catch (cause) {
-      await scanSettled();
-      handleReceiveError(cause);
-    }
+    return send({ entry, posted, post: () => receiveDirect(directArgs) });
   }
 
-  function handleReceiveError(cause: unknown) {
+  function handleReceiveError(cause: unknown, attempt: Attempt) {
     if (isStockWriteConflict(cause)) {
       setError(t("receive.busy"));
       setSaving(false);
       return;
     }
     const parsed = parseStockError(cause, "Could not post receipt. Your typed values have been preserved.");
+    // Without a code the server never refused it, so it may have posted: the warning says so, and the key stays.
+    if (!parsed.payload?.code) {
+      setUnanswered(attempt);
+      setInDoubt(true);
+      setSaving(false);
+      return;
+    }
+    // A refusal of the same post, sent again, answers for the first try too: nothing posted.
+    if (unanswered === attempt) setInDoubt(false);
+    setUnanswered(null);
     const expiredLine = expiredLotRefusal(cause);
     setError(expiredLine ? expiredLotMessage : parsed.message);
     if (expiredLine && "orderLineId" in expiredLine) setPoLineErrors({ [expiredLine.orderLineId]: { lotExpiry: expiredLotMessage } });
@@ -841,7 +870,12 @@ export function ReceiveDeliverySheet({
           error={error}
           submitLabel={posted.quantity ? t("receive.submit", { quantity: posted.quantity }) : t("receive.submitNone")}
           submitDisabled={selfReceiptBlocked}
-          footerSummary={totalHeld > 0 ? t("receive.held", { count: totalHeld }) : undefined}
+          footerSummary={totalHeld > 0 || warning ? (
+            <>
+              {warning ? <PostWarning>{warning}</PostWarning> : null}
+              {totalHeld > 0 ? t("receive.held", { count: totalHeld }) : null}
+            </>
+          ) : undefined}
         >
           {scan.marker}
           {scan.field}
@@ -969,7 +1003,11 @@ export function ReceiveDeliverySheet({
                 setPoLineErrors((curr) => curr[lineId]?.rejectReasonCode ? { ...curr, [lineId]: { ...curr[lineId], rejectReasonCode: undefined } } : curr);
                 setOpKey(createOperationKey("recv"));
               }}
-              onHoldChange={(lineId, holdId) => { setSelectedHoldByLine((curr) => ({ ...curr, [lineId]: holdId })); setOpKey(createOperationKey("recv")); }}
+              onHoldChange={(lineId, holdId) => {
+                setSelectedHoldByLine((curr) => ({ ...curr, [lineId]: holdId }));
+                setChosenHolds((curr) => ({ ...curr, [lineId]: holdId }));
+                setOpKey(createOperationKey("recv"));
+              }}
               onLotCodeChange={(lineId, val) => {
                 setLotCodeByKey((curr) => ({ ...curr, [lineId]: val }));
                 setPoLineErrors((curr) => curr[lineId]?.lotCode ? { ...curr, [lineId]: { ...curr[lineId], lotCode: undefined } } : curr);
