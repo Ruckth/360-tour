@@ -30,6 +30,7 @@ import {
 import { formatStockCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { useOpeningGuard } from "./use-opening-guard";
+import { countItemHref } from "./job-links";
 import type { StockMovementKind } from "./stock-types";
 import { withSearch } from "@/platform/href";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -611,7 +612,7 @@ export function MovementInspectSheet({
               ) : null}
               {detail.kind === "count" ? (
                 <ButtonLink
-                  href={`/admin/stock/balances?countVariantId=${detail.variantId}`}
+                  href={countItemHref(detail.variantId)}
                   variant="outline"
                   size="sm"
                 >
