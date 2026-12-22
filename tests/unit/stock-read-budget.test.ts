@@ -14,6 +14,7 @@ import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as shortcutEndpoints from '../../convex/commerce/purchasingShortcuts';
 import * as expansionEndpoints from '../../convex/commerce/stockExpansion';
 import * as todayEndpoints from '../../convex/commerce/stockToday';
+import * as searchEndpoints from '../../convex/commerce/stockSearch';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
@@ -1192,6 +1193,82 @@ describe('Today budget', () => {
     const separateDue = await readDue();
     expect(separateDue.db.documents).toBeLessThanOrEqual(firstDue.db.documents + 26);
     expect(separateDue.db.ranges).toBeLessThanOrEqual(firstDue.db.ranges + 25);
+  }, 60_000);
+});
+
+describe('sidebar search, approvals bell and Today’s delivery check budgets', () => {
+  const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+  async function seed() {
+    const t = convexTest(schema, modules);
+    const { branchId, productId, supplierId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: boss.email, tokenIdentifier: boss.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: true, approver: true, buyer: false, receiver: true, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      return { branchId, productId, supplierId };
+    });
+    return { t, branchId, productId, supplierId };
+  }
+
+  it('reads five items however many match', async () => {
+    const { t, branchId, productId } = await seed();
+    const add = (count: number, tag: string) => t.run(async ctx => {
+      for (let i = 0; i < count; i++) {
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `${tag}${i}`, price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: `${tag}${i}` }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1 });
+        await ctx.db.insert('stockIncoming', { branchId, variantId, quantity: 2 });
+      }
+    });
+    const read = () => measure(t, searchEndpoints.items, { branchId, search: 'robe' }, boss);
+    await add(40, 'a');
+    const first = await read();
+    expect(first.result).toHaveLength(5);
+    // Five items, their balance and incoming units, and access.
+    expect(first.db.documents).toBeLessThanOrEqual(20);
+    expect(first.db.ranges).toBeLessThanOrEqual(18);
+    await add(40, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+  }, 60_000);
+
+  it('reads at most ten waiting requests beside the approver’s own for the bell', async () => {
+    const { t, branchId } = await seed();
+    const add = (count: number, requesterKey: string) => t.run(async ctx => {
+      for (let i = 0; i < count; i++) {
+        await ctx.db.insert('purchaseRequests', { branchId, reference: `PR-${requesterKey}-${i}`, referenceCode: `${i}`, status: 'awaiting_approval', requesterKey, requesterLabel: requesterKey, lineCount: 1, revision: 1, needBySort: '9999-12-31', submittedAt: 1, createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const read = () => measure(t, todayEndpoints.requestsWaiting, { branchId }, boss);
+    await add(5, 'boss');
+    await add(30, 'nok');
+    const first = await read();
+    expect(first.result).toEqual({ count: 9, more: true });
+    // Five of the approver's own, then room for them in the ten read, and access.
+    expect(first.db.documents).toBeLessThanOrEqual(24);
+    expect(first.db.ranges).toBeLessThanOrEqual(8);
+    await add(30, 'aom');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+  }, 60_000);
+
+  it('asks who issued each of the nine due orders at most once', async () => {
+    const { t, branchId, supplierId } = await seed();
+    await t.run(async ctx => {
+      for (let i = 0; i < 9; i++) {
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${i}`, referenceCode: `${i}`, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, expectedDate: '2026-01-01', issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'boss', createdByLabel: 'Boss', createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
+    const shared = await read();
+    await t.run(ctx => ctx.db.insert('stockBranchPolicies', { branchId, directOrder: false, directReceipt: false, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 }));
+    const separate = await read();
+    expect(separate.result).toMatchObject({ deliveriesDue: { count: 9, more: false, theirs: true } });
+    expect(separate.db.documents - shared.db.documents).toBeLessThanOrEqual(10);
+    expect(separate.db.ranges - shared.db.ranges).toBeLessThanOrEqual(9);
   }, 60_000);
 });
 
