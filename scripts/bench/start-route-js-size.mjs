@@ -26,11 +26,11 @@ const budgets = {
   checkout: { route: "/admin/checkout/", next: "/admin/checkout", path: "/admin/checkout", brotliKiB: 534 },
   // Stock: the JavaScript each page loads before it can show (sheets opened by a tap come later).
   ...Object.fromEntries(Object.entries({
-    stockBalances: ["/admin/stock/balances", 600], stockCounts: ["/admin/stock/counts/", 600], stockCount: ["/admin/stock/counts/$id", 600],
-    stockActivity: ["/admin/stock/activity", 600], stockValuation: ["/admin/stock/valuation", 600], stockProducts: ["/admin/stock/products", 600],
-    stockPurchasing: ["/admin/stock/purchasing/", 600], stockOrder: ["/admin/stock/purchasing/orders/$id", 600],
-    stockRequest: ["/admin/stock/purchasing/requests/$id", 600], stockReceipt: ["/admin/stock/purchasing/receipts/$id", 600],
-    stockTransfers: ["/admin/stock/expansion", 600],
+    stockBalances: ["/admin/stock/balances", 440], stockCounts: ["/admin/stock/counts/", 416], stockCount: ["/admin/stock/counts/$id", 462],
+    stockActivity: ["/admin/stock/activity", 438], stockValuation: ["/admin/stock/valuation", 428], stockProducts: ["/admin/stock/products", 418],
+    stockPurchasing: ["/admin/stock/purchasing/", 466], stockOrder: ["/admin/stock/purchasing/orders/$id", 422],
+    stockRequest: ["/admin/stock/purchasing/requests/$id", 421], stockReceipt: ["/admin/stock/purchasing/receipts/$id", 421],
+    stockTransfers: ["/admin/stock/expansion", 455],
   }).map(([key, [route, brotliKiB]]) => [key, { route, next: route, path: route, brotliKiB }])),
 };
 
