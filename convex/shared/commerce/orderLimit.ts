@@ -24,6 +24,10 @@ export type ExtraLimit = { limit: number; value: number; unpriced: boolean; exem
 /** `orderApprovalReason` for held units added to what an order already commits, by the rule an amendment or a linked order meets. */
 export function extraApprovalReason(limit: ExtraLimit, extra: PricedUnits): OrderApprovalReason {
   if (!limit) return null;
-  if (limit.value + purchaseValue(extra.quantity, extra).value > limit.limit) return 'over_limit';
-  return limit.unpriced || (extra.unitCost === undefined && !limit.exempt) ? 'unpriced' : null;
+  const added = purchaseValue(extra.quantity, extra).value;
+  const unknown = extra.unitCost === undefined && !limit.exempt;
+  // Only an order that grows is stopped: units adding no value and no unknown price may join one already above the limit.
+  if (!added && !unknown) return null;
+  if (limit.value + added > limit.limit) return 'over_limit';
+  return limit.unpriced || unknown ? 'unpriced' : null;
 }

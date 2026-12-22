@@ -284,6 +284,31 @@ it('refuses exactly the held units its sheet says are over the limit', async () 
   expect(await s.onHand()).toBe(14);
 });
 
+it('lets unpriced held units join a linked order already approved above the limit, as its sheet says', async () => {
+  const s = await setup();
+  const { ann, branchId, hat, cap, supplierId } = s;
+  const first = await s.order([{ quantity: 10, unitCost: 25_000 }]);
+  await s.receive(first, [10], { quantity: 6 });
+  await s.setPolicy({ directOrderLimit: 100_000 });
+  // The linked order is worth ฿1,500, so another approver approves it.
+  const draft = await ann.mutation(p.saveOrder, {
+    branchId, supplierId, forHoldId: (await s.openHold())._id, lines: [{ variantId: hat, quantity: 6, unitCost: 25_000 }], operationKey: key(),
+  });
+  const orderId = draft.id as Id<'purchaseOrders'>;
+  const sent = await ann.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: draft.revision!, operationKey: key() });
+  await s.as('ben').mutation(p.approvePurchaseOrderIssue, { orderId, expectedRevision: sent.revision!, operationKey: key() });
+  // One hat is still due, so the order stays open for the caps that came too.
+  await s.receive(orderId, [5], { quantity: 3, variantId: cap });
+  const { plan, accept } = await extra(s);
+  const limit = plan?.kind === 'amend' ? plan.limit : null;
+  expect(limit).toMatchObject({ limit: 100_000, value: 150_000, exempt: true });
+  expect([undefined, 100].map(unitCost => extraApprovalReason(limit, { quantity: 3, unitCost }))).toEqual([null, 'over_limit']);
+  expect(await code(accept({ unitCost: 100 }))).toBe('DIRECT_ORDER_LIMIT');
+  // As the sheet sends it when the price box is left empty.
+  await accept();
+  expect(await s.onHand(cap)).toBe(3);
+});
+
 // ---------- Held goods beyond the order ----------
 
 type Way = { kind: 'amend'; orderRevision: number } | { kind: 'new_order'; supplierId: Id<'suppliers'> };
