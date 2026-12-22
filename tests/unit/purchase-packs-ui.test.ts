@@ -22,6 +22,8 @@ const mockConvex = vi.hoisted(() => ({
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)) }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args)),

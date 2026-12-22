@@ -345,6 +345,7 @@ export function RequestEditorSheet({
       >
         <PurchasingForm
           filledIn
+          opensReady={lines.length > 0}
           onSubmit={(event) => { event.preventDefault(); void save(true); }}
           onCancel={requestClose}
           saving={saving}
@@ -749,6 +750,7 @@ export function OrderEditorSheet({
       >
         <PurchasingForm
           filledIn
+          opensReady={supplier !== null && lines.length > 0}
           onSubmit={(event) => { event.preventDefault(); void save(true); }}
           onCancel={requestClose}
           saving={saving}

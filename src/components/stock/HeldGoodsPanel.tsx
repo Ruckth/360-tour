@@ -526,7 +526,7 @@ function HoldPickupSheet({ hold, onClose, onDone }: { hold: HeldGoodsRow; onClos
         </>
       }
     >
-      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save handoff">
+      <PurchasingForm opensReady onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save handoff">
         <div className="grid gap-1.5">
           <Label htmlFor="hold-pickup-carrier">Carrier or driver</Label>
           <Input id="hold-pickup-carrier" value={carrier} maxLength={200} aria-describedby={fieldError ? "hold-pickup-err" : undefined}

@@ -32,6 +32,8 @@ const mockBranch = vi.hoisted(() => ({
   current: { id: "branch_1" as Id<"branches">, key: "samui", name: "Koh Samui", slug: "koh-samui", state: "active" as const },
 }));
 
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>

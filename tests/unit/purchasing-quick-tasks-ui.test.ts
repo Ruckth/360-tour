@@ -27,6 +27,17 @@ const answer = (name: string, args: unknown) => {
   const value = convex.queries.get(name);
   return typeof value === "function" ? (value as (args: unknown) => unknown)(args) : value;
 };
+// Most tests press a sheet's button the moment it opens, so the double-tap guard is on only where a test turns it on.
+const guard = vi.hoisted(() => ({ on: false }));
+vi.mock("@/components/stock/use-opening-guard", async (original) => {
+  const real = await original<typeof import("@/components/stock/use-opening-guard")>();
+  return {
+    useOpeningGuard: (ready: boolean) => {
+      const justOpened = real.useOpeningGuard(ready);
+      return () => guard.on && justOpened();
+    },
+  };
+});
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: async () => undefined }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : answer(getFunctionName(ref), args)),
@@ -94,6 +105,7 @@ const type = (id: string, value: string) => act(async () => {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  guard.on = false;
   convex.queries.clear();
   convex.pages.clear();
   convex.mutations.clear();
@@ -149,6 +161,28 @@ describe("receive from the order row", () => {
 
   const sheet = (more = {}) => createElement(ReceiveDeliverySheet, {
     branchId, branchName: "Koh Samui", initialOrderId: "1" as Id<"purchaseOrders">, allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(), ...more,
+  });
+
+  // The second tap of a double tap can land after the order loaded, long after the sheet appeared.
+  it("ignores a post for a moment from when the quantities arrive, however late, then posts once", async () => {
+    guard.on = true;
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    signIn({ receiver: true });
+    const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
+    await render(sheet());
+    now = 5_000;
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24)]));
+    await render(sheet());
+    expect(submitButton()?.textContent).toBe("Receive 24 units");
+    expect(submitButton()?.disabled).toBe(false);
+    now = 5_650;
+    await click("Receive 24 units");
+    expect(receive).not.toHaveBeenCalled();
+    now = 5_750;
+    await click("Receive 24 units");
+    expect(receive).toHaveBeenCalledOnce();
+    clock.mockRestore();
   });
 
   it("clears every quantity in one tap, and a sheet nobody typed in closes without asking", async () => {
