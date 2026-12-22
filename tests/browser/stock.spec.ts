@@ -160,6 +160,8 @@ test("links and Back move between pages on the same database", async ({ page }) 
   await page.getByRole("button", { name: "Count selected" }).click();
   for (const input of await page.getByLabel(/^Counted quantity for/).all()) await input.fill("20");
   await page.getByRole("button", { name: "Shelf recount" }).click();
+  // Past the half second in which a second tap is ignored once a difference shows.
+  await page.waitForTimeout(600);
   await page.getByRole("button", { name: /^Post 4 counts/ }).click();
   await expect(page.getByRole("tab", { name: "Needs recount", exact: true })).toBeVisible();
   await sidebarLink(page, "Activity").click();

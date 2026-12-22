@@ -2210,7 +2210,8 @@
           "blankFlagged": "{count} not counted stay flagged",
           "moreWaiting": "{count, plural, one {More items are waiting after this one.} other {More items are waiting after these #.}}",
           "checkFirst": "Check the difference, then post.",
-          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice."
+          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice.",
+          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again."
         },
         "adjust": {
           "writeOffTitle": "Write off · {branch}",
@@ -2240,7 +2241,8 @@
           "staleFirst": "Stock changed. Use the new balance above first.",
           "lots": "This item is kept by lot. Change the lot instead:",
           "failed": "Couldn't confirm it saved. Try again.",
-          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice."
+          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice.",
+          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again."
         },
         "opening": {
           "record": "Record opening stock",

@@ -2210,7 +2210,8 @@
           "blankFlagged": "{count} nicht gezählt, Markierung bleibt",
           "moreWaiting": "{count, plural, one {Nach diesem Artikel warten noch weitere.} other {Nach diesen # warten noch weitere Artikel.}}",
           "checkFirst": "Erst die Abweichung prüfen, dann buchen.",
-          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht."
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
         },
         "adjust": {
           "writeOffTitle": "Abschreiben · {branch}",
@@ -2240,7 +2241,8 @@
           "staleFirst": "Der Bestand hat sich geändert. Übernimm zuerst oben den neuen Bestand.",
           "lots": "Dieser Artikel wird nach Charge geführt. Ändere stattdessen die Charge:",
           "failed": "Speichern nicht bestätigt. Bitte erneut versuchen.",
-          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht."
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
         },
         "opening": {
           "record": "Anfangsbestand erfassen",

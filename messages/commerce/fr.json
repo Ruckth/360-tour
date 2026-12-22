@@ -2210,7 +2210,8 @@
           "blankFlagged": "{count} non comptés restent signalés",
           "moreWaiting": "{count, plural, one {D’autres articles attendent après celui-ci.} other {D’autres articles attendent après ces #.}}",
           "checkFirst": "Vérifiez l’écart, puis validez.",
-          "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois."
+          "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois.",
+          "inDoubt": "Le dernier essai est resté sans réponse, c’est peut-être enregistré. Vérifiez les derniers mouvements avant de recommencer."
         },
         "adjust": {
           "writeOffTitle": "Sortir du stock · {branch}",
@@ -2240,7 +2241,8 @@
           "staleFirst": "Le stock a changé. Utilisez d’abord le nouveau solde ci-dessus.",
           "lots": "Cet article est suivi par lot. Modifiez plutôt le lot :",
           "failed": "Impossible de confirmer. Réessayez.",
-          "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois."
+          "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois.",
+          "inDoubt": "Le dernier essai est resté sans réponse, c’est peut-être enregistré. Vérifiez les derniers mouvements avant de recommencer."
         },
         "opening": {
           "record": "Enregistrer le stock initial",

@@ -141,6 +141,9 @@ const openCount = (round: { sessionId: string; scopeLabel: string; variantIds: s
       : getFunctionName(query) === getFunctionName(api.commerce.stock.previewOperation) ? preview?.() : undefined,
   ]));
 
+/** Long enough that the next tap isn't the second of a double tap. */
+const pause = () => vi.setSystemTime(Date.now() + 600);
+
 const submitForm = () => act(async () => {
   document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 });
@@ -168,10 +171,13 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       loadMore: vi.fn(),
     }));
     mockConvex.mutations.clear();
+    // Only the clock is faked, so a test can step past the half second in which a second tap is ignored.
+    vi.useFakeTimers({ toFake: ["Date"] });
     root = createRoot(document.body.appendChild(document.createElement("div")));
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     await act(async () => root.unmount());
     document.body.innerHTML = "";
     vi.unstubAllGlobals();
@@ -871,12 +877,94 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     await typeInto("count-qty-flag_0", "7");
     await submitForm();
     await act(async () => setInputValue(field("count-reason"), "Recounted"));
+    pause();
     await typeInto("count-qty-flag_0", "3");
     await submitForm();
     expect(postOp).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Check the difference, then post.");
+    pause();
     await submitForm();
     expect(postOp.mock.calls[0][0].lines).toEqual([{ variantId: "flag_0", quantity: 3, expectedRevision: 1 }]);
+  });
+
+  it("ignores the second tap of a double tap that would post a difference it has only just shown", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockResolvedValue("op_1");
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    await countSheet(flagged(1));
+    await typeInto("count-qty-flag_0", "7");
+    await submitForm();
+    await act(async () => setInputValue(field("count-reason"), "Recounted"));
+    pause();
+    await typeInto("count-qty-flag_0", "3");
+    await submitForm();
+    vi.setSystemTime(Date.now() + 200);
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    pause();
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the lines it opened with when a round closes, and keeps a typed line a new round takes", async () => {
+    const items = flagged(60);
+    const round = (from: number, to: number) => openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: items.slice(from, to).map((item) => item.variantId) });
+    const fields = () => [...document.querySelectorAll('input[id^="count-qty-"]')].map((input) => input.id);
+    const ids = (from: number, to: number) => items.slice(from, to).map((item) => `count-qty-${item.variantId}`);
+    mockConvex.queries.mockImplementation(round(0, 5));
+    await countSheet(items);
+    expect(fields()).toEqual(ids(5, 55));
+    await typeInto("count-qty-flag_54", "8");
+    // The round closes: its five stay for the next count, and push nothing out of this one.
+    mockConvex.queries.mockImplementation(openCount(null));
+    await countSheet(items);
+    expect(fields()).toEqual(ids(5, 55));
+    expect(field("count-qty-flag_54").value).toBe("8");
+    // Another takes two lines: the blank one goes, the typed one stays.
+    mockConvex.queries.mockImplementation(round(53, 55));
+    await countSheet(items);
+    expect(fields()).toEqual([...ids(5, 53), "count-qty-flag_54"]);
+  });
+
+  it("asks about the open count with two live reads at most, however many items it is given", async () => {
+    await countSheet(flagged(260));
+    const asked = mockConvex.queries.mock.calls.flatMap(([requests]) => Object.values(requests))
+      .filter((request) => getFunctionName(request.query) === getFunctionName(api.commerce.stockCount.itemsInOpenCount))
+      .map((request) => (request.args as { variantIds: string[] }).variantIds);
+    expect(new Set(asked.map((ids) => ids.join())).size).toBe(2);
+    expect(Math.max(...asked.map((ids) => ids.length))).toBe(50);
+  });
+
+  it("keeps saying a lost post may have gone through after the entry changes, without the old error", async () => {
+    getMutationSpy(api.commerce.stock.postOperation).mockRejectedValueOnce(new Error("Connection lost"));
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    await countSheet(flagged(2));
+    await typeInto("count-qty-flag_0", "8");
+    await submitForm();
+    await typeInto("count-qty-flag_1", "8");
+    expect(document.body.textContent).toContain("The last try got no answer, so it may have posted.");
+    expect(document.body.textContent).not.toContain("Connection lost");
+    expect(document.body.textContent).not.toContain("it won't post twice");
+  });
+
+  it("keeps the same warning on a write-off, and drops it once a resend is refused", async () => {
+    const refusal = Object.assign(new Error("refused"), { data: { code: "STALE_STOCK", message: "Stock changed." } });
+    getMutationSpy(api.commerce.stock.postOperation).mockRejectedValueOnce(new Error("Connection lost")).mockRejectedValueOnce(refusal);
+    mockConvex.query.mockReturnValue({ lines: [{ variantId: "var_1", quantity: -1, before: 8, after: 7, delta: -1, revision: 1 }], requiresReason: true });
+    await act(async () => root.render(wrap(createElement(StockAdjustSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: makeRow(), direction: "remove", onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    await act(async () => document.querySelector<HTMLInputElement>('input[value="lost"]')!.click());
+    await submitForm();
+    await act(async () => setInputValue(field("adjust-qty"), "2"));
+    expect(document.body.textContent).toContain("The last try got no answer, so it may have posted.");
+    expect(document.body.textContent).not.toContain("Connection lost");
+
+    // Lost again, and this time the resend is answered: nothing posted.
+    getMutationSpy(api.commerce.stock.postOperation).mockReset().mockRejectedValueOnce(new Error("Connection lost")).mockRejectedValueOnce(refusal);
+    await submitForm();
+    await submitForm();
+    expect(document.body.textContent).toContain("Stock changed.");
+    expect(document.body.textContent).not.toContain("may have posted");
   });
 
   it("sends a count that got no answer again with the same key, even when the preview now refuses it", async () => {
@@ -979,6 +1067,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(document.getElementById("count-reason")).toBeNull();
     await act(async () => input.blur());
     expect(submit.textContent).toBe("Set 4,731 → 9");
+    pause();
     await submitForm();
     expect(postOp).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Say why the count is different.");
@@ -1087,22 +1176,22 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       expect(mockNav.push).not.toHaveBeenCalled();
     });
 
-    it("leaves what Request all already asked for out of the next one", async () => {
+    it("leaves out of the next Request all exactly what was saved, not what was removed in the editor", async () => {
       const low = (i: number) => makeRow({ variantId: `low_${i}` as Id<"productVariants">, productName: `Low ${i}`, onHand: 1, reorderPoint: 10 });
-      await load("view=low-stock", { requester: true }, Array.from({ length: 54 }, (_, i) => low(i)));
+      await load("view=low-stock", { requester: true }, [low(0), low(1), low(2)]);
       const press = (text: string) => act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!.click());
-      getMutationSpy(api.commerce.purchasing.saveRequest).mockResolvedValue("req_1");
+      const save = getMutationSpy(api.commerce.purchasing.saveRequest).mockResolvedValue("req_1");
       getMutationSpy(api.commerce.purchasing.submitRequestForApproval).mockResolvedValue({});
-      await press("Request these 50");
+      await press("Request all 3");
+      await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Remove Low 1 120 mL"]')!.click());
       await submitForm();
-      expect(getMutationSpy(api.commerce.purchasing.saveRequest)).toHaveBeenCalledTimes(1);
-      expect(document.body.textContent).toContain("Request saved");
+      expect(save.mock.calls[0][0].lines.map((line: { variantId: string }) => line.variantId)).toEqual(["low_0", "low_2"]);
 
-      await press("Request 4 more");
-      expect(dialog()).toContain("Low 53");
-      expect(dialog()).not.toContain("Low 49");
+      await press("Request 1 more");
+      expect(dialog()).toContain("Low 1");
+      expect(dialog()).not.toContain("Low 2");
       await submitForm();
-      expect(document.body.textContent).toContain("54 items requested. Nothing left to request here.");
+      expect(document.body.textContent).toContain("3 items requested. Nothing left to request here.");
       expect([...document.querySelectorAll("button")].some((b) => /^Request (all|these|\d)/.test(b.textContent ?? ""))).toBe(false);
     });
 

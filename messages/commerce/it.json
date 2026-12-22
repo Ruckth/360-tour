@@ -2210,7 +2210,8 @@
           "blankFlagged": "{count} non contati restano segnalati",
           "moreWaiting": "{count, plural, one {Altri articoli aspettano dopo questo.} other {Altri articoli aspettano dopo questi #.}}",
           "checkFirst": "Controlla la differenza, poi registra.",
-          "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte."
+          "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte.",
+          "inDoubt": "L’ultimo tentativo è rimasto senza risposta, forse è registrato. Controlla gli ultimi movimenti prima di riprovare."
         },
         "adjust": {
           "writeOffTitle": "Elimina dallo stock · {branch}",
@@ -2240,7 +2241,8 @@
           "staleFirst": "Lo stock è cambiato. Usa prima il nuovo saldo qui sopra.",
           "lots": "Questo articolo è gestito per lotto. Modifica il lotto:",
           "failed": "Impossibile confermare. Riprova.",
-          "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte."
+          "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte.",
+          "inDoubt": "L’ultimo tentativo è rimasto senza risposta, forse è registrato. Controlla gli ultimi movimenti prima di riprovare."
         },
         "opening": {
           "record": "Registra stock iniziale",

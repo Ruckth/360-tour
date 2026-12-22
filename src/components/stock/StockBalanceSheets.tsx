@@ -32,8 +32,9 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OpenCountCallout, useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
-import { useStockPost } from "./use-stock-post";
+import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { PostWarning } from "./PostWarning";
+import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 export { BranchStockAccessSheet } from "./BranchStockAccessSheet";
@@ -57,11 +58,13 @@ function LotItemsCallout({ title, lead, items, returnTo }: { title: string; lead
   );
 }
 
-function VarianceBadge({ delta }: { delta: number }) {
+/** With nothing to show it keeps its place, unseen: a row that changes shape as a field is left loses the focus. */
+function VarianceBadge({ delta }: { delta: number | null }) {
   return (
     <StatusBadge
-      tone={delta === 0 ? "success" : delta < 0 ? "danger" : "info"}
-      label={delta === 0 ? "Matches" : formatSignedDelta(delta)}
+      tone={!delta ? "success" : delta < 0 ? "danger" : "info"}
+      label={delta === null ? "—" : delta === 0 ? "Matches" : formatSignedDelta(delta)}
+      className={delta === null ? "invisible" : undefined}
     />
   );
 }
@@ -96,15 +99,10 @@ export function StockCountSheet({
   onSuccess: (posted: CountPosted, rest: BalanceRow[]) => void;
 }) {
   const t = useTranslations("Commerce.stock.balances.count");
-  const { renew, send, unanswered, preview: readPreview } = useStockPost<CountPosted>("stock-count");
+  const { renew, send, unanswered, inDoubt, preview: readPreview } = useStockPost<CountPosted>("stock-count");
   // Freeze ordered targets at launch so live list updates cannot reorder rows
   const [trackedItems] = useState<BalanceRow[]>(() => items.filter((item) => item.lotTracked));
   const [openedItems] = useState<BalanceRow[]>(() => items.filter((item) => !item.lotTracked));
-  const { round, held } = useItemsInOpenCount(branchId, openedItems);
-  // Items an open round holds are left out before the sheet is cut to the lines one post takes.
-  const open = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
-  const countableItems = useMemo(() => open.slice(0, STOCK_MAX_LINES), [open]);
-  const rest = useMemo(() => open.slice(STOCK_MAX_LINES), [open]);
   const defaultBlind = useMemo(() => openedItems.slice(0, STOCK_MAX_LINES).some((item) => item.needsRecount), [openedItems]);
 
   // Pin stock revisions when the sheet opens so live changes require explicit review
@@ -115,8 +113,11 @@ export function StockCountSheet({
   const [counts, setCounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(openedItems.map((item) => [item.variantId, ""])),
   );
+  // Items an open round holds are left out before the sheet is cut to the lines one post takes.
+  const { round, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => (counts[variantId] ?? "").trim() !== "");
   const [reason, setReason] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
+  const secondTap = useSecondTapGuard();
   // Fields left since their last keystroke: a blind count shows the expected number for these only.
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
@@ -209,6 +210,9 @@ export function StockCountSheet({
   }
 
   function reveal(variantIds: string[]) {
+    if (blindCount && countableItems.some((item) => variantIds.includes(item.variantId) && !seen.has(item.variantId) && differs(item))) {
+      secondTap.arm();
+    }
     setSeen((current) => new Set([...current, ...variantIds]));
   }
 
@@ -241,7 +245,7 @@ export function StockCountSheet({
     renew();
   }
 
-  function handleGridKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
+  function handleFieldKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
     const nextItem = countableItems[index + 1];
     if (!nextItem) return;
@@ -251,7 +255,7 @@ export function StockCountSheet({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || secondTap.tooSoon()) return;
     setError("");
     // A post that got no answer goes again exactly as it was, whatever the screen says now: it may have gone through,
     // and the same key can't post it twice.
@@ -260,7 +264,7 @@ export function StockCountSheet({
       try {
         onSuccess((await send(unanswered.args, unanswered.result)).result, rest);
       } catch (cause) {
-        setError(parseStockError(cause, t("failed")).message);
+        setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
         setSaving(false);
       }
       return;
@@ -327,7 +331,7 @@ export function StockCountSheet({
       }, { lines: current.lines });
       onSuccess(result, rest);
     } catch (cause) {
-      setError(parseStockError(cause, t("failed")).message);
+      setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
       setSaving(false);
     }
   }
@@ -336,6 +340,9 @@ export function StockCountSheet({
     setError(t("reasonNeeded"));
     document.getElementById("count-reason")?.focus();
   }
+
+  // Said above the button until it is known whether the post that got no answer went through.
+  const warning = inDoubt && !saving ? t(unanswered ? "unanswered" : "inDoubt") : null;
 
   const lotItems = trackedItems.length > 0 ? (
     <LotItemsCallout title={lead ? t("lots") : t("lotsLead")} lead={lead} items={trackedItems} returnTo={returnTo} />
@@ -383,14 +390,19 @@ export function StockCountSheet({
           onSubmit={handleSubmit}
           onCancel={requestClose}
           saving={saving}
-          error={unanswered && !saving ? t("unanswered") : error}
+          error={error}
           compact={useCompactGrid}
           submitLabel={submitLabel}
           submitDisabled={!unanswered && filledItems.length === 0}
           readOnly={countableItems.length === 0}
-          footerSummary={summary ? <span className="tabular-nums">{summary}</span> : undefined}
+          footerSummary={summary || warning ? (
+            <>
+              {warning ? <PostWarning>{warning}</PostWarning> : null}
+              {summary ? <span className="tabular-nums">{summary}</span> : null}
+            </>
+          ) : undefined}
         >
-          {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
+          {round ? <OpenCountCallout round={round} items={inRound} /> : null}
           {countableItems.length > 0 && (rest.length > 0 || hasMore) ? (
             <p role="status" className="text-xs text-muted-foreground">{t("moreWaiting", { count: countableItems.length })}</p>
           ) : null}
@@ -466,18 +478,14 @@ export function StockCountSheet({
                             </td>
                             <td role="cell" className="min-w-0 self-center align-middle font-mono text-xs tabular-nums text-muted-foreground sm:px-2 sm:py-1.5 sm:text-right">
                               <span className="mb-1 block font-sans sm:hidden">Expected</span>
-                              {showExpected ? (
-                                <>
-                                  <strong className="text-foreground">{reviewed.onHand}</strong>
-                                  {isLineStale && live ? (
-                                    <span className="block text-[11px] text-amber-700 dark:text-amber-300">
-                                      live: {live.onHand}
-                                    </span>
-                                  ) : null}
-                                </>
-                              ) : (
-                                <span aria-label="Hidden in blind count">—</span>
-                              )}
+                              <strong className="text-foreground" aria-label={showExpected ? undefined : "Hidden in blind count"}>
+                                {showExpected ? reviewed.onHand : "—"}
+                              </strong>
+                              {showExpected && isLineStale && live ? (
+                                <span className="block text-[11px] text-amber-700 dark:text-amber-300">
+                                  live: {live.onHand}
+                                </span>
+                              ) : null}
                             </td>
                             <td role="cell" className="min-w-0 align-middle sm:px-2 sm:py-1.5">
                               <Label htmlFor={inputId} className="mb-1 block text-xs sm:hidden">Counted</Label>
@@ -490,23 +498,19 @@ export function StockCountSheet({
                                 className="h-11 text-base sm:h-8 sm:text-sm"
                                 aria-invalid={fieldError ? true : undefined}
                                 aria-describedby={fieldError ? errorId : undefined}
-                                onKeyDown={(event) => handleGridKeyDown(idx, event)}
+                                onKeyDown={(event) => handleFieldKeyDown(idx, event)}
                                 onBlur={() => reveal([item.variantId])}
                                 onChange={(event) => handleQtyChange(item.variantId, event.target.value)}
                               />
                             </td>
                             <td role="cell" className="min-w-0 self-center text-right align-middle sm:px-3 sm:py-1.5">
                               <span className="mb-1 block text-xs text-muted-foreground sm:hidden">Variance</span>
-                              {showExpected && delta !== null && parsedValue !== undefined ? (
-                                <div className="inline-flex flex-col items-end gap-0.5">
-                                  <VarianceBadge delta={delta} />
-                                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                                    {reviewed.onHand} → {parsedValue}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-xs text-muted-foreground">—</span>
-                              )}
+                              <div className="inline-flex flex-col items-end gap-0.5">
+                                <VarianceBadge delta={showExpected ? delta : null} />
+                                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                  {showExpected && delta !== null ? `${reviewed.onHand} → ${parsedValue}` : "—"}
+                                </span>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -516,7 +520,7 @@ export function StockCountSheet({
                 </div>
               ) : (
                 <ul className="grid gap-3">
-                  {countableItems.map((item) => {
+                  {countableItems.map((item, idx) => {
                     const reviewed = reviewedByVariant[item.variantId] ?? { revision: item.revision, onHand: item.onHand };
                     const live = liveByVariant.get(item.variantId);
                     const isLineStale = Boolean(live && live.revision !== reviewed.revision);
@@ -546,18 +550,15 @@ export function StockCountSheet({
                               {item.sku ? ` · ${item.sku}` : ""}
                             </p>
                           </div>
-                          {showExpected ? (
-                            <span className="font-mono text-xs text-muted-foreground">
-                              Expected: <strong className="text-foreground">{reviewed.onHand}</strong>
-                              {isLineStale && live ? (
-                                <span className="ml-1.5 text-amber-700 dark:text-amber-300">
-                                  (live: {live.onHand})
-                                </span>
-                              ) : null}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">{t("blind")}</span>
-                          )}
+                          <span className="font-mono text-xs text-muted-foreground">
+                            <span>{showExpected ? "Expected: " : t("blind")}</span>
+                            <strong className="text-foreground">{showExpected ? reviewed.onHand : "\u00a0"}</strong>
+                            {showExpected && isLineStale && live ? (
+                              <span className="ml-1.5 text-amber-700 dark:text-amber-300">
+                                (live: {live.onHand})
+                              </span>
+                            ) : null}
+                          </span>
                         </div>
 
                         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -567,6 +568,8 @@ export function StockCountSheet({
                               id={inputId}
                               value={rawVal}
                               placeholder="Enter counted units"
+                              enterKeyHint={idx < countableItems.length - 1 ? "next" : "done"}
+                              onKeyDown={(event) => handleFieldKeyDown(idx, event)}
                               aria-invalid={fieldError ? true : undefined}
                               aria-describedby={fieldError ? errorId : undefined}
                               onBlur={() => reveal([item.variantId])}
@@ -575,15 +578,15 @@ export function StockCountSheet({
                             <FieldError id={errorId}>{fieldError}</FieldError>
                           </div>
 
-                          {showExpected && delta !== null && parsedValue !== undefined ? (
-                            <div className="flex flex-col items-end gap-1 pb-1">
-                              <VarianceBadge delta={delta} />
-                              <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                                {reviewed.onHand} → {parsedValue}
-                                {item.needsRecount ? " · Clears Needs recount" : ""}
-                              </span>
-                            </div>
-                          ) : null}
+                          {/* Its own line, there before it has anything to say, so showing it moves nothing. */}
+                          <div className={cn("flex w-full flex-wrap items-center justify-end gap-2", !(showExpected && delta !== null) && "invisible")}>
+                            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                              {showExpected && delta !== null
+                                ? `${reviewed.onHand} → ${parsedValue}${item.needsRecount ? " · Clears Needs recount" : ""}`
+                                : "—"}
+                            </span>
+                            <VarianceBadge delta={showExpected ? delta : null} />
+                          </div>
                         </div>
                       </li>
                     );
@@ -656,7 +659,7 @@ export function StockAdjustSheet({
   onSuccess: (posted: AdjustPosted) => void;
 }) {
   const t = useTranslations("Commerce.stock.balances.adjust");
-  const { renew, send, unanswered, preview: readPreview } = useStockPost<AdjustResult>("stock-adjust");
+  const { renew, send, unanswered, inDoubt, preview: readPreview } = useStockPost<AdjustResult>("stock-adjust");
   // Pin stock balance revision when sheet opens so live changes require explicit review
   const [reviewedBalance, setReviewedBalance] = useState<{ revision: number; onHand: number }>(() => ({
     revision: item.revision,
@@ -713,7 +716,7 @@ export function StockAdjustSheet({
         const again = await send(unanswered.args, unanswered.result);
         onSuccess({ operationId: again.operationId, ...again.result });
       } catch (cause) {
-        setError(parseStockError(cause, t("failed")).message);
+        setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
         setSaving(false);
       }
       return;
@@ -751,11 +754,13 @@ export function StockAdjustSheet({
       });
       onSuccess({ operationId, ...result });
     } catch (cause) {
-      setError(parseStockError(cause, t("failed")).message);
+      setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
       setSaving(false);
     }
   }
 
+  // Said above the button until it is known whether the post that got no answer went through.
+  const warning = inDoubt && !saving ? t(unanswered ? "unanswered" : "inDoubt") : null;
   const quantity = formatNumber(Math.abs(signedDelta ?? 0));
   return (
     <EditorSheet
@@ -775,7 +780,8 @@ export function StockAdjustSheet({
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
-        error={unanswered && !saving ? t("unanswered") : error}
+        error={error}
+        footerSummary={warning ? <PostWarning>{warning}</PostWarning> : undefined}
         compact
         submitLabel={signedDelta === null ? t(removing ? "writeOff" : "add") : t(removing ? "writeOffUnits" : "addUnits", { quantity })}
         readOnly={isLotTracked}

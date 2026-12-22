@@ -100,6 +100,8 @@ test("the recount link opens the count for a receiver and says who counts to a l
     if (count !== counts[3]) await page.keyboard.press("Enter");
   }
   await sheet.getByRole("button", { name: "Shelf recount" }).tap();
+  // Past the half second in which a second tap is ignored once a difference shows.
+  await page.waitForTimeout(600);
   await sheet.getByRole("button", { name: /^Post 4 counts/ }).tap();
   await expect(toast(page)).toContainText("4 items counted");
   await expect(page.getByText("0 items need a recount at Koh Samui")).toBeVisible();
@@ -120,10 +122,14 @@ test("a receiver posts the two they counted, and the others stay flagged", async
   await expect(sheet.getByText("3 not counted stay flagged")).toBeVisible();
   await counts.nth(1).fill("999");
   // Tapping Post straight from the field: the numbers show and the reason is asked, with nothing posted.
+  // Past the half second after the first line's difference showed, when a tap on Post is ignored.
+  await page.waitForTimeout(600);
   await sheet.getByRole("button", { name: /^Post 2 counts/ }).tap();
   await expect(sheet.getByRole("alert")).toContainText("Say why the count is different.");
   await expect(sheet.getByLabel("Hidden in blind count")).toHaveCount(2);
   await sheet.getByRole("button", { name: "Shelf recount" }).tap();
+  // Past the half second in which a second tap is ignored once a difference shows.
+  await page.waitForTimeout(600);
   await sheet.getByRole("button", { name: "Post 2 counts · 2 differ" }).tap();
   await expect(toast(page)).toContainText("2 items counted");
   await expect(page.getByRole("tab", { name: "Needs recount 2" })).toBeVisible();
