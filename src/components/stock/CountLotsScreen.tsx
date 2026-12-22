@@ -19,6 +19,7 @@ import { countError, type CountCopy } from "./count-errors";
 import { CountNextBar } from "./CountNextBar";
 import { CountEntry } from "./CountSheetParts";
 import type { CountAutosave } from "./use-count-autosave";
+import { useOpeningGuard } from "./use-opening-guard";
 
 /** A found lot shown at once, until the sheet's lines catch up with the new line. */
 function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants">, label: string, code: string, expiresAt: number): CountLine {
@@ -59,6 +60,8 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
   const counted = all.filter((line) => autosave.hasCount(line)).length;
   const empty = all.filter((line) => canEdit(line) && autosave.textOf(line).trim() === "");
   const matchable = blind ? [] : empty.filter((line) => (sheetSystemNumber(line, blind) ?? -1) >= 0);
+  // One tap fills every lot's count: the second half of a double tap on the button that opened this must not.
+  const justOpened = useOpeningGuard(matchable.length > 0);
 
   function matchAll() {
     for (const line of matchable) autosave.match(line, sheetSystemNumber(line, blind)!);
@@ -106,7 +109,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
       <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-4 sm:px-6" data-testid="count-lots">
         {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
         {editable && matchable.length ? (
-          <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={matchAll}>
+          <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { if (!justOpened()) matchAll(); }}>
             {empty.length === all.length ? t("lots.allMatch") : t("lots.remainingMatch")}
           </Button>
         ) : null}
@@ -160,7 +163,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             <div className="grid gap-1.5">
               <label htmlFor="found-lot-expiry" className="text-sm font-medium">{t("lots.expiry")}</label>
               <DatePicker
-                id="found-lot-expiry" value={expiry} placeholder={t("lots.pickDate")}
+                yearSelect id="found-lot-expiry" value={expiry} placeholder={t("lots.pickDate")}
                 onValueChange={(value) => { setExpiry(value); setErrors({ ...errors, expiry: undefined }); }}
                 aria-invalid={errors.expiry ? true : undefined} aria-describedby={errors.expiry ? "found-lot-expiry-error" : undefined}
                 className="min-h-11"

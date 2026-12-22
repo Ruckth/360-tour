@@ -34,6 +34,8 @@ const storageEvent = (key: string) => act(async () => window.dispatchEvent(Objec
 const setLocks = (value: unknown) => Object.defineProperty(window.navigator, "locks", { configurable: true, value });
 
 const mock = vi.hoisted(() => ({ mutations: new Map<string, ReturnType<typeof vi.fn>>(), query: null as unknown as ReturnType<typeof vi.fn> }));
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: FunctionReference<"mutation">) => mutation(ref),
   useConvex: () => ({ query: mock.query }),

@@ -23,6 +23,8 @@ const mock = vi.hoisted(() => ({
   correct: null as unknown as ReturnType<typeof vi.fn>,
 }));
 
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;

@@ -14,6 +14,7 @@ import { staffDate } from "@/shared/format/dates";
 import { ExpiredLotCode, itemName, lotCodeText, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { FixExpirySheet } from "./StockLotCorrection";
+import { useOpeningGuard } from "./use-opening-guard";
 
 export type ExpiredLot = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsToWriteOff>["lots"][number];
 
@@ -117,6 +118,8 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   const ticked = lots.filter((lot) => picks[lot.lotId] !== undefined && lot.writable > 0);
   const units = ticked.reduce((sum, lot) => sum + lot.writable, 0);
   const flagged = ticked.filter((lot) => lot.likelyTypedWrong);
+  // The lots come ticked: the second half of a double tap on the button that opened this doesn't move on to confirm.
+  const justOpened = useOpeningGuard(ticked.length > 0);
 
   function reload() {
     if (!live) return;
@@ -266,7 +269,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
       </ul>
     );
     footer = (
-      <Button type="button" className="flex-1 sm:flex-none" disabled={ticked.length === 0} onClick={() => setPhase({ kind: "confirm" })}>
+      <Button type="button" className="flex-1 sm:flex-none" disabled={ticked.length === 0} onClick={() => { if (!justOpened()) setPhase({ kind: "confirm" }); }}>
         {ticked.length ? t("writeOff", { count: ticked.length, units }) : lots.some((lot) => lot.writable > 0) ? t("tickLots") : t("nothingWritable")}
       </Button>
     );

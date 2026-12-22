@@ -20,6 +20,7 @@ import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { countError, type CountCopy } from "./count-errors";
 import { createOperationKey } from "./stock-format";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
+import { useOpeningGuard } from "./use-opening-guard";
 
 type ScopeKind = "branch" | "items" | "bin" | "category";
 const KINDS: readonly ScopeKind[] = ["branch", "items", "bin", "category"];
@@ -57,6 +58,8 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // It opens ready to start a whole-branch count: the second half of a double tap must not start one.
+  const justOpened = useOpeningGuard(canStart);
   // One key per set of choices, kept until a start succeeds: a double tap or a retry after a lost answer
   // starts one round. A refused start wrote nothing, so the same key is safe to send again.
   const attempt = useRef<{ payload: string; key: string } | null>(null);
@@ -324,7 +327,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
       </div>
       <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
         <Button type="button" variant="outline" className="min-h-11" disabled={starting} onClick={onClose}>{t("cancelButton")}</Button>
-        <Button type="button" className="min-h-11" disabled={starting || emptyBin} onClick={() => void start()}>
+        <Button type="button" className="min-h-11" disabled={starting || emptyBin} onClick={() => { if (!justOpened()) void start(); }}>
           {starting ? <Spinner label={t("start.submit")} className="text-current" /> : null}
           {salesMode === "pause" ? t("start.submitPause")
             : estimate !== null && estimate > 0 ? t("start.submitWith", { count: estimate }) : t("start.submit")}

@@ -21,6 +21,8 @@ const smallTargets = (page: Page, scope: string) => page.evaluate((selector) => 
   .filter((el) => { const box = el.getBoundingClientRect(); return box.width < 43.5 || box.height < 43.5; })
   .map((el) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${Math.round(el.getBoundingClientRect().width)}×${Math.round(el.getBoundingClientRect().height)}`), scope);
 
+/** A sheet that acts on one tap ignores a press made at once (use-opening-guard). */
+const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 const overflowX = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const calls = (page: Page, name: string) => page.evaluate((wanted) =>
   (window as unknown as { countCalls: [string, unknown][] }).countCalls.filter(([called]) => called === wanted).map(([, args]) => args), name);
@@ -53,6 +55,7 @@ test.describe("the lead's review on a wide screen", () => {
     await page.getByRole("button", { name: "Send 1 line back for recount" }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByText("Send back for recount?")).toBeVisible();
+    await readingTheSheet(page);
     await sheet.getByRole("button", { name: "Send back", exact: true }).click();
     await expect.poll(() => calls(page, "sendBackForRecount")).toEqual([expect.objectContaining({ expectedRevision: 7 })]);
   });
@@ -90,6 +93,8 @@ test.describe("on a phone", () => {
     expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
     await bar.getByRole("button", { name: "Choose a reason" }).tap();
     const sheet = page.getByRole("dialog", { name: "One reason for 1 selected line" });
+    await expect(sheet).toBeVisible();
+    await readingTheSheet(page);
     await sheet.getByRole("button", { name: "Used, not recorded" }).tap();
     await expect(sheet).toBeHidden();
     await expect(page.getByRole("checkbox", { name: "Select Singha 330 ml" })).not.toBeChecked();
@@ -163,6 +168,8 @@ test.describe("a sent count on the real functions", () => {
     await expect(last.getByRole("textbox")).toBeVisible();
 
     await bar.getByRole("button", { name: "Approve and adjust stock" }).tap();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" })).toBeVisible();
+    await readingTheSheet(page);
     await page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }).tap();
     await expect(page.locator("main")).toContainText("Count posted", { timeout: 20_000 });
     await expect(page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
@@ -188,6 +195,8 @@ test.describe("a long review on a phone", () => {
     await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=stocktake");
     await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
     await page.getByRole("button", { name: "Start a count" }).first().tap();
+    await expect(page.getByRole("button", { name: "Start count", exact: true })).toBeVisible();
+    await readingTheSheet(page);
     await page.getByRole("button", { name: "Start count", exact: true }).tap();
     const boxes = page.locator("input[data-count-entry]");
     await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
@@ -209,6 +218,8 @@ test.describe("a long review on a phone", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect.poll(() => tappable(send)).toBe(true);
     await send.tap();
+    await expect(page.getByRole("dialog").getByRole("button", { name: ru.Commerce.stock.count.send.send })).toBeEnabled({ timeout: 30_000 });
+    await readingTheSheet(page);
     await page.getByRole("dialog").getByRole("button", { name: ru.Commerce.stock.count.send.send }).tap();
     await expect(page.getByText(ru.Commerce.stock.count.review.table, { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => (window as unknown as Fixture).stockFixture.as("owner", "/admin/stock/counts"));
@@ -248,4 +259,25 @@ test.describe("a long review on a phone", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
   });
+});
+
+test("a second tap made as Approve opens posts no count", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/stock/counts", as: "lead" })}`);
+  await page.locator("[data-signed-in=lead]").waitFor();
+  await page.getByTestId("count-card-approve").getByRole("link").first().click();
+  // Five lines differ: one reason for all of them, so the round can be approved.
+  await page.getByTestId("count-bulk-reasons").getByRole("group").first().getByRole("button").first().click();
+  const open = page.getByRole("button", { name: /^Approve/ });
+  await expect(open).toBeEnabled();
+  await open.click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByTestId("count-approve").waitFor();
+  await sheet.getByRole("button", { name: /^Approve/ }).click();
+  await expect(sheet.getByTestId("count-approve")).toBeVisible();
+  // Read past the moment a post would have answered: the round still waits, and the same button then posts it.
+  await page.waitForTimeout(800);
+  await expect(sheet.getByTestId("count-approve")).toBeVisible();
+  await sheet.getByRole("button", { name: /^Approve/ }).click();
+  await expect(sheet).toHaveCount(0);
 });

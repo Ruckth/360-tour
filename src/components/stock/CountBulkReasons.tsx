@@ -14,6 +14,7 @@ import { countError, type CountCopy } from "./count-errors";
 import type { CountReviewLine } from "./count-review";
 import { lineName } from "./CountRoundParts";
 import { STOCK_PAGE_SIZE } from "./stock-format";
+import { useOpeningGuard } from "./use-opening-guard";
 
 type LineId = Id<"stockCountLines">;
 /** More pages than any round has: a stop for a list that never says it is done. */
@@ -113,7 +114,11 @@ export function useBulkReasons({ branchId, sessionId, rows, totals, complete, se
 export type BulkReasons = ReturnType<typeof useBulkReasons>;
 
 /** The reasons, each saying which lines it goes to. One tap saves; Other asks for its note first. Nothing is chosen for the lead. */
-export function BulkReasonChoices({ t, bulk, onDone }: { t: CountCopy; bulk: BulkReasons; onDone?: () => void }) {
+export function BulkReasonChoices({ t, bulk, onDone, ignore }: {
+  t: CountCopy; bulk: BulkReasons; onDone?: () => void;
+  /** Asked on a tap on a reason; `true` drops it. */
+  ignore?: () => boolean;
+}) {
   const [other, setOther] = useState<ReasonScope | null>(null);
   const [note, setNote] = useState("");
   const [noteMissing, setNoteMissing] = useState(false);
@@ -148,7 +153,7 @@ export function BulkReasonChoices({ t, bulk, onDone }: { t: CountCopy; bulk: Bul
                   key={reason} t={t} reason={reason} aria-disabled={bulk.busy}
                   aria-expanded={reason === "other" ? noteGroup === group : undefined}
                   onClick={() => {
-                    if (bulk.busy) return;
+                    if (bulk.busy || ignore?.()) return;
                     if (reason === "other") { setOther(other === group.scope ? null : group.scope); setNoteMissing(false); }
                     else void pick(group.scope, reason);
                   }}
@@ -197,13 +202,15 @@ export function BulkReasonSheet({ t, bulk, onClose, onCloseAutoFocus }: {
   // What was selected when it opened: saved lines are unticked before the sheet has gone.
   const [names] = useState(() => bulk.lines.slice(0, NAMES_SHOWN).map((line) => lineName(t, line)).join(", ") + (bulk.lines.length > NAMES_SHOWN ? " …" : ""));
   const [count] = useState(bulk.lines.length);
+  // One tap on a reason saves it: the second half of a double tap on the button that opened this picks none.
+  const justOpened = useOpeningGuard(true);
   return (
     <EditorSheet
       open onClose={() => { if (!bulk.busy) onClose(); }} onCloseAutoFocus={onCloseAutoFocus}
       header={<><SheetTitle>{titleOf(t, count, 0)}</SheetTitle><SheetDescription className="[overflow-wrap:anywhere]">{names}</SheetDescription></>}
     >
       <div className="grid content-start gap-3 px-5 py-4 sm:px-6" data-testid="count-bulk-sheet">
-        <BulkReasonChoices t={t} bulk={bulk} onDone={onClose} />
+        <BulkReasonChoices t={t} bulk={bulk} onDone={onClose} ignore={justOpened} />
         {bulk.result?.error === undefined ? null : <p role="alert" className="text-sm text-destructive">{countError(t, bulk.result.error).text}</p>}
       </div>
     </EditorSheet>

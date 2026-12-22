@@ -46,6 +46,8 @@ const answer = (ref: FunctionReference<"query">, args: Args) => {
   mock.asked.push(getFunctionName(ref));
   return mock.queries.get(getFunctionName(ref))?.(args);
 };
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: Args | "skip") => (args === "skip" ? undefined : answer(ref, args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: Args }>) =>

@@ -9,6 +9,8 @@ async function open(page: Page, as: "lead" | "receiver") {
   await page.locator(`[data-signed-in=${as}]`).waitFor({ timeout: 60_000 });
 }
 const card = (page: Page) => page.getByTestId("expired-lots-card");
+/** A sheet that opens ready to post ignores a press made at once (use-opening-guard). */
+const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test.describe("on a phone", () => {
@@ -24,6 +26,8 @@ test.describe("on a phone", () => {
     await card(page).getByRole("button", { name: "Review 3 lots" }).tap();
     const sheet = page.getByRole("dialog");
     const writeOff = sheet.getByRole("button", { name: "Write off 3 lots · 16 units" });
+    await expect(writeOff).toBeVisible();
+    await readingTheSheet(page);
     // A double tap asks and goes back: it never answers the question.
     const place = (await writeOff.boundingBox())!;
     for (let taps = 0; taps < 2; taps += 1) await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
@@ -36,6 +40,16 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
     await sheet.getByRole("button", { name: "Close" }).last().tap();
     await expect(page.getByTestId("expired-lots-tile")).toContainText("Nothing waiting for a check");
+  });
+
+  test("a second tap made as the review opens moves nowhere", async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, "lead");
+    await card(page).getByRole("button", { name: "Review 3 lots" }).tap();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Write off 3 lots · 16 units" }).tap();
+    await expect(sheet.getByRole("checkbox")).toHaveCount(3);
+    await expect(sheet).not.toContainText("Write off 16 units from 3 lots?");
   });
 
   test("a receiver is told to keep them off the shelf, and can look the lots up", async ({ page }) => {
@@ -58,6 +72,8 @@ test("keeps the table on a desk screen", async ({ page }) => {
   await expect(card(page).getByRole("table", { name: "Expired lots" }).getByRole("row")).toHaveCount(4);
   await expect(card(page)).toContainText("Write them off, or fix the date if it was typed wrong.");
   await card(page).getByRole("button", { name: "Review 3 lots" }).click();
+  await expect(page.getByRole("button", { name: "Write off 3 lots · 16 units" })).toBeVisible();
+  await readingTheSheet(page);
   await page.getByRole("button", { name: "Write off 3 lots · 16 units" }).dblclick();
   await expect(page.getByRole("dialog")).toContainText("Write off 16 units from 3 lots?");
   await expect(page.getByRole("dialog").getByRole("button", { name: "Write off 16 units from 3 lots" })).toBeEnabled();
