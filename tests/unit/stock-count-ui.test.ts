@@ -30,6 +30,7 @@ const mock = vi.hoisted(() => ({
   /** The sheet's paging: Exhausted unless a test says there is more. */
   status: "Exhausted" as string,
   loadMore: vi.fn(),
+  online: true,
 }));
 
 const answer = (ref: FunctionReference<"query">, args: Record<string, unknown>) => mock.queries.get(getFunctionName(ref))?.(args);
@@ -43,7 +44,7 @@ vi.mock("convex/react", () => ({
     loadMore: mock.loadMore,
   }),
   useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Record<string, unknown>) => answer(ref, args) }),
-  useConvexConnectionState: () => ({ hasEverConnected: true, isWebSocketConnected: true }),
+  useConvexConnectionState: () => ({ hasEverConnected: true, isWebSocketConnected: mock.online }),
   useMutation: (ref: FunctionReference<"mutation">) => mutation(ref),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
@@ -161,6 +162,7 @@ beforeEach(() => {
   mock.picker = null;
   mock.push.mockReset();
   mock.status = "Exhausted";
+  mock.online = true;
   mock.loadMore = vi.fn();
   lineSeq = 0;
   // Counts a test left on the "phone" would come back in the next one.
@@ -1002,17 +1004,114 @@ describe("on to the next box", () => {
     expect(document.activeElement).toBe(box("Towel"));
   });
 
-  it("stays in the box when the person types on while more items load", async () => {
-    mock.status = "CanLoadMore";
+  /** A digit as a keyboard would put it in: a read-only box takes none. */
+  const key = (input: HTMLInputElement, digit: string) => act(async () => { if (!input.readOnly) type(input, input.value + digit); });
+  const saved = () => saveCounts().mock.calls.flatMap((_, call) => entriesOf(call)).map((entry) => entry.quantity);
+  const notice = () => document.querySelector('[data-testid="count-next-wait"]')?.textContent ?? "";
+
+  /** 12 typed in the last box on screen, Next or Enter, then 7 while the next page is still not here. */
+  async function typeThenNext(status: string, how: "next" | "enter" = "next") {
+    mock.status = status;
     const lines = [line("Shampoo"), line("Conditioner")];
     await showSheet(header(), lines);
     const last = box("Conditioner");
-    await act(async () => { last.focus(); type(last, "4"); });
+    await act(async () => { last.focus(); type(last, "12"); });
+    if (how === "next") await click(button("Next")!);
+    else await enter(last);
+    await key(last, "7");
+    return { lines, last };
+  }
+
+  it.each([["next", "CanLoadMore"], ["enter", "CanLoadMore"], ["next", "LoadingMore"], ["next", "LoadingFirstPage"]] as const)(
+    "takes no key in the box left behind while the next page is held back (%s, %s)", async (how, status) => {
+      if (how === "next") keyboard();
+      const { lines, last } = await typeThenNext(status, how);
+      expect(last.value).toBe("12");
+      expect(last.readOnly).toBe(true);
+      expect(document.activeElement).toBe(last);
+      expect(notice()).toContain("Loading the next items…");
+      if (how === "next") expect(button("Loading…")!.getAttribute("aria-disabled")).toBe("true");
+      await showSheet(header(), [...lines, line("Towel")]);
+      expect(document.activeElement).toBe(box("Towel"));
+      expect(last.readOnly).toBe(false);
+      expect(last.value).toBe("12");
+      expect(notice()).toBe("");
+      expect(saved()).toEqual([12]);
+    });
+
+  it("says when the next page takes long, offers Retry, and gives the box back on a tap", async () => {
+    vi.useFakeTimers();
+    keyboard();
+    const { last } = await typeThenNext("LoadingMore");
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(notice()).toContain("Next items not loaded yet.");
+    expect(bar()!.textContent).toContain("Retry");
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="count-next-wait"] button')!);
+    expect(notice()).toContain("Loading the next items…");
+    expect(last.readOnly).toBe(true);
+    await act(async () => { last.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    expect(last.readOnly).toBe(false);
+    expect(notice()).toBe("");
+    expect(saved()).toEqual([12]);
+  });
+
+  it("holds the box after a page that failed, and Retry asks for it again", async () => {
+    keyboard();
+    const { lines, last } = await typeThenNext("CanLoadMore");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => { throw new Error("offline"); });
+    await render(createElement(CountSheet, { sessionId }));
+    await key(last, "7");
+    expect(last.value).toBe("12");
+    expect(last.readOnly).toBe(true);
+    expect(notice()).toContain("Next items not loaded yet.");
+    // Enter and Next again don't move the hold off the box, either.
     await enter(last);
-    await act(async () => type(last, "42"));
-    await showSheet(header(), [...lines, line("Towel")]);
+    expect(last.readOnly).toBe(true);
+    mock.status = "CanLoadMore";
+    const more = [...lines, line("Towel")];
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => more);
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="count-next-wait"] button')!);
+    expect(document.activeElement).toBe(box("Towel"));
+    expect(saved()).toEqual([12]);
+    spy.mockRestore();
+  });
+
+  it("says at once when the phone is offline, and keeps the count", async () => {
+    mock.online = false;
+    keyboard();
+    const { last } = await typeThenNext("LoadingMore");
+    expect(last.value).toBe("12");
+    expect(last.readOnly).toBe(true);
+    expect(notice()).toContain("Next items not loaded yet.");
+    expect(loadOutbox(sessionId)?.map((entry) => entry.text)).toEqual(["12"]);
+  });
+
+  it("keeps the box locked where the phone won't move the focus by itself, until another box is tapped", async () => {
+    const { lines, last } = await typeThenNext("LoadingMore", "enter");
+    mock.status = "Exhausted";
+    const all = [...lines, line("Towel")];
+    // As iOS can: focus() outside a tap does nothing.
+    const still = vi.spyOn(HTMLInputElement.prototype, "focus").mockImplementation(() => undefined);
+    const select = vi.spyOn(HTMLInputElement.prototype, "select").mockImplementation(() => undefined);
+    await showSheet(header(), all);
+    still.mockRestore();
+    select.mockRestore();
+    await key(last, "7");
+    expect(last.value).toBe("12");
     expect(document.activeElement).toBe(last);
-    expect(last.value).toBe("42");
+    await act(async () => box("Towel").focus());
+    expect(last.readOnly).toBe(false);
+  });
+
+  it("closes the keyboard when there was nothing more to come", async () => {
+    keyboard();
+    const { lines, last } = await typeThenNext("LoadingMore");
+    mock.status = "Exhausted";
+    await showSheet(header(), lines);
+    expect(document.activeElement).not.toBe(last);
+    expect(last.readOnly).toBe(false);
+    expect(last.value).toBe("12");
   });
 
   it("puts Next above an on-screen keyboard, and Done on the last box", async () => {

@@ -82,7 +82,10 @@ function Pager({ t, branchId, sessionId, status, listKey, rows, ahead, onPages }
 }
 
 function LoadFailed({ t, listKey, onPages, onRetry }: { t: CountCopy; listKey: string; onPages: Publish; onRetry: () => void }) {
-  useEffect(() => onPages({ key: listKey, results: NOTHING, status: "Failed", loadMore: noMore }), [onPages, listKey]);
+  // Loading "more" from here is the retry.
+  const retry = useRef(onRetry);
+  useEffect(() => { retry.current = onRetry; });
+  useEffect(() => onPages({ key: listKey, results: NOTHING, status: "Failed", loadMore: () => retry.current() }), [onPages, listKey]);
   return (
     <Callout tone="danger" role="alert" action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onRetry}>{t("save.retry")}</Button>}>
       {t("sheet.loadFailed")}

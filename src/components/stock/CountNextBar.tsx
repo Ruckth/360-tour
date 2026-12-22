@@ -4,6 +4,7 @@ import { MOBILE_KEYBOARD_THRESHOLD } from "@/components/chat/session/keyboard-vi
 import { Button } from "@/components/ui/button";
 import { entryOf, keepClearOf, nextEntry } from "./count-entry-focus";
 import type { CountCopy } from "./count-errors";
+import type { NextWait } from "./use-next-wait";
 
 /** The bar and a little air: what a box must clear above the keyboard. */
 const BAR_PX = 72;
@@ -44,10 +45,12 @@ function onViewport(change: () => void) {
  * Render it at the end of what scrolls: it adds room there, so the last box can come up from behind it. Inside a
  * dialog it must be rendered by the dialog, or a tap on it counts as a tap outside.
  */
-export function CountNextBar({ t, more = false, onNext }: {
+export function CountNextBar({ t, more = false, wait = null, onNext }: {
   t: CountCopy;
   /** Boxes are still to load after the last one on the page. */
   more?: boolean;
+  /** Next was asked for and its box isn't here yet. */
+  wait?: NextWait | null;
   /** Same as Enter in the box. */
   onNext: (from: HTMLInputElement) => void;
 }) {
@@ -97,14 +100,36 @@ export function CountNextBar({ t, more = false, onNext }: {
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
         >
-          <Button type="button" className="min-h-11 min-w-28" onClick={() => (done ? box.blur() : onNext(box))}>
-            {done ? t("entry.done") : t("entry.next")}
-          </Button>
+          {wait?.slow ? (
+            <>
+              <span className="mr-auto self-center text-sm text-muted-foreground">{t("entry.notLoaded")}</span>
+              <Button type="button" variant="outline" className="min-h-11 min-w-28" onClick={wait.retry}>{t("save.retry")}</Button>
+            </>
+          ) : (
+            // Not `disabled`: a tap on a disabled button could take the focus, and the keyboard, away.
+            <Button type="button" className="min-h-11 min-w-28" aria-disabled={wait ? true : undefined} onClick={() => {
+              if (wait) return;
+              if (done) box.blur();
+              else onNext(box);
+            }}>
+              {wait ? t("entry.loading") : done ? t("entry.done") : t("entry.next")}
+            </Button>
+          )}
           {/* Safari leaves a gap above its keys: no page shows through it, and a tap just under Next presses nothing. */}
           <div aria-hidden className="absolute inset-x-0 top-full bg-background" style={{ height: inset }} />
         </div>,
         document.body,
       )}
     </>
+  );
+}
+
+/** Under the list while Next waits, for a hardware keyboard too: what is happening, and Retry when it takes long. */
+export function NextWaitNotice({ t, wait }: { t: CountCopy; wait: NextWait }) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2" data-testid="count-next-wait">
+      <p role="status" className="text-sm text-muted-foreground">{wait.slow ? t("entry.notLoaded") : t("entry.waiting")}</p>
+      {wait.slow ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={wait.retry}>{t("save.retry")}</Button> : null}
+    </div>
   );
 }

@@ -22,3 +22,8 @@ export function keepClearOf(box: HTMLInputElement, px: number) {
   box.style.scrollMarginBottom = `${px}px`;
   box.scrollIntoView({ block: "nearest" });
 }
+
+/** While read-only, no key, paste or dictation changes the box, and the keyboard can stay up. */
+export function lockBox(box: HTMLInputElement, locked: boolean) {
+  box.readOnly = locked;
+}

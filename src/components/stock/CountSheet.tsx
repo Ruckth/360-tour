@@ -22,14 +22,14 @@ import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
   groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber, type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
-import { focusNextEntry } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
 import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
 import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLinePager, useCountLinePages } from "./CountLinePager";
 import { CountLotsScreen } from "./CountLotsScreen";
-import { CountNextBar } from "./CountNextBar";
+import { CountNextBar, NextWaitNotice } from "./CountNextBar";
+import { useNextWait } from "./use-next-wait";
 import { CountReviewView } from "./CountReviewView";
 import { RoundHeading, roundKind } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
@@ -195,20 +195,10 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
     .filter((item) => item.variantId !== pinnedItem?.variantId);
   const query = search.trim().toLowerCase();
   const shown = query ? items.filter((item) => item.lines.some((line) => [line.label, line.sku, line.barcode].some((text) => text?.toLowerCase().includes(query)))) : items;
-  const moreToCome = !query && (lines.status === "CanLoadMore" || lines.status === "LoadingMore");
-  // Enter in the last loaded box while more load: the first new box takes the focus when it arrives, unless the
-  // person has moved on or typed again meanwhile.
-  const atEnd = useRef<{ box: HTMLInputElement; text: string } | null>(null);
-  useEffect(() => {
-    const waiting = atEnd.current;
-    if (!waiting) return;
-    if (document.activeElement !== waiting.box || waiting.box.value !== waiting.text || focusNextEntry(waiting.box)) atEnd.current = null;
-  }, [shown.length]);
-  function nextBox(from: HTMLInputElement) {
-    if (focusNextEntry(from) || !moreToCome) return;
-    atEnd.current = { box: from, text: from.value };
-    if (lines.status === "CanLoadMore") lines.loadMore();
-  }
+  // Also after a failed or reloading page: a box further down may still be to come.
+  const unfinished = !query && lines.status !== "Exhausted";
+  const nextWait = useNextWait({ status: lines.status, shown: shown.length, unfinished, offline, load: lines.loadMore });
+  const nextBox = nextWait.next;
   const labelOf = (lineId: Id<"stockCountLines">) => [...sticky, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 
   if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
@@ -367,6 +357,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           )}
         </Card>
       )}
+      {nextWait.wait ? <NextWaitNotice t={t} wait={nextWait.wait} /> : null}
       <CountLinePager
         t={t} branchId={branchId} sessionId={sessionId} status={status} listKey={listKey} rows={shown.length} ahead={!query} onPages={setLines}
       />
@@ -395,7 +386,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           onDone={() => nextItem(lotsOpen.variantId)} onClose={() => { void autosave.flush(); setLotsOpen(null); }}
         />
       ) : null}
-      {editable && !lotsOpen ? <CountNextBar t={t} more={moreToCome} onNext={(from) => { void autosave.flush(); nextBox(from); }} /> : null}
+      {editable && !lotsOpen ? <CountNextBar t={t} more={unfinished} wait={nextWait.wait} onNext={(from) => { void autosave.flush(); nextBox(from); }} /> : null}
       {sending ? <SendForReviewSheet t={t} branchId={branchId} branchName={branchName} header={header} autosave={autosave} onClose={() => setSending(false)} /> : null}
       {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={sessionId} onClose={() => setCancelling(false)} /> : null}
       {/* "Back online · 5 counts sent", above the send bar. */}
@@ -430,7 +421,7 @@ function readOnlyText(t: CountCopy, header: CountHeader) {
 
 function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, onNext, autoFocus = false }: {
   t: CountCopy; item: CountItem; now: number; blind: boolean; canEdit: (line: CountLine) => boolean; autosave: CountAutosave; onOpenLots: () => void;
-  onNext: (from: HTMLInputElement) => void;
+  onNext: (from: HTMLInputElement) => unknown;
   autoFocus?: boolean;
 }) {
   const line = item.lines[0];

@@ -260,3 +260,47 @@ test.describe("on a wide screen", () => {
     expect(await sendBarOverhang(page)).toEqual({ left: 0, right: 0 });
   });
 });
+
+/* The second page of 100 items is held back, as on a slow or lost connection (stock-fixture.tsx answers over HTTP). */
+test("Next and Enter past the last loaded item never put a digit on the item left behind", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1, width: 380, height: 480 });
+    Object.defineProperty(window, "visualViewport", { value: viewport });
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const quantities: number[] = [];
+  await page.route("**/__checkout-fixture", async (route) => {
+    const body = route.request().postData() ?? "";
+    if (body.includes("stockCount:saveCounts")) {
+      for (const match of body.matchAll(/"quantity":(\d+)/g)) quantities.push(Number(match[1]));
+    }
+    if (body.includes("stockCount:countLines") && /"cursor":"/.test(body)) await held;
+    await route.continue();
+  });
+  await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=stocktake");
+  await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Start a count" }).first().tap();
+  await page.getByRole("button", { name: "Start count", exact: true }).tap();
+  const boxes = page.locator("input[data-count-entry]");
+  await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
+  const loaded = await boxes.count();
+  const last = boxes.nth(loaded - 1);
+  await last.tap();
+  await page.keyboard.type("12");
+  await page.getByTestId("count-next-bar").getByRole("button", { name: "Next" }).tap();
+  await page.keyboard.type("7");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("7");
+  await expect(last).toHaveValue("12");
+  await expect(last).toHaveJSProperty("readOnly", true);
+  await expect(last).toBeFocused();
+  await expect(page.getByTestId("count-next-wait")).toContainText("Next items not loaded yet.", { timeout: 15_000 });
+  await expect(page.getByTestId("count-next-bar").getByRole("button", { name: "Retry" })).toBeVisible();
+  release();
+  await expect(boxes.nth(loaded)).toBeFocused({ timeout: 20_000 });
+  await expect(last).toHaveValue("12");
+  await expect(boxes.nth(loaded)).toHaveValue("");
+  await expect.poll(() => quantities).toEqual([12]);
+});
