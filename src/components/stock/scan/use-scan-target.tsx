@@ -47,7 +47,10 @@ function setValue(field: ScanField, value: string) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-const textField = (at: EventTarget | null): ScanField | null => (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement ? at : null);
+/** Inputs that take no text: a scan with the cursor on one was not typed into anything. */
+const TEXTLESS = new Set(["button", "checkbox", "radio", "submit", "reset", "image", "file", "range", "color"]);
+const textField = (at: EventTarget | null): ScanField | null =>
+  (at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !TEXTLESS.has(at.type)) ? at : null);
 
 function into(field: ScanField | null): ScanInto {
   if (!field) return "none";

@@ -31,12 +31,14 @@ async function open(page: Page, path: string, as: StockPerson = "lead", scenario
   await page.locator(`[data-signed-in=${as}]`).waitFor({ timeout: 60_000 });
 }
 
-/** The handheld scanner: the code as fast key presses, then Enter. */
-async function scan(page: Page, code: string) {
-  // Nobody picks up a scanner within a keystroke of typing; closer than that, the last key would read as part of the code.
-  await page.waitForTimeout(150);
-  await page.keyboard.type(code, { delay: 5 });
-  await page.keyboard.press("Enter");
+/** The handheld scanner: the code as fast key presses, then Enter. A cheap one stops for `stall` ms after `at` characters. */
+async function scan(page: Page, code: string, { at = code.length, stall = 0, end = "Enter" } = {}) {
+  // Nobody picks up a scanner straight after typing; keys closer together than this are one run.
+  await page.waitForTimeout(400);
+  await page.keyboard.type(code.slice(0, at), { delay: 5 });
+  if (stall) await page.waitForTimeout(stall);
+  await page.keyboard.type(code.slice(at), { delay: 5 });
+  await page.keyboard.press(end);
 }
 
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -126,6 +128,8 @@ test("Count mode: a scan goes to the item without keeping digits or showing what
 
   await scan(page, "8850000000079");
   await expect.poll(name).toContain("sunscreen");
+  // The box is only "Shelf count", so the item found is said aloud.
+  await expect(mode.locator("p[aria-live=polite]").filter({ hasText: /^Found .*sunscreen/i })).toHaveCount(1);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("");
   await expect(mode).not.toContainText("Expected on shelf");
@@ -258,6 +262,69 @@ test("product editor: a scanned barcode goes into its box, a duplicate is refuse
   await expect(sheet).toContainText("The last digit doesn’t fit this barcode");
   await sheet.getByRole("button", { name: "Create product" }).tap();
   await expect(sheet).toHaveCount(0);
+});
+
+test("Receive: opening from an order leaves the cursor out of the scan box, and no scan posts, however it stalls", async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page, "/admin/stock/purchasing?tab=orders&orderFilter=due", "receiver");
+  await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();
+  const sheet = page.getByRole("dialog");
+  const [bath, hand] = [sheet.getByLabel("Accepted now").first(), sheet.getByLabel("Accepted now").last()];
+  await expect(bath).toHaveValue("24");
+  await expect(sheet.getByRole("textbox", { name: "Scan or type a barcode or SKU" })).not.toBeFocused();
+  const button = sheet.getByRole("button", { name: "Receive 48 units" });
+
+  // One stall in the middle of the code, into a filled box: nothing of it stays.
+  for (const [at, stall] of [[3, 80], [8, 200], [12, 120]] as const) {
+    await bath.tap();
+    await scan(page, HAND_TOWEL, { at, stall });
+    await expect(hand).toBeFocused();
+    await expect(bath).toHaveValue("24");
+    await expect(hand).toHaveValue("24");
+  }
+  // Enter in a text field posts nothing, and a stall just before the end leaves too little to be a scan of its own.
+  const reference = sheet.getByLabel(/Delivery reference/);
+  await reference.tap();
+  await scan(page, HAND_TOWEL, { at: 11, stall: 200 });
+  await reference.tap();
+  await page.keyboard.press("Enter");
+  // Nor does a scan with the post button focused, ended by Enter or by Tab.
+  for (const end of ["Enter", "Tab"]) {
+    await button.focus();
+    await scan(page, "DN-7", { end });
+  }
+  await button.focus();
+  await scan(page, HAND_TOWEL, { at: 10, stall: 350 });
+  await page.waitForTimeout(800);
+  await expect(sheet).toBeVisible();
+  await expect(button).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: /received/i })).toHaveCount(0);
+
+  // A barcode that was not read as a scan (a very slow scanner) is refused, not cut down to a number.
+  await bath.tap();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type(HAND_TOWEL, { delay: 80 });
+  await expect(bath).toHaveValue(HAND_TOWEL);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(600);
+  // Posting is refused and says why; the number is not cut down to a shorter one.
+  await sheet.getByRole("button", { name: /^Receive \d+ units/ }).tap();
+  await expect(sheet).toContainText("That looks like a barcode.");
+  await expect(bath).toHaveValue(HAND_TOWEL);
+  await expect(page.getByTestId("toast").filter({ hasText: /received/i })).toHaveCount(0);
+});
+
+test("camera: cancelling puts the cursor back in the box it came from", async ({ page }) => {
+  await fakeCamera(page, "granted");
+  await open(page, "/admin/stock/balances", "receiver");
+  const find = page.getByRole("searchbox", { name: "Search catalog by name or SKU" });
+  await find.tap();
+  await page.getByRole("button", { name: "Scan a barcode" }).tap();
+  const dialog = page.getByTestId("barcode-scan-dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(find).toBeFocused();
+  expect(await find.evaluate((node: HTMLInputElement) => node.scrollWidth <= node.clientWidth), "the placeholder fits").toBe(true);
 });
 
 /** A camera that shows a blank picture, and a reader that "sees" `window.__barcode`. */

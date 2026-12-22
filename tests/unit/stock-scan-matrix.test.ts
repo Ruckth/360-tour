@@ -55,7 +55,7 @@ async function key(name: string, gap: number) {
   const event = new KeyboardEvent("keydown", { key: name, code: /\d/.test(name) ? `Digit${name}` : "", bubbles: true, cancelable: true });
   Object.defineProperty(event, "timeStamp", { value: clock });
   await act(async () => { target.dispatchEvent(event); });
-  if (!event.defaultPrevented && name.length === 1 && target instanceof HTMLInputElement) {
+  if (!event.defaultPrevented && name.length === 1 && target instanceof HTMLInputElement && target.type === "text") {
     const [from, to] = [target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length];
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(target, target.value.slice(0, from) + name + target.value.slice(to));
@@ -199,5 +199,21 @@ describe("a person typing", () => {
     await key("Enter", 10);
     await act(async () => { vi.advanceTimersByTime(2000); });
     expect([box().value, scanned]).toEqual(["24", ["8850000000024"]]);
+  });
+});
+
+describe("a scan with the cursor on a choice, not a box", () => {
+  it("is still read, from a radio button or a checkbox", async () => {
+    for (const type of ["radio", "checkbox"]) {
+      await mount("");
+      const choice = document.body.appendChild(document.createElement("input"));
+      choice.type = type;
+      document.querySelector("form")!.appendChild(choice);
+      choice.focus();
+      scanned = [];
+      await scanIn("8850000000024", steady("8850000000024", 10), "Enter");
+      expect(scanned, type).toEqual(["8850000000024"]);
+      choice.remove();
+    }
   });
 });
