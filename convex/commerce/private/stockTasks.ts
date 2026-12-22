@@ -57,7 +57,7 @@ export async function checkRequestTakeBack(ctx: Reader, actor: StaffActor, reque
   const request = await reader.db.get(requestId);
   if (!request) return null;
   await requireStockAccess(reader, actor, request.branchId, 'requester');
-  if (request.requesterKey !== actorOf(actor).actorKey) fail('STOCK_FORBIDDEN', 'Only the requester can take this request back.');
+  if (request.requesterKey !== actorOf(actor).actorKey) fail('STOCK_NOT_REQUESTER', 'Only the person who asked can take this request back.');
   return request.status === 'awaiting_approval' && request.revision === revision
     ? { reference: request.reference, branchName: (await readBranch(reader, request.branchId))?.name ?? '' }
     : null;

@@ -3051,6 +3051,7 @@
         "undo_chain_too_long": "This change was undone and put back too many times. Make it again by hand instead.",
         "reorder_point_unchanged": "The reorder point is already this number.",
         "STOCK_FORBIDDEN": "You don’t have the stock role this needs at this branch.",
+        "STOCK_NOT_REQUESTER": "Only the person who asked for this stock can take the request back.",
         "ITEM_NOT_AVAILABLE": "That item is no longer active. Choose another.",
         "ITEM_INACTIVE": "That item is no longer active. Choose another.",
         "ITEM_NOT_FOUND": "That item is no longer active. Choose another.",

@@ -3051,6 +3051,7 @@
         "undo_chain_too_long": "Questa modifica è stata annullata e ripristinata troppe volte. Rifalla a mano.",
         "reorder_point_unchanged": "Il punto di riordino è già questo numero.",
         "STOCK_FORBIDDEN": "Non hai il ruolo di magazzino richiesto in questa sede.",
+        "STOCK_NOT_REQUESTER": "Solo chi ha fatto la richiesta può ritirarla.",
         "ITEM_NOT_AVAILABLE": "Questo articolo non è più attivo. Scegline un altro.",
         "ITEM_INACTIVE": "Questo articolo non è più attivo. Scegline un altro.",
         "ITEM_NOT_FOUND": "Questo articolo non è più attivo. Scegline un altro.",

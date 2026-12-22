@@ -3051,6 +3051,7 @@
         "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor.",
         "reorder_point_unchanged": "Der Meldebestand hat bereits diesen Wert.",
         "STOCK_FORBIDDEN": "Dir fehlt die nötige Lagerrolle an diesem Standort.",
+        "STOCK_NOT_REQUESTER": "Nur wer die Anfrage gestellt hat, kann sie zurücknehmen.",
         "ITEM_NOT_AVAILABLE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
         "ITEM_INACTIVE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
         "ITEM_NOT_FOUND": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",

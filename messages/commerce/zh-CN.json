@@ -3051,6 +3051,7 @@
         "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。",
         "reorder_point_unchanged": "补货点已经是这个数。",
         "STOCK_FORBIDDEN": "你在此门店没有所需的库存角色。",
+        "STOCK_NOT_REQUESTER": "只有提出申请的人才能撤回这份申请。",
         "ITEM_NOT_AVAILABLE": "该商品已停用，请另选。",
         "ITEM_INACTIVE": "该商品已停用，请另选。",
         "ITEM_NOT_FOUND": "该商品已停用，请另选。",

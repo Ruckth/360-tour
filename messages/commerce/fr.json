@@ -3051,6 +3051,7 @@
         "undo_chain_too_long": "Cette modification a été annulée puis rétablie trop de fois. Refaites-la à la main.",
         "reorder_point_unchanged": "Le seuil est déjà à cette valeur.",
         "STOCK_FORBIDDEN": "Vous n’avez pas le rôle de stock requis sur ce site.",
+        "STOCK_NOT_REQUESTER": "Seule la personne qui a fait la demande peut la retirer.",
         "ITEM_NOT_AVAILABLE": "Cet article n’est plus actif. Choisissez-en un autre.",
         "ITEM_INACTIVE": "Cet article n’est plus actif. Choisissez-en un autre.",
         "ITEM_NOT_FOUND": "Cet article n’est plus actif. Choisissez-en un autre.",

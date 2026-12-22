@@ -3051,6 +3051,7 @@
         "undo_chain_too_long": "Este cambio se deshizo y se volvió a aplicar demasiadas veces. Hazlo de nuevo a mano.",
         "reorder_point_unchanged": "El punto de pedido ya es ese número.",
         "STOCK_FORBIDDEN": "No tienes el rol de stock necesario en esta sede.",
+        "STOCK_NOT_REQUESTER": "Solo quien hizo la solicitud puede retirarla.",
         "ITEM_NOT_AVAILABLE": "Ese artículo ya no está activo. Elige otro.",
         "ITEM_INACTIVE": "Ese artículo ya no está activo. Elige otro.",
         "ITEM_NOT_FOUND": "Ese artículo ya no está activo. Elige otro.",

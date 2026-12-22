@@ -1,8 +1,10 @@
 // @vitest-environment edge-runtime
 import { describe, expect, it } from 'vitest';
+import en from '../messages/commerce/en.json';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { StockRoles } from './commerce/private/stockAccess';
+import { asTestOwner } from './testing/staff.test-support';
 import { addCountStaff, countBase, fakeCountTimers, refusal, seedCountItem } from './testing/stockCount.test-support';
 
 /*
@@ -63,6 +65,18 @@ describe('request stock', () => {
     // Taken back for good: there is nothing to redo.
     await expect(f.undo(back.changeId)).rejects.toThrow();
     expect(await f.movements()).toBe(moved);
+  });
+
+  it('tells another owner, who has the role too, that only the person who asked can take it back', async () => {
+    const f = await setup();
+    const { changeId } = await f.run('request_stock', { branch_id: f.branchId, variant_id: f.robe, quantity: 6 });
+    const second = await asTestOwner(f.t, { email: 'second-owner@example.com', emailVerified: true, tokenIdentifier: 'owner2' });
+    await f.t.run(async ctx => {
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', 'owner2')).unique())!;
+      await ctx.db.insert('stockGrants', { branchId: f.branchId, staffGrantId: grant._id, revision: 1, changedBy: 'owner', changedAt: 1, roles: { requester: true, approver: false, buyer: false, receiver: false, lead: false } });
+    });
+    await expect(second.mutation(api.concierge.staffTasks.changes.prepareUndo, { changeId })).rejects.toMatchObject(refusal('STOCK_NOT_REQUESTER'));
+    expect(en.Commerce.assistant.reasons).toHaveProperty('STOCK_NOT_REQUESTER');
   });
 
   it('is refused once an approver has decided, and without the requester role', async () => {
