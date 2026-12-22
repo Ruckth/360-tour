@@ -2,13 +2,14 @@ import { useMutation, usePaginatedQuery, useQueries, useQuery, type RequestForQu
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import {
   Callout,
   ChoiceGroup,
   EditorSheet,
 } from "@/components/admin/marketing/MarketingBits";
+import { Button } from "@/components/ui/button";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { resortMidnight } from "convex/shared/time";
 import { isStockWriteConflict, postStockWithRetry } from "@/lib/stock-posting";
@@ -661,10 +662,12 @@ export function ReceiveDeliverySheet({
   }
 
   function send(post: (operationKey: string) => Promise<{ id: string }>) {
+    setHeldBack(0);
     return posting.send({
       post: (operationKey) => postStockWithRetry(() => post(operationKey)),
       done: (res) => onPosted(res.id as Id<"supplierReceipts">, posted),
       refused: handleReceiveError,
+      what: posted.quantity,
     });
   }
 
@@ -796,20 +799,28 @@ export function ReceiveDeliverySheet({
     }
   }
 
-  // What runs once an unanswered post is settled reads the sheet as it is by then.
-  const latest = useRef({ reviewOrder, dueQuantities });
-  useLayoutEffect(() => { latest.current = { reviewOrder, dueQuantities }; });
+  // Counts the taps a waiting receipt held back. Each brings up the button that sends it again, and goes to it.
+  const [heldBack, setHeldBack] = useState(0);
+  const sendSameButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (heldBack) sendSameButton.current?.focus(); }, [heldBack]);
 
   /**
    * For every control that rewrites the entry by itself. A post with no answer may be in stock already, and posting
-   * what the control leaves would be a second receipt: it goes again as it was sent first. If it posted, the sheet
-   * finishes there; with still no answer it stays as it is; only once the server turned it down does the control act.
+   * what the control leaves would be a second receipt. It may also never have arrived, and the control may be how the
+   * person means to correct it: so nothing is sent and nothing changes until they ask for the same delivery again.
    */
-  async function rewrite(change: () => void) {
+  function rewrite(change: () => void) {
     if (saving) return;
-    if (!posting.unanswered) return change();
+    if (posting.unanswered) return setHeldBack((taps) => taps + 1);
+    setHeldBack(0);
+    change();
+  }
+
+  function sendSameAgain() {
     setError("");
-    if ((await posting.settle()) === "refused") change();
+    setPoLineErrors({});
+    setDirectLineErrors({});
+    posting.sendAgain();
   }
 
   const scan = useReceiveScan({
@@ -887,9 +898,15 @@ export function ReceiveDeliverySheet({
           error={error}
           submitLabel={posted.quantity ? t("receive.submit", { quantity: posted.quantity }) : t("receive.submitNone")}
           submitDisabled={selfReceiptBlocked}
-          footerSummary={totalHeld > 0 || posting.warning ? (
+          footerSummary={totalHeld > 0 || posting.warning || (heldBack > 0 && posting.unanswered) ? (
             <>
               {posting.warning ? <PostWarning>{posting.warning}</PostWarning> : null}
+              {heldBack > 0 && posting.unanswered ? (
+                <Button ref={sendSameButton} type="button" variant="outline" disabled={saving} onClick={sendSameAgain}
+                  className="my-1.5 h-auto min-h-11 whitespace-normal text-start">
+                  {posting.unansweredWhat ? t("receive.sendSameQuantity", { quantity: posting.unansweredWhat }) : t("receive.sendSame")}
+                </Button>
+              ) : null}
               {totalHeld > 0 ? t("receive.held", { count: totalHeld }) : null}
             </>
           ) : undefined}
@@ -914,7 +931,7 @@ export function ReceiveDeliverySheet({
               value={mode}
               onChange={(next) => {
                 scan.drop();
-                void rewrite(() => changeMode(next));
+                rewrite(() => changeMode(next));
               }}
               options={[
                 { value: "po", label: "Receive against an open order", hint: "Links receipt and updates On order" },
@@ -961,11 +978,11 @@ export function ReceiveDeliverySheet({
               trackedVariantIds={trackedVariantIds}
               poLineErrors={poLineErrors}
               eligibleHoldsByLine={eligibleHoldsByLine}
-              onSelectOrder={(orderId) => { scan.drop(); void rewrite(() => switchToMatchedOrder(orderId)); }}
-              onAcceptStaleOrder={() => void rewrite(() => latest.current.reviewOrder())}
+              onSelectOrder={(orderId) => { scan.drop(); rewrite(() => switchToMatchedOrder(orderId)); }}
+              onAcceptStaleOrder={() => rewrite(reviewOrder)}
               filledIn={filledIn !== null}
-              onReceiveAllRemaining={() => void rewrite(() => setAccepted(latest.current.dueQuantities()))}
-              onClearAll={() => void rewrite(() => setAccepted({}))}
+              onReceiveAllRemaining={() => rewrite(() => setAccepted(dueQuantities()))}
+              onClearAll={() => rewrite(() => setAccepted({}))}
               onAcceptedChange={(lineId, patch) => {
                 setSheetNumbered((curr) => new Set([...curr].filter((id) => id !== lineId)));
                 setAcceptedByLine((curr) => ({ ...curr, [lineId]: { ...(curr[lineId] ?? BLANK), ...patch } }));
@@ -1024,7 +1041,7 @@ export function ReceiveDeliverySheet({
                 setLotExpiryByKey((curr) => ({ ...curr, [variantId]: val }));
                 setDirectLineErrors((curr) => curr[variantId]?.lotExpiry ? { ...curr, [variantId]: { ...curr[variantId], lotExpiry: undefined } } : curr);
               }}
-              onSwitchToOrder={(orderId) => { scan.drop(); void rewrite(() => switchToMatchedOrder(orderId)); }}
+              onSwitchToOrder={(orderId) => { scan.drop(); rewrite(() => switchToMatchedOrder(orderId)); }}
               onConfirmBypassChange={(checked) => { setConfirmBypassOpenOrders(checked); }}
             />
           )}

@@ -89,6 +89,35 @@ test("receive: a short delivery is changed on the line, and the button follows",
   await lastButton(page, "Post receipt");
 });
 
+test("receive: with no answer, Clear all sends nothing, and a button says it sends the delivery again", async ({ page }) => {
+  await open(page, `${HUB}?tab=orders&orderFilter=due`, "receiver");
+  await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();
+  const receive = await lastButton(page, "Receive 48 units");
+  // The request never reaches the server.
+  let sends = 0;
+  await page.route("**/__checkout-fixture", async (route) => {
+    if (!route.request().postData()?.includes("receivePurchaseOrder")) return route.continue();
+    sends += 1;
+    await route.abort();
+  });
+  await receive.tap();
+  await expect(page.getByRole("dialog").getByRole("alert").filter({ hasText: "No answer came back" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear all" }).tap();
+  const again = await lastButton(page, "Send the same delivery again: 48 units");
+  await expect(again).toBeFocused();
+  await expect(page.getByLabel("Accepted now").first()).toHaveValue("24");
+  expect(sends).toBe(1);
+  expect(await sidewaysScroll(page)).toBe(0);
+  await shot(page, "receive-unanswered");
+  await page.unroute("**/__checkout-fixture");
+  await again.tap();
+  await expectToast(page, "48 units received on PO-");
+  await expectOnHand(page, "bath towel", "LIN-TWB-WHI", "108 piece");
+  // The cut-off request is the one thing the browser reports.
+  expect(errors.filter((message) => !message.includes("ERR_FAILED"))).toEqual([]);
+  errors.length = 0;
+});
+
 test("approve: someone else's request from its row", async ({ page }) => {
   await open(page, `${HUB}?tab=requests&requestFilter=awaiting_approval`, "approver");
   await shot(page, "approve-1-list");

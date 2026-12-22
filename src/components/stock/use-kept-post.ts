@@ -10,12 +10,12 @@ type Save<Result> = {
   done: (result: Result) => void;
   /** The server turned it down: say why. */
   refused: (cause: unknown) => void;
+  /** What it puts in, in words, for a screen that offers to send it again. */
+  what?: string;
 };
 
-/** What came of a post: in stock or saved, turned down, or still not known. */
-type Outcome = "posted" | "refused" | "unanswered";
 /** A post kept to be sent again as it was. `doubt`: it got no answer, so it may have gone through. */
-type Attempt = { key: string; entry: string; doubt: boolean; again: () => Promise<Outcome> };
+type Attempt = { key: string; entry: string; what?: string; doubt: boolean; again: () => Promise<void> };
 
 /**
  * The save of a sheet that no revision guards. A post the server never answered may have gone through, so it is kept:
@@ -24,7 +24,8 @@ type Attempt = { key: string; entry: string; doubt: boolean; again: () => Promis
  * (`useStockPost`'s rule).
  *
  * `entry` is everything the person entered. Call `resend` before checking the form: the screen may have moved because of
- * that very post. Call `settle` before the sheet rewrites the entry by itself.
+ * that very post. While a post is `unanswered`, a control that would rewrite the entry by itself leaves it, and offers
+ * `sendAgain`: only a press that says it posts may post.
  */
 export function useKeptPost({ prefix, entry, saving, setSaving }: {
   prefix: string; entry: unknown; saving: boolean; setSaving: (saving: boolean) => void;
@@ -36,14 +37,14 @@ export function useKeptPost({ prefix, entry, saving, setSaving }: {
   const inDoubt = kept.filter((attempt) => attempt.doubt);
 
   /** `saving` stays on after a success, for a sheet that closes; one that stays open turns it off in `done`. */
-  function send<Result>({ post, done, refused }: Save<Result>) {
+  function send<Result>({ post, done, refused, what }: Save<Result>) {
     const key = createOperationKey(prefix);
     const others = (list: readonly Attempt[]) => list.filter((attempt) => attempt.key !== key);
     const keep = (doubt: boolean, resent: boolean) => setKept((list) => {
-      const attempt = { key, entry: now, doubt, again: () => go(resent) };
+      const attempt = { key, entry: now, what, doubt, again: () => go(resent) };
       return list.some((other) => other.key === key) ? list.map((other) => (other.key === key ? attempt : other)) : [...list, attempt];
     });
-    async function go(resent: boolean): Promise<Outcome> {
+    async function go(resent: boolean) {
       setSaving(true);
       let result: Result;
       try {
@@ -55,26 +56,17 @@ export function useKeptPost({ prefix, entry, saving, setSaving }: {
         // The database turned it away: nothing posted, and the same post may go again.
         if (isStockWriteConflict(cause)) {
           keep(resent, resent);
-          refused(cause);
-          return resent ? "unanswered" : "refused";
+          return refused(cause);
         }
-        if (!refusedByServer(cause)) {
-          keep(true, true);
-          return "unanswered";
-        }
+        if (!refusedByServer(cause)) return keep(true, true);
         // A refusal of the same post, sent again, answers for the first try too: nothing posted. Unless the server
         // turned the caller away before it looked for the key.
-        if (resent && refusedAtTheDoor(cause)) {
-          refused(cause);
-          return "unanswered";
-        }
+        if (resent && refusedAtTheDoor(cause)) return refused(cause);
         setKept(others);
-        refused(cause);
-        return "refused";
+        return refused(cause);
       }
       setKept([]);
       done(result);
-      return "posted";
     }
     return go(false);
   }
@@ -90,17 +82,10 @@ export function useKeptPost({ prefix, entry, saving, setSaving }: {
     },
     /** A post may have gone through and nothing has said. */
     unanswered: inDoubt.length > 0,
-    /**
-     * Sends every unanswered post again as it was, oldest first, whatever the entry says now. "refused" when the server
-     * turned them all down, so nothing posted.
-     */
-    async settle(): Promise<Outcome> {
-      for (const attempt of inDoubt) {
-        const outcome = await attempt.again();
-        if (outcome !== "refused") return outcome;
-      }
-      return "refused";
-    },
+    /** What `sendAgain` would send, in the words it was sent with. */
+    unansweredWhat: inDoubt[0]?.what,
+    /** Sends the oldest unanswered post again as it was, whatever the entry says now. */
+    sendAgain: () => void inDoubt[0]?.again(),
     warning: inDoubt.length > 0 && !saving ? t(inDoubt.some((attempt) => attempt.entry === now) ? "unanswered" : "inDoubt") : null,
   };
 }

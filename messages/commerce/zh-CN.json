@@ -2223,6 +2223,8 @@
           "submitNone": "登记收货",
           "held": "{count, plural, other {# 件为采购暂扣}}",
           "busy": "库存正在进行其他更新。你填写的内容已保留。请重试：不会重复入账。",
+          "sendSame": "重新发送同一批到货",
+          "sendSameQuantity": "重新发送同一批到货：{quantity}",
           "selfReceipt": "此订单由你下达，因此须由另一位收货人登记收货。",
           "done": "已按 {reference} 收货 {quantity}。",
           "doneNone": "已登记 {reference} 的收货。没有货物入库。"

@@ -2223,6 +2223,8 @@
           "submitNone": "入荷を記録",
           "held": "{count, plural, other {バイヤー確認のため#個を保留}}",
           "busy": "在庫が別の更新で混み合っていました。入力内容は残っています。もう一度お試しください。二重に記録されることはありません。",
+          "sendSame": "同じ納品をもう一度送信",
+          "sendSameQuantity": "同じ納品をもう一度送信: {quantity}",
           "selfReceipt": "この発注書を発行したのはあなたです。入荷は別の担当者が記録してください。",
           "done": "{reference}で{quantity}を入荷しました。",
           "doneNone": "{reference}の入荷を記録しました。在庫に入ったものはありません。"

@@ -2223,6 +2223,8 @@
           "submitNone": "Post receipt",
           "held": "{count, plural, one {# unit held for the buyer} other {# units held for the buyer}}",
           "busy": "Stock was busy with another update. Your entries are kept. Try again: it never posts twice.",
+          "sendSame": "Send the same delivery again",
+          "sendSameQuantity": "Send the same delivery again: {quantity}",
           "selfReceipt": "You issued this order, so another receiver must post it.",
           "done": "{quantity} received on {reference}.",
           "doneNone": "Receipt posted on {reference}. Nothing went into stock."

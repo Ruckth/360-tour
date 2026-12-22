@@ -14,19 +14,23 @@ import schema from "../../convex/schema";
 import { seedTestBranch } from "../../convex/testing/staff.test-support";
 import commerce from "../../messages/commerce/en.json";
 
-// The receive sheet against the real server functions: whatever a control does after a lost answer, the goods of one
-// delivery go into stock once.
+// The receive sheet against the real server functions. After a post with no answer, a control that rewrites the sheet
+// sends nothing and changes nothing: only Post, or the button that says it sends the same delivery, posts. The goods of
+// one delivery go into stock once.
 const net = vi.hoisted(() => ({
   send: (() => Promise.reject(new Error("no server"))) as (name: string, args: unknown) => Promise<unknown>,
   read: (() => undefined) as (name: string) => unknown,
+  /** The open orders the sheet lists, and the ones it finds for a direct receipt's items. */
+  openOrders: [] as unknown[],
+  matches: [] as unknown[],
 }));
 
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: () => Promise.resolve([]) }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : net.read(getFunctionName(ref))),
-  useQueries: () => ({}),
-  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
+  useQueries: (queries: Record<string, unknown>) => Object.fromEntries(Object.keys(queries).map((key) => [key, { page: net.matches }])),
+  usePaginatedQuery: (ref: FunctionReference<"query">) => ({ results: getFunctionName(ref) === "commerce/purchasing:orders" ? net.openOrders : [], status: "Exhausted", loadMore: vi.fn() }),
   useMutation: (ref: FunctionReference<"mutation">) => (args: unknown) => net.send(getFunctionName(ref), args),
 }));
 vi.mock("@/platform/navigation", () => ({
@@ -41,6 +45,7 @@ vi.mock("@/platform/navigation", () => ({
 const modules = import.meta.glob("/convex/**/*.ts");
 const p = api.commerce.purchasing;
 const warnings = commerce.Commerce.stock.balances.adjust;
+const words = commerce.Commerce.stock.purchasing.receive;
 let keySeq = 0;
 const key = () => `review-op-${++keySeq}`;
 
@@ -71,8 +76,8 @@ async function server() {
     large: await onHand(ids.large),
   });
   /** An issued order: 20 of the small one and 24 of the large one. */
-  async function order() {
-    const supplierId = (await ann.mutation(p.addSupplier, { branchId: ids.branchId, name: "Coastal Supply", phone: "0800", operationKey: key() })).id as Id<"suppliers">;
+  async function order(supplier = "Coastal Supply") {
+    const supplierId = (await ann.mutation(p.addSupplier, { branchId: ids.branchId, name: supplier, phone: "0800", confirmSimilar: true, operationKey: key() })).id as Id<"suppliers">;
     const draft = await ann.mutation(p.saveOrder, {
       branchId: ids.branchId, supplierId, lines: [{ variantId: ids.small, quantity: 20, unitCost: 5_000 }, { variantId: ids.large, quantity: 24, unitCost: 5_000 }], operationKey: key(),
     });
@@ -94,6 +99,11 @@ const input = (selector: string) => document.querySelector<HTMLInputElement>(sel
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
 const lost = () => new Error("Connection lost while action was in flight");
+const sendSame = () => [...document.querySelectorAll("button")].find((node) => node.textContent?.startsWith(words.sendSame));
+const sendSameText = (quantity: string) => words.sendSameQuantity.replace("{quantity}", quantity);
+const mode = (value: "po" | "direct") => input(`input[name="receive-mode"][value="${value}"]`);
+/** A button whose text has this in it: an order in the list, or "Receive against …". */
+const containing = (part: string) => [...document.querySelectorAll("button")].find((node) => node.textContent?.includes(part))!;
 
 describe("a receive sheet with an unanswered post", () => {
   let root: Root;
@@ -101,6 +111,8 @@ describe("a receive sheet with an unanswered post", () => {
   /** What the next posts meet: the server and its answer, the server but no answer, or nothing at all. */
   let line: "answered" | "answer lost" | "never arrived" | "maintenance";
   let calls: Promise<unknown>[];
+  /** While set, posts wait here before they reach anything. */
+  let gate: Promise<void> | null;
   let sent: { operationKey: string }[];
   let screen: unknown;
   const onPosted = vi.fn();
@@ -110,6 +122,9 @@ describe("a receive sheet with an unanswered post", () => {
     api_ = await server();
     line = "answered";
     calls = [];
+    gate = null;
+    net.openOrders = [];
+    net.matches = [];
     sent = [];
     screen = undefined;
     onPosted.mockReset();
@@ -118,6 +133,7 @@ describe("a receive sheet with an unanswered post", () => {
       sent.push(args as { operationKey: string });
       const how = line;
       const call = (async () => {
+        await gate;
         if (how === "never arrived") throw lost();
         if (how === "maintenance") throw new ConvexError({ code: "MAINTENANCE", message: "Down for maintenance." });
         const ref = name === getFunctionName(p.receivePurchaseOrder) ? p.receivePurchaseOrder : p.receiveWithoutOrder;
@@ -169,93 +185,204 @@ describe("a receive sheet with an unanswered post", () => {
     return { ...order, refresh: mount };
   }
   const once = { movements: 2, small: 10, large: 24 };
+  const nothing = { movements: 0, small: 0, large: 0 };
   function expectFinished() {
     expect(onPosted).toHaveBeenCalledTimes(1);
     expect(sent.every((args) => args.operationKey === sent[0]!.operationKey)).toBe(true);
     for (const args of sent) expect(args).toEqual(sent[0]);
   }
+  const tap = (node: () => HTMLElement) => press(() => node().click());
+  const sendAgain = () => tap(() => sendSame()!);
 
-  it("Review updated order finishes a receipt that had posted", async () => {
+  /** The sheet opened from Purchasing, with an order picked from its list and 10 and 24 typed in. */
+  async function pickedSheet() {
+    const order = await api_.order();
+    const other = await api_.order("Northern Glass Works");
+    const row = async (orderId: Id<"purchaseOrders">) => {
+      const { order: found } = await api_.ann.query(p.order, { orderId });
+      return { _id: orderId, reference: found.reference, supplier: { name: "Coastal Supply" }, dueUnits: 44, selfReceiptBlocked: false };
+    };
+    net.openOrders = [await row(order.orderId), await row(other.orderId)];
+    await act(async () => root.render(element({})));
+    screen = await api_.ann.query(p.order, { orderId: order.orderId });
+    await tap(() => containing((net.openOrders[0] as { reference: string }).reference));
+    await type(`#po-acc-${order.smallLine}`, "10");
+    await type(`#po-acc-${order.largeLine}`, "24");
+    return { ...order, otherReference: (net.openOrders[1] as { reference: string }).reference };
+  }
+  /** A delivery without an order: 6 of the small one. */
+  async function directSheet() {
+    await act(async () => root.render(element({
+      initialMode: "direct",
+      initialLines: [{ variantId: api_.small, productName: "Sunscreen", variantLabel: "50 ml", sku: "SUN-50", quantityText: "6", unitCostText: "" } as never],
+    })));
+    await type("#direct-recv-reason", "Market run");
+  }
+
+  /** What a control's case leaves to check: the tap, that the sheet is as it was, and the stock each way. */
+  type Case = { control: () => HTMLElement; unchanged: () => void; quantity: string; without: typeof nothing; posted: typeof nothing };
+  const typed = (lines: { smallLine: string; largeLine: string }) => () => {
+    expect(input(`#po-acc-${lines.smallLine}`).value).toBe("10");
+    expect(input(`#po-acc-${lines.largeLine}`).value).toBe("24");
+  };
+  const direct = () => {
+    expect(input(`#direct-line-qty-${api_.small}`).value).toBe("6");
+    expect(mode("direct").checked).toBe(true);
+  };
+  const directStock = { movements: 1, small: 6, large: 0 };
+
+  /** Each control that rewrites the sheet, on a sheet whose post got no answer. */
+  const controls: Record<string, (how: typeof line) => Promise<Case>> = {
+    ...Object.fromEntries(["Receive all remaining", "Clear all"].map((label) => [label, async (how: typeof line) => {
+      const sheet = await orderSheet();
+      line = how;
+      await submit();
+      return { control: () => button(label), unchanged: typed(sheet), quantity: "34 units", without: nothing, posted: once };
+    }])),
+    "Review updated order": async (how) => {
+      const sheet = await orderSheet();
+      line = how;
+      await submit();
+      // A receipt that never arrived leaves the order as it was: a colleague's moves it.
+      const moved = how === "never arrived";
+      if (moved) await api_.colleagueReceives(sheet.orderId, sheet.smallLine, 1);
+      await sheet.refresh();
+      return {
+        control: () => button("Review updated order"), unchanged: typed(sheet), quantity: "34 units",
+        without: { movements: 1, small: 1, large: 0 }, posted: moved ? { movements: 3, small: 11, large: 24 } : once,
+      };
+    },
+    "another order in the list": async (how) => {
+      const sheet = await pickedSheet();
+      line = how;
+      await submit();
+      return { control: () => containing(sheet.otherReference), unchanged: typed(sheet), quantity: "34 units", without: nothing, posted: once };
+    },
+    "Receive without PO": async (how) => {
+      const sheet = await pickedSheet();
+      line = how;
+      await submit();
+      const unchanged = () => {
+        typed(sheet)();
+        expect(mode("po").checked).toBe(true);
+      };
+      return { control: () => mode("direct"), unchanged, quantity: "34 units", without: nothing, posted: once };
+    },
+    "Receive against an open order (the path)": async (how) => {
+      await directSheet();
+      line = how;
+      await submit();
+      return { control: () => mode("po"), unchanged: direct, quantity: "6 units", without: nothing, posted: directStock };
+    },
+    "Receive against a matching order": async (how) => {
+      const { orderId } = await api_.order();
+      net.matches = [{ _id: orderId, reference: "PO-MATCH", supplier: { name: "Coastal Supply" }, dueUnits: 20 }];
+      await directSheet();
+      await act(async () => input("#recv-bypass-open-orders").click());
+      line = how;
+      await submit();
+      return { control: () => containing("PO-MATCH"), unchanged: direct, quantity: "6 units", without: nothing, posted: directStock };
+    },
+  };
+
+  describe.each(Object.keys(controls))("%s, tapped while a receipt has no answer", (name) => {
+    it("posts nothing and leaves the sheet, when the request never arrived", async () => {
+      const at = await controls[name]!("never arrived");
+      line = "answered";
+      await tap(at.control);
+      expect(sent).toHaveLength(1);
+      expect(await api_.stock()).toEqual(at.without);
+      expect(onPosted).not.toHaveBeenCalled();
+      at.unchanged();
+      expect(text()).toContain(warnings.unanswered);
+      expect(sendSame()!.textContent).toBe(sendSameText(at.quantity));
+      expect(document.activeElement).toBe(sendSame());
+      await sendAgain();
+      expectFinished();
+      expect(await api_.stock()).toEqual(at.posted);
+    });
+
+    it("posts nothing and leaves the sheet, when the receipt had arrived", async () => {
+      const at = await controls[name]!("answer lost");
+      const stock = await api_.stock();
+      line = "answered";
+      await tap(at.control);
+      expect(sent).toHaveLength(1);
+      expect(await api_.stock()).toEqual(stock);
+      at.unchanged();
+      await sendAgain();
+      expectFinished();
+      expect(await api_.stock()).toEqual(stock);
+    });
+  });
+
+  it("has no resend button until a control is held back", async () => {
+    await orderSheet();
+    line = "never arrived";
+    await submit();
+    expect(text()).toContain(warnings.unanswered);
+    expect(sendSame()).toBeUndefined();
+  });
+
+  it("sends the original, not what was typed since, and says how much that is", async () => {
     const sheet = await orderSheet();
     line = "answer lost";
     await submit();
-    expect(await api_.stock()).toEqual(once);
-    await sheet.refresh();
+    await type(`#po-acc-${sheet.smallLine}`, "12");
+    await type("#recv-del-ref", "DN-7");
     line = "answered";
-    await press(() => button("Review updated order").click());
-    // Whatever is on the sheet now, posting again must add nothing.
-    await submit();
-    expect(await api_.stock()).toEqual(once);
+    await tap(() => button("Clear all"));
+    expect(sendSame()!.textContent).toBe(sendSameText("34 units"));
+    await sendAgain();
     expectFinished();
+    expect(await api_.stock()).toEqual(once);
   });
 
-  it("Review updated order posts a receipt that never arrived, as it was sent", async () => {
+  it("leaves the warned way to post a corrected receipt as it was", async () => {
     const sheet = await orderSheet();
     line = "never arrived";
     await submit();
-    // The order moved for another reason: the screen is stale without this receipt.
-    await api_.colleagueReceives(sheet.orderId, sheet.smallLine, 1);
-    await sheet.refresh();
+    await tap(() => button("Clear all"));
+    await type(`#po-acc-${sheet.smallLine}`, "12");
+    expect(text()).toContain(warnings.inDoubt);
     line = "answered";
-    await press(() => button("Review updated order").click());
-    expectFinished();
-    expect(await api_.stock()).toEqual({ movements: 3, small: 11, large: 24 });
-  });
-
-  it("Review updated order loads the order once the server refused the receipt for good", async () => {
-    const sheet = await orderSheet();
-    line = "never arrived";
-    await submit();
-    await api_.colleagueReceives(sheet.orderId, sheet.largeLine, 24);
-    await sheet.refresh();
-    line = "answered";
-    await press(() => button("Review updated order").click());
-    expect(onPosted).not.toHaveBeenCalled();
-    expect(input(`#po-acc-${sheet.largeLine}`).value).toBe("");
-    expect(input(`#po-acc-${sheet.smallLine}`).value).toBe("10");
-    expect(text()).not.toContain(warnings.unanswered);
-    expect(text()).not.toContain(warnings.inDoubt);
     await submit();
     expect(sent.at(-1)!.operationKey).not.toBe(sent[0]!.operationKey);
-    expect(await api_.stock()).toEqual(once);
+    expect(await api_.stock()).toEqual({ movements: 2, small: 12, large: 24 });
   });
 
-  it("Review updated order finishes the first receipt after someone else received more", async () => {
+  it("keeps the button and the sheet after a second lost answer, and still posts once", async () => {
     const sheet = await orderSheet();
-    line = "answer lost";
-    await submit();
-    await api_.colleagueReceives(sheet.orderId, sheet.smallLine, 4);
-    await sheet.refresh();
-    line = "answered";
-    await press(() => button("Review updated order").click());
-    expectFinished();
-    expect(await api_.stock()).toEqual({ movements: 3, small: 14, large: 24 });
-  });
-
-  it("Review updated order stays where it is while there is still no answer", async () => {
-    const sheet = await orderSheet();
-    line = "answer lost";
-    await submit();
-    await sheet.refresh();
     line = "never arrived";
-    await press(() => button("Review updated order").click());
-    expect(input(`#po-acc-${sheet.largeLine}`).value).toBe("24");
+    await submit();
+    await tap(() => button("Clear all"));
+    line = "answer lost";
+    await sendAgain();
+    typed(sheet)();
     expect(text()).toContain(warnings.unanswered);
-    expect(button("Review updated order")).toBeTruthy();
+    await tap(() => button("Clear all"));
+    expect(sent).toHaveLength(2);
     line = "answered";
-    await press(() => button("Review updated order").click());
+    await sendAgain();
     expectFinished();
     expect(await api_.stock()).toEqual(once);
   });
 
-  it("Review updated order sends the original, not what was typed since", async () => {
-    const sheet = await orderSheet();
-    line = "answer lost";
+  it("sends once for a double tap", async () => {
+    await orderSheet();
+    line = "never arrived";
     await submit();
-    await type("#recv-del-ref", "DN-7");
-    await sheet.refresh();
+    await tap(() => button("Clear all"));
+    await tap(() => button("Clear all"));
+    expect(sent).toHaveLength(1);
     line = "answered";
-    await press(() => button("Review updated order").click());
+    let open = () => {};
+    gate = new Promise((resolve) => { open = resolve; });
+    await act(async () => sendSame()!.click());
+    await act(async () => sendSame()!.click());
+    open();
+    await press(() => {});
+    expect(sent).toHaveLength(2);
     expectFinished();
     expect(await api_.stock()).toEqual(once);
   });
@@ -265,52 +392,58 @@ describe("a receive sheet with an unanswered post", () => {
     const sheet = await orderSheet();
     line = "answer lost";
     await submit();
-    await sheet.refresh();
+    await tap(() => button("Clear all"));
     line = "maintenance";
-    await press(() => button("Review updated order").click());
+    await sendAgain();
+    expect(text()).toContain("Down for maintenance.");
     expect(text()).toContain(warnings.unanswered);
+    typed(sheet)();
     line = "answered";
-    await press(() => button("Review updated order").click());
+    await sendAgain();
     expectFinished();
     expect(await api_.stock()).toEqual(once);
   });
 
-  // The other controls that rewrite the entry by themselves, tapped before the screen has caught up.
-  for (const label of ["Receive all remaining", "Clear all"]) {
-    it(`${label} first settles the unanswered receipt`, async () => {
-      await orderSheet();
-      line = "answer lost";
-      await submit();
-      line = "answered";
-      await press(() => button(label).click());
-      expectFinished();
-      expect(await api_.stock()).toEqual(once);
-    });
+  it("lets the sheet be rewritten once the server has refused the receipt for good", async () => {
+    const sheet = await orderSheet();
+    line = "never arrived";
+    await submit();
+    await api_.colleagueReceives(sheet.orderId, sheet.largeLine, 24);
+    await sheet.refresh();
+    line = "answered";
+    await tap(() => button("Review updated order"));
+    await sendAgain();
+    expect(onPosted).not.toHaveBeenCalled();
+    expect(sendSame()).toBeUndefined();
+    expect(text()).not.toContain(warnings.unanswered);
+    expect(text()).not.toContain(warnings.inDoubt);
+    typed(sheet)();
+    await tap(() => button("Review updated order"));
+    expect(input(`#po-acc-${sheet.largeLine}`).value).toBe("");
+    expect(input(`#po-acc-${sheet.smallLine}`).value).toBe("10");
+    line = "never arrived";
+    await submit();
+    // A new receipt starts over: the button waits for a control to be held back again.
+    expect(sendSame()).toBeUndefined();
+    line = "answered";
+    await submit();
+    expect(sent.at(-1)!.operationKey).not.toBe(sent[0]!.operationKey);
+    expect(await api_.stock()).toEqual(once);
+  });
 
-    it(`${label} waits while there is no answer`, async () => {
-      const sheet = await orderSheet();
-      line = "never arrived";
-      await submit();
-      await press(() => button(label).click());
-      expect(input(`#po-acc-${sheet.smallLine}`).value).toBe("10");
-      line = "answered";
-      await submit();
-      expectFinished();
-      expect(await api_.stock()).toEqual(once);
-    });
-  }
-
-  it("switching a direct receipt to an open order first settles it", async () => {
-    await act(async () => root.render(element({
-      initialMode: "direct",
-      initialLines: [{ variantId: api_.small, productName: "Sunscreen", variantLabel: "50 ml", sku: "SUN-50", quantityText: "6", unitCostText: "" } as never],
-    })));
-    await type("#direct-recv-reason", "Market run");
+  it("finishes the first receipt after someone else received more, and posts nothing again from Review", async () => {
+    const sheet = await orderSheet();
     line = "answer lost";
     await submit();
+    await api_.colleagueReceives(sheet.orderId, sheet.smallLine, 4);
+    await sheet.refresh();
     line = "answered";
-    await press(() => input('input[name="receive-mode"][value="po"]').click());
+    await tap(() => button("Review updated order"));
+    await sendAgain();
     expectFinished();
-    expect(await api_.stock()).toEqual({ movements: 1, small: 6, large: 0 });
+    // Whatever is on the sheet now, posting again must add nothing.
+    await submit();
+    expectFinished();
+    expect(await api_.stock()).toEqual({ movements: 3, small: 14, large: 24 });
   });
 });

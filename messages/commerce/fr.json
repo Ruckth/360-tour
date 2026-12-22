@@ -2223,6 +2223,8 @@
           "submitNone": "Enregistrer la réception",
           "held": "{count, plural, one {# unité retenue pour l'acheteur} other {# unités retenues pour l'acheteur}}",
           "busy": "Le stock était occupé par une autre mise à jour. Vos saisies sont conservées. Réessayez : rien n'est jamais enregistré deux fois.",
+          "sendSame": "Renvoyer la même livraison",
+          "sendSameQuantity": "Renvoyer la même livraison : {quantity}",
           "selfReceipt": "Vous avez émis cette commande : une autre personne doit la réceptionner.",
           "done": "{quantity} en stock pour {reference}.",
           "doneNone": "Réception enregistrée pour {reference}. Rien n'est entré en stock."

@@ -2223,6 +2223,8 @@
           "submitNone": "입고 기록",
           "held": "{count, plural, other {구매 담당자 확인을 위해 #개 보류}}",
           "busy": "다른 업데이트로 재고가 사용 중이었습니다. 입력한 내용은 그대로 있습니다. 다시 시도하세요. 두 번 기록되지 않습니다.",
+          "sendSame": "같은 입고 다시 보내기",
+          "sendSameQuantity": "같은 입고 다시 보내기: {quantity}",
           "selfReceipt": "이 발주서를 직접 발행했으므로 다른 입고 담당자가 기록해야 합니다.",
           "done": "{reference}: {quantity} 입고했습니다.",
           "doneNone": "{reference} 입고를 기록했습니다. 재고에 들어간 것은 없습니다."
