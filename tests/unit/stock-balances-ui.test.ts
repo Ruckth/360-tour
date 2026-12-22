@@ -2,7 +2,7 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -12,6 +12,7 @@ import { StockAdjustSheet, StockCountSheet } from "@/components/stock/StockBalan
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
 import { ReorderPointDialog } from "@/components/stock/ReorderPointDialog";
 import { StockCountMode } from "@/components/stock/StockCountMode";
+import { useScanTarget } from "@/components/stock/scan/use-scan-target";
 import { balanceStatusBadges } from "@/components/stock/stock-format";
 import { useFilledList } from "@/components/stock/use-filled-list";
 import { ReasonField } from "@/components/ui/reason-field";
@@ -1036,6 +1037,52 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     mockConvex.queries.mockImplementation(openCount(null, () => new Error("Not enough stock")));
     await countSheet(items.map((item) => ({ ...item, onHand: 3, revision: 2 })), onSuccess);
     expect(document.body.textContent).not.toContain("Not enough stock");
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(2);
+    expect(postOp.mock.calls[1][0]).toEqual(postOp.mock.calls[0][0]);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  /** The page behind a sheet: its scan target is what hears keys at all, and says a sheet is in the way. */
+  function ScanPage({ onIgnored, children }: { onIgnored: () => void; children?: ReactNode }) {
+    const scan = useScanTarget({ onScan: () => {}, onIgnored });
+    return createElement(Fragment, null, scan.marker, children);
+  }
+  let scanClock = 50_000;
+  /** A handheld scanner into the focused box: real keys with their own times, each typing unless something stops it. */
+  async function scanInto(id: string) {
+    await act(async () => field(id).focus());
+    for (const key of [..."8850000000017", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (scanClock += 10) });
+      await act(async () => {
+        field(id).dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(field(id), field(id).value + key);
+      });
+    }
+  }
+
+  it.each(["write-off", "count"] as const)("keeps an unanswered %s and its key through a scan, so it can't post twice", async (kind) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue("op_1");
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    const onIgnored = vi.fn();
+    const onSuccess = vi.fn();
+    const items = flagged(2);
+    const sheet = kind === "count"
+      ? createElement(StockCountSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess })
+      : createElement(StockAdjustSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: makeRow({ onHand: 8 }), direction: "remove", onClose: vi.fn(), onSuccess });
+    await act(async () => root.render(wrap(createElement(ScanPage, { onIgnored }, sheet))));
+    const id = kind === "count" ? "count-qty-flag_0" : "adjust-qty";
+    if (kind === "count") await typeInto(id, "8");
+    else await act(async () => document.querySelector<HTMLInputElement>('input[value="lost"]')!.click());
+    const typed = field(id).value;
+    await submitForm();
+    expect(document.body.textContent).toContain("so it may have posted");
+
+    await scanInto(id);
+    expect(onIgnored).toHaveBeenCalledTimes(1);
+    expect(field(id).value).toBe(typed);
+    expect(document.body.textContent).toContain("so it may have posted");
     await submitForm();
     expect(postOp).toHaveBeenCalledTimes(2);
     expect(postOp.mock.calls[1][0]).toEqual(postOp.mock.calls[0][0]);

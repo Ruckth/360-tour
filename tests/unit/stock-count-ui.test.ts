@@ -1379,6 +1379,77 @@ describe("scan", () => {
   });
 });
 
+describe("a scan while a save is on its way", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); });
+  let clock = 100_000;
+  /** A handheld scanner: real key events with their own times, each typing into the box unless something stops it. */
+  async function keys(input: HTMLInputElement, pressed: string[], gap = 10) {
+    for (const key of pressed) {
+      await act(async () => { vi.advanceTimersByTime(gap); });
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += gap) });
+      await act(async () => {
+        input.dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) type(input, input.value + key);
+      });
+    }
+  }
+  const barcode = [..."8850000000017"];
+  /** Types `7`, lets it be sent, then scans into the same box and answers the save before the scan has ended. */
+  async function scanOverSave(answerEarly: () => Promise<void>) {
+    const input = box("Shampoo");
+    await act(async () => input.focus());
+    await keys(input, ["7"], 2000);
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+    // Three digits in: "7885", a number the line could hold.
+    await keys(input, barcode.slice(0, 3), 10);
+    await answerEarly();
+    await keys(input, barcode.slice(3), 10);
+    await keys(input, ["Enter"]);
+    for (let i = 0; i < 5; i += 1) await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(5000); });
+  }
+  beforeEach(() => { query(api.commerce.stockCount.findCountItem, () => ({ kind: "none" })); });
+
+  it("shows the number that was typed on a conflict, never one with the barcode's digits", async () => {
+    const shampoo = line("Shampoo");
+    const server = fakeServer();
+    server.lines.set(shampoo._id, { rev: 3, qty: 4 });
+    await showSheet(header(), [shampoo]);
+    await scanOverSave(async () => {
+      await server.answerNext();
+      // Held until the keys are judged: no card ever offers "7885".
+      expect(conflictCard()).toBeNull();
+    });
+    expect(conflictCard()!.textContent).toContain("Your count: 7.");
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a refusal of the typed number on the line", async () => {
+    const shampoo = line("Shampoo");
+    let finish = () => {};
+    saveCounts().mockImplementation(({ entries }: { entries: Entry[] }) => new Promise((resolve) => {
+      finish = () => resolve({ revision: 1, results: [{ kind: "refused", lineId: shampoo._id, clientKey: entries[0].clientKey, code: "STOCK_COUNT_LINE_CLOSED", message: "This line no longer takes counts." }] });
+    }));
+    await showSheet(header(), [shampoo]);
+    await scanOverSave(async () => act(async () => finish()));
+    expect(box("Shampoo").value).toBe("7");
+    expect(rowOf("variant_Shampoo")).toContain("Something went wrong");
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing while the keys may still be a scan, and only the typed number after", async () => {
+    const shampoo = line("Shampoo");
+    const server = fakeServer();
+    await showSheet(header(), [shampoo]);
+    await scanOverSave(server.answerNext);
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+    expect(entriesOf(0)[0].quantity).toBe(7);
+    expect(box("Shampoo").value).toBe("7");
+  });
+});
+
 describe("which lines take a count", () => {
   const sent = { state: "review", submittedAt: Date.UTC(2026, 11, 15, 7, 2), totals: { lines: 2, counted: 1, newStock: 1 } };
   const reviewing = (canCount: boolean) => ({ canCount, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false });
