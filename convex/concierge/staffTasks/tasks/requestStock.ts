@@ -67,6 +67,7 @@ export const requestStock = defineStaffTask({
       return {
         rows: [row('stockBranch', request.branchName), row('stockRequest', request.reference), choiceRow('requestState', 'deleted')],
         expect: { revision: target.revisionAfter },
+        irreversible: true,
       };
     },
     async run(ctx, actor, stored, _expect, { changeId }) {

@@ -188,7 +188,8 @@ export const makeTrackingLink = defineStaffTask({
   reverse: {
     async preview(ctx, actor, undo) {
       const step = await reviewUndo(ctx, actor, undo);
-      return { rows: stepRows(step), expect: { updatedAt: step.link.updatedAt, status: step.link.status, to: step.to } };
+      // Archiving can't be redone.
+      return { rows: stepRows(step), expect: { updatedAt: step.link.updatedAt, status: step.link.status, to: step.to }, irreversible: step.to === 'archived' };
     },
     async run(ctx, actor, undo, _expect, { changeId }) {
       const step = await reviewUndo(readOnlyCtx(ctx), actor, undo);

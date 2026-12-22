@@ -56,6 +56,8 @@ describe('request stock', () => {
     const [request] = await f.t.run(ctx => ctx.db.query('purchaseRequests').collect());
     expect(request).toMatchObject({ status: 'awaiting_approval', requesterKey: 'owner' });
     const back = await f.undo(changeId);
+    // One way: the card must not promise that this Undo can itself be undone.
+    expect(back.card.undo).toEqual({ type: 'irreversible' });
     expect((await f.confirm(back.changeId)).status).toBe('confirmed');
     expect((await f.t.run(ctx => ctx.db.query('purchaseRequests').collect())).filter(row => row.status !== 'deleted')).toEqual([]);
     // Taken back for good: there is nothing to redo.
@@ -119,6 +121,7 @@ describe('draft a transfer', () => {
     expect(done).toMatchObject({ status: 'confirmed' });
     expect(await transfers(f)).toMatchObject([{ state: 'draft', originId: f.branchId, destinationId: f.otherBranchId }]);
     const back = await f.undo(changeId);
+    expect(back.card.undo).toEqual({ type: 'irreversible' });
     await f.confirm(back.changeId);
     expect(await transfers(f)).toMatchObject([{ state: 'cancelled' }]);
     await expect(f.undo(back.changeId)).rejects.toThrow();

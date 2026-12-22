@@ -71,6 +71,7 @@ export const draftTransfer = defineStaffTask({
       return {
         rows: [row('transferFrom', draft.originName), row('transferDraft', reference(target.id)), choiceRow('transferState', 'cancelled')],
         expect: { revision: target.revisionAfter },
+        irreversible: true,
       };
     },
     async run(ctx, actor, stored, _expect, { changeId }) {

@@ -96,7 +96,8 @@ const expectOf = (reviewed: Reviewed): TaskExpect => reviewed.kind === 'bookTo'
 export const couponReverse = {
   async preview(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<TaskPreview> {
     const reviewed = await review(ctx, actor, undo);
-    return { rows: rows(reviewed), expect: expectOf(reviewed) };
+    // Archiving can't be redone (`to` is in `expect`, so Confirm sees a change in that).
+    return { rows: rows(reviewed), expect: expectOf(reviewed), irreversible: reviewed.kind === 'status' && reviewed.to === 'archived' };
   },
   async run(ctx: MutationCtx, actor: StaffActor, undo: StaffTaskUndo, _expect: TaskExpect, { changeId }: RunMeta) {
     const reviewed = await review(readOnlyCtx(ctx), actor, undo);
