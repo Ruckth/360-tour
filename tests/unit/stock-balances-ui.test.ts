@@ -59,6 +59,10 @@ vi.mock("convex/react", () => ({
   },
 }));
 
+vi.mock("@/components/stock/MovementInspectSheet", () => ({
+  MovementInspectSheet: ({ movementId, initialMode }: { movementId: string; initialMode?: string }) =>
+    createElement("div", { "data-testid": "movement", "data-mode": initialMode }, movementId),
+}));
 vi.mock("@/platform/navigation", () => ({
   useSelectedLayoutSegment: () => mockNav.segment,
   usePathname: () => "/admin/stock/balances",
@@ -879,6 +883,25 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       root = createRoot(document.body.appendChild(document.createElement("div")));
       await load("job=expired", { lead: true });
       expect(document.querySelector('[data-testid="expired-lots-review"]')).not.toBeNull();
+    });
+
+    it("opens the correction form when an Undo would take stock below zero", async () => {
+      await load("writeOffVariantId=var_1", { lead: true });
+      getMutationSpy(api.commerce.stock.postOperation).mockResolvedValue("op_1");
+      const answers: Record<string, unknown> = {
+        [getFunctionName(api.commerce.stock.previewOperation)]: { lines: [{ variantId: "var_1", quantity: -1, before: 8, after: 7, delta: -1, revision: 1 }], requiresReason: true },
+        [getFunctionName(api.commerce.stock.getOperation)]: { lines: [{ movementId: "move_1" }] },
+        [getFunctionName(api.commerce.stock.getMovement)]: { kind: "write_off", delta: -1, reversibleQuantity: 1 },
+        [getFunctionName(api.commerce.stock.previewCorrection)]: { requiresReconciliation: true, line: { revision: 2 } },
+      };
+      const page = mockConvex.query.getMockImplementation()!;
+      mockConvex.query.mockImplementation((name, args) => answers[name] ?? page(name, args));
+      await act(async () => document.querySelector<HTMLInputElement>('input[value="lost"]')!.click());
+      await submitForm();
+      expect(document.body.textContent).toContain("Wrote off 1: Aloe after-sun gel · 120 mL · 8 → 7");
+      await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Undo")!.click());
+      const form = document.querySelector<HTMLElement>('[data-testid="movement"]')!;
+      expect([form.textContent, form.dataset.mode]).toEqual(["move_1", "correct"]);
     });
 
     it("requests every low item in place, without the ones open orders already cover", async () => {

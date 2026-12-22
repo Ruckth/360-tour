@@ -549,9 +549,9 @@ export function StockBalancesView() {
                 Post a verified count to clear each flag.
               </p>
             ) : null}
-            {view === "recount" && access.receiver && results.length > 0 ? (
-              <Button type="button" size="sm" className="hidden lg:inline-flex" onClick={() => openBatch("count", results, activeScopeLabel)}>
-                {t(status === "Exhausted" ? "countAll" : "countThese", { count: results.length })}
+            {view === "recount" && access.receiver && countableVisibleRows.length > 0 ? (
+              <Button type="button" size="sm" className="hidden lg:inline-flex" onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
+                {t(status === "Exhausted" ? "countAll" : "countThese", { count: countableVisibleRows.length })}
               </Button>
             ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (
@@ -898,6 +898,7 @@ export function StockBalancesView() {
           key={correctingId}
           branchId={branch.id}
           movementId={correctingId}
+          initialMode="correct"
           access={access}
           reportContext={null}
           returnTo={currentBalancesHref}
