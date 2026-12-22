@@ -21,7 +21,7 @@ const EVIDENCE: Record<MarketingAttribution["evidence"], string> = {
 };
 
 /** The Dashboard drilled to one campaign (the dashboard's own deep-link contract). */
-export const campaignResultsHref = (campaignId: string): AppHref => `/admin/marketing/dashboard?breakdown=campaign&campaign=${encodeURIComponent(campaignId)}`;
+const campaignResultsHref = (campaignId: string): AppHref => `/admin/marketing/dashboard?breakdown=campaign&campaign=${encodeURIComponent(campaignId)}`;
 
 /**
  * Release 3a: which of our links brought a web or web-chat booking. Nothing when it has no snapshot.

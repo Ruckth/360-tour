@@ -125,6 +125,18 @@ describe("card states", () => {
     expect(button("Undo")).toBeUndefined();
   });
 
+  it("undone: a result that no longer holds is gone (an undone coupon is not Live); done and put back still show it", async () => {
+    const done = { status: "confirmed" as const, resolvedAt: AT, result: [{ label: "couponStatus", value: { type: "choice" as const, choice: "active" } }] };
+    await card({ change: reversible(done) });
+    expect(text()).toContain("Coupon statusLive");
+    await card({ change: reversible({ ...done, undoneBy: "c2" }) });
+    expect(group().dataset.state).toBe("undone");
+    expect(text()).not.toContain("Coupon status");
+    await card({ change: reversible({ ...done, undoneBy: "c2", undoChain: { role: null, latest: { changeId: "c3", role: "redo" }, inPlace: true } }) });
+    expect(group().dataset.state).toBe("put-back");
+    expect(text()).toContain("Coupon statusLive");
+  });
+
   it("output-denied: the cancel reason shows and the footer says nothing ran", async () => {
     await card({ change: change({ status: "cancelled", resolvedAt: AT, cancelReason: "wrong variant" }) });
     expect(group().dataset.state).toBe("output-denied");

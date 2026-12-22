@@ -83,13 +83,16 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
     if (focusBox) inputRef.current?.focus();
   }, [focusBox]);
 
-  // Follow the conversation as it grows (not when a thread first opens, so the page does not jump on load).
-  const shown = { thread: thread?.id ?? null, count: items.length + (pending ? 1 : 0) };
+  // Follow the conversation as it grows (not when a thread first opens, so the page does not jump on load). The end mark
+  // sits below the message box: with the page scrolled to it the box is in its own place, not pinned over a new card's
+  // Confirm. The newest row counts too: a reply takes the typing row's place, so the count alone would miss it.
+  const newest = items.at(-1);
+  const shown = { thread: thread?.id ?? null, count: items.length + (pending ? 1 : 0), last: pending ? "typing" : newest ? itemKey(newest) : "" };
   const last = useRef(shown);
   useEffect(() => {
     const before = last.current;
     last.current = shown;
-    if (before.thread === shown.thread && shown.count > before.count) endRef.current?.scrollIntoView?.({ block: "nearest" });
+    if (before.thread === shown.thread && (shown.count > before.count || shown.last !== before.last)) endRef.current?.scrollIntoView?.({ block: "nearest" });
   });
 
   // Announce rows that arrive while the thread is open (a reply, a notice, a new card); a thread that opens is read silently.
@@ -147,7 +150,8 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
       ) : (
         <>
         <h2 id={conversationId} className="sr-only">{t("chat.conversation")}</h2>
-        <ol aria-labelledby={conversationId} className="grid gap-4">
+        {/* A card that takes focus (a new undo card) scrolls clear of the message box pinned below it. */}
+        <ol aria-labelledby={conversationId} className="grid gap-4 [&_[data-change]]:scroll-mb-[calc(var(--admin-tab-bar,0px)+8rem)]">
           {items.map((item) => <ChatRow key={item.type === "card" ? item.change.id : item.message.id} item={item} format={format} renderCard={renderCard} />)}
           {pending ? (
             <li className="grid">
@@ -170,8 +174,6 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
           ))}
         </div>
       ) : null}
-
-      <div ref={endRef} />
 
       <form
         onSubmit={submit}
@@ -205,6 +207,8 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
         </div>
         <p className="text-xs text-muted-foreground">{t("chat.disclaimer")}</p>
       </form>
+      {/* Cancels its own grid gap; its scroll margin keeps the box above the phone tab bar. */}
+      <div ref={endRef} aria-hidden className="-mt-4 scroll-mb-[var(--admin-tab-bar,0px)]" />
     </div>
   );
 }

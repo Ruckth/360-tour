@@ -16,6 +16,8 @@
     "tests/browser/vite.config.ts",
     // Loaded by URL in the browser specs and through a Vitest alias, which knip cannot follow.
     "tests/browser/fixture-modules.ts",
+    // Loaded by its HTML page (qr-card.html).
+    "tests/browser/qr-card-fixture.ts",
     "tests/unit/start-entries.fixture.ts",
     // Scripts started outside package.json: behind the heavy wrapper, by `convex deploy --cmd`,
     // or by hand (the local OCR benchmark, the persona QA artifact check).

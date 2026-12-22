@@ -47,7 +47,7 @@ export function figuresFor(results: ListResultsState, kind: ResultsKind, id: str
   return read === "none" ? { bookings: 0, net: 0, atLeast: false } : read;
 }
 
-export const RESULTS_HEADING = "Bookings · Net · 30 d";
+const RESULTS_HEADING = "Bookings · Net · 30 d";
 
 export function ResultsHeading({ results, className }: { results?: ListResultsState; className?: string }) {
   return (

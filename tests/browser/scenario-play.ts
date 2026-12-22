@@ -32,12 +32,6 @@ export function press(element: Element, pointerType: "mouse" | "touch" = "mouse"
   element.dispatchEvent(new MouseEvent("click", { ...init, buttons: 0 }));
 }
 
-/** A key press on the focused element (menus open and move with these). */
-export function key(element: Element, name: string) {
-  element.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, composed: true }));
-  element.dispatchEvent(new KeyboardEvent("keyup", { key: name, bubbles: true, cancelable: true, composed: true }));
-}
-
 /** Types into a React-controlled field as the browser would report it. */
 export function typeText(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
   field.focus();

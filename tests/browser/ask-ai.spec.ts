@@ -349,6 +349,42 @@ test.describe("chat on a phone", () => {
     expect(await overflow(page)).toBe(0);
   });
 
+  /** How much of a button hides under the message box (0 or less: all of it shows). */
+  const hiddenUnderComposer = async (page: Page, name: string) => {
+    const button = (await page.getByRole("button", { name, exact: true }).last().boundingBox())!;
+    const composer = (await page.locator("textarea[name=message]").locator("xpath=ancestor::form").boundingBox())!;
+    return button.y + button.height - composer.y;
+  };
+
+  for (const [device, size] of [["a phone", PHONE], ["a short phone", { width: 390, height: 600 }], ["desktop", { width: 1180, height: 640 }]] as const) {
+    test(`a new card and its undo card show their Confirm above the message box on ${device}, with no scrolling`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await open(page, "?chat=1&undo=1&scenario=conversation");
+      await page.locator("textarea[name=message]").fill("Resume the waiting emails please");
+      await page.keyboard.press("Enter");
+      // The open chat already has a waiting card; the reply brings the second.
+      await expect(page.locator("main ol [data-change]")).toHaveCount(2);
+      const confirm = page.getByRole("button", { name: "Confirm", exact: true }).last();
+      await expect(confirm).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => hiddenUnderComposer(page, "Confirm")).toBeLessThanOrEqual(0);
+      if (size.width < 768) expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+      await confirm.click();
+      await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+      await expect(page.getByRole("button", { name: "Confirm undo", exact: true })).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => hiddenUnderComposer(page, "Confirm undo")).toBeLessThanOrEqual(0);
+    });
+
+    test(`undoing an older card brings its undo card clear of the message box on ${device}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await open(page, "?chat=1&undo=1&scenario=conversation");
+      await page.getByRole("button", { name: "Confirm", exact: true }).click();
+      await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+      await expect(page.getByRole("group", { name: /^Undo · / })).toBeFocused();
+      await expect.poll(() => hiddenUnderComposer(page, "Confirm undo")).toBeLessThanOrEqual(0);
+      await expect(page.getByRole("button", { name: "Confirm undo", exact: true })).toBeInViewport({ ratio: 1 });
+    });
+  }
+
   test("Chats pages older chats, and New chat and the Send button leave the keyboard in the message box", async ({ page }) => {
     await open(page, "?chat=1&scenario=conversation&chats=35");
     const box = page.locator("textarea[name=message]");

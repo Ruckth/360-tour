@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
  */
 
 /** The select's value for "none" in an optional picker (Radix Select has no empty value); the form keeps "". */
-export const NONE = "__none";
+const NONE = "__none";
 
 /** A row of pill-shaped radios that wraps on a phone; arrow keys move between them, as native radios do. */
 export function PillChoice<T extends string>({ name, legend, value, options, onChange }: {
@@ -101,7 +101,7 @@ export function PickerSelect({ id, value, onChange, options, placeholder, none, 
 }
 
 /** Campaigns to pick from, newest first as the Marketing pickers list them; archived ones are left out. */
-export function useCampaignOptions(): Option[] | undefined {
+function useCampaignOptions(): Option[] | undefined {
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
   return campaigns?.filter((campaign) => campaign.status !== "archived").map((campaign) => ({ value: campaign._id, label: campaign.name }));
 }

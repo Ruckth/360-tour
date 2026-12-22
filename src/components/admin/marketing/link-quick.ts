@@ -3,7 +3,7 @@ import type { CampaignOption } from "./types";
 // Helpers for the short New link form: a slug made from the name, the campaign this device used
 // last, what a campaign made from the form reports as, and copying a link once it has been saved.
 
-export { LINK_SLUG_MAX, fallbackSlug, freeSlug, numberedSlug, slugFromName } from "convex/shared/linkSlugs";
+export { fallbackSlug, freeSlug, numberedSlug, slugFromName } from "convex/shared/linkSlugs";
 
 /** Statuses a new link can be filed under without surprising anyone. */
 const OPEN_CAMPAIGN = new Set(["active", "paused", "draft"]);

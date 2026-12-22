@@ -18,7 +18,7 @@ const token = (value: string | null) => (value && /^[\w.-]{1,80}$/.test(value) ?
 const sourceText = (value: string | null) => (value && value.length <= 100 ? value : undefined);
 
 /** The drill path, sort and open link the address asks for, for its breakdown tab. */
-export function breakdownScope(search: URLSearchParams, view: NonNullable<ReportRequest["breakdown"]>): { path: DrillStep[]; sort: Sort; link?: string } {
+function breakdownScope(search: URLSearchParams, view: NonNullable<ReportRequest["breakdown"]>): { path: DrillStep[]; sort: Sort; link?: string } {
   const source = sourceText(search.get("source"));
   const campaign = token(search.get("campaign"));
   // Told staff is a pinned row of its own with nothing below its answers.

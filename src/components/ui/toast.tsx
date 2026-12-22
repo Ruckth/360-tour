@@ -1,10 +1,6 @@
 import { Undo2, X, type LucideIcon } from "lucide-react";
-import { useReducedMotion } from "motion/react";
-import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { EASE_OUT } from "@/components/ui/expandable";
-import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
@@ -94,8 +90,9 @@ export function useToast(ms = 8000) {
  * page's own bottom bar, marked `data-admin-bottom-bar`), bottom right on wider screens. An
  * optional action (Undo) sits after the text; ✕ appears with it. The live region is always
  * mounted so screen readers announce each message. Errors stay inline where they happen, unless the
- * place they came from may be gone (`fail`). Each new message slides up and fades in (200 ms); it
- * appears at once with reduced motion or before Motion's features have loaded, and leaves at once.
+ * place they came from may be gone (`fail`). Each new message slides up and fades in (200 ms, in
+ * CSS: Motion here would load on every page with a toast, Checkout included); it appears at once with
+ * reduced motion, and leaves at once.
  */
 export function Toast({
   current,
@@ -115,8 +112,6 @@ export function Toast({
   const action = current?.action;
   const ActionIcon = action?.icon ?? Undo2;
   const failure = error || (current?.tone === "error" ? current.message : "");
-  const reduce = useReducedMotion();
-  const ready = useMotionReady();
   return (
     <div
       role="status"
@@ -136,30 +131,25 @@ export function Toast({
         className,
       )}
     >
-      <MotionFeatures>
-        {current ? (
-          <m.div
-            key={current.id}
-            initial={ready && !reduce ? { opacity: 0, y: 12 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={reduce ? { duration: 0 } : { duration: 0.2, ease: EASE_OUT }}
-            className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
-          >
-            <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
-            {action && (!error || action.retryOnError) ? (
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run?.()}>
-                {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <ActionIcon aria-hidden className="size-4" />}
-                {action.label}
-              </Button>
-            ) : null}
-            {action || failure ? (
-              <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Close notice" onClick={dismiss}>
-                <X aria-hidden className="size-4" />
-              </Button>
-            ) : null}
-          </m.div>
-        ) : null}
-      </MotionFeatures>
+      {current ? (
+        <div
+          key={current.id}
+          className="pointer-events-auto motion-safe:animate-[toast-in_200ms_cubic-bezier(0.23,1,0.32,1)] flex w-full max-w-md items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
+        >
+          <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
+          {action && (!error || action.retryOnError) ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run?.()}>
+              {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <ActionIcon aria-hidden className="size-4" />}
+              {action.label}
+            </Button>
+          ) : null}
+          {action || failure ? (
+            <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Close notice" onClick={dismiss}>
+              <X aria-hidden className="size-4" />
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { benefitLabel, shortUrl } from "@/components/admin/marketing/marketing-f
 // What staff hand a guest from a chat reply or a To chase row: a coupon, a tracked link or the
 // Google review link. Pure helpers, so the menus and their tests share one wording.
 
-export type Shareables = FunctionReturnType<typeof api.marketing.touchpoints.shareables>;
+type Shareables = FunctionReturnType<typeof api.marketing.touchpoints.shareables>;
 export type ShareCoupon = Shareables["coupons"][number];
 export type ShareLink = Shareables["links"][number];
 

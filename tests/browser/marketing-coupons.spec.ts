@@ -76,6 +76,15 @@ test("Pause from the list undoes from the toast, without a confirm", async ({ pa
   ]);
 });
 
+test("a toast slides in with the CSS keyframes, and appears at once with reduced motion", async ({ page }) => {
+  const entrance = () => page.getByTestId("toast").locator("> div").evaluate((card) => getComputedStyle(card).animationName);
+  await open(page, "undo");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await entrance()).toBe("toast-in");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await entrance()).toBe("none");
+});
+
 test("the coupon page opens on Results: summary, ledger and refusals", async ({ page }) => {
   await open(page, "results");
   await expect(page.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true");

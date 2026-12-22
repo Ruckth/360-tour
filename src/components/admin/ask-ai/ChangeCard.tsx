@@ -145,8 +145,9 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
   const showUndo = state === "output-available" && change.undoable && onUndo;
   // Why Undo is closed is said on the change itself; an undo card (or one with no undo) says nothing of the kind.
   const shownUndoRefusal = undoRefusal ?? (state === "output-available" && !change.undoable && change.undo.kind !== "none" && !change.undoOf ? change.undoRefusal : null);
-  // What it did, once it ran; what it has done so far while it runs or when it stopped part-way.
-  const outcomeRows = state === "output-available" || state === "put-back" || state === "undone" ? change.result : change.claimedAt !== null && (state === "running" || state === "output-error") ? change.progress : null;
+  // What it did, while that stands (an undone coupon is no longer "Live"); what it has done so far while it runs or when
+  // it stopped part-way.
+  const outcomeRows = state === "output-available" || state === "put-back" ? change.result : change.claimedAt !== null && (state === "running" || state === "output-error") ? change.progress : null;
   const asker = change.mine;
   const undoLine = undoLineFor(change, state, format, shownUndoRefusal !== null);
   const role = undoRoleOf(change);
