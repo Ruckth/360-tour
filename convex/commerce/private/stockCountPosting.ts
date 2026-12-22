@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
-import { budgetPage, readBudget } from '../../lib/readBudget';
+import { budgetPage, readBudget, reserveWrites } from '../../lib/readBudget';
 import { maxActiveLots, maxBinPositions, physicalLots, readBinPositions, readsTracking, stockAvailability } from './stockAvailability';
 import { moveBinStock } from './stockBins';
 import { countLinesForItem, lotByCode, removeOpenRoundMarker, roundIsPartial } from './stockCountLines';
@@ -56,11 +56,25 @@ async function zeroCountAllowed(ctx: MutationCtx, scope: Scope, onHand: number) 
   }
 }
 
+async function markLotCounted(ctx: MutationCtx, branchId: Id<'branches'>, lotId: Id<'stockLots'>, countedAt: number) {
+  const position = await stockRead(ctx, () => ctx.db.query('stockLotBalances')
+    .withIndex('by_branchId_and_lotId', q => q.eq('branchId', branchId).eq('lotId', lotId)).unique());
+  if (!position || (position.countedAt ?? 0) >= countedAt) return;
+  reserveWrites(ctx, 1);
+  await ctx.db.patch(position._id, { countedAt });
+}
+
 /** A skipped line leaves its item for a recount, with a zero count movement, where the ledger takes one now. */
 async function leaveForRecount(ctx: MutationCtx, session: Session, line: Line) {
   const scope = { branchId: line.branchId, variantId: line.variantId };
   const level = await readStockLevel(ctx, line.branchId, line.variantId);
-  if (level?.needsRecount || !await stockRead(ctx, () => ctx.db.get(line.variantId))) return;
+  if (level?.needsRecount) {
+    // Flagged already: this skipped line is a new reason, so lot counts from before it are too old.
+    reserveWrites(ctx, 1);
+    await ctx.db.patch(level._id, { recountSince: Date.now() });
+    return;
+  }
+  if (!await stockRead(ctx, () => ctx.db.get(line.variantId))) return;
   if (!await zeroCountAllowed(ctx, scope, level?.onHand ?? 0)) return;
   await writeStockMovement(ctx, {
     ...scope, delta: 0, kind: 'count', sourceKey: `count:${session._id}:${line._id}:recount`, sourceId: session._id,
@@ -211,6 +225,11 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
   if (plan.binIn) {
     const lotId = plan.lotId ?? (plan.lotReceipt ? (await lotByCode(ctx, line.variantId, plan.lotReceipt.code))?._id : undefined);
     await moveBinStock(ctx, actor, { ...scope, from: null, to: plan.binIn, lotId, quantity: plan.delta, requestKey: `${key}:in` });
+  }
+  // The lot was counted when its line was, which may be before something that happened since. A flag without a time
+  // can't be compared, so a round leaves no count time behind for it.
+  if (plan.lotId && !plan.note && line.countedAt !== undefined && !(level?.needsRecount && level.recountSince === undefined)) {
+    await markLotCounted(ctx, line.branchId, plan.lotId, line.countedAt);
   }
   await done({ movementId, postedDelta: plan.delta, postSkip: plan.note });
   return 'posted';

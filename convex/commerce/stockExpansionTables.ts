@@ -40,11 +40,14 @@ export const stockExpansionTables = {
     expiryCorrectedAt: v.optional(v.number()),
     /** When a person last corrected the arrival: the arrival backfill leaves such a lot alone. */
     arrivalCorrectedAt: v.optional(v.number()),
-  }).index('by_variantId_and_code', ['variantId', 'code']),
+  }).index('by_variantId_and_code', ['variantId', 'code'])
+    .index('by_code', ['code']),
 
   stockLotBalances: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'), lotId: v.id('stockLots'),
     expiresAt: v.number(), onHand: v.number(), inStock: v.boolean(), revision: v.optional(v.number()),
+    /** When this lot's units here were last counted, matching or not. */
+    countedAt: v.optional(v.number()),
   }).index('by_branchId_and_lotId', ['branchId', 'lotId'])
     .index('by_lotId', ['lotId'])
     .index('by_branchId_and_inStock_and_expiresAt', ['branchId', 'inStock', 'expiresAt'])

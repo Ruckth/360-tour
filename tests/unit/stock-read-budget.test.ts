@@ -700,6 +700,38 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(movements.filter((row) => row.sourceKey.startsWith(`count:${sessionId}:`))).toHaveLength(first.posted + second.posted);
   });
 
+  it('keeps the lot code search bounded when far more codes match than it shows', async () => {
+    const t = convexTest(schema, modules);
+    const identity = { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'test|owner' };
+    await asTestOwner(t, identity);
+    const now = Date.now();
+    const branchId = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', (q) => q.eq('email', identity.email)).unique())!;
+      await ctx.db.insert('stockGrants', {
+        branchId, staffGrantId: grant._id, roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
+        revision: 1, changedBy: 'owner', changedAt: now,
+      });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 });
+      const productId = await ctx.db.insert('products', {
+        categoryId, name: 'Serum', status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: 0, revision: 1,
+      });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
+      for (let i = 0; i < 500; i++) {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code: `L-${String(i).padStart(4, '0')}`, expiresAt: now + 86_400_000 });
+        await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: now + 86_400_000, onHand: 1, inStock: true });
+      }
+      return branchId;
+    });
+    const { result, db } = await measure(t, stockLotEndpoints.findByCode, { branchId, code: 'L-' }, identity);
+    expect((result as { more: boolean; lots: unknown[] }).lots).toHaveLength(20);
+    expect((result as { more: boolean }).more).toBe(true);
+    // 51 codes, then one balance for each of the first 50 and the item of each of the 20 shown.
+    expect(db.documents, 'lot search docs read').toBeLessThanOrEqual(160);
+    expect(db.ranges, 'lot search ranges').toBeLessThanOrEqual(80);
+    expect(db.writes).toBe(0);
+  });
+
   it('keeps the lot expiry list and its tab counts bounded with 25 items at the lot limit', async () => {
     const t = convexTest(schema, modules);
     const now = Date.now();

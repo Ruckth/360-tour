@@ -5,7 +5,7 @@ import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
 import { stockExpiryWindowValidator, type StockExpiryWindow } from '../shared/commerce/stock';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
@@ -16,7 +16,7 @@ import {
   saleLotHint, stockAvailability, stockText, stockUnits,
 } from './private/stockAvailability';
 import { invalidateLotExpiry, isPlaceholderLot, readLotMovement } from './private/stockExpansionLedger';
-import { readStockLevel, writeStockMovement } from './private/stockLedger';
+import { movementFingerprint, readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
 import {
@@ -655,6 +655,27 @@ export const finishLotCountSession = staffMutation({
   },
 });
 
+/**
+ * Whether this count of one lot leaves nothing to recount: every lot with units here has been counted since Needs
+ * recount was last raised, and no unit sits outside a lot. A flag without a time takes any recorded count of each
+ * lot. An item with more than `maxActiveLots` lots in stock keeps the flag.
+ */
+async function completesRecount(
+  ctx: MutationCtx, args: { branchId: Id<'branches'>; variantId: Id<'productVariants'>; lotId: Id<'stockLots'> },
+  quantity: number, delta: number, now: number,
+) {
+  const level = await readStockLevel(ctx, args.branchId, args.variantId);
+  if (!level?.needsRecount || level.onHand + delta < 0) return false;
+  const rows = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt',
+    q => q.eq('branchId', args.branchId).eq('variantId', args.variantId).eq('inStock', true)).take(maxActiveLots + 1);
+  if (rows.length > maxActiveLots) return false;
+  const others = rows.filter(row => row.lotId !== args.lotId && row.onHand > 0);
+  const since = level.recountSince;
+  return (since === undefined || now > since && others.every(row => (row.countedAt ?? 0) > since)) &&
+    others.every(row => row.countedAt !== undefined) &&
+    others.reduce((sum, row) => sum + row.onHand, quantity) === level.onHand + delta;
+}
+
 export const countLot = staffMutation({
   capability: 'checkout',
   scope: 'selectedBranch',
@@ -683,16 +704,23 @@ export const countLot = staffMutation({
       }
       if ((position?.onHand ?? 0) !== expected || (position?.revision ?? 0) !== args.expectedRevision) expansionError('STOCK_COUNT_CHANGED', 'The lot balance changed. Count it again.');
     }
-    const result = await writeStockMovement(ctx, {
-      branchId: args.branchId, variantId: args.variantId, kind: 'count', delta,
+    const movement = {
+      branchId: args.branchId, variantId: args.variantId, kind: 'count' as const, delta,
       sourceKey, actor: ctx.staff.tokenIdentifier, actorLabel: ctx.staff.email, reason, reasonCode: 'verified_lot_count',
       sourceRef: JSON.stringify([args.lotId, expected, quantity, args.expectedRevision,
         ...(args.sessionId ? [args.sessionId] : [])]),
       lotAllocations: delta ? [{ lotId: args.lotId, quantity: Math.abs(delta) }] : undefined,
-    });
+    };
+    const now = Date.now();
+    // Whether the first attempt cleared Needs recount is part of its fingerprint, so a retry sends what was sent.
+    const clearRecount = previous ? previous.fingerprint === await movementFingerprint({ ...movement, clearRecount: true })
+      : await completesRecount(ctx, args, quantity, delta, now);
+    const result = await writeStockMovement(ctx, { ...movement, ...(clearRecount ? { clearRecount } : {}) });
+    // Only the first attempt is the count: a retry must not move its time past a later reason to recount.
+    const position = previous ? null : await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId',
+      q => q.eq('branchId', args.branchId).eq('lotId', args.lotId)).unique();
+    if (position) await ctx.db.patch(position._id, { countedAt: now });
     if (session && !previous) {
-      const position = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId',
-        q => q.eq('branchId', args.branchId).eq('lotId', args.lotId)).unique();
       const lots = session.lots.filter(lot => lot.lotId !== args.lotId);
       if (lots.length >= maxActiveLots) expansionError('STOCK_LOT_LIMIT', 'The count session has reached its lot limit.');
       await ctx.db.patch(session._id, { lots: [...lots, {

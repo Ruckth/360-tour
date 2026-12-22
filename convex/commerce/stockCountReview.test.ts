@@ -385,6 +385,8 @@ it('posts lots netting to zero as two movements', async () => {
   await f.drain();
   expect((await f.countMovements()).map(row => row.delta).sort()).toEqual([-2, 2]);
   expect([(await f.lotBalance(f.lot0390))!.onHand, (await f.lotBalance(f.lot0431))!.onHand]).toEqual([6, 4]);
+  // A posted lot line records when the lot was counted, for a later lot-by-lot recount.
+  for (const lotId of [f.lot0390, f.lot0431]) expect((await f.lotBalance(lotId))!.countedAt).toBeGreaterThan(0);
   expect((await f.level(f.serum))!.onHand).toBe(10);
 });
 

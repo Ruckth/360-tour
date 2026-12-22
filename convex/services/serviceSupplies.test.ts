@@ -325,3 +325,45 @@ it('replaces supplies on a completed service change but ignores an end-time corr
   expect((await f.level(f.oil))?.onHand).toBe(45);
   expect((await f.level(f.towel))?.onHand).toBe(2);
 });
+
+it('moves the recount time on a second shortage that posts nothing, so lots counted before it are counted again', async () => {
+  const f = await setup();
+  const { branchId, t, lead } = f;
+  const variantId = await t.run(async ctx => {
+    const category = await ctx.db.insert('productCategories', { name: 'Lots', sort: 2 });
+    const id = await seedCountItem(ctx, branchId, category, { name: 'Cream', tracked: [] });
+    for (const [code, quantity] of [['Old', 4], ['Older', 2]] as const) await writeStockMovement(ctx, {
+      branchId, variantId: id, delta: quantity, kind: 'opening', actor: 'seed', sourceKey: code, lotReceipt: { code, expiresAt: now - 1 },
+    });
+    return id;
+  });
+  await f.save([{ variantId, quantity: 3 }]);
+  let requests = 0;
+  const countLot = async (code: string) => {
+    vi.setSystemTime(Date.now() + 1000);
+    const position = await t.run(async ctx => {
+      const lot = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', code)).unique())!;
+      return (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q => q.eq('branchId', branchId).eq('lotId', lot._id)).unique())!;
+    });
+    await lead.mutation(api.commerce.stockExpansion.countLot, {
+      branchId, variantId, lotId: position.lotId, expectedRevision: position.revision ?? 0, expectedOnHand: position.onHand,
+      quantity: position.onHand, requestId: `count-${++requests}`, reason: 'Shelf count',
+    });
+  };
+  const visit = async (time: number) => {
+    const appointmentId = await f.book(time);
+    vi.setSystemTime(Date.now() + 1000);
+    await f.complete(appointmentId);
+  };
+  await visit(start);
+  const first = (await f.level(variantId))!.recountSince;
+  expect(first).toBe(Date.now());
+  await countLot('Old');
+  await visit(start + 2 * 3_600_000);
+  expect((await f.level(variantId))!.recountSince).toBeGreaterThan(first!);
+  await countLot('Older');
+  expect((await f.level(variantId))!.needsRecount).toBe(true);
+  await countLot('Old');
+  expect((await f.level(variantId))!.needsRecount).toBe(false);
+  expect((await f.movements()).map(row => row.kind)).toEqual(['count', 'count', 'count']);
+});

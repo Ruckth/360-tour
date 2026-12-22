@@ -718,3 +718,172 @@ describe('receiving a transfer short in one step', () => {
     expect(await onHand()).toBe(0);
   });
 });
+
+describe('clearing Needs recount by counting every lot', () => {
+  async function tracked() {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const fx = await setup();
+    const { t, owner, originId, variantId } = fx;
+    const scope = { branchId: originId, variantId };
+    await owner.mutation(endpoints.enableLotTracking, scope);
+    let keys = 0;
+    const tick = () => vi.setSystemTime(Date.now() + 1_000);
+    const add = async (code: string, quantity: number, days: number) => {
+      tick();
+      await owner.mutation(endpoints.adjustLot, {
+        ...scope, requestId: `add-${code}`, change: { kind: 'add', lot: { code, expiresAt: Date.now() + days * 86_400_000 } }, reason: 'Verified receipt', quantity,
+      });
+    };
+    const lot = (code: string) => t.run(async ctx => {
+      const row = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', code)).unique())!;
+      const balance = (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q => q.eq('branchId', originId).eq('lotId', row._id)).unique())!;
+      return { lotId: row._id, ...balance };
+    });
+    const countArgs = async (code: string, quantity?: number) => {
+      const position = await lot(code);
+      return {
+        ...scope, lotId: position.lotId, expectedRevision: position.revision!, expectedOnHand: position.onHand,
+        quantity: quantity ?? position.onHand, requestId: `count-${++keys}`, reason: 'Shelf count',
+      };
+    };
+    const count = async (code: string, quantity?: number) => {
+      tick();
+      const args = await countArgs(code, quantity);
+      await owner.mutation(endpoints.countLot, args);
+      return args;
+    };
+    const move = (delta: number, markRecount?: boolean) => {
+      tick();
+      return t.run(ctx => writeStockMovement(ctx, {
+        ...scope, delta, kind: 'sale', actor: 'till', sourceKey: `sale-${++keys}`, ...(markRecount ? { markRecount } : {}),
+      }));
+    };
+    const level = async () => (await t.run(ctx => readStockLevel(ctx, originId, variantId)))!;
+    await add('A', 3, 10);
+    await add('B', 2, 20);
+    return { ...fx, scope, add, lot, count, countArgs, move, level, tick };
+  }
+  const flagged = async (read: () => Promise<{ needsRecount?: boolean }>) => (await read()).needsRecount === true;
+
+  it('keeps the flag while one lot is uncounted and clears it, with its time, on the last one', async () => {
+    const { lot, count, move, level } = await tracked();
+    await move(-1, true);
+    expect((await level()).recountSince).toBe(Date.now());
+    const before = await level();
+    await count('A');
+    expect(await level()).toMatchObject({ needsRecount: true, recountSince: before.recountSince, onHand: 4 });
+    expect((await lot('A')).countedAt).toBe(Date.now());
+    await count('B');
+    expect(await level()).toMatchObject({ needsRecount: false, onHand: 4 });
+    expect((await level()).recountSince).toBeUndefined();
+  });
+
+  it('makes earlier counts too old when the flag is raised again, but not when a sale only carries it', async () => {
+    const { add, count, move, level } = await tracked();
+    await add('D', 5, 40);
+    await move(-1, true);
+    const since = (await level()).recountSince;
+    await count('B');
+    await move(-1);
+    expect((await level()).recountSince).toBe(since);
+    await move(-1, true);
+    expect((await level()).recountSince).toBe(Date.now());
+    await count('D');
+    // B still has units and its count is from before the second shortage (both sales emptied A).
+    expect(await flagged(level)).toBe(true);
+    await count('B');
+    expect(await flagged(level)).toBe(false);
+  });
+
+  it('needs a count time on every lot when the flag was raised without one', async () => {
+    const { t, count, level } = await tracked();
+    const row = await level();
+    await t.run(ctx => ctx.db.patch(row._id, { needsRecount: true }));
+    await count('B');
+    expect(await flagged(level)).toBe(true);
+    await count('A');
+    expect(await flagged(level)).toBe(false);
+  });
+
+  it('includes a lot received after the flag and drops one that a sale emptied', async () => {
+    const { add, count, move, level, lot } = await tracked();
+    await move(-1, true);
+    await count('A');
+    await add('C', 4, 30);
+    await count('B');
+    expect(await flagged(level)).toBe(true);
+    // The two units left in A sell; B and C are what is left to have counted.
+    await move(-2);
+    expect((await lot('A')).onHand).toBe(0);
+    await count('C');
+    expect(await flagged(level)).toBe(false);
+  });
+
+  it('keeps the flag while units sit outside any lot: the lot count is refused', async () => {
+    const { t, count, move, level } = await tracked();
+    await move(-1, true);
+    const row = await level();
+    await t.run(ctx => ctx.db.patch(row._id, { onHand: row.onHand + 1 }));
+    await expect(count('A')).rejects.toThrow('differ');
+    expect(await flagged(level)).toBe(true);
+  });
+
+  it('replays the last count without clearing or restamping a later flag', async () => {
+    const { owner, count, move, level, lot, tick } = await tracked();
+    await move(-1, true);
+    await count('A');
+    const last = await count('B', 3);
+    expect(await flagged(level)).toBe(false);
+    tick();
+    const countedAt = (await lot('B')).countedAt;
+    await owner.mutation(endpoints.countLot, last);
+    expect(await level()).toMatchObject({ needsRecount: false, onHand: 5 });
+    await move(-1, true);
+    tick();
+    await owner.mutation(endpoints.countLot, last);
+    expect(await flagged(level)).toBe(true);
+    expect((await lot('B')).countedAt).toBe(countedAt);
+  });
+});
+
+describe('finding a lot by its code', () => {
+  const find = api.commerce.stockLots.findByCode;
+
+  it('matches exact and prefix codes as stored, in this branch only, lots with units first, and refuses another branch', async () => {
+    const { t, owner, receiver, originId, destinationId, variantId } = await setup();
+    const day = 86_400_000;
+    const now = Date.now();
+    await t.run(async ctx => {
+      for (const [code, branchId, onHand, expiresAt] of [
+        ['AB-1', originId, 0, now + day], ['AB-12', originId, 3, now - day], ['ab-13', originId, 2, now + day],
+        ['AB-14', destinationId, 2, now + day], ['AC-1', originId, 1, now + day],
+      ] as const) {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code, expiresAt });
+        await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand, inStock: onHand > 0 });
+      }
+    });
+    const found = await owner.query(find, { branchId: originId, code: ' AB-1 ' });
+    expect(found.more).toBe(false);
+    expect(found.lots).toMatchObject([
+      { code: 'AB-12', onHand: 3, expired: true, label: 'Stock item', variantId },
+      { code: 'AB-1', onHand: 0, expired: false },
+    ]);
+    expect((await owner.query(find, { branchId: originId, code: 'ab' })).lots.map(lot => lot.code)).toEqual(['ab-13']);
+    expect(await owner.query(find, { branchId: originId, code: '  ' })).toEqual({ more: false, lots: [] });
+    await expect(receiver.query(find, { branchId: originId, code: 'AB' })).rejects.toThrow('access to this branch');
+    await expect(t.query(find, { branchId: originId, code: 'AB' })).rejects.toThrow();
+  });
+
+  it('shows 20 and says there are more', async () => {
+    const { t, owner, originId, variantId } = await setup();
+    await t.run(async ctx => {
+      for (let i = 0; i < 25; i++) {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code: `LOT-${String(i).padStart(2, '0')}`, expiresAt: Date.now() + 1_000_000 });
+        await ctx.db.insert('stockLotBalances', { branchId: originId, variantId, lotId, expiresAt: Date.now() + 1_000_000, onHand: 1, inStock: true });
+      }
+    });
+    const found = await owner.query(find, { branchId: originId, code: 'LOT-' });
+    expect(found.more).toBe(true);
+    expect(found.lots).toHaveLength(20);
+  });
+});

@@ -295,6 +295,53 @@ export const writeOffLotUnits = staffMutation({
   },
 });
 
+/** Lots read for one code search, across all branches, and how many of this branch's are listed. */
+const CODE_SEARCH_READ = 50;
+const CODE_SEARCH_SHOWN = 20;
+
+/**
+ * Finds this branch's lots by the start of their code, as codes are stored (upper and lower case differ). An exact
+ * code comes first. `more`: not everything that starts this way is listed, so a longer code narrows it down.
+ */
+export const findByCode = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), code: v.string() },
+  returns: v.object({
+    more: v.boolean(),
+    lots: v.array(v.object({
+      lotId: v.id('stockLots'), variantId: v.id('productVariants'), code: v.string(),
+      productName: v.optional(v.string()), label: v.optional(v.string()),
+      expiresAt: v.number(), expired: v.boolean(), onHand: v.number(),
+    })),
+  }),
+  handler: async (ctx, { branchId, ...args }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    if (!args.code.trim()) return { more: false, lots: [] };
+    const code = lotText(args.code, 80, 'a lot code');
+    const found = await expansionRead(ctx, () => ctx.db.query('stockLots')
+      .withIndex('by_code', q => q.gte('code', code).lt('code', `${code}\u{10FFFF}`))
+      .take(CODE_SEARCH_READ + 1));
+    const now = Date.now();
+    const rows = (await Promise.all(found.slice(0, CODE_SEARCH_READ).map(async lot => {
+      if (isPlaceholderLot(lot.code)) return [];
+      const balance = await readLotHere(ctx, branchId, lot._id);
+      return balance ? [{ lot, balance }] : [];
+    }))).flat();
+    // Lots with units first; the code order (exact first) holds within each group.
+    rows.sort((a, b) => Number(b.balance.onHand > 0) - Number(a.balance.onHand > 0));
+    return {
+      more: found.length > CODE_SEARCH_READ || rows.length > CODE_SEARCH_SHOWN,
+      lots: await Promise.all(rows.slice(0, CODE_SEARCH_SHOWN).map(async ({ lot, balance }) => {
+        const variant = await expansionRead(ctx, () => ctx.db.get(lot.variantId));
+        return {
+          lotId: lot._id, variantId: lot.variantId, code: lot.code, productName: variant?.productName, label: variant?.label,
+          expiresAt: lot.expiresAt, expired: lot.expiresAt <= now, onHand: balance.onHand,
+        };
+      })),
+    };
+  },
+});
+
 /**
  * One-time operator command: fills `receivedAt` on lots made before the field existed, from each lot's
  * earliest receipt (`lotArrivalKinds`). Lots with no receipt stay empty and never get the typed-wrong check.
