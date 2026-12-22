@@ -46,9 +46,10 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
   const variants = usePaginatedQuery(api.pos.retail.browse, branchId ? { branchId, search: query } : "skip", { initialNumItems: 24 });
   const add = useMutation(api.pos.retail.add);
   const branchLabel = useId();
-  // Quick counts are the receiver's (commerce/private/stockAuthz); asked only when a product shown needs one.
+  // Quick counts are the receiver's (commerce/private/stockAuthz); asked only when a product shown needs one. A
+  // lot-tracked item is counted lot by lot, which the till can't do, so it gets no button.
   const { capabilities } = useStaffAccess();
-  const askToCount = !!branchId && (capabilities.operations || capabilities.stock === true) && variants.results.some(variant => variant.needsRecount);
+  const askToCount = !!branchId && (capabilities.operations || capabilities.stock === true) && variants.results.some(variant => variant.needsRecount && !variant.lotTracked);
   const stockRoles = useQueryStatus(api.commerce.stock.access, askToCount ? { branchId } : "skip");
   const canCount = stockRoles.data?.receiver === true;
   const [recount, setRecount] = useState<RecountTarget & { attempt: number }>();
@@ -78,7 +79,7 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
       <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
           <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy}
-            onRecount={canCount && variant.needsRecount ? () => setRecount(last => ({ branchId: selected.branchId, branchName: selected.name, variantId: variant.variantId, attempt: (last?.attempt ?? 0) + 1 })) : undefined}
+            onRecount={canCount && variant.needsRecount && !variant.lotTracked ? () => setRecount(last => ({ branchId: selected.branchId, branchName: selected.name, variantId: variant.variantId, attempt: (last?.attempt ?? 0) + 1 })) : undefined}
             add={async (quantity, clientKey, pickupBy, acceptedLocale) =>
             await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, acceptedRange: variant.rangedPrice, acceptedLocale, pickupBy, quantity, clientKey }))} />
         ))}

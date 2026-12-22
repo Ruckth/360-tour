@@ -119,6 +119,17 @@ test("Needs recount at Checkout counts that item, for a person who may count", a
   await expect(page.getByRole("button", { name: `Needs recount: ${name}` })).toHaveCount(0);
 });
 
+test("Checkout offers no count for a lot-tracked item, which is counted lot by lot", async ({ page }) => {
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/checkout", as: "receiver", scenario: "lot-recount" })}`);
+  const search = page.getByRole("searchbox", { name: "Find a product" });
+  // An item counted as one number gets its button first, so the person's count right is known.
+  await search.fill("sunscreen");
+  await expect(page.getByRole("button", { name: /^Needs recount: / }).first()).toBeVisible();
+  await search.fill("jasmine");
+  await expect(page.locator("form").filter({ hasText: "Jasmine body lotion" })).toContainText("Needs recount");
+  await expect(page.getByRole("button", { name: /^Needs recount: / })).toHaveCount(0);
+});
+
 test("Checkout offers no count to a person who may not", async ({ page }) => {
   await open(page, "/admin/checkout", "requester");
   await page.getByRole("searchbox", { name: "Find a product" }).fill("sunscreen");
