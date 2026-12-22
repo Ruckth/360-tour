@@ -10,6 +10,8 @@ import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
 import { activeAtBranch, activeLeads, readStockAccess, requireStockAccess } from './stockAccess';
 import { expansionError, readBinPositions, readsTracking, stockItemLabel, stockText as lotText } from './stockAvailability';
+import { barcodeForms, normalizeBarcode } from '../../shared/commerce/barcode';
+import { liveBarcodeHolders } from './stockBarcode';
 import { findStockSku } from './stockCatalog';
 import {
   changeTotals, COUNT_LINE_CAP, countLineBase, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem,
@@ -387,36 +389,44 @@ export async function readCountItemLines(ctx: QueryCtx, actor: StaffActor, args:
 }
 
 /**
- * Scan or type a code: the barcode copied onto the round's lines first, then the catalogue SKU. A match
- * says whether the item is counted by lot (`lots`); the sheet reads its lines with `readCountItemLines`.
+ * Scan or type a code: the barcode copied onto the round's lines and the catalogue's (added since the round started),
+ * else the catalogue SKU. A match says whether the item is counted by lot (`lots`); the sheet reads its lines with
+ * `readCountItemLines`. Several items with one code come back to choose from. Nothing about quantities: blind stays blind.
  */
 export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; code: string;
 }) {
   await requireCountAccess(ctx, actor, args.branchId, 'canRead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
-  const code = args.code.trim();
+  const code = normalizeBarcode(args.code);
   if (!code || code.length > 100) stockError('INVALID_STOCK_TEXT', 'Enter a barcode or SKU of up to 100 characters.');
-  const byBarcode = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_barcode', q =>
-    q.eq('sessionId', session._id).eq('barcode', code)).take(101));
-  if (byBarcode.length) {
-    const groups = new Map<Id<'productVariants'>, { variantId: Id<'productVariants'>; label: string; lineIds: Id<'stockCountLines'>[]; lots: boolean }>();
-    for (const line of byBarcode) {
-      const group = groups.get(line.variantId) ?? { variantId: line.variantId, label: line.label, lineIds: [], lots: false };
-      group.lineIds.push(line._id);
-      group.lots ||= Boolean(line.lotId || line.foundLot);
-      groups.set(line.variantId, group);
-    }
-    const options = [...groups.values()];
-    return options.length === 1 ? { kind: 'match' as const, ...options[0] } : { kind: 'choose' as const, options };
+  const byBarcode = (await Promise.all(barcodeForms(code).map(form => stockRead(ctx, () => ctx.db.query('stockCountLines')
+    .withIndex('by_sessionId_and_barcode', q => q.eq('sessionId', session._id).eq('barcode', form)).take(101))))).flat();
+  type Option = { variantId: Id<'productVariants'>; label: string; lineIds: Id<'stockCountLines'>[]; lots: boolean; inCount: boolean };
+  const groups = new Map<Id<'productVariants'>, Option>();
+  const add = (variantId: Id<'productVariants'>, label: string, lines: Line[]) => {
+    const group = groups.get(variantId) ?? { variantId, label, lineIds: [], lots: false, inCount: false };
+    group.lineIds.push(...lines.map(line => line._id));
+    group.lots ||= lines.some(line => Boolean(line.lotId || line.foundLot));
+    group.inCount ||= lines.length > 0;
+    groups.set(variantId, group);
+  };
+  const addVariant = async (variant: Doc<'productVariants'>) => {
+    if (groups.has(variant._id)) return;
+    const lines = await countLinesForItem(ctx, session._id, variant._id);
+    add(variant._id, lines[0]?.label ?? await stockItemLabel(ctx, variant), lines);
+  };
+  for (const line of byBarcode) add(line.variantId, line.label, [line]);
+  for (const { variant } of await liveBarcodeHolders(ctx, code)) await addVariant(variant);
+  if (!groups.size) {
+    const variant = await findStockSku(ctx, code);
+    if (variant) await addVariant(variant);
   }
-  const variant = await findStockSku(ctx, code);
-  if (!variant) return { kind: 'none' as const };
-  const lines = await countLinesForItem(ctx, session._id, variant._id);
-  const label = lines[0]?.label ?? await stockItemLabel(ctx, variant);
-  return lines.length
-    ? { kind: 'match' as const, variantId: variant._id, label, lineIds: lines.map(line => line._id), lots: lines.some(line => Boolean(line.lotId || line.foundLot)) }
-    : { kind: 'notInCount' as const, variantId: variant._id, label };
+  const options = [...groups.values()];
+  if (!options.length) return { kind: 'none' as const };
+  if (options.length > 1) return { kind: 'choose' as const, options };
+  const [{ inCount, ...only }] = options;
+  return inCount ? { kind: 'match' as const, ...only } : { kind: 'notInCount' as const, variantId: only.variantId, label: only.label };
 }
 
 export async function previewCountRound(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, scope: CountScopeInput) {

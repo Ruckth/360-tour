@@ -1,6 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { budgetPage } from '../../lib/readBudget';
+import { looksLikeBarcode } from '../../shared/commerce/barcode';
+import { liveBarcodeHolders } from './stockBarcode';
 import { stockError, stockRead, stockText } from './stockLedger';
 import type { stockPage } from './stockOperations';
 
@@ -90,7 +92,8 @@ export function stockSearchTerm(value: string | undefined) {
 }
 
 /**
- * Active stock items, a page at a time: the exact SKU match first, else the name/SKU search, else the active catalog.
+ * Active stock items, a page at a time: the exact SKU match first, else the items with that barcode, else the
+ * name/SKU search, else the active catalog.
  * Balances and Compare branches page items the same way.
  */
 export async function activeStockVariants(ctx: QueryCtx, term: string | undefined, options: ReturnType<typeof stockPage>) {
@@ -99,6 +102,13 @@ export async function activeStockVariants(ctx: QueryCtx, term: string | undefine
   if (match && product?.status === 'active') {
     const page = options.cursor ? [] : [{ ...match, productName: product.name, productStatus: product.status }];
     return { page, isDone: true, continueCursor: '' };
+  }
+  if (!match && term && looksLikeBarcode(term)) {
+    const holders = await liveBarcodeHolders(ctx, term);
+    if (holders.length) {
+      const page = options.cursor ? [] : holders.map(({ variant, product: owner }) => ({ ...variant, productName: owner.name, productStatus: owner.status }));
+      return { page, isDone: true, continueCursor: '' };
+    }
   }
   const result = budgetPage(ctx, term
     ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>

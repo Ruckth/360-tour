@@ -21,6 +21,8 @@ import {
   type StockPermission,
 } from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
+import { barcodeForms, BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode } from '../shared/commerce/barcode';
+import { duplicateBarcode, findVariantsByBarcode, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
 import { activeStockVariants, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
@@ -550,11 +552,6 @@ export const resolveReport = staffMutation({
   },
 });
 
-async function requireProductEditor(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
-  await requireStockAccess(ctx, actor, branchId, 'lead');
-  if (!actor.capabilities.operations) stockError('STOCK_CATALOG_FORBIDDEN', 'Product editing requires operations access.');
-}
-
 export const listCategories = staffQuery({
   capability: 'checkout', scope: selected,
   args: branchIdArg,
@@ -585,6 +582,13 @@ export const listProducts = staffQuery({
       const product = match && await stockRead(ctx, () => ctx.db.get(match.productId));
       if (product && (!status || product.status === status)) {
         return await withProductCategories(ctx, { page: options.cursor ? [] : [product], isDone: true, continueCursor: '' });
+      }
+      const coded = !match && looksLikeBarcode(term) ? await findVariantsByBarcode(ctx, term) : [];
+      if (coded.length) {
+        const ids = [...new Set(coded.map(variant => variant.productId))];
+        const found = (await Promise.all(ids.map(id => stockRead(ctx, () => ctx.db.get(id)))))
+          .filter(row => row !== null).filter(row => (status ? row.status === status : row.status !== 'archived'));
+        if (found.length) return await withProductCategories(ctx, { page: options.cursor ? [] : found, isDone: true, continueCursor: '' });
       }
     }
     const result = budgetPage(ctx, term
@@ -792,12 +796,14 @@ export const productHistory = staffQuery({
 
 const productVariantInput = v.object({
   variantId: v.optional(v.id('productVariants')), label: v.string(), sku: v.optional(v.string()),
+  /** Missing keeps the saved barcode (older clients); null or empty clears it. */
+  barcode: v.optional(v.union(v.string(), v.null())),
   stockUnit: v.optional(v.union(v.string(), v.null())), purchasePack: v.optional(v.union(purchasePack, v.null())),
   price: v.number(), rangedPrice: v.optional(rangedPriceValidator), status: v.optional(catalogueStatus),
 });
 
 type ProductEdit = Pick<Doc<'products'>, 'categoryId' | 'name' | 'status' | 'vatProfile' | 'minPrice' | 'maxPrice' | 'variantCount'>;
-type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'price' | 'status' | 'rangedPrice' | 'stockUnit' | 'purchasePack'>;
+type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'barcode' | 'price' | 'status' | 'rangedPrice' | 'stockUnit' | 'purchasePack'>;
 
 async function queueVariantSearchRefresh(ctx: MutationCtx, productId: Id<'products'>) {
   await ctx.scheduler.runAfter(0, internal.commerce.stock.backfillVariantSearch, {
@@ -831,6 +837,7 @@ export const saveProduct = staffMutation({
           normalizeStockSku(row.sku ?? '') !== normalizeStockSku(old.sku ?? '') ||
           (row.stockUnit !== undefined && (row.stockUnit ?? undefined) !== old.stockUnit) ||
           (row.purchasePack !== undefined && (row.purchasePack?.size !== old.purchasePack?.size || row.purchasePack?.label !== old.purchasePack?.label)) ||
+          (row.barcode !== undefined && normalizeBarcode(row.barcode) !== normalizeBarcode(old.barcode)) ||
           !sameRangedPrice(row.rangedPrice, old.rangedPrice) || row.price !== old.price || (row.status ?? old.status) !== old.status;
       });
       if (editedVariant) stockError('STOCK_PRODUCT_LIMIT', 'This imported product has over 50 variants. Save the product details without changing its variants.');
@@ -873,8 +880,14 @@ export const saveProduct = staffMutation({
       // Missing fields from older clients preserve the setting. Explicit null clears it.
       const stockUnit = inputVariant.stockUnit === undefined ? oldVariant?.stockUnit : stockText(inputVariant.stockUnit ?? undefined, 'Stock unit', 24);
       const pack = inputVariant.purchasePack === undefined ? oldVariant?.purchasePack : inputVariant.purchasePack;
+      // An unchanged barcode is left exactly as stored, so an old untidy or shared one never blocks another edit.
+      let barcode = oldVariant?.barcode;
+      if (inputVariant.barcode !== undefined && normalizeBarcode(inputVariant.barcode) !== normalizeBarcode(barcode)) {
+        barcode = normalizeBarcode(inputVariant.barcode) || undefined;
+        if ((barcode?.length ?? 0) > BARCODE_MAX_LENGTH) stockError('INVALID_STOCK_TEXT', `Barcode must contain at most ${BARCODE_MAX_LENGTH} characters.`);
+      }
       const fields: VariantEdit = {
-        label, sku, price, status, rangedPrice, stockUnit,
+        label, sku, barcode, price, status, rangedPrice, stockUnit,
         purchasePack: pack ? {
           label: stockText(pack.label, 'Purchase pack', 40, true)!,
           size: stockQuantity(pack.size, 'Units per pack', 2, PURCHASING_MAX_QUANTITY),
@@ -884,12 +897,22 @@ export const saveProduct = staffMutation({
     }
     for (const oldVariant of oldVariants) {
       if (!seen.has(oldVariant._id)) variants.push({ fields: {
-        label: oldVariant.label, sku: oldVariant.sku, price: oldVariant.price, rangedPrice: oldVariant.rangedPrice, status: oldVariant.status,
+        label: oldVariant.label, sku: oldVariant.sku, barcode: oldVariant.barcode, price: oldVariant.price, rangedPrice: oldVariant.rangedPrice, status: oldVariant.status,
       }, oldVariant });
     }
     if (variants.length > STOCK_LINE_LIMIT) stockError('STOCK_PRODUCT_LIMIT', 'Products can have at most 50 variants.');
     const skuKeys = variants.map(row => normalizeStockSku(row.fields.sku ?? '')).filter(Boolean);
     if (new Set(skuKeys).size !== skuKeys.length) stockError('DUPLICATE_STOCK_SKU', 'Use different SKUs for each variant.');
+    // A barcode names one item in use. Only a barcode this save changes, or brings back, is checked (like a SKU).
+    const coded = variants.filter(row => row.fields.status !== 'archived' && normalizeBarcode(row.fields.barcode));
+    const ownVariants = new Set(byId.keys());
+    for (const row of coded) {
+      const barcode = normalizeBarcode(row.fields.barcode);
+      if (row.oldVariant && row.oldVariant.status !== 'archived' && normalizeBarcode(row.oldVariant.barcode) === barcode) continue;
+      const twin = coded.find(other => other !== row && barcodeForms(barcode).includes(normalizeBarcode(other.fields.barcode)));
+      if (twin) duplicateBarcode(barcode, `${input.name.trim()} · ${twin.fields.label}`);
+      await requireFreeBarcode(ctx, barcode, ownVariants);
+    }
     const activeVariants = variants.filter(row => row.fields.status === 'active');
     if (new Set(activeVariants.map(row => normalizeStockSku(row.fields.label))).size !== activeVariants.length) {
       stockError('DUPLICATE_STOCK_VARIANT', 'Use different labels for active variants.');
@@ -915,7 +938,7 @@ export const saveProduct = staffMutation({
       });
     }
     for (const [index, { fields: variant, oldVariant }] of variants.entries()) {
-      const search = stockSearchFields(fields, { ...variant, barcode: oldVariant?.barcode });
+      const search = stockSearchFields(fields, variant);
       const variantId = oldVariant?._id ?? await ctx.db.insert('productVariants',
         { ...variant, ...search, productId, optionValueIds: [], revision: 1 });
       const change = changes[index];
