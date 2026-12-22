@@ -1879,7 +1879,8 @@
           "belowZeroInfo": "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
           "aboutValue": "About stock value",
           "aboutNeedsCost": "About items needing a cost",
-          "aboutBelowZero": "About items below zero"
+          "aboutBelowZero": "About items below zero",
+          "valueSoFar": "Stock value so far"
         },
         "partial": {
           "title": "Totals are incomplete",
@@ -1916,7 +1917,7 @@
           }
         },
         "needsCost": {
-          "intro": "Units with an estimated or missing cost, and under moving average estimates already used up or returned that still count in the average. Enter what they cost; units already sold keep the cost they left at.",
+          "intro": "Enter what these units cost. Sold units keep their old cost.",
           "loading": "Loading costs to enter",
           "moreOnPage": "Nothing to enter on this page. Load more to keep looking.",
           "allDone": "Every unit in stock has a cost.",
@@ -1941,7 +1942,9 @@
             "supplier_return": "Supplier return",
             "transfer_out": "Transfer out",
             "transfer_in": "Transfer in"
-          }
+          },
+          "aboutIntro": "About costs to enter",
+          "introInfo": "Units with an estimated or missing cost. Under weighted average, also estimates already used up or returned that still count in the average."
         },
         "sheet": {
           "title": "Enter cost",
@@ -1976,7 +1979,15 @@
           "alreadyEntered": "This cost was already entered. The list has updated.",
           "saved": "Cost entered for {quantity} of {item}.",
           "reasonChips": "Quick reasons",
-          "close": "Close"
+          "close": "Close",
+          "submitCost": "Save {cost}",
+          "submitNext": "Save {cost} and next",
+          "submitNextEmpty": "Save and next",
+          "skipped": "{count, plural, one {Skipped # row: it already had a cost.} other {Skipped # rows: they already had a cost.}}"
+        },
+        "figures": {
+          "incomplete": "Not complete yet",
+          "notFinal": "Not final, some costs are missing or estimated"
         }
       },
       "costQuality": {
@@ -1994,8 +2005,8 @@
         },
         "aboutReport": "About margins",
         "toDate": "{date}, through today",
-        "intro": "Retail sales at this branch: products sold at checkout, not services, packages or room bills. Revenue is after discounts and excludes VAT. Returns count in the month they were made.",
-        "introAll": "Retail sales at all branches, each item's branches added together: products sold at checkout, not services, packages or room bills. Revenue is after discounts and excludes VAT. Returns count in the month they were made.",
+        "intro": "Checkout product sales, ex-VAT, net of discounts and returns.",
+        "introAll": "Checkout product sales at all branches, ex-VAT, net of discounts and returns.",
         "loading": "Loading margins",
         "notStarted": "Margins appear once valuation has started.",
         "revenue": "Revenue",
@@ -2038,7 +2049,7 @@
       "losses": {
         "month": "Month",
         "aboutReport": "About losses",
-        "intro": "Stock written off, adjusted down, counted short or lost in transit, by reason. Stock found (counted over or added back) is shown apart, and net loss is lost minus found. Sales, service use and supplier returns are not losses.",
+        "intro": "Write-offs, shortages and adjustments by reason. Net loss = lost − found.",
         "loading": "Loading losses",
         "notStarted": "Losses appear once valuation has started.",
         "lost": "Lost",
@@ -2145,6 +2156,45 @@
       "words": {
         "unit": "{count, plural, one {unit} other {units}}",
         "per": "{price} per {unit}"
+      },
+      "activity": {
+        "correct": "Correct",
+        "correctRow": "Correct {item}",
+        "putBack": "Put back {count, number}",
+        "takeOut": "Take out {count, number}",
+        "takeOutBelowZero": "Take out {count, number}, go below zero",
+        "belowZeroConfirm": "I counted the shelf. Post below zero and recount later.",
+        "staffPlaceholder": "Part of a name or email",
+        "looking": "Looking through older movements",
+        "notYet": "No matches in the newest movements yet.",
+        "keepLooking": "Keep looking",
+        "reportsIntro": "Flagged movements awaiting lead review.",
+        "openTransfer": "Open transfer",
+        "openLots": "Open lots",
+        "elsewhere": {
+          "count": "To fix a count, recount the item.",
+          "receipt": "Correct this on its supplier receipt.",
+          "transfer": "Correct this on its transfer.",
+          "appointment": "Correct this on its appointment.",
+          "sale": "Correct this with a return on its sales receipt.",
+          "lots": "Correct this from the item’s lots.",
+          "correction": "This is a correction. To change stock again, adjust or count the item in Balances.",
+          "corrected": "Already corrected in full."
+        }
+      },
+      "products": {
+        "more": "More",
+        "moreHint": "category, VAT, units, price range, variants",
+        "variantsHint": "Archive old variants to keep their history.",
+        "archiveBody": "Hides from new orders; open orders stay receivable.",
+        "archiveHeld": "Some units are held for customers.",
+        "archiveElsewhere": "It may still have stock or open orders at another branch, or be on its way between branches.",
+        "history": {
+          "stockUnit": "Stock unit",
+          "purchasePack": "Purchase pack",
+          "rangedPrice": "Price range",
+          "termsChanged": "terms changed"
+        }
       }
     },
     "calendar": {

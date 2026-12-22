@@ -25,7 +25,7 @@ type Losses = Extract<FunctionReturnType<typeof api.commerce.stockMargins.losses
 type LossRow = Losses["rows"][number];
 
 /** Months the picker offers: this one and the eleven before it. */
-const MONTHS_SHOWN = 12;
+export const LOSS_MONTHS_SHOWN = 12;
 /** Reason codes the app writes on adjustments, counts and corrections; anything else is a person's own words, shown as typed. */
 const KNOWN_REASONS = new Set<string>([
   ...ADJUST_REMOVE_REASONS.map((reason) => reason.code), ...ADJUST_ADD_REASONS.map((reason) => reason.code),
@@ -55,7 +55,7 @@ export function StockLossesView({ scope, month: picked, onMonthChange, onShowNee
   const monthLabel = (value: string) => formatMonthSpan(value, value, locale);
   const current = useResortBusinessDate().slice(0, 7);
   const month = picked ?? current;
-  const months = Array.from({ length: MONTHS_SHOWN }, (_, back) => shiftMonth(current, -back));
+  const months = Array.from({ length: LOSS_MONTHS_SHOWN }, (_, back) => shiftMonth(current, -back));
   const data = useQuery(api.commerce.stockMargins.losses, { ...scope, month });
 
   return (

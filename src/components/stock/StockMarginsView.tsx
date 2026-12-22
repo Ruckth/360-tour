@@ -27,7 +27,7 @@ export type Period = "thisMonth" | "lastMonth" | "last3" | "last12";
 type Months = { from: string; to: string };
 type Notify = (message: string, tone: "success" | "danger") => void;
 
-const PERIODS: readonly Period[] = ["thisMonth", "lastMonth", "last3", "last12"];
+export const PERIODS: readonly Period[] = ["thisMonth", "lastMonth", "last3", "last12"];
 
 /** The whole Bangkok months a period covers: this month and the ones before it (to date), or last month alone. */
 function periodMonths(period: Period, month: string): Months {

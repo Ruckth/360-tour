@@ -524,10 +524,10 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
   const firstPage = await manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: null },
   });
-  expect(firstPage).toMatchObject({ page: [], isDone: false });
+  expect(firstPage).toMatchObject({ page: [{ _id: rows.legacyActor }] });
   await expect(manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: firstPage.continueCursor },
-  })).resolves.toMatchObject({ page: [{ _id: rows.legacyActor }] });
+  })).resolves.toMatchObject({ page: [], isDone: true });
   const blank = await manager.query(stock.listActivity, { branchId, actor: ' ', reasonCode: '', paginationOpts });
   expect(blank.page.map(row => row.actorLabel)).toEqual(['Kamon@example.com', 'KAMON@example.com', 'Staff member']);
   expect(JSON.stringify(blank)).not.toContain(token);

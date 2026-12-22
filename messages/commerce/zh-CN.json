@@ -1879,7 +1879,8 @@
           "belowZeroInfo": "已售出或使用的数量超过库存记录的商品。其成本将取自下一次到货。",
           "aboutValue": "关于库存价值",
           "aboutNeedsCost": "关于需要成本的商品",
-          "aboutBelowZero": "关于库存为负的商品"
+          "aboutBelowZero": "关于库存为负的商品",
+          "valueSoFar": "目前已计算的库存价值"
         },
         "partial": {
           "title": "合计不完整",
@@ -1916,7 +1917,7 @@
           }
         },
         "needsCost": {
-          "intro": "成本为估算或缺失的库存单位；在加权平均法下，还包括已用完或已退回但仍计入平均值的估算。请录入其实际成本；已售出的单位保持出库时的成本。",
+          "intro": "录入这些库存单位的成本。已售出的保留原成本。",
           "loading": "正在加载待录入的成本",
           "moreOnPage": "本页没有需要录入的项目。请加载更多继续查找。",
           "allDone": "库存中的每个单位都有成本。",
@@ -1941,7 +1942,9 @@
             "supplier_return": "退供应商",
             "transfer_out": "调出",
             "transfer_in": "调入"
-          }
+          },
+          "aboutIntro": "关于待录入的成本",
+          "introInfo": "成本为估算或缺失的库存单位。在加权平均法下，还包括已用完或已退回但仍计入平均值的估算。"
         },
         "sheet": {
           "title": "录入成本",
@@ -1976,7 +1979,15 @@
           "alreadyEntered": "该成本已录入，列表已更新。",
           "saved": "已为 {item} 的 {quantity} 录入成本。",
           "reasonChips": "常用原因",
-          "close": "关闭"
+          "close": "关闭",
+          "submitCost": "保存 {cost}",
+          "submitNext": "保存 {cost} 并继续",
+          "submitNextEmpty": "保存并继续",
+          "skipped": "{count, plural, other {已跳过 # 行：成本已录入。}}"
+        },
+        "figures": {
+          "incomplete": "尚未完整",
+          "notFinal": "非最终值，部分成本缺失或为估算"
         }
       },
       "costQuality": {
@@ -1994,8 +2005,8 @@
         },
         "aboutReport": "关于毛利",
         "toDate": "{date}（截至今天）",
-        "intro": "仅本门店的零售：收银时售出的商品，不含服务、套餐和挂房账。收入为折扣后、不含增值税的金额。退货计入退货当月。",
-        "introAll": "所有门店的零售（每件商品各门店合计）：收银时售出的商品，不含服务、套餐和挂房账。收入为折扣后、不含增值税的金额。退货计入退货当月。",
+        "intro": "收银商品销售额，不含增值税，已扣除折扣和退货。",
+        "introAll": "所有门店的收银商品销售额，不含增值税，已扣除折扣和退货。",
         "loading": "正在加载毛利",
         "notStarted": "开始库存计价后即可查看毛利。",
         "revenue": "收入",
@@ -2038,7 +2049,7 @@
       "losses": {
         "month": "月份",
         "aboutReport": "关于损耗",
-        "intro": "按原因列出报废、下调、盘亏和运输途中丢失的库存。找回的库存（盘盈或加回）单独显示，净损耗为损耗减去找回。销售、服务耗用和退给供应商不算损耗。",
+        "intro": "按原因列出报废、短缺和调整。净损耗 = 损耗 − 找回。",
         "loading": "正在加载损耗",
         "notStarted": "开始库存计价后即可查看损耗。",
         "lost": "损耗",
@@ -2145,6 +2156,45 @@
       "words": {
         "unit": "{count, plural, other {件}}",
         "per": "每{unit} {price}"
+      },
+      "activity": {
+        "correct": "更正",
+        "correctRow": "更正 {item}",
+        "putBack": "退回库存 {count, number}",
+        "takeOut": "从库存扣除 {count, number}",
+        "takeOutBelowZero": "扣除 {count, number}，库存低于零",
+        "belowZeroConfirm": "我已清点货架。先按低于零入账，稍后重新盘点。",
+        "staffPlaceholder": "姓名或邮箱的一部分",
+        "looking": "正在查找更早的库存变动",
+        "notYet": "最近的库存变动中暂无匹配。",
+        "keepLooking": "继续查找",
+        "reportsIntro": "已标记、等待库存主管审核的变动。",
+        "openTransfer": "打开调拨单",
+        "openLots": "打开批次",
+        "elsewhere": {
+          "count": "要更正盘点，请重新清点该商品。",
+          "receipt": "请在供应商收货单上更正。",
+          "transfer": "请在调拨单上更正。",
+          "appointment": "请在预约上更正。",
+          "sale": "请在销售小票上通过退货更正。",
+          "lots": "请在该商品的批次中更正。",
+          "correction": "这是一笔更正。如需再次更改库存，请在库存页调整或盘点该商品。",
+          "corrected": "已全部更正。"
+        }
+      },
+      "products": {
+        "more": "更多",
+        "moreHint": "类别、增值税、单位、价格区间、规格",
+        "variantsHint": "归档旧规格以保留其历史记录。",
+        "archiveBody": "不再出现在新订单中；未完成的订单仍可收货。",
+        "archiveHeld": "部分数量已为顾客预留。",
+        "archiveElsewhere": "其他分店可能仍有库存或未完成订单，或正在分店间调拨。",
+        "history": {
+          "stockUnit": "库存单位",
+          "purchasePack": "采购包装",
+          "rangedPrice": "价格区间",
+          "termsChanged": "条款已更改"
+        }
       }
     },
     "calendar": {

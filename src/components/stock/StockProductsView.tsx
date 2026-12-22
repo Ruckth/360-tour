@@ -34,6 +34,7 @@ type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
 
 export function StockProductsView() {
   const rangeT = useTranslations("Commerce.range");
+  const t = useTranslations("Commerce.stock.products");
   const { current: branch } = useAdminBranch();
   const confirm = useConfirm();
   const client = useConvex();
@@ -131,28 +132,44 @@ export function StockProductsView() {
     try {
       const args = { branchId: branch.id, productId: product._id };
       const impact = await client.query(api.commerce.stock.productArchiveImpact, args);
-      const confirmed = await confirm({
-        title: `Archive “${product.name}”?`,
-        description: (
-          <>
-            <span className="block">Archived products cannot be added to new purchase requests or orders. Existing issued orders remain receivable.</span>
-            <span className="mt-2 block font-medium">
-              {impact.partialVariants && "First 50 variants: "}
-              {impact.onHand} on hand at {branch.name} · {impact.onOrder} on order
-              {" "}({impact.partialOrders ? "at least " : ""}{impact.openOrders} open {impact.openOrders === 1 ? "order" : "orders"}) · {impact.variantCount} variants
-            </span>
-            {impact.hasStock || impact.partialVariants ? (
-              <ButtonLink href="/admin/stock/balances" variant="link" className="mt-1 px-0">View balances</ButtonLink>
-            ) : null}
-          </>
-        ),
-        confirmLabel: impact.hasStock || impact.partialVariants ? "Archive anyway" : "Archive product",
-        destructive: true,
-        returnFocusTo: () => !archived && opener?.isConnected ? opener : fallbackFocus(),
-      });
-      if (!confirmed) return;
-      await archiveProduct({ ...args, expectedRevision: product.revision });
-      archived = true;
+      let ask = impact;
+      if (impact.inUse === false) {
+        try {
+          await archiveProduct({ ...args, expectedRevision: product.revision, onlyUnused: true });
+          archived = true;
+        } catch (cause) {
+          // Stock, a hold or an order arrived since: ask as for any product in use.
+          if (parseStockError(cause, "").payload?.code !== "STOCK_PRODUCT_IN_USE") throw cause;
+          ask = await client.query(api.commerce.stock.productArchiveImpact, args);
+        }
+      }
+      if (!archived) {
+        const usedHere = ask.hasStock || ask.onOrder !== 0 || ask.openOrders > 0 || ask.hasReservations || ask.partialVariants;
+        const confirmed = await confirm({
+          title: `Archive “${product.name}”?`,
+          description: (
+            <>
+              <span className="block">{t("archiveBody")}</span>
+              <span className="mt-2 block font-medium">
+                {ask.partialVariants && "First 50 variants: "}
+                {ask.onHand} on hand at {branch.name} · {ask.onOrder} on order
+                {" "}({ask.partialOrders ? "at least " : ""}{ask.openOrders} open {ask.openOrders === 1 ? "order" : "orders"}) · {ask.variantCount} variants
+              </span>
+              {ask.hasReservations ? <span className="mt-1 block font-medium">{t("archiveHeld")}</span> : null}
+              {!usedHere ? <span className="mt-1 block font-medium">{t("archiveElsewhere")}</span> : null}
+              {ask.hasStock || ask.partialVariants ? (
+                <ButtonLink href="/admin/stock/balances" variant="link" className="mt-1 px-0">View balances</ButtonLink>
+              ) : null}
+            </>
+          ),
+          confirmLabel: ask.hasStock || ask.partialVariants ? "Archive anyway" : "Archive product",
+          destructive: true,
+          returnFocusTo: () => !archived && opener?.isConnected ? opener : fallbackFocus(),
+        });
+        if (!confirmed) return;
+        await archiveProduct({ ...args, expectedRevision: product.revision });
+        archived = true;
+      }
       focusAfterRowRemoval(opener);
       clear();
       undoProductId.current = product._id;
@@ -448,11 +465,16 @@ const HISTORY_FIELDS: Record<string, string> = {
   name: "Product name", categoryId: "Category", vatProfile: "VAT profile",
   label: "Label", sku: "SKU", price: "Price", status: "Status",
 };
+/** Fields named from messages: `Commerce.stock.products.history`. */
+const NAMED_HISTORY_FIELDS = ["stockUnit", "purchasePack", "rangedPrice"] as const;
+const isNamedField = (field: string): field is (typeof NAMED_HISTORY_FIELDS)[number] => (NAMED_HISTORY_FIELDS as readonly string[]).includes(field);
+const showsInHistory = (field: string) => Object.hasOwn(HISTORY_FIELDS, field) || isNamedField(field);
 
 function formatHistoryValue(field: string, value: unknown, categories: Record<string, string>) {
   if (value == null) return "—";
   if (field === "categoryId") return typeof value === "string" ? categories[value] ?? "Unavailable category" : "Unavailable category";
   if (field === "price" && typeof value === "number") return formatMoney(value);
+  if (field === "purchasePack" && typeof value === "object" && "label" in value && "size" in value) return `${String(value.label)} × ${String(value.size)}`;
   if (field === "vatProfile") return value === "standard" ? "Standard VAT" : "VAT exempt";
   if (field === "status" && typeof value === "string" && Object.hasOwn(CATALOGUE_STATUS_META, value)) {
     return CATALOGUE_STATUS_META[value as CatalogueStatus].label;
@@ -471,7 +493,22 @@ function ProductHistorySheet({
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
+  const t = useTranslations("Commerce.stock.products.history");
+  const rangeT = useTranslations("Commerce.range");
   const detail = useQuery(api.commerce.stock.getProduct, { branchId, productId: product._id });
+  /** A price range shows its deposit too; when only its terms changed, both sides would read the same, so it says that. */
+  function historyValue(entry: (typeof results)[number], field: string, value: unknown) {
+    const show = (shown: unknown) => {
+      if (field === "rangedPrice" && typeof shown === "object" && shown !== null && "minimum" in shown && "maximum" in shown && "deposit" in shown) {
+        return `${formatMoneyRange(Number(shown.minimum), Number(shown.maximum))} · ${rangeT("depositAmount", { amount: formatMoney(Number(shown.deposit)) })}`;
+      }
+      return formatHistoryValue(field, shown, entry.categoryNames);
+    };
+    const after = show(value);
+    if (entry.revisionBefore === 0) return { before: null, after };
+    const before = show(entry.before[field]);
+    return before === after && field === "rangedPrice" ? { before: null, after: `${after} · ${t("termsChanged")}` } : { before, after };
+  }
   const [selectedVariantId, setSelectedVariantId] = useState<string>("all");
 
   const { results, status, loadMore } = usePaginatedQuery(
@@ -532,17 +569,20 @@ function ProductHistorySheet({
                       {staffDateTime(entry.recordedAt)}
                     </time>
                   </div>
-                  {Object.keys(entry.after).some(field => HISTORY_FIELDS[field]) ? (
+                  {Object.keys(entry.after).some(showsInHistory) ? (
                     <dl className="grid gap-1 rounded-md bg-muted/40 p-2.5">
-                      {Object.entries(entry.after).filter(([field]) => HISTORY_FIELDS[field]).map(([field, value]) => (
-                        <div key={field} className="flex flex-wrap gap-1.5">
-                          <dt className="font-medium">{HISTORY_FIELDS[field]}</dt>
-                          <dd className="text-muted-foreground">
-                            {entry.revisionBefore !== 0 && `${formatHistoryValue(field, entry.before[field], entry.categoryNames)} → `}
-                            <span className="text-foreground">{formatHistoryValue(field, value, entry.categoryNames)}</span>
-                          </dd>
-                        </div>
-                      ))}
+                      {Object.entries(entry.after).filter(([field]) => showsInHistory(field)).map(([field, value]) => {
+                        const shown = historyValue(entry, field, value);
+                        return (
+                          <div key={field} className="flex flex-wrap gap-1.5">
+                            <dt className="font-medium">{isNamedField(field) ? t(field) : HISTORY_FIELDS[field]}</dt>
+                            <dd className="text-muted-foreground wrap-anywhere">
+                              {shown.before !== null && `${shown.before} → `}
+                              <span className="text-foreground">{shown.after}</span>
+                            </dd>
+                          </div>
+                        );
+                      })}
                     </dl>
                   ) : <p className="text-muted-foreground">Variants updated</p>}
                 </li>

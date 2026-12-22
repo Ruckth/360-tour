@@ -2,7 +2,8 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { AlertTriangle, CheckCircle2, ExternalLink, Flag, RotateCcw } from "lucide-react";
+import { CheckCircle2, ExternalLink, Flag, RotateCcw } from "lucide-react";
+import { useTranslations } from "use-intl";
 import { useRef, useState, type FormEvent } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
@@ -28,10 +29,29 @@ import {
 } from "./stock-format";
 import { formatStockCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import type { StockMovementKind } from "./stock-types";
+import { withSearch } from "@/platform/href";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type StockAccessResult = FunctionReturnType<typeof api.commerce.stock.access>;
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
+
+const TRANSFER_KINDS: ReadonlySet<StockMovementKind> = new Set(["transfer_out", "transfer_in", "transfer_short"]);
+const SALE_KINDS: ReadonlySet<StockMovementKind> = new Set(["sale", "room_bill", "taken_back"]);
+
+type MovementDetail = FunctionReturnType<typeof api.commerce.stock.getMovement>;
+
+/** Where a lead corrects a movement this sheet can't: a key of `Commerce.stock.activity.elsewhere`. */
+function correctElsewhere(detail: MovementDetail) {
+  if (detail.correctableKind) return detail.delta === 0 ? null : "corrected";
+  if (detail.receiptId) return "receipt";
+  if (detail.kind === "count") return "count";
+  if (TRANSFER_KINDS.has(detail.kind)) return "transfer";
+  if (serviceUseAppointment(detail)) return "appointment";
+  if (SALE_KINDS.has(detail.kind)) return "sale";
+  if (detail.kind === "lot_adjustment") return "lots";
+  return "correction";
+}
 
 export function MovementInspectSheet({
   branchId,
@@ -39,6 +59,7 @@ export function MovementInspectSheet({
   access,
   reportContext,
   returnTo,
+  initialMode = "view",
   onClose,
   onSuccess,
 }: {
@@ -47,9 +68,12 @@ export function MovementInspectSheet({
   access: StockAccessResult;
   reportContext: ProblemReportRow | null;
   returnTo?: string;
+  /** Opens on the correction form (a row's Correct, or an Undo that would go below zero); Cancel then closes the sheet. */
+  initialMode?: "view" | "correct";
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
+  const t = useTranslations("Commerce.stock.activity");
   const detail = useQuery(api.commerce.stock.getMovement, { branchId, movementId });
   const appointmentId = detail ? serviceUseAppointment(detail) : undefined;
   const operationDetail = useQuery(
@@ -80,10 +104,15 @@ export function MovementInspectSheet({
   const reportProblem = useMutation(api.commerce.stock.reportProblem);
   const resolveReport = useMutation(api.commerce.stock.resolveReport);
 
-  const [mode, setMode] = useState<"view" | "correct" | "report" | "resolve">("view");
+  const [chosenMode, setMode] = useState<"view" | "correct" | "report" | "resolve">(access.lead ? initialMode : "view");
+  // Once sent, the form stays until the server's answer arrives, though the movement may already read as corrected.
+  const [sent, setSent] = useState(false);
+  const mode = chosenMode === "correct" && !sent && detail && !detail.canCorrect ? "view" : chosenMode;
 
   // Correction state (preserved on error / reconciliation)
-  const [qtyText, setQtyText] = useState("");
+  const [typedQty, setTypedQty] = useState<string | null>(null);
+  const allUnits = String(reportContext?.requestedQuantity ?? detail?.reversibleQuantity ?? "");
+  const qtyText = typedQty ?? allUnits;
   const [reason, setReason] = useState(reportContext?.reason ?? "");
   const reconciliationReportId = reportContext?.status === "open" ? reportContext._id : null;
   const [physicalCountText, setPhysicalCountText] = useState("");
@@ -104,7 +133,7 @@ export function MovementInspectSheet({
 
   const isDirty =
     (mode === "correct" &&
-      (qtyText.trim() !== "" ||
+      (qtyText.trim() !== allUnits ||
         reason.trim() !== (reportContext?.reason ?? "").trim() ||
         physicalCountText.trim() !== "" ||
         confirmNegative)) ||
@@ -115,6 +144,10 @@ export function MovementInspectSheet({
 
   function cancelSubMode() {
     if (saving) return;
+    if (initialMode === "correct" && mode === "correct") {
+      requestClose();
+      return;
+    }
     if (!isDirty) {
       setMode("view");
       setError("");
@@ -212,6 +245,7 @@ export function MovementInspectSheet({
 
   async function sendCorrection(input: FunctionArgs<typeof api.commerce.stock.postCorrection>) {
     correctionAttempt.current = input;
+    setSent(true);
     setSaving(true);
     try {
       const result = await postCorrection(input);
@@ -228,6 +262,14 @@ export function MovementInspectSheet({
       setError(parsed.message);
       setSaving(false);
     }
+  }
+
+  /** The last button says what posting does: units put back or taken out, and below zero when it would. */
+  function correctionLabel() {
+    if (!preview) return "Post correction";
+    const count = Math.abs(preview.line.delta);
+    if (preview.requiresReconciliation) return t("takeOutBelowZero", { count });
+    return preview.line.delta > 0 ? t("putBack", { count }) : t("takeOut", { count });
   }
 
   async function submitReport(event: FormEvent) {
@@ -286,6 +328,14 @@ export function MovementInspectSheet({
     }
   }
 
+  const elsewhere = access.lead && detail && !detail.canCorrect ? correctElsewhere(detail) : null;
+  const correctOnReceipt = access.lead && detail?.receiptId !== undefined;
+  const transferHref = detail && TRANSFER_KINDS.has(detail.kind) && detail.sourceId
+    ? withSearch("/admin/stock/expansion", new URLSearchParams({
+      view: "transfers", ...(detail.kind === "transfer_in" ? { direction: "destination" } : {}), transferId: detail.sourceId,
+    }))
+    : null;
+
   return (
     <EditorSheet
       open
@@ -310,7 +360,7 @@ export function MovementInspectSheet({
           onCancel={cancelSubMode}
           saving={saving}
           error={error}
-          submitLabel={preview?.requiresReconciliation ? "Confirm negative correction" : "Post correction"}
+          submitLabel={correctionLabel()}
         >
           {isCorrectionStale && preview && reviewedBalance ? (
             <StockStaleBanner
@@ -338,17 +388,10 @@ export function MovementInspectSheet({
               aria-invalid={inlineQtyError || previewError ? true : undefined}
               aria-describedby={inlineQtyError ? "corr-qty-error" : undefined}
               onChange={(event) => {
-                setQtyText(event.target.value);
+                setTypedQty(event.target.value);
                 setOperationKey(createOperationKey("stock-corr"));
               }}
-              placeholder={String(detail.reversibleQuantity)}
             />
-            <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => {
-              setQtyText(String(reportContext?.requestedQuantity ?? detail.reversibleQuantity));
-              setOperationKey(createOperationKey("stock-corr"));
-            }}>
-              {reportContext?.requestedQuantity ? "Use reported quantity" : "Use all reversible units"}
-            </Button>
             <FieldError id="corr-qty-error">{inlineQtyError}</FieldError>
           </div>
 
@@ -369,11 +412,6 @@ export function MovementInspectSheet({
                 Current on hand: <strong>{preview.line.before}</strong> → After correction:{" "}
                 <strong>{preview.line.after}</strong> ({formatSignedDelta(preview.line.delta)})
               </p>
-              {preview.requiresReconciliation ? (
-                <p className="mt-1">
-                  Record the physical shelf count and confirm the negative balance. Posting sets <strong>Needs recount</strong> until a verified count posts.
-                </p>
-              ) : null}
             </Callout>
           ) : null}
 
@@ -390,10 +428,6 @@ export function MovementInspectSheet({
 
           {preview?.requiresReconciliation ? (
             <div className="grid gap-3 rounded-lg border border-amber-300/60 bg-amber-50/60 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
-              <div className="flex items-start gap-2 text-sm font-medium text-amber-900 dark:text-amber-200">
-                <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>Reconciliation evidence required for negative-balance override</span>
-              </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="corr-physical-count">Physical count on shelf</Label>
                 <NumberField
@@ -406,7 +440,7 @@ export function MovementInspectSheet({
                   placeholder="0"
                 />
               </div>
-              <label className="flex items-start gap-2.5 text-sm text-foreground">
+              <label className="flex min-h-11 items-center gap-2.5 text-sm text-foreground">
                 <input
                   type="checkbox"
                   checked={confirmNegative}
@@ -414,11 +448,9 @@ export function MovementInspectSheet({
                     setConfirmNegative(event.target.checked);
                     setOperationKey(createOperationKey("stock-corr"));
                   }}
-                  className="mt-0.5 size-4 accent-foreground"
+                  className="size-4 shrink-0 accent-foreground"
                 />
-                <span>
-                  I verified the physical count and explicitly confirm posting this negative balance (marks item as Needs recount).
-                </span>
+                <span>{t("belowZeroConfirm")}</span>
               </label>
             </div>
           ) : null}
@@ -524,6 +556,7 @@ export function MovementInspectSheet({
               </div>
             </dl>
 
+            {elsewhere ? <p className="text-sm text-muted-foreground">{t(`elsewhere.${elsewhere}`)}</p> : null}
             <div className="flex flex-wrap gap-2">
               {detail.orderId ? (
                 <ButtonLink href={`/admin/receipt/${detail.orderId}`} variant="outline" size="sm">
@@ -541,13 +574,13 @@ export function MovementInspectSheet({
                 <ButtonLink
                   href={`/admin/stock/purchasing/receipts/${detail.receiptId}?${new URLSearchParams({
                     returnTo: reportContext ? "/admin/stock/activity?view=needs-review" : "/admin/stock/activity",
-                    ...(reportContext && access.lead ? { focusMovement: detail.originalMovementId ?? movementId } : {}),
+                    ...(correctOnReceipt ? { focusMovement: detail.originalMovementId ?? movementId } : {}),
                   })}`}
                   variant="outline"
                   size="sm"
                 >
                   <ExternalLink aria-hidden className="size-4" />
-                  {reportContext && access.lead ? "Correct on receipt" : "Open supplier receipt"}
+                  {correctOnReceipt ? "Correct on receipt" : "Open supplier receipt"}
                 </ButtonLink>
               ) : null}
               {detail.kind === "count" ? (
@@ -559,6 +592,10 @@ export function MovementInspectSheet({
                   Recount against today’s balance
                 </ButtonLink>
               ) : null}
+              {transferHref ? <ButtonLink href={transferHref} variant="outline" size="sm"><ExternalLink aria-hidden className="size-4" />{t("openTransfer")}</ButtonLink> : null}
+              {detail.kind === "lot_adjustment" ? (
+                <ButtonLink href={stockLotHref(detail.variantId, returnTo)} variant="outline" size="sm"><ExternalLink aria-hidden className="size-4" />{t("openLots")}</ButtonLink>
+              ) : null}
               {detail.canCorrect ? (
                 <Button
                   type="button"
@@ -566,11 +603,12 @@ export function MovementInspectSheet({
                   onClick={() => {
                     correctionAttempt.current = null;
                     setOperationKey(createOperationKey("stock-corr"));
-                    setQtyText("");
+                    setTypedQty(null);
                     setPhysicalCountText("");
                     setConfirmNegative(false);
                     setReviewedBalance(null);
                     setError("");
+                    setSent(false);
                     setMode("correct");
                   }}
                 >

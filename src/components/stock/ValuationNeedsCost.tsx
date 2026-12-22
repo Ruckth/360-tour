@@ -5,18 +5,21 @@ import type { Id } from "convex/_generated/dataModel";
 import { purchaseValue } from "convex/shared/commerce/stock";
 import { MAX_MONEY } from "convex/shared/money";
 import { useTranslations } from "use-intl";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { EditorSheet, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { tabPanelProps } from "@/components/ui/segmented-tabs";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatMoney } from "@/shared/format";
 import { formatPackQuantity, formatStockCost, formatValuationUnitCost, packOf, stockUnitOf } from "./purchase-pack";
+import { extendQueue, nextInQueue } from "./needs-cost-queue";
+import { useStockDirtyGuard } from "./StockFormGuard";
 import { movementReference, parseOptionalSatang, parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useRowDate, useStockWords } from "./stock-words";
 
@@ -24,6 +27,10 @@ type NeedsCostRow = FunctionReturnType<typeof api.commerce.stockValuation.listNe
 export type ValuationScope = { branchId: Id<"branches">; allBranches?: boolean };
 
 const COST_REASONS = ["invoice", "price", "opening"] as const;
+/** Rows left in the queue below which the sheet loads the next page, so Save and next knows what comes next. */
+const LOAD_AHEAD = 3;
+/** Pages in a row it loads that way with nothing to enter on them. */
+const LOAD_AHEAD_PAGES = 5;
 /** The movement kinds Losses already words; the rest are worded here. */
 const LOSS_KINDS: ReadonlySet<string> = new Set(["write_off", "adjust", "count", "lot_adjustment", "transfer_short", "correction"]);
 
@@ -49,6 +56,35 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
     api.commerce.stockValuation.listNeedsCost, scope, { initialNumItems: STOCK_PAGE_SIZE },
   );
   const [active, setActive] = useState<NeedsCostRow | null>(null);
+  const [queue, setQueue] = useState<readonly string[]>([]);
+  const extended = extendQueue(queue, results);
+  if (extended !== queue) setQueue(extended);
+  const upNext = active ? nextInQueue(extended, results, active.layerId) : null;
+
+  // The list moves on while a cost is being saved, so what comes next is read when the save ends.
+  const latest = useRef({ queue: extended, results });
+  useEffect(() => {
+    latest.current = { queue: extended, results };
+  }, [extended, results]);
+
+  const ahead = active ? extended.length - extended.indexOf(active.layerId) - 1 : 0;
+  const emptyPages = useRef({ rows: 0, pages: 0 });
+  useEffect(() => {
+    if (!active || status !== "CanLoadMore" || ahead >= LOAD_AHEAD) return;
+    if (emptyPages.current.rows !== extended.length) emptyPages.current = { rows: extended.length, pages: 0 };
+    if (++emptyPages.current.pages <= LOAD_AHEAD_PAGES) loadMore(STOCK_PAGE_SIZE);
+  }, [active, status, ahead, extended.length, loadMore]);
+
+  /** Moves the sheet to the next row that still needs a cost, saying how many it passed; null when none is left. */
+  function advance(after: NeedsCostRow) {
+    const { next, skipped } = nextInQueue(latest.current.queue, latest.current.results, after.layerId);
+    if (next) setActive(next);
+    return { next, skipped };
+  }
+
+  function context(row: NeedsCostRow) {
+    return [showBranch ? row.branchName : null, source(row), rowDate(row.createdAt)].filter(Boolean).join(" · ");
+  }
 
   /** What a row's units came to be and what they cost: the line under its source and date. */
   function rowState(row: NeedsCostRow) {
@@ -66,7 +102,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
 
   return (
     <div {...tabPanelProps("valuation-view", "needsCost")} className="grid gap-3">
-      <p className="text-sm text-muted-foreground">{t("intro")}</p>
+      <p className="text-sm text-muted-foreground">{t("intro")} <InfoTip label={t("aboutIntro")}>{t("introInfo")}</InfoTip></p>
       <Card className="overflow-hidden">
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label={t("loading")} rows={4} />
@@ -80,7 +116,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                   <span className="text-sm font-medium wrap-anywhere">{row.itemLabel}</span>
                   {row.sku ? <span className="font-mono text-xs text-muted-foreground wrap-anywhere">{row.sku}</span> : null}
                   <span className="text-xs text-muted-foreground wrap-anywhere">
-                    {[showBranch ? row.branchName : null, source(row), rowDate(row.createdAt)].filter(Boolean).join(" · ")}
+                    {context(row)}
                   </span>
                   <span className="text-xs">{rowState(row)}</span>
                 </div>
@@ -95,12 +131,22 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
           <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button>
         </div>
       ) : null}
-      {active ? <EnterCostSheet row={active} onClose={() => setActive(null)} onSaved={onSaved} /> : null}
+      {active ? (
+        <EnterCostSheet row={active} context={context(active)} hasNext={Boolean(upNext?.next)} onAdvance={() => advance(active)}
+          onClose={() => setActive(null)} onSaved={onSaved} />
+      ) : null}
     </div>
   );
 }
 
-function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose: () => void; onSaved: (message: string) => void }) {
+/**
+ * One row's cost. A cost can't be entered twice or taken back, so the button names it. With another row after this one
+ * it saves and opens that one, keeping the reason but never the price.
+ */
+function EnterCostSheet({ row, context, hasNext, onAdvance, onClose, onSaved }: {
+  row: NeedsCostRow; context: string; hasNext: boolean; onAdvance: () => { next: NeedsCostRow | null; skipped: number };
+  onClose: () => void; onSaved: (message: string) => void;
+}) {
   const t = useTranslations("Commerce.stock.valuation.sheet");
   const start = useTranslations("Commerce.stock.valuation.start");
   const flags = useTranslations("Commerce.stock.costQuality");
@@ -111,9 +157,14 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
   const [per, setPer] = useState<"unit" | "pack">(pack ? "pack" : "unit");
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState("");
+  const [keptReason, setKeptReason] = useState("");
+  const [passed, setPassed] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const parsed = parseOptionalSatang(price);
+  const { requestClose } = useStockDirtyGuard(price.trim() !== "" || reason.trim() !== keptReason, onClose, saving);
+  const cost = parsed.ok && parsed.value !== undefined ? formatMoney(parsed.value) : null;
+  const submitLabel = hasNext ? (cost ? t("submitNext", { cost }) : t("submitNextEmpty")) : cost ? t("submitCost", { cost }) : t("submit");
   const perLabel = per === "pack" && pack ? pack.label : unit ?? words.unit(1);
   // The value the server will give these units: per unit, or per pack rounded half up as purchasing does. Under moving
   // average a cost moves the stock's value by the row's share of the average instead (the other way after a return),
@@ -144,19 +195,37 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
     setError("");
     try {
       await enterCost({ branchId: row.branchId, layerId: row.layerId, unitCost: parsed.value, per, reason: reason.trim() });
-      onSaved(t("saved", { quantity: quantity(row.unitCost.quantity), item: row.itemLabel }));
-      onClose();
     } catch (cause) {
       const { message, payload } = parseStockError(cause, t("failed"));
-      setError(payload?.code === "STOCK_COST_NOT_NEEDED" ? t("alreadyEntered") : message);
+      const entered = payload?.code === "STOCK_COST_NOT_NEEDED";
+      // This row got a cost meanwhile: it is skipped like any other, and the price typed for it goes with it.
+      if (!entered || !hasNext || !openNext(1).opened) setError(entered ? t("alreadyEntered") : message);
       setSaving(false);
+      return;
     }
+    const moved = hasNext ? openNext(0) : { opened: false, skipped: 0 };
+    const saved = t("saved", { quantity: quantity(row.unitCost.quantity), item: row.itemLabel });
+    onSaved(moved.opened || !moved.skipped ? saved : `${saved} ${t("skipped", { count: moved.skipped })}`);
+    if (moved.opened) setSaving(false);
+    else onClose();
+  }
+
+  /** Not opened when no row after this one still needs a cost. */
+  function openNext(alreadyPassed: number) {
+    const { next, skipped } = onAdvance();
+    if (!next) return { opened: false, skipped };
+    setPassed(alreadyPassed + skipped);
+    setPer(packOf(next) ? "pack" : "unit");
+    setPrice("");
+    setKeptReason(reason.trim());
+    requestAnimationFrame(() => document.getElementById("enter-cost-price")?.focus());
+    return { opened: true, skipped };
   }
 
   return (
     <EditorSheet
       open
-      onClose={onClose}
+      onClose={requestClose}
       closeLabel={t("close")}
       header={
         <>
@@ -165,9 +234,13 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
         </>
       }
     >
-      <SheetForm onSubmit={submit} onCancel={onClose} saving={saving} error={error} submitLabel={t("submit")} cancelLabel={t("cancel")} savingLabel={t("saving")}
+      <SheetForm onSubmit={submit} onCancel={requestClose} saving={saving} error={error} submitLabel={submitLabel} cancelLabel={t("cancel")} savingLabel={t("saving")}
         footerSummary={preview !== null ? <span className="text-sm">{t("newValue", { value: formatStockCost(preview) })}</span> : undefined}>
-        <p className="text-sm">{inUse}</p>
+        {passed > 0 ? <p role="status" className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">{t("skipped", { count: passed })}</p> : null}
+        <div className="grid gap-1 text-sm">
+          <p className="text-muted-foreground wrap-anywhere">{context}</p>
+          <p>{inUse}</p>
+        </div>
         {pack ? (
           <div className="grid gap-2">
             <span id="enter-cost-per-label" className="text-sm font-medium">{t("per")}</span>

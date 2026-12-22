@@ -70,6 +70,14 @@ function countDb<T extends object>(db: T) {
             return res;
           };
         }
+        // Streams (filtered lists) read row by row.
+        if (prop === Symbol.asyncIterator) {
+          return () => {
+            stats.ranges++;
+            const rows = (value.call(target) as AsyncIterator<unknown>);
+            return { next: async () => { const step = await rows.next(); if (!step.done) record(step.value); return step; } };
+          };
+        }
         return value.bind(target);
       },
     });
@@ -260,7 +268,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           sourceKey: `sale:review:${i}`, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', createdAt: now - 900 + i,
         });
       }
-      return { hotBranchId, coldBranchId, supplierId, variantIds, countSessionId, reviewSessionId };
+      return { hotBranchId, coldBranchId, supplierId, variantIds, unstockedProductId: (await ctx.db.get(variantIds[1]))!.productId, countSessionId, reviewSessionId };
     });
 
     const hotVariantId = setup.variantIds[0];
@@ -352,6 +360,9 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           balances_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, paginationOpts: page }),
           activity_hot: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: page }),
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
+          activity_staff: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, actor: 'nobody', paginationOpts: page }),
+          activity_item_reason: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, kind: 'write_off', reasonCode: 'damaged', paginationOpts: page }),
+          archive_impact: await runProbe(stockEndpoints.productArchiveImpact as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
           orders_open: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'phase', phase: 'open' }, paginationOpts: page }),
           orders_on_order: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'item', variantId: hotVariantId, openOnly: true }, paginationOpts: page }),
           count_lines: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, paginationOpts: page }),

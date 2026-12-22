@@ -1879,7 +1879,8 @@
           "belowZeroInfo": "Artículos con más unidades vendidas o usadas de las registradas en stock. Toman su costo de la próxima entrega.",
           "aboutValue": "Sobre el valor del stock",
           "aboutNeedsCost": "Sobre los artículos que necesitan costo",
-          "aboutBelowZero": "Sobre los artículos por debajo de cero"
+          "aboutBelowZero": "Sobre los artículos por debajo de cero",
+          "valueSoFar": "Valor del stock hasta ahora"
         },
         "partial": {
           "title": "Los totales están incompletos",
@@ -1916,7 +1917,7 @@
           }
         },
         "needsCost": {
-          "intro": "Unidades con costo estimado o sin costo y, con el promedio ponderado, estimaciones ya agotadas o devueltas que aún cuentan en el promedio. Introduce lo que costaron; las unidades ya vendidas conservan el costo con el que salieron.",
+          "intro": "Introduce lo que costaron estas unidades. Las vendidas conservan su costo anterior.",
           "loading": "Cargando costos por ingresar",
           "moreOnPage": "No hay nada que ingresar en esta página. Carga más para seguir buscando.",
           "allDone": "Todas las unidades en stock tienen costo.",
@@ -1941,7 +1942,9 @@
             "supplier_return": "Devolución a proveedor",
             "transfer_out": "Traslado de salida",
             "transfer_in": "Traslado de entrada"
-          }
+          },
+          "aboutIntro": "Sobre los costos por ingresar",
+          "introInfo": "Unidades con costo estimado o sin costo. Con el promedio ponderado, también estimaciones ya agotadas o devueltas que aún cuentan en el promedio."
         },
         "sheet": {
           "title": "Ingresar costo",
@@ -1976,7 +1979,15 @@
           "alreadyEntered": "Este costo ya se ingresó. La lista se actualizó.",
           "saved": "Costo ingresado para {quantity} de {item}.",
           "reasonChips": "Motivos rápidos",
-          "close": "Cerrar"
+          "close": "Cerrar",
+          "submitCost": "Guardar {cost}",
+          "submitNext": "Guardar {cost} y siguiente",
+          "submitNextEmpty": "Guardar y siguiente",
+          "skipped": "{count, plural, one {Se omitió # fila: ya tenía costo.} other {Se omitieron # filas: ya tenían costo.}}"
+        },
+        "figures": {
+          "incomplete": "Aún incompleto",
+          "notFinal": "No definitivo, faltan costos o son estimados"
         }
       },
       "costQuality": {
@@ -1994,8 +2005,8 @@
         },
         "aboutReport": "Acerca de los márgenes",
         "toDate": "{date}, hasta hoy",
-        "intro": "Ventas minoristas de esta sucursal: productos vendidos en caja, no servicios, paquetes ni cargos a habitación. Los ingresos son después de descuentos y sin IVA. Las devoluciones cuentan en el mes en que se hicieron.",
-        "introAll": "Ventas minoristas de todas las sucursales, sumando cada artículo: productos vendidos en caja, no servicios, paquetes ni cargos a habitación. Los ingresos son después de descuentos y sin IVA. Las devoluciones cuentan en el mes en que se hicieron.",
+        "intro": "Ventas de productos en caja, sin IVA, netas de descuentos y devoluciones.",
+        "introAll": "Ventas de productos en caja de todas las sucursales, sin IVA, netas de descuentos y devoluciones.",
         "loading": "Cargando márgenes",
         "notStarted": "Los márgenes aparecen cuando se inicia la valoración.",
         "revenue": "Ingresos",
@@ -2038,7 +2049,7 @@
       "losses": {
         "month": "Mes",
         "aboutReport": "Acerca de las pérdidas",
-        "intro": "Inventario dado de baja, ajustado a la baja, faltante en el conteo o perdido en tránsito, por motivo. El inventario encontrado (sobrante en el conteo o devuelto) se muestra aparte, y la pérdida neta es lo perdido menos lo encontrado. Las ventas, el uso en servicios y las devoluciones a proveedores no son pérdidas.",
+        "intro": "Bajas, faltantes y ajustes por motivo. Pérdida neta = perdido − encontrado.",
         "loading": "Cargando pérdidas",
         "notStarted": "Las pérdidas aparecen cuando se inicia la valoración.",
         "lost": "Perdido",
@@ -2145,6 +2156,45 @@
       "words": {
         "unit": "{count, plural, one {unidad} other {unidades}}",
         "per": "{price} por {unit}"
+      },
+      "activity": {
+        "correct": "Corregir",
+        "correctRow": "Corregir {item}",
+        "putBack": "Devolver {count, number} al stock",
+        "takeOut": "Quitar {count, number} del stock",
+        "takeOutBelowZero": "Quitar {count, number} y quedar bajo cero",
+        "belowZeroConfirm": "He contado el estante. Registrar bajo cero y volver a contar después.",
+        "staffPlaceholder": "Parte de un nombre o correo",
+        "looking": "Buscando en movimientos anteriores",
+        "notYet": "Aún no hay coincidencias en los movimientos más recientes.",
+        "keepLooking": "Seguir buscando",
+        "reportsIntro": "Movimientos señalados que esperan la revisión del responsable.",
+        "openTransfer": "Abrir traslado",
+        "openLots": "Abrir lotes",
+        "elsewhere": {
+          "count": "Para corregir un conteo, vuelva a contar el artículo.",
+          "receipt": "Corrija esto en su recepción del proveedor.",
+          "transfer": "Corrija esto en su traslado.",
+          "appointment": "Corrija esto en su cita.",
+          "sale": "Corrija esto con una devolución en su recibo de venta.",
+          "lots": "Corrija esto en los lotes del artículo.",
+          "correction": "Esto es una corrección. Para volver a cambiar el stock, ajuste o cuente el artículo en Existencias.",
+          "corrected": "Ya corregido por completo."
+        }
+      },
+      "products": {
+        "more": "Más",
+        "moreHint": "categoría, IVA, unidades, rango de precios, variantes",
+        "variantsHint": "Archive las variantes antiguas para conservar su historial.",
+        "archiveBody": "Se oculta en pedidos nuevos; los pedidos abiertos aún se pueden recibir.",
+        "archiveHeld": "Algunas unidades están reservadas para clientes.",
+        "archiveElsewhere": "Puede tener stock o pedidos abiertos en otra sucursal, o estar en camino entre sucursales.",
+        "history": {
+          "stockUnit": "Unidad de stock",
+          "purchasePack": "Paquete de compra",
+          "rangedPrice": "Rango de precios",
+          "termsChanged": "condiciones cambiadas"
+        }
       }
     },
     "calendar": {
