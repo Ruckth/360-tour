@@ -137,7 +137,7 @@ describe("the chat", () => {
     expect(button("Resume the emails waiting after maintenance")).toBeTruthy();
     expect(button("Undo my last change")).toBeTruthy();
     expect(box()).toBeTruthy();
-    expect(text()).toContain("AI can make mistakes. Nothing changes until you confirm, and you can undo it.");
+    expect(text()).toContain("AI can make mistakes. Check the card before you confirm.");
     expect(button("Chats")).toBeTruthy();
     expect(button("New chat")?.disabled).toBe(true);
     expect(button("Tasks")).toBeTruthy();

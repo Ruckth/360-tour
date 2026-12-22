@@ -107,6 +107,7 @@ describe('Ask AI: change the stock cost method', () => {
         { label: 'costMethod', before: { type: 'method', method: 'fifo' }, value: { type: 'method', method: 'average' } },
         { label: 'startsOn', value: { type: 'date', date: '2027-01-01' } },
         { label: 'approvalRef', value: { type: 'text', text: REF } },
+        { label: 'reason', value: { type: 'text', text: args.reason } },
       ],
       undo: { type: 'until', at: JAN },
       typedLabel: 'approvalRef',
@@ -227,6 +228,7 @@ describe('Ask AI: change the stock cost method', () => {
     // Redo (the undo of the undo) puts the same change back with a new merge, after the reference is typed again.
     const redo = await fx.owner.mutation(changes.prepareUndo, { changeId: undo.changeId });
     expect(redo.card).toMatchObject({ typedLabel: 'approvalRef', typedValue: REF });
+    expect(redo.card.rows).toContainEqual({ label: 'reason', value: { type: 'text', text: args.reason } });
     expect((await fx.owner.query(changes.get, { changeId: redo.changeId }))!.typed).toEqual({ labelKey: 'approvalRef', expected: REF, hideHint: true });
     await expect(fx.owner.mutation(changes.confirm, { changeId: redo.changeId })).rejects.toEqual(refusal('typed_mismatch'));
     await expect(fx.owner.mutation(changes.confirm, { changeId: redo.changeId, typed: 'RD-WRONG' })).rejects.toEqual(refusal('typed_mismatch'));
@@ -281,6 +283,21 @@ describe('Ask AI: change the stock cost method', () => {
       await ctx.db.patch(row._id, { stockCosting: { ...row.stockCosting!, changes: [{ ...row.stockCosting!.changes![0], approvalRef: 'RD-OTHER' }] } });
     });
     await expect(fx.owner.mutation(changes.prepareUndo, { changeId: forward.changeId })).rejects.toEqual(refusal('changed_since'));
+  });
+
+  it('keeps a waiting change reachable when the 30-day cutoff falls between prepare and Confirm', async () => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const fx = await setup();
+    const minute = 60_000;
+    vi.setSystemTime(FEB - 30 * DAY_MS - minute);
+    const card = await fx.owner.mutation(changes.prepare, { request: { ...request, args: { ...args, startDate: '2027-02-01' } } });
+    vi.setSystemTime(FEB - 30 * DAY_MS + minute);
+    await fx.owner.mutation(changes.confirm, { changeId: card.changeId, typed: REF });
+    const { threadId } = await chat(fx, ['Undo the cost method change']);
+    vi.setSystemTime(FEB - 1);
+    expect((await fx.owner.query(changes.recent, { paginationOpts: { numItems: 30, cursor: null } })).page).toEqual([]);
+    expect(await fx.owner.query(changes.openPastWindow, {})).toMatchObject([{ _id: card.changeId }]);
+    expect(await aiRecent(fx.t, threadId)).toMatchObject([{ change_id: card.changeId, undo: 'available' }]);
   });
 
   it('a start more than 30 days out stays undoable and listed until it starts, then is refused and drops out', async () => {
@@ -524,6 +541,11 @@ describe('Ask AI: change the stock cost method', () => {
     expect((await audits(fx.t)).map(audit => audit.clientKey)).toEqual([
       `stock-costing-change:${REF}:r0`, expect.stringMatching(/^stock-costing-cancel:/), `stock-costing-change:${REF}:r2`,
     ]);
+    // With the clock frozen, a second cancellation must not replay the previous cancellation's receipt.
+    await fx.t.mutation(internal.commerce.stockValuation.cancelMethodChange, { ownerEmail: OWNER.email, to: 'average', effectiveAt: JAN, approvalRef: REF });
+    expect((await costing(fx.t)).changes).toEqual([]);
+    expect(await pendingMerges(fx.t)).toEqual([]);
+    expect(await audits(fx.t)).toHaveLength(4);
     // Too far ahead for the operator too.
     await expect(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...record, effectiveAt: resortMidnight('2099-01-01'), approvalRef: 'RD-2099' }))
       .rejects.toEqual(refusal('INVALID_EFFECTIVE_DATE'));

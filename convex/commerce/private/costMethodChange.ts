@@ -87,7 +87,7 @@ type WriteOptions = { clientKey: string; origin?: RecordOrigin };
 /**
  * Records an approved method change through the settings audit (input `stockCostMethodChange`) and schedules the merge
  * for its effective date, keeping the job's id on the change so a cancel can stop it. The caller chooses the request
- * key: the operator command keeps `stock-costing-change:<approvalRef>`, Ask AI uses `ask-ai:<changeId>` so an undo then
+ * key: the operator uses `stock-costing-change:<approvalRef>:r<revision>`, Ask AI uses `ask-ai:<changeId>` so an undo then
  * redo with the same reference is a new edit, not a replay. A replayed key returns the earlier receipt and schedules nothing.
  */
 export async function changeCostMethod(ctx: MutationCtx, actor: StaffActor, args: CostChangeArgs, { clientKey, origin }: WriteOptions) {

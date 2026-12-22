@@ -324,7 +324,8 @@ export const cancelMethodChange = internalMutation({
     const actor = await operatorOwner(ctx, ownerEmail);
     // A key per cancel run, so a cancel, a redo and a second cancel of the same change are each their own edit. Running
     // it again once nothing waits is refused (STOCK_COSTING_CHANGE_NOT_PENDING) before any write.
-    const { cancelled } = await cancelCostMethodChange(ctx, actor, { ...ref, approvalRef: ref.approvalRef.trim() }, { clientKey: `stock-costing-cancel:${Date.now()}` });
+    const { revision } = await readCommerceSettings(ctx);
+    const { cancelled } = await cancelCostMethodChange(ctx, actor, { ...ref, approvalRef: ref.approvalRef.trim() }, { clientKey: `stock-costing-cancel:r${revision}` });
     if (cancelled?.origin?.via === 'askAi') await closeUndo(ctx, cancelled.origin.changeId);
     return null;
   },

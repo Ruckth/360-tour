@@ -2230,7 +2230,7 @@
         "back": "Retour",
         "prepare": "Préparer la carte",
         "editing": "Modifier · {title}",
-        "tagCan": "Annulable",
+        "tagCan": "Annulation sous conditions",
         "tagOwner": "Propriétaire"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "Exécuter"
       },
       "rows": {
+        "reason": "Motif",
         "skuKeptBy": "Garde le SKU",
         "variant": "Variante",
         "sku": "Code SKU",
@@ -2478,6 +2479,7 @@
         "showRedo": "Voir le rétablissement"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Trop de variantes partagent ce SKU. Cette modification ne peut pas être annulée.",
         "default": "Ne peut pas être annulé",
         "resume_waiting_email": "Pas d’annulation nécessaire"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "Message pour Demander à l’IA",
         "placeholder": "Demandez avec vos mots, p. ex. « annule ça »",
         "send": "Envoyer",
-        "disclaimer": "L’IA peut se tromper. Rien ne change tant que vous n’avez pas confirmé, et vous pouvez annuler.",
+        "disclaimer": "L’IA peut se tromper. Vérifiez la fiche avant de confirmer.",
         "typing": "Demander à l’IA répond…",
         "empty": {
           "title": "Que faut-il faire ?",

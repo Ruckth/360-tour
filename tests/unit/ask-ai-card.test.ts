@@ -102,6 +102,15 @@ describe("card states", () => {
     expect(button("Undo")).toBeUndefined();
   });
 
+  it("warns before confirming a large SKU repair and shows no Undo afterwards", async () => {
+    const sku = change({ kind: "clear_duplicate_sku", op: "update", rows: [] });
+    await card({ change: sku, ...calls() });
+    expect(text()).toContain("Too many variants share this SKU. This change cannot be undone.");
+    await card({ change: { ...sku, status: "confirmed", resolvedAt: AT }, ...calls() });
+    expect(text()).toContain("This change cannot be undone.");
+    expect(button("Undo")).toBeUndefined();
+  });
+
   it("undo-pending: an undo card says so and confirms the undo, with no Edit", async () => {
     await card({ change: reversible({ undoOf: "c0" }), ...calls() });
     expect(text()).toContain("Undo · Resume waiting email");

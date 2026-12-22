@@ -1,13 +1,13 @@
 import { v } from 'convex/values';
 import { staffQuery } from '../../../auth/model';
 import {
-  checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, normalizeStockSku, restoreClearedSku,
+  canKeepSku, checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, normalizeStockSku, remainingSkuHolders, restoreClearedSku,
   type SkuConflict, type SkuConflictLookup, type SkuUndo,
 } from '../../../commerce/model';
 import { MAX_SKU_CLEAR } from '../../../shared/commerce/skuRepair';
 import { refuse } from '../../../shared/refuse';
 import { refuseChangedSince } from '../lifecycle';
-import { canRunTask, defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
+import { canRunTask, defineStaffTask, readOnlyCtx, writeOptions, type TaskReadCtx } from '../task';
 import type { TaskExpect } from '../validators';
 import { count, previewRows, restoreRows, reverseRows, type Reviewed } from './clearDuplicateSkuRows';
 import { fromTaskUndo, toTaskUndo } from './clearDuplicateSkuUndo';
@@ -53,7 +53,7 @@ async function review(ctx: TaskReadCtx, { sku: asked, keep_variant_id: keepId, c
   const keep = await ctx.db.get(keepId);
   const keepProduct = keep && await ctx.db.get(keep.productId);
   if (!keep?.sku || !keepProduct || normalizeStockSku(keep.sku) !== normalizeStockSku(asked)) conflictChanged();
-  if (keep.status !== 'active' || keepProduct.status !== 'active') keeperArchived();
+  if (!canKeepSku(keep, keepProduct)) keeperArchived();
   const clear: Reviewed['clear'] = [];
   for (const id of clearIds) {
     const variant = await ctx.db.get(id);
@@ -160,10 +160,11 @@ export const clearDuplicateSku = defineStaffTask({
   }],
   async preview(ctx, _actor, request) {
     const reviewed = await review(ctx, request);
-    return { rows: previewRows(reviewed), expect: expectOf(reviewed) };
-  },
-  async recheck(ctx, _actor, request) {
-    return expectOf(await review(ctx, request));
+    const { keptByCut } = await remainingSkuHolders(ctx, request.sku, {
+      keepVariantId: request.keep_variant_id, clearVariantIds: request.clear_variant_ids,
+    });
+    // Confirm runs preview again. Crossing the undo limit requires a new card and a fresh decision.
+    return { rows: previewRows(reviewed), expect: { ...expectOf(reviewed), keptByCut }, irreversible: keptByCut };
   },
   async run(ctx, actor, request, _expect, { changeId }) {
     const reviewed = await review(readOnlyCtx(ctx), request);
@@ -171,8 +172,8 @@ export const clearDuplicateSku = defineStaffTask({
       keepVariantId: reviewed.keep._id,
       clearVariantIds: reviewed.clear.map(row => row.variant._id),
       expected: reviewed.clear.map(({ variant, product }) => ({ variantId: variant._id, sku: variant.sku, productRevision: product.revision, variantRevision: variant.revision })),
-    }, { clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } });
-    return { result: { rows: [{ label: 'skusCleared', value: count(undo.variants.length) }] }, undo: toTaskUndo(undo) };
+    }, writeOptions(changeId));
+    return { result: { rows: [{ label: 'skusCleared', value: count(undo.variants.length) }] }, ...(undo.keptByCut ? {} : { undo: toTaskUndo(undo) }) };
   },
   reverse: {
     async preview(ctx, _actor, stored) {
@@ -188,7 +189,7 @@ export const clearDuplicateSku = defineStaffTask({
     },
     async run(ctx, actor, stored, _expect, { changeId }) {
       const undo = fromTaskUndo(ctx, stored);
-      const redo = await restoreClearedSku(ctx, actor, undo, { clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } });
+      const redo = await restoreClearedSku(ctx, actor, undo, writeOptions(changeId));
       return { result: { rows: reverseRows(undo) }, undo: toTaskUndo(redo) };
     },
   },

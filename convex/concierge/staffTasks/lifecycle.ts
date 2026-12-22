@@ -42,13 +42,13 @@ export async function resolveUnrun(ctx: MutationCtx, change: Change, status: Unr
  * Marks a run done. A card that promised an undo must end with its payload: a reversible task that returns
  * none is a bug, so this throws and the whole Confirm (or continuation step) rolls back.
  */
-export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'undoOf' | 'card'>, result: TaskResult, undo?: StaffTaskUndo) {
+export async function settle(ctx: MutationCtx, change: Pick<Change, '_id' | 'undoOf' | 'card' | 'createdAt'>, result: TaskResult, undo?: StaffTaskUndo) {
   if (change.card.undo.type !== 'irreversible' && !undo) {
     throw new Error('A reversible task finished without its undo payload.'); // invariant-only: a task bug; rolls the run back
   }
   const at = Date.now();
-  // Only a limit past the 30-day list needs the index; a nearer one is in that list for as long as it is open.
-  const undoUntil = undo?.until !== undefined && undo.until > at + UNDO_WINDOW_MS ? undo.until : undefined;
+  // Recent uses the card's creation time. Confirm can be several minutes later.
+  const undoUntil = undo?.until !== undefined && undo.until > change.createdAt + UNDO_WINDOW_MS ? undo.until : undefined;
   // An undo takes its original off, so its own undo puts it back; a redo (undo of an undo) puts the effect back in place.
   const original = change.undoOf ? await ctx.db.get(change.undoOf) : null;
   const undoPutsBack = original !== null && original.undoPutsBack === undefined;

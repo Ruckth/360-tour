@@ -2230,7 +2230,7 @@
         "back": "Indietro",
         "prepare": "Prepara scheda",
         "editing": "Modifica · {title}",
-        "tagCan": "Annullabile",
+        "tagCan": "Annullamento con limiti",
         "tagOwner": "Titolare"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "Esegui"
       },
       "rows": {
+        "reason": "Motivo",
         "skuKeptBy": "Mantiene lo SKU",
         "variant": "Variante",
         "sku": "Codice SKU",
@@ -2478,6 +2479,7 @@
         "showRedo": "Mostra la ripetizione"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Troppe varianti condividono questo SKU. Questa modifica non può essere annullata.",
         "default": "Non si può annullare",
         "resume_waiting_email": "Nessun annullamento necessario"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "Messaggio per Chiedi all’IA",
         "placeholder": "Chiedi con parole tue, ad es. «annulla quello»",
         "send": "Invia",
-        "disclaimer": "L’IA può sbagliare. Nulla cambia finché non confermi, e puoi annullare.",
+        "disclaimer": "L’IA può sbagliare. Controlla la scheda prima di confermare.",
         "typing": "Chiedi all’IA sta rispondendo…",
         "empty": {
           "title": "Cosa serve fare?",

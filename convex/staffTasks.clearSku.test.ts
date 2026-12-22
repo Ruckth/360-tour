@@ -157,11 +157,23 @@ describe('Ask AI task: clear a duplicate SKU', () => {
     expect(await t.run(async ctx => (await ctx.db.get(ids.dupA))!.sku ?? null)).toBeNull();
   });
 
-  it('refuses the undo with its own reason when more variants kept the SKU than the change recorded', async () => {
+  it('warns before clearing when more than 20 holders would remain and never offers an impossible Undo', async () => {
     const { t, owner, ...ids } = await setup();
     await t.run(ctx => seedHolders(ctx, ids.robe, 'ROB-019', 20));
     const card = await confirmed(owner, request(ids));
-    await expect(owner.mutation(changes.prepareUndo, { changeId: card.changeId })).rejects.toEqual(refusal('sku_too_many_holders'));
+    expect(card.card.undo).toEqual({ type: 'irreversible' });
+    expect(await owner.query(changes.get, { changeId: card.changeId })).toMatchObject({ status: 'confirmed', undo: null });
+    await expect(owner.mutation(changes.prepareUndo, { changeId: card.changeId })).rejects.toEqual(refusal('irreversible'));
+  });
+
+  it('requires a fresh card if the last safe group grows beyond the undo limit before Confirm', async () => {
+    const { t, owner, ...ids } = await setup();
+    await t.run(ctx => seedHolders(ctx, ids.robe, 'ROB-019', 19));
+    const card = await owner.mutation(changes.prepare, { request: request(ids) });
+    expect(card.card.undo).toEqual({ type: 'undoable' });
+    await t.run(ctx => seedHolders(ctx, ids.robe, 'ROB-019', 1));
+    expect(await owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({ status: 'stale', refusal: 'changed_since' });
+    expect(await history(t)).toEqual([]);
   });
 
   it('refuses the undo once another variant has taken the SKU', async () => {

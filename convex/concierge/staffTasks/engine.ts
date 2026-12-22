@@ -100,9 +100,8 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
   const shown: ChangeCard = {
     rows: preview.rows,
     // An undo card can itself be undone (redo).
-    undo: input.direction === 'reverse' ? { type: 'undoable' }
-      : !task.reverse ? { type: 'irreversible' }
-        : preview.undoUntil === undefined ? { type: 'undoable' } : { type: 'until', at: preview.undoUntil },
+    undo: !task.reverse || preview.irreversible ? { type: 'irreversible' }
+      : preview.undoUntil === undefined ? { type: 'undoable' } : { type: 'until', at: preview.undoUntil },
     // A forward high-impact card types its own arg; a redo puts that change back, so it asks for the same value again.
     ...(task.impact === 'high' && (input.direction === 'forward' || typeof redoTyped === 'string')
       ? { typedLabel: task.typedField, ...(typeof redoTyped === 'string' ? { typedValue: redoTyped } : {}) } : {}),
@@ -148,7 +147,9 @@ async function redoTypedValue(ctx: QueryCtx, task: AnyStaffTask, original: Chang
   if (task.impact !== 'high' || !original.undoOf) return null;
   let row: Change | null = original;
   let links = 0;
-  while (row?.undoOf && links <= UNDO_CHAIN_MAX) {
+  // At the last even depth allow an Undo, then require a fresh forward card. Reading
+  // one link farther would allow a redo whose own Undo could never reach the root.
+  while (row?.undoOf && links < UNDO_CHAIN_MAX) {
     row = await ctx.db.get(row.undoOf);
     links++;
   }

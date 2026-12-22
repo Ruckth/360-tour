@@ -2230,7 +2230,7 @@
         "back": "Zurück",
         "prepare": "Karte erstellen",
         "editing": "Bearbeiten · {title}",
-        "tagCan": "Rückgängig möglich",
+        "tagCan": "Eingeschränkt rückgängig",
         "tagOwner": "Inhaber"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "Ausführen"
       },
       "rows": {
+        "reason": "Grund",
         "skuKeptBy": "Behält die SKU",
         "variant": "Variante",
         "sku": "SKU-Code",
@@ -2478,6 +2479,7 @@
         "showRedo": "Wiederholen-Karte anzeigen"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Zu viele Varianten teilen diese SKU. Diese Änderung kann nicht rückgängig gemacht werden.",
         "default": "Nicht rückgängig zu machen",
         "resume_waiting_email": "Kein Rückgängig nötig"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "Nachricht an „KI fragen“",
         "placeholder": "Fragen Sie in eigenen Worten, z. B. „mach das rückgängig“",
         "send": "Senden",
-        "disclaimer": "KI kann Fehler machen. Nichts ändert sich, bevor Sie bestätigen, und Sie können es rückgängig machen.",
+        "disclaimer": "KI kann Fehler machen. Prüfen Sie die Karte vor der Bestätigung.",
         "typing": "„KI fragen“ antwortet…",
         "empty": {
           "title": "Was soll erledigt werden?",

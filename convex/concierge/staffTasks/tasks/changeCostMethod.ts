@@ -4,9 +4,9 @@ import {
   COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, stockCostMethod, type CostMethod,
 } from '../../../shared/commerce/stockCost';
 import { refuse } from '../../../shared/refuse';
-import type { CardRow, RecordOrigin } from '../../../shared/staffTasks';
+import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../../shared/time';
-import { defineStaffTask, type TaskPreview, type TaskReadCtx } from '../task';
+import { defineStaffTask, writeOptions, type TaskPreview, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo } from '../validators';
 
 /**
@@ -16,8 +16,8 @@ import type { StaffTaskUndo } from '../validators';
  * stays. The work is commerce's own helpers, the same ones the operator command stockValuation:changeMethod uses, run
  * as the real owner with origin { via: 'askAi', changeId } on the settings history.
  *
- * Request keys are `ask-ai:<changeId>`, never the operator's `stock-costing-change:<approvalRef>`: that one is derived
- * from the reference, so an undo then a redo with the same reference would replay the first receipt and record nothing.
+ * Request keys are `ask-ai:<changeId>`, never the operator's revision-based request keys.
+ * Each confirmed redo gets a new key even when it reuses the same approval reference.
  */
 
 const KIND = 'change_cost_method';
@@ -55,11 +55,12 @@ async function checkChange(ctx: TaskReadCtx, to: CostMethod, effectiveAt: number
   return check.from;
 }
 
-/** The card's rows: the method from → to, the resort day it starts, and the approval reference. Values only, no sentences. */
-const changeRows = (from: CostMethod, to: CostMethod, effectiveAt: number, approvalRef: string): CardRow[] => [
+/** The card's rows: the method from → to, start day, approval reference and the reason that will appear in History. */
+const changeRows = (from: CostMethod, to: CostMethod, effectiveAt: number, approvalRef: string, reason: string): CardRow[] => [
   { label: 'costMethod', before: { type: 'method', method: from }, value: { type: 'method', method: to } },
   { label: 'startsOn', value: { type: 'date', date: resortLocalParts(effectiveAt).date } },
   { label: 'approvalRef', value: { type: 'text', text: approvalRef } },
+  { label: 'reason', value: { type: 'text', text: reason } },
 ];
 
 /**
@@ -75,9 +76,6 @@ const cancelRows = (stays: CostMethod, to: CostMethod, effectiveAt: number, appr
 
 /** What a run did, without repeating the card: the change is now waiting to start, or was taken back. */
 const outcomeRows = (waiting: boolean): CardRow[] => [{ label: 'costChange', value: { type: 'state', on: waiting } }];
-
-/** How every write of this task is keyed and recorded: by the Ask AI change that runs it, as its origin. */
-const writeOptions = (changeId: RecordOrigin['changeId']) => ({ clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } satisfies RecordOrigin });
 
 /** The change a fresh request key recorded. A replay records nothing, which ask-ai:<changeId> (used once) never does. */
 function recorded<Change>(result: { change: Change | null }): Change {
@@ -121,9 +119,9 @@ export const changeCostMethodTask = defineStaffTask({
     const effectiveAt = dayStart(args.startDate);
     if (effectiveAt === null) refuse('invalid_args', 'Enter the start as a date, YYYY-MM-DD.');
     const approvalRef = cleanText(args.approvalRef, COST_CHANGE_APPROVAL_REF_MAX, 'approval reference');
-    cleanText(args.reason, COST_CHANGE_REASON_MAX, 'reason');
+    const reason = cleanText(args.reason, COST_CHANGE_REASON_MAX, 'reason');
     const from = await checkChange(ctx, args.method, effectiveAt);
-    return { rows: changeRows(from, args.method, effectiveAt, approvalRef), expect: { from, to: args.method, effectiveAt }, undoUntil: effectiveAt };
+    return { rows: changeRows(from, args.method, effectiveAt, approvalRef, reason), expect: { from, to: args.method, effectiveAt }, undoUntil: effectiveAt };
   },
   async run(ctx, actor, args, _expect, { changeId }) {
     // Confirm re-ran the preview first, so the day is valid and the change can still be recorded.
@@ -153,7 +151,7 @@ export const changeCostMethodTask = defineStaffTask({
       }
       if (effectiveAt <= Date.now()) refuse(...STARTED);
       const from = await checkChange(ctx, to, effectiveAt);
-      return { rows: changeRows(from, to, effectiveAt, approvalRef), expect: { action: 'reapply', from, to, effectiveAt, approvalRef } };
+      return { rows: changeRows(from, to, effectiveAt, approvalRef, undo.reason), expect: { action: 'reapply', from, to, effectiveAt, approvalRef } };
     },
     async run(ctx, actor, payload, _expect, { changeId }) {
       const undo = costUndo(payload);

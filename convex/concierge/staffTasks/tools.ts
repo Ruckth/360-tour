@@ -57,7 +57,7 @@ export function toolTask(task: AnyStaffTask): ToolTask {
 }
 
 function writeDescription(task: ToolTask) {
-  const undo = task.reversible ? 'It can be undone afterwards.' : 'It has no undo.';
+  const undo = task.reversible ? 'Check the card for undo availability and limits.' : 'It has no undo.';
   const typed = task.impact === 'high' ? ` High impact: the owner must type the ${task.typedField ?? 'key value'} to confirm.` : '';
   const notFor = task.notFor ? ` Not for: ${task.notFor}` : '';
   return `${task.description}${notFor} Prepares a confirmation card for the owner: nothing runs until they press Confirm on it. ${undo}${typed}`;

@@ -2230,7 +2230,7 @@
         "back": "Back",
         "prepare": "Prepare card",
         "editing": "Edit · {title}",
-        "tagCan": "Can undo",
+        "tagCan": "Undo has limits",
         "tagOwner": "Owner"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "Run"
       },
       "rows": {
+        "reason": "Reason",
         "skuKeptBy": "Keeps the SKU",
         "variant": "Variant",
         "sku": "SKU",
@@ -2478,6 +2479,7 @@
         "showRedo": "Show the redo"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Too many variants share this SKU. This change cannot be undone.",
         "default": "Cannot be undone",
         "resume_waiting_email": "No undo needed"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "Message to Ask AI",
         "placeholder": "Ask in your own words, e.g. “undo that”",
         "send": "Send",
-        "disclaimer": "AI can make mistakes. Nothing changes until you confirm, and you can undo it.",
+        "disclaimer": "AI can make mistakes. Check the card before you confirm.",
         "typing": "Ask AI is replying…",
         "empty": {
           "title": "What do you need done?",

@@ -2230,7 +2230,7 @@
         "back": "返回",
         "prepare": "生成卡片",
         "editing": "编辑 · {title}",
-        "tagCan": "可撤销",
+        "tagCan": "撤销有限制",
         "tagOwner": "所有者"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "执行"
       },
       "rows": {
+        "reason": "原因",
         "skuKeptBy": "保留 SKU",
         "variant": "规格",
         "sku": "SKU 编码",
@@ -2478,6 +2479,7 @@
         "showRedo": "查看重做记录"
       },
       "noUndo": {
+        "clear_duplicate_sku": "共用此 SKU 的规格太多，无法撤销此更改。",
         "default": "无法撤销",
         "resume_waiting_email": "无需撤销"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "发给“问 AI”的消息",
         "placeholder": "用自己的话说，例如“撤销刚才那个”",
         "send": "发送",
-        "disclaimer": "AI 可能出错。在你确认之前不会有任何更改，而且可以撤销。",
+        "disclaimer": "AI 可能出错。请在确认前检查卡片内容。",
         "typing": "“问 AI”正在回复…",
         "empty": {
           "title": "需要做什么？",

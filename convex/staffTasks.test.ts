@@ -353,12 +353,14 @@ describe('Ask AI cards: confirm', () => {
         links.push(link);
       }
     });
-    // UNDO_CHAIN_MAX + 1 links (odd): the last one's undo is a redo, read whole, so it asks for the reference.
-    await extend(UNDO_CHAIN_MAX + 1);
-    expect((await engine(owner).undo(links[UNDO_CHAIN_MAX])).card).toMatchObject({ typedLabel: 'reference', typedValue: 'RD-2026-1182' });
-    // One more: the root is out of reach, so the redo's typed value can't be worked out.
+    // The last permitted redo must still leave room to cancel it. Never put a change back
+    // if the next Undo would be unable to reach the forward card.
+    await extend(UNDO_CHAIN_MAX - 1);
+    expect((await engine(owner).undo(links[UNDO_CHAIN_MAX - 2])).card).toMatchObject({ typedLabel: 'reference', typedValue: 'RD-2026-1182' });
     await extend(1);
-    await expect(engine(owner).undo(links[UNDO_CHAIN_MAX + 1])).rejects.toEqual(refusal('undo_chain_too_long'));
+    expect((await engine(owner).undo(links[UNDO_CHAIN_MAX - 1])).card.typedLabel).toBeUndefined();
+    await extend(1);
+    await expect(engine(owner).undo(links[UNDO_CHAIN_MAX])).rejects.toEqual(refusal('undo_chain_too_long'));
   });
 
   it('fails a card whose stored args were tampered with (digest mismatch) and runs nothing', async () => {

@@ -139,10 +139,11 @@ const COST_STARTS = Date.UTC(2026, 11, 31, 17);
 const COST_REF = "RD 0702/2569-118";
 const costArgs = { method: "average", startDate: "2027-01-01", approvalRef: COST_REF, reason: "Approved by the Revenue Department" };
 /** The card's rows: the method before → after, the day it starts and the approval reference (as the server builds them). */
-const costRows = (from: string, to: string, approvalRef = COST_REF): AskAiChange["rows"] => [
+const costRows = (from: string, to: string, approvalRef = COST_REF, reason = costArgs.reason): AskAiChange["rows"] => [
   { label: "costMethod", before: { type: "method", method: from }, value: { type: "method", method: to } },
   { label: "startsOn", value: { type: "date", date: "2027-01-01" } },
   { label: "approvalRef", value: { type: "text", text: approvalRef } },
+  { label: "reason", value: { type: "text", text: reason } },
 ];
 const costOutcome = (waiting: boolean): AskAiChange["rows"] => [{ label: "costChange", value: { type: "state", on: waiting } }];
 const makeCost = (over: Partial<AskAiChange> = {}) => make({
@@ -290,7 +291,7 @@ registerFixtureFunctions({
       if (editOf) settle(editOf, "replaced");
       const card = { createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, threadId: edited?.threadId ?? threadId ?? null };
       store.push(request?.kind === costTask.kind
-        ? makeCost({ ...card, args: request.args, rows: costRows("fifo", request.args.method, request.args.approvalRef), typed: { fieldKey: "approvalRef", expected: request.args.approvalRef, hideHint: true } })
+        ? makeCost({ ...card, args: request.args, rows: costRows("fifo", request.args.method, request.args.approvalRef, request.args.reason), typed: { fieldKey: "approvalRef", expected: request.args.approvalRef, hideHint: true } })
         : make(card));
       return { changeId: store.at(-1)!.id };
     },

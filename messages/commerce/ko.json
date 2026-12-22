@@ -2230,7 +2230,7 @@
         "back": "뒤로",
         "prepare": "카드 만들기",
         "editing": "수정 · {title}",
-        "tagCan": "되돌리기 가능",
+        "tagCan": "실행 취소 제한 있음",
         "tagOwner": "소유자"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "실행"
       },
       "rows": {
+        "reason": "사유",
         "skuKeptBy": "SKU 유지",
         "variant": "옵션",
         "sku": "SKU 코드",
@@ -2478,6 +2479,7 @@
         "showRedo": "다시 실행한 내용 보기"
       },
       "noUndo": {
+        "clear_duplicate_sku": "이 SKU를 공유하는 옵션이 너무 많아 이 변경을 되돌릴 수 없습니다.",
         "default": "되돌릴 수 없음",
         "resume_waiting_email": "되돌릴 필요 없음"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "AI에게 요청 메시지",
         "placeholder": "평소 말로 요청하세요. 예: “방금 그거 되돌려 줘”",
         "send": "보내기",
-        "disclaimer": "AI는 실수할 수 있습니다. 확인하기 전에는 아무것도 바뀌지 않으며 되돌릴 수 있습니다.",
+        "disclaimer": "AI는 실수할 수 있습니다. 확정하기 전에 카드를 확인하세요.",
         "typing": "AI에게 요청이 답하는 중…",
         "empty": {
           "title": "무엇을 할까요?",

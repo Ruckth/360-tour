@@ -2230,7 +2230,7 @@
         "back": "Atrás",
         "prepare": "Preparar tarjeta",
         "editing": "Editar · {title}",
-        "tagCan": "Se puede deshacer",
+        "tagCan": "Deshacer con límites",
         "tagOwner": "Propietario"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "Ejecutar"
       },
       "rows": {
+        "reason": "Motivo",
         "skuKeptBy": "Conserva el SKU",
         "variant": "Variante",
         "sku": "Código SKU",
@@ -2478,6 +2479,7 @@
         "showRedo": "Ver el rehacer"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Demasiadas variantes comparten este SKU. No se puede deshacer este cambio.",
         "default": "No se puede deshacer",
         "resume_waiting_email": "No hace falta deshacer"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "Mensaje para Preguntar a la IA",
         "placeholder": "Pídelo con tus palabras, p. ej. «deshaz eso»",
         "send": "Enviar",
-        "disclaimer": "La IA puede equivocarse. Nada cambia hasta que confirmas, y puedes deshacerlo.",
+        "disclaimer": "La IA puede equivocarse. Revisa la tarjeta antes de confirmar.",
         "typing": "Preguntar a la IA está respondiendo…",
         "empty": {
           "title": "¿Qué necesitas hacer?",

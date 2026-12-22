@@ -57,6 +57,10 @@ async function variantsWithSku(ctx: Reader, key: string, pending: Pending, limit
   return [...indexed, ...pending.rows.filter(row => row.sku !== undefined && normalizeStockSku(row.sku) === key)].slice(0, limit);
 }
 
+export function canKeepSku(variant: Pick<Variant, 'status'>, product: Pick<Doc<'products'>, 'status'>) {
+  return variant.status === 'active' && product.status === 'active';
+}
+
 async function conflictFor(ctx: Reader, key: string, pending: Pending): Promise<SkuConflict | null> {
   const rows = await variantsWithSku(ctx, key, pending, GROUP_READ);
   if (rows.length < 2) return null;
@@ -66,7 +70,7 @@ async function conflictFor(ctx: Reader, key: string, pending: Pending): Promise<
     const product = products.get(row.productId);
     return product && row.sku ? [{
       variantId: row._id, productId: product._id, productName: product.name, variantLabel: row.label, sku: row.sku,
-      archived: row.status !== 'active' || product.status !== 'active', variantRevision: row.revision, productRevision: product.revision,
+      archived: !canKeepSku(row, product), variantRevision: row.revision, productRevision: product.revision,
     }] : [];
   });
   // Active variants first (only they may keep the SKU), otherwise in index order.
@@ -189,6 +193,16 @@ export type ClearSkuRequest = {
 };
 
 /**
+ * The same bounded read at preview, Confirm and write time. One extra holder tells us when the
+ * snapshot would be incomplete and the card must warn that the clear cannot be undone.
+ */
+export async function remainingSkuHolders(ctx: Reader, sku: string, { keepVariantId, clearVariantIds }: Pick<ClearSkuRequest, 'keepVariantId' | 'clearVariantIds'>) {
+  const holders = await variantsWithSku(ctx, normalizeStockSku(sku), await loadPendingStockSkus(ctx), KEPT_READ + clearVariantIds.length + 1);
+  const kept = [keepVariantId, ...holders.map(row => row._id).filter(id => id !== keepVariantId && !clearVariantIds.includes(id))];
+  return { keptBy: kept.slice(0, KEPT_READ), keptByCut: kept.length > KEPT_READ };
+}
+
+/**
  * Clears the SKU from 1–5 variants that share it with `keepVariantId`, once each still has exactly the SKU and
  * revisions the person reviewed. Records each product and variant edit as `actor`. Returns what puts them back,
  * unless `undo: false` (the operator command, which has no Undo, skips reading the variants that kept the SKU).
@@ -220,12 +234,8 @@ export async function clearDuplicateSku(ctx: MutationCtx, actor: SkuActor, reque
     await writeSkus(ctx, actor, writes, writeOptions);
     return null;
   }
-  // The variants that keep the SKU, read before the clear (the cleared ones are skipped). One more than KEPT_READ
-  // tells keptBy is cut. The repair also unblocks an import's backfill (stock:clearConflictingSku), so it never
-  // waits for that backfill here.
-  const holders = await variantsWithSku(ctx, normalizeStockSku(writes[0].variant.sku!), await loadPendingStockSkus(ctx), KEPT_READ + clearVariantIds.length + 1);
-  const kept = [keepVariantId, ...holders.map(row => row._id).filter(id => id !== keepVariantId && !clearVariantIds.includes(id))];
-  return { keptBy: kept.slice(0, KEPT_READ), keptByCut: kept.length > KEPT_READ, ...await writeSkus(ctx, actor, writes, writeOptions) };
+  const remaining = await remainingSkuHolders(ctx, writes[0].variant.sku!, request);
+  return { ...remaining, ...await writeSkus(ctx, actor, writes, writeOptions) };
 }
 
 /**
@@ -256,7 +266,7 @@ export async function checkSkuRestore(ctx: Reader, undo: SkuUndo): Promise<{ ok:
   if (undo.variants.some(row => row.before.sku === null)) {
     const keeper = undo.keptBy[0] ? await get(ctx, undo.keptBy[0]) : null;
     const keeperProduct = keeper && await get(ctx, keeper.productId);
-    if (!keeper?.sku || keeper.status !== 'active' || keeperProduct?.status !== 'active') return { ok: false, reason: 'changed_since' };
+    if (!keeper?.sku || !keeperProduct || !canKeepSku(keeper, keeperProduct)) return { ok: false, reason: 'changed_since' };
     keptKey = normalizeStockSku(keeper.sku);
   }
   const group = new Set<Id<'productVariants'>>([...undo.keptBy, ...undo.variants.map(row => row.variantId)]);

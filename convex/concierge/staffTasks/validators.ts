@@ -112,7 +112,7 @@ export const staffTaskChangeFields = {
   undo: v.optional(staffTaskUndo),
   /**
    * The undo payload's own limit (`undo.until`), copied here only when it reaches past the 30-day list (more than 30 days
-   * after the run), so `by_undoPutsBack_and_undoUntil` finds it while it is open; cleared when the change is undone or
+   * after card creation), so `by_undoPutsBack_and_undoUntil` finds it while it is open; cleared when the change is undone or
    * its undo is closed (closeUndo).
    */
   undoUntil: v.optional(v.number()),

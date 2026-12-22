@@ -2230,7 +2230,7 @@
         "back": "戻る",
         "prepare": "カードを作成",
         "editing": "編集 · {title}",
-        "tagCan": "元に戻せる",
+        "tagCan": "取り消しには制限あり",
         "tagOwner": "オーナー"
       },
       "taskInfo": {
@@ -2293,6 +2293,7 @@
         "run": "実行"
       },
       "rows": {
+        "reason": "理由",
         "skuKeptBy": "SKUを残す",
         "variant": "バリエーション",
         "sku": "SKUコード",
@@ -2478,6 +2479,7 @@
         "showRedo": "やり直した内容を表示"
       },
       "noUndo": {
+        "clear_duplicate_sku": "このSKUを共有するバリエーションが多すぎるため、この変更は元に戻せません。",
         "default": "元に戻せません",
         "resume_waiting_email": "元に戻す必要はありません"
       },
@@ -2491,7 +2493,7 @@
         "inputLabel": "AIに依頼へのメッセージ",
         "placeholder": "普段の言葉で依頼できます（例：「さっきのを元に戻して」）",
         "send": "送信",
-        "disclaimer": "AIは間違えることがあります。確認するまで何も変わらず、元に戻すこともできます。",
+        "disclaimer": "AIは間違えることがあります。確定する前にカードの内容を確認してください。",
         "typing": "AIに依頼が返信中…",
         "empty": {
           "title": "何をしますか？",
