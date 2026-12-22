@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, other {처리할 보류 납품 {total}건}}",
         "countsToReview": "{count, plural, other {검토할 실사 {total}건}}",
         "label": "재고 할 일",
-        "lowStockUnknown": "재고 부족",
+        "lowStockUnknown": "재고 부족 확인",
         "deliveriesDueTheirs": "{count, plural, other {도착 예정 납품 {total}건 (다른 수령 담당자가 처리)}}"
       },
       "states": {

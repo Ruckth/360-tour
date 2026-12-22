@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} consegna trattenuta da risolvere} other {{total} consegne trattenute da risolvere}}",
         "countsToReview": "{count, plural, one {{total} inventario da verificare} other {{total} inventari da verificare}}",
         "label": "Da fare in magazzino",
-        "lowStockUnknown": "Scorte basse",
+        "lowStockUnknown": "Controlla scorte basse",
         "deliveriesDueTheirs": "{count, plural, one {{total} consegna prevista, la riceve un’altra persona} other {{total} consegne previste, le riceve un’altra persona}}"
       },
       "states": {

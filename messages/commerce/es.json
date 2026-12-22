@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} entrega retenida por resolver} other {{total} entregas retenidas por resolver}}",
         "countsToReview": "{count, plural, one {{total} recuento por revisar} other {{total} recuentos por revisar}}",
         "label": "Tareas de stock",
-        "lowStockUnknown": "Stock bajo",
+        "lowStockUnknown": "Revisar stock bajo",
         "deliveriesDueTheirs": "{count, plural, one {{total} entrega prevista, la recibe otra persona} other {{total} entregas previstas, las recibe otra persona}}"
       },
       "states": {

@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} रोकी गई डिलीवरी निपटानी है} other {{total} रोकी गई डिलीवरी निपटानी हैं}}",
         "countsToReview": "{count, plural, one {{total} गिनती की समीक्षा करनी है} other {{total} गिनतियों की समीक्षा करनी है}}",
         "label": "स्टॉक के काम",
-        "lowStockUnknown": "कम स्टॉक",
+        "lowStockUnknown": "कम स्टॉक जाँचें",
         "deliveriesDueTheirs": "{count, plural, one {{total} डिलीवरी आनी है, कोई और प्राप्त करेगा} other {{total} डिलीवरी आनी हैं, कोई और प्राप्त करेगा}}"
       },
       "states": {

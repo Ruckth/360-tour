@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} задержанную поставку решить} few {{total} задержанные поставки решить} many {{total} задержанных поставок решить} other {{total} задержанные поставки решить}}",
         "countsToReview": "{count, plural, one {{total} подсчёт проверить} few {{total} подсчёта проверить} many {{total} подсчётов проверить} other {{total} подсчёта проверить}}",
         "label": "Задачи по складу",
-        "lowStockUnknown": "Мало на складе",
+        "lowStockUnknown": "Проверить остатки",
         "deliveriesDueTheirs": "{count, plural, one {{total} поставка ожидается, примет другой сотрудник} few {{total} поставки ожидаются, примет другой сотрудник} many {{total} поставок ожидается, примет другой сотрудник} other {{total} поставки ожидаются, примет другой сотрудник}}"
       },
       "states": {

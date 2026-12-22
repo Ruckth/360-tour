@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, other {{total} การส่งของที่พักไว้รอจัดการ}}",
         "countsToReview": "{count, plural, other {{total} การนับรอตรวจ}}",
         "label": "งานสต็อก",
-        "lowStockUnknown": "สต็อกใกล้หมด",
+        "lowStockUnknown": "ตรวจสต็อกใกล้หมด",
         "deliveriesDueTheirs": "{count, plural, other {{total} การส่งของถึงกำหนด (ต้องให้คนอื่นรับ)}}"
       },
       "states": {

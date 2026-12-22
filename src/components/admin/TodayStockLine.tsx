@@ -15,6 +15,7 @@ import { useStaffAccess } from "./staff-access";
 import { useStockBranch } from "./use-stock-branch";
 
 type Summary = FunctionReturnType<typeof api.commerce.stockToday.summary>;
+type Low = FunctionReturnType<typeof api.commerce.stockToday.lowStock>;
 type Job = { key: string; href: AppHref; message: string; values?: ReturnType<typeof jobCount> };
 
 /**
@@ -24,12 +25,12 @@ type Job = { key: string; href: AppHref; message: string; values?: ReturnType<ty
 const ROW = "h-11 pointer-fine:h-14";
 
 /** The jobs in the order they are shown, each opening where it is done. */
-function jobsOf(summary: Summary): Job[] {
+function jobsOf(summary: Summary, low: Low | undefined): Job[] {
   const jobs: Job[] = [];
   const add = (key: string, job: { count: number; more: boolean } | undefined, href: () => AppHref, message = key) => {
     if (job) jobs.push({ key, href: href(), message, values: jobCount(job) });
   };
-  const { deliveriesDue: due, transfersArriving: arriving, countsToReview: review, lowStock: low } = summary;
+  const { deliveriesDue: due, transfersArriving: arriving, countsToReview: review } = summary;
   // One order this person can receive opens its receive sheet; several, or someone else's job, open the list.
   add("deliveriesDue", due, () => (due?.orderId ? receiveOrderHref(due.orderId) : deliveriesDueHref()), due?.theirs ? "deliveriesDueTheirs" : "deliveriesDue");
   add("transfersArriving", arriving, () => transfersArrivingHref(arriving?.transferId));
@@ -74,9 +75,12 @@ function StockJobs({ branchId, today, storageKey, holdsRole, mayShow }: {
   branchId: Id<"branches">; today: string; storageKey: string; holdsRole: boolean; mayShow: boolean;
 }) {
   const result = useQueryStatus(api.commerce.stockToday.summary, { branchId, today });
-  const jobs = result.data ? jobsOf(result.data) : [];
-  const answered = result.status === "success";
+  // Read on its own and shown last, so it can arrive after the others without moving them.
+  const low = useQueryStatus(api.commerce.stockToday.lowStock, { branchId });
+  const jobs = result.data ? jobsOf(result.data, low.data) : [];
   const shows = jobs.length > 0;
+  const loading = result.status === "pending" || (!shows && low.status === "pending");
+  const answered = result.status === "success" && low.status !== "pending";
   useEffect(() => {
     if (!answered) return;
     try {
@@ -85,7 +89,7 @@ function StockJobs({ branchId, today, storageKey, holdsRole, mayShow }: {
       // Private mode or a full quota: the next load goes by the role alone.
     }
   }, [answered, shows, storageKey]);
-  if (result.status === "pending") {
+  if (loading) {
     return mayShow && (shownLast(storageKey) ?? holdsRole) ? <div aria-hidden="true" className={ROW} /> : null;
   }
   return shows ? <JobList jobs={jobs} /> : null;

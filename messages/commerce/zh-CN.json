@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, other {{total} 批暂扣到货待处理}}",
         "countsToReview": "{count, plural, other {{total} 次盘点待审核}}",
         "label": "库存待办",
-        "lowStockUnknown": "库存不足",
+        "lowStockUnknown": "查看库存不足商品",
         "deliveriesDueTheirs": "{count, plural, other {{total} 批到货到期（需由他人收货）}}"
       },
       "states": {

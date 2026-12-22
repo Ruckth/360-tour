@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, other {対応が必要な保留中の納品 {total}件}}",
         "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}",
         "label": "在庫の作業",
-        "lowStockUnknown": "在庫少",
+        "lowStockUnknown": "在庫少の品を確認",
         "deliveriesDueTheirs": "{count, plural, other {到着予定の納品 {total}件（別の受領担当者が対応）}}"
       },
       "states": {

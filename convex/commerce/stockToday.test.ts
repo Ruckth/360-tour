@@ -101,8 +101,9 @@ describe('low on stock', () => {
     const variantId = await f.item({ onHand, status })(ctx);
     await ctx.db.insert('stockReorderPoints', { branchId: f.branchId, variantId, quantity, revision: 1, changedBy: 'boss', changedAt: 1 });
   };
+  const low = (f: Fixture, who = f.boss) => who.query(api.commerce.stockToday.lowStock, { branchId: f.branchId });
 
-  it('counts what the Low stock list shows while the branch has at most 9 reorder points', async () => {
+  it('counts what the Low stock list shows', async () => {
     const f = await fixture();
     await f.times(1, point(f, 2, 5));
     await f.times(1, point(f, 5, 5));
@@ -115,20 +116,44 @@ describe('low on stock', () => {
     await f.times(1, point(f, undefined, 5));
     await f.times(1, point(f, 1, 5, 'archived'));
     expect(await balances(f, { lowOnly: true })).toHaveLength(4);
-    expect((await f.see()).lowStock).toEqual({ count: 4, more: false });
+    expect(await low(f)).toEqual({ count: 4, more: false });
     await f.times(1, point(f, 1, 5));
-    expect((await f.see()).lowStock).toEqual({ count: 5, more: false });
+    expect(await low(f)).toEqual({ count: 5, more: false });
   });
 
-  it('says it can’t count past that, rather than giving a partial number', async () => {
+  it('counts up to 100 set points, cleared ones aside, and says nothing when none is low', async () => {
     const f = await fixture();
-    await f.times(10, point(f, 1, 5));
-    expect(await balances(f, { lowOnly: true })).toHaveLength(10);
-    expect((await f.see()).lowStock).toEqual({ unknown: true });
-    // Also when none of them is low: the link stays, without a number.
-    const calm = await fixture();
-    await calm.times(10, point(calm, 9, 5));
-    expect((await calm.see()).lowStock).toEqual({ unknown: true });
+    await f.times(30, point(f, 1, undefined));
+    await f.times(97, point(f, 9, 5));
+    expect(await low(f)).toBeNull();
+    await f.times(3, point(f, 1, 5));
+    expect(await low(f)).toEqual({ count: 3, more: false });
+  });
+
+  it('stops at 10 low items: 9+, however many points the branch has', async () => {
+    const f = await fixture();
+    await f.times(120, point(f, 1, 5));
+    expect(await low(f)).toEqual({ count: 9, more: true });
+  });
+
+  it('gives no number past 100 set points or 200 rows, unless 10 low ones turned up first', async () => {
+    const f = await fixture();
+    await f.times(101, point(f, 9, 5));
+    expect(await low(f)).toEqual({ unknown: true });
+    const cleared = await fixture();
+    await cleared.times(200, point(cleared, 1, undefined));
+    await cleared.times(1, point(cleared, 1, 5));
+    expect(await low(cleared)).toEqual({ unknown: true });
+  });
+
+  it('is for requesters: nothing for anyone else', async () => {
+    const f = await fixture();
+    await f.times(1, point(f, 1, 5));
+    expect(await low(f, await f.person('nok', { receiver: true, lead: true }))).toBeNull();
+    expect(await low(f, f.owner)).toBeNull();
+    expect(await low(f, await f.person('fern', { requester: true }))).toEqual({ count: 1, more: false });
+    // Today's other jobs are read on their own, so a sale doesn't rerun them for this count.
+    expect(await f.see()).not.toHaveProperty('lowStock');
   });
 });
 
@@ -353,7 +378,7 @@ it('gives each role only its own jobs, and nothing without one', async () => {
   await f.times(1, f.request('nok', 'awaiting_approval'));
   await f.times(1, f.request('nok', 'approved'));
   const jobs = async (roles: Partial<StockRoles>, name: string) => Object.keys(await f.see(await f.person(name, roles))).sort();
-  expect(await jobs({ requester: true }, 'r1')).toEqual(['lowStock']);
+  expect(await jobs({ requester: true }, 'r1')).toEqual([]);
   expect(await jobs({ approver: true }, 'r2')).toEqual(['requestsToApprove']);
   expect(await jobs({ buyer: true }, 'r3')).toEqual(['heldDeliveries', 'requestsToOrder']);
   expect(await jobs({ receiver: true }, 'r4')).toEqual(['deliveriesDue', 'recount', 'transfersArriving']);

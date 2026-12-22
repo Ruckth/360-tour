@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} livraison retenue à traiter} other {{total} livraisons retenues à traiter}}",
         "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}",
         "label": "Stock à traiter",
-        "lowStockUnknown": "Stock bas",
+        "lowStockUnknown": "Vérifier le stock bas",
         "deliveriesDueTheirs": "{count, plural, one {{total} livraison attendue, à réceptionner par une autre personne} other {{total} livraisons attendues, à réceptionner par une autre personne}}"
       },
       "states": {

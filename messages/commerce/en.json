@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} held delivery to settle} other {{total} held deliveries to settle}}",
         "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}",
         "label": "Stock to do",
-        "lowStockUnknown": "Low stock",
+        "lowStockUnknown": "Check low stock",
         "deliveriesDueTheirs": "{count, plural, one {{total} delivery due, for another receiver} other {{total} deliveries due, for another receiver}}"
       },
       "states": {

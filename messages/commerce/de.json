@@ -966,7 +966,7 @@
         "heldDeliveries": "{count, plural, one {{total} zurückgehaltene Lieferung zu klären} other {{total} zurückgehaltene Lieferungen zu klären}}",
         "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}",
         "label": "Offene Lageraufgaben",
-        "lowStockUnknown": "Niedriger Bestand",
+        "lowStockUnknown": "Niedrigen Bestand prüfen",
         "deliveriesDueTheirs": "{count, plural, one {{total} Lieferung fällig, Annahme durch jemand anderen} other {{total} Lieferungen fällig, Annahme durch jemand anderen}}"
       },
       "states": {

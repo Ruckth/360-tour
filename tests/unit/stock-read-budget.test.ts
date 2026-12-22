@@ -1375,7 +1375,53 @@ describe('Last supplier and price budget', () => {
     expect(second.db.ranges).toBe(first.db.ranges);
   }, 60_000);
 
-  it('reads 9 reorder points in full, and a count in review with 60 leads without reading them all', async () => {
+  it('reads 100 reorder points for low stock in one bounded pass', async () => {
+    const t = convexTest(schema, modules);
+    const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+    const { branchId, productId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: boss.email, tokenIdentifier: boss.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: true, approver: false, buyer: false, receiver: false, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 200, sort: 0, revision: 1 });
+      return { branchId, productId };
+    });
+    const add = (count: number, tag: string, point: { onHand: number; quantity?: number; status?: 'active' | 'archived' }) => t.run(async ctx => {
+      const status = point.status ?? 'active';
+      for (let i = 0; i < count; i++) {
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `${tag}${i}`, price: 1000, status, revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: `${tag}${i}` }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: point.onHand, revision: 1 });
+        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: point.quantity, revision: 1, changedBy: 'boss', changedAt: 1 });
+      }
+    });
+    const read = () => measure(t, todayEndpoints.lowStock, { branchId }, boss);
+
+    // 100 set points, none low: one row and one stock level each, plus access.
+    await add(100, 'calm', { onHand: 9, quantity: 5 });
+    const calm = await read();
+    expect(calm.result).toBeNull();
+    expect(calm.db.documents).toBeLessThanOrEqual(205);
+    expect(calm.db.ranges).toBeLessThanOrEqual(110);
+    // The most it can read: 200 rows, half of them cleared, and 100 set points that each need their item read to
+    // find it is archived.
+    await t.run(async ctx => {
+      for (const table of ['stockReorderPoints', 'stockLevels', 'productVariants'] as const) for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+    });
+    await add(100, 'gone', { onHand: 1, quantity: 5, status: 'archived' });
+    await add(100, 'cleared', { onHand: 1 });
+    const worst = await read();
+    expect(worst.result).toBeNull();
+    expect(worst.db.documents).toBeLessThanOrEqual(405);
+    // Ten low ones end it: every row is still listed, but only the first ten items are looked at.
+    await t.run(async ctx => {
+      for (const row of await ctx.db.query('productVariants').take(10)) await ctx.db.patch(row._id, { status: 'active' });
+    });
+    const low = await read();
+    expect(low.result).toEqual({ count: 9, more: true });
+    expect(low.db.documents).toBeLessThanOrEqual(230);
+  }, 60_000);
+
+  it('reads a count in review with 60 leads without reading them all', async () => {
     const t = convexTest(schema, modules);
     const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
     const { branchId, sessionId, variantId } = await t.run(async ctx => {
@@ -1387,13 +1433,9 @@ describe('Last supplier and price budget', () => {
         await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles, revision: 1, changedBy: 'owner', changedAt: 1 });
       }
       const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
-      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 9, sort: 0, revision: 1 });
-      let variantId!: Id<'productVariants'>;
-      for (let i = 0; i < 9; i++) {
-        variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `V${i}`, price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: `V${i}` }) });
-        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1 });
-        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: 5, revision: 1, changedBy: 'boss', changedAt: 1 });
-      }
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'V0', price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: 'V0' }) });
+      await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1 });
       const sessionId = await ctx.db.insert('stockCountSessions', {
         branchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', recountUnits: 4, createdBy: 'lead1', createdByLabel: 'lead1@example.com',
         lastActivityAt: 1, totals: { lines: 200, counted: 200, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 1,
@@ -1402,13 +1444,12 @@ describe('Last supplier and price budget', () => {
       return { branchId, sessionId, variantId };
     });
     const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
-    const low = { count: 9, more: false };
 
     const notCounted = await read();
-    expect(notCounted.result).toMatchObject({ lowStock: low, countsToReview: { count: 1, more: false, sessionId } });
-    // 9 reorder points with their balance and item, the count, and access.
-    expect(notCounted.db.documents).toBeLessThanOrEqual(40);
-    expect(notCounted.db.ranges).toBeLessThanOrEqual(45);
+    expect(notCounted.result).toMatchObject({ countsToReview: { count: 1, more: false, sessionId } });
+    // The count, its leads and access.
+    expect(notCounted.db.documents).toBeLessThanOrEqual(15);
+    expect(notCounted.db.ranges).toBeLessThanOrEqual(20);
 
     await t.run(async ctx => {
       const lineId = await ctx.db.insert('stockCountLines', { sessionId, branchId, variantId, label: 'Robe', status: 'counted', snapshotOnHand: 1, changed: false, overRule: false, recountRound: 0, revision: 1 });
@@ -1417,7 +1458,6 @@ describe('Last supplier and price budget', () => {
       }
     });
     const counted = await read();
-    expect(counted.result).toMatchObject({ lowStock: low });
     expect(counted.result).not.toHaveProperty('countsToReview.sessionId');
     // One saved count, 11 lead grants and the two staff rows that settle it: never every save or every lead.
     expect(counted.db.documents - notCounted.db.documents).toBeLessThanOrEqual(14);

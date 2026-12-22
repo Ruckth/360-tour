@@ -9,11 +9,11 @@ import commerce from "../../messages/commerce/en.json";
 
 /* Today's Stock line and the Stock results in admin Search: what shows for whom, and what never gets in the way. */
 
-const mocks = vi.hoisted(() => ({ calls: [] as string[], answer: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ calls: [] as string[], answer: undefined as unknown, low: null as unknown }));
 function read(name: string, args: unknown) {
   if (args === "skip") return undefined;
   mocks.calls.push(name);
-  return mocks.answer;
+  return name.endsWith(":lowStock") ? mocks.low : mocks.answer;
 }
 vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) =>
@@ -34,6 +34,7 @@ beforeEach(() => {
   localStorage.clear();
   mocks.calls = [];
   mocks.answer = undefined;
+  mocks.low = null;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -58,15 +59,32 @@ describe("Today's Stock line", () => {
   it("shows each job as a link to where it is done", async () => {
     mocks.answer = {
       deliveriesDue: { count: 1, more: false, orderId: "order_1" }, transfersArriving: { count: 9, more: true },
-      requestsToApprove: { count: 2, more: false }, lowStock: { unknown: true },
+      requestsToApprove: { count: 2, more: false },
     };
+    mocks.low = { unknown: true };
     await show(line());
     expect(links()).toEqual([
       ["1 delivery due", "/admin/stock/purchasing/orders/order_1?receive=1"],
       ["9+ transfers arriving", "/admin/stock/expansion?view=transfers&direction=destination&status=inTransit"],
       ["2 requests to approve", "/admin/stock/purchasing?tab=requests&requestFilter=awaiting_approval"],
-      ["Low stock", "/admin/stock/balances?view=low-stock"],
+      ["Check low stock", "/admin/stock/balances?view=low-stock"],
     ]);
+    mocks.low = { count: 3, more: false };
+    await show(line());
+    expect(links().at(-1)).toEqual(["3 items low on stock", "/admin/stock/balances?view=low-stock"]);
+  });
+
+  it("keeps the room while only the low-stock count is still to come, and shows the rest at once", async () => {
+    mocks.low = undefined;
+    mocks.answer = {};
+    await show(line(), "manager", true);
+    expect(held()).not.toBeNull();
+    mocks.answer = { recount: { count: 2, more: false } };
+    await show(line(), "manager", true);
+    expect(links()).toHaveLength(1);
+    mocks.low = { count: 1, more: false };
+    await show(line(), "manager", true);
+    expect(links()).toHaveLength(2);
   });
 
   it("promises no receiving on deliveries someone else has to receive", async () => {
