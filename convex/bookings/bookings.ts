@@ -26,7 +26,7 @@ import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
-import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
+import { guestAmountOwed, guestPayment, guestPayState, holdExpired } from './private/guestPay';
 import { activeCheck } from './private/transferCheck';
 import { stayCalendar } from './private/tripAccess';
 import { refuse } from '../shared/refuse';
@@ -614,21 +614,30 @@ export const listChatGuestBookings = internalQuery({
 		const session = await loadChatSession(ctx, args.sessionId);
 		const bookings = await guestBookingsForSession(ctx, session);
 		return await Promise.all(
-			bookings.slice(0, 10).map(async (b) => ({
-				bookingId: b._id,
-				reference: bookingReference(b),
-				property: (await ctx.db.get(b.propertyId))?.name ?? 'Unknown villa',
-				checkIn: b.checkIn,
-				checkOut: b.checkOut,
-				guests: b.guests,
-				total: b.total,
-				currency: b.currency,
-				status: b.status,
-				paymentStatus: b.paymentStatus,
-				// The terms this stay keeps (W11), for answers about it; never today's policy.
-				cancellationTerms: stayTerms(b),
-				accessToken: b.paymentStatus === 'pending' && b.status === 'pending' ? b.accessToken : undefined
-			}))
+			bookings.slice(0, 10).map(async (b) => {
+				const property = await ctx.db.get(b.propertyId);
+				const money = stayMoney(b);
+				// A ranged stay has no total until staff set the final rate (as on My trip).
+				const priceNotFinal = Boolean(b.rangeOffer && !b.rangeFinal);
+				return {
+					bookingId: b._id,
+					reference: bookingReference(b),
+					property: property?.name ?? 'Unknown villa',
+					checkIn: b.checkIn,
+					checkOut: b.checkOut,
+					guests: b.guests,
+					...(priceNotFinal ? { priceNotFinal } : { total: b.total }),
+					amountPaid: money.net,
+					amountOwed: await guestAmountOwed(ctx, b, property, Date.now()),
+					...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
+					currency: b.currency,
+					status: b.status,
+					paymentStatus: b.paymentStatus,
+					// The terms this stay keeps (W11), for answers about it; never today's policy.
+					cancellationTerms: stayTerms(b),
+					accessToken: b.paymentStatus === 'pending' && b.status === 'pending' ? b.accessToken : undefined
+				};
+			})
 		);
 	}
 });

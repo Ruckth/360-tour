@@ -245,7 +245,7 @@ export const BOOKING_TOOLS: ToolDef[] = [
     function: {
       name: 'get_my_bookings',
       description:
-        "List this guest's villa bookings and upcoming service appointments, with references, dates, status, and villa payment links where applicable. Takes no arguments.",
+        "List this guest's villa bookings and upcoming service appointments, with references, dates, status, amountPaid, amountOwed (still to pay; priceNotFinal means staff have not set the final price, so amountOwed is only the deposit or balance due so far) and payment links where applicable. Takes no arguments.",
       parameters: { type: 'object', properties: {} }
     }
   },

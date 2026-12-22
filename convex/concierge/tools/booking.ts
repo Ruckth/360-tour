@@ -49,12 +49,10 @@ export async function confirmBooking(ctx: ActionCtx, fnName: 'confirm_booking', 
 }
 
 export async function getMyBookings(ctx: ActionCtx, toolContext: ToolContext): Promise<string> {
-  const bookings = await ctx.runQuery(internal.bookings.bookings.listChatGuestBookings, {
-    sessionId: toolContext.sessionId
-  });
-  const services = await ctx.runQuery(internal.services.serviceBookings.listChatGuestServiceBookings, {
-    sessionId: toolContext.sessionId
-  });
+  const [bookings, services] = await Promise.all([
+    ctx.runQuery(internal.bookings.bookings.listChatGuestBookings, { sessionId: toolContext.sessionId }),
+    ctx.runQuery(internal.services.serviceBookings.listChatGuestServiceBookings, { sessionId: toolContext.sessionId })
+  ]);
   return humanToolResult({
     bookings: bookings.map(({ bookingId, accessToken, ...booking }) => ({
       ...booking,

@@ -6,6 +6,7 @@ import type { ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { executeTool } from './concierge/tools/dispatcher';
 import { replyCardFromTool } from './shared/replyCards';
+import { buildServiceRangeOffer } from './shared/serviceRange';
 import schema from './schema';
 import { insertFixture } from './testing/completeFixture.test-support';
 
@@ -127,5 +128,69 @@ describe('list_stay_add_ons', () => {
     const all = await call('list_stay_add_ons', {});
     expect(all.addOns.map((a: { name: string; onlyAtVillas?: string[] }) => [a.name, a.onlyAtVillas])).toEqual([['Breakfast', undefined], ['Extra bed', ['free-villa']]]);
     await expect(call('list_stay_add_ons', { propertySlug: 'draft-villa' })).resolves.toMatchObject({ error: 'Property not found' });
+  });
+});
+
+describe('get_my_bookings money', () => {
+  async function mine(extra: Record<string, unknown>) {
+    const fixture = await setup();
+    await fixture.t.run(ctx => insertFixture(ctx, 'bookings', {
+      propertyId: fixture.free, guestName: 'Rugby', guestPhone: '66956823432', chatSessionId: fixture.sessionId, accessToken: 'mine', source: 'whatsapp',
+      checkIn, checkOut, guests: 2, nights: 3, subtotal: 2000000, discountAmount: 0, total: 2000000, currency: 'THB',
+      paymentStatus: 'pending', status: 'pending', createdAt: Date.now(), ...extra
+    }));
+    return (await fixture.call('get_my_bookings', {})).bookings[0];
+  }
+
+  it.each([
+    ['unpaid', {}, { amountPaid: 0, amountOwed: 20000 }],
+    ['part paid', { status: 'confirmed', paymentStatus: 'paid', amountPaid: 500000 }, { amountPaid: 5000, amountOwed: 15000 }],
+    ['paid', { status: 'confirmed', paymentStatus: 'paid' }, { amountPaid: 20000, amountOwed: 0 }],
+    ['refunded after cancelling', { status: 'cancelled', paymentStatus: 'refunded' }, { amountPaid: 0, amountOwed: 0, amountRefunded: 20000 }],
+    ['lapsed hold', { createdAt: Date.now() - 30 * 86_400_000 }, { amountPaid: 0, amountOwed: 0 }]
+  ])('states what is paid and owed: %s', async (_name, extra, money) => {
+    expect(await mine(extra)).toMatchObject(money);
+  });
+
+  async function appointment(extra: Record<string, unknown>, ranged = false) {
+    const fixture = await setup();
+    await fixture.t.run(async ctx => {
+      const rangedPrice = { minimum: 500000, maximum: 800000, deposit: 100000, conditions: 'Depends on the menu.' };
+      const staffId = await ctx.db.insert('staff', { name: 'Mali', role: 'Chef', color: '#abc', status: 'active', workingHours: [], breaks: [], createdAt: Date.now(), updatedAt: Date.now() });
+      const serviceId = await ctx.db.insert('services', {
+        slug: 'chef', name: 'Chef dinner', category: 'Dining', description: 'Dinner', durationMin: 120, bufferMin: 0, price: 500000,
+        currency: 'THB', status: 'active', staffIds: [staffId], rangedPrice, createdAt: Date.now(), updatedAt: Date.now()
+      });
+      const start = Date.now() + 10 * 86_400_000;
+      await insertFixture(ctx, 'appointments', {
+        serviceId, staffId, start, end: start + 7_200_000, blockedUntil: start + 7_200_000, guestName: 'Rugby', guestPhone: '66956823432',
+        chatSessionId: fixture.sessionId, source: 'whatsapp', status: 'booked', paymentStatus: 'unpaid', price: 500000, currency: 'THB',
+        confirmationCode: 'SVC-MINE', accessToken: 'svc', createdAt: Date.now(), ...extra,
+        ...(ranged ? { rangeOffer: buildServiceRangeOffer({ serviceId, serviceSlug: 'chef', serviceName: 'Chef dinner', durationMin: 120, start, currency: 'THB', rangedPrice }) } : {})
+      } as never);
+    });
+    return (await fixture.call('get_my_bookings', {})).services[0];
+  }
+
+  it('owes a fixed price with its add-ons until paid', async () => {
+    expect(await appointment({ addOns: [] })).toMatchObject({ amountPaid: 0, amountOwed: 5000 });
+    expect(await appointment({ paymentStatus: 'paid' })).toMatchObject({ amountPaid: 5000, amountOwed: 0 });
+  });
+
+  it('owes the deposit, then nothing until staff set the final price', async () => {
+    expect(await appointment({}, true)).toMatchObject({ amountPaid: 0, amountOwed: 1000, priceNotFinal: true });
+    expect(await appointment({ amountPaid: 100000 }, true)).toMatchObject({ amountPaid: 1000, amountOwed: 0, priceNotFinal: true });
+    expect(await appointment({ createdAt: Date.now() - 30 * 86_400_000 }, true)).toMatchObject({ amountOwed: 0 });
+  });
+
+  it('never lists another guest', async () => {
+    const { t, call, free } = await setup();
+    await t.run(ctx => insertFixture(ctx, 'bookings', {
+      propertyId: free, guestName: 'Other', guestPhone: '+66111111111', accessToken: 'other', source: 'web', checkIn, checkOut, guests: 2, nights: 3,
+      subtotal: 2000000, discountAmount: 0, total: 2000000, currency: 'THB', paymentStatus: 'pending', status: 'pending', createdAt: Date.now()
+    }));
+    const result = await call('get_my_bookings', {});
+    expect(result.bookings).toEqual([]);
+    expect(result.services).toEqual([]);
   });
 });
