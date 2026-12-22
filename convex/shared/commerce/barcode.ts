@@ -29,5 +29,5 @@ export function barcodeCheckDigitOk(value: string): boolean {
   if (!/^(\d{8}|\d{12,14})$/.test(code)) return true;
   // GS1: from the right, the digits before the check digit weigh 3, 1, 3, 1, …
   const sum = [...code.slice(0, -1)].reverse().reduce((total, digit, index) => total + Number(digit) * (index % 2 === 0 ? 3 : 1), 0);
-  return (10 - (sum % 10)) % 10 === Number(code.at(-1));
+  return (10 - (sum % 10)) % 10 === Number(code[code.length - 1]);
 }

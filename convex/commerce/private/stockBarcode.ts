@@ -42,6 +42,11 @@ export async function liveBarcodeHolders(ctx: QueryCtx, value: string) {
   return holders.filter(holder => holder !== null);
 }
 
+/** Of those, the items on sale and in stock lists: a draft product's barcode is kept but not yet found by a scan. */
+export async function activeBarcodeHolders(ctx: QueryCtx, value: string) {
+  return (await liveBarcodeHolders(ctx, value)).filter(({ variant, product }) => variant.status === 'active' && product.status === 'active');
+}
+
 export function duplicateBarcode(barcode: string, item: string): never {
   return stockError('DUPLICATE_STOCK_BARCODE', `Barcode "${barcode}" is already on ${item}.`, { barcode, item });
 }

@@ -4,7 +4,7 @@ import { staffMutation, staffQuery } from '../auth/model';
 import { BARCODE_MAX_LENGTH, normalizeBarcode } from '../shared/commerce/barcode';
 import { catalogueFields, recordCatalogueEdit } from './private/adjustments';
 import { requireStockAccess } from './private/stockAccess';
-import { liveBarcodeHolders, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
+import { activeBarcodeHolders, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
 import { findStockSku, refreshStockSearch } from './private/stockCatalog';
 import { stockError, stockRead } from './private/stockLedger';
 
@@ -22,7 +22,7 @@ export const find = staffQuery({
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const code = normalizeBarcode(typed);
     if (!code || code.length > 100) stockError('INVALID_STOCK_TEXT', 'Enter a barcode or SKU of up to 100 characters.');
-    const holders = await liveBarcodeHolders(ctx, code);
+    const holders = await activeBarcodeHolders(ctx, code);
     if (holders.length) return holders.map(({ variant, product }) => item(variant, product));
     const variant = await findStockSku(ctx, code);
     if (!variant || variant.status !== 'active') return [];
