@@ -364,6 +364,18 @@ it('gives each role only its own jobs, and nothing without one', async () => {
   await expect(f.see(f.boss, f.otherBranchId)).rejects.toThrow();
 });
 
+it('tells sign-in where a person holds a stock role, so Today knows to hold the line before it answers', async () => {
+  const f = await fixture();
+  const signedIn = (who: Fixture['boss']) => who.query(api.auth.staffAccess.myAccess, {});
+  expect((await signedIn(f.boss)).stockBranchIds).toEqual([f.branchId]);
+  const nok = await signedIn(await f.person('nok', { receiver: true }));
+  expect(nok.stockBranchIds).toEqual([f.branchId]);
+  expect(nok.capabilities.stock).toBe(true);
+  // A manager and an owner without a role: no room is held for them.
+  expect((await signedIn(await f.person('bea', {}, 'manager'))).stockBranchIds).toBeUndefined();
+  expect((await signedIn(f.owner)).stockBranchIds).toBeUndefined();
+});
+
 describe('the approvals bell', () => {
   const waiting = (who: Fixture['boss'], branchId: Id<'branches'>) => who.query(api.commerce.stockToday.requestsWaiting, { branchId });
 

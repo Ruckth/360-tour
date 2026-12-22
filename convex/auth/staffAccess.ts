@@ -9,7 +9,7 @@ import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 import { refuse } from '../shared/refuse';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
-import { hasBranchStockRole } from './private/stockGrants';
+import { branchesWithStockRole } from './private/stockGrants';
 import { appendRecordHistory } from '../audit/model';
 import { flags } from '../lib/env';
 
@@ -22,15 +22,17 @@ export const myAccess = publicQuery({
   const identity = await ctx.auth.getUserIdentity();
   const [{ access, branches: assigned, grantId, displayName }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
   const { email, role, pendingInvitation, companyScope } = access;
-  const [currentBranches, marketing, stock] = await Promise.all([
+  const [currentBranches, marketing] = await Promise.all([
     companyScope ? listBranchesForAccess(ctx, access) : assigned,
     marketingAccessForIdentity(ctx, identity, companyScope),
-    role === 'cashier' && grantId ? hasBranchStockRole(ctx, grantId, access.branchIds) : false,
   ]);
+  // Told at sign-in, so a page can hold room for a stock read before it answers; every read still checks the role.
+  const stockBranchIds = grantId ? await branchesWithStockRole(ctx, grantId, companyScope ? currentBranches.map(branch => branch._id) : access.branchIds) : [];
+  const stock = role === 'cashier' && stockBranchIds.length > 0;
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
   const name = staffDisplayName(identity?.name);
   const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
-  return { ...publicAccess, capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
+  return { ...publicAccess, ...(stockBranchIds.length ? { stockBranchIds } : {}), capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
 } });
 
 export const syncMyDisplayName = authenticatedMutation({

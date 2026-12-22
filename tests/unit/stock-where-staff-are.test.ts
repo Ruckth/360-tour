@@ -4,6 +4,7 @@ import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Id } from "../../convex/_generated/dataModel";
 import commerce from "../../messages/commerce/en.json";
 
 /* Today's Stock line and the Stock results in admin Search: what shows for whom, and what never gets in the way. */
@@ -44,9 +45,12 @@ afterEach(async () => {
 });
 
 const words = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
-const show = (node: ReactNode, role: "manager" | "cashier" = "manager") => act(async () => root.render(
+/** `holds`: sign-in says this person has a stock role at the branch the page works at. */
+const show = (node: ReactNode, role: "owner" | "manager" | "cashier" = "manager", holds = false) => act(async () => root.render(
   createElement(IntlProvider, words,
-    createElement(StaffAccessProvider, { access: staffAccessFor(role) }, node))));
+    createElement(StaffAccessProvider, { access: { ...staffAccessFor(role), ...(holds ? { stockBranchIds: ["branch_1" as Id<"branches">] } : {}) } }, node))));
+/** The room held while the answer loads. */
+const held = () => host.querySelector('[aria-hidden="true"]');
 const line = () => createElement(TodayStockLine, { today: "2026-12-22" });
 const links = () => [...host.querySelectorAll("a")].map(a => [a.textContent, a.getAttribute("href")]);
 
@@ -71,15 +75,39 @@ describe("Today's Stock line", () => {
     expect(links()).toEqual([["2 deliveries due, for another receiver", "/admin/stock/purchasing?tab=orders&orderFilter=due"]]);
   });
 
-  it("holds its last height while loading, and takes no room once it had nothing to say", async () => {
+  it("holds one row while a stock person's first answer loads, then only if the line showed last time", async () => {
+    await show(line(), "manager", true);
+    const room = held()!.className;
+    mocks.answer = { recount: { count: 2, more: false }, expiredLots: { count: 1, more: false } };
+    await show(line(), "manager", true);
+    // The same height as the room that was held, whatever comes: one row that scrolls.
+    for (const height of room.split(" ")) expect(host.querySelector("ul")!.classList).toContain(height);
+    expect(host.querySelector("ul")!.classList).toContain("overflow-x-auto");
+    mocks.answer = {};
+    await show(line(), "manager", true);
+    expect(host.innerHTML).toBe("");
+    mocks.answer = undefined;
+    await show(line(), "manager", true);
+    expect(host.innerHTML).toBe("");
+  });
+
+  it("holds no room for someone without a stock role there, before or after the answer", async () => {
     await show(line());
-    expect((host.firstElementChild as HTMLElement).style.minHeight).toBe("44px");
+    expect(host.innerHTML).toBe("");
     mocks.answer = {};
     await show(line());
     expect(host.innerHTML).toBe("");
-    mocks.answer = undefined;
-    await show(line());
+  });
+
+  it("holds room for an owner without a role only once the line showed for them", async () => {
+    await show(line(), "owner");
     expect(host.innerHTML).toBe("");
+    mocks.answer = { countsToReview: { count: 1, more: false } };
+    await show(line(), "owner");
+    expect(links()).toHaveLength(1);
+    mocks.answer = undefined;
+    await show(line(), "owner");
+    expect(held()).not.toBeNull();
   });
 
   it("shows nothing when the read fails", async () => {

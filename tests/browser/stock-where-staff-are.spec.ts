@@ -46,6 +46,33 @@ test("Today shows each role only its own jobs, and nothing without one", async (
   await expect(stockLine(page)).toHaveCount(0);
 });
 
+for (const [as, jobs] of [["none", 0], ["receiver", 3], ["lead", 1]] as const) {
+  test(`Today's tiles don't move when the stock jobs arrive, on a first visit (${as})`, async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let asked = false;
+    await page.route("**/*", async (route) => {
+      if (!route.request().postData()?.includes("commerce/stockToday:summary")) return route.continue();
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    await open(page, "/admin/today", as);
+    await expect.poll(() => asked).toBe(true);
+    const tile = page.getByRole("region", { name: "Hotel" });
+    const top = async () => (await tile.boundingBox())!.y - (await page.getByText("Bangkok business date").boundingBox())!.y;
+    const before = await top();
+    const answered = page.waitForResponse((response) => !!response.request().postData()?.includes("commerce/stockToday:summary"));
+    release();
+    await answered;
+    const links = stockLine(page).getByRole("link");
+    if (jobs) await expect.poll(() => links.count()).toBeGreaterThanOrEqual(jobs);
+    else await page.waitForTimeout(300);
+    expect(await top()).toBe(before);
+    await noSideways(page);
+  });
+}
+
 test("Search finds an item with its units, and opens Balances on it", async ({ page }) => {
   await open(page, "/admin/today", "lead");
   await page.getByRole("button", { name: "Menu", exact: true }).tap();

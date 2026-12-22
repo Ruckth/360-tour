@@ -1,22 +1,27 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useTranslations } from "use-intl";
 import {
   countsToReviewHref, deliveriesDueHref, expiredLotsHref, heldDeliveriesHref, jobCount, lowStockHref,
   receiveOrderHref, recountHref, requestsToApproveHref, requestsToOrderHref, transfersArrivingHref,
 } from "@/components/stock/job-links";
 import type { AppHref } from "@/platform/href";
+import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useStaffAccess } from "./staff-access";
 import { useStockBranch } from "./use-stock-branch";
 
 type Summary = FunctionReturnType<typeof api.commerce.stockToday.summary>;
 type Job = { key: string; href: AppHref; message: string; values?: ReturnType<typeof jobCount> };
 
-/** One 44 px line, held while the first answer for a branch is still loading. */
-const ONE_LINE = 44;
+/**
+ * The line is always one row of one height, loading or not, so Today below it never moves. It scrolls sideways; where
+ * there is a mouse, the row also keeps room for a thin scrollbar.
+ */
+const ROW = "h-11 pointer-fine:h-14";
 
 /** The jobs in the order they are shown, each opening where it is done. */
 function jobsOf(summary: Summary): Job[] {
@@ -41,13 +46,13 @@ function jobsOf(summary: Summary): Job[] {
   return jobs;
 }
 
-/** The line's last height on this device, so the page below holds still while the answer loads. */
-function readHeight(key: string): number {
+/** Whether the line showed the last time it was read on this device; undefined before the first answer. */
+function shownLast(key: string): boolean | undefined {
   try {
     const stored = window.localStorage.getItem(key);
-    return stored === null ? ONE_LINE : Math.min(Number(stored) || 0, 400);
+    return stored === null ? undefined : stored === "1";
   } catch {
-    return ONE_LINE;
+    return undefined;
   }
 }
 
@@ -57,38 +62,43 @@ function readHeight(key: string): number {
  */
 export function TodayStockLine({ today }: { today: string }) {
   const { branch, email } = useStockBranch();
+  const access = useStaffAccess();
   if (!branch) return null;
-  return <StockJobs key={branch.id} branchId={branch.id} today={today} storageKey={`today-stock-line:${email}:${branch.id}`} />;
+  const holdsRole = access.stockBranchIds?.includes(branch.id) === true;
+  // An owner needs no stock role to have a count to review.
+  return <StockJobs key={branch.id} branchId={branch.id} today={today} storageKey={`today-stock-line:${email}:${branch.id}`}
+    holdsRole={holdsRole} mayShow={holdsRole || access.role === "owner"} />;
 }
 
-function StockJobs({ branchId, today, storageKey }: { branchId: Id<"branches">; today: string; storageKey: string }) {
+function StockJobs({ branchId, today, storageKey, holdsRole, mayShow }: {
+  branchId: Id<"branches">; today: string; storageKey: string; holdsRole: boolean; mayShow: boolean;
+}) {
   const result = useQueryStatus(api.commerce.stockToday.summary, { branchId, today });
   const jobs = result.data ? jobsOf(result.data) : [];
-  const line = useRef<HTMLElement>(null);
   const answered = result.status === "success";
+  const shows = jobs.length > 0;
   useEffect(() => {
     if (!answered) return;
     try {
-      window.localStorage.setItem(storageKey, String(line.current?.offsetHeight ?? 0));
+      window.localStorage.setItem(storageKey, shows ? "1" : "0");
     } catch {
-      // Private mode or a full quota: the next load holds one line.
+      // Private mode or a full quota: the next load goes by the role alone.
     }
-  });
+  }, [answered, shows, storageKey]);
   if (result.status === "pending") {
-    const height = readHeight(storageKey);
-    return height ? <div aria-hidden="true" style={{ minHeight: height }} /> : null;
+    return mayShow && (shownLast(storageKey) ?? holdsRole) ? <div aria-hidden="true" className={ROW} /> : null;
   }
-  return jobs.length ? <JobList ref={line} jobs={jobs} /> : null;
+  return shows ? <JobList jobs={jobs} /> : null;
 }
 
-function JobList({ ref, jobs }: { ref: React.Ref<HTMLElement>; jobs: Job[] }) {
+function JobList({ jobs }: { jobs: Job[] }) {
   const t = useTranslations("Commerce.stock.today");
   return (
-    <nav ref={ref} aria-label={t("label")}>
-      <ul className="flex flex-wrap items-center gap-x-2">
+    <nav aria-label={t("label")} className="min-w-0">
+      <ul className={cn(ROW, "flex items-start gap-x-2 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]")}>
         {jobs.map((job, index) => (
-          <li key={job.key} className="flex min-w-0 items-center gap-x-2">
-            <Link href={job.href} className="inline-flex min-h-11 min-w-0 items-center text-sm font-semibold underline underline-offset-4">
+          <li key={job.key} className="flex shrink-0 items-center gap-x-2">
+            <Link href={job.href} className="inline-flex min-h-11 items-center whitespace-nowrap rounded text-sm font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               {t(job.message, job.values)}
             </Link>
             {index < jobs.length - 1 ? <span aria-hidden="true" className="text-muted-foreground">·</span> : null}
