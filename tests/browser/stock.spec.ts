@@ -106,6 +106,8 @@ test.describe("one real write per page", () => {
     await expect(main(page).getByText("Awaiting approval")).toBeVisible();
     const request = new URL(page.url()).searchParams.get("path")!;
     await page.getByRole("button", { name: "Approve", exact: true }).click();
+    // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
+    await page.waitForTimeout(800);
     await page.getByRole("button", { name: "Approve request" }).click();
     await expect(main(page).getByText("Purchase request approved.")).toBeVisible();
     await switchTo(page, "buyer", request);

@@ -108,6 +108,8 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await form.getByLabel('Accepted now').fill('5');
   await form.getByLabel('Delivery reference / invoice #').fill(`SLIP-${token}`);
   await expect(form.getByLabel('Lot code (required for accepted units)')).toBeVisible();
+  // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
+  await page.waitForTimeout(800);
   await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form.getByText(`Enter a lot code for ${name}.`)).toBeVisible();
   await expect(form.getByLabel('Accepted now')).toHaveValue('5');
@@ -222,6 +224,8 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
     return url.pathname === '/admin/stock/purchasing' && !url.searchParams.has('new') && !url.searchParams.has('variants');
   }).toBe(true);
 
+  // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
+  await page.waitForTimeout(800);
   await requestDialog.getByRole('button', { name: 'Submit request', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/stock\/purchasing\/requests\//);
   await expect(page.getByText(name)).toBeVisible();
