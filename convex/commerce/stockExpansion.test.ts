@@ -877,6 +877,17 @@ describe('finding a lot by its code', () => {
     await expect(t.query(find, { branchId: originId, code: 'AB' })).rejects.toThrow();
   });
 
+  it('puts the code exactly as typed before its capitals', async () => {
+    const { t, owner, originId, variantId } = await setup();
+    await t.run(async ctx => {
+      for (const code of ['AB-1', 'ab-1']) {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code, expiresAt: Date.now() + 1_000_000 });
+        await ctx.db.insert('stockLotBalances', { branchId: originId, variantId, lotId, expiresAt: Date.now() + 1_000_000, onHand: 1, inStock: true });
+      }
+    });
+    for (const code of ['ab-1', 'AB-1']) expect((await owner.query(find, { branchId: originId, code })).lots[0]!.code).toBe(code);
+  });
+
   it('shows 20 and says there are more', async () => {
     const { t, owner, originId, variantId } = await setup();
     await t.run(async ctx => {

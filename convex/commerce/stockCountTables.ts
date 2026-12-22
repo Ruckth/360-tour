@@ -56,6 +56,8 @@ export const stockCountTables = {
     status: countLineStatus,
     snapshotOnHand: v.number(),
     countedQty: v.optional(v.number()), countedAt: v.optional(v.number()),
+    /** When the earliest save that is part of `countedQty` was made: an addition keeps it, a new count moves it. */
+    countedFrom: v.optional(v.number()),
     /** Who saved the current count, shown at review and kept in the first count when a line goes back. */
     countedByLabel: v.optional(v.string()),
     systemAtCount: v.optional(v.number()), diff: v.optional(v.number()),

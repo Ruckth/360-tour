@@ -387,8 +387,8 @@ it('posts lots netting to zero as two movements', async () => {
   await f.drain();
   expect((await f.countMovements()).map(row => row.delta).sort()).toEqual([-2, 2]);
   expect([(await f.lotBalance(f.lot0390))!.onHand, (await f.lotBalance(f.lot0431))!.onHand]).toEqual([6, 4]);
-  // A posted lot line records when the lot was counted, for a later lot-by-lot recount.
-  for (const lotId of [f.lot0390, f.lot0431]) expect((await f.lotBalance(lotId))!.countedAt).toBeGreaterThan(0);
+  // Nothing needs a recount, so no count time is kept.
+  for (const lotId of [f.lot0390, f.lot0431]) expect((await f.lotBalance(lotId))!.countedAt).toBeUndefined();
   expect((await f.level(f.serum))!.onHand).toBe(10);
 });
 
@@ -541,6 +541,66 @@ it.each([['L-0390', 'lot0390', 'lot0431'], ['L-0431', 'lot0431', 'lot0390']] as 
     await countSerumLot(f, f[other]);
     expect((await f.level(f.serum))!.needsRecount).toBe(true);
   });
+
+it.each([['matching', 1], ['different', 0]] as const)('records no lot count for a bin line (%s): the lot’s other units were not counted', async (_, quantity) => {
+  const f = await fixture();
+  await f.t.run(ctx => ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId: f.lot0390, quantity: 1 }));
+  await flagSerum(f);
+  const sessionId = await f.start({ scope: { kind: 'bin', binId: f.binId } });
+  await f.countAs(sessionId, { 'Serum L-0390': quantity });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  expect((await f.lotBalance(f.lot0390))!.countedAt).toBeUndefined();
+  await countSerumLot(f, f.lot0431);
+  expect((await f.level(f.serum))!.needsRecount).toBe(true);
+});
+
+it.each([['an addition keeps the first counter’s time', 'add', 1, true], ['a count that replaces it takes the new time', 'replace', 4, false]] as const)(
+  'dates a lot line counted by two people: %s', async (_, mode, quantity, stillFlagged) => {
+    const f = await fixture();
+    const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+    await f.countAs(sessionId, { 'Serum L-0390': 3 });
+    tick();
+    await flagSerum(f);
+    const line = await f.line(sessionId, 'Serum', 'L-0390');
+    await f.as('aom@example.com', 'second').mutation(count.saveCounts, {
+      branchId: f.branchId, sessionId, entries: [{ lineId: line._id, quantity, mode, clientKey: 'second', expectedRevision: line.revision }],
+    });
+    await f.send(sessionId);
+    await f.reasonAll(sessionId);
+    await f.approve(sessionId);
+    await f.drain();
+    await countSerumLot(f, f.lot0431);
+    expect((await f.level(f.serum))!.needsRecount).toBe(stillFlagged);
+  });
+
+it('clears Needs recount at posting when a round counted every line, even before the flag was raised', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  await f.countAs(sessionId, { 'Serum L-0390': 4, 'Serum L-0431': 6 });
+  tick();
+  await flagSerum(f);
+  await f.send(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  expect((await f.level(f.serum))!.needsRecount).toBe(false);
+});
+
+it('records a newly found lot’s count time once posting creates the lot', async () => {
+  const f = await fixture();
+  await flagSerum(f);
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0500', expiresAt: Date.now() + 60 * DAY });
+  await f.countAs(sessionId, { 'Serum L-0500': 3 });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  const found = await f.t.run(ctx => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0500')).unique());
+  expect((await f.lotBalance(found!._id))!.countedAt).toBeGreaterThan((await f.level(f.serum))!.recountSince!);
+});
 
 it('clears Needs recount only on items the round fully counted and that end at 0 or more', async () => {
   const f = await fixture();

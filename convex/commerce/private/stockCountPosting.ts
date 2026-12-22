@@ -174,12 +174,14 @@ async function clearsRecount(ctx: MutationCtx, line: Line, plan: Plan, level: Le
 }
 
 /**
- * Records that a posted line's lot was counted, matching or not. The time is the count's own, which may be before
- * something that happened since. A flag without a time can't be compared, so a round leaves no count time for it.
+ * Records that a posted line's whole lot was counted, matching or not, while the item needs a recount (a flag raised
+ * later is newer than any count so far). A bin's line counts only part of a lot. The time is that of the earliest
+ * count in the line's total, so units counted before the flag was raised never clear it. A flag without a time can't
+ * be compared, so a round leaves no count time for it.
  */
 async function recordLotCount(ctx: MutationCtx, line: Line, lotId: Id<'stockLots'> | undefined, level: Level) {
-  if (!lotId || line.countedAt === undefined || (level?.needsRecount && level.recountSince === undefined)) return;
-  await markLotCounted(ctx, line.branchId, lotId, line.countedAt);
+  if (!lotId || line.binId || line.countedFrom === undefined || !level?.needsRecount || level.recountSince === undefined) return;
+  await markLotCounted(ctx, line.branchId, lotId, line.countedFrom);
 }
 
 async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfItemHere: boolean): Promise<'posted' | 'skipped' | 'none'> {
@@ -237,7 +239,12 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
     const lotId = plan.lotId ?? (plan.lotReceipt ? (await lotByCode(ctx, line.variantId, plan.lotReceipt.code))?._id : undefined);
     await moveBinStock(ctx, actor, { ...scope, from: null, to: plan.binIn, lotId, quantity: plan.delta, requestKey: `${key}:in` });
   }
-  if (!plan.note) await recordLotCount(ctx, line, plan.lotId ?? line.lotId, level);
+  if (!plan.note) {
+    // A found lot exists only now that its movement is posted.
+    const lotId = plan.lotId ?? line.lotId ??
+      (plan.lotReceipt && level?.needsRecount ? (await lotByCode(ctx, line.variantId, plan.lotReceipt.code))?._id : undefined);
+    await recordLotCount(ctx, line, lotId, level);
+  }
   await done({ movementId, postedDelta: plan.delta, postSkip: plan.note });
   return 'posted';
 }

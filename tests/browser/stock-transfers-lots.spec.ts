@@ -246,3 +246,55 @@ test("a new-transfer link for an item that can't be transferred says so", async 
   await open(page, "/admin/stock/expansion?view=transfers&newTransferVariantId=gone");
   await expect(page.getByRole("dialog")).toContainText("That item is archived");
 });
+
+test("picking the lot the page already opened on selects it again, asking first when something is typed", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots", "lead");
+  const pick = async () => {
+    await page.getByLabel("Find a lot by code").fill("AG-1125");
+    await tap(button(page, /^AG-1125/));
+  };
+  const select = page.locator("#lot-select");
+  const another = async () => {
+    await select.tap();
+    await page.getByRole("option", { name: /^AG-0626/ }).tap();
+    await expect(select).toContainText("AG-0626");
+  };
+  await pick();
+  await expect(select).toContainText("AG-1125");
+  await another();
+  await pick();
+  await expect(select).toContainText("AG-1125");
+  // With a count typed, the pick asks; keeping the work leaves it alone.
+  await another();
+  const quantity = page.getByLabel("Counted quantity on shelf");
+  await quantity.fill("3");
+  await pick();
+  await tap(button(asked(page), "Keep editing"));
+  await expect(select).toContainText("AG-0626");
+  await expect(quantity).toHaveValue("3");
+  await pick();
+  await tap(button(asked(page), "Discard"));
+  await expect(select).toContainText("AG-1125");
+  await expect(quantity).toHaveValue("");
+});
+
+test("after a reload of an emptied lot's link, picking it selects it", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots&expiry=expired", "lead");
+  await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
+  await tap(button(page.getByRole("row").filter({ hasText: "AG-1125" }), "Write off lot AG-1125"));
+  await page.getByRole("dialog").getByRole("textbox").first().fill("5");
+  await tap(option(page, "Damaged"));
+  await tap(button(page, "Write off 5 units"));
+  await page.getByLabel("Find a lot by code").fill("AG-1125");
+  await tap(button(page, /^AG-1125/));
+  await expect(page).toHaveURL(/lotId/);
+  const select = page.locator("#lot-select");
+  await expect(select).toContainText("AG-1125 · 0 on hand");
+  // Opening the same link afresh, as a reload does: the code is not in it, so the empty lot is not selected.
+  const href = new URL(page.url()).searchParams.get("path")!;
+  await page.evaluate((path) => (window as unknown as { stockFixture: { as: (person: string, href: string) => void } }).stockFixture.as("lead", path), href);
+  await expect(select).toContainText("Choose lot");
+  await page.getByLabel("Find a lot by code").fill("AG-1125");
+  await tap(button(page, /^AG-1125/));
+  await expect(select).toContainText("AG-1125 · 0 on hand");
+});

@@ -324,7 +324,8 @@ export const findByCode = staffQuery({
       .withIndex('by_code', q => q.gte('code', form).lt('code', `${form}\u{10FFFF}`))
       .take(CODE_SEARCH_READ + 1))));
     const found = [...new Map(ranges.flatMap(range => range.slice(0, CODE_SEARCH_READ)).map(lot => [lot._id, lot])).values()];
-    const exact = new Set(forms);
+    // The code as typed ranks above its capitals or lower case form.
+    const rank = (lotCode: string) => lotCode === code ? 2 : forms.includes(lotCode) ? 1 : 0;
     const now = Date.now();
     const rows = (await Promise.all(found.map(async lot => {
       if (isPlaceholderLot(lot.code)) return [];
@@ -332,7 +333,7 @@ export const findByCode = staffQuery({
       return balance ? [{ lot, balance }] : [];
     }))).flat();
     // Exact codes, then lots with units; the order read holds within each group.
-    rows.sort((a, b) => Number(exact.has(b.lot.code)) - Number(exact.has(a.lot.code)) || Number(b.balance.onHand > 0) - Number(a.balance.onHand > 0));
+    rows.sort((a, b) => rank(b.lot.code) - rank(a.lot.code) || Number(b.balance.onHand > 0) - Number(a.balance.onHand > 0));
     return {
       more: ranges.some(range => range.length > CODE_SEARCH_READ) || rows.length > CODE_SEARCH_SHOWN,
       lots: await Promise.all(rows.slice(0, CODE_SEARCH_SHOWN).map(async ({ lot, balance }) => {

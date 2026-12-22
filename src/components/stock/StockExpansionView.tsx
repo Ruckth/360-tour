@@ -40,7 +40,9 @@ import {
 import { useResolvedStockVariants, useStockDirtyGuard } from "./StockFormGuard";
 import { lotCodeText } from "./ExpiredLotsCard";
 import { LotDetailPanel } from "./StockLotDetailPanel";
-import { LotFind } from "./StockLotFind";
+import { LotFind, type FoundLot } from "./StockLotFind";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { MovementInspectSheet } from "./MovementInspectSheet";
 import { CreateTransferSheet } from "./CreateTransferSheet";
 import { readStockJobParams } from "./job-links";
@@ -114,7 +116,8 @@ export function StockExpansionView() {
   const [createOriginId, setCreateOriginId] = useState<Id<"branches"> | null>(null);
   const [lotPickerOpen, setLotPickerOpen] = useState(false);
   /** The lot picked in the code search, so the lot panel can select it even when it has no units left. */
-  const [foundLot, setFoundLot] = useState<{ lotId: string; code: string } | null>(null);
+  const [foundLot, setFoundLot] = useState<{ lotId: string; code: string; again: number } | null>(null);
+  const confirm = useConfirm();
   /** The item a link starts a new transfer with. */
   const [startItem, setStartItem] = useState<{ branchId: Id<"branches">; variantId: Id<"productVariants"> } | null>(null);
   const [correctingMovementId, setCorrectingMovementId] = useState<Id<"stockMovements"> | null>(null);
@@ -141,6 +144,17 @@ export function StockExpansionView() {
   }
   function openLots(id: Id<"productVariants">) {
     updateSearch({ variantId: id, lotId: null, view: "lots" });
+  }
+
+  /**
+   * Opens the lot picked in the code search and selects it. When the URL already names it, no navigation happens, so
+   * typed work is asked about here and the panel starts again.
+   */
+  async function pickLot(lot: FoundLot) {
+    const again = lot.lotId === lotIdParam && lot.variantId === variantIdParam;
+    if (again && hasDirtyUnsavedGuard() && !await confirm(DISCARD_CHANGES)) return;
+    setFoundLot((last) => ({ lotId: lot.lotId, code: lot.code, again: (last?.again ?? 0) + Number(again) }));
+    if (!again) updateSearch({ variantId: lot.variantId, lotId: lot.lotId, view: "lots" });
   }
 
   // A link to a new transfer opens it once: the item moves into state and leaves the URL.
@@ -344,10 +358,7 @@ export function StockExpansionView() {
         </div>
       ) : tab === "lots" ? (
         <div {...tabPanelProps("stock-expansion", "lots")} className="grid gap-4">
-          <LotFind key={branch.id} branchId={branch.id} onPick={(lot) => {
-            setFoundLot({ lotId: lot.lotId, code: lot.code });
-            updateSearch({ variantId: lot.variantId, lotId: lot.lotId, view: "lots" });
-          }} />
+          <LotFind key={branch.id} branchId={branch.id} onPick={(lot) => void pickLot(lot)} />
           <Card className="flex items-center justify-between gap-2 px-3 py-2">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
@@ -374,7 +385,7 @@ export function StockExpansionView() {
             <>
             <SellsFirstHint branchId={branch.id} variantId={selectedLotVariant.variantId} />
             <LotDetailPanel
-              key={`${branch.id}:${selectedLotVariant.variantId}:${lotIdParam ?? ""}`}
+              key={`${branch.id}:${selectedLotVariant.variantId}:${lotIdParam ?? ""}:${foundLot?.again ?? 0}`}
               branchId={branch.id}
               branchName={branch.name}
               variant={selectedLotVariant}

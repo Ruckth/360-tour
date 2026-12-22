@@ -741,7 +741,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       });
       for (const line of lines) {
         await ctx.db.insert('stockCountLines', {
-          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, countedQty: 5, countedAt: now,
+          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, countedQty: 5, countedAt: now, countedFrom: now,
           systemAtCount: 5, diff: 0, changed: false, overRule: false, recountRound: 0, revision: 1,
         });
       }

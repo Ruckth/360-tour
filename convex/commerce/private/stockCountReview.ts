@@ -371,7 +371,7 @@ export async function sendLinesBack(ctx: MutationCtx, actor: StaffActor, args: R
     const firstCount = line.firstCount ?? { qty: line.countedQty!, systemAtCount: line.systemAtCount!, by: line.countedByLabel!, at: line.countedAt! };
     totals = changeTotals(totals, lineTotals(line), lineTotals({ status: 'recount', changed: false, overRule: false, diff: undefined, reasonCode: undefined }));
     await ctx.db.patch(line._id, {
-      status: 'recount', countedQty: undefined, countedAt: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,
+      status: 'recount', countedQty: undefined, countedAt: undefined, countedFrom: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,
       changed: false, overRule: false, reasonCode: undefined, note: undefined, firstCount,
       recountRound, recountAssignee: args.assignee, revision: line.revision + 1,
     });

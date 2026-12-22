@@ -584,7 +584,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     const revision = line.revision + 1;
     reserveWrites(ctx, 2);
     await ctx.db.patch(line._id, {
-      status: 'counted', countedQty, countedAt: now, countedByLabel: actor.email, systemAtCount, diff, changed, overRule, revision,
+      status: 'counted', countedQty, countedAt: now, countedFrom: add && line.status === 'counted' ? line.countedFrom : now, countedByLabel: actor.email, systemAtCount, diff, changed, overRule, revision,
       reasonCode: undefined, note: undefined, newStockPending: undefined,
     });
     await ctx.db.insert('stockCountEntries', {
