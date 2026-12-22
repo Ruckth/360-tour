@@ -1309,6 +1309,75 @@ describe("Stock UI components and workflow regressions", () => {
     expect(post.mock.calls[1][0]).toEqual(post.mock.calls[0][0]);
   });
 
+  // A lot's boxes are on the page itself, one tap from posting, and a scanner can stop in the middle of a code.
+  describe("a scan that stopped, into a lot quantity box", () => {
+    const code = "8850000000017";
+    let known = true;
+    let clock = 40_000;
+    const field = () => document.querySelector<HTMLInputElement>("#lot-qty")!;
+    const note = () => document.querySelector('[data-testid="sheet-scan-note"]');
+    const press = (key: string, gap: number) => act(async () => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += gap) });
+      field().dispatchEvent(event);
+      if (!event.defaultPrevented && key.length === 1) setInputValue(field(), field().value + key);
+    });
+    async function stalled(before: number, stall: number) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => field().focus());
+      for (const key of code.slice(0, before)) await press(key, 10);
+      await act(async () => { vi.advanceTimersByTime(stall); });
+      clock += stall;
+      for (const key of [...code.slice(before), "Enter"]) await press(key, 10);
+      for (let turn = 0; turn < 3; turn += 1) {
+        for (let i = 0; i < 6; i += 1) await act(async () => {});
+        await act(async () => { vi.advanceTimersByTime(2000); });
+      }
+      vi.useRealTimers();
+    }
+    async function open(mode: "add" | "count") {
+      mockConvex.query.mockImplementation((name, args) => {
+        if (name === "commerce/stockScan:find") return known && (args as { code: string }).code === code ? [{}] : [];
+        if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, onHand: 10, held: 0, expired: 0, sellable: 10, lots: [] };
+        if (name === "commerce/stockExpansion:readLotCountSession") return null;
+      });
+      const variant = {
+        variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+        label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 10, onOrder: 0,
+        revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+      };
+      function Page() {
+        const scan = useScanTarget({});
+        return createElement(Fragment, null, scan.marker, createElement(LotDetailPanel, { branchId: mockBranch.current!.id, variant, onSuccess: vi.fn() }));
+      }
+      await act(async () => root.render(wrap(createElement(Page))));
+      await act(async () => document.querySelector("summary")!.click());
+      await act(async () => document.querySelector<HTMLInputElement>(`input[value="${mode}"]`)!.click());
+      await act(async () => setInputValue(field(), "3"));
+    }
+
+    it.each(["count", "add"] as const)("leaves the %s box as it was", async (mode) => {
+      known = true;
+      await open(mode);
+      for (const [before, stall] of [[1, 500], [1, 1200], [5, 1200], [1, 4000]] as const) {
+        await stalled(before, stall);
+        expect(field().value, `${before} digits, ${stall} ms`).toBe("3");
+        // A page, not a window: nothing to close.
+        expect(note()).toBeNull();
+      }
+    });
+
+    it("names the box when no item matches, and clears it on a tap", async () => {
+      known = false;
+      await open("count");
+      await stalled(1, 1200);
+      expect(field().value).toBe("38");
+      expect(note()!.textContent).toContain("it now says 38.");
+      await act(async () => note()!.querySelector("button")!.click());
+      expect(field().value).toBe("3");
+    });
+  });
+
   it("previews signed lot count changes and clears the count before switching to adding", async () => {
     const branchId = mockBranch.current!.id;
     const lot = { lotId: "track-10", code: "Batch", onHand: 10, available: 10, reserved: 0, revision: 1, expired: false, expiresAt: Date.now() + 60_000 };

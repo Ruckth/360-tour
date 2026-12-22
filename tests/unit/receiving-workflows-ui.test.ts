@@ -35,6 +35,7 @@ const mockBranch = vi.hoisted(() => ({
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: () => Promise.resolve([]) }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
     Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => [key, mockConvex.query(getFunctionName(query), args)])),
@@ -171,7 +172,7 @@ describe("receiving sheets and queue", () => {
 
   it("shows an empty correction field and routes damaged goods to the return flow", async () => {
     const onSwitchToReturn = vi.fn();
-    await render(createElement(CorrectReceiptLineSheet, { line, onClose: vi.fn(), onDone: vi.fn(), onSwitchToReturn }));
+    await render(createElement(CorrectReceiptLineSheet, { branchId: "branch_1" as Id<"branches">, line, onClose: vi.fn(), onDone: vi.fn(), onSwitchToReturn }));
     const qty = document.querySelector<HTMLInputElement>("#gr-corr-qty")!;
     expect(qty.value).toBe("");
     expect(qty.placeholder).toBe("0");
@@ -184,7 +185,7 @@ describe("receiving sheets and queue", () => {
   it("requires a return outcome and hands it to the caller", async () => {
     const submit = mutation(api.commerce.purchasing.supplierReturn).mockResolvedValue({ id: "adj_1" });
     const onDone = vi.fn();
-    await render(createElement(ReturnToSupplierSheet, { line, onClose: vi.fn(), onDone }));
+    await render(createElement(ReturnToSupplierSheet, { branchId: "branch_1" as Id<"branches">, line, onClose: vi.fn(), onDone }));
     await act(async () => {
       setInputValue(document.querySelector<HTMLInputElement>("#ret-qty")!, "2");
       setInputValue(document.querySelector<HTMLInputElement>("#ret-reason")!, "Damaged goods");

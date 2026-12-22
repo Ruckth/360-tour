@@ -103,7 +103,7 @@ type Sheet = {
   moved?: (done: () => void) => Promise<void>;
 };
 
-const returnSheet = (done: () => void, eligible = 5) => createElement(ReturnToSupplierSheet, { line: { ...line, eligible }, onClose: vi.fn(), onDone: done });
+const returnSheet = (done: () => void, eligible = 5) => createElement(ReturnToSupplierSheet, { branchId: "branch_1" as Id<"branches">, line: { ...line, eligible }, onClose: vi.fn(), onDone: done });
 const SHEETS: Sheet[] = [
   {
     name: "a supplier return", action: api.commerce.purchasing.supplierReturn,
@@ -122,7 +122,7 @@ const SHEETS: Sheet[] = [
     name: "a reversed return", action: api.commerce.purchasing.reverseReturn,
     open: async (done) => {
       const adjustment = { _id: "adj_1", quantity: 5, reversedQuantity: 0, item: line.item } as never;
-      await render(createElement(ReverseReturnSheet, { adjustment, onClose: vi.fn(), onDone: done }));
+      await render(createElement(ReverseReturnSheet, { branchId: "branch_1" as Id<"branches">, adjustment, onClose: vi.fn(), onDone: done }));
       await type("#rev-ret-qty", "2");
       await type("#rev-ret-reason", "Never left");
       return "#rev-ret-qty";

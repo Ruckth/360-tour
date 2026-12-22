@@ -31,6 +31,7 @@ import { orderApprovalReason } from "convex/shared/commerce/orderLimit";
 import { addDays } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { SupplierPickerField } from "./SupplierPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 const REQUEST_NOTE_LIMIT = 2_000;
 
@@ -361,6 +362,7 @@ export function RequestEditorSheet({
           submitLabel={t("submit")}
           footerSummary={<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void save(false)}>{t("saveDraft")}</Button>}
         >
+          <SheetScanCheck branchId={branchId} />
           {isStale && savedDraft && liveRevision !== undefined ? (
             <StockStaleBanner
               title="Purchase request changed while editing"
@@ -768,6 +770,7 @@ export function OrderEditorSheet({
           submitLabel={t(approval ? "sendForApproval" : "issue")}
           footerSummary={<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void save(false)}>{t("saveDraft")}</Button>}
         >
+          <SheetScanCheck branchId={branchId} />
           {isStale && !saving && reviewedRevision !== undefined && liveRevision !== undefined ? (
             <StockStaleBanner
               title="Draft purchase order changed while editing"

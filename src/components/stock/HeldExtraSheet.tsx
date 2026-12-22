@@ -20,6 +20,7 @@ import { PurchasingForm } from "./PurchasingForm";
 import { createOperationKey, expiredLotRefusal, parseOptionalSatang, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { SupplierPickerField } from "./SupplierPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type Plan = FunctionReturnType<typeof api.commerce.purchasingShortcuts.heldExtraPlan>;
 type OpenPlan = Extract<NonNullable<Plan>, { kind: "amend" | "new_order" }>;
@@ -163,6 +164,7 @@ function ExtraForm({ branchId, hold, onClose, onDone, header, plan, changed, onR
   return (
     <EditorSheet open onClose={requestClose} header={header}>
       <PurchasingForm filledIn onSubmit={(event) => void handleSubmit(event)} onCancel={requestClose} saving={saving} error={error} submitLabel={submitLabel} submitDisabled={refused}>
+        <SheetScanCheck branchId={branchId} />
         {stale ? <StockStaleBanner title={t("held.changed")} description="" onReview={onReview} /> : null}
         <Callout tone="info">
           {plan.kind === "amend" ? t("held.amendNote", { reference: plan.orderReference, supplier: plan.supplier.name }) : t("held.orderNote")}

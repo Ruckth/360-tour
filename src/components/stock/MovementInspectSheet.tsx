@@ -33,6 +33,7 @@ import { useOpeningGuard } from "./use-opening-guard";
 import { PostWarning } from "./PostWarning";
 import { useKeptPost } from "./use-kept-post";
 import type { StockMovementKind } from "./stock-types";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { withSearch } from "@/platform/href";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
@@ -385,6 +386,7 @@ export function MovementInspectSheet({
           error={error}
           submitLabel={correctionLabel()}
         >
+          <SheetScanCheck branchId={branchId} />
           {isCorrectionStale && preview && reviewedBalance ? (
             <StockStaleBanner
               title="Stock balance changed while reviewing"

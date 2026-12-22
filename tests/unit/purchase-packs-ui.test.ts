@@ -173,7 +173,7 @@ describe("purchase pack screens", () => {
       branchId: "branch_1" as Id<"branches">, variantId: "oil" as Id<"productVariants">, item, pack,
       accepted: 1500, rejected: 0, corrected: 0, returned: 0, eligible: 1500,
     };
-    await render(createElement(ReturnToSupplierSheet, { line, onClose: vi.fn(), onDone: vi.fn() }));
+    await render(createElement(ReturnToSupplierSheet, { branchId: "branch_1" as Id<"branches">, line, onClose: vi.fn(), onDone: vi.fn() }));
     expect(text()).toContain("Up to 3 × Bottle (1,500 ml) eligible.");
     expect(document.querySelector("legend")?.textContent).toBe("Quantity leaving stock (max 1,500 ml)");
     await act(async () => {

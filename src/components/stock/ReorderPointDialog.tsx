@@ -12,6 +12,7 @@ import { formatNumber } from "@/shared/format";
 import type { BalanceRow } from "./StockBalanceRow";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { parseStockError, parseWholeQuantity } from "./stock-format";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 export type ReorderPointSaved = {
   before: number | undefined;
@@ -78,6 +79,7 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
           <DialogDescription>{item.productName} · {item.label}</DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={submit} className="grid gap-4">
+          <SheetScanCheck branchId={branchId} />
           {stale ? (
             <StockStaleBanner title={t("stale")} description={live.reorderPoint === undefined ? t("staleNone") : t("staleNow", { quantity: formatNumber(live.reorderPoint) })}
               actionLabel={t("review")} onReview={() => {

@@ -19,18 +19,21 @@ import {
 } from "./stock-format";
 import { PackQuantityField } from "./PackQuantityField";
 import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type ReceiptLineRow = FunctionReturnType<typeof api.commerce.purchasing.receipt>["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
 
 export function CorrectReceiptLineSheet({
+  branchId,
   line,
   onClose,
   onCloseAutoFocus,
   onDone,
   onSwitchToReturn,
 }: {
+  branchId: Id<"branches">;
   line: ReceiptLineRow;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -170,6 +173,7 @@ export function CorrectReceiptLineSheet({
             : "Post correction"
         }
       >
+        <SheetScanCheck branchId={branchId} />
         {isStale && reviewedSnapshot ? (
           <StockStaleBanner
             title="Balance or eligible quantity changed"
@@ -281,11 +285,13 @@ export function CorrectReceiptLineSheet({
 }
 
 export function ReturnToSupplierSheet({
+  branchId,
   line,
   onClose,
   onCloseAutoFocus,
   onDone,
 }: {
+  branchId: Id<"branches">;
   line: ReceiptLineRow;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -353,6 +359,7 @@ export function ReturnToSupplierSheet({
     >
       <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return"
         footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
+        <SheetScanCheck branchId={branchId} />
         <PackQuantityField
           id="ret-qty"
           label={`Quantity leaving stock (max ${formatUnits(line.eligible, line)})`}
@@ -398,11 +405,13 @@ export function ReturnToSupplierSheet({
 }
 
 export function ReverseReturnSheet({
+  branchId,
   adjustment,
   onClose,
   onCloseAutoFocus,
   onDone,
 }: {
+  branchId: Id<"branches">;
   adjustment: AdjustmentRow;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -458,6 +467,7 @@ export function ReverseReturnSheet({
     >
       <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal"
         footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
+        <SheetScanCheck branchId={branchId} />
         <div className="grid gap-1.5">
           <Label htmlFor="rev-ret-qty">Quantity to restore (max {maxQty})</Label>
           <NumberField id="rev-ret-qty" value={qtyText} onChange={(e) => setQtyText(e.target.value)} />

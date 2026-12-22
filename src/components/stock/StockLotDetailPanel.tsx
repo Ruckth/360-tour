@@ -25,6 +25,7 @@ import { CorrectLotSheet, type LotLabel } from "./StockLotCorrection";
 import { freeLotUnits, LotWriteOffSheet, type LotToWriteOff, type WrittenOffLot } from "./LotWriteOffSheet";
 import { LotHistory } from "./StockLotHistory";
 import type { BalancePickerRow } from "./StockVariantPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 export function LotDetailPanel({
   branchId,
@@ -508,6 +509,8 @@ export function LotDetailPanel({
                         Reviewed on hand {reviewedLot.onHand} · Counted {preview.value} · Adjustment {preview.value > reviewedLot.onHand ? "+" : ""}{preview.value - reviewedLot.onHand}
                       </p>
                     ) : null}
+                    {/* A sheet above has its own check; with none, these boxes are the ones in front. */}
+                    <SheetScanCheck branchId={branchId} page />
                     <div className="flex justify-end">
                       <Button type="submit" disabled={busy}>
                         {mode === "count" ? "Post verified lot count" : "Save lot adjustment"}
@@ -620,6 +623,7 @@ function LotConversionSheet({ branchId, variantId, onClose, onSuccess }: {
       {review === undefined ? <SkeletonRows label="Loading branch balances" rows={3} /> :
         review.blocker ? <Callout tone="warning">{review.blocker}</Callout> :
         <SheetForm onSubmit={submit} onCancel={requestClose} saving={busy} error={error} submitLabel="Enable lot tracking">
+          <SheetScanCheck branchId={branchId} />
           {changed ? <Callout tone="warning" title="A reviewed branch changed"
             action={<Button type="button" variant="outline" disabled={busy} onClick={() => {
               setReviewed(liveReview);

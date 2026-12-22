@@ -51,6 +51,7 @@ import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useT
 import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
 
@@ -767,6 +768,7 @@ function TransferDetailSheet({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-5 sm:px-6">
+            <SheetScanCheck branchId={branchId} />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge {...TRANSFER_STATE_META[detail.transfer.state]} />
               <div className="flex flex-wrap gap-2">

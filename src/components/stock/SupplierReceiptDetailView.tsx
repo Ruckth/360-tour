@@ -536,6 +536,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {correctingLine ? (
         <CorrectReceiptLineSheet
+          branchId={receipt.branchId}
           line={correctingLine}
           onClose={() => closeAdjustment(() => setCorrectingLineId(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -557,6 +558,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {returningLine ? (
         <ReturnToSupplierSheet
+          branchId={receipt.branchId}
           line={returningLine}
           onClose={() => closeAdjustment(() => setReturningLineId(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -594,6 +596,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {reversingAdjustment ? (
         <ReverseReturnSheet
+          branchId={receipt.branchId}
           adjustment={reversingAdjustment}
           onClose={() => closeAdjustment(() => setReversingAdjustment(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
