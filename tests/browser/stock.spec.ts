@@ -136,6 +136,8 @@ test.describe("one real write per page", () => {
     await expect(transfer.getByText("Draft", { exact: true })).toBeVisible();
     await switchTo(page, "buyer", "/admin/stock/expansion");
     await main(page).getByRole("button", { name: "Open" }).click();
+    // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
+    await page.waitForTimeout(800);
     await page.getByRole("button", { name: "Send transfer" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Send transfer" }).click();
     await expect(transfer.getByText("In transit", { exact: true })).toBeVisible();

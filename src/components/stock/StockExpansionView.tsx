@@ -49,6 +49,7 @@ import { readStockJobParams } from "./job-links";
 import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
 import { useSheetConfirm } from "./use-sheet-confirm";
+import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 
@@ -639,6 +640,8 @@ function TransferDetailSheet({
     receipt.dirty ||
     (shortReview !== null && shortReason.trim() !== "");
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, busy || receipt.busy);
+  // It opens ready to receive or send: the second tap of a double tap does neither.
+  const justOpened = useOpeningGuard(Boolean(detail));
 
   async function copyTransferLink() {
     setError("");
@@ -777,7 +780,7 @@ function TransferDetailSheet({
                   </Button>
                 ) : null}
                 {detail.transfer.state === "draft" && detail.permissions.send ? (
-                  <Button type="button" size="sm" disabled={busy} onClick={() => void handleSend()}>
+                  <Button type="button" size="sm" disabled={busy} onClick={() => { if (!justOpened()) void handleSend(); }}>
                     <Send aria-hidden className="size-4" />
                     Send transfer
                   </Button>
@@ -840,7 +843,7 @@ function TransferDetailSheet({
               </form>
             ) : null}
 
-            <form id="transfer-receipt" noValidate onSubmit={(event) => void receipt.submit(event)} className="grid gap-3">
+            <form id="transfer-receipt" noValidate onSubmit={(event) => (justOpened() ? event.preventDefault() : void receipt.submit(event))} className="grid gap-3">
               <h3 className="text-sm font-semibold text-foreground">Transfer lines</h3>
               <ul className="grid gap-2.5">
                 {detail.lines.map((line) => {

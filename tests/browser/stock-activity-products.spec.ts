@@ -143,3 +143,30 @@ for (const { name, ...viewport } of SCREENS) {
     });
   });
 }
+
+test.describe("a double tap on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("on a reported movement's Correct opens the form and posts nothing", async ({ page }) => {
+    await open(page, "/admin/stock/activity", "receiver");
+    await main(page).getByRole("button", { name: /Lemongrass soy candle/ }).filter({ visible: true }).first().tap();
+    await page.getByRole("button", { name: "Report a problem" }).tap();
+    await page.getByRole("button", { name: "Wrong quantity" }).tap();
+    await page.getByRole("button", { name: "Submit report" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { stockFixture: { as: (person: string, href: string) => void } }).stockFixture.as("lead", "/admin/stock/activity?view=needs-review"));
+    await page.locator("[data-signed-in=lead]").waitFor();
+
+    // The report's reason and quantity are filled in, so the form opens ready to post.
+    await page.getByRole("button", { name: "Review movement" }).tap();
+    await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important }" });
+    await page.getByRole("button", { name: "Correct movement" }).tap();
+    const submit = page.getByRole("dialog").getByRole("button", { name: /^(Put back|Take out) \d+$/ });
+    await submit.tap();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#corr-reason")).toHaveValue("Wrong quantity");
+    await submit.tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});

@@ -16,6 +16,7 @@ import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock
 import type { StockLineDraft } from "./stock-types";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { useSheetConfirm } from "./use-sheet-confirm";
+import { useOpeningGuard } from "./use-opening-guard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 
@@ -79,6 +80,8 @@ export function CreateTransferSheet({
   const isDirty = saved ? saved.form !== form : destinationId !== originalDestination || note.trim() !== (draft?.transfer.note ?? "") ||
     JSON.stringify(lines.map((line) => [line.variantId, line.quantityText])) !== JSON.stringify(originalLines);
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
+  // Opened from an item's link it is ready to send: the second tap of a double tap on that link does nothing.
+  const justOpened = useOpeningGuard(Boolean(initialLines?.length) && access !== undefined);
 
   async function submit(send: boolean) {
     setError("");
@@ -164,7 +167,7 @@ export function CreateTransferSheet({
       }
     >
       <SheetForm
-        onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(canSend); }}
+        onSubmit={(event: FormEvent) => { event.preventDefault(); if (!justOpened()) void submit(canSend); }}
         onCancel={requestClose}
         saving={saving}
         error={error}

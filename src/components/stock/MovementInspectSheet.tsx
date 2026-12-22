@@ -29,6 +29,7 @@ import {
 } from "./stock-format";
 import { formatStockCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { useOpeningGuard } from "./use-opening-guard";
 import type { StockMovementKind } from "./stock-types";
 import { withSearch } from "@/platform/href";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -203,6 +204,8 @@ export function MovementInspectSheet({
       reportContext.revision !== reviewedReportRevision,
   );
   const inlineQtyError = qtyText.trim() !== "" && !parsedQty.ok ? parsedQty.error : undefined;
+  // With a report's reason and units filled in, the form opens ready to post.
+  const justOpened = useOpeningGuard(mode === "correct" && Boolean(preview) && Boolean(reportContext?.reason));
 
   async function submitCorrection(event: FormEvent) {
     event.preventDefault();
@@ -378,7 +381,7 @@ export function MovementInspectSheet({
         </div>
       ) : mode === "correct" ? (
         <SheetForm
-          onSubmit={submitCorrection}
+          onSubmit={(event) => (justOpened() ? event.preventDefault() : void submitCorrection(event))}
           onCancel={cancelSubMode}
           saving={saving}
           error={error}

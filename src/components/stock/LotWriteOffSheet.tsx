@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { useOpeningGuard } from "./use-opening-guard";
 
 type WriteOffArgs = FunctionArgs<typeof api.commerce.stockLots.writeOffLotUnits>;
 type Reason = WriteOffArgs["reasonCode"];
@@ -45,6 +46,7 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
   const [pending, setPending] = useState<WriteOffArgs | null>(null);
   const key = useRef("");
   const { requestClose } = useStockDirtyGuard(quantity !== "1" || reason !== "" || text !== "", onClose, saving);
+  const justOpened = useOpeningGuard(true);
 
   const free = freeLotUnits(reviewed);
   const parsed = parseWholeQuantity(quantity, { allowZero: false, max: free });
@@ -56,6 +58,8 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // The second tap of a double tap on the row's button.
+    if (justOpened()) return;
     setSubmitted(true);
     if (!units || reasonMissing || stale || !reason) return;
     if (!sameAsPending) key.current = createOperationKey("lot-write-off");
