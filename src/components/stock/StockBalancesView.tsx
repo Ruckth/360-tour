@@ -954,7 +954,7 @@ export function StockBalancesView() {
       ) : null}
 
       {expiredReviewBranch === branch.id ? (
-        <ExpiredLotsReviewSheet branchId={branch.id} branchName={branch.name} onClose={() => setExpiredReviewBranch(null)} />
+        <ExpiredLotsReviewSheet branchId={branch.id} branchName={branch.name} onClose={() => setExpiredReviewBranch(null)} onPosted={toast.dismiss} />
       ) : null}
 
       {settingsOpen && access.canManageGrants ? (

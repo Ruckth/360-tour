@@ -43,10 +43,12 @@ const reviewOrder = (a: ExpiredLot, b: ExpiredLot) => Number(b.likelyTypedWrong)
  * that are missing (they leave as Lost), confirm. The lots are pinned when the sheet opens; each is sent
  * with the revision and free units it showed, so a lot that changed meanwhile refuses the whole write-off.
  */
-export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
+export function ExpiredLotsReviewSheet({ branchId, branchName, onClose, onPosted }: {
   branchId: Id<"branches">;
   branchName: string;
   onClose: () => void;
+  /** Stock was written off, so a page's Undo for something posted before it is out of date. */
+  onPosted?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const [busy, setBusy] = useState(false);
@@ -62,7 +64,7 @@ export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
         <LotsBoundary resetKey={branchId}>
           <LeadOnly branchId={branchId} onClose={onClose}>
             <LotsBoundary resetKey={branchId}>
-              <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} />
+              <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} onPosted={onPosted} />
             </LotsBoundary>
           </LeadOnly>
         </LotsBoundary>
@@ -84,11 +86,12 @@ function LeadOnly({ branchId, onClose, children }: { branchId: Id<"branches">; o
   );
 }
 
-function ReviewBody({ branchId, branchName, onClose, onBusy }: {
+function ReviewBody({ branchId, branchName, onClose, onBusy, onPosted }: {
   branchId: Id<"branches">;
   branchName: string;
   onClose: () => void;
   onBusy: (busy: boolean) => void;
+  onPosted?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const live = useQuery(api.commerce.stockLots.expiredLotsToWriteOff, { branchId });
@@ -158,6 +161,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
         return lot ? [{ lot, held, inBins }] : [];
       });
       setPhase({ kind: "done", lots: ticked.length, units: result.units, kept });
+      onPosted?.();
     } catch (cause) {
       const { payload, message } = parseStockError(cause, t("failed"));
       if (payload?.code && STALE_CODES.has(payload.code)) {
