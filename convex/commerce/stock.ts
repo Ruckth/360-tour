@@ -613,6 +613,8 @@ export const getProduct = staffQuery({
 /** Item and branch pairs checked before a product counts as unused. Past this the archive asks. */
 const ARCHIVE_PLACES = 100;
 const ARCHIVE_TRANSFERS = 10;
+/** Draft-phase orders and draft transfers, at all branches together, whose lines are read before the archive asks. */
+const ARCHIVE_DRAFTS = 12;
 
 /** The product's variants at every branch, since products are shared by all of them; null when too many to check. */
 async function productPlaces(ctx: QueryCtx, productId: Id<'products'>) {
@@ -654,11 +656,11 @@ async function productInUse(ctx: QueryCtx, productId: Id<'products'>): Promise<b
 
 /**
  * Work still waiting on the product at any branch: a delivery held for a decision, or a purchase request still to be
- * approved or ordered. `waiting` is also true when there is too much to check.
+ * approved or ordered. `unchecked` means there is too much to check, and `waiting` is then true as well.
  */
 async function productWaiting(ctx: QueryCtx, productId: Id<'products'>) {
   const scope = await productPlaces(ctx, productId);
-  if (!scope) return { waiting: true, heldDelivery: false, requested: false };
+  if (!scope) return { waiting: true, heldDelivery: false, requested: false, unchecked: true };
   const [deliveries, requests] = await Promise.all([
     Promise.all(scope.places.map(({ branchId, variantId }) => stockRead(ctx, () => ctx.db.query('purchaseHolds')
       .withIndex('by_branchId_and_status_and_variantId', q => q.eq('branchId', branchId).eq('status', 'open').eq('variantId', variantId)).first()))),
@@ -668,7 +670,36 @@ async function productWaiting(ctx: QueryCtx, productId: Id<'products'>) {
   const heldDelivery = deliveries.some(Boolean);
   const requested = requests.some(lines => lines.some(line => line.requestStatus === 'awaiting_approval' || availableApproval(line) > 0));
   // More request lines than one read takes: an older one could still be waiting.
-  return { waiting: heldDelivery || requested || requests.some(lines => lines.length > ARCHIVE_PLACES), heldDelivery, requested };
+  const unchecked = !requested && requests.some(lines => lines.length > ARCHIVE_PLACES);
+  return { waiting: heldDelivery || requested || unchecked, heldDelivery, requested, unchecked };
+}
+
+/**
+ * Whether an order or a transfer that hasn't been issued yet has the product: a saved draft, or an order waiting for
+ * approval. Their lines aren't open, so no other check sees them. `unchecked` means there are too many to read.
+ */
+async function productUnissued(ctx: QueryCtx, productId: Id<'products'>) {
+  const scope = await productPlaces(ctx, productId);
+  if (!scope) return { unissued: false, unchecked: true };
+  const { variants, branches } = scope;
+  // Deleted orders are in their own phase, so the draft phase never holds them.
+  const [orders, transfers] = await Promise.all([
+    Promise.all(branches.map(branch => stockRead(ctx, () => ctx.db.query('purchaseOrders')
+      .withIndex('by_branchId_and_phase_and_updatedAt', q => q.eq('branchId', branch._id).eq('phase', 'draft')).take(ARCHIVE_DRAFTS + 1)))),
+    Promise.all(branches.map(branch => stockRead(ctx, () => ctx.db.query('stockTransfers')
+      .withIndex('by_destinationId_and_state', q => q.eq('destinationId', branch._id).eq('state', 'draft')).take(ARCHIVE_DRAFTS + 1)))),
+  ]);
+  const drafts = { orders: orders.flat(), transfers: transfers.flat() };
+  if (drafts.orders.length + drafts.transfers.length > ARCHIVE_DRAFTS) return { unissued: false, unchecked: true };
+  const lines = await Promise.all([
+    ...drafts.orders.map(order => stockRead(ctx, () => ctx.db.query('purchaseOrderLines')
+      .withIndex('by_orderId_and_sort', q => q.eq('orderId', order._id)).take(ARCHIVE_PLACES + 1))),
+    ...drafts.transfers.map(transfer => stockRead(ctx, () => ctx.db.query('stockTransferLines')
+      .withIndex('by_transferId', q => q.eq('transferId', transfer._id)).take(ARCHIVE_PLACES + 1))),
+  ]);
+  const ids = new Set(variants.map(variant => variant._id));
+  const unissued = lines.some(rows => rows.some(line => ids.has(line.variantId)));
+  return { unissued, unchecked: !unissued && lines.some(rows => rows.length > ARCHIVE_PLACES) };
 }
 
 /** Asked beside `productArchiveImpact`, as its own query: each check reads once per item and branch. */
@@ -678,6 +709,16 @@ export const productArchiveWaiting = staffQuery({
   handler: async (ctx, { branchId, productId }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     return await productWaiting(ctx, productId);
+  },
+});
+
+/** A third query for the same reason: it reads each branch's drafts and then their lines. */
+export const productArchiveUnissued = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...branchIdArg, productId: v.id('products') },
+  handler: async (ctx, { branchId, productId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    return await productUnissued(ctx, productId);
   },
 });
 
@@ -924,8 +965,12 @@ export const archiveProduct = staffMutation({
   args: { ...branchIdArg, productId: v.id('products'), expectedRevision: v.number(), onlyUnused: v.optional(v.boolean()) },
   handler: async (ctx, { onlyUnused, ...args }) => {
     await requireProductEditor(ctx, ctx.staff, args.branchId);
-    if (onlyUnused && (await productInUse(ctx, args.productId) || (await productWaiting(ctx, args.productId)).waiting)) {
-      stockError('STOCK_PRODUCT_IN_USE', 'This product now has stock, holds, open orders or purchase requests. Check them before archiving.');
+    if (onlyUnused) {
+      const usedNow = await productInUse(ctx, args.productId) || (await productWaiting(ctx, args.productId)).waiting;
+      const drafts = usedNow ? null : await productUnissued(ctx, args.productId);
+      if (!drafts || drafts.unissued || drafts.unchecked) {
+        stockError('STOCK_PRODUCT_IN_USE', 'This product now has stock, holds, open orders or purchase requests. Check them before archiving.');
+      }
     }
     return await changeProductStatus(ctx, ctx.staff, args, 'archived');
   },

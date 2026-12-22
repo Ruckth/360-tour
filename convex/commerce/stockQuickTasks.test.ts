@@ -99,11 +99,14 @@ it('tells only stock leads how many units a row can still put back', async () =>
 
 const archive = (f: Fixture, extra: { onlyUnused?: boolean } = {}) =>
   f.lead.mutation(stock.archiveProduct, { branchId: f.branchId, productId: f.productId, expectedRevision: 1, ...extra });
-/** Both halves of the question the screen asks before it archives. */
+/** The three parts of the question the screen asks before it archives. */
 const impact = async (f: Fixture) => {
   const args = { branchId: f.branchId, productId: f.productId };
-  const [used, waiting] = await Promise.all([f.lead.query(stock.productArchiveImpact, args), f.lead.query(stock.productArchiveWaiting, args)]);
-  return { ...used, ...waiting, asks: used.inUse || waiting.waiting };
+  const [used, waiting, drafts] = await Promise.all([
+    f.lead.query(stock.productArchiveImpact, args), f.lead.query(stock.productArchiveWaiting, args), f.lead.query(stock.productArchiveUnissued, args),
+  ]);
+  const unchecked = waiting.unchecked || drafts.unchecked;
+  return { ...used, ...waiting, unissued: drafts.unissued, unchecked, asks: used.inUse || waiting.waiting || drafts.unissued || unchecked };
 };
 
 it('archives an unused product without asking and restores it on Undo', async () => {
@@ -138,6 +141,24 @@ const heldDelivery = (f: Fixture, status: 'open' | 'declined', branchId = f.bran
   });
 });
 
+/** An order or transfer that hasn't been issued: its lines are not open, so only the draft check can see them. */
+const draftOrder = (f: Fixture, status: 'draft' | 'awaiting_approval' | 'deleted', branchId = f.branchId, withItem = true) => f.t.run(async ctx => {
+  const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+  const orderId = await ctx.db.insert('purchaseOrders', {
+    branchId, reference: 'PO-2', referenceCode: 'PO-2', status, phase: status === 'deleted' ? 'deleted' : 'draft', supplierId, supplier: { name: 'Coastal Supply' },
+    issuedRevision: 0, revision: 1, lineCount: withItem ? 1 : 0, openLineCount: 0, orderedUnits: withItem ? 4 : 0, acceptedUnits: 0, dueUnits: 0, totalCost: 0,
+    createdByKey: 'lead', createdByLabel: 'lead@example.com', createdAt: 1, updatedAt: 1,
+  });
+  if (withItem) await ctx.db.insert('purchaseOrderLines', {
+    orderId, branchId, variantId: f.variantId, item: { productName: 'Linen robe', variantLabel: 'Medium' },
+    ordered: 4, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, unitCost: 100, open: false, sort: 0,
+  });
+});
+const transfer = (f: Fixture, state: 'draft' | 'inTransit' | 'cancelled') => f.t.run(async ctx => {
+  const transferId = await ctx.db.insert('stockTransfers', { originId: f.branchId, destinationId: f.otherBranchId, sourceKey: 'move', state, createdBy: 'lead', createdAt: 1 });
+  await ctx.db.insert('stockTransferLines', { transferId, variantId: f.variantId, quantity: 1, received: 0, allocations: [], receivedLots: [] });
+});
+
 const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
   'stock at this branch': f => f.t.run(ctx => writeStockMovement(ctx, {
     branchId: f.branchId, variantId: f.variantId, kind: 'opening', delta: 2, sourceKey: 'late', actor: 'lead',
@@ -168,10 +189,11 @@ const uses: Record<string, (f: Fixture) => Promise<unknown>> = {
   'a request waiting for approval': f => requestLine(f, 'awaiting_approval', 0, 0),
   'an approved request not ordered yet, at another branch': f => requestLine(f, 'approved', 4, 3, f.otherBranchId),
   'more request lines than one check reads': async f => { for (let i = 0; i < 101; i++) await requestLine(f, 'closed', 0, 0); },
-  'units on the way between branches': f => f.t.run(async ctx => {
-    const transferId = await ctx.db.insert('stockTransfers', { originId: f.branchId, destinationId: f.otherBranchId, sourceKey: 'move', state: 'inTransit', createdBy: 'lead', createdAt: 1 });
-    await ctx.db.insert('stockTransferLines', { transferId, variantId: f.variantId, quantity: 1, received: 0, allocations: [], receivedLots: [] });
-  }),
+  'units on the way between branches': f => transfer(f, 'inTransit'),
+  'a saved draft order': f => draftOrder(f, 'draft'),
+  'an order waiting for approval, at another branch': f => draftOrder(f, 'awaiting_approval', f.otherBranchId),
+  'a transfer not sent yet': f => transfer(f, 'draft'),
+  'more unissued drafts than one check reads': async f => { for (let i = 0; i < 13; i++) await draftOrder(f, 'draft', i % 2 ? f.branchId : f.otherBranchId, false); },
 };
 
 it.each(Object.keys(uses))('asks first, and refuses a quiet archive, when the product has %s', async name => {
@@ -193,7 +215,10 @@ it('does not ask about a request or held delivery that is finished with', async 
   await requestLine(f, 'approved', 4, 4);
   await requestLine(f, 'approved', 0, 0);
   for (const status of ['draft', 'needs_changes', 'declined', 'closed', 'deleted'] as const) await requestLine(f, status, 4, 0);
-  await expect(impact(f)).resolves.toMatchObject({ asks: false, heldDelivery: false, requested: false });
+  await draftOrder(f, 'deleted');
+  await transfer(f, 'cancelled');
+  for (let i = 0; i < 12; i++) await draftOrder(f, 'draft', f.branchId, false);
+  await expect(impact(f)).resolves.toMatchObject({ asks: false, heldDelivery: false, requested: false, unissued: false, unchecked: false });
   await archive(f, { onlyUnused: true });
   expect(await f.t.run(ctx => ctx.db.get(f.productId))).toMatchObject({ status: 'archived' });
 });
@@ -204,6 +229,18 @@ it('says which of a held delivery and a request the archive asks about', async (
   await expect(impact(f)).resolves.toMatchObject({ asks: true, requested: true, heldDelivery: false });
   await heldDelivery(f, 'open');
   await expect(impact(f)).resolves.toMatchObject({ asks: true, requested: true, heldDelivery: true });
+});
+
+it('says whether the archive asks about an unissued draft, or had too much to check', async () => {
+  const f = await fixture();
+  await draftOrder(f, 'awaiting_approval');
+  await expect(impact(f)).resolves.toMatchObject({ asks: true, unissued: true, unchecked: false, inUse: false });
+  for (let i = 0; i < 12; i++) await draftOrder(f, 'draft', f.branchId, false);
+  await expect(impact(f)).resolves.toMatchObject({ asks: true, unissued: false, unchecked: true });
+  // A long request history is also "too much to check", not a request that is waiting.
+  const g = await fixture();
+  for (let i = 0; i < 101; i++) await requestLine(g, 'closed', 0, 0);
+  await expect(impact(g)).resolves.toMatchObject({ asks: true, requested: false, unchecked: true, inUse: false });
 });
 
 it('keeps archiving to product editors', async () => {

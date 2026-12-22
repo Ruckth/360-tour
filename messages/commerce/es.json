@@ -2197,6 +2197,8 @@
         "archiveElsewhere": "Puede tener stock o pedidos abiertos en otra sucursal, o estar en camino entre sucursales.",
         "archiveDeliveryHeld": "Una entrega suya está retenida a la espera de una decisión en una sucursal.",
         "archiveRequested": "Una solicitud de compra suya está pendiente de aprobación o de pedido.",
+        "archiveUnissued": "Lo incluye un pedido aún sin emitir o un traslado aún sin enviar.",
+        "archiveUnchecked": "Hay demasiado historial para revisarlo, así que preguntamos primero.",
         "history": {
           "stockUnit": "Unidad de stock",
           "purchasePack": "Paquete de compra",

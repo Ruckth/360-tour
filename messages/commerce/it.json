@@ -2197,6 +2197,8 @@
         "archiveElsewhere": "Potrebbe avere stock o ordini aperti in un’altra filiale, o essere in viaggio tra filiali.",
         "archiveDeliveryHeld": "Una sua consegna è in attesa di una decisione in una filiale.",
         "archiveRequested": "Una sua richiesta di acquisto attende l’approvazione o un ordine.",
+        "archiveUnissued": "È incluso in un ordine non ancora emesso o in un trasferimento non ancora inviato.",
+        "archiveUnchecked": "La cronologia è troppo lunga da controllare, quindi chiediamo conferma.",
         "history": {
           "stockUnit": "Unità di stock",
           "purchasePack": "Confezione di acquisto",

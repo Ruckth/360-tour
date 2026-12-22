@@ -22,7 +22,8 @@ const mock = vi.hoisted(() => ({
   loadMore: vi.fn(),
   preview: undefined as unknown,
   asking: false,
-  waiting: { waiting: false, heldDelivery: false, requested: false },
+  waiting: { waiting: false, heldDelivery: false, requested: false, unchecked: false },
+  drafts: { unissued: false, unchecked: false },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
@@ -30,8 +31,9 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({
     query: async (ref: FunctionReference<"query">) => {
       const name = getFunctionName(ref);
-      // The archive question's second half: nothing waiting unless a test says so.
-      return name.endsWith(":productArchiveWaiting") ? mock.waiting : mock.read(name);
+      // The other parts of the archive question: nothing waiting or unsent unless a test says so.
+      if (name.endsWith(":productArchiveWaiting")) return mock.waiting;
+      return name.endsWith(":productArchiveUnissued") ? mock.drafts : mock.read(name);
     },
   }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mock.queries.get(getFunctionName(ref))),
@@ -84,7 +86,8 @@ beforeEach(() => {
   mock.loadMore.mockReset();
   mock.read.mockReset();
   mock.preview = undefined;
-  mock.waiting = { waiting: false, heldDelivery: false, requested: false };
+  mock.waiting = { waiting: false, heldDelivery: false, requested: false, unchecked: false };
+  mock.drafts = { unissued: false, unchecked: false };
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -311,12 +314,25 @@ describe("Products", () => {
 
   it("says when a delivery is held or a request is waiting, also here", async () => {
     mock.read.mockReturnValue(unused);
-    mock.waiting = { waiting: true, heldDelivery: true, requested: true };
+    mock.waiting = { waiting: true, heldDelivery: true, requested: true, unchecked: false };
     await show();
     await menu("Archive");
     expect(text()).toContain("A delivery of it is held for a decision at a branch.");
     expect(text()).toContain("A purchase request for it is waiting for approval or an order.");
     expect(text()).not.toContain("at another branch");
+  });
+
+  it.each([
+    ["an unsent order or transfer has it", { unissued: true, unchecked: false }, "An order not yet issued, or a transfer not yet sent, includes it."],
+    ["there was too much to check", { unissued: false, unchecked: true }, "There’s too much history to check, so we’re asking first."],
+  ])("says when %s, without pointing at another branch", async (_name, drafts, sentence) => {
+    mock.read.mockReturnValue(unused);
+    mock.drafts = drafts;
+    await show();
+    await menu("Archive");
+    expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain(sentence);
+    expect(text()).not.toContain("at another branch");
+    expect(mutation(stock.archiveProduct)).not.toHaveBeenCalled();
   });
 
   it("says in the history which of unit, pack or price range changed", async () => {

@@ -2197,6 +2197,8 @@
         "archiveElsewhere": "其他分店可能仍有库存或未完成订单，或正在分店间调拨。",
         "archiveDeliveryHeld": "某分店有一批该商品的到货正暂扣待定。",
         "archiveRequested": "有一份该商品的采购申请正等待审批或下单。",
+        "archiveUnissued": "尚未发出的订单或尚未发送的调拨中包含它。",
+        "archiveUnchecked": "历史记录太多，无法全部检查，因此先向您确认。",
         "history": {
           "stockUnit": "库存单位",
           "purchasePack": "采购包装",

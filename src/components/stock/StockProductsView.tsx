@@ -133,16 +133,17 @@ export function StockProductsView() {
     let archived = false;
     try {
       const args = { branchId: branch.id, productId: product._id };
-      // Stock and open orders, and apart from them deliveries and requests still waiting: each is its own read.
+      // Stock and open orders, deliveries and requests still waiting, and unissued drafts: each is its own read.
       const check = async () => {
-        const [impact, waiting] = await Promise.all([
+        const [impact, waiting, drafts] = await Promise.all([
           client.query(api.commerce.stock.productArchiveImpact, args),
           client.query(api.commerce.stock.productArchiveWaiting, args),
+          client.query(api.commerce.stock.productArchiveUnissued, args),
         ]);
-        return { ...impact, ...waiting };
+        return { ...impact, ...waiting, unissued: drafts.unissued, unchecked: waiting.unchecked || drafts.unchecked };
       };
       let ask = await check();
-      if (ask.inUse === false && ask.waiting === false) {
+      if (ask.inUse === false && ask.waiting === false && ask.unissued === false && ask.unchecked === false) {
         try {
           await archiveProduct({ ...args, expectedRevision: product.revision, onlyUnused: true });
           archived = true;
@@ -167,7 +168,10 @@ export function StockProductsView() {
               {ask.hasReservations ? <span className="mt-1 block font-medium">{t("archiveHeld")}</span> : null}
               {ask.heldDelivery ? <span className="mt-1 block font-medium">{t("archiveDeliveryHeld")}</span> : null}
               {ask.requested ? <span className="mt-1 block font-medium">{t("archiveRequested")}</span> : null}
-              {!usedHere && !ask.heldDelivery && !ask.requested ? <span className="mt-1 block font-medium">{t("archiveElsewhere")}</span> : null}
+              {ask.unissued ? <span className="mt-1 block font-medium">{t("archiveUnissued")}</span> : null}
+              {ask.unchecked ? <span className="mt-1 block font-medium">{t("archiveUnchecked")}</span> : null}
+              {!usedHere && !ask.heldDelivery && !ask.requested && !ask.unissued && !ask.unchecked
+                ? <span className="mt-1 block font-medium">{t("archiveElsewhere")}</span> : null}
               {ask.hasStock || ask.partialVariants ? (
                 <ButtonLink href="/admin/stock/balances" variant="link" className="mt-1 px-0">View balances</ButtonLink>
               ) : null}
