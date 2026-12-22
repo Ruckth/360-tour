@@ -36,9 +36,14 @@ describe("list results", () => {
     expect(links.get("l-q1")!.net).toBeGreaterThan(0);
   });
 
-  it("leaves untracked, staff and messaging sales out, and passes truncation through", () => {
+  it("leaves untracked, staff and messaging sales out of campaigns and links, keeps them in coupons, and passes truncation through", () => {
     const untracked = summarizeListResults({ ...report, sales: report.sales.filter((sale) => sale.bucket !== "tracked") });
     expect(untracked).toMatchObject({ campaigns: [], links: [] });
+    const withStaffCoupon = summarizeListResults({
+      ...report,
+      sales: [{ id: "s1", label: "Walk-in", channel: "admin", bucket: "staff", kind: "stay", paid: true, collected: 50000, refunded: 0, customPrice: false, discount: 0, createdDay: FIXTURE_TODAY, coupon: { couponId: "c1" as never, code: "STAFF" } }],
+    });
+    expect(withStaffCoupon).toMatchObject({ campaigns: [], links: [], coupons: [{ id: "c1", bookings: 1, net: 50000 }] });
     expect(summarizeListResults({ ...report, truncated: true }).truncated).toBe(true);
     expect(() => summarizeListResults({ ...report, basis: "cash" })).toThrow();
   });

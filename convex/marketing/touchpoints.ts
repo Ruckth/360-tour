@@ -73,33 +73,56 @@ export const shareables = marketingQuery({
 	returns: v.object({ coupons: v.array(shareCoupon), links: v.array(shareLink) }),
 	handler: async (ctx, args) => {
 		const today = isoDate(args.today);
-		const activeCoupons = await ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(SHARE_READ);
-		const coupons: Infer<typeof shareCoupon>[] = [];
-		for (const coupon of activeCoupons) {
-			if (!staffMaySendCoupon(coupon)) continue;
-			const rules = await rulesOf(ctx, coupon);
-			if (!rules || !couponShareableOn(coupon, rules, today)) continue;
-			const link = await liveLinkOf(ctx, coupon._id);
-			coupons.push({ _id: coupon._id, code: coupon.code, benefit: rules.benefit, ...(rules.bookTo ? { bookTo: rules.bookTo } : {}), linkSlug: link?.slug ?? null });
-		}
-		const activeLinks = await ctx.db.query('marketingLinks').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(SHARE_READ);
-		const campaigns = new Map<Id<'marketingCampaigns'>, Doc<'marketingCampaigns'> | null>();
-		const couponRows = new Map<Id<'coupons'>, Doc<'coupons'> | null>();
-		const links: Infer<typeof shareLink>[] = [];
-		for (const link of activeLinks) {
-			if (link.affiliateId) continue;
-			let coupon: Doc<'coupons'> | null = null;
-			if (link.couponId) {
-				if (!couponRows.has(link.couponId)) couponRows.set(link.couponId, await ctx.db.get(link.couponId));
-				coupon = couponRows.get(link.couponId) ?? null;
+		const [activeCoupons, activeLinks] = await Promise.all([
+			ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(SHARE_READ),
+			ctx.db.query('marketingLinks').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(SHARE_READ),
+		]);
+		const sendableCoupons = activeCoupons.filter(staffMaySendCoupon);
+		const rulesList = await Promise.all(sendableCoupons.map(coupon => rulesOf(ctx, coupon)));
+		const eligibleCoupons = sendableCoupons.flatMap((coupon, index) => {
+			const rules = rulesList[index];
+			return rules && couponShareableOn(coupon, rules, today) ? [{ coupon, rules }] : [];
+		});
+		// Only a complete active-link window lets us pick each coupon's newest live link from memory;
+		// when partner links fill the window, fall back to liveLinkOf for every coupon.
+		const fullLinkWindow = activeLinks.length < SHARE_READ;
+		const linkByCoupon = new Map<Id<'coupons'>, Doc<'marketingLinks'>>();
+		if (fullLinkWindow) {
+			for (const link of activeLinks) {
+				if (link.affiliateId || !link.couponId) continue;
+				const prev = linkByCoupon.get(link.couponId);
+				if (!prev || link.updatedAt > prev.updatedAt) linkByCoupon.set(link.couponId, link);
 			}
-			if (!staffMaySendLink(link, coupon)) continue;
-			if (!campaigns.has(link.campaignId)) campaigns.set(link.campaignId, await ctx.db.get(link.campaignId));
-			const campaign = campaigns.get(link.campaignId);
-			links.push({
-				_id: link._id, slug: link.slug, name: link.name, campaignName: campaign?.name ?? '', source: campaign?.source ?? '', couponCode: coupon?.code ?? null,
-			});
 		}
+		const fallbackLinks = fullLinkWindow
+			? null
+			: await Promise.all(eligibleCoupons.map(({ coupon }) => liveLinkOf(ctx, coupon._id)));
+		const coupons: Infer<typeof shareCoupon>[] = eligibleCoupons.map(({ coupon, rules }, index) => {
+			const link = fullLinkWindow ? linkByCoupon.get(coupon._id) : fallbackLinks![index];
+			return { _id: coupon._id, code: coupon.code, benefit: rules.benefit, ...(rules.bookTo ? { bookTo: rules.bookTo } : {}), linkSlug: link?.slug ?? null };
+		});
+		const couponRows = new Map<Id<'coupons'>, Doc<'coupons'> | null>(activeCoupons.map(coupon => [coupon._id, coupon]));
+		const nonPartnerLinks = activeLinks.filter(link => !link.affiliateId);
+		const missingCouponIds = [...new Set(nonPartnerLinks.flatMap(link => link.couponId && !couponRows.has(link.couponId) ? [link.couponId] : []))];
+		if (missingCouponIds.length) {
+			const fetched = await Promise.all(missingCouponIds.map(id => ctx.db.get(id)));
+			missingCouponIds.forEach((id, index) => couponRows.set(id, fetched[index]));
+		}
+		const sendableLinks = nonPartnerLinks.flatMap(link => {
+			const coupon = link.couponId ? couponRows.get(link.couponId) ?? null : null;
+			return staffMaySendLink(link, coupon) ? [{ link, coupon }] : [];
+		});
+		const campaignIds = [...new Set(sendableLinks.map(({ link }) => link.campaignId))];
+		const campaignDocs = await Promise.all(campaignIds.map(id => ctx.db.get(id)));
+		const campaigns = new Map<Id<'marketingCampaigns'>, Doc<'marketingCampaigns'> | null>(
+			campaignIds.map((id, index) => [id, campaignDocs[index]]),
+		);
+		const links: Infer<typeof shareLink>[] = sendableLinks.map(({ link, coupon }) => {
+			const campaign = campaigns.get(link.campaignId);
+			return {
+				_id: link._id, slug: link.slug, name: link.name, campaignName: campaign?.name ?? '', source: campaign?.source ?? '', couponCode: coupon?.code ?? null,
+			};
+		});
 		return { coupons, links };
 	},
 });
@@ -120,15 +143,20 @@ export const search = marketingQuery({
 		const text = marketingSearchText(args.query);
 		if (!text) return { coupons: [], links: [], campaigns: [] };
 		const code = text.replace(/\s+/g, '').toUpperCase();
-		const coupons = (await ctx.db.query('coupons').withIndex('by_code', q => q.gte('code', code).lt('code', `${code}\uffff`)).take(SEARCH_CODES))
+		const [couponRows, linkRows, campaignRows] = await Promise.all([
+			ctx.db.query('coupons').withIndex('by_code', q => q.gte('code', code).lt('code', `${code}\uffff`)).take(SEARCH_CODES),
+			ctx.db.query('marketingLinks').order('desc').take(SEARCH_SCAN),
+			ctx.db.query('marketingCampaigns').order('desc').take(SEARCH_SCAN),
+		]);
+		const coupons = couponRows
 			.filter(coupon => !coupon.system && codeMatches(coupon.code, text))
 			.slice(0, SEARCH_SHOWN)
 			.map(({ _id, code, status }) => ({ _id, code, status }));
-		const links = (await ctx.db.query('marketingLinks').order('desc').take(SEARCH_SCAN))
+		const links = linkRows
 			.filter(link => linkMatches(link, text))
 			.slice(0, SEARCH_SHOWN)
 			.map(({ _id, slug, name, status }) => ({ _id, slug, name, status }));
-		const campaigns = (await ctx.db.query('marketingCampaigns').order('desc').take(SEARCH_SCAN))
+		const campaigns = campaignRows
 			.filter(campaign => campaignMatches(campaign, text))
 			.slice(0, SEARCH_SHOWN)
 			.map(({ _id, name, status }) => ({ _id, name, status }));
@@ -149,14 +177,16 @@ export const todayLine = marketingQuery({
 	returns: v.object({ referralsToDecide: v.number(), referralsCapped: v.boolean(), couponsEnding: v.number(), couponsCapped: v.boolean() }),
 	handler: async (ctx, args) => {
 		const today = isoDate(args.today);
-		const review = await reviewWaitingCount(ctx);
-		const active = await ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(ENDING_READ + 1);
-		let couponsEnding = 0;
-		for (const coupon of active.slice(0, ENDING_READ)) {
-			if (coupon.system) continue;
-			const rules = await rulesOf(ctx, coupon);
-			if (rules && couponEndsWithin(coupon, rules, today)) couponsEnding += 1;
-		}
+		const [review, active] = await Promise.all([
+			reviewWaitingCount(ctx),
+			ctx.db.query('coupons').withIndex('by_status', q => q.eq('status', 'active')).order('desc').take(ENDING_READ + 1),
+		]);
+		const candidates = active.slice(0, ENDING_READ).filter(coupon => !coupon.system);
+		const rulesList = await Promise.all(candidates.map(coupon => rulesOf(ctx, coupon)));
+		const couponsEnding = candidates.reduce((count, coupon, index) => {
+			const rules = rulesList[index];
+			return count + (rules && couponEndsWithin(coupon, rules, today) ? 1 : 0);
+		}, 0);
 		return { referralsToDecide: review.count, referralsCapped: review.more, couponsEnding, couponsCapped: active.length > ENDING_READ };
 	},
 });

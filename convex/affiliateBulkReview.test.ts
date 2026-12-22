@@ -168,12 +168,18 @@ describe('Review in bulk', () => {
     // Back in Review after it completed (it was on hold).
     const done = await s.credit(completed);
     await s.t.run(ctx => ctx.db.patch(done._id, { completedAt: clock - 1_000, releaseAt: clock + 1_000 }));
-    // Back in Review because a paid order row moved money between its sale and another.
+    // Back in Review because a paid order row moved money between its sale and another, then reopened.
     const moved = await s.credit(unlinked);
-    await s.t.run(ctx => ctx.db.insert('affiliateCreditChanges', {
-      creditId: moved._id, revision: moved.revision, actor: 'system:affiliate', kind: 'review_required', reason: UNLINKED_REVIEW,
-      state: 'pending', eligibleNet: moved.eligibleNet, approvedNet: 0, recordedAt: clock,
-    }));
+    await s.t.run(async ctx => {
+      await ctx.db.insert('affiliateCreditChanges', {
+        creditId: moved._id, revision: moved.revision, actor: 'system:affiliate', kind: 'review_required', reason: UNLINKED_REVIEW,
+        state: 'pending', eligibleNet: moved.eligibleNet, approvedNet: 0, recordedAt: clock,
+      });
+      await ctx.db.insert('affiliateCreditChanges', {
+        creditId: moved._id, revision: moved.revision + 1, actor: 'admin@example.com', kind: 'reopened', reason: 'Undo',
+        state: 'pending', eligibleNet: moved.eligibleNet, approvedNet: 0, recordedAt: clock + 1,
+      });
+    });
     // Two reasons: a typed link name and a busy device.
     const both = await s.credit(twoFlags);
     await s.t.run(ctx => ctx.db.patch(both._id, { snapshot: { ...both.snapshot, flags: ['referral_claimed_slug', 'device_limit'] } }));
@@ -181,6 +187,12 @@ describe('Review in bulk', () => {
     const listed = (await s.admin.query(api.marketing.referralLedger.list, { stage: 'review' })).rows;
     const movedIds = listed.filter(row => row.moneyMoved).map(row => row._id).sort();
     expect(movedIds).toEqual([(await s.credit(earned))._id, done._id, moved._id].sort());
+
+    // prepicked: true matches client-side filtering and preserves partial.
+    await s.t.run(ctx => ctx.db.patch((done._id), { prepicked: true }));
+    const allReview = await s.admin.query(api.marketing.referralLedger.list, { stage: 'review' });
+    const prepickedOnly = await s.admin.query(api.marketing.referralLedger.list, { stage: 'review', prepicked: true });
+    expect(prepickedOnly).toEqual({ rows: allReview.rows.filter(row => row.prepicked), partial: allReview.partial });
 
     const refused = 'Money already moved on this credit: decide it on its own';
     for (const decision of ['approved', 'rejected'] as const) {

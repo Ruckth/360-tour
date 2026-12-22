@@ -77,12 +77,3 @@ export function couponQuick(coupon: CouponRow, links: readonly LinkRow[], today:
     archive: can.publish && open,
   };
 }
-
-/**
- * The coupons the list asks Net · 30 d for (at most 500, the query's limit; the rest show "—"),
- * as a stable key so the list reads again only when coupons are added or removed. `null` while the
- * list loads; `""` for an empty list, which needs no read at all.
- */
-export function couponNetKey(coupons: readonly Pick<CouponRow, "_id">[] | undefined): string | null {
-  return coupons ? coupons.map((coupon) => coupon._id).sort().slice(0, 500).join(",") : null;
-}

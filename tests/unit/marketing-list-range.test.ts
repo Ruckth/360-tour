@@ -33,13 +33,12 @@ it("Coupons, Links, Campaigns and the Dashboard read the same 30 Bangkok days, e
 
   const t = convexTest(schema, modules);
   const owner = await asTestOwner(t, { emailVerified: true, email: "owner@example.com", tokenIdentifier: "owner" });
-  const coupons = await owner.query(api.marketing.couponResults.couponNet, { couponIds: [] });
-  const links = listResultsRange(today);
-  const read = await owner.query(api.marketing.listResults.listResults, links);
+  const range = listResultsRange(today);
+  const read = await owner.query(api.marketing.listResults.listResults, range);
 
-  expect({ from: coupons.from, to: coupons.to }).toEqual(dashboard);
-  expect(links).toEqual(dashboard);
+  expect(range).toEqual(dashboard);
   expect({ from: read.from, to: read.to }).toEqual(dashboard);
+  expect(read.coupons).toEqual([]);
   // A Results link opens the Dashboard on those days, named Last 30 days.
   const search = new URLSearchParams(resultsHref("campaign", today, "c1").split("?")[1]);
   expect(dashboardRequest(search, today, DEFAULT_REQUEST(today)).range).toEqual({ preset: "last30", ...dashboard });

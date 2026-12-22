@@ -185,6 +185,7 @@ describe("results link and figures", () => {
       from: "2026-10-08", to: "2026-11-06", truncated: false,
       campaigns: [{ id: "c1" as Id<"marketingCampaigns">, bookings: 2, net: 1800000 }],
       links: [],
+      coupons: [],
     };
     expect(figuresFor(results, "campaign", "c1")).toEqual({ bookings: 2, net: 1800000, atLeast: false });
     expect(figuresFor(results, "link", "l9")).toEqual({ bookings: 0, net: 0, atLeast: false });
@@ -197,6 +198,7 @@ describe("results link and figures", () => {
       from: "2026-10-08", to: "2026-11-06", truncated: true,
       campaigns: [{ id: "c1" as Id<"marketingCampaigns">, bookings: 2, net: 1800000 }],
       links: [],
+      coupons: [],
     };
     expect(figuresFor(results, "campaign", "c1")).toEqual({ bookings: 2, net: 1800000, atLeast: true });
     expect(figuresFor(results, "link", "l9")).toBe("unknown");
@@ -205,7 +207,7 @@ describe("results link and figures", () => {
 
 describe("shared list figures", () => {
   afterEach(() => clearListResultsCache());
-  const figures = { from: "2026-10-10", to: "2026-11-08", truncated: false, campaigns: [], links: [] };
+  const figures = { from: "2026-10-10", to: "2026-11-08", truncated: false, campaigns: [], links: [], coupons: [] };
 
   it("reads once per person and range for five minutes, then again", async () => {
     const read = vi.fn(() => Promise.resolve(figures));

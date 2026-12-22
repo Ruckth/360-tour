@@ -1,7 +1,7 @@
 import type { ListResults } from "convex/shared/marketingResults";
 
-// The "Bookings · Net · 30 d" figures are one report read. Links and Campaigns share it: one read per
-// person and range serves both lists for five minutes, so moving between them doesn't read again.
+// The 30-day list figures are one report read. Links, Campaigns and Coupons share it: one read per
+// person, role and range serves all three lists for five minutes, so moving between them doesn't read again.
 
 /** How long one read of the list figures is reused. */
 export const LIST_RESULTS_TTL_MS = 5 * 60_000;

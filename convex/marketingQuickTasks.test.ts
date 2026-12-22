@@ -290,7 +290,7 @@ describe('listResults: Bookings · Net · 30 d', () => {
 		expect(range).toEqual({ from: '2026-10-10', to: '2026-11-08' });
 		const viewer = await s.as('viewer');
 		const results = await viewer.query(api.marketing.listResults.listResults, range);
-		expect(results).toEqual({ ...range, truncated: false, campaigns: [{ id: s.campaignId, bookings: 2, net: 1800000 }], links: [{ id: linkId, bookings: 2, net: 1800000 }] });
+		expect(results).toEqual({ ...range, truncated: false, campaigns: [{ id: s.campaignId, bookings: 2, net: 1800000 }], links: [{ id: linkId, bookings: 2, net: 1800000 }], coupons: [] });
 		expect(JSON.stringify(results)).not.toContain('Private Guest');
 	});
 

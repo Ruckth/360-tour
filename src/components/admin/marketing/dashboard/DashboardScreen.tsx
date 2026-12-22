@@ -79,13 +79,14 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
     };
   }, [convex, from, to, basis, nonce]);
 
-  // The previous period of the same length, for each figure's change: read once this range's figures
-  // are in (a second full read, so only the headline figures use it). Kept on screen while a refresh
-  // re-reads it; a failed read just shows no change. A range reaching today compares through yesterday.
+  // The previous period of the same length, for each figure's change: read in parallel with this
+  // range's figures, and kept hidden until this range finishes without truncating. Kept on screen
+  // while a refresh re-reads it; a failed read just shows no change. A range reaching today compares
+  // through yesterday.
   const prior = comparisonWindow(from, to, today)?.previous ?? null;
   const priorScope = prior ? `${prior.from}|${prior.to}|${basis}` : null;
   const current = state.status === "ready" && state.report.from === from && state.report.to === to && state.report.basis === basis ? state : null;
-  const priorReadKey = current && !current.refreshing && !current.refreshError && !current.report.truncated && priorScope ? `${priorScope}|${nonce}` : null;
+  const priorReadKey = priorScope ? `${priorScope}|${nonce}` : null;
   const [previous, setPrevious] = useState<{ scope: string; report: ReportData | null } | null>(null);
   useEffect(() => {
     if (!priorReadKey) return;

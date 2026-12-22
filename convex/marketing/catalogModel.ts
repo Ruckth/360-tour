@@ -174,10 +174,13 @@ export async function currentRules(ctx: Reader, coupon: Doc<'coupons'>): Promise
 	return rules;
 }
 
-export async function enrichLink(ctx: QueryCtx, link: Doc<'marketingLinks'>): Promise<LinkRow> {
-	const campaign = await ctx.db.get(link.campaignId);
-	const coupon = link.couponId ? await ctx.db.get(link.couponId) : null;
+export function linkRow(link: Doc<'marketingLinks'>, campaign: Doc<'marketingCampaigns'> | null, coupon: Doc<'coupons'> | null): LinkRow {
 	return { ...link, campaignName: campaign?.name ?? '', ...(coupon && { couponCode: coupon.code }), shortUrlPath: '/' + link.slug };
+}
+
+export async function enrichLink(ctx: QueryCtx, link: Doc<'marketingLinks'>): Promise<LinkRow> {
+	const [campaign, coupon] = await Promise.all([ctx.db.get(link.campaignId), link.couponId ? ctx.db.get(link.couponId) : null]);
+	return linkRow(link, campaign, coupon);
 }
 
 export async function enrichCoupon(ctx: QueryCtx, coupon: Doc<'coupons'>): Promise<CouponRow> {

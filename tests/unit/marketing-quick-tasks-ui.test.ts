@@ -43,6 +43,7 @@ const results = {
   from: "2026-10-08", to: "2026-11-06", truncated: false,
   campaigns: [{ id: campaign._id, bookings: 3, net: 2700000 }],
   links: [{ id: liveLink._id, bookings: 2, net: 1800000 }],
+  coupons: [],
 };
 
 let root: Root;

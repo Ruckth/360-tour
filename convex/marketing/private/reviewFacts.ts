@@ -19,10 +19,14 @@ export async function hasLedgerLines(ctx: QueryCtx, creditId: Id<'affiliateCredi
 export async function moneyMoved(ctx: QueryCtx, credit: Doc<'affiliateCredits'>) {
   if (credit.completedAt !== undefined) return true;
   if (await hasLedgerLines(ctx, credit._id)) return true;
-  const changes = await ctx.db.query('affiliateCreditChanges')
+  const changes = () => ctx.db.query('affiliateCreditChanges')
     .withIndex('by_creditId_and_revision', q => q.eq('creditId', credit._id))
-    .order('desc')
-    .take(RECENT_CHANGES);
-  const entry = changes.find(change => change.kind === 'created' || change.kind === 'review_required');
+    .order('desc');
+  const latest = await changes().first();
+  if (!latest) return false;
+  // Most credits enter Review directly, so the newest row usually answers without reading 20.
+  const entry = latest.kind === 'created' || latest.kind === 'review_required'
+    ? latest
+    : (await changes().take(RECENT_CHANGES)).find(change => change.kind === 'created' || change.kind === 'review_required');
   return entry?.kind === 'review_required' && entry.reason === UNLINKED_REVIEW;
 }

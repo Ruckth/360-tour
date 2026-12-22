@@ -8,7 +8,7 @@ import { REVIEW_BATCH_LIMIT, bulkGroup, reviewGroups, type BulkGroup, type Revie
 import { AlertTriangle, Check, X } from "lucide-react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -114,9 +114,9 @@ function Decisions() {
   const canReview = capabilities.reviewCredits;
   const current = useQuery(api.marketing.program.current, {});
   const review = useQuery(api.marketing.referralLedger.list, { stage: "review" });
-  const tracked = useQuery(api.marketing.referralLedger.list, { stage: "tracked" });
-  const onHold = useQuery(api.marketing.referralLedger.list, { stage: "on_hold" });
-  const payable = useQuery(api.marketing.referralLedger.list, { stage: "payable" });
+  const tracked = useQuery(api.marketing.referralLedger.list, { stage: "tracked", prepicked: true });
+  const onHold = useQuery(api.marketing.referralLedger.list, { stage: "on_hold", prepicked: true });
+  const payable = useQuery(api.marketing.referralLedger.list, { stage: "payable", prepicked: true });
   const decide = useMutation(api.marketing.commands.reviewCredit.reviewCredit);
   const decideMany = useMutation(api.marketing.commands.decideCredits.decideCredits);
   const undoMany = useMutation(api.marketing.commands.decideCredits.undoDecisions);
@@ -135,14 +135,26 @@ function Decisions() {
   const [bulkError, setBulkError] = useState<string | null>(null);
 
   const order = current?.enabled ? current.settings.attribution.order : DEFAULT_ORDER;
-  const waiting = review?.rows ?? [];
-  const prepicked = [tracked, onHold, payable].flatMap((list) => list?.rows ?? []).filter((credit) => credit.prepicked);
+  const waiting = useMemo(() => review?.rows ?? [], [review?.rows]);
+  const { bulkById, countByGroup, waitingIds } = useMemo(() => {
+    const bulkById = new Map<string, BulkGroup | null>();
+    const countByGroup = new Map<BulkGroup, number>();
+    const waitingIds = new Set<string>();
+    for (const row of waiting) {
+      waitingIds.add(row._id);
+      const group = bulkOf(row);
+      bulkById.set(row._id, group);
+      if (group !== null) countByGroup.set(group, (countByGroup.get(group) ?? 0) + 1);
+    }
+    return { bulkById, countByGroup, waitingIds };
+  }, [waiting]);
+  const prepicked = [tracked, onHold, payable].flatMap((list) => list?.rows ?? []);
   const loading = review === undefined;
   const partial = [review, tracked, onHold, payable].some((list) => list?.partial);
   // Rows that left the list (decided elsewhere) drop out of the selection.
   const selected = waiting.filter((row) => ticked.has(row._id));
-  const selectedGroup = selected[0] ? bulkOf(selected[0]) : null;
-  const sameGroup = (group: BulkGroup) => waiting.filter((row) => bulkOf(row) === group);
+  const selectedGroup = selected[0] ? bulkById.get(selected[0]._id) ?? null : null;
+  const sameGroup = (group: BulkGroup) => waiting.filter((row) => bulkById.get(row._id) === group);
   // The bar closing (last row unticked, or decided elsewhere) drops its reason, so the next batch starts empty.
   const [barOpen, setBarOpen] = useState(false);
   if (barOpen !== (selectedGroup !== null)) {
@@ -163,7 +175,7 @@ function Decisions() {
   function tick(row: Credit) {
     setBulkError(null);
     setTicked((was) => {
-      const next = new Set([...was].filter((id) => waiting.some((item) => item._id === id)));
+      const next = new Set([...was].filter((id) => waitingIds.has(id)));
       if (next.has(row._id)) next.delete(row._id);
       else next.add(row._id);
       return next;
@@ -310,11 +322,11 @@ function Decisions() {
     const flags = row.flags.filter((flag) => FLAG_LABEL[flag]);
     const groups = groupsOf(row);
     const group = groups[0]!;
-    const batch = bulkOf(row);
+    const batch = bulkById.get(row._id) ?? null;
     // The frozen pick: who "Allow" and a batch approval credit.
     const frozen = options.find((o) => o.value === frozenValue(row));
     // A row can join a batch when another row has its one reason and no other reason is ticked.
-    const joinable = canReview && batch !== null && sameGroup(batch).length > 1;
+    const joinable = canReview && batch !== null && (countByGroup.get(batch) ?? 0) > 1;
     const isTicked = ticked.has(row._id);
     const actions = canReview ? (
       <div className="flex flex-wrap justify-end gap-2">

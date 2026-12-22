@@ -12,7 +12,7 @@ import { CouponEditor } from "./CouponEditor";
 import { CouponRefusalsCard } from "./CouponRefusalsCard";
 import { CouponsView, type CouponNet } from "./CouponsView";
 import type { CouponQuickApi } from "./CouponQuickActions";
-import { couponNetKey, readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
+import { readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
@@ -21,7 +21,7 @@ import { cachedListResults, sharedListResults } from "./list-results-cache";
 import { useMarketingAccess } from "./MarketingAccess";
 import { campaignPage } from "./marketing-format";
 import { resortTodayIso } from "convex/shared/time";
-import type { CampaignRow, CampaignTab, CouponRow, MarketingActions } from "./types";
+import type { CampaignRow, CampaignTab, MarketingActions } from "./types";
 
 // The admin pages: Convex queries and mutations wired into the prop-driven views.
 
@@ -96,32 +96,24 @@ function useCouponQuickApi(): Required<CouponQuickApi> {
 }
 
 /**
- * Net · 30 d for the listed coupons: one read when the list opens, again only when coupons are
- * added or removed (a pause or an extend doesn't change the money).
+ * Net · 30 d for the listed coupons, adapted from the shared `listResults` cache used by Links and
+ * Campaigns (no second report read, and adding/removing a coupon doesn't trigger a re-read).
  */
-function useCouponNet(coupons: CouponRow[] | undefined, today: string): CouponNet {
-  const convex = useConvex();
-  const key = couponNetKey(coupons);
-  const [result, setResult] = useState<{ key: string; net: CouponNet } | null>(null);
-  useEffect(() => {
-    // Loading, or no coupons: nothing to read.
-    if (!key) return;
-    let live = true;
-    const couponIds = (key ? key.split(",") : []) as Id<"coupons">[];
-    convex.query(api.marketing.couponResults.couponNet, { couponIds }).then(
-      (net) => {
-        if (live) setResult({ key, net: { status: "ready", ...net } });
-      },
-      () => {
-        if (live) setResult({ key, net: { status: "error" } });
-      },
-    );
-    return () => {
-      live = false;
+function useCouponNet(hasCoupons: boolean | undefined, today: string): CouponNet {
+  const results = useListResults(hasCoupons === true);
+  return useMemo<CouponNet>(() => {
+    if (hasCoupons === undefined) return { status: "loading" };
+    if (!hasCoupons) return { status: "ready", ...listResultsRange(today), truncated: false, rows: [] };
+    if (results === undefined) return { status: "loading" };
+    if (results === null) return { status: "error" };
+    return {
+      status: "ready",
+      from: results.from,
+      to: results.to,
+      truncated: results.truncated,
+      rows: results.coupons.map(({ id, bookings, net }) => ({ couponId: id, paidStays: bookings, net })),
     };
-  }, [convex, key]);
-  if (key === "") return { status: "ready", ...listResultsRange(today), truncated: false, rows: [] };
-  return result && result.key === key ? result.net : { status: "loading" };
+  }, [hasCoupons, results, today]);
 }
 
 const linkOnLinksPage = (shortUrlPath: string) => withSearch(adminMarketingPath("links"), new URLSearchParams({ q: shortUrlPath }));
@@ -133,15 +125,16 @@ function useToday() {
 }
 
 /**
- * Bookings and net per campaign and link for the lists: a report read is too large to keep
- * subscribed, so it is read once and shared by Links and Campaigns for five minutes. Nothing is read
- * while the list is empty (`enabled` false). `undefined` while loading, `null` when it failed.
+ * Bookings and net per campaign, link and coupon for the lists: a report read is too large to keep
+ * subscribed, so it is read once and shared by Links, Campaigns and Coupons for five minutes.
+ * Nothing is read while the list is empty (`enabled` false). `undefined` while loading, `null` when
+ * it failed.
  */
 function useListResults(enabled: boolean): ListResultsState {
   const convex = useConvex();
-  const { email } = useMarketingAccess();
+  const { email, role } = useMarketingAccess();
   const { from, to } = listResultsRange(useToday());
-  const key = `${email}|${from}|${to}`;
+  const key = `${email}|${role}|${from}|${to}`;
   const [loaded, setLoaded] = useState<{ key: string; value: ListResults | null } | null>(null);
   useEffect(() => {
     if (!enabled) return;
@@ -259,7 +252,7 @@ export function MarketingCouponsScreen() {
   const router = useRouter();
   const filters = readCouponFilters(useSearchParams());
   const coupons = useQuery(api.marketing.queries.listCoupons, {});
-  const links = useQuery(api.marketing.queries.listLinks, {});
+  const links = useQuery(api.marketing.queries.listLinks, { withCoupon: true });
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
   const properties = useQuery(api.marketing.queries.catalog, {});
   const profile = useQuery(api.settings.settings.publicProfile, {});
@@ -267,7 +260,7 @@ export function MarketingCouponsScreen() {
   const quick = useCouponQuickApi();
   const actions = useMemo(() => ({ ...marketing, ...quick }), [marketing, quick]);
   const today = useToday();
-  const net = useCouponNet(coupons, today);
+  const net = useCouponNet(coupons === undefined ? undefined : coupons.length > 0, today);
   return (
     <CouponsView
       coupons={coupons}

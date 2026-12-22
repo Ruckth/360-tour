@@ -86,6 +86,7 @@ const results: ListResults = {
     { id: "l-m" as Id<"marketingLinks">, bookings: 2, net: 3780000 },
     { id: "l-l" as Id<"marketingLinks">, bookings: 0, net: 450000 },
   ],
+  coupons: [],
 };
 
 const actions: MarketingActions = {

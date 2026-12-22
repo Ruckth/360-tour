@@ -143,6 +143,33 @@ describe('marketing touchpoints', () => {
 		expect(result.coupons).toMatchObject([{ code: 'SUMMER10', linkSlug: 'summer' }]);
 	});
 
+	it('picks the most recently updated live link, hides links to paused partner coupons, and falls back past 100 active links', async () => {
+		const s = await setup();
+		const coupon = await s.coupon('SPRING10');
+		const pausedPartner = await s.coupon('DRIVER-OFF', { affiliateId: s.affiliateId, status: 'paused' });
+		await s.link('spring-older', 'Older link updated later', s.songkran, { couponId: coupon, updatedAt: 500 });
+		await s.link('spring-newer', 'Newer link updated earlier', s.songkran, { couponId: coupon, updatedAt: 100 });
+		await s.link('hidden-partner', 'Paused partner coupon link', s.songkran, { couponId: pausedPartner });
+
+		const small = await s.viewer.query(api.marketing.touchpoints.shareables, { today: TODAY });
+		expect(small.coupons).toMatchObject([{ code: 'SPRING10', linkSlug: 'spring-older' }]);
+		expect(small.links.map(item => item.slug)).not.toContain('hidden-partner');
+
+		// Fill the 100-link window with partner links created after the coupon's links.
+		await s.t.run(async ctx => {
+			for (let index = 0; index < 100; index++) {
+				await ctx.db.insert('marketingLinks', {
+					slug: `partner-${index}`, name: `Partner ${index}`, campaignId: s.partners, affiliateId: s.affiliateId,
+					destination: { kind: 'home' }, entry: 'link', status: 'active', opens: 0,
+					createdAt: 1000 + index, updatedAt: 1000 + index, updatedByEmail: 'owner@example.com',
+				});
+			}
+		});
+		const full = await s.viewer.query(api.marketing.touchpoints.shareables, { today: TODAY });
+		expect(full.coupons).toMatchObject([{ code: 'SPRING10', linkSlug: 'spring-older' }]);
+		expect(full.links).toEqual([]);
+	});
+
 	it('needs Marketing access for coupons, links, search and the Today line', async () => {
 		const s = await setup();
 		for (const caller of [s.t, s.desk]) {

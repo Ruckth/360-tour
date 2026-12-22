@@ -24,7 +24,7 @@ import type { CampaignOption, CouponRow, LinkRow, MarketingProperty } from "./ty
 
 const TAB_ORDER: CouponState[] = ["active", "scheduled", "sold_out", "budget_used", "expired", "paused", "draft", "archived"];
 
-/** Net · 30 d for the listed coupons (marketing.couponResults.couponNet), read once when the list opens. */
+/** Net · 30 d for the listed coupons (from the shared marketing.listResults cache), read once per 5 minutes. */
 export type CouponNet =
   | { status: "loading" }
   | { status: "error" }

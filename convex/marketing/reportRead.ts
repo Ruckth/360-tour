@@ -31,19 +31,25 @@ type ProjectedReport = ReportData & {
 	goodwillByDay: GoodwillCommitment[];
 };
 
+export type ReportScope = 'full' | 'sales';
+
 /**
  * Reads in this order so a busy range still answers: names, spend and sessions first; then the money
  * that can be read by date in one range each (receipt tenders, POS stay payments, receipt refunds);
  * then one pass over the sales. Records an archived link, coupon or campaign that a sale points at
  * from a small reserve budget, so they still have names when the main budget ran out.
+ * Pass `scope: 'sales'` for callers that only aggregate sales (skipping names, spend, sessions,
+ * vouchers, goodwill, conversions and the reserve pass).
  * Budgets are injectable for convex-test; every database read passes through one.
  */
 export async function readMarketingReport(
 	ctx: QueryCtx,
 	args: { from: string; to: string; basis: ReportBasis },
 	budget = new ReadBudget(),
-	reserve = new ReadBudget(2_000, 200, 2 * 1024 * 1024)
+	reserve = new ReadBudget(2_000, 200, 2 * 1024 * 1024),
+	scope: ReportScope = 'full'
 ): Promise<ProjectedReport> {
+	const full = scope === 'full';
 	const days = reportDayCount(args.from, args.to);
 	if (days === null || days > MAX_REPORT_DAYS) throw new ConvexError('Choose a valid range of at most 92 Bangkok days.');
 	const { from, to, basis } = args;
@@ -261,7 +267,7 @@ export async function readMarketingReport(
 		const payments = await rows(ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', id)));
 		const allRefunds = await rows(ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', id)));
 		const recorded = payments.filter(p => p.status === 'recorded');
-  if (recorded.some(payment => payment.amount > 0)) await rememberConversion(booking);
+  if (full && recorded.some(payment => payment.amount > 0)) await rememberConversion(booking);
   const refunds = allRefunds;
   if (!recorded.length) return null;
   const dates = recorded.map(p => p.effectiveAt);
@@ -274,7 +280,7 @@ export async function readMarketingReport(
 		const tracked = (channel === 'web' || channel === 'web_chat') && attribution?.last;
 		// A tracked link always wins; a staff-recorded answer only files an untracked stay apart.
 		const told = tracked ? undefined : booking.heardFrom;
-		const session = await staySession(booking);
+		const session = full ? await staySession(booking) : undefined;
 		const projection = projectTender({
 			payments: recorded.map(p => ({ ...p, date: p.effectiveAt })),
 			refunds: refunds.map(r => ({ ...r, date: r.effectiveAt })),
@@ -439,30 +445,45 @@ export async function readMarketingReport(
 	}
 
 	try {
-		await readNames();
+		if (full) await readNames();
 		await readMoneyByDate();
-		await readVoucherAndGoodwill();
+		if (full) await readVoucherAndGoodwill();
 		await readSales();
-		await readConversions();
+		if (full) await readConversions();
 	} catch (error) {
 		if (!(error instanceof ReadBudgetExceeded)) throw error;
 		data.truncated = true;
 	}
-	// Archived links, coupons and campaigns that a sale, a session or spend still points at.
-	active = reserve;
-	try {
-		const linkIds = new Set([...data.sessions.flatMap(s => s.linkId ? [s.linkId] : []), ...convertedSessions.flatMap(s => s.linkId ? [s.linkId] : []), ...data.sales.flatMap(s => [s.last?.linkId, s.first?.linkId].filter((id): id is Id<'marketingLinks'> => !!id))]);
-		for (const id of linkIds) if (!seenLinks.has(id)) { const row = await get(id); if (row) addLink(row); }
-		const couponIds = new Set([...data.sales.flatMap(s => s.coupon ? [s.coupon.couponId] : []), ...linkCoupons]);
-		for (const id of couponIds) if (!seenCoupons.has(id)) { const row = await get(id); if (row) addCoupon(row); }
-		const campaignIds = new Set([...data.spend.map(s => s.campaignId), ...data.sessions.flatMap(s => s.campaignId ? [s.campaignId] : []), ...convertedSessions.flatMap(s => s.campaignId ? [s.campaignId] : []), ...data.links.map(l => l.campaignId), ...data.coupons.flatMap(c => c.campaignId ? [c.campaignId] : []), ...data.sales.flatMap(s => [s.last?.campaignId, s.first?.campaignId, s.coupon?.campaignId].filter((id): id is Id<'marketingCampaigns'> => !!id))]);
-		for (const id of campaignIds) if (!seenCampaigns.has(id)) { const row = await get(id); if (row) addCampaign(row); }
-	} catch (error) {
-		if (!(error instanceof ReadBudgetExceeded)) throw error;
-		data.truncated = true;
+	if (full) {
+		// Archived links, coupons and campaigns that a sale, a session or spend still points at.
+		active = reserve;
+		try {
+			const linkIds = new Set([...data.sessions.flatMap(s => s.linkId ? [s.linkId] : []), ...convertedSessions.flatMap(s => s.linkId ? [s.linkId] : []), ...data.sales.flatMap(s => [s.last?.linkId, s.first?.linkId].filter((id): id is Id<'marketingLinks'> => !!id))]);
+			for (const id of linkIds) if (!seenLinks.has(id)) { const row = await get(id); if (row) addLink(row); }
+			const couponIds = new Set([...data.sales.flatMap(s => s.coupon ? [s.coupon.couponId] : []), ...linkCoupons]);
+			for (const id of couponIds) if (!seenCoupons.has(id)) { const row = await get(id); if (row) addCoupon(row); }
+			const campaignIds = new Set([...data.spend.map(s => s.campaignId), ...data.sessions.flatMap(s => s.campaignId ? [s.campaignId] : []), ...convertedSessions.flatMap(s => s.campaignId ? [s.campaignId] : []), ...data.links.map(l => l.campaignId), ...data.coupons.flatMap(c => c.campaignId ? [c.campaignId] : []), ...data.sales.flatMap(s => [s.last?.campaignId, s.first?.campaignId, s.coupon?.campaignId].filter((id): id is Id<'marketingCampaigns'> => !!id))]);
+			for (const id of campaignIds) if (!seenCampaigns.has(id)) { const row = await get(id); if (row) addCampaign(row); }
+		} catch (error) {
+			if (!(error instanceof ReadBudgetExceeded)) throw error;
+			data.truncated = true;
+		}
 	}
 	data.tenderByDay = [...tenderDays.values()].filter(row => row.moneyIn || row.moneyOut);
 	return data;
+}
+
+/**
+ * Cohort sales only (no names, spend, sessions, vouchers, goodwill, conversions or reserve pass),
+ * so list aggregates stay well inside the read budget and can't mistake empty name arrays for data.
+ */
+export async function readReportSales(
+	ctx: QueryCtx,
+	args: { from: string; to: string },
+	budget = new ReadBudget()
+): Promise<Pick<ReportData, 'from' | 'to' | 'truncated' | 'sales'> & { basis: 'cohort' }> {
+	const report = await readMarketingReport(ctx, { ...args, basis: 'cohort' }, budget, undefined, 'sales');
+	return { from: report.from, to: report.to, basis: 'cohort', truncated: report.truncated, sales: report.sales };
 }
 
 function reportEvents(saleId: string, { moneyIn, moneyOut }: ReturnType<typeof projectTender>): ReportMoneyEvent[] {

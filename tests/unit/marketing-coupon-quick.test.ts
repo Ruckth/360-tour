@@ -9,7 +9,6 @@ import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import { CouponsView } from "@/components/admin/marketing/CouponsView";
 import {
   DEFAULT_COUPON_FILTERS,
-  couponNetKey,
   couponQuick,
   readCouponFilters,
   writeCouponFilters,
@@ -77,13 +76,6 @@ describe("what a coupon offers from its row and page", () => {
     expect(couponQuick(row({ rules: { ...rules, stayTo: "2026-12-20" } }), [], TODAY, admin)).toMatchObject({ extend: true, stayEnded: true });
     expect(couponQuick(row({ rules: { ...rules, stayTo: TODAY } }), [], TODAY, admin).stayEnded).toBe(false);
     expect(couponQuick(row({}), [], TODAY, admin).stayEnded).toBe(false);
-  });
-
-  it("reads Net · 30 d only for a list that has coupons", () => {
-    expect(couponNetKey(undefined)).toBeNull();
-    expect(couponNetKey([])).toBe("");
-    expect(couponNetKey([{ _id: "k2" as Id<"coupons"> }, { _id: "k1" as Id<"coupons"> }])).toBe("k1,k2");
-    expect(couponNetKey(Array.from({ length: 600 }, (_, i) => ({ _id: `k${String(i).padStart(3, "0")}` as Id<"coupons"> })))?.split(",")).toHaveLength(500);
   });
 
   it("copies only a published link that suggests this coupon", () => {

@@ -7,8 +7,7 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { markBookingPaid } from './bookings/model';
-import { couponResultsFromSales } from './marketing/couponResults';
-import { listResultsRange } from './shared/marketingResults';
+import { listResultsRange, summarizeListResults } from './shared/marketingResults';
 
 const modules = import.meta.glob('./**/*.ts');
 const rules = { benefit: { kind: 'percent' as const, percent: 1500 }, scope: 'accommodation' as const, minNights: 2, usageLimit: 40, terms: 'Two nights or more.' };
@@ -130,13 +129,13 @@ describe('setCouponStatus expectedStatus (Undo)', () => {
 	});
 });
 
-describe('couponNet', () => {
+describe('listResults coupons', () => {
 	it('uses the Dashboard’s “Last 30 days”: the 30 full Bangkok days before today', () => {
 		expect(listResultsRange('2026-12-21')).toEqual({ from: '2026-11-21', to: '2026-12-20' });
 		expect(listResultsRange('2027-03-01')).toEqual({ from: '2027-01-30', to: '2027-02-28' });
 	});
 
-	it('matches the Dashboard’s coupon totals for the last 30 days, for the coupons asked about', async () => {
+	it('matches the Dashboard’s coupon totals for the last 30 days', async () => {
 		const { t, admin, save } = await setup();
 		const couponId = await save('VILLA15');
 		const other = await save('OTHER15');
@@ -152,30 +151,39 @@ describe('couponNet', () => {
 		vi.setSystemTime(new Date('2026-12-20T18:00:00Z'));
 		const today = await book('2027-01-20', '2027-01-22');
 		await t.run(ctx => markBookingPaid(ctx, today.bookingId, 'test'));
-		const result = await admin.query(api.marketing.couponResults.couponNet, { couponIds: [couponId, other] });
-		const report = await admin.query(api.marketing.report.getReport, { from: '2026-11-21', to: '2026-12-20', basis: 'cohort' });
+		const range = listResultsRange('2026-12-21');
+		const result = await admin.query(api.marketing.listResults.listResults, range);
+		const report = await admin.query(api.marketing.report.getReport, { ...range, basis: 'cohort' });
 		const sales = report.sales.filter(sale => sale.coupon?.couponId === couponId);
 		// Only the Dec 15 stay: today's is after the window (a range through today would show both).
 		expect(sales.map(sale => sale.paid)).toEqual([true]);
 		const throughToday = await admin.query(api.marketing.report.getReport, { from: '2026-11-21', to: '2026-12-21', basis: 'cohort' });
 		expect(throughToday.sales.filter(sale => sale.coupon?.couponId === couponId && sale.paid)).toHaveLength(2);
-		expect(result).toEqual({ from: '2026-11-21', to: '2026-12-20', truncated: false, rows: [{ couponId, paidStays: 1, net: sales.reduce((sum, sale) => sum + sale.collected - sale.refunded, 0) }] });
-		expect(result.rows[0].net).toBe(170000);
-		expect((await admin.query(api.marketing.couponResults.couponNet, { couponIds: [other] })).rows).toEqual([]);
-		const many = Array.from({ length: 501 }, () => couponId);
-		await expect(admin.query(api.marketing.couponResults.couponNet, { couponIds: many })).rejects.toMatchObject({ data: { code: 'too_many_coupons' } });
-		await expect(t.query(api.marketing.couponResults.couponNet, { couponIds: [couponId] })).rejects.toThrow('Not authenticated');
+		expect(result).toEqual({
+			from: '2026-11-21', to: '2026-12-20', truncated: false,
+			campaigns: [], links: [],
+			coupons: [{ id: couponId, bookings: 1, net: sales.reduce((sum, sale) => sum + sale.collected - sale.refunded, 0) }],
+		});
+		expect(result.coupons[0].net).toBe(170000);
+		expect(result.coupons.find(entry => entry.id === other)).toBeUndefined();
+		await expect(t.query(api.marketing.listResults.listResults, range)).rejects.toThrow('Not authenticated');
 	});
 
-	it('counts paid stays only, and nets everything collected less refunds, checkout orders included', () => {
+	it('counts paid stays only, nets checkout orders too, and keeps untracked staff sales with a coupon', () => {
 		const a = 'a' as Id<'coupons'>;
 		const b = 'b' as Id<'coupons'>;
-		const sale = (couponId: Id<'coupons'> | undefined, paid: boolean, collected: number, refunded = 0, kind: 'stay' | 'order' = 'stay') => ({ kind, paid, collected, refunded, ...(couponId ? { coupon: { couponId, code: couponId } } : {}) });
-		expect(couponResultsFromSales([
-			sale(a, true, 90000), sale(a, true, 50000, 20000), sale(a, false, 0),
-			// A paid checkout order: in the net, not in the stay count (as on the Dashboard's "Paid").
-			sale(a, true, 30000, 0, 'order'),
-			sale(b, true, 1000), sale(undefined, true, 5000),
-		], [a])).toEqual([{ couponId: a, paidStays: 2, net: 150000 }]);
+		const sale = (couponId: Id<'coupons'> | undefined, paid: boolean, collected: number, refunded = 0, kind: 'stay' | 'order' = 'stay', bucket: 'tracked' | 'staff' = 'staff') => ({
+			id: `s-${couponId}-${collected}-${kind}`, label: 'Guest', channel: bucket === 'staff' ? 'admin' as const : 'web' as const, bucket, customPrice: false, createdDay: '2026-12-15',
+			kind, paid, collected, refunded, discount: 0, ...(couponId ? { coupon: { couponId, code: couponId } } : {}),
+		});
+		expect(summarizeListResults({
+			from: '2026-11-21', to: '2026-12-20', basis: 'cohort', truncated: false,
+			sales: [
+				sale(a, true, 90000), sale(a, true, 50000, 20000), sale(a, false, 0),
+				// A paid checkout order: in the net, not in the stay count (as on the Dashboard's "Paid").
+				sale(a, true, 30000, 0, 'order'),
+				sale(b, true, 1000), sale(undefined, true, 5000),
+			],
+		}).coupons).toEqual([{ id: a, bookings: 2, net: 150000 }, { id: b, bookings: 1, net: 1000 }]);
 	});
 });

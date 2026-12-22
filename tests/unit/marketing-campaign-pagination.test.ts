@@ -13,7 +13,7 @@ import type { CampaignRow } from "@/components/admin/marketing/types";
 const mocks = vi.hoisted(() => ({
   useQuery: vi.fn(),
   mutation: vi.fn(),
-  client: { query: vi.fn(async () => ({ from: "2026-10-08", to: "2026-11-06", truncated: false, campaigns: [], links: [] })) },
+  client: { query: vi.fn(async () => ({ from: "2026-10-08", to: "2026-11-06", truncated: false, campaigns: [], links: [], coupons: [] })) },
 }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),

@@ -17,7 +17,7 @@ const empty = params.get("case") === "empty";
 // ?layout (layout suite): a long campaign name and updater email.
 const campaign: CampaignRow = { _creationTime: 1, source: "facebook", medium: "paid", status: "active", createdAt: 1, updatedAt: 1, updatedByEmail: layoutMode ? LONG.email : "staff@example.com", linkCount: 0, couponCount: 0, opens: 0, countsCapped: false, _id: "c1" as Id<"marketingCampaigns">, name: layoutMode ? LONG.title : "November escape", budget: 1000000 };
 // The list's Bookings · Net · 30 d read (B), answered at once so the row shows figures, not a loading bar.
-const results: ListResults = { from: "2026-10-10", to: "2026-11-08", truncated: false, campaigns: empty ? [] : [{ id: campaign._id, bookings: 3, net: 2460000 }], links: [] };
+const results: ListResults = { from: "2026-10-10", to: "2026-11-08", truncated: false, campaigns: empty ? [] : [{ id: campaign._id, bookings: 3, net: 2460000 }], links: [], coupons: [] };
 const entries = [600000, 500000, 100000].map((amount, index) => ({ id: `s${index}` as Id<"marketingSpend">, campaignId: campaign._id, amount, from: "2026-11-01", to: `2026-11-0${index + 2}`, note: `Invoice ${index + 1}` }));
 function Fixture() {
   return <ConfirmProvider><main className="min-h-dvh bg-background p-4 text-foreground"><h1 className="text-xl">Marketing spend and refusals</h1>

@@ -267,7 +267,6 @@ import type * as marketing_commands_setCouponStatus from "../marketing/commands/
 import type * as marketing_commands_setLinkStatus from "../marketing/commands/setLinkStatus.js";
 import type * as marketing_commands_unlinkPartnerAccount from "../marketing/commands/unlinkPartnerAccount.js";
 import type * as marketing_couponRedemptions from "../marketing/couponRedemptions.js";
-import type * as marketing_couponResults from "../marketing/couponResults.js";
 import type * as marketing_inviteCoupons from "../marketing/inviteCoupons.js";
 import type * as marketing_inviteRules from "../marketing/inviteRules.js";
 import type * as marketing_invites from "../marketing/invites.js";
@@ -997,7 +996,6 @@ declare const fullApi: ApiFromModules<{
   "marketing/commands/setLinkStatus": typeof marketing_commands_setLinkStatus;
   "marketing/commands/unlinkPartnerAccount": typeof marketing_commands_unlinkPartnerAccount;
   "marketing/couponRedemptions": typeof marketing_couponRedemptions;
-  "marketing/couponResults": typeof marketing_couponResults;
   "marketing/inviteCoupons": typeof marketing_inviteCoupons;
   "marketing/inviteRules": typeof marketing_inviteRules;
   "marketing/invites": typeof marketing_invites;
