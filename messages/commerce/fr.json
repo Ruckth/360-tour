@@ -2571,7 +2571,13 @@
         "hint": "Saisissez-le ou scannez-le sur l’emballage.",
         "checkDigit": "Le dernier chiffre ne correspond pas à ce code-barres. Vérifiez le numéro. Vous pouvez tout de même l’enregistrer.",
         "looksLikeBarcode": "Cela ressemble à un code-barres.",
-        "found": "Article trouvé : {item}."
+        "found": "Article trouvé : {item}.",
+        "doubt": "Aucun article n’a ce code. Vérifiez {box} : il indique maintenant {number}.",
+        "putBack": "Remettre {number}",
+        "clearBox": "Effacer",
+        "intoText": "Code scanné dans « {field} ».",
+        "findInstead": "Chercher plutôt l’article",
+        "takeOut": "Retirer"
       },
       "search": {
         "heading": "Stock",

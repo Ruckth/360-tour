@@ -25,7 +25,7 @@ export type ConflictAttempt = { choice: "add" | "use" | "keep"; key: string };
  * or a refusal, kept until the counter has settled or seen it, even when it came back after they left.
  * Only the counter's own numbers are kept; a blind round's system numbers never reach the phone at all.
  */
-export type OutboxEntry = { lineId: LineId; text: string; base: number; key: string; seq: number; matchSystem?: true; sent?: true; answer?: OutboxAnswer };
+export type OutboxEntry = { lineId: LineId; text: string; base: number; key: string; seq: number; matchSystem?: true; clear?: true; sent?: true; answer?: OutboxAnswer };
 
 const PREFIX = "stock.countOutbox";
 // Kept counts for a round nobody has touched on this phone for this long are dropped.
@@ -110,8 +110,8 @@ const isEntry = (value: unknown): value is OutboxEntry => {
 };
 
 /** Exactly what is stored: the entry's own fields, nothing the caller happened to carry. */
-const stripped = ({ lineId, text, base, key, seq, matchSystem, sent, answer }: OutboxEntry): OutboxEntry => ({
-  lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(sent ? { sent } : {}), ...(answer ? { answer } : {}),
+const stripped = ({ lineId, text, base, key, seq, matchSystem, clear, sent, answer }: OutboxEntry): OutboxEntry => ({
+  lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(clear ? { clear } : {}), ...(sent ? { sent } : {}), ...(answer ? { answer } : {}),
 });
 
 /** What the phone keeps for a round: when it was written, the token of the sheet holding it (`holder`), and the counts. */

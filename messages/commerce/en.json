@@ -2571,7 +2571,13 @@
         "hint": "Type it, or scan it from the packet.",
         "checkDigit": "The last digit doesn’t fit this barcode. Check the number. You can still save it.",
         "looksLikeBarcode": "That looks like a barcode.",
-        "found": "Found {item}."
+        "found": "Found {item}.",
+        "doubt": "No item has this code. Check {box}: it now says {number}.",
+        "putBack": "Put back {number}",
+        "clearBox": "Clear it",
+        "intoText": "Scanned into {field}.",
+        "findInstead": "Find the item instead",
+        "takeOut": "Take it out"
       },
       "search": {
         "heading": "Stock",

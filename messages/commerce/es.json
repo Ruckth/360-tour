@@ -2571,7 +2571,13 @@
         "hint": "Escríbelo o escanéalo del envase.",
         "checkDigit": "El último dígito no encaja con este código de barras. Revisa el número. Aun así puedes guardarlo.",
         "looksLikeBarcode": "Esto parece un código de barras.",
-        "found": "Encontrado: {item}."
+        "found": "Encontrado: {item}.",
+        "doubt": "Ningún artículo tiene este código. Revisa {box}: ahora pone {number}.",
+        "putBack": "Volver a {number}",
+        "clearBox": "Borrar",
+        "intoText": "Escaneado en «{field}».",
+        "findInstead": "Buscar el artículo",
+        "takeOut": "Quitar"
       },
       "search": {
         "heading": "Stock",

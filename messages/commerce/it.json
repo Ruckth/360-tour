@@ -2571,7 +2571,13 @@
         "hint": "Digitalo o scansionalo dalla confezione.",
         "checkDigit": "L’ultima cifra non corrisponde a questo codice a barre. Controlla il numero. Puoi salvarlo comunque.",
         "looksLikeBarcode": "Sembra un codice a barre.",
-        "found": "Trovato: {item}."
+        "found": "Trovato: {item}.",
+        "doubt": "Nessun articolo ha questo codice. Controlla {box}: ora indica {number}.",
+        "putBack": "Ripristina {number}",
+        "clearBox": "Svuota",
+        "intoText": "Scansionato in «{field}».",
+        "findInstead": "Cerca invece l’articolo",
+        "takeOut": "Rimuovi"
       },
       "search": {
         "heading": "Magazzino",

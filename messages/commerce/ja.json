@@ -2571,7 +2571,13 @@
         "hint": "入力するか、パッケージから読み取ります。",
         "checkDigit": "末尾の数字がこのバーコードと合いません。番号を確認してください。このまま保存もできます。",
         "looksLikeBarcode": "バーコードのようです。",
-        "found": "{item}が見つかりました。"
+        "found": "{item}が見つかりました。",
+        "doubt": "このコードの商品はありません。{box}を確認してください。現在は {number} です。",
+        "putBack": "{number} に戻す",
+        "clearBox": "消去",
+        "intoText": "「{field}」にスキャンされました。",
+        "findInstead": "代わりに商品を探す",
+        "takeOut": "取り除く"
       },
       "search": {
         "heading": "在庫",

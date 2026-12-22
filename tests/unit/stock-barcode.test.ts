@@ -65,7 +65,7 @@ describe('handheld scanner keys', () => {
 
   it('takes a long run with no end key after silence, and holds a short one for the rest of it', () => {
     expect(type([...'885012345']).reader.stop()).toMatchObject({ kind: 'scan', code: '885012345' });
-    expect(type([...'885']).reader.stop()).toEqual({ kind: 'end', hold: true });
+    expect(type([...'885']).reader.stop()).toMatchObject({ kind: 'end', hold: true, chars: '885', fast: true });
     // A word typed fast is not looked up; a code with letters needs eight characters with no end key.
     expect(type([...'towel']).reader.stop()).toMatchObject({ kind: 'end' });
   });

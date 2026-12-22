@@ -108,6 +108,8 @@ export const stockCountTables = {
     recountRound: v.number(), at: v.number(),
     /** Saved with "matches the system": `quantity` is the live balance the save recorded. */
     matchSystem: v.optional(v.boolean()),
+    /** The save that took the line's count back (`clear`); `quantity` and `countedQty` are 0. */
+    cleared: v.optional(v.boolean()),
   }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey']),
 
   /**

@@ -30,6 +30,8 @@ export type CountDraft = {
   sent?: boolean;
   /** "Matches the system": the server saves the line's balance at the moment the save lands (see `asShown`). */
   matchSystem?: boolean;
+  /** Takes the line back to not counted: a barcode's digits were saved into an empty box (see `mark`). */
+  clear?: boolean;
   refusal?: CountRefusal;
   /** Refused, though it went out before and may have landed (the server checks access before it dedupes a key). */
   unsure?: boolean;
@@ -51,7 +53,8 @@ export type CountConflict = {
    */
   attempt?: ConflictAttempt;
 };
-type Saved = { countedQty: number; revision: number };
+/** `countedQty` undefined: the count was taken back. */
+type Saved = { countedQty: number | undefined; revision: number };
 type Store = {
   drafts: Map<LineId, CountDraft>; saved: Map<LineId, Saved>; conflicts: Map<LineId, CountConflict>;
   /** The save on its way for each line: at most one. */
@@ -65,12 +68,14 @@ type Store = {
   seq: number;
   /** Lines whose older save was let go because the server holds its key with other details (see `flush`). */
   dropped: Set<LineId>;
+  /** The newest number of each line that has gone out, by its order number. */
+  out: Map<LineId, number>;
 };
 
-const emptyStore = (): Store => ({ drafts: new Map(), saved: new Map(), conflicts: new Map(), flight: new Map(), due: new Map(), seq: 0, dropped: new Set() });
+const emptyStore = (): Store => ({ drafts: new Map(), saved: new Map(), conflicts: new Map(), flight: new Map(), due: new Map(), seq: 0, dropped: new Set(), out: new Map() });
 const copy = (store: Store): Store => ({
   drafts: new Map(store.drafts), saved: new Map(store.saved), conflicts: new Map(store.conflicts), flight: new Map(store.flight), due: new Map(store.due),
-  seq: store.seq, dropped: new Set(store.dropped),
+  seq: store.seq, dropped: new Set(store.dropped), out: new Map(store.out),
 });
 /** Counts sent while reconnecting or reopening: the keys kept on the phone then, and the lines they saved. */
 type Delivery = { keys: Set<string>; lines: Set<LineId>; back: boolean };
@@ -121,15 +126,15 @@ function refuse(store: Store, entry: OutboxEntry, refusal: CountRefusal, unsure 
 
 const entryOf = (lineId: LineId, draft: CountDraft): OutboxEntry => ({
   lineId, text: draft.text, base: draft.base, key: draft.key, seq: draft.seq,
-  ...(draft.matchSystem ? { matchSystem: true as const } : {}), ...(draft.sent ? { sent: true as const } : {}),
+  ...(draft.matchSystem ? { matchSystem: true as const } : {}), ...(draft.clear ? { clear: true as const } : {}), ...(draft.sent ? { sent: true as const } : {}),
 });
 
 /** A kept entry as the sheet holds it: a draft waiting to send (after `due`, an older save to send first), or an answer to see. */
 function adopt(store: Store, entry: OutboxEntry, due: OutboxEntry | undefined) {
-  const { lineId, text, base, key, seq, sent, matchSystem, answer } = entry;
+  const { lineId, text, base, key, seq, sent, matchSystem, clear, answer } = entry;
   store.drafts.set(lineId, {
     text, base, key, seq, state: answer?.kind === "conflict" ? "conflict" : answer ? "refused" : "queued",
-    ...(sent ? { sent } : {}), ...(matchSystem ? { matchSystem } : {}),
+    ...(sent ? { sent } : {}), ...(matchSystem ? { matchSystem } : {}), ...(clear ? { clear } : {}),
     ...(answer?.kind === "refused" ? { refusal: { data: { code: answer.code, message: answer.message } }, ...(answer.unsure ? { unsure: true } : {}) } : {}),
   });
   if (answer?.kind === "conflict") {
@@ -327,7 +332,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       if (!holdsOutbox(backend.current.sessionId, backend.current.staff, token.current)) return lose();
       const entries = chunk.map((entry) => ({
         lineId: entry.lineId, quantity: Number(entry.text.trim()), mode: "replace" as const, clientKey: entry.key, expectedRevision: entry.base,
-        ...(entry.matchSystem ? { matchSystem: true } : {}),
+        ...(entry.matchSystem ? { matchSystem: true } : {}), ...(entry.clear ? { clear: true } : {}),
       }));
       setInFlight((n) => n + 1);
       try {
@@ -345,7 +350,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
             any = true;
             box.dropped.delete(result.lineId);
             if (live() && delivering.current?.keys.has(result.clientKey)) delivering.current.lines.add(result.lineId);
-            keep(box, result.lineId, { countedQty: result.countedQty, revision: result.revision });
+            keep(box, result.lineId, { countedQty: result.countedQty ?? undefined, revision: result.revision });
             // Typed again while this was on its way: the next save builds on this one.
             if (own) drafts.delete(result.lineId);
             else if (draft) setDraft(box, result.lineId, { base: result.revision });
@@ -358,6 +363,13 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
           // The counter's own save, held by the server under the key let go below: the newer number builds on it.
           if (box.dropped.delete(result.lineId) && own && ownSave(result.theirs.byLabel, backend.current.staff)) {
             drafts.set(result.lineId, { ...own, base: result.revision, key: createOperationKey("count"), sent: false, state: "queued" });
+            return;
+          }
+          // A count being taken back has no number to choose: theirs stands.
+          if (sentEntry?.clear ? !draft || draft.clear : draft?.clear) {
+            keep(box, result.lineId, { countedQty: result.theirs.countedQty ?? undefined, revision: result.revision });
+            drafts.delete(result.lineId);
+            conflicts.delete(result.lineId);
             return;
           }
           const sent = entries[index]?.quantity ?? 0;
@@ -438,6 +450,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
         flight.set(entry.lineId, entry);
         const draft = drafts.get(entry.lineId);
         if (draft?.key === entry.key) drafts.set(entry.lineId, { ...draft, sent: true });
+        box.out.set(entry.lineId, Math.max(box.out.get(entry.lineId) ?? 0, entry.seq));
       }
       publish();
       await sendBatch(chunk);
@@ -529,7 +542,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     return mine && mine.revision >= line.revision ? mine.countedQty : line.countedQty;
   };
 
-  function put(line: LineRef, text: string, matchSystem = false) {
+  function put(line: LineRef, text: string, matchSystem = false, clear = false) {
     if (!token.current) return;
     const { drafts, saved, conflicts, due } = store.current;
     const current = drafts.get(line._id);
@@ -539,12 +552,12 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     const base = current?.base ?? Math.max(line.revision, saved.get(line._id)?.revision ?? -1);
     const parsed = parseCount(text);
     const conflict = conflicts.get(line._id);
-    const state: CountDraftState = parsed.kind === "invalid" ? "invalid" : parsed.kind === "empty" ? "typing" : conflict ? "conflict" : "queued";
+    const state: CountDraftState = clear ? "queued" : parsed.kind === "invalid" ? "invalid" : parsed.kind === "empty" ? "typing" : conflict ? "conflict" : "queued";
     drafts.set(line._id, {
       text, base, key: createOperationKey("count"), seq: ++store.current.seq, state,
       ...(parsed.kind === "invalid" ? { problem: parsed.problem } : {}),
       // Offline, a match is kept as the number shown (see `asShown`).
-      ...(matchSystem && state === "queued" && online ? { matchSystem } : {}),
+      ...(matchSystem && state === "queued" && online ? { matchSystem } : {}), ...(clear ? { clear } : {}),
     });
     // A choice sent for the old number is a different save: the next tap makes a new key.
     if (conflict && parsed.kind === "value" && parsed.value !== conflict.mine) conflicts.set(line._id, { ...conflict, mine: parsed.value, attempt: undefined });
@@ -562,11 +575,13 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
 
   /**
    * Call before keys that may turn out to be a scan land in a line's box. Returns how to put that line's count back as
-   * it was, so a barcode is never kept or sent as a quantity (the pause before a save outlasts a scan's keys).
+   * it was, so a barcode is never kept or sent as a quantity (the pause before a save outlasts a scan's keys). A
+   * scanner that stops for longer can have had digits saved by then: the number from before is saved again, or the
+   * count taken back. `counted`: the line's saved count before the keys.
    */
-  function mark(lineId: LineId) {
+  function mark(lineId: LineId, counted: number | undefined) {
     const at = token.current;
-    const { drafts, due, conflicts } = store.current;
+    const { drafts, due, conflicts, seq } = store.current;
     const draft = drafts.get(lineId);
     const waiting = due.get(lineId);
     const card = conflicts.get(lineId);
@@ -574,6 +589,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       // Another sheet holds the round now, or nothing typed was kept at all.
       if (!at || token.current !== at) return;
       const box = store.current;
+      if ((box.out.get(lineId) ?? 0) > seq) return takeBack(lineId, draft, counted, Boolean(card));
       const resend = box.due.get(lineId);
       if (!draft) {
         box.drafts.delete(lineId);
@@ -592,6 +608,20 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       if (box.drafts.get(lineId)?.state === "queued") schedule();
       publish();
     };
+  }
+
+  /** A number made of a barcode's digits went out: the line gets back what it held. */
+  function takeBack(lineId: LineId, before: CountDraft | undefined, counted: number | undefined, carded: boolean) {
+    const box = store.current;
+    // Someone else counted the line meanwhile: theirs stands.
+    if (!carded && box.conflicts.delete(lineId)) {
+      box.drafts.delete(lineId);
+      return publish();
+    }
+    const line = { _id: lineId, revision: 0 };
+    if (before && WAITING.has(before.state)) put(line, before.text, before.matchSystem, before.clear);
+    else if (counted !== undefined) put(line, String(counted));
+    else put(line, "", false, true);
   }
 
   /** The counter has seen the counts the round didn't take: they leave the screen and the phone. */
@@ -680,8 +710,9 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     textOf: (line: LineRef) => view.drafts.get(line._id)?.text ?? String(countedOf(line) ?? ""),
     /** Whether a line has a count on this phone or the server: saved, or on its way. */
     hasCount: (line: LineRef) => {
-      const state = view.drafts.get(line._id)?.state;
-      return countedOf(line) !== undefined || state === "queued" || state === "saving";
+      const draft = view.drafts.get(line._id);
+      if (draft?.clear) return false;
+      return countedOf(line) !== undefined || draft?.state === "queued" || draft?.state === "saving";
     },
     edit: (line: LineRef, text: string) => put(line, text),
     /** "Matches the system" for a line of an open count: shows `shown`, saves the balance when it lands. */

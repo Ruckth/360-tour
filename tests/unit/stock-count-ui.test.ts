@@ -124,7 +124,7 @@ function showSheet(head: CountHeader, lines: CountLine[]) {
   return render(createElement(CountSheet, { sessionId }));
 }
 
-type Entry = { lineId: string; quantity: number; mode: string; clientKey: string; expectedRevision: number; matchSystem?: boolean };
+type Entry = { lineId: string; quantity: number; mode: string; clientKey: string; expectedRevision: number; matchSystem?: boolean; clear?: boolean };
 const entriesOf = (call: number) => (saveCounts().mock.calls[call] as [{ entries: Entry[] }])[0].entries;
 const conflictCard = () => document.querySelector('[data-testid="count-conflict"]');
 const rowOf = (variantId: string) => document.querySelector(`[data-variant="${variantId}"]`)!.textContent ?? "";
@@ -148,12 +148,18 @@ function fakeServer() {
         if (entry.expectedRevision !== row.rev) {
           return { kind: "conflict", lineId: entry.lineId, clientKey: entry.clientKey, revision: row.rev, theirs: { countedQty: row.qty, byLabel: "me@example.com", at: 1 } };
         }
-        lines.set(entry.lineId, { rev: row.rev + 1, qty: entry.quantity });
-        return { kind: "saved", lineId: entry.lineId, clientKey: entry.clientKey, countedQty: entry.quantity, revision: row.rev + 1 };
+        const qty = entry.clear ? null : entry.quantity;
+        lines.set(entry.lineId, { rev: row.rev + 1, qty });
+        return { kind: "saved", lineId: entry.lineId, clientKey: entry.clientKey, countedQty: qty, revision: row.rev + 1 };
       }),
     }));
   }));
-  return { lines, answerNext: () => act(async () => waiting.shift()!()) };
+  return {
+    lines,
+    answerNext: () => act(async () => waiting.shift()!()),
+    /** Answers whatever has been sent so far; nothing when nothing has. */
+    answerAll: async () => { while (waiting.length) await act(async () => waiting.shift()!()); },
+  };
 }
 
 beforeEach(() => {
@@ -1390,7 +1396,7 @@ describe("a scan while a save is on its way", () => {
       Object.defineProperty(event, "timeStamp", { value: (clock += gap) });
       await act(async () => {
         input.dispatchEvent(event);
-        if (!event.defaultPrevented && key.length === 1) type(input, input.value + key);
+        if (!event.defaultPrevented && key.length === 1 && input instanceof HTMLInputElement) type(input, input.value + key);
       });
     }
   }
@@ -1447,6 +1453,88 @@ describe("a scan while a save is on its way", () => {
     expect(saveCounts()).toHaveBeenCalledTimes(1);
     expect(entriesOf(0)[0].quantity).toBe(7);
     expect(box("Shampoo").value).toBe("7");
+  });
+
+  // One stop too long for the two halves to be read as one run: the first half looks like typing and is even saved.
+  describe("with one long stop inside the code", () => {
+    const whole = "8850000000017";
+    const messages = () => document.querySelector('[data-testid="count-find"]')?.textContent ?? "";
+    beforeEach(() => {
+      query(api.commerce.stockCount.findCountItem, ({ code }) => (code === whole ? { kind: "match", variantId: "variant_Shampoo", label: "Shampoo", lots: false } : { kind: "none" }));
+      query(api.commerce.stock.access, () => ({ canManageProducts: true }));
+    });
+
+    /** The lookups answer, and whatever is saved for them goes out and is answered. */
+    async function settle(server: ReturnType<typeof fakeServer>) {
+      for (let turn = 0; turn < 4; turn += 1) {
+        for (let i = 0; i < 6; i += 1) await act(async () => {});
+        await act(async () => { vi.advanceTimersByTime(3000); });
+        await server.answerAll();
+      }
+    }
+
+    /** `before` characters, a stop, then the rest and Enter; every save on the way is answered. */
+    async function stalledScan({ counted, before, stall, code = whole }: { counted?: number; before: number; stall: number; code?: string }) {
+      const shampoo = line("Shampoo", counted === undefined ? {} : { status: "counted", countedQty: counted, revision: 3 });
+      const server = fakeServer();
+      if (counted !== undefined) server.lines.set(shampoo._id, { rev: 3, qty: counted });
+      await showSheet(header(), [shampoo]);
+      await act(async () => box("Shampoo").focus());
+      await act(async () => box("Shampoo").setSelectionRange(box("Shampoo").value.length, box("Shampoo").value.length));
+      await keys(box("Shampoo"), [...code.slice(0, before)], 10);
+      await act(async () => { vi.advanceTimersByTime(stall); });
+      clock += stall;
+      await server.answerAll();
+      // Wherever the cursor is by now: a scanner types there.
+      await keys((document.activeElement instanceof HTMLInputElement ? document.activeElement : document.body) as HTMLInputElement, [...code.slice(before), "Enter"], 10);
+      await settle(server);
+      return { server, shampoo };
+    }
+
+    it.each([
+      [1, 500], [1, 1200], [3, 600], [5, 1200], [7, 1200],
+    ])("leaves an empty box empty and nothing counted, %i characters then %i ms", async (before, stall) => {
+      const { server, shampoo } = await stalledScan({ before, stall });
+      expect(box("Shampoo").value).toBe("");
+      expect(server.lines.get(shampoo._id)?.qty ?? null).toBeNull();
+      expect(document.activeElement).toBe(box("Shampoo"));
+    });
+
+    it.each([
+      [1, 500], [1, 1200], [5, 1200], [7, 1200],
+    ])("leaves a count of 24 as 24, %i characters then %i ms", async (before, stall) => {
+      const { server, shampoo } = await stalledScan({ counted: 24, before, stall });
+      expect(box("Shampoo").value).toBe("24");
+      expect(server.lines.get(shampoo._id)!.qty).toBe(24);
+    });
+
+    it("names the box and its number when neither half is an item, and puts the old number back on a tap", async () => {
+      const { server, shampoo } = await stalledScan({ before: 1, stall: 1200, code: "4000000000006" });
+      expect(messages()).toContain("No item has this code. Check Shampoo: it now says 4.");
+      expect(button("Add this barcode to an item")).toBeUndefined();
+      expect(server.lines.get(shampoo._id)!.qty).toBe(4);
+      await click(button("Clear it")!);
+      await settle(server);
+      expect(box("Shampoo").value).toBe("");
+      expect(server.lines.get(shampoo._id)!.qty).toBeNull();
+    });
+
+    it("keeps a 7 a person typed before scanning a known item", async () => {
+      const shampoo = line("Shampoo");
+      const server = fakeServer();
+      await showSheet(header(), [shampoo]);
+      await act(async () => box("Shampoo").focus());
+      await keys(box("Shampoo"), ["7"], 2000);
+      await act(async () => { vi.advanceTimersByTime(1500); });
+      clock += 1500;
+      await server.answerAll();
+      await keys(box("Shampoo"), [whole[0]], 800);
+      await keys(box("Shampoo"), [...whole.slice(1), "Enter"], 10);
+      await settle(server);
+      expect(box("Shampoo").value).toBe("7");
+      expect(server.lines.get(shampoo._id)!.qty).toBe(7);
+      expect(saveCounts()).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

@@ -38,7 +38,7 @@ import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
 import { useScanParticipant } from "./scan/scan-run";
-import { useScanTarget } from "./scan/use-scan-target";
+import { useScanTarget, type ScanDoubt, type ScanRead } from "./scan/use-scan-target";
 import { SendForReviewSheet } from "./SendForReviewSheet";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
 
@@ -173,7 +173,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const [lotsOpen, setLotsOpen] = useState<{ variantId: Id<"productVariants">; label: string; foundFirst?: boolean } | null>(null);
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [find, setFind] = useState<{ code: string; result: FindResult } | null>(null);
+  const [find, setFind] = useState<{ code: string; result: FindResult; doubt?: ScanDoubt } | null>(null);
   // A scanned item, pinned above the list with all its lines, wherever it sits in the sheet.
   const [pinned, setPinned] = useState<Variant | null>(null);
   const canEdit = (line: CountLine) => lineTakesCount(header, line);
@@ -235,7 +235,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   }
 
   /** Looks a typed or scanned code up. Only the newest lookup answers: an older one never moves the focus. */
-  async function lookUp(code: string, from?: HTMLInputElement | null) {
+  async function lookUp(code: string, from?: HTMLInputElement | null, doubt?: ScanDoubt) {
     setFind(null);
     setWanted(null);
     const answer = await lookups.run(() => convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId, code }));
@@ -247,19 +247,24 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
     const result = answer.value;
     if (result.kind === "match") return showItem(result.variantId, result.label, result.lots, from);
     closeLots();
-    setFind({ code, result });
+    setFind({ code, result, doubt: result.kind === "none" ? doubt : undefined });
   }
 
   // The number typed next must never go to another item: the box in focus is left before the lookup starts.
-  function scanned(code: string) {
-    const from = entryOf(document.activeElement);
+  function scanned(code: string, read: ScanRead) {
+    const from = entryOf(read.from ?? document.activeElement);
     from?.blur();
     nextWait.cancel();
     setSearch("");
-    void lookUp(code, from);
+    void lookUp(code, from, read.doubt);
   }
-  const scan = useScanTarget({ onScan: scanned });
-  useScanParticipant((field) => field?.dataset.line ? autosave.mark(field.dataset.line as Id<"stockCountLines">) : undefined);
+  const scan = useScanTarget({
+    onScan: scanned,
+    known: async (code) => (await convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId, code })).kind !== "none",
+  });
+  useScanParticipant((field) => field?.dataset.line
+    ? autosave.mark(field.dataset.line as Id<"stockCountLines">, field.dataset.counted ? Number(field.dataset.counted) : undefined)
+    : undefined);
 
   useEffect(() => {
     if (!wanted) return;
@@ -387,7 +392,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       <FindBox
         t={t} branchId={branchId} header={header} search={search} find={find} onFind={setFind}
         onSearch={(value) => { lookups.cancel(); setSearch(value); }}
-        onLookUp={(code) => void lookUp(code)} onScanned={scanned}
+        onLookUp={(code) => void lookUp(code)} onScanned={(code) => scanned(code, { from: null })}
         onMatch={showItem}
         onFoundLot={(variantId, label) => { setFind(null); setLotsOpen({ variantId, label, foundFirst: true }); }}
       />
@@ -598,7 +603,7 @@ function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branch
 function FindBox({ t, branchId, header, search, onSearch, onLookUp, onScanned, find, onFind, onMatch, onFoundLot }: {
   t: CountCopy; branchId: Id<"branches">; header: CountHeader; search: string; onSearch: (value: string) => void;
   onLookUp: (code: string) => void; onScanned: (code: string) => void;
-  find: { code: string; result: FindResult } | null; onFind: (value: { code: string; result: FindResult } | null) => void;
+  find: { code: string; result: FindResult; doubt?: ScanDoubt } | null; onFind: (value: { code: string; result: FindResult } | null) => void;
   onMatch: (variantId: Id<"productVariants">, label: string, lots?: boolean) => void; onFoundLot: (variantId: Id<"productVariants">, label: string) => void;
 }) {
   const addCountItem = useMutation(api.commerce.stockCount.addCountItem);
@@ -648,7 +653,7 @@ function FindBox({ t, branchId, header, search, onSearch, onLookUp, onScanned, f
       {result ? (
         <div ref={answered} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-find">
           {result.kind === "none" ? (
-            <NoBarcodeMatch branchId={branchId} code={find!.code} text={t("find.none", { code: find!.code })} onAdded={() => onLookUp(find!.code)} />
+            <NoBarcodeMatch branchId={branchId} code={find!.code} doubt={find!.doubt} text={t("find.none", { code: find!.code })} onAdded={() => onLookUp(find!.code)} />
           ) : result.kind === "error" ? (
             <p className="text-destructive">{result.text}</p>
           ) : result.kind === "notInCount" ? (

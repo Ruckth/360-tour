@@ -23,6 +23,8 @@ const round = { branchId: v.id('branches'), sessionId: v.id('stockCountSessions'
 const countEntry = v.object({
   lineId: v.id('stockCountLines'), quantity: v.number(), mode: countEntryMode, clientKey: v.string(), expectedRevision: v.number(),
   matchSystem: v.optional(v.boolean()),
+  /** Takes the counter's own count back to not counted (`quantity` 0). */
+  clear: v.optional(v.boolean()),
 });
 
 /** Count rounds at the branch, newest first. Any stock role. */

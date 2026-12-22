@@ -8,8 +8,13 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 export type ScanField = HTMLInputElement | HTMLTextAreaElement;
 /** Where a run's keys went: a quantity box, a find box, an ordinary text field (which keeps them), or nowhere. */
 export type ScanInto = "quantity" | "find" | "text" | "none";
+/**
+ * How to put things back. `late`: the run was taken for typing, and only now, with other things maybe done since, proves
+ * to have been the first part of a code.
+ */
+export type ScanRestore = (late?: boolean) => void;
 /** Asked before a run's first key lands in `field`. Returns how to put things back if the run is a scan. */
-export type ScanParticipant = (field: ScanField | null, into: ScanInto) => (() => void) | undefined | void;
+export type ScanParticipant = (field: ScanField | null, into: ScanInto) => ScanRestore | undefined | void;
 
 const participants = new Set<{ current: ScanParticipant }>();
 let open: { promise: Promise<void>; resolve: () => void } | null = null;
@@ -17,7 +22,7 @@ let endNow: (() => void) | null = null;
 
 /** Every restore the participants offer for a run that is reaching `field`. */
 export function markParticipants(field: ScanField | null, into: ScanInto) {
-  return [...participants].map((participant) => participant.current(field, into)).filter((restore): restore is () => void => Boolean(restore));
+  return [...participants].map((participant) => participant.current(field, into)).filter((restore): restore is ScanRestore => Boolean(restore));
 }
 
 export function useScanParticipant(participant: ScanParticipant) {

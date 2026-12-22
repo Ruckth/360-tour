@@ -10,18 +10,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Every position of every code is many keys, each its own React update.
 vi.setConfig({ testTimeout: 120_000 });
-import { useScanTarget } from "@/components/stock/scan/use-scan-target";
+import { useScanTarget, type ScanDoubt } from "@/components/stock/scan/use-scan-target";
 import { parseWholeQuantity } from "@/components/stock/stock-format";
 
 let root: Root;
 let clock = 0;
 let scanned: string[] = [];
+let doubts: ScanDoubt[] = [];
+/** What the lookup knows; by default nothing, as on a screen that never needs to ask. */
+let items: string[] = [];
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   clock = 10_000;
   scanned = [];
+  doubts = [];
+  items = [];
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -34,7 +39,10 @@ afterEach(async () => {
 function Sheet({ initial }: { initial: string }) {
   const [value, setValue] = useState(initial);
   // The real screens leave the box a scan was read in.
-  const scan = useScanTarget({ onScan: (code) => { scanned.push(code); (document.activeElement as HTMLElement | null)?.blur(); } });
+  const scan = useScanTarget({
+    onScan: (code, { doubt }) => { scanned.push(code); if (doubt) doubts.push(doubt); (document.activeElement as HTMLElement | null)?.blur(); },
+    known: async (code) => items.includes(code),
+  });
   return createElement("form", null, scan.marker,
     createElement("input", { id: "qty", inputMode: "numeric", value, onChange: (event: { target: HTMLInputElement }) => setValue(event.target.value) }),
     createElement("button", { type: "button", id: "post" }, "Post"));
@@ -173,10 +181,34 @@ describe("a scan that stops for more than 300 ms", () => {
     }
   });
 
-  it("can leave the one or two characters that came before the stop: the known gap", async () => {
+  it("takes back whatever came before a long stop, once the whole code turns out to be an item", async () => {
+    for (const code of CODES) {
+      items = [code];
+      for (const state of STATES) {
+        for (let at = 1; at < code.length; at += 1) {
+          for (const stall of [600, 1200, 4000]) {
+            for (const end of ["Enter", "none"] as const) {
+              await mount(state.initial, state.select);
+              scanned = [];
+              await scanIn(code, stalled(code, at, stall), end);
+              const what = `${code} ${state.name}, ${stall} ms before character ${at}, ${end}`;
+              // A rest too short to be read as anything is left in no box once the first part was read and the box left.
+              expect(box().value, what).toBe(state.initial);
+              expect(scanned.at(-1), what).toBe(code);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("names the box and puts the old number back where neither part is an item", async () => {
     await mount("");
-    await scanIn("8850000000024", stalled("8850000000024", 2, 600), "Enter");
+    await scanIn("8850000000024", stalled("8850000000024", 2, 1200), "Enter");
     expect(box().value).toBe("88");
+    expect(doubts.map(({ now, before }) => [now, before])).toEqual([["88", ""]]);
+    await act(async () => doubts[0].putBack());
+    expect(box().value).toBe("");
   });
 });
 

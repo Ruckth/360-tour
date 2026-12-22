@@ -40,6 +40,7 @@ export function useStockPost<Result>(prefix: string) {
   const [operationKey, setOperationKey] = useState(() => createOperationKey(prefix));
   const [unanswered, setUnanswered] = useState<{ args: PostArgs; result: Result } | null>(null);
   const [inDoubt, setInDoubt] = useState(false);
+  const posts = useRef(0);
 
   function renew() {
     setOperationKey(createOperationKey(prefix));
@@ -50,7 +51,10 @@ export function useStockPost<Result>(prefix: string) {
   useScanParticipant(() => {
     const key = operationKey;
     const pending = unanswered;
+    const sent = posts.current;
     return () => {
+      // A put-back that comes late never undoes what a post since then has settled.
+      if (posts.current !== sent) return;
       setOperationKey(key);
       setUnanswered(pending);
     };
@@ -58,6 +62,7 @@ export function useStockPost<Result>(prefix: string) {
 
   /** `result` is what to report once it posted; it comes back with the operation, on a retry too. */
   async function send(args: PostArgs, result: Result): Promise<{ operationId: Id<"stockOperations">; result: Result }> {
+    posts.current += 1;
     try {
       const operationId = await post({ ...args, operationKey });
       // An answer that lands while keys are coming in is noted after they are judged, or putting them back would undo it.

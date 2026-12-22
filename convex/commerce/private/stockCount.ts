@@ -35,6 +35,8 @@ type CountEntryInput = {
   lineId: Id<'stockCountLines'>; quantity: number; mode: Infer<typeof countEntryMode>; clientKey: string; expectedRevision: number;
   /** "Matches the system": the count is the line's live balance when the save lands (open rounds only). */
   matchSystem?: boolean;
+  /** Takes the counter's own count back to not counted: a scanned barcode that was saved into an empty box. */
+  clear?: boolean;
 };
 
 // ── Access ────────────────────────────────────────────────────────────────
@@ -516,7 +518,7 @@ function conflictResult(line: Line, clientKey: string) {
 }
 
 type CountSaveResult =
-  | { kind: 'saved'; lineId: Id<'stockCountLines'>; clientKey: string; countedQty: number; revision: number }
+  | { kind: 'saved'; lineId: Id<'stockCountLines'>; clientKey: string; countedQty: number | null; revision: number }
   | ReturnType<typeof conflictResult>
   | ({ kind: 'refused'; lineId: Id<'stockCountLines'>; clientKey: string } & CountLineRefusal);
 
@@ -543,13 +545,15 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     if (entry.matchSystem && entry.mode !== 'replace') stockError('INVALID_COUNT_ENTRIES', 'Save “matches the system” as a count, not an addition.');
     if (entry.matchSystem && session.blind) stockError('COUNT_BLIND', 'This count is blind. Enter what you count.');
     const matchSystem = entry.matchSystem === true;
-    const fingerprint = await sha256(JSON.stringify([entry.lineId, entry.quantity, entry.mode, entry.expectedRevision, matchSystem]));
+    const clear = entry.clear === true;
+    if (clear && (entry.quantity !== 0 || entry.mode !== 'replace' || matchSystem)) stockError('INVALID_COUNT_ENTRIES', 'Taking a count back carries no number.');
+    const fingerprint = await sha256(JSON.stringify([entry.lineId, entry.quantity, entry.mode, entry.expectedRevision, matchSystem, ...(clear ? ['clear'] : [])]));
     // Keys belong to one counter. A replay returns the stored result, even after the round was sent.
     const prior = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_actor_and_clientKey', q =>
       q.eq('sessionId', session._id).eq('actor', actor.tokenIdentifier).eq('clientKey', entry.clientKey)).unique());
     if (prior) {
       if (prior.fingerprint !== fingerprint) stockError('STOCK_KEY_CONFLICT', 'This operation key was already used for different details.');
-      results.push({ kind: 'saved', lineId: prior.lineId, clientKey: entry.clientKey, countedQty: prior.countedQty, revision: prior.lineRevision });
+      results.push({ kind: 'saved', lineId: prior.lineId, clientKey: entry.clientKey, countedQty: prior.cleared ? null : prior.countedQty, revision: prior.lineRevision });
       continue;
     }
     if (!access) {
@@ -569,6 +573,36 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     }
     if (line.revision !== entry.expectedRevision) {
       results.push(conflictResult(line, entry.clientKey));
+      continue;
+    }
+    if (clear) {
+      // Nothing to take back. Someone else's count is theirs, whatever revision the caller names.
+      if (line.status !== 'counted') {
+        results.push({ kind: 'saved', lineId: line._id, clientKey: entry.clientKey, countedQty: null, revision: line.revision });
+        continue;
+      }
+      if (line.countedByLabel !== actor.email) {
+        results.push(conflictResult(line, entry.clientKey));
+        continue;
+      }
+      // The first save took a new-stock line into the round's lines; taking it back leaves it waiting again.
+      const waitsAgain = line.addedAfterStart === true && line.recountRound === 0;
+      totals.lines -= Number(waitsAgain);
+      const status = line.recountRound > 0 ? 'recount' as const : 'pending' as const;
+      totals = changeTotals(totals, lineTotals(line), lineTotals({ status, changed: false, overRule: false }));
+      const revision = line.revision + 1;
+      reserveWrites(ctx, 2);
+      await ctx.db.patch(line._id, {
+        status, countedQty: undefined, countedAt: undefined, countedFrom: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,
+        changed: false, overRule: false, revision, reasonCode: undefined, note: undefined, ...(waitsAgain ? { newStockPending: true } : {}),
+      });
+      await ctx.db.insert('stockCountEntries', {
+        sessionId: session._id, lineId: line._id, variantId: line.variantId, actor: actor.tokenIdentifier, actorLabel: actor.email, staffGrantId: actor.grantId,
+        quantity: 0, mode: 'replace', cleared: true, clientKey: entry.clientKey, fingerprint, countedQty: 0, lineRevision: revision,
+        recountRound: line.recountRound, at: now,
+      });
+      results.push({ kind: 'saved', lineId: line._id, clientKey: entry.clientKey, countedQty: null, revision });
+      saved++;
       continue;
     }
     const systemAtCount = await liveBalance(ctx, line);

@@ -2571,7 +2571,13 @@
         "hint": "手动输入，或扫描包装。",
         "checkDigit": "最后一位与此条形码不符。请核对号码。仍可保存。",
         "looksLikeBarcode": "这看起来像条形码。",
-        "found": "已找到{item}。"
+        "found": "已找到{item}。",
+        "doubt": "没有使用此条码的商品。请检查 {box}：现在是 {number}。",
+        "putBack": "改回 {number}",
+        "clearBox": "清空",
+        "intoText": "扫描内容填入了“{field}”。",
+        "findInstead": "改为查找商品",
+        "takeOut": "移除"
       },
       "search": {
         "heading": "库存",
