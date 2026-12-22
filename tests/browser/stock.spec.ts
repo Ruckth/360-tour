@@ -83,6 +83,8 @@ test.describe("one real write per page", () => {
     await row.getByRole("button", { name: "Write off", exact: true }).click();
     await page.getByLabel("Units", { exact: true }).fill("2");
     await page.getByText("Damaged", { exact: true }).click();
+    // A press this soon after the sheet opens is taken for the second half of a double tap.
+    await page.waitForTimeout(800);
     await page.getByRole("button", { name: "Write off 2" }).click();
     await expect(row).toContainText("9 piece");
   });

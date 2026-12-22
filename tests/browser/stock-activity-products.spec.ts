@@ -36,7 +36,7 @@ for (const { name, ...viewport } of SCREENS) {
       const tap = async (target: Locator) => { taps++; await target.click(); };
       await page.getByLabel("Search catalog by name or SKU").fill("tote"); // typed, not tapped
       await tap(page.getByRole("button", { name: /^(More actions|Actions|More) .*tote/i }).first());
-      await tap(page.getByRole("menuitem", { name: "View Activity" }));
+      await tap(page.getByRole("menuitem", { name: "Activity", exact: true }));
       const correct = page.getByRole("button", { name: /^Correct Beach tote bag/ }).first();
       await expect(correct).toBeVisible();
       await expect(main(page).getByText(/(^| · )Lost$/).filter({ visible: true }).first()).toBeVisible();

@@ -34,6 +34,7 @@ import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
+import { useOpeningGuard } from "./use-opening-guard";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
@@ -687,6 +688,8 @@ export function StockAdjustSheet({
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // Opens with 1 filled in: the second tap of a double tap on the row's button isn't a press of the sheet's.
+  const justOpened = useOpeningGuard(true);
 
   const dirty = qtyText.trim() !== "1" || note.trim() !== "" || reasonCode !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
@@ -724,7 +727,7 @@ export function StockAdjustSheet({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (justOpened() || saving) return;
     setError("");
     // A post that got no answer goes again exactly as it was, before any check: it may already have taken the units.
     if (unanswered) {

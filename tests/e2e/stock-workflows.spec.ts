@@ -207,6 +207,8 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   // Recover with a valid decrease and verify updated balance
   await qtyInput.fill('2');
   await expect(writeOffDialog).toContainText('3 → 1');
+  // A press this soon after the sheet opens is taken for the second half of a double tap (use-opening-guard).
+  await page.waitForTimeout(800);
   await writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }).click();
   await expect(writeOffDialog).toBeHidden();
   await expect(row).toContainText('1');

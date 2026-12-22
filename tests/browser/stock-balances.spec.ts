@@ -37,6 +37,8 @@ test("a lead writes off one damaged unit from the row, then undoes it", async ({
   const sheet = page.getByRole("dialog", { name: /^Write off/ });
   await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
   await sheet.getByText("Damaged", { exact: true }).tap();
+  // A press this soon after the sheet opens is taken for the second half of a double tap.
+  await page.waitForTimeout(800);
   await sheet.getByRole("button", { name: "Write off 1", exact: true }).tap();
   await expect(toast(page)).toContainText("11 → 10");
   await expect(item).toContainText("10 piece");
@@ -50,6 +52,20 @@ test("a lead writes off one damaged unit from the row, then undoes it", async ({
   await expect(history.getByRole("listitem").nth(1)).toContainText("−1");
   expect(await history.getByRole("listitem").count()).toBeLessThanOrEqual(5);
   await expect(history.getByRole("link", { name: "All activity" })).toBeVisible();
+});
+
+test("a double tap on a row's Write off opens the sheet and asks nothing", async ({ page }) => {
+  const item = await find(page, "RET-DIF-100");
+  const box = (await item.getByRole("button", { name: "Write off" }).boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const sheet = page.getByRole("dialog", { name: /^Write off/ });
+  await page.touchscreen.tap(point.x, point.y);
+  const submit = sheet.getByRole("button", { name: "Write off 1", exact: true });
+  await expect(submit).toBeInViewport();
+  // A second tap at once, on the sheet's own button.
+  await submit.tap();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Choose a reason.")).toHaveCount(0);
 });
 
 test("a lead changes the reorder point from the ⋯ menu, then undoes it", async ({ page }) => {
@@ -77,7 +93,7 @@ test("each role's ⋯ menu holds only what it can do", async ({ page }) => {
   expect(await menuOf("receiver")).toEqual(["Receive delivery", "Activity", "Bins"]);
   expect(await menuOf("requester")).toEqual(["Transfer", "Request more", "Activity", "Bins"]);
   await page.getByRole("menuitem", { name: "Transfer" }).tap();
-  await expect(page).toHaveURL(/newTransferVariantId/);
+  await expect(page.getByRole("dialog", { name: "New branch transfer" })).toContainText("LIN-TWB-WHI");
 });
 
 test("the recount link opens the count for a receiver and says who counts to a lead", async ({ page }) => {
@@ -154,7 +170,11 @@ test("low items are requested where they are listed", async ({ page }) => {
   await open(page, "/admin/stock/balances?view=low-stock", "requester");
   const requestAll = page.getByRole("button", { name: /^Request (all )?\d/ });
   await requestAll.tap();
-  await page.getByRole("dialog", { name: /^Request stock/ }).getByRole("button", { name: /submit/i }).tap();
+  const submit = page.getByRole("dialog", { name: /^Request stock/ }).getByRole("button", { name: /submit/i });
+  await expect(submit).toBeVisible();
+  // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
+  await page.waitForTimeout(800);
+  await submit.tap();
   await expect(toast(page)).toContainText("Request saved");
   await expect(page).toHaveURL(/view%3Dlow-stock|view=low-stock/);
   // Asked once, so the page doesn't offer the same request again.
