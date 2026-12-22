@@ -122,6 +122,14 @@ test("create and issue: the last supplier is there, the last price is one tap, o
 test("held: units the order still needs, then units beyond a closed order", async ({ page }) => {
   await open(page, `${HUB}?tab=holds&holdStatus=open`, "buyer");
   await shot(page, "held-1-list");
+  // On a phone the goods keep the row's full width, with their buttons below them.
+  for (const [name, action] of [["Straw sun hat", /^Accept extra .*hat/i], ["foot soak", /^Accept .*[Ff]oot soak/]] as const) {
+    const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: action }) }).last();
+    const text = await row.getByText("6 held", { exact: false }).last().evaluate((el) => el.closest("div")!.getBoundingClientRect().toJSON() as DOMRect);
+    const button = (await row.getByRole("button", { name: action }).boundingBox())!;
+    expect(text.width, name).toBeGreaterThan(280);
+    expect(button.y, name).toBeGreaterThanOrEqual(text.bottom);
+  }
   await page.getByRole("button", { name: /^Accept .*[Ff]oot soak/ }).tap();
   await (await lastButton(page, "Accept 6 units")).tap();
   await expectToast(page, "6 units accepted into stock on GR-");

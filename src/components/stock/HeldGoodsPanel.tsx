@@ -159,7 +159,7 @@ export function HeldGoodsPanel({
                     const path = hold.acceptPath;
                     return (
                       <li key={hold._id} className="flex flex-wrap items-start justify-between gap-4 p-4">
-                        <div className="grid min-w-0 flex-1 gap-1">
+                        <div className="grid min-w-0 flex-1 gap-1 max-sm:basis-full">
                           <div className="flex flex-wrap items-center gap-2">
                             <StatusBadge {...HOLD_STATUS_META[hold.status]} />
                             {hold.status === "open" ? <StatusBadge tone={age.tone} label={age.label} /> : null}
