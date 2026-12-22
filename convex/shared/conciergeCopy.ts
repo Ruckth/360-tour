@@ -562,6 +562,7 @@ export function getUnknownFallbackResponse(message: string, locale?: string) {
 
 import type { EffectiveSettings } from './siteSettings';
 import { RESORT_TIME_ZONE } from './time';
+import { APPOINTMENT_HOLD_MS } from './serviceRange';
 
 export function replyLocale(message: string): 'en' | 'th' | 'ko' {
 	const locale = detectReplyLocale(message);
@@ -682,7 +683,7 @@ function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' |
 		const answers = Array.isArray(item.bookedQuestions) ? item.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
 		const extras = booked
 			? [item.paymentUrl]
-			: [item.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), item.privateFollowUp];
+			: [...(isRangedService(item) ? rangedServiceTerms(item, locale) : []), item.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), item.privateFollowUp];
 		return [head, ...extras.filter((extra): extra is string => typeof extra === 'string' && Boolean(extra)).map(extra => `   ${extra}`)];
 	});
 	// With range-priced items the total covers only the fixed prices; say so rather than imply a grand total.
@@ -691,6 +692,35 @@ function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' |
 	if (typeof result.total === 'number') lines.push(`${totalLabel[locale]}: ${chatMoney(result.total, result.currency)}`);
 	if (typeof result.dueNow === 'number') lines.push(`${{ en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${chatMoney(result.dueNow, result.currency)}`);
 	return lines;
+}
+
+const isRangedService = (item: ServiceListItem) => item.pricingMode === 'range' && typeof item.minimum === 'number' && typeof item.maximum === 'number';
+const awaitsServiceDeposit = (item: ServiceListItem) => isRangedService(item) && item.status !== 'deposit_paid';
+
+/** A range-priced service keeps its time only while the deposit hold runs (APPOINTMENT_HOLD_MS). */
+function serviceHoldLine(locale: 'en' | 'th' | 'ko', link: boolean) {
+	const minutes = APPOINTMENT_HOLD_MS / 60_000;
+	return link
+		? { en: `Pay the deposit within ${minutes} minutes to keep this time:`, th: `กรุณาชำระมัดจำภายใน ${minutes} นาทีเพื่อรักษาเวลานี้ไว้ครับ:`, ko: `이 시간을 유지하려면 ${minutes}분 안에 보증금을 결제해 주세요:` }[locale]
+		: { en: `Pay the deposit within ${minutes} minutes to keep each time. The final price is set within the range shown.`, th: `กรุณาชำระมัดจำภายใน ${minutes} นาทีเพื่อรักษาเวลาไว้ครับ ราคาสุดท้ายจะอยู่ในช่วงที่แสดง`, ko: `시간을 유지하려면 ${minutes}분 안에 보증금을 결제해 주세요. 최종 요금은 표시된 범위 안에서 정해집니다.` }[locale];
+}
+
+/** What the final price depends on and the saved cancellation text, word for word from the tool result. */
+function rangedServiceTerms(result: ServiceListItem, locale: 'en' | 'th' | 'ko') {
+	const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+	const cancellation = text(result.cancellationPolicy);
+	return [text(result.conditions), cancellation && `${{ en: 'Cancellation policy', th: 'นโยบายการยกเลิก', ko: '취소 정책' }[locale]}: ${cancellation}`].filter(Boolean);
+}
+
+/** Range, deposit and terms of one range-priced service. */
+function rangedServiceLines(result: ServiceListItem, locale: 'en' | 'th' | 'ko', booked: boolean) {
+	const paid = booked && !awaitsServiceDeposit(result);
+	const deposit = result.dueNow ?? result.deposit;
+	return [
+		`${{ en: 'Price range', th: 'ช่วงราคา', ko: '요금 범위' }[locale]}: ${serviceListAmount(result)}`,
+		`${paid ? { en: 'Deposit received', th: 'ได้รับมัดจำแล้ว', ko: '보증금 결제 완료' }[locale] : { en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${chatMoney(paid ? result.deposit ?? deposit : deposit, result.currency)}`,
+		...rangedServiceTerms(result, locale),
+	];
 }
 
 /** Only committed tool results may supply transaction acknowledgements. */
@@ -702,8 +732,22 @@ export function committedReply(name: string, result: Record<string, unknown>, me
 		return `${title}\n${result.confirmationCode}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${chatMoney(result.total, result.currency)}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${typeof result.paymentUrl === 'string' ? result.paymentUrl : ''}`.trim();
 	}
 	if (name === 'confirm_service_booking' && Array.isArray(result.items) && result.items.length) {
-		const title = { en: 'Service bookings confirmed. Fixed-price services are paid at the resort.', th: 'ยืนยันการจองบริการทั้งหมดแล้วครับ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 모두 확정되었습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale];
-		return [title, ...serviceListLines(result, locale, true)].join('\n');
+		const awaiting = (result.items as ServiceListItem[]).some(awaitsServiceDeposit);
+		const title = awaiting
+			? { en: 'Service bookings created. Times with a deposit are held, not secured yet. Fixed-price services are paid at the resort.', th: 'สร้างการจองบริการแล้วครับ บริการที่ต้องมัดจำถูกกันเวลาไว้ แต่ยังไม่ยืนยันจนกว่าจะชำระมัดจำ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 생성되었습니다. 보증금이 필요한 시간은 임시로 보류 중이며 아직 확정되지 않았습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale]
+			: { en: 'Service bookings confirmed. Fixed-price services are paid at the resort.', th: 'ยืนยันการจองบริการทั้งหมดแล้วครับ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 모두 확정되었습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale];
+		return [title, ...serviceListLines(result, locale, true), ...(awaiting ? [serviceHoldLine(locale, false)] : [])].join('\n');
+	}
+	if (name === 'confirm_service_booking' && typeof result.confirmationCode === 'string' && isRangedService(result)) {
+		const awaiting = awaitsServiceDeposit(result);
+		const paymentUrl = awaiting && typeof result.paymentUrl === 'string' ? result.paymentUrl : null;
+		const title = awaiting
+			? { en: 'Your time is held, not secured yet: the deposit is due.', th: 'กันเวลาไว้ให้แล้วครับ แต่ยังไม่ยืนยันจนกว่าจะชำระมัดจำ', ko: '시간을 임시로 보류했습니다. 보증금을 결제해야 확정됩니다.' }[locale]
+			: { en: 'Service booking confirmed; deposit received.', th: 'ยืนยันการจองบริการแล้วครับ ได้รับมัดจำแล้ว', ko: '서비스 예약이 확정되었습니다. 보증금이 결제되었습니다.' }[locale];
+		return [title, result.confirmationCode, `${result.service} · ${result.date} ${result.time}`,
+			[serviceDurationLabel(result.durationMin, locale), result.staff].filter(part => typeof part === 'string' && part).join(' · '),
+			...rangedServiceLines(result, locale, true),
+			...(awaiting ? [paymentUrl ? `${serviceHoldLine(locale, true)}\n${paymentUrl}` : serviceHoldLine(locale, false)] : [])].filter(Boolean).join('\n');
 	}
 	if (name === 'confirm_service_booking' && typeof result.confirmationCode === 'string') {
 		const title = { en: 'Service booking confirmed. Payment is at the resort.', th: 'ยืนยันการจองบริการแล้วครับ ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 확정되었습니다. 리조트에서 결제해 주세요.' }[locale];
@@ -770,7 +814,9 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 		const answers = Array.isArray(result.bookedQuestions) ? result.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
 		const options = [result.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), result.privateFollowUp].filter(item => typeof item === 'string');
 		return [title, `${result.service} · ${result.date} ${result.time}`, `${serviceDurationLabel(result.durationMin, locale)} · ${result.staff}`,
-			chatMoney(result.price, result.currency), ...options, confirm].join('\n');
+			...(isRangedService(result)
+				? [...rangedServiceLines(result, locale, false), { en: `After you confirm, we hold this time for ${APPOINTMENT_HOLD_MS / 60_000} minutes while you pay the deposit online.`, th: `หลังยืนยัน เราจะกันเวลานี้ไว้ ${APPOINTMENT_HOLD_MS / 60_000} นาทีระหว่างรอชำระมัดจำออนไลน์ครับ`, ko: `확인 후 온라인으로 보증금을 결제하시는 동안 ${APPOINTMENT_HOLD_MS / 60_000}분간 이 시간을 보류합니다.` }[locale]]
+				: [chatMoney(result.price, result.currency)]), ...options, confirm].join('\n');
 	}
 	if (name === 'cancel_booking' && result.state === 'needs_confirmation') {
 		const title = { en: 'Cancel this booking? It has not been cancelled yet.', th: 'ต้องการยกเลิกการจองนี้ใช่ไหมครับ ตอนนี้ยังไม่ได้ยกเลิก', ko: '이 예약을 취소할까요? 아직 취소되지 않았습니다.' }[locale];
