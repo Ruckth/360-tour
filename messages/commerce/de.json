@@ -2178,7 +2178,7 @@
         "elsewhere": {
           "count": "Eine Zählung korrigieren Sie, indem Sie den Artikel neu zählen.",
           "receipt": "Korrigieren Sie dies im Wareneingang.",
-          "transfer": "Eine versendete Umlagerung lässt sich nicht korrigieren. Zählen oder korrigieren Sie den Artikel hier, oder senden Sie die Einheiten mit einer neuen Umlagerung zurück.",
+          "transfer": "Eine versendete Umlagerung lässt sich nicht korrigieren. Ist sie noch unterwegs, zuerst empfangen oder mit Fehlmenge abschließen. Danach den Artikel hier zählen oder korrigieren, oder die Einheiten mit einer neuen Umlagerung zurücksenden.",
           "transferShort": "Eine Fehlmenge aus einer Umlagerung lässt sich nicht zurücknehmen. Wenn die Einheiten auftauchen, zählen oder korrigieren Sie den Artikel hier.",
           "takenBack": "Das wurde bei einer Übergabe zurückgenommen. Wenn der Bestand nicht stimmt, zählen oder korrigieren Sie den Artikel hier.",
           "appointment": "Korrigieren Sie dies im Termin.",

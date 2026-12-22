@@ -190,7 +190,8 @@ describe("Activity", () => {
     expect(document.querySelector(".lg\\:hidden")?.textContent).toContain("desk@example.com · Lost");
   });
 
-  const sent = "A sent transfer can’t be corrected. Count or adjust the item here, or send the units back with a new transfer.";
+  // Units still on their way can be received, so adding them back at the sender first would count them twice.
+  const sent = "A sent transfer can’t be corrected. If it’s still on the way, receive it or close it short first. Then count or adjust the item here, or send the units back with a new transfer.";
   const onReceipt = "Correct this on its supplier receipt.";
   const onSale = "Correct this with a return on its sales receipt.";
   const counted = "Already corrected in full.";

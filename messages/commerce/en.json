@@ -2178,7 +2178,7 @@
         "elsewhere": {
           "count": "To fix a count, recount the item.",
           "receipt": "Correct this on its supplier receipt.",
-          "transfer": "A sent transfer can’t be corrected. Count or adjust the item here, or send the units back with a new transfer.",
+          "transfer": "A sent transfer can’t be corrected. If it’s still on the way, receive it or close it short first. Then count or adjust the item here, or send the units back with a new transfer.",
           "transferShort": "A transfer shortage can’t be reversed. If the units turn up, count or adjust the item here.",
           "takenBack": "This was taken back from a handover. If the stock is wrong, count or adjust the item here.",
           "appointment": "Correct this on its appointment.",

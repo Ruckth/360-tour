@@ -2178,7 +2178,7 @@
         "elsewhere": {
           "count": "Per correggere un conteggio, riconta l’articolo.",
           "receipt": "Correggi dalla ricevuta del fornitore.",
-          "transfer": "Un trasferimento inviato non si può correggere. Conta o rettifica l’articolo qui, oppure rimanda le unità con un nuovo trasferimento.",
+          "transfer": "Un trasferimento inviato non si può correggere. Se è ancora in viaggio, prima ricevilo o chiudilo con ammanco. Poi conta o rettifica l’articolo qui, oppure rimanda le unità con un nuovo trasferimento.",
           "transferShort": "Un ammanco di trasferimento non si può annullare. Se le unità ricompaiono, conta o rettifica l’articolo qui.",
           "takenBack": "È stato ritirato da una consegna. Se lo stock è sbagliato, conta o rettifica l’articolo qui.",
           "appointment": "Correggi dall’appuntamento.",

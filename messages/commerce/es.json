@@ -2178,7 +2178,7 @@
         "elsewhere": {
           "count": "Para corregir un conteo, vuelva a contar el artículo.",
           "receipt": "Corrija esto en su recepción del proveedor.",
-          "transfer": "Un traslado enviado no se puede corregir. Cuente o ajuste el artículo aquí, o devuelva las unidades con un nuevo traslado.",
+          "transfer": "Un traslado enviado no se puede corregir. Si aún está en camino, primero recíbalo o ciérrelo con faltante. Después cuente o ajuste el artículo aquí, o devuelva las unidades con un nuevo traslado.",
           "transferShort": "Un faltante de traslado no se puede revertir. Si aparecen las unidades, cuente o ajuste el artículo aquí.",
           "takenBack": "Esto se recuperó de una entrega. Si el stock no cuadra, cuente o ajuste el artículo aquí.",
           "appointment": "Corrija esto en su cita.",

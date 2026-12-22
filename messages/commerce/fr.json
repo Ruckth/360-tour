@@ -2178,7 +2178,7 @@
         "elsewhere": {
           "count": "Pour corriger un comptage, recomptez l’article.",
           "receipt": "Corrigez ceci sur la réception fournisseur.",
-          "transfer": "Un transfert envoyé ne peut pas être corrigé. Comptez ou ajustez l’article ici, ou renvoyez les unités par un nouveau transfert.",
+          "transfer": "Un transfert envoyé ne peut pas être corrigé. S’il est encore en route, réceptionnez-le ou clôturez-le avec un manquant d’abord. Comptez ou ajustez ensuite l’article ici, ou renvoyez les unités par un nouveau transfert.",
           "transferShort": "Un manquant de transfert ne peut pas être annulé. Si les unités réapparaissent, comptez ou ajustez l’article ici.",
           "takenBack": "Ceci a été repris lors d’une remise. Si le stock est faux, comptez ou ajustez l’article ici.",
           "appointment": "Corrigez ceci sur le rendez-vous.",
