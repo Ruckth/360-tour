@@ -1,9 +1,9 @@
-import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, SkipForward, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useTranslations } from "use-intl";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -19,13 +19,15 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { Spinner } from "@/components/ui/spinner";
 import {
   COUNT_VARIANCE_CHIPS,
-  createOperationKey,
   formatSignedDelta,
   parseStockError,
   parseWholeQuantity,
   STOCK_MAX_LINES,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { OpenCountCallout, useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
+import { useStockPost } from "./use-stock-post";
+import { formatNumber } from "@/shared/format";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
@@ -75,27 +77,30 @@ export function StockCountMode({
   scopeLabel?: string;
   batchInfo?: { batchNumber: number; totalBatches: number; remainingCount: number };
   onClose: () => void;
-  onSuccess: (countedCount: number) => void;
+  onSuccess: (posted: CountPosted) => void;
 }) {
-  const postOperation = useMutation(api.commerce.stock.postOperation);
+  const t = useTranslations("Commerce.stock.balances.count");
+  const { renew, send, unanswered, preview: readPreview } = useStockPost<CountPosted>("stock-count-mode");
   // Freeze ordered non-lot target snapshot at launch (capped at STOCK_MAX_LINES) so live query updates never shift item index
-  const [countableItems] = useState<BalanceRow[]>(() =>
+  const [openedItems] = useState<BalanceRow[]>(() =>
     items.filter((item) => !item.lotTracked).slice(0, STOCK_MAX_LINES),
   );
-  const defaultBlind = useMemo(() => countableItems.some((item) => item.needsRecount), [countableItems]);
+  const { round, held } = useItemsInOpenCount(branchId, openedItems);
+  const countableItems = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
+  const defaultBlind = useMemo(() => openedItems.some((item) => item.needsRecount), [openedItems]);
 
   const [step, setStep] = useState<"counting" | "summary">("counting");
-  const [index, setIndex] = useState(0);
+  const [openedIndex, setIndex] = useState(0);
+  const index = Math.max(0, Math.min(openedIndex, countableItems.length - 1));
   const [blindCount, setBlindCount] = useState<boolean>(() => readBlindCountPref(defaultBlind, staffKey));
   const [reviewedByVariant, setReviewedByVariant] = useState<Record<string, { revision: number; onHand: number }>>(() =>
-    Object.fromEntries(countableItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
+    Object.fromEntries(openedItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
   );
   // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
   const [counts, setCounts] = useState<Record<string, string | null>>({});
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-count-mode"));
   const inputRef = useRef<HTMLInputElement>(null);
 
   const currentItem = countableItems[index];
@@ -133,12 +138,8 @@ export function StockCountMode({
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
   const wantsPreview = step === "summary" && enteredLines.length > 0 && invalidEntries.length === 0;
-  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, wantsPreview ? {
-    branchId,
-    kind: "count" as const,
-    lines: enteredLines.map(({ variantId, quantity }) => ({ variantId, quantity })),
-    ...(reason.trim() ? { reason: reason.trim() } : {}),
-  } : "skip");
+  const previewArgs = { branchId, kind: "count" as const, lines: enteredLines.map(({ variantId, quantity }) => ({ variantId, quantity })) };
+  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, wantsPreview ? previewArgs : "skip");
   const previewError = previewResult.error ?? null;
   const preview = previewResult.data ?? undefined;
 
@@ -157,6 +158,8 @@ export function StockCountMode({
 
   const staleEntries = useMemo(() => {
     const changed: { item: BalanceRow; reviewed: { revision: number; onHand: number }; live: { revision: number; onHand: number } }[] = [];
+    // An unanswered post may be what moved the balance: it is sent again first.
+    if (unanswered) return changed;
     for (const entry of enteredLines) {
       const reviewed = reviewedByVariant[entry.variantId];
       const live = liveByVariant.get(entry.variantId);
@@ -165,16 +168,14 @@ export function StockCountMode({
       }
     }
     return changed;
-  }, [enteredLines, reviewedByVariant, liveByVariant]);
+  }, [enteredLines, reviewedByVariant, liveByVariant, unanswered]);
 
-  const localHasVariance = useMemo(() => {
-    return enteredLines.some((entry) => {
-      const reviewed = reviewedByVariant[entry.variantId]?.onHand ?? entry.item.onHand;
-      return entry.quantity !== reviewed;
-    });
-  }, [enteredLines, reviewedByVariant]);
-
-  const requiresReason = preview?.requiresReason ?? localHasVariance;
+  const varianceCount = enteredLines.filter((entry) => entry.quantity !== reviewedByVariant[entry.variantId].onHand).length;
+  const requiresReason = varianceCount > 0 || (staleEntries.length === 0 && Boolean(preview?.requiresReason));
+  const only = enteredLines.length === 1 ? { before: reviewedByVariant[enteredLines[0].variantId].onHand, after: enteredLines[0].quantity } : null;
+  const submitLabel = enteredLines.length === 0 ? t("post")
+    : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
+    : varianceCount ? t("postMany", { count: enteredLines.length, changed: varianceCount }) : t("confirmMany", { count: enteredLines.length });
   const skippedCount = Object.values(counts).filter((value) => value === null).length;
   const unvisitedCount = Math.max(
     0,
@@ -246,11 +247,17 @@ export function StockCountMode({
       return next;
     });
     setError("");
-    setOperationKey(createOperationKey("stock-count-mode"));
+    renew();
+  }
+
+  function askForReason() {
+    setError(t("reasonNeeded"));
+    document.getElementById("count-mode-reason")?.focus();
   }
 
   async function handlePost(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     setError("");
     if (invalidEntries.length > 0) {
       setError("Fix or clear the invalid entries listed above before posting.");
@@ -264,43 +271,52 @@ export function StockCountMode({
       setError(parseStockError(previewError, "Cannot preview this stock count.").message);
       return;
     }
-    if (!preview) {
-      setError("Waiting for live balance preview. Try again in a moment.");
-      return;
-    }
     if (staleEntries.length > 0) {
-      setError("Balances changed while counting. Use the updated balance above before posting.");
+      setError(t("stale"));
       return;
     }
     if (requiresReason && !reason.trim()) {
-      setError("Enter a reason for the count variance.");
-      document.getElementById("count-mode-reason")?.focus();
+      askForReason();
       return;
     }
 
     setSaving(true);
     try {
-      await postOperation({
+      if (unanswered) {
+        onSuccess((await send(unanswered.args, unanswered.result)).result);
+        return;
+      }
+      // A quick tap posts before the live preview lands: read it once and carry on.
+      const current = preview ?? await readPreview(previewArgs);
+      if (current.lines.some((line) => line.revision !== reviewedByVariant[line.variantId].revision)) {
+        setError(t("stale"));
+        setSaving(false);
+        return;
+      }
+      if (current.requiresReason && !reason.trim()) {
+        askForReason();
+        setSaving(false);
+        return;
+      }
+      const { result } = await send({
         branchId,
         kind: "count",
-        operationKey,
-        reason: reason.trim() || undefined,
-        reasonCode: preview.requiresReason ? "count_variance" : "verified_count",
-        lines: preview.lines.map((line) => ({
+        reason: current.requiresReason ? reason.trim() : undefined,
+        reasonCode: current.requiresReason ? "count_variance" : "verified_count",
+        lines: current.lines.map((line) => ({
           variantId: line.variantId,
           quantity: line.quantity,
-          expectedRevision: reviewedByVariant[line.variantId]?.revision ?? line.revision,
+          expectedRevision: reviewedByVariant[line.variantId].revision,
         })),
-      });
-      onSuccess(preview.lines.length);
+      }, { lines: current.lines });
+      onSuccess(result);
     } catch (cause) {
-      setError(parseStockError(cause, "Could not post stock count. Review variances and try again.").message);
-      setOperationKey(createOperationKey("stock-count-mode"));
+      setError(parseStockError(cause, t("failed")).message);
       setSaving(false);
     }
   }
 
-  if (countableItems.length === 0) {
+  if (openedItems.length === 0) {
     return null;
   }
 
@@ -321,7 +337,7 @@ export function StockCountMode({
         <header className="flex items-center justify-between gap-2 border-b border-border px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
           <div className="min-w-0">
             <DialogTitle className="truncate font-serif text-base font-semibold">
-              {step === "counting" ? `Count mode · ${index + 1} of ${countableItems.length}` : "Count summary"}
+              {step === "counting" && currentItem ? `Count mode · ${index + 1} of ${countableItems.length}` : "Count summary"}
             </DialogTitle>
             <p className="truncate text-xs text-muted-foreground">
               {branchName}
@@ -345,7 +361,7 @@ export function StockCountMode({
                 onClick={toggleBlind}
               >
                 {blindCount ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
-                {blindCount ? "Blind" : "Expected"}
+                {t("blind")}
               </Button>
             ) : null}
             {step === "counting" && (enteredLines.length > 0 || invalidEntries.length > 0) ? (
@@ -376,7 +392,7 @@ export function StockCountMode({
           <div
             className="h-full bg-foreground transition-all"
             style={{
-              width: `${step === "summary" ? 100 : Math.round(((index + 1) / countableItems.length) * 100)}%`,
+              width: `${step === "summary" ? 100 : Math.round(((index + 1) / Math.max(1, countableItems.length)) * 100)}%`,
             }}
           />
         </div>
@@ -384,6 +400,7 @@ export function StockCountMode({
         {step === "counting" && currentItem && currentReviewed ? (
           <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6">
             <div className="mx-auto grid w-full max-w-md gap-5">
+              {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
               <div className="grid gap-1 text-center">
                 <p className="wrap-anywhere text-xl font-semibold text-foreground">{currentItem.productName}</p>
                 <p className="wrap-anywhere text-sm text-muted-foreground">
@@ -406,7 +423,7 @@ export function StockCountMode({
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Blind count active — expected quantity hidden until entered
+                    {t("blind")}
                   </p>
                 )}
               </div>
@@ -429,7 +446,7 @@ export function StockCountMode({
                     const val = event.target.value;
                     setCounts((prev) => ({ ...prev, [currentItem.variantId]: val }));
                     setError("");
-                    setOperationKey(createOperationKey("stock-count-mode"));
+                    renew();
                   }}
                   placeholder="0"
                   className="min-h-14 text-center font-mono text-2xl font-semibold tabular-nums"
@@ -496,6 +513,7 @@ export function StockCountMode({
           <form onSubmit={handlePost} noValidate className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="mx-auto grid w-full max-w-lg gap-4">
+                {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
                 <p className="text-xs text-muted-foreground">
                   {enteredLines.length} counted · {skippedCount} skipped
                   {unvisitedCount > 0 ? ` · ${unvisitedCount} not visited` : ""}
@@ -589,18 +607,19 @@ export function StockCountMode({
                   </ul>
                 )}
 
-                {enteredLines.length > 0 ? (
+                {requiresReason ? (
                   <ReasonField
                     id="count-mode-reason"
-                    label={requiresReason ? "Reason (required)" : "Reason (required if counts differ)"}
-                    required={requiresReason}
+                    label={t("reason")}
+                    chipsLabel={t("reasonChips")}
                     value={reason}
                     onChange={(val) => {
                       setReason(val);
-                      setOperationKey(createOperationKey("stock-count-mode"));
+                      setError("");
+                      renew();
                     }}
                     chips={COUNT_VARIANCE_CHIPS}
-                    placeholder={requiresReason ? "Explain count variance" : "Optional verification note"}
+                    placeholder={t("reasonPlaceholder")}
                   />
                 ) : null}
               </div>
@@ -627,11 +646,11 @@ export function StockCountMode({
                 </Button>
                 <Button
                   type="submit"
-                  className="min-h-11 flex-1"
+                  className="h-auto min-h-11 flex-1 whitespace-normal"
                   disabled={saving || enteredLines.length === 0 || invalidEntries.length > 0}
                 >
                   {saving ? <Spinner label="Posting" className="text-current" /> : null}
-                  Post count ({enteredLines.length})
+                  {submitLabel}
                 </Button>
               </div>
             </div>

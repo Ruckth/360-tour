@@ -188,25 +188,25 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toBeVisible();
 
-  // 1. Over-on-hand adjust decrease renders inline preview feedback instead of crashing the route
-  await row.getByRole('button', { name: 'Adjust', exact: true }).click();
-  const adjustDialog = page.getByRole('dialog', { name: /Adjust stock/ });
-  await expect(adjustDialog).toBeVisible();
-  const qtyInput = adjustDialog.getByLabel(/Quantity to remove/);
-  const noteInput = adjustDialog.getByLabel(/Note/);
-  await adjustDialog.getByText('Damaged', { exact: true }).click();
-  await expect(adjustDialog.getByRole('radio', { name: 'Damaged', exact: true })).toBeChecked();
+  // 1. Writing off more than is on hand says so in the sheet instead of crashing the route
+  await row.getByRole('button', { name: 'Write off', exact: true }).click();
+  const writeOffDialog = page.getByRole('dialog', { name: /Write off/ });
+  await expect(writeOffDialog).toBeVisible();
+  const qtyInput = writeOffDialog.getByLabel('Units', { exact: true });
+  const noteInput = writeOffDialog.getByLabel(/Note/);
+  await writeOffDialog.getByText('Damaged', { exact: true }).click();
+  await expect(writeOffDialog.getByRole('radio', { name: 'Damaged', exact: true })).toBeChecked();
   await qtyInput.fill('10');
   await noteInput.fill('Damaged on shelf');
-  await expect(adjustDialog.getByRole('alert')).toBeVisible();
+  await expect(writeOffDialog).toContainText('Only 3 on hand.');
   await expect(qtyInput).toHaveValue('10');
   await expect(noteInput).toHaveValue('Damaged on shelf');
 
   // Recover with a valid decrease and verify updated balance
   await qtyInput.fill('2');
-  await expect(adjustDialog).toContainText('3 → 1');
-  await adjustDialog.getByRole('button', { name: 'Save adjustment', exact: true }).click();
-  await expect(adjustDialog).toBeHidden();
+  await expect(writeOffDialog).toContainText('3 → 1');
+  await writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }).click();
+  await expect(writeOffDialog).toBeHidden();
   await expect(row).toContainText('1');
 
   // 2. Balances -> Request stock prefills real variant and strips one-shot URL flags so browser Back stays clean

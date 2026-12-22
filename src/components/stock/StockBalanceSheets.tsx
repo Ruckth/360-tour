@@ -1,9 +1,9 @@
-import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Check, Eye, EyeOff } from "lucide-react";
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useTranslations } from "use-intl";
 import {
   Callout,
   EditorSheet,
@@ -18,18 +18,21 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { formatNumber } from "@/shared/format";
 import {
   ADJUST_ADD_REASONS,
   ADJUST_REMOVE_REASONS,
   COUNT_VARIANCE_CHIPS,
-  createOperationKey,
   formatSignedDelta,
   parseStockError,
   parseWholeQuantity,
   STOCK_MAX_LINES,
+  stockLotHref,
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { OpenCountCallout, useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
+import { useStockPost } from "./use-stock-post";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 export { BranchStockAccessSheet } from "./BranchStockAccessSheet";
@@ -37,27 +40,15 @@ export { OpeningStockSheet } from "./OpeningStockSheet";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
 
-function LotModeGuidanceCallout({
-  title,
-  description,
-  items,
-}: {
-  title: string;
-  description: string;
-  items: readonly BalanceRow[];
-}) {
+/** Items this sheet can't change because their units live in lots, with the way to each item's lots. */
+function LotItemsCallout({ title, lead, items, returnTo }: { title: string; lead: boolean; items: readonly BalanceRow[]; returnTo?: string }) {
+  const t = useTranslations("Commerce.stock.balances.row");
   return (
-    <Callout tone="warning" role="alert" title={title}>
-      <p>{description}</p>
+    <Callout tone="info" title={title}>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {items.map((row) => (
-          <ButtonLink
-            key={row.variantId}
-            href={`/admin/stock/expansion?variantId=${encodeURIComponent(row.variantId)}`}
-            size="sm"
-            variant="outline"
-          >
-            Open lots: {row.productName} · {row.label}
+          <ButtonLink key={row.variantId} href={stockLotHref(row.variantId, returnTo)} size="sm" variant="outline" className="h-auto min-h-11 whitespace-normal py-1.5 text-left sm:min-h-9">
+            {lead ? t("openLots") : t("viewLots")}: {row.productName} · {row.label}
           </ButtonLink>
         ))}
       </div>
@@ -81,6 +72,8 @@ export function StockCountSheet({
   liveItems,
   staffKey,
   scopeLabel,
+  lead = false,
+  returnTo,
   onClose,
   onSuccess,
 }: {
@@ -90,30 +83,35 @@ export function StockCountSheet({
   liveItems: readonly BalanceRow[];
   staffKey?: string | null;
   scopeLabel?: string;
+  /** Stock leads count lots; everyone else only looks at them. */
+  lead?: boolean;
+  returnTo?: string;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (posted: CountPosted) => void;
 }) {
-  const postOperation = useMutation(api.commerce.stock.postOperation);
+  const t = useTranslations("Commerce.stock.balances.count");
+  const { renew, send, unanswered, preview: readPreview } = useStockPost<CountPosted>("stock-count");
   // Freeze ordered targets at launch (capped at STOCK_MAX_LINES) so live list updates cannot reorder rows
   const [trackedItems] = useState<BalanceRow[]>(() => items.filter((item) => item.lotTracked));
-  const [countableItems] = useState<BalanceRow[]>(() =>
+  const [openedItems] = useState<BalanceRow[]>(() =>
     items.filter((item) => !item.lotTracked).slice(0, STOCK_MAX_LINES),
   );
-  const defaultBlind = useMemo(() => countableItems.some((item) => item.needsRecount), [countableItems]);
+  const { round, held } = useItemsInOpenCount(branchId, openedItems);
+  const countableItems = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
+  const defaultBlind = useMemo(() => openedItems.some((item) => item.needsRecount), [openedItems]);
 
   // Pin stock revisions when the sheet opens so live changes require explicit review
   const [reviewedByVariant, setReviewedByVariant] = useState<Record<string, { revision: number; onHand: number }>>(() =>
-    Object.fromEntries(countableItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
+    Object.fromEntries(openedItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
   );
   const [blindCount, setBlindCount] = useState<boolean>(() => readBlindCountPref(defaultBlind, staffKey));
   const [counts, setCounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(countableItems.map((item) => [item.variantId, ""])),
+    Object.fromEntries(openedItems.map((item) => [item.variantId, ""])),
   );
   const [reason, setReason] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-count"));
 
   const dirty = Object.values(counts).some((val) => val.trim() !== "") || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
@@ -129,7 +127,8 @@ export function StockCountSheet({
     return parsed;
   }, [countableItems, counts]);
 
-  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, validLines ? { branchId, kind: "count" as const, lines: validLines, ...(reason.trim() ? { reason: reason.trim() } : {}) } : "skip");
+  const previewArgs = validLines?.length ? { branchId, kind: "count" as const, lines: validLines } : null;
+  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, previewArgs ?? "skip");
   const previewError = previewResult.error ?? null;
   const preview = previewResult.data ?? undefined;
 
@@ -148,6 +147,8 @@ export function StockCountSheet({
 
   const staleEntries = useMemo(() => {
     const changed: { item: BalanceRow; reviewed: { revision: number; onHand: number }; live: { revision: number; onHand: number } }[] = [];
+    // An unanswered post may be what moved the balance: it is sent again first.
+    if (unanswered) return changed;
     for (const item of countableItems) {
       const reviewed = reviewedByVariant[item.variantId];
       const live = liveByVariant.get(item.variantId);
@@ -156,7 +157,7 @@ export function StockCountSheet({
       }
     }
     return changed;
-  }, [countableItems, reviewedByVariant, liveByVariant]);
+  }, [countableItems, reviewedByVariant, liveByVariant, unanswered]);
 
   const { enteredCount, varianceCount } = useMemo(() => {
     let entered = 0;
@@ -175,7 +176,12 @@ export function StockCountSheet({
   }, [countableItems, counts, reviewedByVariant]);
 
   const requiresReason = varianceCount > 0 || (staleEntries.length === 0 && Boolean(preview?.requiresReason));
-  const useCompactGrid = countableItems.length > 3;
+  const useCompactGrid = openedItems.length > 3;
+  // Before every line is typed the button says nothing about the expected numbers, so a blind count stays blind.
+  const only = countableItems.length === 1 && validLines ? { before: reviewedByVariant[countableItems[0].variantId].onHand, after: validLines[0].quantity } : null;
+  const submitLabel = !validLines?.length ? t("post")
+    : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
+    : varianceCount ? t("postMany", { count: validLines.length, changed: varianceCount }) : t("confirmMany", { count: validLines.length });
 
   function toggleBlindCount() {
     setBlindCount((current) => {
@@ -202,7 +208,7 @@ export function StockCountSheet({
       return next;
     });
     setError("");
-    setOperationKey(createOperationKey("stock-count"));
+    renew();
   }
 
   function handleQtyChange(variantId: string, val: string) {
@@ -213,7 +219,7 @@ export function StockCountSheet({
       delete next[variantId];
       return next;
     });
-    setOperationKey(createOperationKey("stock-count"));
+    renew();
   }
 
   function handleGridKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
@@ -226,7 +232,7 @@ export function StockCountSheet({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (countableItems.length === 0) return;
+    if (saving || countableItems.length === 0) return;
     setError("");
     const nextErrors: Record<string, string> = {};
     let firstInvalidId: string | undefined;
@@ -243,62 +249,77 @@ export function StockCountSheet({
       return;
     }
     if (previewError) {
-      setError(parseStockError(previewError, "Cannot preview this stock count.").message);
-      return;
-    }
-    if (!preview) {
-      setError("Waiting for live balance preview. Try again in a moment.");
+      setError(parseStockError(previewError, t("failed")).message);
       return;
     }
     if (staleEntries.length > 0) {
-      setError("Stock balances changed while you were counting. Accept the updated balance above before posting.");
+      setError(t("stale"));
       return;
     }
-    if (preview.requiresReason && !reason.trim()) {
-      setError("Enter a reason for the count variance.");
-      document.getElementById("count-reason")?.focus();
+    if (requiresReason && !reason.trim()) {
+      askForReason();
       return;
     }
 
     setSaving(true);
     try {
-      await postOperation({
+      if (unanswered) {
+        onSuccess((await send(unanswered.args, unanswered.result)).result);
+        return;
+      }
+      // A quick typist posts before the live preview lands: read it once and carry on.
+      const current = preview ?? await readPreview(previewArgs!);
+      if (current.lines.some((line) => line.revision !== reviewedByVariant[line.variantId].revision)) {
+        setError(t("stale"));
+        setSaving(false);
+        return;
+      }
+      if (current.requiresReason && !reason.trim()) {
+        askForReason();
+        setSaving(false);
+        return;
+      }
+      const { result } = await send({
         branchId,
         kind: "count",
-        operationKey,
-        reason: reason.trim() || undefined,
-        reasonCode: preview.requiresReason ? "count_variance" : "verified_count",
-        lines: preview.lines.map((line) => ({
+        reason: current.requiresReason ? reason.trim() : undefined,
+        reasonCode: current.requiresReason ? "count_variance" : "verified_count",
+        lines: current.lines.map((line) => ({
           variantId: line.variantId,
           quantity: line.quantity,
-          expectedRevision: reviewedByVariant[line.variantId]?.revision ?? line.revision,
+          expectedRevision: reviewedByVariant[line.variantId].revision,
         })),
-      });
-      onSuccess();
+      }, { lines: current.lines });
+      onSuccess(result);
     } catch (cause) {
-      setError(
-        parseStockError(
-          cause,
-          "Stock changed while counting. Review the refreshed balance preview below and post again.",
-        ).message,
-      );
-      setOperationKey(createOperationKey("stock-count"));
+      setError(parseStockError(cause, t("failed")).message);
       setSaving(false);
     }
+  }
+
+  function askForReason() {
+    setError(t("reasonNeeded"));
+    document.getElementById("count-reason")?.focus();
   }
 
   return (
     <EditorSheet
       open
-      wide
+      wide={useCompactGrid}
       onClose={requestClose}
+      onOpenAutoFocus={(event) => {
+        const first = document.getElementById(`count-qty-${countableItems[0]?.variantId}`);
+        if (!first) return;
+        event.preventDefault();
+        first.focus();
+      }}
       header={
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <SheetTitle>Count stock · {branchName}</SheetTitle>
+            <SheetTitle>{t("title", { branch: branchName })}</SheetTitle>
             <SheetDescription>
               {scopeLabel ? `${scopeLabel} · ` : ""}
-              Enter the physical quantity on the shelf. Variances update live; zero-variance counts also clear Needs recount.
+              {t("hint")}
             </SheetDescription>
           </div>
           {countableItems.length > 0 ? (
@@ -311,7 +332,7 @@ export function StockCountSheet({
               className="shrink-0"
             >
               {blindCount ? <EyeOff aria-hidden className="size-3.5" /> : <Eye aria-hidden className="size-3.5" />}
-              Blind count
+              {t("blind")}
             </Button>
           ) : null}
         </div>
@@ -323,22 +344,19 @@ export function StockCountSheet({
         saving={saving}
         error={error}
         compact={useCompactGrid}
-        submitLabel="Post count"
+        submitLabel={submitLabel}
         readOnly={countableItems.length === 0}
         footerSummary={
           countableItems.length > 1 ? (
             <span className="tabular-nums">
-              {enteredCount} counted · {varianceCount} with variance
+              {t("progress", { entered: enteredCount, total: countableItems.length, changed: varianceCount })}
             </span>
           ) : undefined
         }
       >
+        {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
         {trackedItems.length > 0 ? (
-          <LotModeGuidanceCallout
-            title="Lot-tracked items use per-lot counting"
-            description="Lot-tracked items cannot be counted in bulk. Open lot view to verify shelf counts per lot."
-            items={trackedItems}
-          />
+          <LotItemsCallout title={lead ? t("lots") : t("lotsLead")} lead={lead} items={trackedItems} returnTo={returnTo} />
         ) : null}
 
         {staleEntries.length > 0 ? (
@@ -498,7 +516,7 @@ export function StockCountSheet({
                             ) : null}
                           </span>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Blind count</span>
+                          <span className="text-xs text-muted-foreground">{t("blind")}</span>
                         )}
                       </div>
 
@@ -532,18 +550,22 @@ export function StockCountSheet({
               </ul>
             )}
 
-            <ReasonField
-              id="count-reason"
-              label={requiresReason ? "Reason (required)" : "Reason (required if counts differ)"}
-              required={requiresReason}
-              value={reason}
-              onChange={(value) => {
-                setReason(value);
-                setOperationKey(createOperationKey("stock-count"));
-              }}
-              chips={COUNT_VARIANCE_CHIPS}
-              placeholder={requiresReason ? "Pick a reason or explain the variance" : "Optional note (required if counts differ)"}
-            />
+            {requiresReason ? (
+              <ReasonField
+                id="count-reason"
+                label={t("reason")}
+                chipsLabel={t("reasonChips")}
+                value={reason}
+                onChange={(value) => {
+                  setReason(value);
+                  setError("");
+                  renew();
+                }}
+                chips={COUNT_VARIANCE_CHIPS}
+                placeholder={t("reasonPlaceholder")}
+                className="motion-safe:animate-[toast-in_180ms_ease-out]"
+              />
+            ) : null}
           </>
         ) : null}
       </SheetForm>
@@ -551,139 +573,143 @@ export function StockCountSheet({
   );
 }
 
+const WRITE_OFF_CODES = new Set(["damaged", "expired", "lost"]);
+
+/** What a write-off or an add-back posted: `kind` is the movement's, as Undo asks for it. */
+export type AdjustPosted = {
+  operationId: Id<"stockOperations">;
+  kind: "adjust" | "write_off";
+  quantity: number;
+  before: number;
+  after: number;
+};
+type AdjustResult = Omit<AdjustPosted, "operationId">;
+
+/**
+ * Takes units off an item (Write off) or puts found ones back (Add stock back). Both post the `adjust` operation: with
+ * Damaged, Expired or Lost the server records a write-off.
+ */
 export function StockAdjustSheet({
   branchId,
   branchName,
   item,
+  direction,
   liveItem,
+  returnTo,
   onClose,
   onSuccess,
 }: {
   branchId: Id<"branches">;
   branchName: string;
   item: BalanceRow;
+  direction: "remove" | "add";
   liveItem?: BalanceRow;
+  returnTo?: string;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (posted: AdjustPosted) => void;
 }) {
-  const postOperation = useMutation(api.commerce.stock.postOperation);
+  const t = useTranslations("Commerce.stock.balances.adjust");
+  const { renew, send, unanswered, preview: readPreview } = useStockPost<AdjustResult>("stock-adjust");
   // Pin stock balance revision when sheet opens so live changes require explicit review
   const [reviewedBalance, setReviewedBalance] = useState<{ revision: number; onHand: number }>(() => ({
     revision: item.revision,
     onHand: item.onHand,
   }));
-  const [direction, setDirection] = useState<"remove" | "add">("remove");
-  const [qtyText, setQtyText] = useState("");
+  const [qtyText, setQtyText] = useState("1");
   const [reasonCode, setReasonCode] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-adjust"));
 
-  const dirty = qtyText.trim() !== "" || note.trim() !== "" || direction !== "remove" || reasonCode !== "";
+  const dirty = qtyText.trim() !== "1" || note.trim() !== "" || reasonCode !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
+  const removing = direction === "remove";
   const isLotTracked = liveItem?.lotTracked ?? item.lotTracked;
-  const reasonOptions = direction === "remove" ? ADJUST_REMOVE_REASONS : ADJUST_ADD_REASONS;
-  const parsedQty = parseWholeQuantity(qtyText, { allowZero: false });
-  const signedDelta = parsedQty.ok && parsedQty.value ? (direction === "remove" ? -parsedQty.value : parsedQty.value) : null;
+  const reasonOptions = removing ? ADJUST_REMOVE_REASONS : ADJUST_ADD_REASONS;
+  const parsedQty = parseWholeQuantity(qtyText, { allowZero: false, label: t("units") });
+  const signedDelta = parsedQty.ok && parsedQty.value ? (removing ? -parsedQty.value : parsedQty.value) : null;
 
-  const wantsPreview = !isLotTracked && signedDelta !== null && reasonCode !== "";
-  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, wantsPreview ? {
+  const previewArgs = !isLotTracked && signedDelta !== null && reasonCode ? {
     branchId,
     kind: "adjust" as const,
     lines: [{ variantId: item.variantId, quantity: signedDelta }],
     reasonCode,
     reason: note.trim() || reasonCode,
-  } : "skip");
+  } : null;
+  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, previewArgs ?? "skip");
   const previewError = previewResult.error ?? null;
   const preview = previewResult.data ?? undefined;
 
-  const checkingBalance = wantsPreview && previewResult.status === "pending";
-  const liveRevision = preview?.lines[0]?.revision ?? liveItem?.revision ?? item.revision;
-  const liveOnHand = preview?.lines[0]?.before ?? liveItem?.onHand ?? item.onHand;
-  const isStale = liveRevision !== reviewedBalance.revision;
+  const live = { revision: preview?.lines[0]?.revision ?? liveItem?.revision ?? item.revision, onHand: preview?.lines[0]?.before ?? liveItem?.onHand ?? item.onHand };
+  // An unanswered post may be what moved the balance: it is sent again first.
+  const isStale = !unanswered && !saving && live.revision !== reviewedBalance.revision;
 
-  const inlineQtyError = qtyText.trim() !== "" && !parsedQty.ok ? parsedQty.error : undefined;
+  const qtyError = parsedQty.ok ? undefined : parsedQty.error;
+  const after = signedDelta === null ? null : reviewedBalance.onHand + signedDelta;
+  const exceeds = removing && after !== null && after < 0;
 
-  // Immediate local preview as soon as a valid quantity is typed (S17)
-  const localAfter = signedDelta !== null ? reviewedBalance.onHand + signedDelta : null;
-  const localExceeds = signedDelta !== null && direction === "remove" && localAfter !== null && localAfter < 0;
-  const previewBefore = !isStale && preview?.lines[0] ? preview.lines[0].before : reviewedBalance.onHand;
-  const previewAfter = !isStale && preview?.lines[0] ? preview.lines[0].after : localAfter;
-  const previewDelta = !isStale && preview?.lines[0] ? preview.lines[0].delta : signedDelta;
+  function edit(change: () => void) {
+    change();
+    setError("");
+    renew();
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     setError("");
-    if (!parsedQty.ok || !parsedQty.value || signedDelta === null) {
-      setError(parsedQty.ok ? "Enter a positive quantity." : parsedQty.error);
-      document.getElementById("adjust-qty")?.focus();
-      return;
-    }
-    if (!reasonOptions.some((r) => r.code === reasonCode)) {
-      setError("Choose an adjustment reason.");
-      document.querySelector<HTMLInputElement>('input[name="adjust-reason"]')?.focus();
-      return;
-    }
-    if (reasonCode === "other" && !note.trim()) {
-      setError("Enter a note when choosing Other.");
-      document.getElementById("adjust-note")?.focus();
-      return;
-    }
-    if (isStale) {
-      setError("Stock balance changed while editing. Review the updated balance above before saving.");
-      return;
-    }
-    if (previewError) {
-      setError(
-        parseStockError(
-          previewError,
-          "Cannot preview this adjustment. Check that a decrease does not exceed current On hand.",
-        ).message,
-      );
-      document.getElementById("adjust-qty")?.focus();
-      return;
-    }
-    if (!preview?.lines[0]) {
-      setError("Waiting for live balance preview. Try again in a moment.");
-      return;
-    }
-
-    const reasonLabel = reasonOptions.find((r) => r.code === reasonCode)?.label ?? reasonCode;
-    const fullReason = note.trim() ? `${reasonLabel}: ${note.trim()}` : reasonLabel;
+    const refuse = (message: string, field: string) => {
+      setError(message);
+      document.querySelector<HTMLElement>(field)?.focus();
+    };
+    if (signedDelta === null || after === null) return refuse(qtyError ?? t("unitsNeeded"), "#adjust-qty");
+    if (exceeds) return refuse(t("exceeds", { quantity: formatNumber(reviewedBalance.onHand) }), "#adjust-qty");
+    const reasonLabel = reasonOptions.find((option) => option.code === reasonCode)?.label;
+    if (!reasonLabel || !previewArgs) return refuse(t("reasonNeeded"), 'input[name="adjust-reason"]');
+    if (reasonCode === "other" && !note.trim()) return refuse(t("noteNeeded"), "#adjust-note");
+    if (isStale) return setError(t("staleFirst"));
+    if (previewError) return refuse(parseStockError(previewError, t("failed")).message, "#adjust-qty");
 
     setSaving(true);
     try {
-      await postOperation({
+      if (unanswered) {
+        const again = await send(unanswered.args, unanswered.result);
+        onSuccess({ operationId: again.operationId, ...again.result });
+        return;
+      }
+      // A quick tap posts before the live preview lands: read it once and carry on.
+      const [line] = (preview ?? await readPreview(previewArgs)).lines;
+      if (line.revision !== reviewedBalance.revision) {
+        setError(t("staleFirst"));
+        setSaving(false);
+        return;
+      }
+      const { operationId, result } = await send({
         branchId,
         kind: "adjust",
-        operationKey,
         reasonCode,
-        reason: fullReason,
-        lines: [
-          {
-            variantId: item.variantId,
-            quantity: signedDelta,
-            expectedRevision: reviewedBalance.revision,
-          },
-        ],
+        reason: note.trim() ? `${reasonLabel}: ${note.trim()}` : reasonLabel,
+        lines: [{ variantId: item.variantId, quantity: signedDelta, expectedRevision: reviewedBalance.revision }],
+      }, {
+        kind: removing && WRITE_OFF_CODES.has(reasonCode) ? "write_off" : "adjust",
+        quantity: Math.abs(signedDelta), before: line.before, after: line.after,
       });
-      onSuccess();
+      onSuccess({ operationId, ...result });
     } catch (cause) {
-      setError(parseStockError(cause, "Could not save adjustment. Check the current balance and try again.").message);
-      setOperationKey(createOperationKey("stock-adjust"));
+      setError(parseStockError(cause, t("failed")).message);
       setSaving(false);
     }
   }
 
+  const quantity = formatNumber(Math.abs(signedDelta ?? 0));
   return (
     <EditorSheet
       open
       onClose={requestClose}
       header={
         <>
-          <SheetTitle>Adjust stock · {branchName}</SheetTitle>
+          <SheetTitle>{t(removing ? "writeOffTitle" : "addTitle", { branch: branchName })}</SheetTitle>
           <SheetDescription>
             {item.productName} · {item.label}
             {item.sku ? ` (${item.sku})` : ""}
@@ -697,116 +723,52 @@ export function StockAdjustSheet({
         saving={saving}
         error={error}
         compact
-        submitDisabled={checkingBalance}
-        submitLabel={checkingBalance ? "Checking balance…" : "Save adjustment"}
+        submitLabel={signedDelta === null ? t(removing ? "writeOff" : "add") : t(removing ? "writeOffUnits" : "addUnits", { quantity })}
         readOnly={isLotTracked}
       >
         {isLotTracked ? (
-          <LotModeGuidanceCallout
-            title="Lot-tracked items must be adjusted per lot"
-            description="Open the lot view for this item to add to a lot with expiry or remove units from a specific lot."
-            items={[item]}
-          />
+          <LotItemsCallout title={t("lots")} lead items={[item]} returnTo={returnTo} />
         ) : (
           <>
             {isStale ? (
               <StockStaleBanner
-                title="Stock balance changed while editing"
-                description={`On hand changed from ${reviewedBalance.onHand} to ${liveOnHand}. Your typed adjustment is preserved — review the updated balance before saving.`}
-                actionLabel="Review updated balance"
-                onReview={() => {
-                  setReviewedBalance({ revision: liveRevision, onHand: liveOnHand });
-                  setError("");
-                  setOperationKey(createOperationKey("stock-adjust"));
-                }}
+                title={t("staleTitle")}
+                description={t("staleText", { before: formatNumber(reviewedBalance.onHand), after: formatNumber(live.onHand) })}
+                actionLabel={t("staleReview")}
+                onReview={() => edit(() => setReviewedBalance(live))}
               />
             ) : null}
 
-            <fieldset className="grid gap-1.5">
-              <legend className="text-sm font-medium leading-none text-foreground">Adjustment type</legend>
-              <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/60 p-1">
-                {([
-                  { value: "remove", label: "Remove" },
-                  { value: "add", label: "Add" },
-                ] as const).map((opt) => (
-                  <label
-                    key={opt.value}
-                    className={cn(
-                      "flex min-h-11 cursor-pointer items-center justify-center rounded-md px-3 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                      direction === opt.value
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="adjust-direction"
-                      value={opt.value}
-                      checked={direction === opt.value}
-                      onChange={() => {
-                        setDirection(opt.value);
-                        setReasonCode("");
-                        setOperationKey(createOperationKey("stock-adjust"));
-                      }}
-                      className="sr-only"
-                    />
-                    {opt.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
             <div className="grid gap-1.5">
-              <Label htmlFor="adjust-qty">
-                Quantity to {direction} (On hand: {reviewedBalance.onHand})
-              </Label>
+              <Label htmlFor="adjust-qty">{t("units")}</Label>
               <div className="flex flex-wrap items-center gap-3">
                 <div className="w-36 shrink-0">
                   <NumberField
                     id="adjust-qty"
                     value={qtyText}
-                    placeholder="0"
                     className="min-h-11"
-                    aria-invalid={inlineQtyError || previewError || localExceeds ? true : undefined}
-                    aria-describedby={inlineQtyError ? "adjust-qty-error" : undefined}
-                    onChange={(event) => {
-                      setQtyText(event.target.value);
-                      setOperationKey(createOperationKey("stock-adjust"));
-                    }}
+                    aria-invalid={qtyError || exceeds ? true : undefined}
+                    aria-describedby={qtyError || exceeds ? "adjust-qty-error" : "adjust-qty-result"}
+                    onFocus={(event) => event.target.select()}
+                    onChange={(event) => edit(() => setQtyText(event.target.value))}
                   />
                 </div>
-                {previewAfter !== null && previewDelta !== null && !previewError && !localExceeds ? (
-                  <div
-                    aria-live="polite"
-                    className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 font-mono text-sm tabular-nums"
-                  >
+                {after !== null && signedDelta !== null && !exceeds ? (
+                  <p id="adjust-qty-result" aria-live="polite" className="inline-flex min-h-11 items-center gap-2 font-mono text-sm tabular-nums">
                     <span className="text-muted-foreground">
-                      {previewBefore} → <strong className="text-foreground">{previewAfter}</strong>
+                      {reviewedBalance.onHand} → <strong className="text-foreground">{after}</strong>
                     </span>
-                    <span className={cn("font-semibold", previewDelta < 0 ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-300")}>
-                      ({formatSignedDelta(previewDelta)})
+                    <span className={cn("font-semibold", signedDelta < 0 ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-300")}>
+                      ({formatSignedDelta(signedDelta)})
                     </span>
-                  </div>
+                  </p>
                 ) : null}
               </div>
-              <FieldError id="adjust-qty-error">{inlineQtyError}</FieldError>
+              <FieldError id="adjust-qty-error">{qtyError ?? (exceeds ? t("exceeds", { quantity: formatNumber(reviewedBalance.onHand) }) : null)}</FieldError>
             </div>
 
-            {previewError ? (
-              <Callout tone="warning" role="alert" title="Cannot preview adjustment">
-                {parseStockError(
-                  previewError,
-                  "Enter a nonzero adjustment that keeps a stock decrease within the available balance.",
-                ).message}
-              </Callout>
-            ) : localExceeds ? (
-              <Callout tone="warning" role="alert" title="Exceeds available balance">
-                You cannot remove more than {reviewedBalance.onHand} units on hand.
-              </Callout>
-            ) : null}
-
             <fieldset className="grid gap-1.5">
-              <legend className="text-sm font-medium leading-none text-foreground">Reason (required)</legend>
+              <legend className="mb-1.5 text-sm font-medium leading-none text-foreground">{t("reason")}</legend>
               <div className="flex flex-wrap gap-2">
                 {reasonOptions.map((r) => {
                   const selected = reasonCode === r.code;
@@ -825,33 +787,28 @@ export function StockAdjustSheet({
                         name="adjust-reason"
                         value={r.code}
                         checked={selected}
-                        onChange={() => {
-                          setReasonCode(r.code);
-                          setOperationKey(createOperationKey("stock-adjust"));
-                        }}
+                        onChange={() => edit(() => setReasonCode(r.code))}
                         className="sr-only"
                       />
                       {selected ? <Check aria-hidden className="size-3.5 shrink-0" /> : null}
-                      {r.label}
+                      {t(`reasons.${r.code}`)}
                     </label>
                   );
                 })}
               </div>
             </fieldset>
 
+            {previewError && !exceeds ? (
+              <Callout tone="warning" role="alert">{parseStockError(previewError, t("failed")).message}</Callout>
+            ) : null}
+
             <div className="grid gap-1.5">
-              <Label htmlFor="adjust-note">
-                Note {reasonCode === "other" ? "(required)" : "(optional)"}
-              </Label>
+              <Label htmlFor="adjust-note">{t(reasonCode === "other" ? "noteRequired" : "note")}</Label>
               <Input
                 id="adjust-note"
                 className="min-h-11"
                 value={note}
-                onChange={(event) => {
-                  setNote(event.target.value);
-                  setOperationKey(createOperationKey("stock-adjust"));
-                }}
-                placeholder={reasonCode === "other" ? "Explain this adjustment" : "Optional details"}
+                onChange={(event) => edit(() => setNote(event.target.value))}
               />
             </div>
           </>

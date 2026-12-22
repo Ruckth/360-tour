@@ -1,0 +1,118 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { StockPerson } from "../support/stock-people";
+
+/* Quick stock tasks on Balances, on a phone, against the app's own server functions (stock-fixture.tsx). */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors.length = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+async function open(page: Page, path: string, as: StockPerson = "lead") {
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path, as })}`);
+  await page.locator(`[data-signed-in=${as}]`).waitFor();
+}
+const row = (page: Page, sku: string) => page.getByRole("row").filter({ hasText: sku });
+const find = async (page: Page, sku: string, as?: StockPerson) => {
+  await open(page, `/admin/stock/balances?q=${sku}`, as);
+  await expect(row(page, sku)).toHaveCount(1);
+  return row(page, sku);
+};
+const toast = (page: Page) => page.getByTestId("toast").filter({ hasText: /./ });
+const height = async (target: Locator) => (await target.boundingBox())!.height;
+
+test("a lead writes off one damaged unit from the row, then undoes it", async ({ page }) => {
+  const item = await find(page, "RET-DIF-100");
+  await expect(item).toContainText("11 piece");
+  const writeOff = item.getByRole("button", { name: "Write off" });
+  await expect(writeOff).toBeInViewport();
+  for (const target of [writeOff, item.getByRole("button", { name: /Show the last movements/ }), item.getByRole("button", { name: /^More actions/ })]) {
+    expect(await height(target)).toBeGreaterThanOrEqual(44);
+  }
+  await writeOff.tap();
+  const sheet = page.getByRole("dialog", { name: /^Write off/ });
+  await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
+  await sheet.getByText("Damaged", { exact: true }).tap();
+  await sheet.getByRole("button", { name: "Write off 1", exact: true }).tap();
+  await expect(toast(page)).toContainText("11 → 10");
+  await expect(item).toContainText("10 piece");
+  await toast(page).getByRole("button", { name: "Undo" }).tap();
+  await expect(item).toContainText("11 piece");
+
+  // Both are in the item's history: the write-off stays, and its correction follows.
+  await item.getByRole("button", { name: /Show the last movements/ }).tap();
+  const history = page.getByRole("dialog", { name: /^On hand · 11/ });
+  await expect(history.getByRole("listitem").first()).toContainText("+1");
+  await expect(history.getByRole("listitem").nth(1)).toContainText("−1");
+  expect(await history.getByRole("listitem").count()).toBeLessThanOrEqual(5);
+  await expect(history.getByRole("link", { name: "All activity" })).toBeVisible();
+});
+
+test("a lead changes the reorder point from the ⋯ menu, then undoes it", async ({ page }) => {
+  const item = await find(page, "SPA-OIL-LEM");
+  const menu = () => item.getByRole("button", { name: /^More actions/ });
+  await menu().tap();
+  await page.getByRole("menuitem", { name: "Reorder point · 10" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Reorder point" });
+  await dialog.getByRole("textbox").fill("15");
+  await dialog.getByRole("button", { name: "Save 15" }).tap();
+  await expect(toast(page)).toContainText("set to 15");
+  await toast(page).getByRole("button", { name: "Undo" }).tap();
+  await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await menu().tap();
+  await expect(page.getByRole("menuitem", { name: "Reorder point · 10" })).toBeVisible();
+});
+
+test("each role's ⋯ menu holds only what it can do", async ({ page }) => {
+  const menuOf = async (as: StockPerson) => {
+    const item = await find(page, "LIN-TWB-WHI", as);
+    await item.getByRole("button", { name: /^More actions/ }).tap();
+    return page.getByRole("menuitem").allInnerTexts();
+  };
+  expect(await menuOf("lead")).toEqual(["Reorder point · 40", "Add stock back", "Activity", "Bins"]);
+  expect(await menuOf("receiver")).toEqual(["Receive delivery", "Activity", "Bins"]);
+  expect(await menuOf("requester")).toEqual(["Transfer", "Request more", "Activity", "Bins"]);
+  await page.getByRole("menuitem", { name: "Transfer" }).tap();
+  await expect(page).toHaveURL(/newTransferVariantId/);
+});
+
+test("the recount link opens the count for a receiver and says who counts to a lead", async ({ page }) => {
+  await open(page, "/admin/stock/balances?view=recount&job=count", "receiver");
+  const sheet = page.getByRole("dialog", { name: /^Count stock/ });
+  await expect(sheet.getByRole("button", { name: "Post count" })).toBeVisible();
+  const counts = await sheet.getByLabel(/^Counted quantity for/).all();
+  expect(counts).toHaveLength(4);
+  // Blind by default: nothing expected shows before staff type.
+  await expect(sheet.getByLabel("Hidden in blind count")).toHaveCount(4);
+  for (const count of counts) await count.fill("6");
+  await sheet.getByRole("button", { name: "Shelf recount" }).tap();
+  await sheet.getByRole("button", { name: /^Post 4 counts/ }).tap();
+  await expect(toast(page)).toContainText("4 items counted");
+  await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+
+  await open(page, "/admin/stock/balances?view=recount&job=count", "lead");
+  await expect(page.getByText("Receivers and counters post these counts")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/job/);
+});
+
+test("low items are requested where they are listed", async ({ page }) => {
+  await open(page, "/admin/stock/balances?view=low-stock", "requester");
+  const requestAll = page.getByRole("button", { name: /^Request (all )?\d/ });
+  await requestAll.tap();
+  await page.getByRole("dialog", { name: /^Request stock/ }).getByRole("button", { name: /submit/i }).tap();
+  await expect(toast(page)).toContainText("Request saved");
+  await expect(page).toHaveURL(/view%3Dlow-stock|view=low-stock/);
+});
+
+test("no page scrolls sideways", async ({ page }) => {
+  for (const view of ["", "?view=low-stock", "?view=recount"]) {
+    await open(page, `/admin/stock/balances${view}`);
+    await expect(page.getByRole("row").nth(1)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  }
+});

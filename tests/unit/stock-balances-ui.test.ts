@@ -10,9 +10,12 @@ import { BranchStockAccessSheet } from "@/components/stock/BranchStockAccessShee
 import { OpeningStockSheet } from "@/components/stock/OpeningStockSheet";
 import { StockAdjustSheet, StockCountSheet } from "@/components/stock/StockBalanceSheets";
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
+import { ReorderPointDialog } from "@/components/stock/ReorderPointDialog";
 import { StockCountMode } from "@/components/stock/StockCountMode";
 import { balanceStatusBadges } from "@/components/stock/stock-format";
+import { useFilledList } from "@/components/stock/use-filled-list";
 import { ReasonField } from "@/components/ui/reason-field";
+import { commerceIntl } from "../support/commerce-intl";
 
 const mockNav = vi.hoisted(() => ({
   segment: "balances" as string | null,
@@ -36,6 +39,9 @@ const mockConvex = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
+  useConvex: () => ({
+    query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)),
+  }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
@@ -78,7 +84,7 @@ function setInputValue(input: HTMLInputElement, value: string) {
 }
 
 function wrap(node: ReactNode) {
-  return createElement(ConfirmProvider, null, node);
+  return commerceIntl(createElement(ConfirmProvider, null, node));
 }
 
 function getMutationSpy(ref: FunctionReference<"mutation">) {
@@ -102,6 +108,8 @@ function makeRow(overrides: Partial<{
   needsRecount: boolean;
   hasBalance: boolean;
   lotTracked: boolean;
+  reorderPoint: number;
+  reorderPointRevision: number;
 }> = {}) {
   return {
     variantId: ("var_1" as Id<"productVariants">),
@@ -120,6 +128,10 @@ function makeRow(overrides: Partial<{
     ...overrides,
   };
 }
+
+const submitForm = () => act(async () => {
+  document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+});
 
 describe("Balances, counts, adjustments, opening & access improvements (S01-S24)", () => {
   let root: Root;
@@ -217,6 +229,9 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(toolbar.textContent).toContain("Request 1");
     expect(toolbar.textContent).toContain("Record opening stock (1)");
 
+    // Count and Write off show without hovering, and Write off only with something on hand
+    expect([...tableRows[2].querySelectorAll("td:last-child button")].map((b) => b.textContent?.trim())).toEqual(["Count", ""]);
+
     const headerReceive = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Receive")!;
     await act(async () => headerReceive.click());
     expect(mockNav.push).toHaveBeenCalledWith(expect.not.stringContaining("variants="));
@@ -257,10 +272,8 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
 
     // S11: Compact table rendered for >3 items
     expect(document.querySelector("table")).not.toBeNull();
-    // S14: Reason field always present before typing, initially optional
-    const reasonInput = document.getElementById("count-reason") as HTMLInputElement;
-    expect(reasonInput).not.toBeNull();
-    expect(reasonInput.required).toBe(false);
+    // No reason to give until a count differs
+    expect(document.getElementById("count-reason")).toBeNull();
 
     // S16: Stale banner button names the new balance (7) and baseline stays pinned at 8 until accepted
     const staleBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Use new balance (7)"));
@@ -279,11 +292,11 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     });
     expect(document.activeElement?.id).toBe("count-qty-var_2");
 
-    // Accept updated balance -> baseline updates to 7, live marker disappears, variance becomes +1 and reason becomes required!
+    // Accept updated balance -> baseline updates to 7, live marker disappears, variance becomes +1 and a reason is asked for
     await act(async () => staleBtn!.click());
     expect(document.body.textContent).not.toContain("live: 7");
     expect(document.body.textContent).toContain("+1");
-    expect(reasonInput.required).toBe(true);
+    expect((document.getElementById("count-reason") as HTMLInputElement).required).toBe(true);
 
     // S12: Toggle Blind count hides Expected on unentered rows and persists per staffKey
     const blindBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Blind count"))!;
@@ -706,34 +719,218 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(pressed.querySelector("svg")).not.toBeNull();
   });
 
-  it("shows immediate Adjust preview before choosing a reason (S17, S18)", async () => {
-    await act(async () =>
-      root.render(
-        wrap(
-          createElement(StockAdjustSheet, {
-            branchId: "branch_1" as Id<"branches">,
-            branchName: "Koh Samui",
-            item: makeRow({ onHand: 8 }),
-            onClose: vi.fn(),
-            onSuccess: vi.fn(),
-          }),
-        ),
-      ),
-    );
-    const qtyInput = document.getElementById("adjust-qty") as HTMLInputElement;
-    await act(async () => setInputValue(qtyInput, "1"));
-    expect(document.body.textContent).toContain("8 →");
-    expect(document.body.textContent).toContain("7");
-    expect(document.body.textContent).toContain("−1");
+  it("starts a write-off at one unit with no reason chosen, and the button names the result (S17, S18)", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockResolvedValue("op_1");
+    // The live preview has not landed: posting reads it instead of failing.
+    mockConvex.query.mockReturnValue({ lines: [{ variantId: "var_1", quantity: -1, before: 8, after: 7, delta: -1, revision: 1 }], requiresReason: true });
+    const onSuccess = vi.fn();
+    await act(async () => root.render(wrap(createElement(StockAdjustSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: makeRow({ onHand: 8 }), direction: "remove", onClose: vi.fn(), onSuccess,
+    }))));
+    const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const reasons = () => [...document.querySelectorAll<HTMLInputElement>('input[name="adjust-reason"]')];
+    expect(submit.textContent).toBe("Write off 1");
+    expect(document.body.textContent).toContain("8 → 7");
+    expect(reasons().some((reason) => reason.checked)).toBe(false);
+    expect(document.body.textContent).not.toMatch(/adjust/i);
 
-    await act(async () => document.querySelector<HTMLInputElement>('input[name="adjust-reason"]')!.click());
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Choose a reason.");
+
+    // "Other" still needs its own words
+    await act(async () => reasons().find((reason) => reason.value === "other")!.click());
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Say what happened.");
+
+    await act(async () => reasons().find((reason) => reason.value === "damaged")!.click());
+    await submitForm();
+    expect(postOp).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "adjust", reasonCode: "damaged", reason: "Damaged", lines: [{ variantId: "var_1", quantity: -1, expectedRevision: 1 }],
+    }));
+    expect(onSuccess).toHaveBeenCalledWith({ operationId: "op_1", kind: "write_off", quantity: 1, before: 8, after: 7 });
+  });
+
+  it("sends an unanswered post again with its own key, and starts a new one once the entry changes", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockRejectedValue(new Error("Connection lost"));
+    mockConvex.query.mockReturnValue({ lines: [{ variantId: "var_1", quantity: -1, before: 8, after: 7, delta: -1, revision: 1 }], requiresReason: true });
+    const item = makeRow({ onHand: 8 });
+    const sheet = (liveItem: typeof item) => wrap(createElement(StockAdjustSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item, liveItem, direction: "remove", onClose: vi.fn(), onSuccess: vi.fn(),
+    }));
+    await act(async () => root.render(sheet(item)));
+    await act(async () => document.querySelector<HTMLInputElement>('input[value="lost"]')!.click());
+    await submitForm();
+    // It had posted: the balance moved, and the retry still sends exactly the same request.
+    await act(async () => root.render(sheet({ ...item, onHand: 7, revision: 2 })));
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(2);
+    expect(postOp.mock.calls[1][0]).toEqual(postOp.mock.calls[0][0]);
+
+    // A changed entry is a new attempt, held back by the moved balance until staff accept it.
+    await act(async () => setInputValue(document.getElementById("adjust-qty") as HTMLInputElement, "2"));
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain("On hand went from 8 to 7.");
+  });
+
+  it("never lets a write-off pass what is on hand", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation);
+    await act(async () => root.render(wrap(createElement(StockAdjustSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: makeRow({ onHand: 2 }), direction: "remove", onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    await act(async () => setInputValue(document.getElementById("adjust-qty") as HTMLInputElement, "3"));
+    await act(async () => document.querySelector<HTMLInputElement>('input[value="lost"]')!.click());
+    await submitForm();
+    expect(document.body.textContent).toContain("Only 2 on hand.");
+    expect(postOp).not.toHaveBeenCalled();
+  });
+
+  it("keeps a blind count blind until staff type, then names the change and posts without waiting for the preview", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockResolvedValue("op_1");
+    mockConvex.query.mockReturnValue({ lines: [{ variantId: "var_1", quantity: 9, before: 4731, after: 9, delta: -4722, revision: 1 }], requiresReason: true });
+    const onSuccess = vi.fn();
+    await act(async () => root.render(wrap(createElement(StockCountSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items: [makeRow({ onHand: 4731, needsRecount: true })], liveItems: [], onClose: vi.fn(), onSuccess,
+    }))));
+    const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.textContent).toBe("Post count");
+    expect(document.body.innerHTML).not.toContain("4731");
+
+    const input = document.getElementById("count-qty-var_1") as HTMLInputElement;
+    await act(async () => setInputValue(input, "4731"));
+    expect(submit.textContent).toBe("Confirm 4,731");
+    expect(document.getElementById("count-reason")).toBeNull();
+    await act(async () => setInputValue(input, "9"));
+    expect(submit.textContent).toBe("Set 4,731 → 9");
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Say why the count is different.");
+    await act(async () => setInputValue(document.getElementById("count-reason") as HTMLInputElement, "Shelf recount"));
+    await submitForm();
+    expect(postOp).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "count", reasonCode: "count_variance", reason: "Shelf recount", lines: [{ variantId: "var_1", quantity: 9, expectedRevision: 1 }],
+    }));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the sheet opens that an item is in an open count, and leaves it out", async () => {
+    mockConvex.queries.mockImplementation((requests) => getFunctionName(requests.data?.query ?? api.commerce.stock.access) === getFunctionName(api.commerce.stockCount.itemsInOpenCount)
+      ? { data: { sessionId: "session_1", scopeLabel: "Whole branch", variantIds: ["var_2"] } } : {});
+    const items = [makeRow(), makeRow({ variantId: "var_2" as Id<"productVariants">, productName: "Held balm" })];
+    await act(async () => root.render(wrap(createElement(StockCountSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    expect(document.body.textContent).toContain("In the open count “Whole branch”: count them there");
+    expect(document.querySelector('a[href="/admin/stock/counts/session_1"]')).not.toBeNull();
+    expect(document.getElementById("count-qty-var_1")).not.toBeNull();
+    expect(document.getElementById("count-qty-var_2")).toBeNull();
+  });
+
+  describe("jobs opened by a link", () => {
+    const roles = { read: true, requester: false, approver: false, buyer: false, receiver: false, lead: false, directOrder: false, directReceipt: false, canManageGrants: false, recountCount: 1 };
+    const load = async (params: string, access: Partial<typeof roles>, rows = [makeRow({ needsRecount: true })]) => {
+      mockNav.searchParams = new URLSearchParams(params);
+      mockConvex.query.mockImplementation((name) =>
+        name === getFunctionName(api.commerce.stock.access) ? { ...roles, ...access }
+        : name === getFunctionName(api.commerce.stock.selectedBalances) ? rows : undefined);
+      mockConvex.paginated.mockImplementation((name) => ({ results: name === getFunctionName(api.commerce.stock.listBalances) ? rows : [], status: "Exhausted", loadMore: vi.fn() }));
+      await act(async () => root.render(wrap(createElement(StockBalancesView))));
+    };
+    const dialog = () => document.querySelector('[role="dialog"]')?.textContent ?? null;
+
+    it("opens the count sheet for a receiver, once", async () => {
+      await load("view=recount&job=count", { receiver: true });
+      expect(dialog()).toContain("Count stock · Koh Samui");
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/balances?view=recount", expect.anything());
+    });
+
+    it("tells a lead without the receiver role who counts, and opens nothing", async () => {
+      await load("view=recount&job=count", { lead: true });
+      expect(dialog()).toBeNull();
+      expect(document.body.textContent).toContain("Receivers and counters post these counts");
+      expect(document.querySelector('a[href="/admin/stock/counts"]')).not.toBeNull();
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/balances?view=recount", expect.anything());
+    });
+
+    it("opens a write-off for a lead only", async () => {
+      await load("writeOffVariantId=var_1", { receiver: true });
+      expect(dialog()).toBeNull();
+      expect(document.body.textContent).toContain("Only a stock lead can write off here.");
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      await load("writeOffVariantId=var_1", { lead: true });
+      expect(dialog()).toContain("Write off · Koh Samui");
+    });
+
+    it("tells a receiver that a lead counts lot-tracked items instead of sending them to the lots", async () => {
+      const lots = [makeRow({ lotTracked: true })];
+      await load("countVariantId=var_1", { receiver: true }, lots);
+      expect(mockNav.replace).not.toHaveBeenCalledWith(expect.stringContaining("/admin/stock/expansion"), expect.anything());
+      expect(document.body.textContent).toContain("A stock lead does this lot by lot.");
+      expect(document.querySelector("tbody td:last-child a")?.textContent).toBe("View lots");
+    });
+
+    it("opens the expired lots review for a lead, and says who reviews them to others", async () => {
+      await load("job=expired", { receiver: true });
+      expect(document.body.textContent).toContain("Only a stock lead can review expired lots here.");
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      await load("job=expired", { lead: true });
+      expect(document.querySelector('[data-testid="expired-lots-review"]')).not.toBeNull();
+    });
+
+    it("requests every low item in place, without the ones open orders already cover", async () => {
+      const low = (id: string, onHand: number, onOrder: number) => makeRow({ variantId: id as Id<"productVariants">, productName: `Low ${id}`, onHand, onOrder, reorderPoint: 10 });
+      await load("view=low-stock", { requester: true }, [low("a", 2, 0), low("b", 4, 3), low("c", 1, 24)]);
+      expect(document.body.textContent).toContain("1 item is left out: open orders already cover it.");
+      await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Request all 2")!.click());
+      expect(dialog()).toContain("Low a");
+      expect(dialog()).toContain("Low b");
+      expect(dialog()).not.toContain("Low c");
+      expect(mockNav.push).not.toHaveBeenCalled();
+    });
+  });
+
+  it("saves a reorder point with the revision staff saw, and its Undo sends the one the save left", async () => {
+    const save = getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(null);
+    const onSaved = vi.fn<(saved: { restore: () => Promise<unknown> }) => void>();
+    const item = makeRow({ reorderPoint: 10, reorderPointRevision: 4 });
+    await act(async () => root.render(wrap(createElement(ReorderPointDialog, { branchId: "branch_1" as Id<"branches">, item, onClose: vi.fn(), onSaved }))));
     const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(true);
-    expect(submit.textContent).toBe("Checking balance…");
-    mockConvex.queries.mockReturnValue({ data: { lines: [{ before: 8, after: 7, delta: -1, revision: 1 }] } });
-    await act(async () => setInputValue(document.getElementById("adjust-note") as HTMLInputElement, "Verified"));
-    expect(submit.disabled).toBe(false);
-    expect(submit.textContent).toBe("Save adjustment");
+    await act(async () => setInputValue(document.getElementById("reorder-point") as HTMLInputElement, "15"));
+    expect(submit.textContent).toBe("Save 15");
+    await submitForm();
+    expect(save).toHaveBeenLastCalledWith({ branchId: "branch_1", variantId: "var_1", quantity: 15, expectedRevision: 4 });
+    await onSaved.mock.calls[0][0].restore();
+    expect(save).toHaveBeenLastCalledWith({ branchId: "branch_1", variantId: "var_1", quantity: 10, expectedRevision: 5 });
+  });
+
+  it("keeps a filtered list loading until it is full, stops after six pages, and goes on when asked", async () => {
+    type Props = { count: number; status: "CanLoadMore" | "LoadingMore" | "Exhausted" };
+    const loadMore = vi.fn();
+    let list!: ReturnType<typeof useFilledList>;
+    function Probe(props: Props) {
+      list = useFilledList({ active: true, listKey: "a", loadMore, ...props });
+      return null;
+    }
+    const show = (props: Props) => act(async () => root.render(createElement(Probe, props)));
+    await show({ count: 0, status: "CanLoadMore" });
+    for (let page = 0; page < 6; page++) {
+      expect(loadMore).toHaveBeenCalledTimes(page + 1);
+      expect(list.looking).toBe(true);
+      await show({ count: 0, status: "LoadingMore" });
+      await show({ count: 0, status: "CanLoadMore" });
+    }
+    expect(list).toMatchObject({ looking: false, paused: true });
+    expect(loadMore).toHaveBeenCalledTimes(6);
+    await act(async () => list.more());
+    expect(loadMore).toHaveBeenCalledTimes(7);
+    await show({ count: 25, status: "LoadingMore" });
+    await show({ count: 25, status: "CanLoadMore" });
+    expect(list).toMatchObject({ looking: false, paused: false });
   });
 
   it("renders OpeningStockSheet single dialog with 0→16 preview + unit cost and bulk multi-line post (S19, S20)", async () => {
@@ -763,6 +960,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       setInputValue(cost, "125");
     });
     expect(document.body.textContent).toContain("0 → 16");
+    expect(document.querySelector('button[type="submit"]')?.textContent).toBe("Record 16 as opening stock");
     await act(async () => {
       document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });

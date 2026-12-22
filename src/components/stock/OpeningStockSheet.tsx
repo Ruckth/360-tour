@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useTranslations } from "use-intl";
 import {
   Callout,
   EditorSheet,
@@ -27,6 +28,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
+import { formatNumber } from "@/shared/format";
 import {
   createOperationKey,
   parseOptionalSatang,
@@ -75,6 +77,7 @@ export function OpeningStockSheet({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const t = useTranslations("Commerce.stock.balances.opening");
   // Freeze ordered opening targets at launch (capped at STOCK_MAX_LINES)
   const [initialItems] = useState<BalanceRow[]>(() => {
     const source = items && items.length > 0 ? items : item ? [item] : [];
@@ -340,7 +343,7 @@ export function OpeningStockSheet({
                   ) : undefined
                 }
               >
-                {singleItem.productName} now has <strong>{singleLive.onHand}</strong> on hand at {branchName}. Opening stock can only be recorded once; use Count or Adjust instead.
+                {singleItem.productName} now has <strong>{singleLive.onHand}</strong> on hand at {branchName}. {t("once")}
               </Callout>
             ) : staleItems.length > 0 ? (
               <StockStaleBanner
@@ -448,7 +451,7 @@ export function OpeningStockSheet({
               </Button>
               <Button type="submit" disabled={saving || singleIneligible}>
                 {saving ? <Spinner label="Saving" className="text-current" /> : null}
-                Post opening stock
+                {singlePreviewAfter === undefined ? t("record") : t("recordUnits", { quantity: formatNumber(singlePreviewAfter) })}
               </Button>
             </DialogFooter>
           </form>
@@ -485,7 +488,7 @@ export function OpeningStockSheet({
         saving={saving}
         error={error}
         compact
-        submitLabel={`Post opening stock (${targetItems.length})`}
+        submitLabel={t("recordItems", { count: targetItems.length })}
         footerSummary={
           <span className="tabular-nums">
             {filledCount} of {targetItems.length} entered
