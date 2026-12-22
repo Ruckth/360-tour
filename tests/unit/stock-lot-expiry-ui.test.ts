@@ -27,6 +27,8 @@ vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(),
 }));
 const page = vi.hoisted(() => ({ search: "", replace: vi.fn(), push: vi.fn() }));
+// The admin frame mounts the provider around every screen.
+vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => vi.fn() }));
 vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/admin/stock/expansion",
   useSearchParams: () => new URLSearchParams(page.search),
