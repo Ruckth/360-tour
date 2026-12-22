@@ -95,6 +95,8 @@ test("the recount link opens the count for a receiver and says who counts to a l
   for (const count of counts) {
     await expect(count).toBeFocused();
     await page.keyboard.type("6");
+    // While this field is being typed, its expected number stays hidden.
+    await expect(sheet.getByLabel("Hidden in blind count")).toHaveCount(4 - counts.indexOf(count));
     if (count !== counts[3]) await page.keyboard.press("Enter");
   }
   await sheet.getByRole("button", { name: "Shelf recount" }).tap();
@@ -109,6 +111,38 @@ test("the recount link opens the count for a receiver and says who counts to a l
   await expect(page).not.toHaveURL(/job/);
 });
 
+test("a receiver posts the two they counted, and the others stay flagged", async ({ page }) => {
+  await open(page, "/admin/stock/balances?view=recount&job=count", "receiver");
+  const sheet = page.getByRole("dialog", { name: /^Count stock/ });
+  const counts = sheet.getByLabel(/^Counted quantity for/);
+  await expect(sheet.getByRole("button", { name: "Post count" })).toBeDisabled();
+  await counts.first().fill("999");
+  await expect(sheet.getByText("3 not counted stay flagged")).toBeVisible();
+  await counts.nth(1).fill("999");
+  // Tapping Post straight from the field: the numbers show and the reason is asked, with nothing posted.
+  await sheet.getByRole("button", { name: /^Post 2 counts/ }).tap();
+  await expect(sheet.getByRole("alert")).toContainText("Say why the count is different.");
+  await expect(sheet.getByLabel("Hidden in blind count")).toHaveCount(2);
+  await sheet.getByRole("button", { name: "Shelf recount" }).tap();
+  await sheet.getByRole("button", { name: "Post 2 counts · 2 differ" }).tap();
+  await expect(toast(page)).toContainText("2 items counted");
+  await expect(page.getByRole("tab", { name: "Needs recount 2" })).toBeVisible();
+});
+
+test("Count mode shows the expected number only after an item is left", async ({ page }) => {
+  await open(page, "/admin/stock/balances?view=recount", "receiver");
+  await page.getByRole("button", { name: "Count mode" }).tap();
+  const mode = page.getByRole("dialog", { name: /^Count mode/ });
+  const field = mode.getByRole("textbox", { name: "Shelf count" });
+  await field.fill("999");
+  await expect(mode.getByText(/Expected on shelf/)).toHaveCount(0);
+  await mode.getByRole("button", { name: "Next" }).tap();
+  await expect(mode).toHaveAccessibleName("Count mode · 2 of 4");
+  await expect(field).toBeFocused();
+  await mode.getByRole("button", { name: "Back" }).tap();
+  await expect(mode.getByText(/Expected on shelf/)).toBeVisible();
+});
+
 test("low items are requested where they are listed", async ({ page }) => {
   await open(page, "/admin/stock/balances?view=low-stock", "requester");
   const requestAll = page.getByRole("button", { name: /^Request (all )?\d/ });
@@ -116,6 +150,9 @@ test("low items are requested where they are listed", async ({ page }) => {
   await page.getByRole("dialog", { name: /^Request stock/ }).getByRole("button", { name: /submit/i }).tap();
   await expect(toast(page)).toContainText("Request saved");
   await expect(page).toHaveURL(/view%3Dlow-stock|view=low-stock/);
+  // Asked once, so the page doesn't offer the same request again.
+  await expect(page.getByText(/requested\. Nothing left to request here\./)).toBeVisible();
+  await expect(requestAll).toHaveCount(0);
 });
 
 test("no page scrolls sideways", async ({ page }) => {

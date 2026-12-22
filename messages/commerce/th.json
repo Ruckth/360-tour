@@ -2204,7 +2204,7 @@
           "reasonChips": "เหตุผลด่วน",
           "reasonPlaceholder": "เลือกหรือพิมพ์",
           "reasonNeeded": "ระบุเหตุผลที่ผลนับต่างกัน",
-          "postCounts": "บันทึกยอดนับ {count} รายการ",
+          "postCounts": "บันทึกผลนับ {count} รายการ",
           "progressHidden": "นับแล้ว {entered} จาก {total}",
           "blank": "ยังไม่ได้นับ {count} รายการ",
           "blankFlagged": "อีก {count} รายการยังไม่ได้นับ เครื่องหมายยังอยู่",
@@ -2279,8 +2279,8 @@
           "noneYet": "ยังไม่พบสต็อกต่ำในรายการที่ตรวจแล้ว",
           "reorderSet": "ตั้งจุดสั่งซื้อของ {item} เป็น {quantity} แล้ว",
           "reorderCleared": "ลบจุดสั่งซื้อของ {item} แล้ว",
-          "requestNext": "ขอเบิกอีก {count} รายการ",
-          "requestedAll": "ขอเบิกแล้ว {count} รายการ ไม่มีรายการเหลือให้ขอที่นี่"
+          "requestNext": "ขออีก {count} รายการ",
+          "requestedAll": "ส่งคำขอแล้ว {count} รายการ ไม่เหลือรายการให้ขอที่นี่"
         }
       }
     },
