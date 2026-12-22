@@ -2,7 +2,7 @@ import { useMutation } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { ChoiceGroup, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
@@ -44,7 +44,6 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
   const [error, setError] = useState("");
   /** The write-off whose answer never came: the same details go out again with its key and revision. */
   const [pending, setPending] = useState<WriteOffArgs | null>(null);
-  const key = useRef("");
   const { requestClose } = useStockDirtyGuard(quantity !== "1" || reason !== "" || text !== "", onClose, saving);
   const justOpened = useOpeningGuard(true);
 
@@ -62,9 +61,8 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
     if (justOpened()) return;
     setSubmitted(true);
     if (!units || reasonMissing || stale || !reason) return;
-    if (!sameAsPending) key.current = createOperationKey("lot-write-off");
     const args: WriteOffArgs = sameAsPending ? pending : {
-      branchId, lotId: reviewed.lotId, operationKey: key.current, expectedRevision: reviewed.revision, quantity: units, reasonCode: reason,
+      branchId, lotId: reviewed.lotId, operationKey: createOperationKey("lot-write-off"), expectedRevision: reviewed.revision, quantity: units, reasonCode: reason,
       ...(reason === "other" ? { reason: words } : {}),
     };
     setPending(args);
