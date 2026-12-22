@@ -336,15 +336,51 @@ test("Next and Enter past the last loaded item never put a digit on the item lef
   await expect.poll(() => quantities).toEqual([12]);
 });
 
+/** Until the page's own smooth scroll to the box has ended: a box measured on the way is not where the finger finds it. */
+const atRest = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  let was = window.scrollY;
+  let still = 0;
+  const frame = () => {
+    still = window.scrollY === was ? still + 1 : 0;
+    was = window.scrollY;
+    if (still < 10) requestAnimationFrame(frame);
+    else done();
+  };
+  requestAnimationFrame(frame);
+}));
+
+/**
+ * Keeps every scroll, touch and focus event from here on, each with where the page was, and every scrollIntoView: what
+ * tells a finger that moved nothing from a page that scrolled and was put back. `start` is where the finger lands.
+ */
+const watchScrolling = (page: Page, start: { x: number; y: number }) => page.evaluate(({ x, y }) => {
+  const trail: string[] = [];
+  Object.assign(window, { scrollTrail: trail });
+  const root = document.scrollingElement!;
+  const note = (what: string) => trail.push(`${Math.round(performance.now())} ms: ${what}; scrollY ${Math.round(window.scrollY)}, scrollTop ${Math.round(root.scrollTop)} of ${root.scrollHeight - window.innerHeight}`);
+  for (const type of ["scroll", "scrollend", "touchstart", "touchmove", "touchend", "touchcancel", "pointercancel", "focusin", "focusout"]) {
+    window.addEventListener(type, (event) => note(`${type} ${(event.target as Node).nodeName}`), { capture: true, passive: true });
+  }
+  const scrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (options) { note("scrollIntoView"); scrollIntoView.call(this, options); };
+  const under = document.elementFromPoint(x, y);
+  note(`finger lands at ${x},${y} on ${under?.nodeName} ${under?.getAttribute("aria-label") ?? ""}`);
+}, start);
+const scrollTrail = (page: Page) => page.evaluate(() => (window as unknown as { scrollTrail: string[] }).scrollTrail.join("\n"));
+
 test("a finger that scrolls from the box left behind doesn't give it back", async ({ page }) => {
   test.setTimeout(150_000);
   const { last, next, quantities, release } = await nextOnHeldPage(page);
+  await atRest(page);
   const before = (await last.boundingBox())!;
+  const start = { x: Math.round(before.x + before.width / 2), y: Math.round(before.y + before.height / 2) };
+  await watchScrolling(page, start);
   const touch = await page.context().newCDPSession(page);
-  await touch.send("Input.synthesizeScrollGesture", {
-    x: Math.round(before.x + before.width / 2), y: Math.round(before.y + before.height / 2), yDistance: 200, gestureSourceType: "touch",
+  await touch.send("Input.synthesizeScrollGesture", { ...start, yDistance: 200, gestureSourceType: "touch" });
+  await expect.poll(async () => (await last.boundingBox())!.y).toBeGreaterThan(before.y + 50).catch(async (error: unknown) => {
+    console.log(`The box was at ${before.y}.\n${await scrollTrail(page)}`);
+    throw error;
   });
-  await expect.poll(async () => (await last.boundingBox())!.y).toBeGreaterThan(before.y + 50);
   await expect(last).toHaveJSProperty("readOnly", true);
   await expect(last).toBeFocused();
   release("pass");
