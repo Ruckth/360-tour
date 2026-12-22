@@ -193,6 +193,8 @@ const ROW_ACTIONS = [
   {
     name: "⋯ then Receive", opens: /receive/i,
     tap: async (page: Page, row: Locator) => {
+      // Any search redraws the rows 200 ms after its last letter, and a menu opened before that closes with them.
+      await expect(page.getByRole("row").filter({ hasText: "LIN-TWP-BLU" })).toHaveCount(0);
       await row.getByRole("button", { name: /^More actions for Bath towel/ }).tap({ timeout: 1000 });
       await page.getByRole("menuitem", { name: "Receive" }).tap({ timeout: 1000 });
     },
