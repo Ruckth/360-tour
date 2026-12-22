@@ -847,6 +847,8 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     it("opens the count sheet for a receiver, once", async () => {
       await load("view=recount&job=count", { receiver: true });
       expect(dialog()).toContain("Count stock · Koh Samui");
+      // Blind: the list behind it never showed what is on hand.
+      expect(document.querySelector("tbody tr")).toBeNull();
       expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/balances?view=recount", expect.anything());
     });
 

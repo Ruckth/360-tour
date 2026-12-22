@@ -448,6 +448,7 @@ export function StockCountSheet({
                               aria-label={`Counted quantity for ${item.productName} ${item.label}`}
                               value={rawVal}
                               placeholder="0"
+                              enterKeyHint={idx < countableItems.length - 1 ? "next" : "done"}
                               className="h-11 text-base sm:h-8 sm:text-sm"
                               aria-invalid={fieldError ? true : undefined}
                               aria-describedby={fieldError ? errorId : undefined}

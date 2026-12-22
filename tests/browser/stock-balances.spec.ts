@@ -88,10 +88,19 @@ test("the recount link opens the count for a receiver and says who counts to a l
   expect(counts).toHaveLength(4);
   // Blind by default: nothing expected shows before staff type.
   await expect(sheet.getByLabel("Hidden in blind count")).toHaveCount(4);
-  for (const count of counts) await count.fill("6");
+  // Nor on the list behind the sheet, which the link opened straight over.
+  await expect(page.getByText("on hand", { exact: true })).toHaveCount(0);
+  // All four fit one screen: the first is ready to type in, and the keyboard's Next key goes to the one after.
+  await expect(counts[3]).toBeInViewport();
+  for (const count of counts) {
+    await expect(count).toBeFocused();
+    await page.keyboard.type("6");
+    if (count !== counts[3]) await page.keyboard.press("Enter");
+  }
   await sheet.getByRole("button", { name: "Shelf recount" }).tap();
   await sheet.getByRole("button", { name: /^Post 4 counts/ }).tap();
   await expect(toast(page)).toContainText("4 items counted");
+  await expect(page.getByText("0 items need a recount at Koh Samui")).toBeVisible();
   await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
 
   await open(page, "/admin/stock/balances?view=recount&job=count", "lead");

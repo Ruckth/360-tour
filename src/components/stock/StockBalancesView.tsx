@@ -68,6 +68,8 @@ type BatchSession = {
   batchNumber: number;
   totalBatches: number;
   scopeLabel: string;
+  /** Opened by a link: the list behind it has never shown its On hand, and waits until the count is done. */
+  fromLink?: boolean;
 };
 
 /** What a link asked this page to open. It waits for the branch it was opened on, then is used once. */
@@ -272,7 +274,8 @@ export function StockBalancesView() {
       if (view !== "recount" || !access.receiver) refuse();
       else if (status !== "LoadingFirstPage" && !filled.looking) {
         setPendingRouteAction(null);
-        if (results.length > 0) setBatchSession(createBatchSession("count", results.slice(0, STOCK_MAX_LINES), "Needs recount"));
+        const session = createBatchSession("count", results.slice(0, STOCK_MAX_LINES), "Needs recount");
+        if (session) setBatchSession({ ...session, fromLink: true });
       }
     } else if (!routePrefillLoading) {
       const item = resolvedRouteItems[0];
@@ -496,12 +499,9 @@ export function StockBalancesView() {
       ) : (
         <>
           {access.read && view !== COMPARE_VIEW ? (
-            // On a phone the list of lots would push the search off the screen: leads open it with Review, others scroll it.
-            <div className={access.lead ? "max-sm:[&_[role=region]]:hidden" : "max-sm:[&_[role=region]]:max-h-28 max-sm:[&_[role=region]]:overflow-y-auto"}>
-              <LotsBoundary resetKey={branch.id}>
-                <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
-              </LotsBoundary>
-            </div>
+            <LotsBoundary resetKey={branch.id}>
+              <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
+            </LotsBoundary>
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedTabs
@@ -674,7 +674,7 @@ export function StockBalancesView() {
               </div>
             ) : null}
 
-            {status === "LoadingFirstPage" || (filled.looking && results.length === 0) ? (
+            {status === "LoadingFirstPage" || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink ? (
               <SkeletonRows label="Loading stock balances" rows={6} />
             ) : results.length === 0 ? (
               view === "recount" ? (
