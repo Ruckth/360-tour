@@ -925,13 +925,43 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(fields()).toEqual([...ids(5, 53), "count-qty-flag_54"]);
   });
 
-  it("keeps the lines unseen until the open-count lookup answers, and shows them when it fails", async () => {
+  it("takes only a blank, unfocused held line off the sheet when the lookup answers, and none after that", async () => {
+    const items = flagged(4);
+    const fields = () => [...document.querySelectorAll('input[id^="count-qty-"]')].map((input) => input.id.slice("count-qty-".length));
     mockConvex.queries.mockImplementation(() => ({}));
-    await countSheet(flagged(2));
-    expect(field("count-qty-flag_0").closest(".invisible")).not.toBeNull();
-    mockConvex.queries.mockImplementation((requests) => Object.fromEntries(Object.keys(requests).map((key) => [key, new Error("Server Error")])));
-    await countSheet(flagged(2));
-    expect(field("count-qty-flag_0").closest(".invisible")).toBeNull();
+    await countSheet(items);
+    expect(fields()).toEqual(["flag_0", "flag_1", "flag_2", "flag_3"]);
+    await typeInto("count-qty-flag_0", "7");
+    await act(async () => field("count-qty-flag_1").focus());
+    mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_0", "flag_1", "flag_2"] }));
+    await countSheet(items);
+    expect(fields()).toEqual(["flag_0", "flag_1", "flag_3"]);
+    expect(document.activeElement).toBe(field("count-qty-flag_1"));
+    expect(field("count-qty-flag_0").value).toBe("7");
+    // Emptied and left, a line that stayed is still there.
+    await typeInto("count-qty-flag_0", "");
+    await act(async () => field("count-qty-flag_3").focus());
+    expect(fields()).toEqual(["flag_0", "flag_1", "flag_3"]);
+  });
+
+  it("keeps the item on screen in Count mode when the lookup answers, and drops it once it is left", async () => {
+    const items = flagged(4);
+    const mode = () => act(async () => root.render(wrap(createElement(StockCountMode, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    const press = (label: string) => act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!.click());
+    mockConvex.queries.mockImplementation(() => ({}));
+    await mode();
+    await press("Next");
+    await press("Next");
+    expect(document.body.textContent).toContain("Count mode · 3 of 4");
+    mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_0", "flag_2"] }));
+    await mode();
+    expect(document.body.textContent).toContain("Count mode · 2 of 3");
+    expect(document.querySelector('[role="dialog"] p.text-xl')!.textContent).toBe("Flag 2");
+    await press("Back");
+    expect(document.body.textContent).toContain("Count mode · 1 of 2");
+    expect(document.querySelector('[role="dialog"] p.text-xl')!.textContent).toBe("Flag 1");
   });
 
   it("ignores the second tap of a double tap on Summary, when everything matches too", async () => {

@@ -37,6 +37,7 @@ import "@/app.css";
  *   scenario=day                 a resort day with something waiting on every page; stocktake: 100 items, no count
  *                                open; empty: no products
  *   theme=dark                   the dark theme
+ *   locale=ru                    the Stock words in another language
  * `window.stockFixture.as("buyer")` signs in someone else on the same database, starting on Today (or `href`).
  */
 const params = new URLSearchParams(location.search);
@@ -85,6 +86,8 @@ function AdminPage() {
 
 async function main() {
   const database = await openStockDatabase({ scenario }, start);
+  const locale = params.get("locale") ?? "en";
+  const words = locale === "en" ? commerce : (await import(`../../messages/commerce/${locale}.json`) as { default: typeof commerce }).default;
   const root = createRoot(document.getElementById("root")!);
   function show(person: StockPerson) {
     const email = STOCK_PEOPLE[person];
@@ -94,7 +97,7 @@ async function main() {
     sessionStorage.setItem(keys.session, database.branchId);
     localStorage.setItem(keys.device, database.branchId);
     root.render(
-      <IntlProvider key={person} locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerce }}>
+      <IntlProvider key={person} locale={locale} timeZone="Asia/Bangkok" messages={{ ...en, ...words }}>
         <div data-fixture-ready="" data-signed-in={person} className="contents">
           <AdminShell><AdminPage /></AdminShell>
         </div>

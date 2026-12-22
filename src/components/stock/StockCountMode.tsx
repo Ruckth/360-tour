@@ -26,7 +26,7 @@ import {
   STOCK_MAX_LINES,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { CheckingLines, OpenCountCallout, useFocusWhenChecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { formatNumber } from "@/shared/format";
@@ -93,7 +93,8 @@ export function StockCountMode({
   const defaultBlind = useMemo(() => openedItems.slice(0, STOCK_MAX_LINES).some((item) => item.needsRecount), [openedItems]);
 
   const [step, setStep] = useState<"counting" | "summary">("counting");
-  const [openedIndex, setIndex] = useState(0);
+  // Into the lines fixed at opening, so a line the lookup takes away doesn't change which item is on screen.
+  const [position, setPosition] = useState(0);
   const [blindCount, setBlindCount] = useState<boolean>(() => readBlindCountPref(defaultBlind, staffKey));
   const [reviewedByVariant, setReviewedByVariant] = useState<Record<string, { revision: number; onHand: number }>>(() =>
     Object.fromEntries(openedItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
@@ -101,8 +102,15 @@ export function StockCountMode({
   // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
   const [counts, setCounts] = useState<Record<string, string | null>>({});
   // Items an open round holds are left out before the count is cut to the lines one post takes.
-  const { round, checking, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => Boolean(counts[variantId]?.trim()));
-  const index = Math.max(0, Math.min(openedIndex, countableItems.length - 1));
+  const { round, held, lines, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  // A held line goes only while it is blank and off screen: the one on screen stays until it is left.
+  const countableItems = useMemo(
+    () => lines.filter((item, line) => !held.has(item.variantId) || line === position || Boolean(counts[item.variantId]?.trim())),
+    [lines, held, position, counts],
+  );
+  const index = Math.max(0, countableItems.indexOf(lines[position]));
+  /** `at` counts the lines there are now. */
+  const goTo = (at: number) => setPosition(lines.indexOf(countableItems[at]));
   const secondTap = useSecondTapGuard();
   const [reason, setReason] = useState("");
   // Items left (Next, Skip or leaving the field) since their last keystroke: a blind count shows the expected number for these only.
@@ -112,13 +120,12 @@ export function StockCountMode({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const currentItem = countableItems[index];
-  const holdFocus = useFocusWhenChecked(checking, () => inputRef.current);
 
   useEffect(() => {
     if (step === "counting") {
       inputRef.current?.focus();
     }
-  }, [step, index]);
+  }, [step, position]);
 
   const { enteredLines, invalidEntries } = useMemo(() => {
     const entered: { item: BalanceRow; variantId: Id<"productVariants">; quantity: number }[] = [];
@@ -185,7 +192,7 @@ export function StockCountMode({
   const submitLabel = enteredLines.length === 0 ? t("post")
     : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
     : varianceCount ? t("postMany", { count: enteredLines.length, changed: varianceCount }) : t("confirmMany", { count: enteredLines.length });
-  const skippedCount = Object.values(counts).filter((value) => value === null).length;
+  const skippedCount = countableItems.filter((item) => counts[item.variantId] === null).length;
   const unvisitedCount = Math.max(
     0,
     countableItems.length - enteredLines.length - invalidEntries.length - skippedCount,
@@ -235,7 +242,7 @@ export function StockCountMode({
     if (!validateCurrentDraft()) return;
     revealCurrent();
     if (index + 1 < countableItems.length) {
-      setIndex(index + 1);
+      goTo(index + 1);
     } else {
       showSummary();
     }
@@ -246,7 +253,7 @@ export function StockCountMode({
     if (!currentItem) return;
     setCounts((prev) => ({ ...prev, [currentItem.variantId]: null }));
     if (index + 1 < countableItems.length) {
-      setIndex(index + 1);
+      goTo(index + 1);
     } else {
       showSummary();
     }
@@ -367,7 +374,12 @@ export function StockCountMode({
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent
         showCloseButton={false}
-        onOpenAutoFocus={holdFocus}
+        // In the tap that opened it, or a phone's keyboard stays down.
+        onOpenAutoFocus={(event) => {
+          if (!inputRef.current) return;
+          event.preventDefault();
+          inputRef.current.focus();
+        }}
         className="fixed inset-0 top-0 left-0 z-50 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none max-md:inset-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
       >
         <DialogDescription className="sr-only">
@@ -437,8 +449,7 @@ export function StockCountMode({
         </div>
 
         {step === "counting" && currentItem && currentReviewed ? (
-          <div className={cn("relative flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6", checking && "invisible")}>
-            {checking ? <CheckingLines /> : null}
+          <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6">
             <div className="mx-auto grid w-full max-w-md gap-5">
               {round ? <OpenCountCallout round={round} items={inRound} /> : null}
               {moreWaiting}
@@ -519,7 +530,7 @@ export function StockCountMode({
                 disabled={index === 0}
                 onClick={() => {
                   setError("");
-                  setIndex((i) => Math.max(0, i - 1));
+                  goTo(index - 1);
                 }}
               >
                 <ArrowLeft aria-hidden className="size-4" />
@@ -570,7 +581,7 @@ export function StockCountMode({
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              setIndex(entry.itemIndex);
+                              goTo(entry.itemIndex);
                               setStep("counting");
                             }}
                           >
@@ -621,7 +632,7 @@ export function StockCountMode({
                             className="min-w-0 flex-1 text-left"
                             onClick={() => {
                               if (itemIdx >= 0) {
-                                setIndex(itemIdx);
+                                goTo(itemIdx);
                                 setStep("counting");
                               }
                             }}

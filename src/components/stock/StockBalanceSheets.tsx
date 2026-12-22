@@ -32,7 +32,7 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { CheckingLines, OpenCountCallout, useFocusWhenChecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -114,7 +114,17 @@ export function StockCountSheet({
     Object.fromEntries(openedItems.map((item) => [item.variantId, ""])),
   );
   // Items an open round holds are left out before the sheet is cut to the lines one post takes.
-  const { round, checking, inRound, countableItems, rest } = useQuickCountLines(branchId, openedItems, (variantId) => (counts[variantId] ?? "").trim() !== "");
+  const { round, held, lines, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  // The line whose field has the focus.
+  const [onLine, setOnLine] = useState<string | null>(null);
+  // The lookup's answer takes a held line off the sheet only while it is blank and nobody is on it. Nothing else takes
+  // one off, so no line goes as it is typed on or left.
+  const [answer, setAnswer] = useState(() => ({ held, gone: new Set<string>() }));
+  if (answer.held !== held) {
+    const goes = lines.filter(({ variantId }) => held.has(variantId) && variantId !== onLine && !(counts[variantId] ?? "").trim());
+    setAnswer({ held, gone: new Set(goes.map((item) => item.variantId)) });
+  }
+  const countableItems = useMemo(() => lines.filter((item) => !answer.gone.has(item.variantId)), [lines, answer]);
   const [reason, setReason] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const secondTap = useSecondTapGuard();
@@ -122,8 +132,6 @@ export function StockCountSheet({
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const firstField = () => document.getElementById(`count-qty-${countableItems[0]?.variantId}`);
-  const holdFocus = useFocusWhenChecked(checking, firstField);
 
   const dirty = Object.values(counts).some((val) => val.trim() !== "") || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
@@ -195,9 +203,12 @@ export function StockCountSheet({
   const submitLabel = !validLines ? t("post")
     : !allShown ? (only ? t("post") : t("postCounts", { count: validLines.length }))
     : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
-    : varianceCount ? t("postMany", { count: validLines.length, changed: varianceCount }) : t("confirmMany", { count: validLines.length });
+    : varianceCount ? t("postCounts", { count: validLines.length }) : t("confirmMany", { count: validLines.length });
   const summary = filledItems.length > 0 && blank.length > 0
-    ? t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length })
+    ? [
+      t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length }),
+      allShown && varianceCount > 0 ? t("differ", { changed: varianceCount }) : "",
+    ].filter(Boolean).join(" · ")
     : countableItems.length > 1
       ? allShown ? t("progress", { entered: enteredCount, total: countableItems.length, changed: varianceCount })
         : t("progressHidden", { entered: enteredCount, total: countableItems.length })
@@ -356,8 +367,7 @@ export function StockCountSheet({
       wide={useCompactGrid}
       onClose={requestClose}
       onOpenAutoFocus={(event) => {
-        if (holdFocus(event)) return;
-        const first = firstField();
+        const first = document.getElementById(`count-qty-${countableItems[0]?.variantId}`);
         if (!first) return;
         event.preventDefault();
         first.focus();
@@ -388,7 +398,8 @@ export function StockCountSheet({
       }
     >
       {/* Keeps the field focused through a tap on the post button, so nothing moves or changes under the finger. */}
-      <div className="contents" onMouseDown={keepFocusOnSubmit}>
+      {/* A touch screen's 44 px minimum would let the post button shrink under its own words. */}
+      <div className="contents [&_button[type=submit]]:min-w-fit" onMouseDown={keepFocusOnSubmit}>
         <SheetForm
           onSubmit={handleSubmit}
           onCancel={requestClose}
@@ -441,8 +452,6 @@ export function StockCountSheet({
 
           {countableItems.length > 0 ? (
             <>
-              <div className={cn("relative", checking && "invisible")}>
-              {checking ? <CheckingLines /> : null}
               {useCompactGrid ? (
                 <div className="overflow-hidden rounded-lg border border-border">
                   <table role="table" className="block w-full text-left text-sm sm:table">
@@ -504,7 +513,8 @@ export function StockCountSheet({
                                 aria-invalid={fieldError ? true : undefined}
                                 aria-describedby={fieldError ? errorId : undefined}
                                 onKeyDown={(event) => handleFieldKeyDown(idx, event)}
-                                onBlur={() => reveal([item.variantId])}
+                                onFocus={() => setOnLine(item.variantId)}
+                                onBlur={() => { setOnLine(null); reveal([item.variantId]); }}
                                 onChange={(event) => handleQtyChange(item.variantId, event.target.value)}
                               />
                             </td>
@@ -577,7 +587,8 @@ export function StockCountSheet({
                               onKeyDown={(event) => handleFieldKeyDown(idx, event)}
                               aria-invalid={fieldError ? true : undefined}
                               aria-describedby={fieldError ? errorId : undefined}
-                              onBlur={() => reveal([item.variantId])}
+                              onFocus={() => setOnLine(item.variantId)}
+                              onBlur={() => { setOnLine(null); reveal([item.variantId]); }}
                               onChange={(event) => handleQtyChange(item.variantId, event.target.value)}
                             />
                             <FieldError id={errorId}>{fieldError}</FieldError>
@@ -599,7 +610,6 @@ export function StockCountSheet({
                   })}
                 </ul>
               )}
-              </div>
 
               {showReason ? (
                 <ReasonField

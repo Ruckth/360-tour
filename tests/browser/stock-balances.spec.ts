@@ -130,7 +130,8 @@ test("a receiver posts the two they counted, and the others stay flagged", async
   await sheet.getByRole("button", { name: "Shelf recount" }).tap();
   // Past the half second in which a second tap is ignored once a difference shows.
   await page.waitForTimeout(600);
-  await sheet.getByRole("button", { name: "Post 2 counts · 2 differ" }).tap();
+  await expect(sheet.getByText("2 not counted stay flagged · 2 differ")).toBeVisible();
+  await sheet.getByRole("button", { name: "Post 2 counts", exact: true }).tap();
   await expect(toast(page)).toContainText("2 items counted");
   await expect(page.getByRole("tab", { name: "Needs recount 2" })).toBeVisible();
 });

@@ -155,48 +155,168 @@ async function countThree(page: Page) {
   return page.getByRole("dialog", { name: /^Count stock/ });
 }
 
-test("nobody can type in the count sheet before the open-count lookup answers", async ({ page }) => {
+/** The page's fixture database, so a test can act as the lead while the person counts. Call before `open`. */
+function database(page: Page) {
+  let session = "";
+  page.on("request", (request) => {
+    if (request.url().endsWith("/__checkout-fixture")) session ||= (request.postDataJSON() as { session?: string }).session ?? "";
+  });
+  const call = async (method: string, ...args: unknown[]) => {
+    const response = await page.request.post(new URL("/__checkout-fixture", page.url()).href, { data: { kind: "call", session, method, args } });
+    if (!response.ok()) throw new Error(`${method}: ${await response.text()}`);
+    return ((await response.json()) as { value: unknown }).value;
+  };
+  return {
+    /** A lead cancels the branch's open round and starts one for the items of these count fields. */
+    async holdInRound(...fieldIds: string[]) {
+      const { branchId } = await call("branches") as { branchId: string };
+      const { page: rounds } = await call("readFixtureQuery", "lead", "commerce/stockCount:listCounts", {
+        branchId, paginationOpts: { numItems: 10, cursor: null },
+      }) as { page: { _id: string; state: string }[] };
+      const sessionId = rounds.find((round) => round.state !== "posted" && round.state !== "cancelled")!._id;
+      await call("runFixtureMutation", "lead", "commerce/stockCount:cancelCount", { branchId, sessionId, reason: "Counting these instead" });
+      await call("settle");
+      await call("runFixtureMutation", "lead", "commerce/stockCount:startCount", {
+        branchId, operationKey: "count-focus-round", scope: { kind: "items", variantIds: fieldIds.map((id) => id.slice("count-qty-".length)) },
+      });
+      await call("settle");
+    },
+  };
+}
+
+const fieldIds = (fields: Locator) => fields.evaluateAll((nodes) => nodes.map((node) => node.id));
+
+/** The fixture answers a refusal with a 500, which the browser logs. */
+function refusalExpected() {
+  const logged = errors.filter((message) => message.includes("status of 500"));
+  expect(logged).toHaveLength(1);
+  errors.splice(errors.indexOf(logged[0]), 1);
+}
+
+/** The post is refused by name for the held line; with that line emptied, the rest goes. */
+async function postPastTheHeldLine(page: Page, sheet: Locator, held: Locator, name: string) {
+  await sheet.getByRole("button", { name: "Shelf recount" }).tap();
+  await page.waitForTimeout(600);
+  await sheet.locator('button[type="submit"]').tap();
+  await expect(sheet.getByRole("alert").filter({ hasText: "is in the open count" })).toContainText(name);
+  refusalExpected();
+  await held.tap();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(held).toBeFocused();
+  await page.waitForTimeout(600);
+  await sheet.locator('button[type="submit"]').tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("toast").filter({ hasText: " → " }).first()).toBeVisible();
+}
+
+test("typing through the lookup's answer in the count sheet keeps every digit on its line", async ({ page }) => {
   const lookup = await holdLookup(page);
+  const server = database(page);
   await open(page, "/admin/stock/balances?view=recount");
   const sheet = await countThree(page);
   const fields = sheet.locator("[id^=count-qty-]");
-  await expect(sheet.getByRole("status").filter({ hasText: "Checking open counts" })).toBeVisible();
-  await expect(fields.first()).toBeHidden();
-  const before = await sheet.locator("ul").boundingBox();
-  await page.keyboard.type("7");
-  lookup.answer();
+  // At once, with the lookup still out.
   await expect(fields.first()).toBeFocused();
-  await expect(sheet.getByText("Checking open counts")).toHaveCount(0);
-  expect((await sheet.locator("ul").boundingBox())!.height).toBe(before!.height);
-  for (const i of [0, 1, 2]) await expect(fields.nth(i)).toHaveValue("");
+  const [first, second, third] = await fieldIds(fields);
+  const name = (await sheet.locator("ul > li p").first().textContent())!;
+  await server.holdInRound(first, second);
+  await page.keyboard.type("12");
+  const typing = page.keyboard.type("3456", { delay: 120 });
+  await page.waitForTimeout(150);
+  lookup.answer();
+  await typing;
+  await expect(sheet.getByRole("status").filter({ hasText: "In the open count" })).toContainText(name);
+  await expect(fields.first()).toBeFocused();
+  await expect(fields.first()).toHaveValue("123456");
+  // The other held line was blank and nobody was on it.
+  await expect.poll(() => fieldIds(fields)).toEqual([first, third]);
+  await tapAndType(page, fields.nth(1), "5");
+  await expect(fields.first()).toHaveValue("123456");
+  await postPastTheHeldLine(page, sheet, fields.first(), name);
 });
 
-test("the focus stays where the person put it while the lookup was out", async ({ page }) => {
+test("a focused, untouched held line stays in the count sheet when the lookup answers", async ({ page }) => {
   const lookup = await holdLookup(page);
+  const server = database(page);
   await open(page, "/admin/stock/balances?view=recount");
   const sheet = await countThree(page);
-  const blind = sheet.getByRole("button", { name: "Blind count" });
-  await blind.focus();
+  const fields = sheet.locator("[id^=count-qty-]");
+  await expect(fields.first()).toBeFocused();
+  const [first, second, third] = await fieldIds(fields);
+  await server.holdInRound(first, second);
+  await fields.nth(1).tap();
   lookup.answer();
-  await expect(sheet.locator("[id^=count-qty-]").first()).toBeVisible();
-  await expect(blind).toBeFocused();
+  await expect.poll(() => fieldIds(fields)).toEqual([second, third]);
+  await expect(fields.first()).toBeFocused();
+  await page.keyboard.type("4");
+  await expect(fields.first()).toHaveValue("4");
+  await expect(fields.nth(1)).toHaveValue("");
+  await tapAndType(page, fields.nth(1), "5");
+  await postPastTheHeldLine(page, sheet, fields.first(), (await sheet.locator("ul > li p").first().textContent())!);
 });
 
-test("nobody can type in Count mode before the open-count lookup answers", async ({ page }) => {
+test("typing through the lookup's answer in Count mode keeps every digit on its item", async ({ page }) => {
   const lookup = await holdLookup(page);
+  const server = database(page);
   await open(page, "/admin/stock/balances?view=recount");
+  // The sheet tells which items these are.
+  const sheet = await countThree(page);
+  const [first, second] = await fieldIds(sheet.locator("[id^=count-qty-]"));
+  await sheet.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("button", { name: "Count mode" }).tap();
+  const mode = page.getByRole("dialog", { name: /^Count mode|^Count summary/ });
+  const field = mode.locator("#count-mode-input");
+  await expect(field).toBeFocused();
+  const item = mode.locator("p.text-xl");
+  const name = (await item.textContent())!;
+  const total = Number((await mode.getByRole("heading").textContent())!.split(" of ")[1]);
+  await server.holdInRound(first, second);
+  await page.keyboard.type("12");
+  const typing = page.keyboard.type("3456", { delay: 120 });
+  await page.waitForTimeout(150);
+  lookup.answer();
+  await typing;
+  await expect(mode.getByRole("heading")).toHaveText(`Count mode · 1 of ${total - 1}`);
+  await expect(item).toHaveText(name);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("123456");
+  await mode.getByRole("button", { name: "Next" }).tap();
+  await expect(item).not.toHaveText(name);
+  await page.keyboard.type("7");
+  await mode.getByRole("button", { name: "Back" }).tap();
+  await expect(field).toHaveValue("123456");
+  await mode.getByRole("button", { name: "Review (2)" }).tap();
+  await mode.getByRole("button", { name: "Shelf recount" }).tap();
+  await page.waitForTimeout(600);
+  await mode.locator('button[type="submit"]').tap();
+  await expect(mode.getByRole("alert").filter({ hasText: "is in the open count" })).toContainText(name);
+  refusalExpected();
+});
+
+test("a held item on screen in Count mode stays until it is left", async ({ page }) => {
+  const lookup = await holdLookup(page);
+  const server = database(page);
+  await open(page, "/admin/stock/balances?view=recount");
+  const sheet = await countThree(page);
+  const [first] = await fieldIds(sheet.locator("[id^=count-qty-]"));
+  await sheet.getByRole("button", { name: "Cancel" }).tap();
   await page.getByRole("button", { name: "Count mode" }).tap();
   const mode = page.getByRole("dialog", { name: /^Count mode/ });
   const field = mode.locator("#count-mode-input");
-  await expect(mode.getByRole("status").filter({ hasText: "Checking open counts" })).toBeVisible();
-  await expect(field).toBeHidden();
-  await expect(mode.getByRole("button", { name: "Skip" })).toBeHidden();
-  await page.keyboard.type("7");
-  lookup.answer();
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue("");
-  await page.keyboard.type("1");
-  await expect(field).toHaveValue("1");
+  const item = mode.locator("p.text-xl");
+  const name = (await item.textContent())!;
+  const total = Number((await mode.getByRole("heading").textContent())!.split(" of ")[1]);
+  await server.holdInRound(first);
+  lookup.answer();
+  await expect(mode.getByRole("status").filter({ hasText: "In the open count" })).toContainText(name);
+  await expect(item).toHaveText(name);
+  await expect(field).toBeFocused();
+  await mode.getByRole("button", { name: "Next" }).tap();
+  await expect(mode.getByRole("heading")).toHaveText(`Count mode · 1 of ${total - 1}`);
+  await expect(item).not.toHaveText(name);
+  await expect(mode.getByRole("button", { name: "Back" })).toBeDisabled();
 });
 
 test("the recount link waits for the lookup once, and the sheet opens with its lines", async ({ page }) => {
@@ -237,3 +357,35 @@ for (const width of [320, 360, 390]) {
     expect(row.after).toEqual(row.before);
   });
 }
+
+/** Whether all of a button's words are inside it. */
+const readable = (button: Locator) => button.evaluate((node) => {
+  const words = document.createRange();
+  words.selectNodeContents(node);
+  const text = words.getBoundingClientRect(), box = node.getBoundingClientRect();
+  return text.left >= box.left && text.right <= box.right && box.left >= 0 && box.right <= window.innerWidth;
+});
+
+test("the count sheet's post button reads in full at 390 px in every language", async ({ page }) => {
+  test.setTimeout(90_000);
+  const clipped: string[] = [];
+  for (const locale of ["de", "en", "es", "fr", "hi", "it", "ja", "ko", "ru", "th", "zh-CN"]) {
+    await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/stock/balances?view=recount&job=count", as: "receiver", locale })}`);
+    await page.locator("[data-signed-in=receiver]").waitFor();
+    const sheet = page.locator("[role=dialog]").filter({ has: page.locator("[id^=count-qty-]") });
+    const fields = sheet.locator("[id^=count-qty-]");
+    const submit = sheet.locator('button[type="submit"]');
+    await expect(fields.first()).toBeFocused();
+    const check = async (state: string) => {
+      await page.keyboard.press("Tab");
+      if (!await readable(submit)) clipped.push(`${locale} ${state}: ${await submit.textContent()}`);
+    };
+    for (const i of [0, 1, 2]) await fields.nth(i).fill("999");
+    await fields.nth(2).focus();
+    await check("three of several differ");
+    for (let i = 3; i < await fields.count(); i++) await fields.nth(i).fill("999");
+    await fields.last().focus();
+    await check("all differ");
+  }
+  expect(clipped).toEqual([]);
+});
