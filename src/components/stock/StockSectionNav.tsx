@@ -10,6 +10,7 @@ import { StockModeChip } from "./StockModeChip";
 import { StockGoLiveEntry } from "./StockGoLive";
 import { StockKeyGuard } from "./scan/StockKeyGuard";
 import { cameraScanFormats } from "./scan/camera-support";
+import { useScanTarget } from "./scan/use-scan-target";
 import { setBarcodeQuantityLine } from "./stock-format";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
 
@@ -29,6 +30,8 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
   // The quantity rule is shared and has no language of its own.
   const looksLikeBarcode = useTranslations("Commerce.stock.scan")("looksLikeBarcode");
   useLayoutEffect(() => setBarcodeQuantityLine(looksLikeBarcode), [looksLikeBarcode]);
+  // Listens on every Stock page, so a scan into a number box is taken out even where nothing looks codes up.
+  useScanTarget({});
   // Asked early, so a camera button doesn't turn up late in a sheet's Tab order.
   useEffect(() => { void cameraScanFormats(); }, []);
 

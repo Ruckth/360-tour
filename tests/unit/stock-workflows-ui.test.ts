@@ -654,6 +654,23 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).not.toContain("Should hide");
   });
 
+  it("StockSectionShell takes a scan out of a quantity box on any Stock page, one with no scan target included", async () => {
+    mockNav.segment = "expansion";
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, createElement("input", { id: "shell-qty", inputMode: "numeric", defaultValue: "4" })))));
+    const box = document.getElementById("shell-qty") as HTMLInputElement;
+    await act(async () => box.focus());
+    let clock = 90_000;
+    for (const key of [..."8850000000024", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += 10) });
+      await act(async () => {
+        box.dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(box, box.value + key);
+      });
+    }
+    expect(box.value).toBe("4");
+  });
+
   it("routes tracked item Count and Adjust to the branch-authorized lot item", async () => {
     const balance = {
       variantId: "var_1",
