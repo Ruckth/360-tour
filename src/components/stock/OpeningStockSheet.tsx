@@ -421,6 +421,7 @@ export function OpeningStockSheet({
                     aria-describedby={singleErr.lotExpiry ? "opening-expiry-error" : undefined}
                     onValueChange={(val) => patchDraft(singleItem.variantId, { lotExpiry: val }, "lotExpiry")}
                     clearable
+                    yearSelect
                     placeholder="Select expiry date"
                   />
                   <FieldError id="opening-expiry-error">{singleErr.lotExpiry}</FieldError>
@@ -619,6 +620,7 @@ export function OpeningStockSheet({
                               value={draft.lotExpiry}
                               onValueChange={(val) => patchDraft(row.variantId, { lotExpiry: val }, "lotExpiry")}
                               clearable
+                              yearSelect
                               placeholder="Expiry date"
                             />
                             <FieldError id={`opening-expiry-err-${row.variantId}`}>{rowErr.lotExpiry}</FieldError>

@@ -1323,6 +1323,16 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(list).toMatchObject({ looking: false, paused: false });
   });
 
+  it.each([1, 2])("gives the expiry calendar of opening stock a year list, with %i lot-tracked item(s)", async (count) => {
+    const items = Array.from({ length: count }, (_, i) => makeRow({ variantId: `lot_${i}` as Id<"productVariants">, lotTracked: true, hasBalance: false, onHand: 0 }));
+    await act(async () => root.render(wrap(createElement(OpeningStockSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    await act(async () => document.querySelector<HTMLButtonElement>('button[id^="opening-expiry"]')!.click());
+    // An expiry date can be years away.
+    expect(document.querySelector('select[aria-label="year"]')).not.toBeNull();
+  });
+
   it("renders OpeningStockSheet single dialog with 0→16 preview + unit cost and bulk multi-line post (S19, S20)", async () => {
     const postOp = getMutationSpy(api.commerce.stock.postOperation).mockResolvedValue("op_open");
     const item1 = makeRow({ variantId: "var_a" as Id<"productVariants">, productName: "Item A", hasBalance: false, onHand: 0 });
