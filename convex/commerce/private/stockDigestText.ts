@@ -4,7 +4,7 @@ import type { Infer } from 'convex/values';
 import { escapeHtml } from '../../lib/email';
 import { formatStockQuantity } from '../../shared/commerce/stock';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../shared/lineQuota';
-import { itemLotsHref, lowStockHref, purchaseStartHref, stockExpiryHref, type PurchaseAct } from '../../shared/commerce/stockLinks';
+import { itemLotsHref, branchLowStockHref, purchaseStartHref, stockExpiryHref, type PurchaseAct } from '../../shared/commerce/stockLinks';
 import { DAY_MS, resortDateLabel, resortTodayIso } from '../../shared/time';
 import type { stockDigestItem, stockDigestSection } from '../stockCoreTables';
 
@@ -68,7 +68,7 @@ function itemDetail(key: SectionKey, item: DigestItem, day: string) {
 
 /** The filtered view a section opens. Placeholder lots sit in Lots' Expired tab. */
 function sectionHref(key: SectionKey, branchId: string) {
-  if (key === 'out' || key === 'low') return lowStockHref(branchId);
+  if (key === 'out' || key === 'low') return branchLowStockHref(branchId);
   return stockExpiryHref(key === 'expiring' ? 'week' : 'expired', branchId);
 }
 

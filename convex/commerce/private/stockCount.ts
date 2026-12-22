@@ -8,7 +8,7 @@ import { budgetPage, reserveWrites } from '../../lib/readBudget';
 import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS, COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
-import { activeAtBranch, activeLeads, readStockAccess } from './stockAccess';
+import { activeAtBranch, activeLeads, readStockAccess, requireStockAccess } from './stockAccess';
 import { expansionError, readBinPositions, readsTracking, stockItemLabel, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
@@ -584,7 +584,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     const revision = line.revision + 1;
     reserveWrites(ctx, 2);
     await ctx.db.patch(line._id, {
-      status: 'counted', countedQty, countedAt: now, countedByLabel: actor.email, systemAtCount, diff, changed, overRule, revision,
+      status: 'counted', countedQty, countedAt: now, countedFrom: add && line.status === 'counted' ? line.countedFrom : now, countedByLabel: actor.email, systemAtCount, diff, changed, overRule, revision,
       reasonCode: undefined, note: undefined, newStockPending: undefined,
     });
     await ctx.db.insert('stockCountEntries', {
@@ -827,10 +827,33 @@ export async function refuseItemsInOpenCount(ctx: QueryCtx, branchId: Id<'branch
   if (session) await refuseItemsInRound(ctx, session, variantIds);
 }
 
+/**
+ * Which of these items the branch's open round holds, so the quick count can say so before staff type
+ * (`refuseItemsInOpenCount` refuses them when they post). Null when it holds none. Receivers only, as the quick count.
+ */
+export async function readItemsInOpenCount(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, variantIds: Id<'productVariants'>[]) {
+  await requireStockAccess(ctx, actor, branchId, 'receiver');
+  if (variantIds.length > STOCK_LINE_LIMIT) stockError('INVALID_STOCK_LINES', 'Choose at most 50 different stock items.');
+  const session = await readOpenCount(ctx, branchId);
+  if (!session) return null;
+  const held = await Promise.all([...new Set(variantIds)].map(async id => (await roundHoldsItem(ctx, session, id)) ? [id] : []));
+  const inRound = held.flat();
+  return inRound.length ? { sessionId: session._id, scopeLabel: await countScopeLabel(ctx, session), variantIds: inRound } : null;
+}
+
+const openRounds = (ctx: QueryCtx) => stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_open', q => q.eq('open', true)).take(MAX_OPEN_ROUNDS));
+
+/** Whether any branch's open round holds one of these items, on the same test as the quick count's. */
+export async function anyOpenCountHolds(ctx: QueryCtx, variantIds: Id<'productVariants'>[]) {
+  for (const session of await openRounds(ctx)) {
+    for (const variantId of variantIds) if (await roundHoldsItem(ctx, session, variantId)) return true;
+  }
+  return false;
+}
+
 /** Lot tracking changes an item at every branch, so it waits for every open round that holds the item. */
 export async function refuseItemInAnyOpenCount(ctx: QueryCtx, variantId: Id<'productVariants'>) {
-  const sessions = await stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_open', q => q.eq('open', true)).take(MAX_OPEN_ROUNDS));
-  for (const session of sessions) await refuseItemsInRound(ctx, session, [variantId]);
+  for (const session of await openRounds(ctx)) await refuseItemsInRound(ctx, session, [variantId]);
 }
 
 // ── Pause sales ───────────────────────────────────────────────────────────

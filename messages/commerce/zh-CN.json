@@ -946,6 +946,31 @@
       "tillRetired": "已停用收银台"
     },
     "stock": {
+      "undo": {
+        "action": "撤销",
+        "alreadyCorrected": "此记录已更正，未过账任何内容。",
+        "notUndoable": "无法在此撤销。请在“动态”中打开。",
+        "changed": "库存刚刚发生变化，未撤销任何内容。请重试。",
+        "changedSince": "此后有人修改过，未撤销任何内容。",
+        "notAllowed": "只有此门店的库存主管可以撤销。",
+        "failed": "无法确认是否已撤销。请重试。"
+      },
+      "today": {
+        "recount": "{count, plural, other {{total} 件商品待复盘}}",
+        "expiredLots": "{count, plural, other {{total} 个过期批次待检查}}",
+        "lowStock": "{count, plural, other {{total} 件商品库存不足}}",
+        "deliveriesDue": "{count, plural, other {{total} 批到货到期}}",
+        "transfersArriving": "{count, plural, other {{total} 笔调拨即将到达}}",
+        "requestsToApprove": "{count, plural, other {{total} 份申请待批准}}",
+        "requestsToOrder": "{count, plural, other {{total} 份已批准申请待下单}}",
+        "heldDeliveries": "{total} 项暂扣货物待处理",
+        "countsToReview": "{count, plural, other {{total} 次盘点待审核}}",
+        "label": "库存待办",
+        "lowStockUnknown": "查看库存不足商品",
+        "deliveriesDueTheirs": "{count, plural, other {{total} 批到货到期（需由他人收货）}}",
+        "more": "+{count} 项",
+        "moreLabel": "{count, plural, other {还有 {count} 项库存待办}}"
+      },
       "states": {
         "needsRecount": "需复盘"
       },
@@ -957,6 +982,9 @@
         "cardReceiver": "这些不能出售。库存主管会报废或更正日期。请先把它们从货架上拿下。",
         "review": "{count, plural, other {检查 # 个批次}}",
         "more": "仅显示前 50 个批次。处理完这些后会显示其余批次。",
+        "moreRows": "另有 {count} 个",
+        "showLots": "{count, plural, other {查看 # 个批次}}",
+        "showLess": "收起",
         "tableLabel": "已过期批次",
         "item": "商品",
         "lot": "批次",
@@ -986,15 +1014,16 @@
         "writeOff": "{count, plural, other {报废 # 个批次}} · {units, plural, other {# 件}}",
         "nothingWritable": "目前这里没有可报废的商品。",
         "tickLots": "勾选要报废的批次",
-        "confirmTitle": "{units, plural, other {报废 # 件？}}",
+        "confirmTitle": "报废 {count, plural, other {# 个批次}}中的 {units, plural, other {# 件}}？",
         "confirmLead": "它们将以“过期”为原因出库。没找到的件数按丢失出库。",
         "confirmTypedWrong": "{code} 看起来输错了。报废前请核对包装。",
         "undoHint": "弄错了？主管可以在“动态”中撤销报废。",
         "back": "返回",
-        "confirm": "{units, plural, other {报废 # 件}}",
+        "confirm": "报废 {count, plural, other {# 个批次}}中的 {units, plural, other {# 件}}",
         "saving": "正在报废…",
         "doneTitle": "{count, plural, other {已报废 # 个批次}} · {units, plural, other {# 件}}",
         "skipped": "{units, plural, other {# 件已预留或在货位中的商品仍在库存中。}}",
+        "stays": "留在库存",
         "nothingLeft": "没有需要检查的了",
         "nothingLeftBody": "{branch} 没有其他过期批次。",
         "emptyTitle": "没有过期商品",
@@ -1132,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "此批次将在 {count, plural, other {# 天}}后过期。请核对包装盒上的日期。如果无误，仍可收货。",
           "alreadyExpired": "此批次已经过期。请核对包装盒上的日期。"
+        },
+        "off": {
+          "action": "报损",
+          "submit": "{units, plural, other {报废 # 件}}",
+          "title": "报损批次 {code}",
+          "free": "{count, plural, other {可报损 # 件}}",
+          "quantity": "报损数量",
+          "range": "请输入 1 到 {max} 之间的整数。",
+          "heldStay": "已预留和已入库位的商品仍留在库存中。",
+          "pickReason": "请选择原因。",
+          "changed": "您查看期间该批次已发生变化。",
+          "failed": "无法确认报损。请重试。",
+          "done": "{units, plural, other {{code} 已报损 # 件}}",
+          "leadCounts": "批次由库存主管盘点和调整。如果数字不对，请告诉主管。",
+          "dateFixed": "日期已修正 · {code}"
+        },
+        "find": {
+          "label": "按批号查找批次",
+          "none": "本门店没有以“{code}”开头的批次。请检查大小写。",
+          "more": "还有更多匹配的批次。请输入更完整的批号。",
+          "tooMany": "以“{code}”开头的批次过多，无法全部查找。请输入更完整的批号，或在下方选择商品。"
         }
       },
       "mode": {
@@ -1288,6 +1338,7 @@
         },
         "list": {
           "title": "盘点",
+          "about": "关于盘点",
           "description": "盘点整个门店、商品清单、一个库位或一个分类。库存只在库存负责人批准后才会变化。",
           "start": "开始盘点",
           "loading": "正在加载盘点",
@@ -1365,6 +1416,7 @@
           "viewOnly": "你可以查看这次盘点。由库存负责人和收货人员盘点。",
           "empty": "这里没有商品。",
           "loadMore": "加载更多商品",
+          "loadFailed": "无法加载更多商品。您输入的内容已保留。",
           "countedAt": "盘点于 {time}",
           "preparingTitle": "正在准备盘点",
           "preparing": "正在列出要盘点的商品：目前 {count} 个。准备好后会自动打开，你可以离开此页面。",
@@ -1383,6 +1435,11 @@
           "label": "{name} 的盘点数",
           "less": "{name} 减一",
           "more": "{name} 加一",
+          "next": "下一个",
+          "done": "完成",
+          "loading": "加载中…",
+          "waiting": "正在加载下一批商品…",
+          "notLoaded": "下一批商品尚未加载。",
           "whole": "请输入 0 或以上的整数。",
           "tooLarge": "数字太大。",
           "invalidCount": "有 {count} 个数量未保存。请修正框中的数字。",
@@ -1582,14 +1639,14 @@
           "noChanges": "所有已盘行都与系统一致。批准不会改变库存。",
           "loadMore": "加载更多行",
           "salesLink": "查看盘点期间的销售",
-          "colRecount": "复盘",
+          "colSelect": "选择",
           "colItem": "商品",
           "colSystem": "盘点时系统数",
           "colCounted": "盘点数",
           "colDiff": "差异",
           "colBy": "盘点人",
           "colReason": "原因",
-          "pick": "退回 {name} 复盘",
+          "select": "选择 {name}",
           "lot": "批次 {code}",
           "foundLot": "新发现批次 {code}",
           "overRuleTag": "超出规则",
@@ -1605,8 +1662,17 @@
           "noteLabel": "{name} 的备注",
           "saveNote": "保存备注",
           "sendBack": "退回 {count, plural, other {# 行}}复盘",
-          "untickFirst": "请先退回已勾选的行，或取消勾选。",
+          "untickFirst": "请为已选的行选择原因、退回复盘，或取消勾选。",
           "reasonsMissing": "批准前请为 {count, plural, other {# 行}}选择原因。",
+          "jumpMissing": "{count} 行缺原因",
+          "bulkMissing": "为 {count, plural, other {# 行}}无原因的记录统一选择原因",
+          "bulkSelected": "为已选的 {count, plural, other {# 行}}统一选择原因",
+          "bulkReplaces": "{total} 项中有 {count} 项已有原因，将被替换",
+          "bulkAll": "全部 {count}",
+          "bulkOpen": "选择原因",
+          "bulkSaved": "已为 {count, plural, other {# 行}}保存原因。",
+          "bulkNone": "这些行都不需要原因。",
+          "bulkRefused": "期间有 {count, plural, other {# 行}}发生变化。请检查后再选择原因。",
           "waitingRecount": "复盘结果回来后可再次批准。",
           "approve": "批准并调整库存",
           "approveSelf": "自行批准",
@@ -1750,7 +1816,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, other {# 次盘点}}等待你批准",
-          "approve": "{kind} · {time} 提交。请查看差异，然后批准或退回行。",
+          "approve": "{kind} · {time} 提交",
           "review": "审核",
           "recountTitle": "需要你复盘",
           "recount": "{kind}：有 {count, plural, other {# 行}}退回给你重新盘点。",
@@ -1859,7 +1925,8 @@
           "belowZeroInfo": "已售出或使用的数量超过库存记录的商品。其成本将取自下一次到货。",
           "aboutValue": "关于库存价值",
           "aboutNeedsCost": "关于需要成本的商品",
-          "aboutBelowZero": "关于库存为负的商品"
+          "aboutBelowZero": "关于库存为负的商品",
+          "valueSoFar": "目前已计算的库存价值"
         },
         "partial": {
           "title": "合计不完整",
@@ -1896,7 +1963,7 @@
           }
         },
         "needsCost": {
-          "intro": "成本为估算或缺失的库存单位；在加权平均法下，还包括已用完或已退回但仍计入平均值的估算。请录入其实际成本；已售出的单位保持出库时的成本。",
+          "intro": "录入这些库存单位的成本。已售出的保留原成本。",
           "loading": "正在加载待录入的成本",
           "moreOnPage": "本页没有需要录入的项目。请加载更多继续查找。",
           "allDone": "库存中的每个单位都有成本。",
@@ -1921,7 +1988,9 @@
             "supplier_return": "退供应商",
             "transfer_out": "调出",
             "transfer_in": "调入"
-          }
+          },
+          "aboutIntro": "关于待录入的成本",
+          "introInfo": "成本为估算或缺失的库存单位。在加权平均法下，还包括已用完或已退回但仍计入平均值的估算。"
         },
         "sheet": {
           "title": "录入成本",
@@ -1956,7 +2025,18 @@
           "alreadyEntered": "该成本已录入，列表已更新。",
           "saved": "已为 {item} 的 {quantity} 录入成本。",
           "reasonChips": "常用原因",
-          "close": "关闭"
+          "close": "关闭",
+          "submitCost": "保存 {cost}",
+          "submitNext": "保存 {cost} 并继续",
+          "submitNextEmpty": "保存并继续",
+          "loadingNext": "正在加载下一个商品…",
+          "skipped": "{count, plural, other {已跳过 # 行：成本已录入。}}"
+        },
+        "figures": {
+          "incomplete": "尚未完整",
+          "notFinal": "非最终值，部分成本缺失或为估算",
+          "loadFailed": "无法加载",
+          "reload": "请刷新页面后重试。"
         }
       },
       "costQuality": {
@@ -1974,8 +2054,8 @@
         },
         "aboutReport": "关于毛利",
         "toDate": "{date}（截至今天）",
-        "intro": "仅本门店的零售：收银时售出的商品，不含服务、套餐和挂房账。收入为折扣后、不含增值税的金额。退货计入退货当月。",
-        "introAll": "所有门店的零售（每件商品各门店合计）：收银时售出的商品，不含服务、套餐和挂房账。收入为折扣后、不含增值税的金额。退货计入退货当月。",
+        "intro": "收银商品销售额，不含增值税，已扣除折扣和退货。",
+        "introAll": "所有门店的收银商品销售额，不含增值税，已扣除折扣和退货。",
         "loading": "正在加载毛利",
         "notStarted": "开始库存计价后即可查看毛利。",
         "revenue": "收入",
@@ -2018,7 +2098,7 @@
       "losses": {
         "month": "月份",
         "aboutReport": "关于损耗",
-        "intro": "按原因列出报废、下调、盘亏和运输途中丢失的库存。找回的库存（盘盈或加回）单独显示，净损耗为损耗减去找回。销售、服务耗用和退给供应商不算损耗。",
+        "intro": "按原因列出报废、短缺和调整。净损耗 = 损耗 − 找回。",
         "loading": "正在加载损耗",
         "notStarted": "开始库存计价后即可查看损耗。",
         "lost": "损耗",
@@ -2125,6 +2205,338 @@
       "words": {
         "unit": "{count, plural, other {件}}",
         "per": "每{unit} {price}"
+      },
+      "purchasing": {
+        "items": "{count, plural, other {# 种商品}}",
+        "actions": "操作",
+        "dueFilter": "到货到期",
+        "opening": "正在打开你的工作",
+        "receive": {
+          "action": "收货",
+          "actionFor": "收货 {reference}",
+          "lead": "接收的数量会入库。其余仍为待收或暂扣。",
+          "loading": "正在加载订单",
+          "filledIn": "已填入仍待收的数量。请清点货物并修改不一致的地方。",
+          "clear": "全部清空",
+          "submit": "收货 {quantity}",
+          "submitNone": "登记收货",
+          "held": "{count, plural, other {# 件为采购暂扣}}",
+          "busy": "库存正在进行其他更新。你填写的内容已保留。请重试：不会重复入账。",
+          "selfReceipt": "此订单由你下达，因此须由另一位收货人登记收货。",
+          "done": "已按 {reference} 收货 {quantity}。",
+          "doneNone": "已登记 {reference} 的收货。没有货物入库。"
+        },
+        "request": {
+          "submit": "提交申请",
+          "saveDraft": "保存草稿",
+          "submitted": "申请已提交，等待批准。"
+        },
+        "approve": {
+          "action": "批准",
+          "actionFor": "批准 {reference}",
+          "askedBy": "申请人：{name}。",
+          "askedByFor": "申请人：{name}，需要日期：{date}。",
+          "someoneElse": "你的申请须由其他人批准。",
+          "done": "已批准 {reference}。",
+          "gone": "{reference} 已不在等待批准。"
+        },
+        "order": {
+          "create": "创建订单",
+          "createFor": "从 {reference} 创建订单",
+          "nothingLeft": "{reference} 已没有需要下单的商品。",
+          "lead": "下达后计入在途数量。",
+          "issue": "下达订单",
+          "sendForApproval": "提交批准",
+          "saveDraft": "保存草稿",
+          "lastSupplier": "这些商品上次的供应商。",
+          "severalSuppliers": "这些商品上次来自 {suppliers}。请选择一家。",
+          "lastPrice": "上次价格 {price}",
+          "lastPriceFrom": "上次价格 {price}，来自 {supplier}",
+          "priceNeeded": "请输入价格，或勾选“价格待确认”。",
+          "overLimit": "超过本店直接下单限额 {limit}。订单下达前须由另一位批准人批准。",
+          "unpricedLimit": "本店超过 {limit} 的订单须由另一位批准人批准，而此订单有一行没有价格。",
+          "savedTitle": "草稿 {reference} 已保存",
+          "savedBody": "订单尚未下达。重试会使用此草稿，因此不会产生第二张订单。",
+          "openDraft": "打开草稿",
+          "savedNotIssued": "草稿已保存，但订单未下达：{reason}",
+          "issued": "订单已下达。现在可以打印或分享给供应商。",
+          "sentForApproval": "订单已发给另一位批准人。尚未下达。",
+          "amendLead": "修改待收数量、成本或日期，或添加行（新修订版）。",
+          "value": "已收部分按收货成本计算，待收部分按今天的价格计算。",
+          "valueMore": "更正会按该次收货的成本扣减金额。退货给供应商不会改变已收金额。",
+          "valueAbout": "关于订单金额",
+          "priceTbc": "价格待确认"
+        },
+        "receipt": {
+          "correctOrReturn": "更正数量：登记有误（重新变为待收）。退货：货物已退回。"
+        },
+        "held": {
+          "accept": "接收",
+          "acceptFor": "接收 {item}",
+          "acceptTitle": "接收暂扣货物",
+          "submit": "接收 {quantity}",
+          "submitNone": "接收",
+          "extra": "接收多出部分",
+          "extraFor": "接收 {item} 的多出部分",
+          "extraTitle": "接收多出的数量",
+          "extraLead": "{item} · 超出订单暂扣 {quantity}",
+          "loading": "正在检查订单",
+          "gone": "这些暂扣货物已处理完毕。",
+          "more": "{item} 的更多操作",
+          "amendNote": "在新修订版中为 {reference}（{supplier}）增加这些数量，然后入库。",
+          "orderNote": "为这些数量创建并下达一张关联订单，然后入库。",
+          "addAndAccept": "加入订单并接收 {quantity}",
+          "createAndAccept": "创建订单并接收 {quantity}",
+          "units": "接收数量（最多 {max}）",
+          "orderPrice": "按订单价格：{price}",
+          "noOrderPrice": "订单中还没有此商品的价格。可以稍后补上。",
+          "amendOverLimit": "这会使订单超过直接下单限额 {limit}。须由另一位批准人修改，因此这里不会接收任何货物。",
+          "amendUnpriced": "本店超过 {limit} 的订单须由另一位批准人批准，而此订单有一行没有价格。这里不会接收任何货物。",
+          "orderOverLimit": "超过直接下单限额 {limit}。订单会发给另一位批准人，货物继续暂扣。",
+          "changed": "打开期间订单有变化。请核对后重试。",
+          "supplierNeeded": "请选择这批货物的供应商。",
+          "receiverNeeded": "这些数量须由收货员验收。请为它们创建关联订单。",
+          "createLinked": "创建关联订单",
+          "done": "已按 {reference} 入库 {quantity}。",
+          "sentForApproval": "{reference} 已提交批准。批准前货物继续暂扣。",
+          "openOrder": "打开 {reference}"
+        }
+      },
+      "activity": {
+        "correct": "更正",
+        "correctRow": "更正 {item}",
+        "putBack": "退回库存 {count, number}",
+        "takeOut": "从库存扣除 {count, number}",
+        "takeOutBelowZero": "扣除 {count, number}，库存低于零",
+        "belowZeroConfirm": "我已清点货架。先按低于零入账，稍后重新盘点。",
+        "correctedMeanwhile": "表单打开期间，这条变动已被全部更正。记其他账之前，请先查看它的更正记录。",
+        "staffPlaceholder": "姓名或邮箱的一部分",
+        "looking": "正在查找更早的库存变动",
+        "notYet": "最近的库存变动中暂无匹配。",
+        "keepLooking": "继续查找",
+        "reportsIntro": "已标记、等待库存主管审核的变动。",
+        "openTransfer": "打开调拨单",
+        "openLots": "打开批次",
+        "elsewhere": {
+          "count": "要更正盘点，请重新清点该商品。",
+          "receipt": "请在供应商收货单上更正。",
+          "transfer": "已发出的调拨无法更正。如果货物仍在途中，请先接收或按短缺结单。然后在此清点或调整该商品，或通过新的调拨把货退回。",
+          "transferShort": "调拨短缺无法撤销。如果货物找到了，请在此清点或调整该商品。",
+          "takenBack": "这是从交付中收回的。如果库存不对，请在此清点或调整该商品。",
+          "appointment": "请在预约上更正。",
+          "sale": "请在销售小票上通过退货更正。",
+          "lots": "请在该商品的批次中更正。",
+          "correction": "这是一笔更正。如需再次更改库存，请在库存页调整或盘点该商品。",
+          "corrected": "已全部更正。"
+        }
+      },
+      "products": {
+        "more": "更多",
+        "moreHint": "类别、增值税、单位、价格区间、规格",
+        "variantsHint": "归档旧规格以保留其历史记录。",
+        "archiveBody": "不再出现在新订单中；未完成的订单仍可收货。",
+        "archiveHeld": "部分数量已为顾客预留。",
+        "archiveElsewhere": "其他分店可能仍有库存或未完成订单，或正在分店间调拨。",
+        "archiveDeliveryHeld": "某分店有一批该商品的到货正暂扣待定。",
+        "archiveRequested": "有一份该商品的采购申请仍是草稿、等待审批或尚未下单。",
+        "archiveUnissued": "尚未发出的订单或尚未发送的调拨中包含它。",
+        "archiveCounting": "它包含在一个尚未结束的盘点中。",
+        "archiveUnchecked": "历史记录太多，无法全部检查，因此先向您确认。",
+        "history": {
+          "stockUnit": "库存单位",
+          "purchasePack": "采购包装",
+          "rangedPrice": "价格区间",
+          "termsChanged": "条款已更改"
+        }
+      },
+      "transfers": {
+        "receive": "收货",
+        "receiveAll": "全部收货 {units} 件",
+        "receiveSome": "收货 {units} 件",
+        "receiveLeave": "收货 {units} 件，{count} 件继续待收",
+        "receiveClose": "收货 {units} 件，按短缺 {count} 件关闭",
+        "range": "请输入 0 到 {max} 之间的整数。",
+        "missing": "{count, plural, other {缺少的 # 件怎么了？}}",
+        "staysOpen": "{count, plural, other {# 件继续待收。库存主管可以关闭。}}",
+        "pickCause": "请选择缺少的商品怎么了。",
+        "cause": {
+          "open": "仍在途中",
+          "lost": "丢失",
+          "damaged": "损坏",
+          "sentShort": "少发"
+        },
+        "shortage": {
+          "lost": "途中丢失",
+          "damaged": "途中损坏",
+          "sentShort": "少发"
+        },
+        "confirmReceive": "{units, plural, other {收货 # 件？}}",
+        "confirmShort": "收货 {units} 件，并按短缺 {count} 件关闭？",
+        "closesNote": "缺少的商品将记为损失，调拨随即关闭。",
+        "received": "{units, plural, other {已收货 # 件}}",
+        "receivedShort": "已收货 {units} 件，按短缺 {count} 件关闭",
+        "createSend": "创建并发出",
+        "saveDraft": "保存草稿",
+        "buyerSends": "由采购员发出。在此之前库存不会减少。",
+        "confirmSend": "{units, plural, other {向 {branch} 发出 # 件？}}",
+        "sendUnits": "{units, plural, other {发出 # 件}}",
+        "sent": "{units, plural, other {已向 {branch} 发出 # 件}}",
+        "notSent": "草稿已保存，但未发出。{reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# 种商品}} · {units, plural, other {# 件}}。库存将立即从 {origin} 扣减。",
+        "sendUnknown": "无法确认是否已发出。请重试：不会重复发出。",
+        "archivedItem": "该商品已归档，因此未添加。请选择其他商品。"
+      },
+      "balances": {
+        "row": {
+          "count": "盘点",
+          "writeOff": "报废",
+          "openLots": "打开批次",
+          "viewLots": "查看批次",
+          "movements": "现有 {quantity}。查看最近变动",
+          "transfer": "调拨",
+          "setReorder": "设置再订货点",
+          "reorder": "再订货点 · {quantity}",
+          "addBack": "加回库存",
+          "receive": "收货",
+          "request": "申请补货",
+          "activity": "活动",
+          "order": "创建订单",
+          "bins": "库位"
+        },
+        "movements": {
+          "title": "现有 · {quantity}",
+          "loading": "正在加载最近变动",
+          "empty": "还没有变动。",
+          "all": "全部活动"
+        },
+        "reorder": {
+          "title": "再订货点",
+          "label": "库存等于或低于此数时列为低库存",
+          "hint": "不需要再订货点时留空。",
+          "set": "设置再订货点",
+          "save": "保存 {quantity}",
+          "clear": "清除再订货点",
+          "saving": "正在保存",
+          "cancel": "取消",
+          "failed": "无法保存再订货点，请重试。",
+          "stale": "有人更改了再订货点",
+          "staleNone": "现在为空。",
+          "staleNow": "现在是 {quantity}。",
+          "review": "使用新值"
+        },
+        "count": {
+          "title": "盘点库存 · {branch}",
+          "hint": "输入货架上的数量。",
+          "blind": "盲盘",
+          "post": "提交盘点",
+          "set": "改为 {before} → {after}",
+          "confirm": "确认 {quantity}",
+          "postMany": "提交 {count} 项盘点 · {changed} 项有差异",
+          "confirmMany": "确认 {count} 项盘点",
+          "progress": "已盘 {entered}/{total} · {changed} 项有差异",
+          "lots": "请按批次盘点：",
+          "lotsLead": "由库存主管按批次盘点：",
+          "checking": "正在检查未结束的盘点…",
+          "inRound": "已在进行中的盘点“{scope}”里：请在那里盘点",
+          "openRound": "打开该盘点",
+          "stale": "盘点期间库存有变动。请先使用上方的新库存，再提交。",
+          "failed": "无法提交盘点。请检查数量后重试。",
+          "reason": "为什么有差异？",
+          "reasonChips": "常用原因",
+          "reasonPlaceholder": "选择或输入",
+          "reasonNeeded": "请说明差异原因。",
+          "postCounts": "提交 {count} 项盘点",
+          "progressHidden": "已盘 {entered}/{total}",
+          "blank": "{count} 项未盘",
+          "blankFlagged": "{count} 项未盘，保留复盘标记",
+          "differ": "{changed} 项有差异",
+          "moreWaiting": "这 {count} 项之后还有待盘物品。",
+          "checkFirst": "请先核对差异，再提交。",
+          "unanswered": "未收到回复，可能已经提交。再点一次，不会重复提交。",
+          "inDoubt": "上次提交未收到回复，可能已经提交。再次提交前请先查看最近的变动。"
+        },
+        "adjust": {
+          "writeOffTitle": "报废 · {branch}",
+          "addTitle": "加回库存 · {branch}",
+          "writeOff": "报废",
+          "add": "加回",
+          "writeOffUnits": "报废 {quantity}",
+          "addUnits": "加回 {quantity}",
+          "units": "数量",
+          "unitsNeeded": "请输入数量。",
+          "exceeds": "现有仅 {quantity}。",
+          "reason": "原因",
+          "reasons": {
+            "damaged": "损坏",
+            "expired": "过期",
+            "lost": "丢失",
+            "other": "其他",
+            "found": "找到"
+          },
+          "reasonNeeded": "请选择原因。",
+          "note": "备注（可选）",
+          "noteRequired": "发生了什么？",
+          "noteNeeded": "请说明发生了什么。",
+          "staleTitle": "库存刚刚变动",
+          "staleText": "现有从 {before} 变为 {after}。",
+          "staleReview": "使用新库存",
+          "staleFirst": "库存已变动。请先使用上方的新库存。",
+          "lots": "该商品按批次管理，请改批次：",
+          "failed": "无法确认是否保存，请重试。",
+          "unanswered": "未收到回复，可能已经提交。再点一次，不会重复提交。",
+          "inDoubt": "上次提交未收到回复，可能已经提交。再次提交前请先查看最近的变动。"
+        },
+        "opening": {
+          "record": "记录期初库存",
+          "recordUnits": "将 {quantity} 记为期初库存",
+          "recordItems": "{count, plural, other {记录 # 项商品的期初库存}}",
+          "once": "期初库存只能记录一次。请改用盘点。"
+        },
+        "view": {
+          "receiverOnly": "这里只有收货人员可以操作。",
+          "leadOnly": "这里只有库存主管可以报废。",
+          "expiredLead": "这里只有库存主管可以检查过期批次。",
+          "lotLead": "{item} 按批次管理，由库存主管逐批处理。",
+          "nothingToWriteOff": "{item} 没有可报废的库存。",
+          "wroteOff": "已报废 {quantity}：{item} · {before} → {after}",
+          "addedBack": "已加回 {quantity}：{item} · {before} → {after}",
+          "set": "{item} 已改为 {before} → {after}",
+          "confirmed": "{item} 已确认为 {quantity}",
+          "counted": "{count, plural, other {已盘点 # 项商品}}",
+          "countAll": "{count, plural, other {盘点全部 # 项}}",
+          "countThese": "{count, plural, other {盘点这 # 项}}",
+          "whoCounts": "这些盘点由收货人员提交",
+          "whoCountsLead": "你可以改为对这些商品发起库存盘点。",
+          "whoCountsAsk": "请让本分店的收货人员盘点。",
+          "openCounts": "打开盘点",
+          "lotsLead": "按批次管理的商品由库存主管盘点",
+          "lotsLeadHint": "可在这里查看每项商品的批次：",
+          "viewLots": "查看批次",
+          "requestAll": "{count, plural, other {申请全部 # 项}}",
+          "requestThese": "{count, plural, other {申请这 # 项}}",
+          "requestMore": "{count, plural, other {仅申请目前已加载的 # 项。可能还有其他低库存商品。}}",
+          "covered": "{count, plural, other {未包含 # 项：未完成的订单已足够补足。}}",
+          "requested": "申请已保存",
+          "openRequest": "打开申请",
+          "looking": "仍在查找…",
+          "keepLooking": "继续查找",
+          "noneYet": "目前检查过的商品中没有低库存。",
+          "reorderSet": "{item} 的再订货点已设为 {quantity}",
+          "reorderCleared": "{item} 的再订货点已清除",
+          "requestNext": "再申请 {count} 项",
+          "requestedAll": "已申请 {count} 项，这里没有可申请的了。"
+        }
+      },
+      "search": {
+        "heading": "库存",
+        "onHand": "现有 {count}",
+        "onOrder": "在途订购 {count}",
+        "failed": "库存搜索未能加载。"
+      },
+      "recount": {
+        "loading": "正在加载盘点…",
+        "failed": "盘点未能加载，请重试。"
       }
     },
     "calendar": {
@@ -2273,6 +2685,21 @@
           "title": "更改库存成本计价方法",
           "description": "经税务厅（Revenue Department）批准后，自未来某月 1 日起改为先进先出（FIFO）或加权平均。",
           "domain": "库存"
+        },
+        "request_stock": {
+          "title": "申请补货",
+          "description": "一种商品，提交审批。不会下单。",
+          "domain": "库存"
+        },
+        "set_reorder_point": {
+          "title": "设置补货点",
+          "description": "库存等于或低于此数时显示不足。",
+          "domain": "库存"
+        },
+        "draft_transfer": {
+          "title": "起草调拨单",
+          "description": "仅为草稿。有人发出后库存才变动。",
+          "domain": "库存"
         }
       },
       "forms": {
@@ -2351,6 +2778,18 @@
           "reason": "原因",
           "reasonPlaceholder": "例如：已批准改为加权平均",
           "choose": "请选择…"
+        },
+        "stock": {
+          "chooseBranch": "选择门店",
+          "needs": {
+            "requester": "需要此门店的库存申请人角色。",
+            "lead": "需要此门店的库存主管角色。"
+          },
+          "searchPlaceholder": "名称或 SKU",
+          "pick": "选择商品",
+          "none": "没有匹配的商品。",
+          "change": "更换",
+          "onHand": "现有 {count}"
         }
       },
       "ops": {
@@ -2397,7 +2836,21 @@
         "costChange": "方法变更",
         "cancelsChangeTo": "取消改为",
         "plannedStart": "原定开始日期",
-        "staysOn": "继续使用"
+        "staysOn": "继续使用",
+        "stockBranch": "门店",
+        "stockItem": "商品",
+        "requestedUnits": "数量",
+        "needBy": "需用日期",
+        "requestNote": "备注",
+        "requestGoes": "发送给",
+        "stockRequest": "采购申请",
+        "requestState": "申请状态",
+        "reorderPoint": "补货点",
+        "transferFrom": "调出门店",
+        "transferTo": "调入门店",
+        "transferUnits": "数量",
+        "transferState": "调拨状态",
+        "transferDraft": "调拨单"
       },
       "values": {
         "none": "无",
@@ -2436,7 +2889,12 @@
           "spaMenu": "水疗菜单",
           "noPublishRight": "你的营销权限只能保存草稿",
           "villaHidden": "这栋别墅尚未在网站上线",
-          "ended": "已结束"
+          "ended": "已结束",
+          "noOtherApprover": "暂无其他审批人",
+          "forApproval": "库存审批人",
+          "awaitingApproval": "等待审批",
+          "draftNotSent": "草稿，未发出",
+          "cancelled": "已取消"
         }
       },
       "badges": {
@@ -2520,7 +2978,10 @@
           "create_coupon": "撤销时归档(优惠码仍被占用),若已被使用则暂停",
           "change_coupon": "在无人再次更改之前可撤销恢复",
           "record_ad_spend": "撤销会删除这条花费记录",
-          "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销"
+          "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销",
+          "request_stock": "审批前可撤回",
+          "set_reorder_point": "之后无人修改时可撤销",
+          "draft_transfer": "草稿未改动时，撤销即取消"
         }
       },
       "irreversible": {
@@ -2591,7 +3052,19 @@
         "cost_change_started": "此变更已经开始，无法再撤销。",
         "typed_not_given": "请先在聊天中亲自写出这个值。AI 只使用你提供的值。",
         "cost_start_too_far": "新的计价方法最多只能在 12 个月后开始。请选择未来 12 个月内的月份。",
-        "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。"
+        "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。",
+        "reorder_point_unchanged": "补货点已经是这个数。",
+        "STOCK_FORBIDDEN": "你在此门店没有所需的库存角色。",
+        "STOCK_NOT_REQUESTER": "只有提出申请的人才能撤回这份申请。",
+        "ITEM_NOT_AVAILABLE": "该商品已停用，请另选。",
+        "ITEM_INACTIVE": "该商品已停用，请另选。",
+        "ITEM_NOT_FOUND": "该商品已停用，请另选。",
+        "STALE_REORDER_POINT": "补货点刚刚有变动，请核对后重试。",
+        "INVALID_QUANTITY": "请输入范围内的整数数量。",
+        "INVALID_STOCK_QUANTITY": "请输入范围内的整数数量。",
+        "DATE_IN_PAST": "请选择今天或之后的日期。",
+        "INVALID_TRANSFER_BRANCHES": "请选择两个不同的营业门店。",
+        "INVALID_TRANSFER_ITEM": "该商品无法调拨，请另选。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

@@ -6,6 +6,7 @@ import { ChangeCouponForm } from "./ChangeCouponForm";
 import { CreateCouponForm } from "./CreateCouponForm";
 import { RecordAdSpendForm } from "./RecordAdSpendForm";
 import { TrackingLinkForm } from "./TrackingLinkForm";
+import { DraftTransferForm, RequestStockForm, SetReorderPointForm } from "./StockTaskForms";
 
 /**
  * A Tasks-menu form: fields for one task. It reports the request it would make (`null` while the fields are not
@@ -28,4 +29,7 @@ export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps> }> 
   record_ad_spend: { Form: RecordAdSpendForm },
   make_tracking_link: { Form: TrackingLinkForm },
   change_cost_method: { Form: CostMethodForm },
+  request_stock: { Form: RequestStockForm },
+  set_reorder_point: { Form: SetReorderPointForm },
+  draft_transfer: { Form: DraftTransferForm },
 };

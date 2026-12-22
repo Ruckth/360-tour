@@ -946,6 +946,31 @@
       "tillRetired": "Kasse abgemeldet"
     },
     "stock": {
+      "undo": {
+        "action": "Rückgängig",
+        "alreadyCorrected": "Das wurde bereits korrigiert. Es wurde nichts gebucht.",
+        "notUndoable": "Das lässt sich hier nicht rückgängig machen. Öffnen Sie es unter Aktivität.",
+        "changed": "Der Bestand hat sich gerade geändert. Nichts wurde rückgängig gemacht. Versuchen Sie es erneut.",
+        "changedSince": "Jemand hat das inzwischen geändert. Nichts wurde rückgängig gemacht.",
+        "notAllowed": "Nur eine Lagerleitung an diesem Standort kann das rückgängig machen.",
+        "failed": "Das Rückgängigmachen konnte nicht bestätigt werden. Versuchen Sie es erneut."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} Artikel nachzuzählen} other {{total} Artikel nachzuzählen}}",
+        "expiredLots": "{count, plural, one {{total} abgelaufene Charge zu prüfen} other {{total} abgelaufene Chargen zu prüfen}}",
+        "lowStock": "{count, plural, one {{total} Artikel mit niedrigem Bestand} other {{total} Artikel mit niedrigem Bestand}}",
+        "deliveriesDue": "{count, plural, one {{total} Lieferung fällig} other {{total} Lieferungen fällig}}",
+        "transfersArriving": "{count, plural, one {{total} Umlagerung unterwegs hierher} other {{total} Umlagerungen unterwegs hierher}}",
+        "requestsToApprove": "{count, plural, one {{total} Anforderung zu genehmigen} other {{total} Anforderungen zu genehmigen}}",
+        "requestsToOrder": "{count, plural, one {{total} genehmigte Anforderung zu bestellen} other {{total} genehmigte Anforderungen zu bestellen}}",
+        "heldDeliveries": "Zurückgehaltene Ware: {total} zu klären",
+        "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}",
+        "label": "Offene Lageraufgaben",
+        "lowStockUnknown": "Niedrigen Bestand prüfen",
+        "deliveriesDueTheirs": "{count, plural, one {{total} Lieferung fällig, Annahme durch jemand anderen} other {{total} Lieferungen fällig, Annahme durch jemand anderen}}",
+        "more": "+{count} weitere",
+        "moreLabel": "{count, plural, one {{count} weitere Lageraufgabe} other {{count} weitere Lageraufgaben}}"
+      },
       "states": {
         "needsRecount": "Nachzählung nötig"
       },
@@ -957,6 +982,9 @@
         "cardReceiver": "Sie können nicht verkauft werden. Eine Lagerleitung schreibt sie ab oder korrigiert das Datum. Bitte nehmen Sie sie aus dem Regal.",
         "review": "{count, plural, one {# Charge prüfen} other {# Chargen prüfen}}",
         "more": "Die ersten 50 Chargen werden angezeigt. Der Rest erscheint, sobald diese erledigt sind.",
+        "moreRows": "+{count} weitere",
+        "showLots": "{count, plural, one {# Charge anzeigen} other {# Chargen anzeigen}}",
+        "showLess": "Weniger anzeigen",
         "tableLabel": "Abgelaufene Chargen",
         "item": "Artikel",
         "lot": "Charge",
@@ -986,15 +1014,16 @@
         "writeOff": "{count, plural, one {# Charge abschreiben} other {# Chargen abschreiben}} · {units, plural, one {# Einheit} other {# Einheiten}}",
         "nothingWritable": "Hier kann gerade nichts abgeschrieben werden.",
         "tickLots": "Chargen zum Abschreiben ankreuzen",
-        "confirmTitle": "{units, plural, one {# Einheit abschreiben?} other {# Einheiten abschreiben?}}",
+        "confirmTitle": "{units, plural, one {# Einheit} other {# Einheiten}} aus {count, plural, one {# Charge} other {# Chargen}} abschreiben?",
         "confirmLead": "Sie gehen mit dem Grund „Abgelaufen“ ab. Nicht gefundene Einheiten gehen als Verlust ab.",
         "confirmTypedWrong": "{code} scheint falsch eingegeben. Prüfen Sie die Packung, bevor Sie abschreiben.",
         "undoHint": "Fehler gemacht? Eine Lagerleitung kann eine Abschreibung unter Aktivität rückgängig machen.",
         "back": "Zurück",
-        "confirm": "{units, plural, one {# Einheit abschreiben} other {# Einheiten abschreiben}}",
+        "confirm": "{units, plural, one {# Einheit} other {# Einheiten}} aus {count, plural, one {# Charge} other {# Chargen}} abschreiben",
         "saving": "Wird abgeschrieben…",
         "doneTitle": "{count, plural, one {# Charge abgeschrieben} other {# Chargen abgeschrieben}} · {units, plural, one {# Einheit} other {# Einheiten}}",
         "skipped": "{units, plural, one {# reservierte oder einsortierte Einheit bleibt im Bestand.} other {# reservierte oder einsortierte Einheiten bleiben im Bestand.}}",
+        "stays": "Bleibt im Bestand",
         "nothingLeft": "Nichts mehr zu prüfen",
         "nothingLeftBody": "Sonst ist in {branch} nichts abgelaufen.",
         "emptyTitle": "Nichts ist abgelaufen",
@@ -1132,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "Diese Charge läuft in {count, plural, one {# Tag} other {# Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
           "alreadyExpired": "Diese Charge ist bereits abgelaufen. Prüfen Sie das Datum auf der Packung."
+        },
+        "off": {
+          "action": "Ausbuchen",
+          "submit": "{units, plural, one {# Einheit abschreiben} other {# Einheiten abschreiben}}",
+          "title": "Charge {code} ausbuchen",
+          "free": "{count, plural, one {# freie Einheit} other {# freie Einheiten}}",
+          "quantity": "Auszubuchende Einheiten",
+          "range": "Geben Sie eine ganze Menge zwischen 1 und {max} ein.",
+          "heldStay": "Reservierte Einheiten und Einheiten in Fächern bleiben im Bestand.",
+          "pickReason": "Wählen Sie einen Grund.",
+          "changed": "Diese Charge hat sich gerade geändert.",
+          "failed": "Die Ausbuchung konnte nicht bestätigt werden. Versuchen Sie es erneut.",
+          "done": "{units, plural, one {# Einheit von {code} ausgebucht} other {# Einheiten von {code} ausgebucht}}",
+          "leadCounts": "Die Lagerleitung zählt und korrigiert Chargen. Sagen Sie Bescheid, wenn eine Zahl nicht stimmt.",
+          "dateFixed": "Datum korrigiert · {code}"
+        },
+        "find": {
+          "label": "Charge nach Code suchen",
+          "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Prüfen Sie Groß- und Kleinschreibung.",
+          "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein.",
+          "tooMany": "Zu viele Chargen beginnen mit „{code}“, um alle zu durchsuchen. Geben Sie mehr vom Code ein oder wählen Sie unten den Artikel."
         }
       },
       "mode": {
@@ -1288,6 +1338,7 @@
         },
         "list": {
           "title": "Inventuren",
+          "about": "Über Inventuren",
           "description": "Zählen Sie den ganzen Standort, eine Artikelliste, einen Lagerplatz oder eine Kategorie. Der Bestand ändert sich erst, wenn eine Lagerleitung freigibt.",
           "start": "Inventur starten",
           "loading": "Inventuren werden geladen",
@@ -1365,6 +1416,7 @@
           "viewOnly": "Sie können diese Inventur ansehen. Lagerleitungen und Wareneingang zählen.",
           "empty": "Keine Artikel hier.",
           "loadMore": "Weitere Artikel laden",
+          "loadFailed": "Weitere Artikel konnten nicht geladen werden. Ihre Eingaben bleiben erhalten.",
           "countedAt": "Gezählt {time}",
           "preparingTitle": "Inventur wird vorbereitet",
           "preparing": "Die Artikel werden aufgelistet: bisher {count}. Die Zählung öffnet sich von selbst, Sie können die Seite verlassen.",
@@ -1383,6 +1435,11 @@
           "label": "Zählmenge für {name}",
           "less": "Eins weniger {name}",
           "more": "Eins mehr {name}",
+          "next": "Weiter",
+          "done": "Fertig",
+          "loading": "Lädt …",
+          "waiting": "Die nächsten Artikel werden geladen …",
+          "notLoaded": "Nächste Artikel noch nicht geladen.",
           "whole": "Geben Sie eine ganze Zahl ab 0 ein.",
           "tooLarge": "Diese Zahl ist zu groß.",
           "invalidCount": "{count, plural, one {# Zählung nicht gespeichert} other {# Zählungen nicht gespeichert}}. Korrigieren Sie die Zahl im Feld.",
@@ -1582,14 +1639,14 @@
           "noChanges": "Jede gezählte Zeile stimmt mit dem System überein. Die Freigabe ändert keinen Bestand.",
           "loadMore": "Weitere Zeilen laden",
           "salesLink": "Verkäufe während der Inventur ansehen",
-          "colRecount": "Nachzählen",
+          "colSelect": "Auswählen",
           "colItem": "Artikel",
           "colSystem": "System bei Zählung",
           "colCounted": "Gezählt",
           "colDiff": "Differenz",
           "colBy": "Gezählt von",
           "colReason": "Grund",
-          "pick": "{name} zum Nachzählen zurückschicken",
+          "select": "{name} auswählen",
           "lot": "Charge {code}",
           "foundLot": "gefundene Charge {code}",
           "overRuleTag": "Über Regel",
@@ -1605,8 +1662,17 @@
           "noteLabel": "Notiz zu {name}",
           "saveNote": "Notiz speichern",
           "sendBack": "{count, plural, one {# Zeile} other {# Zeilen}} zum Nachzählen zurückschicken",
-          "untickFirst": "Schicken Sie die markierten Zeilen zuerst zurück oder entfernen Sie die Häkchen.",
+          "untickFirst": "Wählen Sie einen Grund für die ausgewählten Zeilen, schicken Sie sie zurück oder entfernen Sie die Häkchen.",
           "reasonsMissing": "Wählen Sie vor der Freigabe einen Grund für {count, plural, one {# Zeile} other {# Zeilen}}.",
+          "jumpMissing": "{count} ohne Grund",
+          "bulkMissing": "Ein Grund für {count, plural, one {die Zeile ohne Grund} other {alle # Zeilen ohne Grund}}",
+          "bulkSelected": "Ein Grund für {count, plural, one {# ausgewählte Zeile} other {# ausgewählte Zeilen}}",
+          "bulkReplaces": "{count, plural, one {# von {total} hat schon einen Grund, der ersetzt wird} other {# von {total} haben schon einen Grund, der ersetzt wird}}",
+          "bulkAll": "Alle {count}",
+          "bulkOpen": "Grund wählen",
+          "bulkSaved": "Grund für {count, plural, one {# Zeile} other {# Zeilen}} gespeichert.",
+          "bulkNone": "Keine dieser Zeilen brauchte einen Grund.",
+          "bulkRefused": "{count, plural, one {# Zeile hat sich inzwischen geändert. Prüfen Sie sie und wählen Sie dann den Grund.} other {# Zeilen haben sich inzwischen geändert. Prüfen Sie sie und wählen Sie dann die Gründe.}}",
           "waitingRecount": "Die Freigabe ist wieder möglich, wenn die Nachzählung zurückkommt.",
           "approve": "Freigeben und Bestand anpassen",
           "approveSelf": "Selbst freigeben",
@@ -1750,7 +1816,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, one {# Inventur wartet} other {# Inventuren warten}} auf Ihre Freigabe",
-          "approve": "{kind} · gesendet {time}. Prüfen Sie die Differenzen, dann geben Sie frei oder schicken Zeilen zurück.",
+          "approve": "{kind} · gesendet {time}",
           "review": "Prüfen",
           "recountTitle": "Nachzählung für Sie",
           "recount": "{kind}: {count, plural, one {# Zeile wurde} other {# Zeilen wurden}} zurückgeschickt, damit Sie erneut zählen.",
@@ -1859,7 +1925,8 @@
           "belowZeroInfo": "Artikel, von denen mehr Einheiten verkauft oder verbraucht wurden als im Bestand erfasst. Sie übernehmen ihre Kosten von der nächsten Lieferung.",
           "aboutValue": "Zum Bestandswert",
           "aboutNeedsCost": "Zu Artikeln mit fehlenden Kosten",
-          "aboutBelowZero": "Zu Artikeln unter null"
+          "aboutBelowZero": "Zu Artikeln unter null",
+          "valueSoFar": "Bestandswert bisher"
         },
         "partial": {
           "title": "Die Summen sind unvollständig",
@@ -1896,7 +1963,7 @@
           }
         },
         "needsCost": {
-          "intro": "Einheiten mit geschätzten oder fehlenden Kosten und, beim gewichteten Durchschnitt, geschätzte Kosten, die bereits verbraucht oder zurückgegeben wurden, aber noch im Durchschnitt zählen. Tragen Sie ein, was sie gekostet haben; bereits verkaufte Einheiten behalten die Kosten, mit denen sie gegangen sind.",
+          "intro": "Tragen Sie ein, was diese Einheiten gekostet haben. Verkaufte Einheiten behalten ihre alten Kosten.",
           "loading": "Einzutragende Kosten werden geladen",
           "moreOnPage": "Auf dieser Seite gibt es nichts einzutragen. Laden Sie mehr, um weiterzusuchen.",
           "allDone": "Jede Einheit im Bestand hat Kosten.",
@@ -1921,7 +1988,9 @@
             "supplier_return": "Rückgabe an Lieferanten",
             "transfer_out": "Abgang durch Transfer",
             "transfer_in": "Zugang durch Transfer"
-          }
+          },
+          "aboutIntro": "Über fehlende Kosten",
+          "introInfo": "Einheiten mit geschätzten oder fehlenden Kosten. Beim gewichteten Durchschnitt auch geschätzte Kosten, die bereits verbraucht oder zurückgegeben wurden, aber noch im Durchschnitt zählen."
         },
         "sheet": {
           "title": "Kosten eintragen",
@@ -1956,7 +2025,18 @@
           "alreadyEntered": "Diese Kosten wurden bereits eingetragen. Die Liste wurde aktualisiert.",
           "saved": "Kosten für {quantity} von {item} eingetragen.",
           "reasonChips": "Schnellauswahl für den Grund",
-          "close": "Schließen"
+          "close": "Schließen",
+          "submitCost": "{cost} speichern",
+          "submitNext": "{cost} speichern und weiter",
+          "submitNextEmpty": "Speichern und weiter",
+          "loadingNext": "Nächster Artikel wird geladen…",
+          "skipped": "{count, plural, one {# Zeile übersprungen: Kosten bereits eingetragen.} other {# Zeilen übersprungen: Kosten bereits eingetragen.}}"
+        },
+        "figures": {
+          "incomplete": "Noch nicht vollständig",
+          "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt",
+          "loadFailed": "Laden fehlgeschlagen",
+          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut."
         }
       },
       "costQuality": {
@@ -1974,8 +2054,8 @@
         },
         "aboutReport": "Über die Margen",
         "toDate": "{date}, bis heute",
-        "intro": "Einzelhandelsverkäufe dieser Filiale: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
-        "introAll": "Einzelhandelsverkäufe aller Filialen, je Artikel zusammengezählt: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
+        "intro": "An der Kasse verkaufte Produkte, ohne MwSt., nach Rabatten und Rückgaben.",
+        "introAll": "An der Kasse verkaufte Produkte aller Filialen, ohne MwSt., nach Rabatten und Rückgaben.",
         "loading": "Margen werden geladen",
         "notStarted": "Margen erscheinen, sobald die Bewertung gestartet ist.",
         "revenue": "Umsatz",
@@ -2018,7 +2098,7 @@
       "losses": {
         "month": "Monat",
         "aboutReport": "Über die Verluste",
-        "intro": "Abgeschriebener, nach unten korrigierter, bei der Inventur fehlender oder im Transit verlorener Bestand, nach Grund. Gefundener Bestand (bei der Inventur mehr gezählt oder wieder hinzugefügt) steht getrennt; der Nettoverlust ist Verlust minus Fund. Verkäufe, Verbrauch für Leistungen und Rücksendungen an Lieferanten sind keine Verluste.",
+        "intro": "Abschreibungen, Fehlmengen und Korrekturen nach Grund. Nettoverlust = verloren − gefunden.",
         "loading": "Verluste werden geladen",
         "notStarted": "Verluste erscheinen, sobald die Bewertung gestartet ist.",
         "lost": "Verloren",
@@ -2125,6 +2205,338 @@
       "words": {
         "unit": "{count, plural, one {Einheit} other {Einheiten}}",
         "per": "{price} pro {unit}"
+      },
+      "purchasing": {
+        "items": "{count, plural, one {# Artikel} other {# Artikel}}",
+        "actions": "Aktionen",
+        "dueFilter": "Fällige Lieferungen",
+        "opening": "Ihre Aufgaben werden geöffnet",
+        "receive": {
+          "action": "Annehmen",
+          "actionFor": "{reference} annehmen",
+          "lead": "Angenommene Einheiten kommen in den Bestand. Der Rest bleibt offen oder wird zurückgehalten.",
+          "loading": "Bestellung wird geladen",
+          "filledIn": "Ausgefüllt mit dem, was noch offen ist. Zählen Sie die Ware und ändern Sie, was abweicht.",
+          "clear": "Alles leeren",
+          "submit": "{quantity} annehmen",
+          "submitNone": "Wareneingang buchen",
+          "held": "{count, plural, one {# Einheit für den Einkauf zurückgehalten} other {# Einheiten für den Einkauf zurückgehalten}}",
+          "busy": "Der Bestand wurde gerade an anderer Stelle geändert. Ihre Eingaben sind noch da. Versuchen Sie es erneut: Es wird nie doppelt gebucht.",
+          "selfReceipt": "Sie haben diese Bestellung aufgegeben, daher muss jemand anderes den Wareneingang buchen.",
+          "done": "{quantity} zu {reference} angenommen.",
+          "doneNone": "Wareneingang zu {reference} gebucht. Der Bestand hat sich nicht geändert."
+        },
+        "request": {
+          "submit": "Anforderung einreichen",
+          "saveDraft": "Entwurf speichern",
+          "submitted": "Anforderung zur Genehmigung eingereicht."
+        },
+        "approve": {
+          "action": "Genehmigen",
+          "actionFor": "{reference} genehmigen",
+          "askedBy": "Angefordert von {name}.",
+          "askedByFor": "Angefordert von {name}, benötigt bis {date}.",
+          "someoneElse": "Ihre Anforderung muss jemand anderes genehmigen.",
+          "done": "{reference} genehmigt.",
+          "gone": "{reference} wartet nicht mehr auf Genehmigung."
+        },
+        "order": {
+          "create": "Bestellung erstellen",
+          "createFor": "Bestellung aus {reference} erstellen",
+          "nothingLeft": "In {reference} ist nichts mehr zu bestellen.",
+          "lead": "Zählt als bestellt, sobald sie aufgegeben ist.",
+          "issue": "Bestellung aufgeben",
+          "sendForApproval": "Zur Genehmigung senden",
+          "saveDraft": "Entwurf speichern",
+          "lastSupplier": "Der letzte Lieferant dieser Artikel.",
+          "severalSuppliers": "Diese Artikel kamen zuletzt von {suppliers}. Wählen Sie einen Lieferanten.",
+          "lastPrice": "Letzter Preis {price}",
+          "lastPriceFrom": "Letzter Preis {price} von {supplier}",
+          "priceNeeded": "Geben Sie einen Preis ein oder wählen Sie „Preis wird noch bestätigt“.",
+          "overLimit": "Über dem Limit dieser Filiale für Direktbestellungen von {limit}. Eine andere Person muss die Bestellung genehmigen, bevor sie aufgegeben wird.",
+          "unpricedLimit": "Bestellungen über {limit} muss hier eine andere Person genehmigen, und in dieser fehlt bei einer Position der Preis.",
+          "savedTitle": "Entwurf {reference} gespeichert",
+          "savedBody": "Die Bestellung ist noch nicht aufgegeben. Ein neuer Versuch nutzt diesen Entwurf, es entsteht also nie eine zweite Bestellung.",
+          "openDraft": "Entwurf öffnen",
+          "savedNotIssued": "Der Entwurf ist gespeichert, aber nicht aufgegeben: {reason}",
+          "issued": "Bestellung aufgegeben. Sie können sie jetzt drucken oder an den Lieferanten weitergeben.",
+          "sentForApproval": "Bestellung zur Genehmigung an eine andere Person gesendet. Sie ist noch nicht aufgegeben.",
+          "amendLead": "Offene Menge, Kosten oder Datum ändern oder Positionen hinzufügen (neue Revision).",
+          "value": "Erhaltenes zum Einstandspreis des Wareneingangs, offene Einheiten zum heutigen Preis.",
+          "valueMore": "Eine Korrektur zieht den Wert zum Einstandspreis ihres Wareneingangs ab. Eine Rückgabe an den Lieferanten ändert den erhaltenen Wert nicht.",
+          "valueAbout": "Über den Bestellwert",
+          "priceTbc": "Preis wird noch bestätigt"
+        },
+        "receipt": {
+          "correctOrReturn": "Menge korrigieren: Buchungsfehler (wird wieder offen). Rückgabe: zurückgeschickt."
+        },
+        "held": {
+          "accept": "Annehmen",
+          "acceptFor": "{item} annehmen",
+          "acceptTitle": "Zurückgehaltene Ware annehmen",
+          "submit": "{quantity} annehmen",
+          "submitNone": "Annehmen",
+          "extra": "Mehrmenge annehmen",
+          "extraFor": "Mehrmenge von {item} annehmen",
+          "extraTitle": "Mehrmenge annehmen",
+          "extraLead": "{item} · {quantity} über die Bestellung hinaus zurückgehalten",
+          "loading": "Bestellung wird geprüft",
+          "gone": "Diese zurückgehaltene Ware ist bereits geklärt.",
+          "more": "Mehr zu {item}",
+          "amendNote": "Erhöht {reference} ({supplier}) in einer neuen Revision um diese Einheiten und nimmt sie dann in den Bestand auf.",
+          "orderNote": "Erstellt für diese Einheiten eine verknüpfte Bestellung, gibt sie auf und nimmt die Einheiten dann in den Bestand auf.",
+          "addAndAccept": "Bestellung erhöhen und {quantity} annehmen",
+          "createAndAccept": "Bestellung erstellen und {quantity} annehmen",
+          "units": "Anzunehmende Einheiten (max. {max})",
+          "orderPrice": "Zum Preis der Bestellung: {price}",
+          "noOrderPrice": "Die Bestellung hat für diesen Artikel noch keinen Preis. Sie können ihn später ergänzen.",
+          "amendOverLimit": "Damit läge die Bestellung über dem Limit für Direktbestellungen von {limit}. Eine andere Person muss sie ändern, daher wird hier nichts angenommen.",
+          "amendUnpriced": "Bestellungen über {limit} muss hier eine andere Person genehmigen, und in dieser fehlt bei einer Position der Preis. Hier wird nichts angenommen.",
+          "orderOverLimit": "Über dem Limit für Direktbestellungen von {limit}. Die Bestellung geht zur Genehmigung an eine andere Person, die Einheiten bleiben zurückgehalten.",
+          "changed": "Die Bestellung wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
+          "supplierNeeded": "Wählen Sie, wer diese Ware geliefert hat.",
+          "receiverNeeded": "Diese Einheiten muss eine Person mit Wareneingangsrecht annehmen. Legen Sie dafür eine verknüpfte Bestellung an.",
+          "createLinked": "Verknüpfte Bestellung erstellen",
+          "done": "{quantity} auf {reference} in den Bestand aufgenommen.",
+          "sentForApproval": "{reference} wurde zur Genehmigung gesendet. Die Einheiten bleiben bis dahin zurückgehalten.",
+          "openOrder": "{reference} öffnen"
+        }
+      },
+      "activity": {
+        "correct": "Korrigieren",
+        "correctRow": "{item} korrigieren",
+        "putBack": "{count, number} zurückbuchen",
+        "takeOut": "{count, number} ausbuchen",
+        "takeOutBelowZero": "{count, number} ausbuchen, Bestand unter null",
+        "belowZeroConfirm": "Ich habe das Regal gezählt. Unter null buchen und später nachzählen.",
+        "correctedMeanwhile": "Diese Buchung wurde vollständig korrigiert, während das Formular offen war. Prüfen Sie die Korrekturen, bevor Sie etwas anderes buchen.",
+        "staffPlaceholder": "Teil eines Namens oder einer E-Mail",
+        "looking": "Ältere Bewegungen werden durchsucht",
+        "notYet": "Noch keine Treffer in den neuesten Bewegungen.",
+        "keepLooking": "Weitersuchen",
+        "reportsIntro": "Gemeldete Bewegungen, die auf die Prüfung der Bestandsleitung warten.",
+        "openTransfer": "Umlagerung öffnen",
+        "openLots": "Chargen öffnen",
+        "elsewhere": {
+          "count": "Eine Zählung korrigieren Sie, indem Sie den Artikel neu zählen.",
+          "receipt": "Korrigieren Sie dies im Wareneingang.",
+          "transfer": "Eine versendete Umlagerung lässt sich nicht korrigieren. Ist sie noch unterwegs, zuerst empfangen oder mit Fehlmenge abschließen. Danach den Artikel hier zählen oder korrigieren, oder die Einheiten mit einer neuen Umlagerung zurücksenden.",
+          "transferShort": "Eine Fehlmenge aus einer Umlagerung lässt sich nicht zurücknehmen. Wenn die Einheiten auftauchen, zählen oder korrigieren Sie den Artikel hier.",
+          "takenBack": "Das wurde bei einer Übergabe zurückgenommen. Wenn der Bestand nicht stimmt, zählen oder korrigieren Sie den Artikel hier.",
+          "appointment": "Korrigieren Sie dies im Termin.",
+          "sale": "Korrigieren Sie dies mit einer Rückgabe auf dem Verkaufsbeleg.",
+          "lots": "Korrigieren Sie dies in den Chargen des Artikels.",
+          "correction": "Dies ist eine Korrektur. Für eine weitere Änderung den Artikel in der Bestandsübersicht anpassen oder zählen.",
+          "corrected": "Bereits vollständig korrigiert."
+        }
+      },
+      "products": {
+        "more": "Mehr",
+        "moreHint": "Kategorie, MwSt., Einheiten, Preisspanne, Varianten",
+        "variantsHint": "Alte Varianten archivieren, damit ihr Verlauf erhalten bleibt.",
+        "archiveBody": "Erscheint nicht mehr in neuen Bestellungen; offene Bestellungen können weiter angenommen werden.",
+        "archiveHeld": "Einige Einheiten sind für Kunden reserviert.",
+        "archiveElsewhere": "In einer anderen Filiale kann es noch Bestand oder offene Bestellungen geben, oder es ist zwischen Filialen unterwegs.",
+        "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
+        "archiveRequested": "Eine Bedarfsanforderung dafür ist noch ein Entwurf, wartet auf Freigabe oder ist noch nicht bestellt.",
+        "archiveUnissued": "Eine noch nicht ausgegebene Bestellung oder noch nicht gesendete Umlagerung enthält es.",
+        "archiveCounting": "Eine noch offene Inventur umfasst es.",
+        "archiveUnchecked": "Der Verlauf ist zu umfangreich, um ihn zu prüfen, daher fragen wir nach.",
+        "history": {
+          "stockUnit": "Bestandseinheit",
+          "purchasePack": "Einkaufsgebinde",
+          "rangedPrice": "Preisspanne",
+          "termsChanged": "Bedingungen geändert"
+        }
+      },
+      "transfers": {
+        "receive": "Annehmen",
+        "receiveAll": "Alle {units} annehmen",
+        "receiveSome": "{units} annehmen",
+        "receiveLeave": "{units} annehmen, {count} offen lassen",
+        "receiveClose": "{units} annehmen, {count} als Fehlmenge schließen",
+        "range": "Geben Sie eine ganze Menge zwischen 0 und {max} ein.",
+        "missing": "{count, plural, one {Was ist mit der # fehlenden Einheit passiert?} other {Was ist mit den # fehlenden Einheiten passiert?}}",
+        "staysOpen": "{count, plural, one {# Einheit bleibt offen. Die Lagerleitung kann sie schließen.} other {# Einheiten bleiben offen. Die Lagerleitung kann sie schließen.}}",
+        "pickCause": "Wählen Sie, was mit den fehlenden Einheiten passiert ist.",
+        "cause": {
+          "open": "Noch unterwegs",
+          "lost": "Verloren",
+          "damaged": "Beschädigt",
+          "sentShort": "Zu wenig gesendet"
+        },
+        "shortage": {
+          "lost": "Unterwegs verloren",
+          "damaged": "Unterwegs beschädigt",
+          "sentShort": "Zu wenig gesendet"
+        },
+        "confirmReceive": "{units, plural, one {# Einheit annehmen?} other {# Einheiten annehmen?}}",
+        "confirmShort": "{units} annehmen und {count} als Fehlmenge schließen?",
+        "closesNote": "Die fehlenden Einheiten werden als Verlust erfasst und der Transfer wird geschlossen.",
+        "received": "{units, plural, one {# Einheit angenommen} other {# Einheiten angenommen}}",
+        "receivedShort": "{units} angenommen, {count} als Fehlmenge geschlossen",
+        "createSend": "Erstellen und senden",
+        "saveDraft": "Entwurf speichern",
+        "buyerSends": "Der Einkauf sendet ihn. Bis dahin verlässt nichts das Lager.",
+        "confirmSend": "{units, plural, one {# Einheit an {branch} senden?} other {# Einheiten an {branch} senden?}}",
+        "sendUnits": "{units, plural, one {# Einheit senden} other {# Einheiten senden}}",
+        "sent": "{units, plural, one {# Einheit an {branch} gesendet} other {# Einheiten an {branch} gesendet}}",
+        "notSent": "Entwurf gespeichert, nicht gesendet. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# Artikel} other {# Artikel}} · {units, plural, one {# Einheit} other {# Einheiten}}. Der Bestand verlässt {origin} jetzt.",
+        "sendUnknown": "Der Versand konnte nicht bestätigt werden. Versuchen Sie es erneut: Er kann nicht doppelt gesendet werden.",
+        "archivedItem": "Dieser Artikel ist archiviert und wurde nicht hinzugefügt. Wählen Sie einen anderen."
+      },
+      "balances": {
+        "row": {
+          "count": "Zählen",
+          "writeOff": "Abschreiben",
+          "openLots": "Chargen öffnen",
+          "viewLots": "Chargen ansehen",
+          "movements": "{quantity} auf Lager. Letzte Bewegungen anzeigen",
+          "transfer": "Umlagern",
+          "setReorder": "Meldebestand festlegen",
+          "reorder": "Meldebestand · {quantity}",
+          "addBack": "Bestand zurückbuchen",
+          "receive": "Lieferung annehmen",
+          "request": "Mehr anfordern",
+          "activity": "Aktivität",
+          "order": "Bestellung anlegen",
+          "bins": "Lagerplätze"
+        },
+        "movements": {
+          "title": "Auf Lager · {quantity}",
+          "loading": "Letzte Bewegungen werden geladen",
+          "empty": "Noch keine Bewegungen.",
+          "all": "Alle Aktivitäten"
+        },
+        "reorder": {
+          "title": "Meldebestand",
+          "label": "Artikel gilt als knapp ab höchstens",
+          "hint": "Leer lassen, wenn es keinen Meldebestand geben soll.",
+          "set": "Meldebestand festlegen",
+          "save": "{quantity} speichern",
+          "clear": "Meldebestand entfernen",
+          "saving": "Wird gespeichert",
+          "cancel": "Abbrechen",
+          "failed": "Der Meldebestand konnte nicht gespeichert werden. Bitte erneut versuchen.",
+          "stale": "Jemand hat den Meldebestand geändert",
+          "staleNone": "Er ist jetzt leer.",
+          "staleNow": "Er beträgt jetzt {quantity}.",
+          "review": "Neuen Wert verwenden"
+        },
+        "count": {
+          "title": "Bestand zählen · {branch}",
+          "hint": "Gib ein, was im Regal liegt.",
+          "blind": "Blindzählung",
+          "post": "Zählung buchen",
+          "set": "{before} → {after} setzen",
+          "confirm": "{quantity} bestätigen",
+          "postMany": "{count} Zählungen buchen · {changed} abweichend",
+          "confirmMany": "{count} Zählungen bestätigen",
+          "progress": "{entered} von {total} gezählt · {changed} abweichend",
+          "lots": "Diese nach Charge zählen:",
+          "lotsLead": "Diese zählt eine Lagerleitung nach Charge:",
+          "checking": "Offene Zählungen werden geprüft…",
+          "inRound": "In der offenen Zählung „{scope}“: bitte dort zählen",
+          "openRound": "Zählung öffnen",
+          "stale": "Der Bestand hat sich beim Zählen geändert. Übernimm oben den neuen Bestand und buche dann.",
+          "failed": "Die Zählung konnte nicht gebucht werden. Prüfe die Zahlen und versuche es erneut.",
+          "reason": "Warum weicht es ab?",
+          "reasonChips": "Schnellauswahl",
+          "reasonPlaceholder": "Auswählen oder eingeben",
+          "reasonNeeded": "Gib an, warum die Zählung abweicht.",
+          "postCounts": "{count, plural, one {# Zählung buchen} other {# Zählungen buchen}}",
+          "progressHidden": "{entered} von {total} gezählt",
+          "blank": "{count} nicht gezählt",
+          "blankFlagged": "{count} nicht gezählt, Markierung bleibt",
+          "differ": "{changed} abweichend",
+          "moreWaiting": "{count, plural, one {Nach diesem Artikel warten noch weitere.} other {Nach diesen # warten noch weitere Artikel.}}",
+          "checkFirst": "Erst die Abweichung prüfen, dann buchen.",
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
+        },
+        "adjust": {
+          "writeOffTitle": "Abschreiben · {branch}",
+          "addTitle": "Bestand zurückbuchen · {branch}",
+          "writeOff": "Abschreiben",
+          "add": "Zurückbuchen",
+          "writeOffUnits": "{quantity} abschreiben",
+          "addUnits": "{quantity} zurückbuchen",
+          "units": "Einheiten",
+          "unitsNeeded": "Gib die Anzahl der Einheiten ein.",
+          "exceeds": "Nur {quantity} auf Lager.",
+          "reason": "Grund",
+          "reasons": {
+            "damaged": "Beschädigt",
+            "expired": "Abgelaufen",
+            "lost": "Verloren",
+            "other": "Sonstiges",
+            "found": "Gefunden"
+          },
+          "reasonNeeded": "Wähle einen Grund.",
+          "note": "Notiz (optional)",
+          "noteRequired": "Was ist passiert?",
+          "noteNeeded": "Gib an, was passiert ist.",
+          "staleTitle": "Der Bestand hat sich gerade geändert",
+          "staleText": "Der Bestand ging von {before} auf {after}.",
+          "staleReview": "Neuen Bestand verwenden",
+          "staleFirst": "Der Bestand hat sich geändert. Übernimm zuerst oben den neuen Bestand.",
+          "lots": "Dieser Artikel wird nach Charge geführt. Ändere stattdessen die Charge:",
+          "failed": "Speichern nicht bestätigt. Bitte erneut versuchen.",
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
+        },
+        "opening": {
+          "record": "Anfangsbestand erfassen",
+          "recordUnits": "{quantity} als Anfangsbestand erfassen",
+          "recordItems": "{count, plural, one {Anfangsbestand für # Artikel erfassen} other {Anfangsbestand für # Artikel erfassen}}",
+          "once": "Der Anfangsbestand wird nur einmal erfasst. Verwende stattdessen Zählen."
+        },
+        "view": {
+          "receiverOnly": "Das können hier nur Personen, die Ware annehmen.",
+          "leadOnly": "Abschreiben kann hier nur eine Lagerleitung.",
+          "expiredLead": "Abgelaufene Chargen kann hier nur eine Lagerleitung prüfen.",
+          "lotLead": "{item} wird nach Charge geführt. Das erledigt eine Lagerleitung Charge für Charge.",
+          "nothingToWriteOff": "Von {item} ist nichts auf Lager, das abgeschrieben werden kann.",
+          "wroteOff": "{quantity} abgeschrieben: {item} · {before} → {after}",
+          "addedBack": "{quantity} zurückgebucht: {item} · {before} → {after}",
+          "set": "{item}: {before} → {after} gesetzt",
+          "confirmed": "{item} mit {quantity} bestätigt",
+          "counted": "{count, plural, one {# Artikel gezählt} other {# Artikel gezählt}}",
+          "countAll": "{count, plural, one {# Artikel zählen} other {Alle # zählen}}",
+          "countThese": "{count, plural, one {Diesen Artikel zählen} other {Diese # zählen}}",
+          "whoCounts": "Diese Zählungen buchen Personen, die Ware annehmen",
+          "whoCountsLead": "Du kannst für diese Artikel stattdessen eine Bestandszählung starten.",
+          "whoCountsAsk": "Bitte jemanden mit Annahmerolle in dieser Filiale, sie zu zählen.",
+          "openCounts": "Zählungen öffnen",
+          "lotsLead": "Chargengeführte Artikel zählt eine Lagerleitung",
+          "lotsLeadHint": "Hier siehst du die Chargen der Artikel:",
+          "viewLots": "Chargen ansehen",
+          "requestAll": "{count, plural, one {# Artikel anfordern} other {Alle # anfordern}}",
+          "requestThese": "{count, plural, one {Diesen Artikel anfordern} other {Diese # anfordern}}",
+          "requestMore": "{count, plural, one {Angefordert wird der # bisher geladene Artikel. Weitere können knapp sein.} other {Angefordert werden die # bisher geladenen Artikel. Weitere können knapp sein.}}",
+          "covered": "{count, plural, one {# Artikel bleibt weg: Offene Bestellungen decken ihn bereits.} other {# Artikel bleiben weg: Offene Bestellungen decken sie bereits.}}",
+          "requested": "Anforderung gespeichert",
+          "openRequest": "Anforderung öffnen",
+          "looking": "Suche läuft noch…",
+          "keepLooking": "Weitersuchen",
+          "noneYet": "Unter den bisher geprüften Artikeln ist nichts knapp.",
+          "reorderSet": "Meldebestand für {item} auf {quantity} gesetzt",
+          "reorderCleared": "Meldebestand für {item} entfernt",
+          "requestNext": "{count} weitere anfordern",
+          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
+        }
+      },
+      "search": {
+        "heading": "Lager",
+        "onHand": "{count} auf Lager",
+        "onOrder": "{count} bestellt",
+        "failed": "Die Lagersuche wurde nicht geladen."
+      },
+      "recount": {
+        "loading": "Zählung wird geladen…",
+        "failed": "Die Zählung wurde nicht geladen. Bitte erneut versuchen."
       }
     },
     "calendar": {
@@ -2273,6 +2685,21 @@
           "title": "Bestandsbewertungsmethode ändern",
           "description": "Nach Genehmigung durch das Finanzamt (Revenue Department) ab dem 1. eines kommenden Monats auf FIFO oder gewichteten Durchschnitt umstellen.",
           "domain": "Lager"
+        },
+        "request_stock": {
+          "title": "Ware anfordern",
+          "description": "Ein Artikel, zur Freigabe gesendet. Es wird nichts bestellt.",
+          "domain": "Lager"
+        },
+        "set_reorder_point": {
+          "title": "Meldebestand festlegen",
+          "description": "Ab diesem Wert abwärts gilt der Artikel als knapp.",
+          "domain": "Lager"
+        },
+        "draft_transfer": {
+          "title": "Umlagerung entwerfen",
+          "description": "Nur ein Entwurf. Der Bestand bewegt sich erst beim Versenden.",
+          "domain": "Lager"
         }
       },
       "forms": {
@@ -2351,6 +2778,18 @@
           "reason": "Grund",
           "reasonPlaceholder": "z. B. Umstellung auf gewichteten Durchschnitt genehmigt",
           "choose": "Auswählen…"
+        },
+        "stock": {
+          "chooseBranch": "Standort wählen",
+          "needs": {
+            "requester": "Dafür braucht es die Rolle Lageranforderung an diesem Standort.",
+            "lead": "Dafür braucht es die Rolle Lagerleitung an diesem Standort."
+          },
+          "searchPlaceholder": "Name oder SKU",
+          "pick": "Artikel wählen",
+          "none": "Kein passender Artikel.",
+          "change": "Ändern",
+          "onHand": "{count} auf Lager"
         }
       },
       "ops": {
@@ -2397,7 +2836,21 @@
         "costChange": "Methodenänderung",
         "cancelsChangeTo": "Zurückgenommene Umstellung auf",
         "plannedStart": "Sollte beginnen am",
-        "staysOn": "Bleibt bei"
+        "staysOn": "Bleibt bei",
+        "stockBranch": "Standort",
+        "stockItem": "Artikel",
+        "requestedUnits": "Menge",
+        "needBy": "Benötigt bis",
+        "requestNote": "Notiz",
+        "requestGoes": "Geht an",
+        "stockRequest": "Anforderung",
+        "requestState": "Status der Anforderung",
+        "reorderPoint": "Meldebestand",
+        "transferFrom": "Von Standort",
+        "transferTo": "An Standort",
+        "transferUnits": "Menge",
+        "transferState": "Status der Umlagerung",
+        "transferDraft": "Umlagerung"
       },
       "values": {
         "none": "keine",
@@ -2436,7 +2889,12 @@
           "spaMenu": "Spa-Menü",
           "noPublishRight": "Dein Marketing-Zugang speichert nur Entwürfe",
           "villaHidden": "Die Villa ist noch nicht auf der Website",
-          "ended": "Beendet"
+          "ended": "Beendet",
+          "noOtherApprover": "Noch keine andere Freigabeperson",
+          "forApproval": "Eine Freigabeperson für das Lager",
+          "awaitingApproval": "Wartet auf Freigabe",
+          "draftNotSent": "Entwurf, nicht versendet",
+          "cancelled": "Storniert"
         }
       },
       "badges": {
@@ -2520,7 +2978,10 @@
           "create_coupon": "Rückgängig archiviert ihn (der Code bleibt vergeben) oder pausiert ihn, wenn er schon genutzt wurde",
           "change_coupon": "Rückgängig stellt ihn wieder her, solange ihn niemand seitdem geändert hat",
           "record_ad_spend": "Rückgängig löscht diesen Ausgabeneintrag",
-          "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet"
+          "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet",
+          "request_stock": "Rücknahme möglich, solange sie wartet",
+          "set_reorder_point": "Rücknahme möglich, solange niemand sie geändert hat",
+          "draft_transfer": "Rücknahme storniert den unveränderten Entwurf"
         }
       },
       "irreversible": {
@@ -2591,7 +3052,19 @@
         "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen.",
         "typed_not_given": "Schreiben Sie den Wert zuerst selbst in den Chat. Die KI verwendet nur Werte, die Sie angegeben haben.",
         "cost_start_too_far": "Eine neue Methode kann höchstens 12 Monate im Voraus beginnen. Wählen Sie einen Monat innerhalb der nächsten 12.",
-        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor."
+        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor.",
+        "reorder_point_unchanged": "Der Meldebestand hat bereits diesen Wert.",
+        "STOCK_FORBIDDEN": "Dir fehlt die nötige Lagerrolle an diesem Standort.",
+        "STOCK_NOT_REQUESTER": "Nur wer die Anfrage gestellt hat, kann sie zurücknehmen.",
+        "ITEM_NOT_AVAILABLE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "ITEM_INACTIVE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "ITEM_NOT_FOUND": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "STALE_REORDER_POINT": "Der Meldebestand wurde gerade geändert. Bitte prüfen und erneut versuchen.",
+        "INVALID_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
+        "INVALID_STOCK_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
+        "DATE_IN_PAST": "Bitte ein Datum ab heute wählen.",
+        "INVALID_TRANSFER_BRANCHES": "Bitte zwei verschiedene aktive Standorte wählen.",
+        "INVALID_TRANSFER_ITEM": "Dieser Artikel kann nicht umgelagert werden. Bitte einen anderen wählen."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

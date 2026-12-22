@@ -103,6 +103,8 @@ export const commerceTables = {
   stockLevels: defineTable({
     branchId: v.id('branches'), productId: v.id('products'), variantId: v.id('productVariants'),
     onHand: v.number(), revision: v.number(), needsRecount: v.optional(v.boolean()),
+    /** When something last raised Needs recount: lot counts from before it don't clear the flag. */
+    recountSince: v.optional(v.number()),
   })
     .index('by_variantId_and_branchId', ['variantId', 'branchId'])
     .index('by_branchId_and_needsRecount', ['branchId', 'needsRecount']),

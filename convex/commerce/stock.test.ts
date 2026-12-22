@@ -112,7 +112,9 @@ it('supplies branch reorder points to both request lookups without changing stoc
   await expect(manager.mutation(stock.setReorderPoint, { ...args, branchId: otherBranchId }))
     .rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
   await expect(manager.mutation(stock.setReorderPoint, { ...args, quantity: 1.5 })).rejects.toThrow();
-  await manager.mutation(stock.setReorderPoint, args);
+  // It answers with the revision it wrote, and with null when the point already was that: only a write can be undone.
+  await expect(manager.mutation(stock.setReorderPoint, args)).resolves.toBe(1);
+  await expect(manager.mutation(stock.setReorderPoint, args)).resolves.toBeNull();
   const ordinary = await cashier.query(stock.listBalances, { branchId, search: 'robe', paginationOpts });
   expect(ordinary.page[0]).toMatchObject({ variantId, onHand: 0, onOrder: 0 });
   expect(ordinary.page[0]).not.toHaveProperty('reorderPoint');
@@ -524,10 +526,10 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
   const firstPage = await manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: null },
   });
-  expect(firstPage).toMatchObject({ page: [], isDone: false });
+  expect(firstPage).toMatchObject({ page: [{ _id: rows.legacyActor }] });
   await expect(manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: firstPage.continueCursor },
-  })).resolves.toMatchObject({ page: [{ _id: rows.legacyActor }] });
+  })).resolves.toMatchObject({ page: [], isDone: true });
   const blank = await manager.query(stock.listActivity, { branchId, actor: ' ', reasonCode: '', paginationOpts });
   expect(blank.page.map(row => row.actorLabel)).toEqual(['Kamon@example.com', 'KAMON@example.com', 'Staff member']);
   expect(JSON.stringify(blank)).not.toContain(token);

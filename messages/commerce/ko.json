@@ -946,6 +946,31 @@
       "tillRetired": "단말기 사용이 중지되었습니다"
     },
     "stock": {
+      "undo": {
+        "action": "되돌리기",
+        "alreadyCorrected": "이미 정정된 항목입니다. 기록한 것이 없습니다.",
+        "notUndoable": "여기서는 되돌릴 수 없습니다. 활동에서 여세요.",
+        "changed": "방금 재고가 바뀌어 되돌리지 않았습니다. 다시 시도하세요.",
+        "changedSince": "그 사이 다른 사람이 변경하여 되돌리지 않았습니다.",
+        "notAllowed": "이 지점의 재고 책임자만 되돌릴 수 있습니다.",
+        "failed": "되돌렸는지 확인하지 못했습니다. 다시 시도하세요."
+      },
+      "today": {
+        "recount": "{count, plural, other {재실사할 품목 {total}개}}",
+        "expiredLots": "{count, plural, other {확인할 유통기한 지난 로트 {total}개}}",
+        "lowStock": "{count, plural, other {재고가 부족한 품목 {total}개}}",
+        "deliveriesDue": "{count, plural, other {도착 예정 납품 {total}건}}",
+        "transfersArriving": "{count, plural, other {오는 중인 이동 {total}건}}",
+        "requestsToApprove": "{count, plural, other {승인할 요청 {total}건}}",
+        "requestsToOrder": "{count, plural, other {발주할 승인된 요청 {total}건}}",
+        "heldDeliveries": "처리할 보류 물품 {total}건",
+        "countsToReview": "{count, plural, other {검토할 실사 {total}건}}",
+        "label": "재고 할 일",
+        "lowStockUnknown": "재고 부족 확인",
+        "deliveriesDueTheirs": "{count, plural, other {도착 예정 납품 {total}건 (다른 수령 담당자가 처리)}}",
+        "more": "+{count}건 더",
+        "moreLabel": "{count, plural, other {재고 할 일 {count}건 더 보기}}"
+      },
       "states": {
         "needsRecount": "재실사 필요"
       },
@@ -957,6 +982,9 @@
         "cardReceiver": "판매할 수 없습니다. 재고 책임자가 폐기하거나 날짜를 수정합니다. 진열대에서 빼 두세요.",
         "review": "{count, plural, other {# 로트 확인}}",
         "more": "처음 50개 로트를 표시합니다. 나머지는 이 로트들을 처리하면 나타납니다.",
+        "moreRows": "+{count}개 더",
+        "showLots": "{count, plural, other {# 로트 보기}}",
+        "showLess": "접기",
         "tableLabel": "유통기한이 지난 로트",
         "item": "품목",
         "lot": "로트",
@@ -986,15 +1014,16 @@
         "writeOff": "{count, plural, other {# 로트 폐기}} · {units, plural, other {# 개}}",
         "nothingWritable": "지금은 여기서 폐기할 수 있는 것이 없습니다.",
         "tickLots": "폐기할 로트를 선택하세요",
-        "confirmTitle": "{units, plural, other {# 개를 폐기할까요?}}",
+        "confirmTitle": "{count, plural, other {# 로트}}에서 {units, plural, other {# 개}}를 폐기할까요?",
         "confirmLead": "사유 '유통기한 지남'으로 재고에서 빠집니다. 찾지 못한 수량은 분실로 빠집니다.",
         "confirmTypedWrong": "{code} 은(는) 잘못 입력한 것 같습니다. 폐기 전에 상자를 확인하세요.",
         "undoHint": "실수했나요? 책임자가 활동에서 폐기를 취소할 수 있습니다.",
         "back": "뒤로",
-        "confirm": "{units, plural, other {# 개 폐기}}",
+        "confirm": "{count, plural, other {# 로트}}에서 {units, plural, other {# 개}} 폐기",
         "saving": "폐기하는 중…",
         "doneTitle": "{count, plural, other {# 로트 폐기 완료}} · {units, plural, other {# 개}}",
         "skipped": "{units, plural, other {예약되었거나 보관 위치에 있는 # 개는 재고에 남았습니다.}}",
+        "stays": "재고에 남음",
         "nothingLeft": "더 확인할 것이 없습니다",
         "nothingLeftBody": "{branch}에서 다른 유통기한 지난 로트는 없습니다.",
         "emptyTitle": "유통기한 지난 것이 없습니다",
@@ -1132,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "이 로트는 {count, plural, other {#일}} 후 만료됩니다. 상자의 날짜를 확인하세요. 맞다면 그대로 입고할 수 있습니다.",
           "alreadyExpired": "이 로트는 이미 만료되었습니다. 상자의 날짜를 확인하세요."
+        },
+        "off": {
+          "action": "폐기 처리",
+          "submit": "{units, plural, other {# 개 폐기}}",
+          "title": "로트 {code} 폐기 처리",
+          "free": "{count, plural, other {처리 가능 #개}}",
+          "quantity": "폐기 처리할 수량",
+          "range": "1에서 {max} 사이의 정수를 입력하세요.",
+          "heldStay": "예약된 수량과 보관함에 있는 수량은 재고에 남습니다.",
+          "pickReason": "사유를 선택하세요.",
+          "changed": "확인하는 동안 이 로트가 변경되었습니다.",
+          "failed": "폐기 처리를 확인하지 못했습니다. 다시 시도하세요.",
+          "done": "{units, plural, other {{code} #개 폐기 처리됨}}",
+          "leadCounts": "로트 실사와 조정은 재고 책임자가 합니다. 숫자가 이상하면 알려 주세요.",
+          "dateFixed": "날짜 수정됨 · {code}"
+        },
+        "find": {
+          "label": "코드로 로트 찾기",
+          "none": "이 지점에는 “{code}”(으)로 시작하는 로트가 없습니다. 대소문자를 확인하세요.",
+          "more": "일치하는 로트가 더 있습니다. 코드를 더 입력하세요.",
+          "tooMany": "“{code}”(으)로 시작하는 로트가 너무 많아 모두 검색할 수 없습니다. 코드를 더 입력하거나 아래에서 품목을 선택하세요."
         }
       },
       "mode": {
@@ -1288,6 +1338,7 @@
         },
         "list": {
           "title": "재고 실사",
+          "about": "재고 실사 안내",
           "description": "지점 전체, 상품 목록, 보관 위치 하나 또는 카테고리 하나를 실사합니다. 재고는 재고 책임자가 승인해야만 바뀝니다.",
           "start": "실사 시작",
           "loading": "실사 불러오는 중",
@@ -1365,6 +1416,7 @@
           "viewOnly": "이 실사를 볼 수 있습니다. 재고 책임자와 입고 담당이 셉니다.",
           "empty": "여기에 상품이 없습니다.",
           "loadMore": "상품 더 불러오기",
+          "loadFailed": "상품을 더 불러오지 못했습니다. 입력한 내용은 그대로 있습니다.",
           "countedAt": "실사 {time}",
           "preparingTitle": "실사 준비 중",
           "preparing": "셀 상품 목록을 만드는 중: 지금까지 {count}개. 준비되면 자동으로 열리니 이 페이지를 떠나도 됩니다.",
@@ -1383,6 +1435,11 @@
           "label": "{name} 실사 수량",
           "less": "{name} 1개 빼기",
           "more": "{name} 1개 더하기",
+          "next": "다음",
+          "done": "완료",
+          "loading": "불러오는 중…",
+          "waiting": "다음 품목을 불러오는 중…",
+          "notLoaded": "다음 품목을 아직 불러오지 못했습니다.",
           "whole": "0 이상의 정수를 입력하세요.",
           "tooLarge": "숫자가 너무 큽니다.",
           "invalidCount": "수량 {count}개가 저장되지 않았습니다. 칸의 숫자를 고치세요.",
@@ -1582,14 +1639,14 @@
           "noChanges": "센 모든 줄이 시스템과 일치합니다. 승인해도 재고는 바뀌지 않습니다.",
           "loadMore": "줄 더 불러오기",
           "salesLink": "실사 중 판매 보기",
-          "colRecount": "재실사",
+          "colSelect": "선택",
           "colItem": "상품",
           "colSystem": "실사 시점 시스템",
           "colCounted": "센 수량",
           "colDiff": "차이",
           "colBy": "실사자",
           "colReason": "사유",
-          "pick": "{name} 재실사로 돌려보내기",
+          "select": "{name} 선택",
           "lot": "로트 {code}",
           "foundLot": "찾은 로트 {code}",
           "overRuleTag": "기준 초과",
@@ -1605,8 +1662,17 @@
           "noteLabel": "{name} 메모",
           "saveNote": "메모 저장",
           "sendBack": "{count, plural, other {#줄}} 재실사로 돌려보내기",
-          "untickFirst": "체크한 줄을 먼저 돌려보내거나 체크를 해제하세요.",
+          "untickFirst": "선택한 줄의 사유를 고르거나, 돌려보내거나, 체크를 해제하세요.",
           "reasonsMissing": "승인하기 전에 {count, plural, other {#줄}}의 사유를 고르세요.",
+          "jumpMissing": "사유 없음 {count}건",
+          "bulkMissing": "사유가 없는 {count, plural, other {#줄 모두}}에 같은 사유 적용",
+          "bulkSelected": "선택한 {count, plural, other {#줄}}에 같은 사유 적용",
+          "bulkReplaces": "{total}개 중 {count}개는 이미 사유가 있으며 바뀝니다",
+          "bulkAll": "모두 · {count}",
+          "bulkOpen": "사유 고르기",
+          "bulkSaved": "{count, plural, other {#줄}}의 사유를 저장했습니다.",
+          "bulkNone": "사유가 필요한 줄이 없었습니다.",
+          "bulkRefused": "그사이 {count, plural, other {#줄}}이 바뀌었습니다. 확인한 뒤 사유를 고르세요.",
           "waitingRecount": "재실사가 돌아오면 다시 승인할 수 있습니다.",
           "approve": "승인하고 재고 조정",
           "approveSelf": "자체 승인",
@@ -1750,7 +1816,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, other {실사 #건}}이 승인을 기다립니다",
-          "approve": "{kind} · {time} 보냄. 차이를 검토한 뒤 승인하거나 줄을 돌려보내세요.",
+          "approve": "{kind} · {time} 보냄",
           "review": "검토",
           "recountTitle": "내 재실사",
           "recount": "{kind}: {count, plural, other {#줄}}이 다시 세도록 나에게 돌아왔습니다.",
@@ -1859,7 +1925,8 @@
           "belowZeroInfo": "기록된 재고보다 더 많이 판매되거나 사용된 품목입니다. 다음 입고에서 원가를 가져옵니다.",
           "aboutValue": "재고 가치에 대해",
           "aboutNeedsCost": "원가가 필요한 품목에 대해",
-          "aboutBelowZero": "마이너스 재고 품목에 대해"
+          "aboutBelowZero": "마이너스 재고 품목에 대해",
+          "valueSoFar": "현재까지의 재고 가치"
         },
         "partial": {
           "title": "합계가 불완전합니다",
@@ -1896,7 +1963,7 @@
           }
         },
         "needsCost": {
-          "intro": "원가가 추정이거나 없는 재고와, 가중평균법에서 이미 소진되었거나 반품되었지만 평균에 아직 포함된 추정 원가입니다. 실제 원가를 입력하세요. 이미 판매된 재고는 출고 당시의 원가를 유지합니다.",
+          "intro": "이 재고의 원가를 입력하세요. 판매된 재고는 기존 원가를 유지합니다.",
           "loading": "입력할 원가를 불러오는 중",
           "moreOnPage": "이 페이지에는 입력할 항목이 없습니다. 더 불러와서 계속 찾아보세요.",
           "allDone": "재고의 모든 단위에 원가가 있습니다.",
@@ -1921,7 +1988,9 @@
             "supplier_return": "공급업체 반품",
             "transfer_out": "이동 출고",
             "transfer_in": "이동 입고"
-          }
+          },
+          "aboutIntro": "입력할 원가 안내",
+          "introInfo": "원가가 추정이거나 없는 재고입니다. 가중평균법에서는 이미 소진되었거나 반품되었지만 평균에 아직 포함된 추정 원가도 해당합니다."
         },
         "sheet": {
           "title": "원가 입력",
@@ -1956,7 +2025,18 @@
           "alreadyEntered": "이 원가는 이미 입력되었습니다. 목록이 업데이트되었습니다.",
           "saved": "{item} {quantity}의 원가를 입력했습니다.",
           "reasonChips": "빠른 사유",
-          "close": "닫기"
+          "close": "닫기",
+          "submitCost": "{cost} 저장",
+          "submitNext": "{cost} 저장 후 다음",
+          "submitNextEmpty": "저장 후 다음",
+          "loadingNext": "다음 품목을 불러오는 중…",
+          "skipped": "{count, plural, other {#개 행을 건너뛰었습니다. 이미 원가가 있습니다.}}"
+        },
+        "figures": {
+          "incomplete": "아직 집계 중",
+          "notFinal": "미확정, 원가가 없거나 추정된 항목이 있음",
+          "loadFailed": "불러오지 못했습니다",
+          "reload": "페이지를 새로고침해 다시 시도하세요."
         }
       },
       "costQuality": {
@@ -1974,8 +2054,8 @@
         },
         "aboutReport": "마진 안내",
         "toDate": "{date}, 오늘까지",
-        "intro": "이 지점의 소매 판매: 계산대에서 판매한 상품만 포함하며 서비스, 패키지, 객실 청구는 제외합니다. 매출은 할인 후 부가세 제외 금액입니다. 반품은 반품한 달에 반영됩니다.",
-        "introAll": "모든 지점의 소매 판매(품목별로 지점 합산): 계산대에서 판매한 상품만 포함하며 서비스, 패키지, 객실 청구는 제외합니다. 매출은 할인 후 부가세 제외 금액입니다. 반품은 반품한 달에 반영됩니다.",
+        "intro": "계산대 상품 판매, 부가세 제외, 할인과 반품을 뺀 금액입니다.",
+        "introAll": "모든 지점의 계산대 상품 판매, 부가세 제외, 할인과 반품을 뺀 금액입니다.",
         "loading": "마진 불러오는 중",
         "notStarted": "재고 평가를 시작하면 마진이 표시됩니다.",
         "revenue": "매출",
@@ -2018,7 +2098,7 @@
       "losses": {
         "month": "월",
         "aboutReport": "손실 안내",
-        "intro": "폐기, 감소 조정, 실사 부족, 이동 중 분실로 줄어든 재고를 사유별로 보여 줍니다. 찾은 재고(실사 초과 또는 다시 추가)는 따로 표시하며, 순손실은 손실에서 발견을 뺀 금액입니다. 판매, 서비스 사용, 공급업체 반품은 손실이 아닙니다.",
+        "intro": "폐기, 부족, 조정을 사유별로 보여 줍니다. 순손실 = 손실 − 발견.",
         "loading": "손실 불러오는 중",
         "notStarted": "재고 평가를 시작하면 손실이 표시됩니다.",
         "lost": "손실",
@@ -2125,6 +2205,338 @@
       "words": {
         "unit": "{count, plural, other {개}}",
         "per": "{unit}당 {price}"
+      },
+      "purchasing": {
+        "items": "{count, plural, other {#개 품목}}",
+        "actions": "작업",
+        "dueFilter": "도착 예정 납품",
+        "opening": "내 작업을 여는 중",
+        "receive": {
+          "action": "입고",
+          "actionFor": "{reference} 입고",
+          "lead": "받은 수량이 재고에 들어갑니다. 나머지는 미납으로 남거나 보류됩니다.",
+          "loading": "발주서를 불러오는 중",
+          "filledIn": "아직 남은 수량으로 채웠습니다. 물건을 세고 다른 부분을 고치세요.",
+          "clear": "모두 지우기",
+          "submit": "{quantity} 입고",
+          "submitNone": "입고 기록",
+          "held": "{count, plural, other {구매 담당자 확인을 위해 #개 보류}}",
+          "busy": "다른 업데이트로 재고가 사용 중이었습니다. 입력한 내용은 그대로 있습니다. 다시 시도하세요. 두 번 기록되지 않습니다.",
+          "selfReceipt": "이 발주서를 직접 발행했으므로 다른 입고 담당자가 기록해야 합니다.",
+          "done": "{reference}: {quantity} 입고했습니다.",
+          "doneNone": "{reference} 입고를 기록했습니다. 재고에 들어간 것은 없습니다."
+        },
+        "request": {
+          "submit": "요청 제출",
+          "saveDraft": "초안 저장",
+          "submitted": "승인을 위해 요청을 제출했습니다."
+        },
+        "approve": {
+          "action": "승인",
+          "actionFor": "{reference} 승인",
+          "askedBy": "요청자: {name}",
+          "askedByFor": "요청자: {name}, 필요일: {date}",
+          "someoneElse": "내 요청은 다른 사람이 승인해야 합니다.",
+          "done": "{reference}: 승인했습니다.",
+          "gone": "{reference}: 더 이상 승인 대기 중이 아닙니다."
+        },
+        "order": {
+          "create": "발주서 만들기",
+          "createFor": "{reference}(으)로 발주서 만들기",
+          "nothingLeft": "{reference}에 더 발주할 품목이 없습니다.",
+          "lead": "발행하면 발주 중으로 계산됩니다.",
+          "issue": "발주서 발행",
+          "sendForApproval": "승인 요청 보내기",
+          "saveDraft": "초안 저장",
+          "lastSupplier": "이 품목들의 최근 공급업체입니다.",
+          "severalSuppliers": "최근에는 {suppliers}에서 들어왔습니다. 한 곳을 선택하세요.",
+          "lastPrice": "최근 가격 {price}",
+          "lastPriceFrom": "최근 가격 {price} · {supplier}",
+          "priceNeeded": "가격을 입력하거나 ‘가격 확인 예정’을 선택하세요.",
+          "overLimit": "이 지점의 직접 발주 한도 {limit}을(를) 넘습니다. 발행하기 전에 다른 승인자가 승인해야 합니다.",
+          "unpricedLimit": "이 지점에서는 {limit}을(를) 넘는 발주에 다른 승인자가 필요하며, 이 발주서에는 가격이 없는 줄이 있습니다.",
+          "savedTitle": "초안 {reference} 저장됨",
+          "savedBody": "아직 발행되지 않았습니다. 다시 시도하면 이 초안을 사용하므로 발주서가 두 개 생기지 않습니다.",
+          "openDraft": "초안 열기",
+          "savedNotIssued": "초안은 저장했지만 발행하지 못했습니다: {reason}",
+          "issued": "발주서를 발행했습니다. 이제 인쇄하거나 공급업체에 공유할 수 있습니다.",
+          "sentForApproval": "발주서를 다른 승인자에게 보냈습니다. 아직 발행되지 않았습니다.",
+          "amendLead": "미납 수량, 원가, 날짜를 바꾸거나 줄을 추가합니다(새 개정).",
+          "value": "입고분은 입고 원가로, 미납분은 오늘 가격으로 계산합니다.",
+          "valueMore": "정정하면 해당 입고 원가만큼 금액이 줄어듭니다. 공급업체 반품은 입고 금액을 바꾸지 않습니다.",
+          "valueAbout": "발주 금액 안내",
+          "priceTbc": "가격 확인 예정"
+        },
+        "receipt": {
+          "correctOrReturn": "수량 정정: 잘못 기록한 경우(다시 미납이 됩니다). 반품: 돌려보낸 경우."
+        },
+        "held": {
+          "accept": "수락",
+          "acceptFor": "{item} 수락",
+          "acceptTitle": "보류 물품 수락",
+          "submit": "{quantity} 수락",
+          "submitNone": "수락",
+          "extra": "초과분 수락",
+          "extraFor": "{item} 초과분 수락",
+          "extraTitle": "초과분 수락",
+          "extraLead": "{item} · 발주보다 많은 {quantity} 보류 중",
+          "loading": "발주서를 확인하는 중",
+          "gone": "이 보류 물품은 이미 처리되었습니다.",
+          "more": "{item} 더 보기",
+          "amendNote": "{reference}({supplier})을(를) 새 개정에서 이 수량만큼 늘린 뒤 재고에 넣습니다.",
+          "orderNote": "이 수량의 연결 발주서를 만들어 발행한 뒤 재고에 넣습니다.",
+          "addAndAccept": "발주서에 추가하고 {quantity} 수락",
+          "createAndAccept": "발주서를 만들고 {quantity} 수락",
+          "units": "수락할 수량(최대 {max})",
+          "orderPrice": "발주서 가격: {price}",
+          "noOrderPrice": "발주서에 이 품목의 가격이 아직 없습니다. 나중에 추가할 수 있습니다.",
+          "amendOverLimit": "발주서가 직접 발주 한도 {limit}을(를) 넘게 됩니다. 다른 승인자가 수정해야 하므로 여기서는 수락되지 않습니다.",
+          "amendUnpriced": "이 지점에서는 {limit}을(를) 넘는 발주에 다른 승인자가 필요하며, 이 발주서에는 가격이 없는 줄이 있습니다. 여기서는 수락되지 않습니다.",
+          "orderOverLimit": "직접 발주 한도 {limit}을(를) 넘습니다. 발주서는 다른 승인자에게 가고 물품은 보류 상태로 남습니다.",
+          "changed": "열어 둔 사이에 발주서가 바뀌었습니다. 확인한 뒤 다시 시도하세요.",
+          "supplierNeeded": "이 물품을 납품한 곳을 선택하세요.",
+          "receiverNeeded": "이 수량은 입고 담당자가 받아야 합니다. 연결 발주를 만드세요.",
+          "createLinked": "연결 발주서 만들기",
+          "done": "{reference}: {quantity}을(를) 재고에 넣었습니다.",
+          "sentForApproval": "{reference}: 승인을 요청했습니다. 승인될 때까지 물품은 보류됩니다.",
+          "openOrder": "{reference} 열기"
+        }
+      },
+      "activity": {
+        "correct": "정정",
+        "correctRow": "{item} 정정",
+        "putBack": "{count, number}개 되돌려 넣기",
+        "takeOut": "{count, number}개 빼기",
+        "takeOutBelowZero": "{count, number}개 빼고 0 미만으로 기록",
+        "belowZeroConfirm": "선반을 세었습니다. 0 미만으로 기록하고 나중에 다시 셉니다.",
+        "correctedMeanwhile": "양식을 열어 둔 사이에 이 이동이 전부 정정되었습니다. 다른 것을 반영하기 전에 정정 내역을 확인하세요.",
+        "staffPlaceholder": "이름이나 이메일의 일부",
+        "looking": "이전 재고 이동을 찾는 중",
+        "notYet": "최근 재고 이동에는 아직 일치하는 항목이 없습니다.",
+        "keepLooking": "계속 찾기",
+        "reportsIntro": "담당 책임자의 검토를 기다리는 신고된 재고 이동입니다.",
+        "openTransfer": "이동 열기",
+        "openLots": "로트 열기",
+        "elsewhere": {
+          "count": "실사를 고치려면 품목을 다시 세세요.",
+          "receipt": "공급업체 입고 내역에서 정정하세요.",
+          "transfer": "발송된 이동은 정정할 수 없습니다. 아직 운송 중이면 먼저 입고하거나 부족분으로 마감하세요. 그런 다음 여기에서 품목을 실사하거나 조정하거나, 새 이동으로 수량을 돌려보내세요.",
+          "transferShort": "이동 부족분은 되돌릴 수 없습니다. 수량이 나오면 여기에서 품목을 실사하거나 조정하세요.",
+          "takenBack": "인도분에서 회수한 수량입니다. 재고가 맞지 않으면 여기에서 품목을 실사하거나 조정하세요.",
+          "appointment": "해당 예약에서 정정하세요.",
+          "sale": "판매 영수증에서 반품으로 정정하세요.",
+          "lots": "품목의 로트에서 정정하세요.",
+          "correction": "이미 정정한 기록입니다. 재고를 다시 바꾸려면 재고 화면에서 품목을 조정하거나 세세요.",
+          "corrected": "이미 전량 정정되었습니다."
+        }
+      },
+      "products": {
+        "more": "더 보기",
+        "moreHint": "카테고리, 부가세, 단위, 가격 범위, 옵션",
+        "variantsHint": "오래된 옵션은 보관 처리하면 기록이 남습니다.",
+        "archiveBody": "새 발주에서 숨겨지며, 진행 중인 발주는 계속 입고할 수 있습니다.",
+        "archiveHeld": "고객용으로 잡아 둔 수량이 있습니다.",
+        "archiveElsewhere": "다른 지점에 재고나 진행 중인 발주가 있거나, 지점 간 이동 중일 수 있습니다.",
+        "archiveDeliveryHeld": "이 품목의 입고 건이 한 지점에서 결정을 기다리며 보류 중입니다.",
+        "archiveRequested": "이 품목의 구매 요청이 아직 임시 저장, 승인 대기 또는 미발주 상태입니다.",
+        "archiveUnissued": "아직 발행되지 않은 주문이나 아직 보내지 않은 이동에 포함되어 있습니다.",
+        "archiveCounting": "아직 진행 중인 실사에 이 품목이 포함되어 있습니다.",
+        "archiveUnchecked": "확인할 기록이 너무 많아 먼저 묻습니다.",
+        "history": {
+          "stockUnit": "재고 단위",
+          "purchasePack": "구매 포장",
+          "rangedPrice": "가격 범위",
+          "termsChanged": "조건 변경됨"
+        }
+      },
+      "transfers": {
+        "receive": "입고",
+        "receiveAll": "{units}개 모두 입고",
+        "receiveSome": "{units}개 입고",
+        "receiveLeave": "{units}개 입고, {count}개는 열어 두기",
+        "receiveClose": "{units}개 입고, {count}개 부족으로 마감",
+        "range": "0에서 {max} 사이의 정수를 입력하세요.",
+        "missing": "{count, plural, other {도착하지 않은 #개는 어떻게 되었나요?}}",
+        "staysOpen": "{count, plural, other {#개는 열린 상태로 남습니다. 재고 책임자가 마감할 수 있습니다.}}",
+        "pickCause": "도착하지 않은 수량이 어떻게 되었는지 선택하세요.",
+        "cause": {
+          "open": "아직 운송 중",
+          "lost": "분실",
+          "damaged": "파손",
+          "sentShort": "적게 보냄"
+        },
+        "shortage": {
+          "lost": "운송 중 분실",
+          "damaged": "운송 중 파손",
+          "sentShort": "적게 보냄"
+        },
+        "confirmReceive": "{units, plural, other {#개를 입고할까요?}}",
+        "confirmShort": "{units}개를 입고하고 {count}개 부족으로 마감할까요?",
+        "closesNote": "도착하지 않은 수량은 손실로 기록되고 이동이 마감됩니다.",
+        "received": "{units, plural, other {#개 입고됨}}",
+        "receivedShort": "{units}개 입고, {count}개 부족으로 마감됨",
+        "createSend": "만들고 보내기",
+        "saveDraft": "초안 저장",
+        "buyerSends": "구매 담당자가 보냅니다. 그때까지 재고는 줄지 않습니다.",
+        "confirmSend": "{units, plural, other {{branch}(으)로 #개를 보낼까요?}}",
+        "sendUnits": "{units, plural, other {#개 보내기}}",
+        "sent": "{units, plural, other {{branch}(으)로 #개 보냄}}",
+        "notSent": "초안은 저장했지만 보내지 않았습니다. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#개 품목}} · {units, plural, other {#개}}. 재고가 지금 {origin}에서 빠집니다.",
+        "sendUnknown": "발송을 확인하지 못했습니다. 다시 시도하세요. 두 번 보내지지 않습니다.",
+        "archivedItem": "보관 처리된 품목이라 추가되지 않았습니다. 다른 품목을 선택하세요."
+      },
+      "balances": {
+        "row": {
+          "count": "세기",
+          "writeOff": "폐기",
+          "openLots": "로트 열기",
+          "viewLots": "로트 보기",
+          "movements": "재고 {quantity}. 최근 이동 보기",
+          "transfer": "이동",
+          "setReorder": "재주문점 설정",
+          "reorder": "재주문점 · {quantity}",
+          "addBack": "재고로 되돌리기",
+          "receive": "납품 받기",
+          "request": "추가 요청",
+          "activity": "활동",
+          "order": "발주서 만들기",
+          "bins": "보관 위치"
+        },
+        "movements": {
+          "title": "재고 · {quantity}",
+          "loading": "최근 이동을 불러오는 중",
+          "empty": "아직 이동이 없습니다.",
+          "all": "전체 활동"
+        },
+        "reorder": {
+          "title": "재주문점",
+          "label": "이 수량 이하이면 재고 부족에 표시",
+          "hint": "재주문점을 쓰지 않으려면 비워 두세요.",
+          "set": "재주문점 설정",
+          "save": "{quantity} 저장",
+          "clear": "재주문점 지우기",
+          "saving": "저장 중",
+          "cancel": "취소",
+          "failed": "재주문점을 저장하지 못했습니다. 다시 시도하세요.",
+          "stale": "다른 사람이 재주문점을 바꿨습니다",
+          "staleNone": "지금은 비어 있습니다.",
+          "staleNow": "지금은 {quantity}입니다.",
+          "review": "새 값 사용"
+        },
+        "count": {
+          "title": "재고 세기 · {branch}",
+          "hint": "선반에 있는 수량을 입력하세요.",
+          "blind": "블라인드 실사",
+          "post": "실사 기록",
+          "set": "{before} → {after} 변경",
+          "confirm": "{quantity} 확인",
+          "postMany": "{count}건 기록 · {changed}건 다름",
+          "confirmMany": "{count}건 확인",
+          "progress": "{total}개 중 {entered}개 입력 · {changed}개 다름",
+          "lots": "로트별로 세세요:",
+          "lotsLead": "재고 책임자가 로트별로 셉니다:",
+          "checking": "진행 중인 실사를 확인하는 중…",
+          "inRound": "열려 있는 실사 “{scope}”에 포함됨: 그곳에서 세세요",
+          "openRound": "그 실사 열기",
+          "stale": "세는 동안 재고가 바뀌었습니다. 위의 새 재고를 적용한 뒤 기록하세요.",
+          "failed": "실사를 기록하지 못했습니다. 수량을 확인하고 다시 시도하세요.",
+          "reason": "왜 다른가요?",
+          "reasonChips": "빠른 사유",
+          "reasonPlaceholder": "고르거나 입력",
+          "reasonNeeded": "수량이 다른 이유를 적으세요.",
+          "postCounts": "실사 {count}건 반영",
+          "progressHidden": "{total}개 중 {entered}개 실사",
+          "blank": "{count}개 미실사",
+          "blankFlagged": "미실사 {count}개는 표시가 유지됩니다",
+          "differ": "{changed}개 다름",
+          "moreWaiting": "이 {count}개 다음에도 품목이 더 있습니다.",
+          "checkFirst": "차이를 확인한 후 반영하세요.",
+          "unanswered": "응답이 없어 이미 반영되었을 수 있습니다. 다시 눌러도 두 번 반영되지 않습니다.",
+          "inDoubt": "이전 시도에 응답이 없어 이미 반영되었을 수 있습니다. 다시 반영하기 전에 최근 변동을 확인하세요."
+        },
+        "adjust": {
+          "writeOffTitle": "폐기 · {branch}",
+          "addTitle": "재고로 되돌리기 · {branch}",
+          "writeOff": "폐기",
+          "add": "되돌리기",
+          "writeOffUnits": "{quantity} 폐기",
+          "addUnits": "{quantity} 되돌리기",
+          "units": "수량",
+          "unitsNeeded": "수량을 입력하세요.",
+          "exceeds": "재고가 {quantity}뿐입니다.",
+          "reason": "사유",
+          "reasons": {
+            "damaged": "파손",
+            "expired": "기한 만료",
+            "lost": "분실",
+            "other": "기타",
+            "found": "발견"
+          },
+          "reasonNeeded": "사유를 고르세요.",
+          "note": "메모(선택)",
+          "noteRequired": "무슨 일이 있었나요?",
+          "noteNeeded": "무슨 일이 있었는지 적으세요.",
+          "staleTitle": "방금 재고가 바뀌었습니다",
+          "staleText": "재고가 {before}에서 {after}(으)로 바뀌었습니다.",
+          "staleReview": "새 재고 적용",
+          "staleFirst": "재고가 바뀌었습니다. 먼저 위의 새 재고를 적용하세요.",
+          "lots": "이 품목은 로트로 관리합니다. 로트를 변경하세요:",
+          "failed": "저장을 확인하지 못했습니다. 다시 시도하세요.",
+          "unanswered": "응답이 없어 이미 반영되었을 수 있습니다. 다시 눌러도 두 번 반영되지 않습니다.",
+          "inDoubt": "이전 시도에 응답이 없어 이미 반영되었을 수 있습니다. 다시 반영하기 전에 최근 변동을 확인하세요."
+        },
+        "opening": {
+          "record": "초기 재고 기록",
+          "recordUnits": "{quantity}을(를) 초기 재고로 기록",
+          "recordItems": "{count, plural, other {#개 품목의 초기 재고 기록}}",
+          "once": "초기 재고는 한 번만 기록할 수 있습니다. 대신 세기를 사용하세요."
+        },
+        "view": {
+          "receiverOnly": "여기서는 입고 담당자만 할 수 있습니다.",
+          "leadOnly": "여기서는 재고 책임자만 폐기할 수 있습니다.",
+          "expiredLead": "여기서는 재고 책임자만 만료된 로트를 검토할 수 있습니다.",
+          "lotLead": "{item}은(는) 로트로 관리합니다. 재고 책임자가 로트별로 처리합니다.",
+          "nothingToWriteOff": "{item}은(는) 폐기할 재고가 없습니다.",
+          "wroteOff": "{quantity} 폐기: {item} · {before} → {after}",
+          "addedBack": "{quantity} 되돌림: {item} · {before} → {after}",
+          "set": "{item} {before} → {after} 변경",
+          "confirmed": "{item} {quantity} 확인",
+          "counted": "{count, plural, other {#개 품목을 셌습니다}}",
+          "countAll": "{count, plural, other {전체 #개 세기}}",
+          "countThese": "{count, plural, other {이 #개 세기}}",
+          "whoCounts": "이 수량은 입고 담당자가 기록합니다",
+          "whoCountsLead": "대신 이 품목들의 재고 실사를 시작할 수 있습니다.",
+          "whoCountsAsk": "이 지점의 입고 담당자에게 세어 달라고 요청하세요.",
+          "openCounts": "실사 열기",
+          "lotsLead": "로트 관리 품목은 재고 책임자가 셉니다",
+          "lotsLeadHint": "품목별 로트는 여기서 볼 수 있습니다:",
+          "viewLots": "로트 보기",
+          "requestAll": "{count, plural, other {전체 #개 요청}}",
+          "requestThese": "{count, plural, other {이 #개 요청}}",
+          "requestMore": "{count, plural, other {지금까지 불러온 #개만 요청합니다. 부족한 품목이 더 있을 수 있습니다.}}",
+          "covered": "{count, plural, other {진행 중인 발주로 충분한 #개는 제외했습니다.}}",
+          "requested": "요청을 저장했습니다",
+          "openRequest": "요청 열기",
+          "looking": "계속 찾는 중…",
+          "keepLooking": "계속 찾기",
+          "noneYet": "지금까지 확인한 품목 중 부족한 것이 없습니다.",
+          "reorderSet": "{item} 재주문점을 {quantity}(으)로 설정했습니다",
+          "reorderCleared": "{item} 재주문점을 지웠습니다",
+          "requestNext": "{count}개 더 요청",
+          "requestedAll": "{count}개를 요청했습니다. 여기서 더 요청할 항목이 없습니다."
+        }
+      },
+      "search": {
+        "heading": "재고",
+        "onHand": "보유 {count}",
+        "onOrder": "발주 중 {count}",
+        "failed": "재고 검색을 불러오지 못했습니다."
+      },
+      "recount": {
+        "loading": "실사 화면 불러오는 중…",
+        "failed": "실사 화면을 불러오지 못했습니다. 다시 시도하세요."
       }
     },
     "calendar": {
@@ -2273,6 +2685,21 @@
           "title": "재고 원가 방법 변경",
           "description": "국세청(Revenue Department) 승인 후, 다가오는 달의 1일부터 선입선출(FIFO) 또는 가중 평균으로 바꿉니다.",
           "domain": "재고"
+        },
+        "request_stock": {
+          "title": "재고 요청",
+          "description": "품목 하나를 승인 요청합니다. 발주는 하지 않습니다.",
+          "domain": "재고"
+        },
+        "set_reorder_point": {
+          "title": "재주문점 설정",
+          "description": "이 수량 이하이면 재고 부족으로 표시됩니다.",
+          "domain": "재고"
+        },
+        "draft_transfer": {
+          "title": "이동 초안 만들기",
+          "description": "초안만 만듭니다. 발송해야 재고가 이동합니다.",
+          "domain": "재고"
         }
       },
       "forms": {
@@ -2351,6 +2778,18 @@
           "reason": "사유",
           "reasonPlaceholder": "예: 가중 평균으로 변경 승인됨",
           "choose": "선택…"
+        },
+        "stock": {
+          "chooseBranch": "지점 선택",
+          "needs": {
+            "requester": "이 지점의 재고 요청자 권한이 필요합니다.",
+            "lead": "이 지점의 재고 책임자 권한이 필요합니다."
+          },
+          "searchPlaceholder": "이름 또는 SKU",
+          "pick": "품목 선택",
+          "none": "일치하는 품목이 없습니다.",
+          "change": "변경",
+          "onHand": "보유 {count}"
         }
       },
       "ops": {
@@ -2397,7 +2836,21 @@
         "costChange": "방법 변경",
         "cancelsChangeTo": "취소할 변경 대상",
         "plannedStart": "예정됐던 시작일",
-        "staysOn": "계속 사용"
+        "staysOn": "계속 사용",
+        "stockBranch": "지점",
+        "stockItem": "품목",
+        "requestedUnits": "수량",
+        "needBy": "필요일",
+        "requestNote": "메모",
+        "requestGoes": "보낼 곳",
+        "stockRequest": "구매 요청",
+        "requestState": "요청 상태",
+        "reorderPoint": "재주문점",
+        "transferFrom": "보내는 지점",
+        "transferTo": "받는 지점",
+        "transferUnits": "수량",
+        "transferState": "이동 상태",
+        "transferDraft": "이동"
       },
       "values": {
         "none": "없음",
@@ -2436,7 +2889,12 @@
           "spaMenu": "스파 메뉴",
           "noPublishRight": "내 마케팅 권한으로는 초안만 저장할 수 있습니다",
           "villaHidden": "이 빌라는 아직 웹사이트에 없습니다",
-          "ended": "종료됨"
+          "ended": "종료됨",
+          "noOtherApprover": "다른 승인자가 아직 없음",
+          "forApproval": "재고 승인자",
+          "awaitingApproval": "승인 대기",
+          "draftNotSent": "초안, 미발송",
+          "cancelled": "취소됨"
         }
       },
       "badges": {
@@ -2520,7 +2978,10 @@
           "create_coupon": "되돌리면 보관합니다(코드는 계속 예약됨). 이미 사용됐다면 일시 중지합니다",
           "change_coupon": "그 뒤 아무도 바꾸지 않았다면 원래대로 되돌립니다",
           "record_ad_spend": "되돌리면 이 비용 기록을 삭제합니다",
-          "make_tracking_link": "10분 동안, 누군가 링크를 열기 전까지 되돌릴 수 있습니다"
+          "make_tracking_link": "10분 동안, 누군가 링크를 열기 전까지 되돌릴 수 있습니다",
+          "request_stock": "승인 전까지 되돌릴 수 있습니다",
+          "set_reorder_point": "이후 변경이 없으면 되돌릴 수 있습니다",
+          "draft_transfer": "초안이 그대로면 되돌릴 때 취소됩니다"
         }
       },
       "irreversible": {
@@ -2591,7 +3052,19 @@
         "cost_change_started": "이 변경은 이미 시작되어 더 이상 되돌릴 수 없습니다.",
         "typed_not_given": "먼저 채팅에 이 값을 직접 입력하세요. AI는 사용자가 알려 준 값만 사용합니다.",
         "cost_start_too_far": "새 원가 방법은 최대 12개월 후까지만 시작할 수 있습니다. 앞으로 12개월 안의 달을 고르세요.",
-        "undo_chain_too_long": "이 변경은 실행 취소와 다시 적용을 너무 많이 했습니다. 대신 직접 다시 하세요."
+        "undo_chain_too_long": "이 변경은 실행 취소와 다시 적용을 너무 많이 했습니다. 대신 직접 다시 하세요.",
+        "reorder_point_unchanged": "재주문점이 이미 이 수량입니다.",
+        "STOCK_FORBIDDEN": "이 지점에서 필요한 재고 권한이 없습니다.",
+        "STOCK_NOT_REQUESTER": "이 요청은 요청한 본인만 취소할 수 있습니다.",
+        "ITEM_NOT_AVAILABLE": "비활성화된 품목입니다. 다른 품목을 선택하세요.",
+        "ITEM_INACTIVE": "비활성화된 품목입니다. 다른 품목을 선택하세요.",
+        "ITEM_NOT_FOUND": "비활성화된 품목입니다. 다른 품목을 선택하세요.",
+        "STALE_REORDER_POINT": "재주문점이 방금 변경되었습니다. 확인 후 다시 시도하세요.",
+        "INVALID_QUANTITY": "범위 안의 정수를 입력하세요.",
+        "INVALID_STOCK_QUANTITY": "범위 안의 정수를 입력하세요.",
+        "DATE_IN_PAST": "오늘 이후 날짜를 선택하세요.",
+        "INVALID_TRANSFER_BRANCHES": "서로 다른 운영 중인 두 지점을 선택하세요.",
+        "INVALID_TRANSFER_ITEM": "이 품목은 이동할 수 없습니다. 다른 품목을 선택하세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."

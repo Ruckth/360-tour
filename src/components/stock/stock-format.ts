@@ -350,8 +350,8 @@ export const COUNT_VARIANCE_CHIPS = [
   "Supplier miscount",
 ] as const;
 
+/** Opening balances have their own form (Balances › Opening stock), so they are not a reason to receive. */
 export const DIRECT_RECEIPT_REASON_CHIPS = [
-  "Opening stock",
   "Urgent local purchase",
   "Unplanned supplier drop-off",
   "Wrong-item follow-up",

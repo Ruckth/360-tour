@@ -3,6 +3,7 @@ import { api } from '../../convex/_generated/api';
 import { branchStorageKeys } from '../../src/components/admin/branch/branch-selection';
 import { signedInBackend } from './backend';
 import { expect, test } from './fixtures';
+import { readingTheSheet } from './opened-sheet';
 import { grantAllStockRoles } from './stock-roles';
 
 const stock = api.commerce.stock;
@@ -108,7 +109,8 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await form.getByLabel('Accepted now').fill('5');
   await form.getByLabel('Delivery reference / invoice #').fill(`SLIP-${token}`);
   await expect(form.getByLabel('Lot code (required for accepted units)')).toBeVisible();
-  await form.getByRole('button', { name: /Post receipt.*5 units accepted/ }).click();
+  await readingTheSheet(form.getByRole('button', { name: 'Receive 5 units', exact: true }));
+  await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form.getByText(`Enter a lot code for ${name}.`)).toBeVisible();
   await expect(form.getByLabel('Accepted now')).toHaveValue('5');
   await form.getByLabel('Lot code (required for accepted units)').fill(`LOT-${token}`);
@@ -118,7 +120,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   const expiryDay = page.locator(`[data-day="${expires}"] button`);
   if (!await expiryDay.isVisible()) await page.getByRole('button', { name: /next month/i }).click();
   await expiryDay.click();
-  await form.getByRole('button', { name: /Post receipt.*5 units accepted/ }).click();
+  await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form).toBeHidden();
   await expect(page.locator('[aria-label="Receipt quantities"]')).toHaveText('Accepted5Rejected0Order due now2');
   await page.getByRole('link', { name: 'Stock movement', exact: true }).click();
@@ -188,25 +190,26 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toBeVisible();
 
-  // 1. Over-on-hand adjust decrease renders inline preview feedback instead of crashing the route
-  await row.getByRole('button', { name: 'Adjust', exact: true }).click();
-  const adjustDialog = page.getByRole('dialog', { name: /Adjust stock/ });
-  await expect(adjustDialog).toBeVisible();
-  const qtyInput = adjustDialog.getByLabel(/Quantity to remove/);
-  const noteInput = adjustDialog.getByLabel(/Note/);
-  await adjustDialog.getByText('Damaged', { exact: true }).click();
-  await expect(adjustDialog.getByRole('radio', { name: 'Damaged', exact: true })).toBeChecked();
+  // 1. Writing off more than is on hand says so in the sheet instead of crashing the route
+  await row.getByRole('button', { name: 'Write off', exact: true }).click();
+  const writeOffDialog = page.getByRole('dialog', { name: /Write off/ });
+  await expect(writeOffDialog).toBeVisible();
+  const qtyInput = writeOffDialog.getByLabel('Units', { exact: true });
+  const noteInput = writeOffDialog.getByLabel(/Note/);
+  await writeOffDialog.getByText('Damaged', { exact: true }).click();
+  await expect(writeOffDialog.getByRole('radio', { name: 'Damaged', exact: true })).toBeChecked();
   await qtyInput.fill('10');
   await noteInput.fill('Damaged on shelf');
-  await expect(adjustDialog.getByRole('alert')).toBeVisible();
+  await expect(writeOffDialog).toContainText('Only 3 on hand.');
   await expect(qtyInput).toHaveValue('10');
   await expect(noteInput).toHaveValue('Damaged on shelf');
 
   // Recover with a valid decrease and verify updated balance
   await qtyInput.fill('2');
-  await expect(adjustDialog).toContainText('3 → 1');
-  await adjustDialog.getByRole('button', { name: 'Save adjustment', exact: true }).click();
-  await expect(adjustDialog).toBeHidden();
+  await expect(writeOffDialog).toContainText('3 → 1');
+  await readingTheSheet(writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }));
+  await writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }).click();
+  await expect(writeOffDialog).toBeHidden();
   await expect(row).toContainText('1');
 
   // 2. Balances -> Request stock prefills real variant and strips one-shot URL flags so browser Back stays clean
@@ -222,7 +225,8 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
     return url.pathname === '/admin/stock/purchasing' && !url.searchParams.has('new') && !url.searchParams.has('variants');
   }).toBe(true);
 
-  await requestDialog.getByRole('button', { name: 'Save & submit for approval', exact: true }).click();
+  await readingTheSheet(requestDialog.getByRole('button', { name: 'Submit request', exact: true }));
+  await requestDialog.getByRole('button', { name: 'Submit request', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/stock\/purchasing\/requests\//);
   await expect(page.getByText(name)).toBeVisible();
 

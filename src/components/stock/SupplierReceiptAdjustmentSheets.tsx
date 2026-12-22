@@ -4,11 +4,12 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { AlertTriangle } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Callout, EditorSheet, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Callout, EditorSheet, NumberField } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { PurchasingForm } from "./PurchasingForm";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import {
   CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
@@ -154,7 +155,7 @@ export function CorrectReceiptLineSheet({
         </>
       }
     >
-      <SheetForm
+      <PurchasingForm
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
@@ -272,7 +273,7 @@ export function CorrectReceiptLineSheet({
             </label>
           </div>
         ) : null}
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -351,7 +352,7 @@ export function ReturnToSupplierSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return">
         <PackQuantityField
           id="ret-qty"
           label={`Quantity leaving stock (max ${formatUnits(line.eligible, line)})`}
@@ -394,7 +395,7 @@ export function ReturnToSupplierSheet({
           <Label htmlFor="ret-ref">Supplier return / RMA reference (optional)</Label>
           <Input id="ret-ref" value={supplierReference} onChange={(e) => setSupplierReference(e.target.value)} />
         </div>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -465,7 +466,7 @@ export function ReverseReturnSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal">
         <div className="grid gap-1.5">
           <Label htmlFor="rev-ret-qty">Quantity to restore (max {maxQty})</Label>
           <NumberField id="rev-ret-qty" value={qtyText} onChange={(e) => setQtyText(e.target.value)} />
@@ -474,7 +475,7 @@ export function ReverseReturnSheet({
           <Label htmlFor="rev-ret-reason">Reason</Label>
           <Input id="rev-ret-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
         </div>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

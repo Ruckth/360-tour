@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
+import { ignoreDialogPress } from "./ignore-dialog-press";
 
 export const Sheet = DialogPrimitive.Root;
 export const SheetTrigger = DialogPrimitive.Trigger;
@@ -34,6 +35,7 @@ export function SheetContent({
   closeLabel,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  onPointerDownOutside,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
@@ -72,6 +74,7 @@ export function SheetContent({
         )}
         {...props}
         {...focus}
+        onPointerDownOutside={ignoreDialogPress(onPointerDownOutside)}
       >
         {hasHeader && (
           // The zero minimum keeps a long word in a spanning row from widening the header.

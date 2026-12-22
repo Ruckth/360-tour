@@ -1,12 +1,15 @@
-import type { AppHref } from "@/platform/href";
+import { withSearch, type AppHref } from "@/platform/href";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
+import { useTranslations } from "use-intl";
 import { SelectCheckbox } from "@/components/admin/admin-bulk";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { cn } from "@/lib/utils";
+import { formatNumber } from "@/shared/format";
 import Link from "@/platform/link";
+import { itemActivityHref, newTransferHref } from "./job-links";
 import { formatPackQuantity, formatUnits, packBreakdown } from "./purchase-pack";
 import { balanceStatusBadges, stockLotHref } from "./stock-format";
 
@@ -18,10 +21,13 @@ export function StockBalanceRow({
   mobileSelectMode,
   returnTo,
   access,
+  canTransfer,
   onToggleSelect,
   onOpenOpening,
   onOpenCount,
   onOpenAdjust,
+  onOpenReorder,
+  onOpenMovements,
   onOpenBin,
   onPurchasingAction,
   onNavigate,
@@ -31,15 +37,20 @@ export function StockBalanceRow({
   mobileSelectMode: boolean;
   returnTo: string;
   access: { receiver: boolean; lead: boolean; requester: boolean; directOrder: boolean };
+  /** Another branch could take these units. */
+  canTransfer: boolean;
   onToggleSelect: () => void;
   onOpenOpening: () => void;
   onOpenCount: () => void;
-  onOpenAdjust: () => void;
+  onOpenAdjust: (direction: "remove" | "add") => void;
+  onOpenReorder: () => void;
+  onOpenMovements: () => void;
   onOpenBin: () => void;
   onPurchasingAction: (action: "receive" | "request" | "order") => void;
   onNavigate: (href: AppHref) => void;
 }) {
-  const encodedReturnTo = encodeURIComponent(returnTo);
+  const t = useTranslations("Commerce.stock.balances.row");
+  const lotsLabel = access.lead ? t("openLots") : t("viewLots");
   const statusBadges = balanceStatusBadges(row);
   const onHandPacks = packBreakdown(row.onHand, row);
   const showCheckbox = mobileSelectMode || checked;
@@ -106,9 +117,18 @@ export function StockBalanceRow({
               : "text-foreground",
         )}
       >
-        <span className="text-lg font-bold leading-tight @2xl/balances:text-sm @2xl/balances:font-semibold">
-          {formatUnits(row.onHand, row)}
-        </span>
+        {row.hasBalance ? (
+          <button
+            type="button"
+            aria-label={t("movements", { quantity: formatUnits(row.onHand, row) })}
+            onClick={onOpenMovements}
+            className="-mr-1 inline-flex min-h-11 min-w-11 items-center justify-end rounded-md px-1 text-right text-lg font-bold leading-tight underline decoration-border decoration-dotted underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @2xl/balances:text-sm @2xl/balances:font-semibold pointer-fine:@2xl/balances:min-h-8"
+          >
+            {formatUnits(row.onHand, row)}
+          </button>
+        ) : (
+          <span className="text-lg font-bold leading-tight @2xl/balances:text-sm @2xl/balances:font-semibold">{formatUnits(row.onHand, row)}</span>
+        )}
         {onHandPacks ? <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground">{onHandPacks}</span> : null}
         <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground @2xl/balances:hidden">
           on hand
@@ -171,30 +191,18 @@ export function StockBalanceRow({
               size="sm"
               className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
             >
-              Open lots
+              {lotsLabel}
             </ButtonLink>
           ) : (
             <>
               {access.receiver ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="min-h-11 border border-border @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:border-transparent @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-fine:@2xl/balances:opacity-0 @2xl/balances:transition-opacity @2xl/balances:group-hover:opacity-100 @2xl/balances:group-focus-within:opacity-100 @2xl/balances:focus-visible:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100"
-                  onClick={onOpenCount}
-                >
-                  Count
+                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" onClick={onOpenCount}>
+                  {t("count")}
                 </Button>
               ) : null}
-              {access.lead ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="min-h-11 border border-border @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:border-transparent @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-fine:@2xl/balances:opacity-0 @2xl/balances:transition-opacity @2xl/balances:group-hover:opacity-100 @2xl/balances:group-focus-within:opacity-100 @2xl/balances:focus-visible:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100"
-                  onClick={onOpenAdjust}
-                >
-                  Adjust
+              {access.lead && row.onHand > 0 ? (
+                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" onClick={() => onOpenAdjust("remove")}>
+                  {t("writeOff")}
                 </Button>
               ) : null}
             </>
@@ -204,48 +212,52 @@ export function StockBalanceRow({
             className="@2xl/balances:size-8 pointer-coarse:size-11"
             items={[
               {
-                label: "View bin custody",
-                onSelect: onOpenBin,
+                label: t("transfer"),
+                hidden: !access.requester || !canTransfer || row.onHand <= 0,
+                onSelect: () => onNavigate(newTransferHref(row.variantId)),
               },
               {
-                label: "Count",
-                hidden: row.hasBalance || !access.receiver || row.lotTracked,
-                onSelect: onOpenCount,
+                label: row.reorderPoint === undefined ? t("setReorder") : t("reorder", { quantity: formatNumber(row.reorderPoint) }),
+                hidden: !access.lead,
+                onSelect: onOpenReorder,
               },
               {
-                label: "Adjust",
-                hidden: row.hasBalance || !access.lead || row.lotTracked,
-                onSelect: onOpenAdjust,
+                label: t("addBack"),
+                hidden: !access.lead || row.lotTracked,
+                onSelect: () => onOpenAdjust("add"),
               },
               {
-                label: "Open lots",
-                hidden: !row.lotTracked || showOpenLotsPrimary,
-                onSelect: () => onNavigate(stockLotHref(row.variantId, returnTo)),
-              },
-              {
-                label: "Receive delivery",
+                label: t("receive"),
                 hidden: !access.receiver,
                 onSelect: () => onPurchasingAction("receive"),
               },
               {
-                label: "Request stock",
+                label: t("request"),
                 hidden: !access.requester,
                 onSelect: () => onPurchasingAction("request"),
               },
               {
-                label: "Create order",
+                label: t("activity"),
+                onSelect: () => onNavigate(withSearch(itemActivityHref(row.variantId), new URLSearchParams({ returnTo }))),
+              },
+              {
+                label: t("order"),
                 hidden: !access.directOrder,
                 onSelect: () => onPurchasingAction("order"),
               },
               {
-                label: "View open orders",
-                onSelect: () =>
-                  onNavigate(`/admin/stock/purchasing?tab=orders&variantId=${row.variantId}&returnTo=${encodedReturnTo}`),
+                label: t("bins"),
+                onSelect: onOpenBin,
               },
               {
-                label: "View Activity",
-                onSelect: () =>
-                  onNavigate(`/admin/stock/activity?variantId=${row.variantId}&returnTo=${encodedReturnTo}`),
+                label: t("count"),
+                hidden: row.hasBalance || !access.receiver || row.lotTracked,
+                onSelect: onOpenCount,
+              },
+              {
+                label: lotsLabel,
+                hidden: !row.lotTracked || showOpenLotsPrimary,
+                onSelect: () => onNavigate(stockLotHref(row.variantId, returnTo)),
               },
             ]}
           />

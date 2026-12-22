@@ -118,6 +118,18 @@ describe("card states", () => {
     expect(text()).toContain("The undo is also recorded and can be undone");
   });
 
+  it("undo-pending: a one-way undo makes no promise that it can be undone, before or while it runs", async () => {
+    const oneWay = change({ kind: "request_stock", undoOf: "c0", undo: { kind: "none" } });
+    await card({ change: oneWay, ...calls() });
+    expect(labels()).toEqual(["Cancel", "Confirm undo"]);
+    expect(text()).not.toContain("can be undone");
+    expect(text()).not.toContain("No undo needed");
+    await card({ change: { ...oneWay, status: "running", claimedAt: NOW - 1000 } });
+    expect(group().dataset.state).toBe("running");
+    expect(text()).not.toContain("can be undone");
+    expect(text()).not.toContain("No undo needed");
+  });
+
   it("undone: the original is marked undone and loses its Undo", async () => {
     await card({ change: reversible({ status: "confirmed", resolvedAt: AT, undoneBy: "c2", undoable: false }), onUndo: async () => {} });
     expect(group().dataset.state).toBe("undone");

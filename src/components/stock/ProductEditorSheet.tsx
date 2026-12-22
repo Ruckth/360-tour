@@ -8,6 +8,7 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -32,6 +33,8 @@ type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
 
 let draftKeySeq = 0;
 const nextDraftKey = () => `v-${++draftKeySeq}`;
+/** The category the server gives a product saved without one (it makes it when there is none yet). */
+const DEFAULT_CATEGORY = "General";
 
 function productDraft(detail: NonNullable<ProductDetail>): ProductDraft {
   return {
@@ -109,12 +112,13 @@ function ProductEditorForm({
   onSaved: (productId: Id<"products">) => void;
 }) {
   const t = useTranslations("Commerce.range");
+  const productsT = useTranslations("Commerce.stock.products");
   const saveProduct = useMutation(api.commerce.stock.saveProduct);
   const [reviewed, setReviewed] = useState(() => ({
     revision: detail?.product.revision,
     draft: detail ? productDraft(detail) : {
       name: "",
-      categoryId: categories[0]?._id ?? "",
+      categoryId: categories.find(category => category.name === DEFAULT_CATEGORY)?._id ?? "",
       vatProfile: "standard" as VatProfile,
       variants: [{ key: nextDraftKey(), label: "Standard", sku: "", priceBaht: "", status: "active" as const }],
     },
@@ -123,6 +127,8 @@ function ProductEditorForm({
   const [categoryId, setCategoryId] = useState<string>(reviewed.draft.categoryId);
   const [vatProfile, setVatProfile] = useState<VatProfile>(reviewed.draft.vatProfile);
   const confirm = useConfirm();
+  // A new product with one variant asks for its name, SKU and price; everything else has a default and sits under More.
+  const [moreOpen, setMoreOpen] = useState(false);
   const [expandedVariants, setExpandedVariants] = useState<Set<string>>(new Set());
   const submitting = useRef(false);
   function toggleVariant(key: string) {
@@ -250,6 +256,7 @@ function ProductEditorForm({
     setVariantErrors(nextVariantErrors);
     if (firstInvalidId) {
       setExpandedVariants(current => new Set([...current, ...Object.keys(nextVariantErrors)]));
+      if (!firstInvalidId.startsWith("var-price-")) setMoreOpen(true);
       requestAnimationFrame(() => document.getElementById(firstInvalidId)?.focus());
       return;
     }
@@ -302,6 +309,39 @@ function ProductEditorForm({
     }
   }
 
+  const single = !detail && variants.length === 1 && variants[0].status === "active" ? variants[0] : null;
+  const categoryAndVat = (
+    <>
+      <div className="grid gap-1.5">
+        <Label htmlFor="prod-category">Category</Label>
+        <Select value={categoryId} onValueChange={setCategoryId}>
+          <SelectTrigger id="prod-category">
+            <SelectValue placeholder={DEFAULT_CATEGORY} />
+          </SelectTrigger>
+          <SelectContent>
+            {categories.map((cat) => (
+              <SelectItem key={cat._id} value={cat._id}>
+                {cat.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="prod-vat">VAT profile</Label>
+        <Select value={vatProfile} onValueChange={(v) => setVatProfile(v as VatProfile)}>
+          <SelectTrigger id="prod-vat">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="standard">Standard VAT</SelectItem>
+            <SelectItem value="exempt">VAT exempt</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </>
+  );
+
   return (
     <EditorSheet
       open
@@ -331,7 +371,7 @@ function ProductEditorForm({
               <ul className="mt-2 grid gap-2 text-xs">
                 {review.changes.map((change) => {
                   const formatValue = (value: string) => change.key === "category"
-                    ? categories.find((category) => category._id === value)?.name ?? (value || "Default")
+                    ? categories.find((category) => category._id === value)?.name ?? (value || DEFAULT_CATEGORY)
                     : value || "—";
                   return (
                     <li key={change.key}>
@@ -374,44 +414,38 @@ function ProductEditorForm({
             />
           </div>
 
-          <div className="grid gap-1.5">
-            <Label htmlFor="prod-category">Category</Label>
-            <Select value={categoryId} onValueChange={setCategoryId}>
-              <SelectTrigger id="prod-category">
-                <SelectValue placeholder="Default (General)" />
-              </SelectTrigger>
-              <SelectContent>
-                {categories.map((cat) => (
-                  <SelectItem key={cat._id} value={cat._id}>
-                    {cat.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="prod-vat">VAT profile</Label>
-            <Select value={vatProfile} onValueChange={(v) => setVatProfile(v as VatProfile)}>
-              <SelectTrigger id="prod-vat">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="standard">Standard VAT</SelectItem>
-                <SelectItem value="exempt">VAT exempt</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {single ? (
+            <SkuPriceFields row={single} error={variantErrors[single.key]} onChange={patch => updateVariant(0, patch)} />
+          ) : categoryAndVat}
         </div>
 
-        <section aria-label="Variants" className="grid gap-3">
+        {single ? (
+          <Disclosure label={productsT("more")} hint={productsT("moreHint")} open={moreOpen} onOpenChange={setMoreOpen} contentClassName="grid gap-4 pt-1">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {categoryAndVat}
+              <div className="grid gap-1.5">
+                <Label htmlFor={`var-label-${single.key}`}>Variant label</Label>
+                <Input id={`var-label-${single.key}`} value={single.label} onChange={event => updateVariant(0, { label: event.target.value })} />
+              </div>
+            </div>
+            <div>
+              <PackFields row={single} error={variantErrors[single.key]} onChange={patch => updateVariant(0, patch)} />
+              <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={parseMoneyInput(single.priceBaht)} value={single.rangedPrice}
+                onChange={rangedPrice => updateVariant(0, { rangedPrice })} />
+            </div>
+            <Button type="button" variant="outline" size="sm" className="justify-self-start pointer-coarse:h-11" onClick={addVariant}>
+              <Plus aria-hidden className="size-4" />
+              Add variant
+            </Button>
+          </Disclosure>
+        ) : <section aria-label="Variants" className="grid gap-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-foreground">
                 Sellable variants ({variants.length}/{STOCK_MAX_LINES})
               </h3>
               <p className="text-xs text-muted-foreground">
-                Each active variant needs a unique label and optional unique SKU. Archive saved variants to preserve their stock and purchase history.
+                {productsT("variantsHint")}
               </p>
             </div>
             <Button
@@ -455,9 +489,31 @@ function ProductEditorForm({
               })}
             </tbody>
           </table>
-        </section>
+        </section>}
       </SheetForm>
     </EditorSheet>
+  );
+}
+
+/** The SKU and price of a new product's one variant, beside its name. */
+function SkuPriceFields({ row, error, onChange }: { row: VariantDraft; error: string | undefined; onChange: (patch: Partial<VariantDraft>) => void }) {
+  const shown = error && !isPackError(row, error) ? error : undefined;
+  return (
+    <>
+      <div className="grid content-start gap-1.5">
+        <Label htmlFor={`var-sku-${row.key}`}>SKU (optional)</Label>
+        <Input id={`var-sku-${row.key}`} value={row.sku} onChange={event => onChange({ sku: event.target.value })} />
+      </div>
+      <div className="grid content-start gap-1.5">
+        <Label htmlFor={`var-price-${row.key}`}>Price (THB)</Label>
+        {row.rangedPrice
+          ? <span className="flex min-h-9 items-center tabular-nums">{formatMoney(row.rangedPrice.minimum)}–{formatMoney(row.rangedPrice.maximum)}</span>
+          : <NumberField id={`var-price-${row.key}`} prefix="฿" inputMode="decimal" value={row.priceBaht}
+              aria-invalid={shown ? true : undefined} aria-describedby={shown ? `var-err-${row.key}` : undefined}
+              onChange={event => onChange({ priceBaht: event.target.value })} />}
+      </div>
+      {shown ? <div className="sm:col-span-2"><FieldError id={`var-err-${row.key}`}>{shown}</FieldError></div> : null}
+    </>
   );
 }
 

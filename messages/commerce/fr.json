@@ -946,6 +946,31 @@
       "tillRetired": "Caisse retirée"
     },
     "stock": {
+      "undo": {
+        "action": "Annuler",
+        "alreadyCorrected": "Ceci a déjà été corrigé. Rien n'a été enregistré.",
+        "notUndoable": "Impossible d'annuler ici. Ouvrez-le dans Activité.",
+        "changed": "Le stock vient de changer. Rien n'a été annulé. Réessayez.",
+        "changedSince": "Quelqu'un l'a modifié depuis. Rien n'a été annulé.",
+        "notAllowed": "Seul un responsable du stock de ce site peut annuler ceci.",
+        "failed": "Impossible de confirmer l'annulation. Réessayez."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} article à recompter} other {{total} articles à recompter}}",
+        "expiredLots": "{count, plural, one {{total} lot expiré à vérifier} other {{total} lots expirés à vérifier}}",
+        "lowStock": "{count, plural, one {{total} article en stock bas} other {{total} articles en stock bas}}",
+        "deliveriesDue": "{count, plural, one {{total} livraison attendue} other {{total} livraisons attendues}}",
+        "transfersArriving": "{count, plural, one {{total} transfert en route} other {{total} transferts en route}}",
+        "requestsToApprove": "{count, plural, one {{total} demande à approuver} other {{total} demandes à approuver}}",
+        "requestsToOrder": "{count, plural, one {{total} demande approuvée à commander} other {{total} demandes approuvées à commander}}",
+        "heldDeliveries": "Marchandise retenue : {total} à traiter",
+        "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}",
+        "label": "Stock à traiter",
+        "lowStockUnknown": "Vérifier le stock bas",
+        "deliveriesDueTheirs": "{count, plural, one {{total} livraison attendue, à réceptionner par une autre personne} other {{total} livraisons attendues, à réceptionner par une autre personne}}",
+        "more": "+{count, plural, one {{count} autre} other {{count} autres}}",
+        "moreLabel": "{count, plural, one {{count} autre tâche de stock} other {{count} autres tâches de stock}}"
+      },
       "states": {
         "needsRecount": "Recomptage requis"
       },
@@ -957,6 +982,9 @@
         "cardReceiver": "Ils ne peuvent pas être vendus. Un responsable de stock les sortira ou corrigera la date. Retirez-les du rayon.",
         "review": "{count, plural, one {Vérifier # lot} other {Vérifier # lots}}",
         "more": "Les 50 premiers lots sont affichés. Les autres apparaîtront une fois ceux-ci traités.",
+        "moreRows": "+{count} de plus",
+        "showLots": "{count, plural, one {Voir # lot} other {Voir # lots}}",
+        "showLess": "Voir moins",
         "tableLabel": "Lots expirés",
         "item": "Article",
         "lot": "N° de lot",
@@ -986,15 +1014,16 @@
         "writeOff": "{count, plural, one {Sortir # lot} other {Sortir # lots}} · {units, plural, one {# unité} other {# unités}}",
         "nothingWritable": "Rien ne peut être sorti ici pour l'instant.",
         "tickLots": "Cochez les lots à sortir du stock",
-        "confirmTitle": "{units, plural, one {Sortir # unité ?} other {Sortir # unités ?}}",
+        "confirmTitle": "Sortir {units, plural, one {# unité} other {# unités}} de {count, plural, one {# lot} other {# lots}} ?",
         "confirmLead": "Elles quittent le stock avec le motif Expiré. Les unités introuvables sortent comme Perte.",
         "confirmTypedWrong": "{code} semble mal saisi. Vérifiez la boîte avant de le sortir.",
         "undoHint": "Une erreur ? Un responsable peut annuler une sortie depuis Activité.",
         "back": "Retour",
-        "confirm": "{units, plural, one {Sortir # unité} other {Sortir # unités}}",
+        "confirm": "Sortir {units, plural, one {# unité} other {# unités}} de {count, plural, one {# lot} other {# lots}}",
         "saving": "Sortie en cours…",
         "doneTitle": "{count, plural, one {# lot sorti} other {# lots sortis}} · {units, plural, one {# unité} other {# unités}}",
         "skipped": "{units, plural, one {# unité réservée ou en emplacement reste en stock.} other {# unités réservées ou en emplacement restent en stock.}}",
+        "stays": "Reste en stock",
         "nothingLeft": "Plus rien à vérifier",
         "nothingLeftBody": "Rien d'autre n'a expiré à {branch}.",
         "emptyTitle": "Rien n'a expiré",
@@ -1132,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "Ce lot périme dans {count, plural, one {# jour} other {# jours}}. Vérifiez la date sur la boîte. Si elle est juste, vous pouvez quand même le réceptionner.",
           "alreadyExpired": "Ce lot est déjà périmé. Vérifiez la date sur la boîte."
+        },
+        "off": {
+          "action": "Passer en perte",
+          "submit": "{units, plural, one {Sortir # unité} other {Sortir # unités}}",
+          "title": "Passer en perte le lot {code}",
+          "free": "{count, plural, one {# unité libre} other {# unités libres}}",
+          "quantity": "Unités à passer en perte",
+          "range": "Saisissez une quantité entière entre 1 et {max}.",
+          "heldStay": "Les unités réservées et celles en casier restent en stock.",
+          "pickReason": "Choisissez un motif.",
+          "changed": "Ce lot a changé pendant que vous le consultiez.",
+          "failed": "Impossible de confirmer la mise en perte. Réessayez.",
+          "done": "{units, plural, one {# unité de {code} passée en perte} other {# unités de {code} passées en perte}}",
+          "leadCounts": "Un responsable du stock compte et ajuste les lots. Si un chiffre semble faux, prévenez-le.",
+          "dateFixed": "Date corrigée · {code}"
+        },
+        "find": {
+          "label": "Trouver un lot par son code",
+          "none": "Aucun lot de cette succursale ne commence par « {code} ». Vérifiez les majuscules.",
+          "more": "D’autres lots correspondent. Saisissez la suite du code.",
+          "tooMany": "Trop de lots partagent « {code} » pour tous les parcourir. Saisissez la suite du code ou choisissez l’article ci-dessous."
         }
       },
       "mode": {
@@ -1288,6 +1338,7 @@
         },
         "list": {
           "title": "Inventaires",
+          "about": "À propos des inventaires",
           "description": "Comptez tout le site, une liste d'articles, un emplacement ou une catégorie. Le stock ne change qu'après approbation d'un responsable.",
           "start": "Lancer un inventaire",
           "loading": "Chargement des inventaires",
@@ -1365,6 +1416,7 @@
           "viewOnly": "Vous pouvez voir cet inventaire. Les responsables et la réception comptent.",
           "empty": "Aucun article ici.",
           "loadMore": "Charger plus d'articles",
+          "loadFailed": "Impossible de charger plus d'articles. Vos saisies sont conservées.",
           "countedAt": "Compté {time}",
           "preparingTitle": "Préparation de l'inventaire",
           "preparing": "Liste des articles à compter : {count} pour l'instant. Il s'ouvrira tout seul et vous pouvez quitter cette page.",
@@ -1383,6 +1435,11 @@
           "label": "Quantité comptée de {name}",
           "less": "Un de moins pour {name}",
           "more": "Un de plus pour {name}",
+          "next": "Suivant",
+          "done": "Terminé",
+          "loading": "Chargement…",
+          "waiting": "Chargement des articles suivants…",
+          "notLoaded": "La suite n’est pas encore chargée.",
           "whole": "Saisissez un nombre entier, 0 ou plus.",
           "tooLarge": "Ce nombre est trop grand.",
           "invalidCount": "{count, plural, one {# comptage non enregistré} other {# comptages non enregistrés}}. Corrigez le nombre dans la case.",
@@ -1582,14 +1639,14 @@
           "noChanges": "Chaque ligne comptée correspond au système. L'approbation ne change aucun stock.",
           "loadMore": "Charger plus de lignes",
           "salesLink": "Voir les ventes pendant l'inventaire",
-          "colRecount": "Recompter",
+          "colSelect": "Sélectionner",
           "colItem": "Article",
           "colSystem": "Système au comptage",
           "colCounted": "Compté",
           "colDiff": "Écart",
           "colBy": "Compté par",
           "colReason": "Motif",
-          "pick": "Renvoyer {name} en recomptage",
+          "select": "Sélectionner {name}",
           "lot": "Lot n° {code}",
           "foundLot": "lot trouvé {code}",
           "overRuleTag": "Hors règle",
@@ -1605,8 +1662,17 @@
           "noteLabel": "Note pour {name}",
           "saveNote": "Enregistrer la note",
           "sendBack": "Renvoyer {count, plural, one {# ligne} other {# lignes}} en recomptage",
-          "untickFirst": "Renvoyez d'abord les lignes cochées, ou décochez-les.",
+          "untickFirst": "Choisissez un motif pour les lignes sélectionnées, renvoyez-les ou décochez-les.",
           "reasonsMissing": "Choisissez un motif pour {count, plural, one {# ligne} other {# lignes}} avant d'approuver.",
+          "jumpMissing": "{count} sans motif",
+          "bulkMissing": "Un motif pour {count, plural, one {la ligne sans motif} other {les # lignes sans motif}}",
+          "bulkSelected": "Un motif pour {count, plural, one {# ligne sélectionnée} other {# lignes sélectionnées}}",
+          "bulkReplaces": "{count, plural, one {# sur {total} a déjà un motif, qui sera remplacé} other {# sur {total} ont déjà un motif, qui sera remplacé}}",
+          "bulkAll": "Toutes : {count}",
+          "bulkOpen": "Choisir un motif",
+          "bulkSaved": "Motif enregistré pour {count, plural, one {# ligne} other {# lignes}}.",
+          "bulkNone": "Aucune de ces lignes n’avait besoin d’un motif.",
+          "bulkRefused": "{count, plural, one {# ligne a changé entre-temps. Vérifiez-la, puis choisissez son motif.} other {# lignes ont changé entre-temps. Vérifiez-les, puis choisissez leurs motifs.}}",
           "waitingRecount": "L'approbation rouvrira au retour du recomptage.",
           "approve": "Approuver et ajuster le stock",
           "approveSelf": "Approuver en auto-approbation",
@@ -1750,7 +1816,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, one {# inventaire attend} other {# inventaires attendent}} votre approbation",
-          "approve": "{kind} · envoyé {time}. Vérifiez les écarts, puis approuvez ou renvoyez des lignes.",
+          "approve": "{kind} · envoyé {time}",
           "review": "Vérifier",
           "recountTitle": "Recomptage pour vous",
           "recount": "{kind} : {count, plural, one {# ligne vous a été renvoyée pour un nouveau comptage} other {# lignes vous ont été renvoyées pour un nouveau comptage}}.",
@@ -1859,7 +1925,8 @@
           "belowZeroInfo": "Articles dont plus d'unités ont été vendues ou utilisées que le stock n'en enregistre. Ils prennent leur coût à la prochaine livraison.",
           "aboutValue": "À propos de la valeur du stock",
           "aboutNeedsCost": "À propos des articles à coûter",
-          "aboutBelowZero": "À propos des articles sous zéro"
+          "aboutBelowZero": "À propos des articles sous zéro",
+          "valueSoFar": "Valeur du stock à ce stade"
         },
         "partial": {
           "title": "Les totaux sont incomplets",
@@ -1896,7 +1963,7 @@
           }
         },
         "needsCost": {
-          "intro": "Unités au coût estimé ou manquant et, avec le coût moyen pondéré, estimations déjà épuisées ou retournées qui comptent encore dans la moyenne. Saisissez ce qu'elles ont coûté ; les unités déjà vendues gardent le coût avec lequel elles sont sorties.",
+          "intro": "Saisissez le coût de ces unités. Les unités vendues gardent leur ancien coût.",
           "loading": "Chargement des coûts à saisir",
           "moreOnPage": "Rien à saisir sur cette page. Chargez-en plus pour continuer la recherche.",
           "allDone": "Chaque unité en stock a un coût.",
@@ -1921,7 +1988,9 @@
             "supplier_return": "Retour fournisseur",
             "transfer_out": "Transfert sortant",
             "transfer_in": "Transfert entrant"
-          }
+          },
+          "aboutIntro": "À propos des coûts à saisir",
+          "introInfo": "Unités au coût estimé ou manquant. Avec le coût moyen pondéré, aussi les estimations déjà épuisées ou retournées qui comptent encore dans la moyenne."
         },
         "sheet": {
           "title": "Saisir le coût",
@@ -1956,7 +2025,18 @@
           "alreadyEntered": "Ce coût a déjà été saisi. La liste a été mise à jour.",
           "saved": "Coût saisi pour {quantity} de {item}.",
           "reasonChips": "Motifs rapides",
-          "close": "Fermer"
+          "close": "Fermer",
+          "submitCost": "Enregistrer {cost}",
+          "submitNext": "Enregistrer {cost} et suivant",
+          "submitNextEmpty": "Enregistrer et suivant",
+          "loadingNext": "Chargement de l’article suivant…",
+          "skipped": "{count, plural, one {# ligne ignorée : elle avait déjà un coût.} other {# lignes ignorées : elles avaient déjà un coût.}}"
+        },
+        "figures": {
+          "incomplete": "Pas encore complet",
+          "notFinal": "Non définitif, des coûts manquent ou sont estimés",
+          "loadFailed": "Chargement impossible",
+          "reload": "Rechargez la page pour réessayer."
         }
       },
       "costQuality": {
@@ -1974,8 +2054,8 @@
         },
         "aboutReport": "À propos des marges",
         "toDate": "{date}, jusqu'à aujourd'hui",
-        "intro": "Ventes au détail de cette succursale : produits vendus en caisse, hors prestations, forfaits et notes de chambre. Le chiffre d'affaires s'entend après remises et hors TVA. Les retours comptent dans le mois où ils ont été faits.",
-        "introAll": "Ventes au détail de toutes les succursales, chaque article additionné : produits vendus en caisse, hors prestations, forfaits et notes de chambre. Le chiffre d'affaires s'entend après remises et hors TVA. Les retours comptent dans le mois où ils ont été faits.",
+        "intro": "Ventes de produits en caisse, hors TVA, nettes de remises et de retours.",
+        "introAll": "Ventes de produits en caisse de toutes les succursales, hors TVA, nettes de remises et de retours.",
         "loading": "Chargement des marges",
         "notStarted": "Les marges apparaissent une fois la valorisation lancée.",
         "revenue": "Chiffre d'affaires",
@@ -2018,7 +2098,7 @@
       "losses": {
         "month": "Mois",
         "aboutReport": "À propos des pertes",
-        "intro": "Stock mis au rebut, ajusté à la baisse, manquant à l'inventaire ou perdu en transit, par motif. Le stock retrouvé (excédent d'inventaire ou remis en stock) est affiché à part, et la perte nette correspond aux pertes moins le retrouvé. Les ventes, l'utilisation en prestation et les retours fournisseur ne sont pas des pertes.",
+        "intro": "Mises au rebut, manquants et ajustements par motif. Perte nette = perdu − retrouvé.",
         "loading": "Chargement des pertes",
         "notStarted": "Les pertes apparaissent une fois la valorisation lancée.",
         "lost": "Perdu",
@@ -2125,6 +2205,338 @@
       "words": {
         "unit": "{count, plural, one {unité} other {unités}}",
         "per": "{price} par {unit}"
+      },
+      "purchasing": {
+        "items": "{count, plural, one {# article} other {# articles}}",
+        "actions": "À faire",
+        "dueFilter": "Livraisons attendues",
+        "opening": "Ouverture de vos tâches",
+        "receive": {
+          "action": "Réceptionner",
+          "actionFor": "Réceptionner {reference}",
+          "lead": "Les unités acceptées entrent en stock. Le reste demeure attendu ou est retenu.",
+          "loading": "Chargement de la commande",
+          "filledIn": "Rempli avec ce qui reste attendu. Comptez la marchandise et modifiez ce qui diffère.",
+          "clear": "Tout effacer",
+          "submit": "Réceptionner {quantity}",
+          "submitNone": "Enregistrer la réception",
+          "held": "{count, plural, one {# unité retenue pour l'acheteur} other {# unités retenues pour l'acheteur}}",
+          "busy": "Le stock était occupé par une autre mise à jour. Vos saisies sont conservées. Réessayez : rien n'est jamais enregistré deux fois.",
+          "selfReceipt": "Vous avez émis cette commande : une autre personne doit la réceptionner.",
+          "done": "{quantity} en stock pour {reference}.",
+          "doneNone": "Réception enregistrée pour {reference}. Rien n'est entré en stock."
+        },
+        "request": {
+          "submit": "Envoyer la demande",
+          "saveDraft": "Enregistrer le brouillon",
+          "submitted": "Demande envoyée pour approbation."
+        },
+        "approve": {
+          "action": "Approuver",
+          "actionFor": "Approuver {reference}",
+          "askedBy": "Demandé par {name}.",
+          "askedByFor": "Demandé par {name}, pour le {date}.",
+          "someoneElse": "Une autre personne doit approuver votre demande.",
+          "done": "{reference} : demande approuvée.",
+          "gone": "{reference} n'attend plus d'approbation."
+        },
+        "order": {
+          "create": "Créer la commande",
+          "createFor": "Créer la commande depuis {reference}",
+          "nothingLeft": "Il ne reste rien à commander pour {reference}.",
+          "lead": "Compte comme commandé une fois la commande émise.",
+          "issue": "Émettre la commande",
+          "sendForApproval": "Envoyer pour approbation",
+          "saveDraft": "Enregistrer le brouillon",
+          "lastSupplier": "Le dernier fournisseur de ces articles.",
+          "severalSuppliers": "Ces articles venaient en dernier de {suppliers}. Choisissez un fournisseur.",
+          "lastPrice": "Dernier prix {price}",
+          "lastPriceFrom": "Dernier prix {price} chez {supplier}",
+          "priceNeeded": "Saisissez un prix ou cochez « Prix à confirmer ».",
+          "overLimit": "Au-dessus de la limite de commande directe de ce point de vente, {limit}. Une autre personne doit approuver la commande avant son émission.",
+          "unpricedLimit": "Ici, les commandes de plus de {limit} sont approuvées par une autre personne, et celle-ci a une ligne sans prix.",
+          "savedTitle": "Brouillon {reference} enregistré",
+          "savedBody": "La commande n'est pas encore émise. Un nouvel essai reprend ce brouillon : il n'y aura jamais de seconde commande.",
+          "openDraft": "Ouvrir le brouillon",
+          "savedNotIssued": "Le brouillon est enregistré, mais la commande n'est pas émise : {reason}",
+          "issued": "Commande émise. Vous pouvez maintenant l'imprimer ou la transmettre au fournisseur.",
+          "sentForApproval": "Commande envoyée à une autre personne pour approbation. Elle n'est pas encore émise.",
+          "amendLead": "Modifiez la quantité attendue, le coût ou la date, ou ajoutez des lignes (nouvelle révision).",
+          "value": "Reçu au coût de la réception, reste attendu au prix du jour.",
+          "valueMore": "Une correction retire la valeur au coût de sa réception. Un retour au fournisseur ne change pas la valeur reçue.",
+          "valueAbout": "À propos de la valeur de la commande",
+          "priceTbc": "Prix à confirmer"
+        },
+        "receipt": {
+          "correctOrReturn": "Corriger la quantité : erreur de saisie (de nouveau attendue). Retour : renvoyé."
+        },
+        "held": {
+          "accept": "Accepter",
+          "acceptFor": "Accepter {item}",
+          "acceptTitle": "Accepter la marchandise retenue",
+          "submit": "Accepter {quantity}",
+          "submitNone": "Accepter",
+          "extra": "Accepter le surplus",
+          "extraFor": "Accepter le surplus de {item}",
+          "extraTitle": "Accepter le surplus",
+          "extraLead": "{item} · {quantity} en plus de la commande, en attente",
+          "loading": "Vérification de la commande",
+          "gone": "Cette marchandise retenue est déjà traitée.",
+          "more": "Plus pour {item}",
+          "amendNote": "Augmente {reference} ({supplier}) de ces unités dans une nouvelle révision, puis les met en stock.",
+          "orderNote": "Crée et émet une commande liée pour ces unités, puis les met en stock.",
+          "addAndAccept": "Ajouter à la commande et accepter {quantity}",
+          "createAndAccept": "Créer la commande et accepter {quantity}",
+          "units": "Unités à accepter (max. {max})",
+          "orderPrice": "Au prix de la commande : {price}",
+          "noOrderPrice": "La commande n'a pas encore de prix pour cet article. Vous pourrez l'ajouter plus tard.",
+          "amendOverLimit": "La commande dépasserait la limite de commande directe de {limit}. Une autre personne doit la modifier : rien n'est accepté ici.",
+          "amendUnpriced": "Ici, les commandes de plus de {limit} sont approuvées par une autre personne, et celle-ci a une ligne sans prix. Rien n'est accepté ici.",
+          "orderOverLimit": "Au-dessus de la limite de commande directe de {limit}. La commande part pour approbation à une autre personne et les unités restent retenues.",
+          "changed": "La commande a changé entre-temps. Vérifiez-la, puis réessayez.",
+          "supplierNeeded": "Choisissez qui a fourni cette marchandise.",
+          "receiverNeeded": "Une personne chargée de la réception doit accepter ces unités. Créez une commande liée pour elles.",
+          "createLinked": "Créer une commande liée",
+          "done": "{quantity} en stock avec {reference}.",
+          "sentForApproval": "{reference} a été envoyée pour approbation. Les unités restent retenues d'ici là.",
+          "openOrder": "Ouvrir {reference}"
+        }
+      },
+      "activity": {
+        "correct": "Corriger",
+        "correctRow": "Corriger {item}",
+        "putBack": "Remettre {count, number} en stock",
+        "takeOut": "Retirer {count, number} du stock",
+        "takeOutBelowZero": "Retirer {count, number}, passer sous zéro",
+        "belowZeroConfirm": "J’ai compté le rayon. Enregistrer sous zéro et recompter plus tard.",
+        "correctedMeanwhile": "Ce mouvement a été entièrement corrigé pendant que le formulaire était ouvert. Vérifiez ses corrections avant d’enregistrer autre chose.",
+        "staffPlaceholder": "Une partie du nom ou de l’e-mail",
+        "looking": "Recherche dans les mouvements plus anciens",
+        "notYet": "Aucun résultat pour l’instant dans les mouvements récents.",
+        "keepLooking": "Continuer la recherche",
+        "reportsIntro": "Mouvements signalés en attente de vérification par le responsable.",
+        "openTransfer": "Ouvrir le transfert",
+        "openLots": "Ouvrir les lots",
+        "elsewhere": {
+          "count": "Pour corriger un comptage, recomptez l’article.",
+          "receipt": "Corrigez ceci sur la réception fournisseur.",
+          "transfer": "Un transfert envoyé ne peut pas être corrigé. S’il est encore en route, réceptionnez-le ou clôturez-le avec un manquant d’abord. Comptez ou ajustez ensuite l’article ici, ou renvoyez les unités par un nouveau transfert.",
+          "transferShort": "Un manquant de transfert ne peut pas être annulé. Si les unités réapparaissent, comptez ou ajustez l’article ici.",
+          "takenBack": "Ceci a été repris lors d’une remise. Si le stock est faux, comptez ou ajustez l’article ici.",
+          "appointment": "Corrigez ceci sur le rendez-vous.",
+          "sale": "Corrigez ceci par un retour sur le ticket de vente.",
+          "lots": "Corrigez ceci dans les lots de l’article.",
+          "correction": "Ceci est une correction. Pour modifier encore le stock, ajustez ou comptez l’article dans les stocks.",
+          "corrected": "Déjà entièrement corrigé."
+        }
+      },
+      "products": {
+        "more": "Plus",
+        "moreHint": "catégorie, TVA, unités, fourchette de prix, variantes",
+        "variantsHint": "Archivez les anciennes variantes pour garder leur historique.",
+        "archiveBody": "Masqué dans les nouvelles commandes ; les commandes ouvertes restent réceptionnables.",
+        "archiveHeld": "Certaines unités sont réservées à des clients.",
+        "archiveElsewhere": "Il peut rester du stock ou des commandes ouvertes dans une autre succursale, ou être en cours de transfert.",
+        "archiveDeliveryHeld": "Une livraison de cet article attend une décision dans une succursale.",
+        "archiveRequested": "Une demande d’achat pour cet article est encore en brouillon, en attente d’approbation ou pas encore commandée.",
+        "archiveUnissued": "Une commande pas encore émise ou un transfert pas encore envoyé le contient.",
+        "archiveCounting": "Un inventaire encore ouvert l’inclut.",
+        "archiveUnchecked": "L’historique est trop long à vérifier, nous demandons donc confirmation.",
+        "history": {
+          "stockUnit": "Unité de stock",
+          "purchasePack": "Conditionnement d’achat",
+          "rangedPrice": "Fourchette de prix",
+          "termsChanged": "conditions modifiées"
+        }
+      },
+      "transfers": {
+        "receive": "Recevoir",
+        "receiveAll": "Tout recevoir ({units})",
+        "receiveSome": "Recevoir {units}",
+        "receiveLeave": "Recevoir {units}, laisser {count} en attente",
+        "receiveClose": "Recevoir {units}, clôturer avec {count} en moins",
+        "range": "Saisissez une quantité entière entre 0 et {max}.",
+        "missing": "{count, plural, one {Qu'est-il arrivé à l'unité manquante (#) ?} other {Qu'est-il arrivé aux # unités manquantes ?}}",
+        "staysOpen": "{count, plural, one {# unité reste en attente. Un responsable du stock peut la clôturer.} other {# unités restent en attente. Un responsable du stock peut les clôturer.}}",
+        "pickCause": "Indiquez ce qui est arrivé aux unités manquantes.",
+        "cause": {
+          "open": "Encore en route",
+          "lost": "Perdu",
+          "damaged": "Abîmé",
+          "sentShort": "Envoyé en moins"
+        },
+        "shortage": {
+          "lost": "Perdu pendant le transport",
+          "damaged": "Abîmé pendant le transport",
+          "sentShort": "Envoyé en moins"
+        },
+        "confirmReceive": "{units, plural, one {Recevoir # unité ?} other {Recevoir # unités ?}}",
+        "confirmShort": "Recevoir {units} et clôturer avec {count} en moins ?",
+        "closesNote": "Les unités manquantes sont enregistrées en perte et le transfert est clôturé.",
+        "received": "{units, plural, one {# unité reçue} other {# unités reçues}}",
+        "receivedShort": "{units} reçues, clôturé avec {count} en moins",
+        "createSend": "Créer et envoyer",
+        "saveDraft": "Enregistrer le brouillon",
+        "buyerSends": "Un acheteur l'envoie. D'ici là, rien ne quitte le stock.",
+        "confirmSend": "{units, plural, one {Envoyer # unité à {branch} ?} other {Envoyer # unités à {branch} ?}}",
+        "sendUnits": "{units, plural, one {Envoyer # unité} other {Envoyer # unités}}",
+        "sent": "{units, plural, one {# unité envoyée à {branch}} other {# unités envoyées à {branch}}}",
+        "notSent": "Brouillon enregistré, non envoyé. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# article} other {# articles}} · {units, plural, one {# unité} other {# unités}}. Le stock quitte {origin} maintenant.",
+        "sendUnknown": "Impossible de confirmer l'envoi. Réessayez : il ne peut pas partir deux fois.",
+        "archivedItem": "Cet article est archivé et n’a pas été ajouté. Choisissez-en un autre."
+      },
+      "balances": {
+        "row": {
+          "count": "Compter",
+          "writeOff": "Sortir du stock",
+          "openLots": "Ouvrir les lots",
+          "viewLots": "Voir les lots",
+          "movements": "{quantity} en stock. Voir les derniers mouvements",
+          "transfer": "Transférer",
+          "setReorder": "Définir le point de commande",
+          "reorder": "Point de commande · {quantity}",
+          "addBack": "Remettre en stock",
+          "receive": "Recevoir une livraison",
+          "request": "En demander plus",
+          "activity": "Activité",
+          "order": "Créer une commande",
+          "bins": "Emplacements"
+        },
+        "movements": {
+          "title": "En stock · {quantity}",
+          "loading": "Chargement des derniers mouvements",
+          "empty": "Aucun mouvement pour le moment.",
+          "all": "Toute l’activité"
+        },
+        "reorder": {
+          "title": "Point de commande",
+          "label": "L’article passe en stock bas à cette quantité ou moins",
+          "hint": "Laissez vide pour ne pas avoir de point de commande.",
+          "set": "Définir le point de commande",
+          "save": "Enregistrer {quantity}",
+          "clear": "Retirer le point de commande",
+          "saving": "Enregistrement",
+          "cancel": "Annuler",
+          "failed": "Impossible d’enregistrer le point de commande. Réessayez.",
+          "stale": "Quelqu’un a modifié le point de commande",
+          "staleNone": "Il est maintenant vide.",
+          "staleNow": "Il est maintenant de {quantity}.",
+          "review": "Utiliser le nouveau"
+        },
+        "count": {
+          "title": "Compter le stock · {branch}",
+          "hint": "Saisissez ce qui est en rayon.",
+          "blind": "Comptage à l’aveugle",
+          "post": "Valider le comptage",
+          "set": "Corriger {before} → {after}",
+          "confirm": "Confirmer {quantity}",
+          "postMany": "Valider {count} comptages · {changed} avec écart",
+          "confirmMany": "Confirmer {count} comptages",
+          "progress": "{entered} sur {total} comptés · {changed} avec écart",
+          "lots": "Comptez ceux-ci par lot :",
+          "lotsLead": "Un responsable du stock compte ceux-ci par lot :",
+          "checking": "Vérification des inventaires en cours…",
+          "inRound": "Dans le comptage ouvert « {scope} » : comptez-les là-bas",
+          "openRound": "Ouvrir ce comptage",
+          "stale": "Le stock a changé pendant le comptage. Utilisez le nouveau solde ci-dessus, puis validez.",
+          "failed": "Impossible de valider le comptage. Vérifiez les nombres et réessayez.",
+          "reason": "Pourquoi cet écart ?",
+          "reasonChips": "Motifs rapides",
+          "reasonPlaceholder": "Choisissez ou saisissez",
+          "reasonNeeded": "Indiquez la raison de l’écart.",
+          "postCounts": "{count, plural, one {Valider # comptage} other {Valider # comptages}}",
+          "progressHidden": "{entered} sur {total} comptés",
+          "blank": "{count} non comptés",
+          "blankFlagged": "{count} non comptés restent signalés",
+          "differ": "{changed} avec écart",
+          "moreWaiting": "{count, plural, one {D’autres articles attendent après celui-ci.} other {D’autres articles attendent après ces #.}}",
+          "checkFirst": "Vérifiez l’écart, puis validez.",
+          "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois.",
+          "inDoubt": "Le dernier essai est resté sans réponse, c’est peut-être enregistré. Vérifiez les derniers mouvements avant de recommencer."
+        },
+        "adjust": {
+          "writeOffTitle": "Sortir du stock · {branch}",
+          "addTitle": "Remettre en stock · {branch}",
+          "writeOff": "Sortir du stock",
+          "add": "Remettre en stock",
+          "writeOffUnits": "Sortir {quantity} du stock",
+          "addUnits": "Remettre {quantity} en stock",
+          "units": "Unités",
+          "unitsNeeded": "Indiquez le nombre d’unités.",
+          "exceeds": "Seulement {quantity} en stock.",
+          "reason": "Motif",
+          "reasons": {
+            "damaged": "Endommagé",
+            "expired": "Expiré",
+            "lost": "Perdu",
+            "other": "Autre",
+            "found": "Retrouvé"
+          },
+          "reasonNeeded": "Choisissez un motif.",
+          "note": "Note (facultatif)",
+          "noteRequired": "Que s’est-il passé ?",
+          "noteNeeded": "Indiquez ce qui s’est passé.",
+          "staleTitle": "Le stock vient de changer",
+          "staleText": "Le stock est passé de {before} à {after}.",
+          "staleReview": "Utiliser le nouveau solde",
+          "staleFirst": "Le stock a changé. Utilisez d’abord le nouveau solde ci-dessus.",
+          "lots": "Cet article est suivi par lot. Modifiez plutôt le lot :",
+          "failed": "Impossible de confirmer. Réessayez.",
+          "unanswered": "Aucune réponse reçue, c’est peut-être déjà enregistré. Touchez à nouveau : rien ne sera enregistré deux fois.",
+          "inDoubt": "Le dernier essai est resté sans réponse, c’est peut-être enregistré. Vérifiez les derniers mouvements avant de recommencer."
+        },
+        "opening": {
+          "record": "Enregistrer le stock initial",
+          "recordUnits": "Enregistrer {quantity} en stock initial",
+          "recordItems": "{count, plural, one {Enregistrer le stock initial de # article} other {Enregistrer le stock initial de # articles}}",
+          "once": "Le stock initial ne s’enregistre qu’une fois. Utilisez Compter."
+        },
+        "view": {
+          "receiverOnly": "Ici, seules les personnes qui reçoivent peuvent le faire.",
+          "leadOnly": "Ici, seul un responsable du stock peut sortir du stock.",
+          "expiredLead": "Ici, seul un responsable du stock peut vérifier les lots expirés.",
+          "lotLead": "{item} est suivi par lot. Un responsable du stock le fait lot par lot.",
+          "nothingToWriteOff": "Il n’y a pas de {item} en stock à sortir.",
+          "wroteOff": "Sortie de stock ({quantity}) : {item} · {before} → {after}",
+          "addedBack": "{quantity} remis en stock : {item} · {before} → {after}",
+          "set": "{item} corrigé : {before} → {after}",
+          "confirmed": "{item} confirmé à {quantity}",
+          "counted": "{count, plural, one {# article compté} other {# articles comptés}}",
+          "countAll": "{count, plural, one {Compter # article} other {Compter les #}}",
+          "countThese": "{count, plural, one {Compter cet article} other {Compter ces #}}",
+          "whoCounts": "Les personnes qui reçoivent valident ces comptages",
+          "whoCountsLead": "Vous pouvez plutôt lancer un inventaire pour ces articles.",
+          "whoCountsAsk": "Demandez à une personne chargée de la réception dans cette succursale de les compter.",
+          "openCounts": "Ouvrir les comptages",
+          "lotsLead": "Un responsable du stock compte les articles suivis par lot",
+          "lotsLeadHint": "Vous pouvez voir ici les lots de chaque article :",
+          "viewLots": "Voir les lots",
+          "requestAll": "{count, plural, one {Demander # article} other {Demander les #}}",
+          "requestThese": "{count, plural, one {Demander cet article} other {Demander ces #}}",
+          "requestMore": "{count, plural, one {La demande porte sur le # article chargé jusqu’ici. D’autres peuvent être bas.} other {La demande porte sur les # articles chargés jusqu’ici. D’autres peuvent être bas.}}",
+          "covered": "{count, plural, one {# article est laissé de côté : les commandes ouvertes le couvrent déjà.} other {# articles sont laissés de côté : les commandes ouvertes les couvrent déjà.}}",
+          "requested": "Demande enregistrée",
+          "openRequest": "Ouvrir la demande",
+          "looking": "Recherche en cours…",
+          "keepLooking": "Continuer à chercher",
+          "noneYet": "Rien de bas parmi les articles vérifiés jusqu’ici.",
+          "reorderSet": "Point de commande de {item} fixé à {quantity}",
+          "reorderCleared": "Point de commande de {item} retiré",
+          "requestNext": "Demander {count} de plus",
+          "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}"
+        }
+      },
+      "search": {
+        "heading": "Stock",
+        "onHand": "{count} en stock",
+        "onOrder": "{count} en commande",
+        "failed": "La recherche dans le stock n’a pas chargé."
+      },
+      "recount": {
+        "loading": "Chargement du comptage…",
+        "failed": "Le comptage n’a pas chargé. Réessayez."
       }
     },
     "calendar": {
@@ -2273,6 +2685,21 @@
           "title": "Changer la méthode de valorisation du stock",
           "description": "Après accord du Revenue Department, passer à PEPS ou à la moyenne pondérée à partir du 1er d’un mois à venir.",
           "domain": "Stocks"
+        },
+        "request_stock": {
+          "title": "Demander du stock",
+          "description": "Un article, envoyé pour approbation. Rien n’est commandé.",
+          "domain": "Stock"
+        },
+        "set_reorder_point": {
+          "title": "Définir un seuil de réapprovisionnement",
+          "description": "À ce niveau ou en dessous, l’article est signalé en stock bas.",
+          "domain": "Stock"
+        },
+        "draft_transfer": {
+          "title": "Préparer un transfert",
+          "description": "Un brouillon seulement. Le stock bouge à l’expédition.",
+          "domain": "Stock"
         }
       },
       "forms": {
@@ -2351,6 +2778,18 @@
           "reason": "Motif",
           "reasonPlaceholder": "p. ex. passage à la moyenne pondérée approuvé",
           "choose": "Choisir…"
+        },
+        "stock": {
+          "chooseBranch": "Choisissez un site",
+          "needs": {
+            "requester": "Il faut le rôle de demandeur de stock sur ce site.",
+            "lead": "Il faut le rôle de responsable du stock sur ce site."
+          },
+          "searchPlaceholder": "Nom ou SKU",
+          "pick": "Choisissez l’article",
+          "none": "Aucun article trouvé.",
+          "change": "Changer",
+          "onHand": "{count} en stock"
         }
       },
       "ops": {
@@ -2397,7 +2836,21 @@
         "costChange": "Changement de méthode",
         "cancelsChangeTo": "Annule le passage à",
         "plannedStart": "Devait commencer le",
-        "staysOn": "Reste sur"
+        "staysOn": "Reste sur",
+        "stockBranch": "Site",
+        "stockItem": "Article",
+        "requestedUnits": "Quantité",
+        "needBy": "Pour le",
+        "requestNote": "Remarque",
+        "requestGoes": "Envoyée à",
+        "stockRequest": "Demande",
+        "requestState": "État de la demande",
+        "reorderPoint": "Seuil de réapprovisionnement",
+        "transferFrom": "Depuis",
+        "transferTo": "Vers",
+        "transferUnits": "Quantité",
+        "transferState": "État du transfert",
+        "transferDraft": "Transfert"
       },
       "values": {
         "none": "aucun",
@@ -2436,7 +2889,12 @@
           "spaMenu": "Carte du spa",
           "noPublishRight": "Votre accès marketing n’enregistre que des brouillons",
           "villaHidden": "La villa n’est pas encore sur le site",
-          "ended": "Terminée"
+          "ended": "Terminée",
+          "noOtherApprover": "Aucun autre approbateur pour l’instant",
+          "forApproval": "Un approbateur du stock",
+          "awaitingApproval": "En attente d’approbation",
+          "draftNotSent": "Brouillon, non expédié",
+          "cancelled": "Annulé"
         }
       },
       "badges": {
@@ -2520,7 +2978,10 @@
           "create_coupon": "Annuler l’archive (son code reste réservé), ou le met en pause s’il a déjà servi",
           "change_coupon": "Annuler le rétablit tant que personne ne l’a modifié depuis",
           "record_ad_spend": "Annuler supprime cette entrée de dépense",
-          "make_tracking_link": "Annulation possible pendant 10 min, jusqu’à ce que quelqu’un ouvre le lien"
+          "make_tracking_link": "Annulation possible pendant 10 min, jusqu’à ce que quelqu’un ouvre le lien",
+          "request_stock": "Annulable tant qu’elle attend",
+          "set_reorder_point": "Annulable tant que personne ne l’a modifié",
+          "draft_transfer": "Annuler supprime le brouillon s’il n’a pas changé"
         }
       },
       "irreversible": {
@@ -2591,7 +3052,19 @@
         "cost_change_started": "Ce changement a déjà commencé, il ne peut plus être annulé.",
         "typed_not_given": "Écrivez d’abord vous-même la valeur dans le chat. L’IA n’utilise que les valeurs que vous lui donnez.",
         "cost_start_too_far": "Une nouvelle méthode de coût peut commencer au plus 12 mois à l'avance. Choisissez un mois dans les 12 prochains.",
-        "undo_chain_too_long": "Cette modification a été annulée puis rétablie trop de fois. Refaites-la à la main."
+        "undo_chain_too_long": "Cette modification a été annulée puis rétablie trop de fois. Refaites-la à la main.",
+        "reorder_point_unchanged": "Le seuil est déjà à cette valeur.",
+        "STOCK_FORBIDDEN": "Vous n’avez pas le rôle de stock requis sur ce site.",
+        "STOCK_NOT_REQUESTER": "Seule la personne qui a fait la demande peut la retirer.",
+        "ITEM_NOT_AVAILABLE": "Cet article n’est plus actif. Choisissez-en un autre.",
+        "ITEM_INACTIVE": "Cet article n’est plus actif. Choisissez-en un autre.",
+        "ITEM_NOT_FOUND": "Cet article n’est plus actif. Choisissez-en un autre.",
+        "STALE_REORDER_POINT": "Le seuil vient de changer. Vérifiez et réessayez.",
+        "INVALID_QUANTITY": "Saisissez une quantité entière valide.",
+        "INVALID_STOCK_QUANTITY": "Saisissez une quantité entière valide.",
+        "DATE_IN_PAST": "Choisissez une date à partir d’aujourd’hui.",
+        "INVALID_TRANSFER_BRANCHES": "Choisissez deux sites actifs différents.",
+        "INVALID_TRANSFER_ITEM": "Cet article ne peut pas être transféré. Choisissez-en un autre."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."

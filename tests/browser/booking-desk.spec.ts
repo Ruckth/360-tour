@@ -665,6 +665,24 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
   });
 }
 
+test.describe("a question over a dialog, on a phone", () => {
+  test.use({ viewport: DESK_VIEWPORTS.phone, hasTouch: true, isMobile: true });
+  test("answering it is not also a tap outside the dialog behind it", async ({ page }) => {
+    await openDesk(page);
+    await page.getByRole("button", { name: "New booking", exact: true }).tap();
+    const dialog = page.getByRole("dialog", { name: "New booking", exact: true });
+    const name = dialog.getByLabel("Guest name", { exact: true });
+    await name.fill("New Guest");
+    const question = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    await dialog.getByRole("button", { name: "Close", exact: true }).tap();
+    await question.getByRole("button", { name: "Keep editing", exact: true }).tap();
+    // It came straight back within the same tap when the dialog took the tap for one outside it.
+    await page.waitForTimeout(300);
+    await expect(question).toHaveCount(0);
+    await expect(name).toHaveValue("New Guest");
+  });
+});
+
 test("new booking explains disabled Create and focuses an incomplete phone number", async ({ page }) => {
   await page.setViewportSize(DESK_VIEWPORTS.phone);
   await openDesk(page);

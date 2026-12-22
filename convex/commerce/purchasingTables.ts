@@ -375,6 +375,7 @@ export const purchasingTables = {
 
   supplierReceiptLines: defineTable(receiptLineFields)
     .index('by_receiptId', ['receiptId'])
+    .index('by_branchId_and_variantId', ['branchId', 'variantId'])
     .index('by_variantId_and_unitCost', ['variantId', 'unitCost']),
 
   supplierReceiptAdjustments: defineTable(receiptAdjustmentFields)

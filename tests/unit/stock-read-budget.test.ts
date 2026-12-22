@@ -11,12 +11,16 @@ import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
 import * as stockEndpoints from '../../convex/commerce/stock';
 import * as stockLotEndpoints from '../../convex/commerce/stockLots';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
+import * as shortcutEndpoints from '../../convex/commerce/purchasingShortcuts';
 import * as expansionEndpoints from '../../convex/commerce/stockExpansion';
+import * as todayEndpoints from '../../convex/commerce/stockToday';
+import * as searchEndpoints from '../../convex/commerce/stockSearch';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
 import { postCountPage } from '../../convex/commerce/private/stockCountPosting';
 import type { MutationCtx } from '../../convex/_generated/server';
+import { PURCHASING_PAGE_SIZE } from '../../convex/commerce/purchasingTables';
 import { READ_BUDGET_BYTES, READ_BUDGET_DOCUMENTS, READ_BUDGET_RANGES, readBudget } from '../../convex/lib/readBudget';
 import schema from '../../convex/schema';
 import { asTestOwner, seedTestBranch } from '../../convex/testing/staff.test-support';
@@ -67,6 +71,14 @@ function countDb<T extends object>(db: T) {
             const res = (await value.apply(target, args)) as { page: unknown[] };
             for (const row of res.page) record(row);
             return res;
+          };
+        }
+        // Streams (filtered lists) read row by row.
+        if (prop === Symbol.asyncIterator) {
+          return () => {
+            stats.ranges++;
+            const rows = (value.call(target) as AsyncIterator<unknown>);
+            return { next: async () => { const step = await rows.next(); if (!step.done) record(step.value); return step; } };
           };
         }
         return value.bind(target);
@@ -259,7 +271,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           sourceKey: `sale:review:${i}`, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', createdAt: now - 900 + i,
         });
       }
-      return { hotBranchId, coldBranchId, supplierId, variantIds, countSessionId, reviewSessionId };
+      return { hotBranchId, coldBranchId, supplierId, variantIds, unstockedProductId: (await ctx.db.get(variantIds[1]))!.productId, hotProductId: (await ctx.db.get(variantIds[0]))!.productId, countSessionId, reviewSessionId };
     });
 
     const hotVariantId = setup.variantIds[0];
@@ -310,6 +322,19 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
             });
           }
         }
+        for (let i = 0; i < 40; i++) {
+          const orderId = await ctx.db.insert('purchaseOrders', {
+            branchId: setup.hotBranchId, reference: `PO-D-${batchTag}-${i}`, referenceCode: `D${batchTag}${i}`,
+            status: i % 2 ? 'awaiting_approval' : 'draft', phase: 'draft', supplierId: setup.supplierId, supplier: { name: 'Coastal Supply' },
+            issuedRevision: 0, revision: 1, lineCount: 1, openLineCount: 0, orderedUnits: 10, acceptedUnits: 0, dueUnits: 0, totalCost: 50_000,
+            createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com', createdAt: now + i, updatedAt: now + i,
+          });
+          await ctx.db.insert('purchaseOrderLines', {
+            orderId, branchId: setup.hotBranchId, variantId: hotVariantId,
+            item: { productName: 'Apex Hot Sunscreen', variantLabel: '50ml', sku: 'HOT-SKU-0001' },
+            ordered: 10, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, unitCost: 5000, open: false, sort: 0,
+          });
+        }
         for (let i = 0; i < movements; i++) {
           await ctx.db.insert('stockMovements', {
             branchId: setup.hotBranchId,
@@ -329,28 +354,47 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       });
     };
 
+    const probe = (ctx: Parameters<Parameters<typeof t.run>[0]>[0]) => {
+      const identity = {
+        issuer: 'test',
+        subject: 'buyer20',
+        tokenIdentifier: 'test|buyer20',
+        email: 'buyer20@example.com',
+        emailVerified: true,
+      };
+      return async (handler: RawHandler, args: Record<string, unknown>) => {
+        const { db, stats } = countDb(ctx.db);
+        const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
+        await handler._handler(wrapped, args);
+        const budget = readBudget(wrapped);
+        return { db: stats, budget: { documents: budget.documents, ranges: budget.ranges, bytes: budget.bytes } };
+      };
+    };
+
     const measureLists = async () =>
       t.run(async (ctx) => {
-        const identity = {
-          issuer: 'test',
-          subject: 'buyer20',
-          tokenIdentifier: 'test|buyer20',
-          email: 'buyer20@example.com',
-          emailVerified: true,
-        };
-        const runProbe = async (handler: RawHandler, args: Record<string, unknown>) => {
-          const { db, stats } = countDb(ctx.db);
-          const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
-          await handler._handler(wrapped, args);
-          const budget = readBudget(wrapped);
-          return { db: stats, budget: { documents: budget.documents, ranges: budget.ranges, bytes: budget.bytes } };
-        };
+        const runProbe = probe(ctx);
         const page = { numItems: 25, cursor: null };
         return {
           balances_default: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
           balances_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, paginationOpts: page }),
+          // What the Balances page sends: each row with its reorder point.
+          balances_page: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, includeReorderPoint: true, paginationOpts: page }),
+          balances_page_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, includeReorderPoint: true, paginationOpts: page }),
+          balances_low: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, lowOnly: true, includeReorderPoint: true, paginationOpts: page }),
+          balances_last_movements: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: { numItems: 5, cursor: null } }),
+          count_items_held: await runProbe(countEndpoints.itemsInOpenCount as unknown as RawHandler, { branchId: setup.hotBranchId, variantIds: fiftyVariants }),
           activity_hot: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: page }),
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
+          activity_staff: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, actor: 'nobody', paginationOpts: page }),
+          activity_item_reason: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, kind: 'write_off', reasonCode: 'damaged', paginationOpts: page }),
+          archive_impact: await runProbe(stockEndpoints.productArchiveImpact as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          archive_waiting: await runProbe(stockEndpoints.productArchiveWaiting as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          archive_unissued: await runProbe(stockEndpoints.productArchiveUnissued as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          // The same checks for a product with stock at the branch, hundreds of orders and a pile of unsent drafts.
+          archive_impact_heavy: await runProbe(stockEndpoints.productArchiveImpact as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.hotProductId }),
+          archive_waiting_heavy: await runProbe(stockEndpoints.productArchiveWaiting as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.hotProductId }),
+          archive_unissued_heavy: await runProbe(stockEndpoints.productArchiveUnissued as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.hotProductId }),
           orders_open: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'phase', phase: 'open' }, paginationOpts: page }),
           orders_on_order: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'item', variantId: hotVariantId, openOnly: true }, paginationOpts: page }),
           count_lines: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, paginationOpts: page }),
@@ -365,9 +409,29 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           count_lines_mine: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, mine: true, paginationOpts: page }),
           count_posted_changes: await runProbe(countEndpoints.countPostedChanges as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
           count_posting_notes: await runProbe(countEndpoints.countPostingNotes as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
+          today_summary: await runProbe(todayEndpoints.summary as unknown as RawHandler, { branchId: setup.hotBranchId, today: new Date(now).toISOString().slice(0, 10) }),
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
       });
+
+    // The most reads the draft check makes: as many unsent drafts as it takes, none with the product, so it reads them all.
+    const atCap = await t.run(async (ctx) => {
+      const drafts: Id<'purchaseOrders'>[] = [];
+      for (let i = 0; i < 12; i++) {
+        drafts.push(await ctx.db.insert('purchaseOrders', {
+          branchId: setup.hotBranchId, reference: `PO-CAP-${i}`, referenceCode: `CAP${i}`, status: 'draft', phase: 'draft',
+          supplierId: setup.supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 0, revision: 1, lineCount: 0, openLineCount: 0,
+          orderedUnits: 0, acceptedUnits: 0, dueUnits: 0, totalCost: 0, createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com',
+          createdAt: now + i, updatedAt: now + i,
+        }));
+      }
+      const read = await probe(ctx)(stockEndpoints.productArchiveUnissued as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId });
+      for (const orderId of drafts) await ctx.db.delete(orderId);
+      return read;
+    });
+    expect(atCap.db.ranges, 'archive_unissued at cap ranges').toBeGreaterThan(50);
+    expect(atCap.db.ranges, 'archive_unissued at cap ranges').toBeLessThanOrEqual(60);
+    expect(atCap.db.documents, 'archive_unissued at cap docs').toBeLessThanOrEqual(150);
 
     await addHistory('1x', 100, 500);
     const m1x = await measureLists();
@@ -376,11 +440,13 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
 
     for (const [name, s1] of Object.entries(m1x)) {
       const s2 = m2x[name as keyof typeof m2x];
+      // A page of 25 items with their reorder points reads one more range an item; a check of 50 items, one an item.
+      const ranges = name.startsWith('balances_page') || name === 'balances_low' || name === 'count_items_held' ? 90 : 60;
       expect(s1.db.documents, `${name} 1x docs`).toBeLessThanOrEqual(150);
-      expect(s1.db.ranges, `${name} 1x ranges`).toBeLessThanOrEqual(60);
+      expect(s1.db.ranges, `${name} 1x ranges`).toBeLessThanOrEqual(ranges);
       expect(s1.db.bytes, `${name} 1x bytes`).toBeLessThanOrEqual(256 * 1024);
       expect(s2.db.documents, `${name} 2x docs`).toBeLessThanOrEqual(150);
-      expect(s2.db.ranges, `${name} 2x ranges`).toBeLessThanOrEqual(60);
+      expect(s2.db.ranges, `${name} 2x ranges`).toBeLessThanOrEqual(ranges);
       expect(s2.db.bytes, `${name} 2x bytes`).toBeLessThanOrEqual(256 * 1024);
       if (s1.db.documents > 0) {
         expect((s2.db.documents - s1.db.documents) / s1.db.documents, `${name} 1x->2x doc growth`).toBeLessThanOrEqual(0.1);
@@ -698,6 +764,99 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(movements.filter((row) => row.sourceKey.startsWith(`count:${sessionId}:`))).toHaveLength(first.posted + second.posted);
   });
 
+  it('keeps a posting page of matching lot lines, each recording its count time, inside the budget', { timeout: 60_000 }, async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const { branchId, categoryId } = await t.run(async (ctx) => ({
+      branchId: await seedTestBranch(ctx, 'matched'), categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }),
+    }));
+    const lines: { variantId: Id<'productVariants'>; lotId: Id<'stockLots'>; label: string }[] = [];
+    // Twelve flagged items of ten lots each, so a page has 45 early lot lines and 5 last-line ones.
+    for (let i = 0; i < 12; i++) {
+      const name = `Matched ${i}`;
+      const variantId = await t.run(async (ctx) => {
+        const productId = await ctx.db.insert('products', {
+          categoryId, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: i, revision: 1,
+        });
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
+        await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
+        return variantId;
+      });
+      for (let j = 0; j < 10; j++) {
+        await t.run((ctx) => writeStockMovement(ctx, {
+          branchId, variantId, delta: 5, kind: 'opening', sourceKey: `m-${i}-${j}`, actor: 'seed',
+          lotReceipt: { code: `M-${i}-${j}`, expiresAt: now + (30 + j) * 86_400_000 },
+        }));
+      }
+      await t.run(async (ctx) => {
+        const lots = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', (q) =>
+          q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', true)).collect();
+        for (const lot of lots) lines.push({ variantId, lotId: lot.lotId, label: name });
+        const level = (await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', (q) => q.eq('variantId', variantId).eq('branchId', branchId)).unique())!;
+        await ctx.db.patch(level._id, { needsRecount: true, recountSince: now - 1 });
+      });
+    }
+    const sessionId = await t.run(async (ctx) => {
+      const sessionId = await ctx.db.insert('stockCountSessions', {
+        branchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', state: 'posting', open: false, recountUnits: 4,
+        createdBy: 'test|lead', createdByLabel: 'lead@example.com', startedAt: now, lastActivityAt: now, submittedAt: now,
+        approvedBy: 'test|lead', approvedByLabel: 'lead@example.com', approvedAt: now, postCursor: '',
+        totals: { lines: lines.length, counted: lines.length, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 2,
+      });
+      for (const line of lines) {
+        await ctx.db.insert('stockCountLines', {
+          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, countedQty: 5, countedAt: now, countedFrom: now,
+          systemAtCount: 5, diff: 0, changed: false, overRule: false, recountRound: 0, revision: 1,
+        });
+      }
+      return sessionId;
+    });
+    const page = await t.run(async (ctx) => {
+      const { db, stats } = countDb(ctx.db);
+      await postCountPage({ ...ctx, db } as unknown as MutationCtx, sessionId, '');
+      const stamped = (await ctx.db.query('stockLotBalances').collect()).filter((row) => row.countedAt === now).length;
+      return { ...stats, stamped };
+    });
+    expect(page.stamped).toBe(50);
+    expect(page.documents, 'matched posting page docs read').toBeLessThanOrEqual(1_000);
+    expect(page.ranges, 'matched posting page ranges').toBeLessThanOrEqual(400);
+    // A line and its lot's count time each, the round, and the zero movement that clears each finished item's flag.
+    expect(page.writes, 'matched posting page writes').toBeLessThanOrEqual(120);
+  });
+
+  it('keeps the lot code search bounded when far more codes match than it shows', async () => {
+    const t = convexTest(schema, modules);
+    const identity = { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'test|owner' };
+    await asTestOwner(t, identity);
+    const now = Date.now();
+    const branchId = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', (q) => q.eq('email', identity.email)).unique())!;
+      await ctx.db.insert('stockGrants', {
+        branchId, staffGrantId: grant._id, roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
+        revision: 1, changedBy: 'owner', changedAt: now,
+      });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 });
+      const productId = await ctx.db.insert('products', {
+        categoryId, name: 'Serum', status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: 0, revision: 1,
+      });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
+      // 500 lots in capitals and 60 in lower case: two of the three ranges overflow or fill.
+      for (let i = 0; i < 560; i++) {
+        const lotId = await ctx.db.insert('stockLots', { variantId, code: `${i < 500 ? 'L' : 'l'}-${String(i).padStart(4, '0')}`, expiresAt: now + 86_400_000 });
+        await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: now + 86_400_000, onHand: 1, inStock: true });
+      }
+      return branchId;
+    });
+    const { result, db } = await measure(t, stockLotEndpoints.findByCode, { branchId, code: 'L-' }, identity);
+    expect((result as { more: boolean; lots: unknown[] }).lots).toHaveLength(20);
+    expect((result as { more: boolean }).more).toBe(true);
+    // At most three ranges of 51 codes, one balance for each of the first 50 of each, and the items of the 20 shown.
+    expect(db.documents, 'lot search docs read').toBeLessThanOrEqual(340);
+    expect(db.ranges, 'lot search ranges').toBeLessThanOrEqual(130);
+    expect(db.writes).toBe(0);
+  });
+
   it('keeps the lot expiry list and its tab counts bounded with 25 items at the lot limit', async () => {
     const t = convexTest(schema, modules);
     const now = Date.now();
@@ -750,7 +909,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(expired.db.ranges, 'expired page ranges').toBeLessThanOrEqual(80);
 
     const counts = await measure(t, expansionEndpoints.branchExpiryCounts, { branchId }, identity);
-    expect(counts.result).toEqual({ expired: 25, week: 101, month: 101 });
+    expect(counts.result).toEqual({ expired: 25, week: 101, month: 101, canCorrect: true });
     expect(counts.db.documents, 'tab count docs read').toBeLessThanOrEqual(3 * 101 + 5);
     expect(counts.db.ranges, 'tab count ranges').toBeLessThanOrEqual(10);
   });
@@ -824,11 +983,19 @@ describe('expired lot review budgets', () => {
     expect(sheet.db.ranges).toBeLessThanOrEqual(400);
     expect(sheet.db.bytes).toBeLessThanOrEqual(512 * 1024);
 
-    // 9 found and 1 lost per lot: 100 write-off movements in one transaction.
+    // One lot by itself reads its own item only, however much the branch holds.
+    const one = await measure(t, stockLotEndpoints.writeOffLotUnits, {
+      branchId, lotId: expired.pop()!, operationKey: 'budget-one', expectedRevision: 1, quantity: 1, reasonCode: 'expired',
+    }, lead);
+    expect(one.db.documents).toBeLessThanOrEqual(100);
+    expect(one.db.ranges).toBeLessThanOrEqual(60);
+    expect(one.db.writes).toBeLessThanOrEqual(15);
+
+    // 9 found and 1 lost per lot: 98 write-off movements in one transaction.
     const writeOff = await measure(t, stockLotEndpoints.writeOffExpiredLots, {
       branchId, operationKey: 'budget-50', lots: expired.map((lotId) => ({ lotId, expectedRevision: 1, free: 10, found: 9 })),
     }, lead);
-    expect(writeOff.result).toMatchObject({ units: 500, skipped: [] });
+    expect(writeOff.result).toMatchObject({ units: 490, skipped: [] });
     // Measured 3,153 documents, 1,005 ranges, 888 KB, 403 writes.
     expect(writeOff.db.documents).toBeLessThanOrEqual(3_500);
     expect(writeOff.db.ranges).toBeLessThanOrEqual(1_100);
@@ -967,4 +1134,385 @@ describe('lot correction budgets', () => {
     expect(history.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
     expect(history.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
   }, 600_000);
+});
+
+describe('Today budget', () => {
+  it('reads at most ten rows a job however many are waiting', async () => {
+    const t = convexTest(schema, modules);
+    const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+    const seed = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const originId = await seedTestBranch(ctx, 'phuket');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: boss.email, tokenIdentifier: boss.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      return { branchId, originId, productId, supplierId };
+    });
+    const { branchId, originId, productId, supplierId } = seed;
+    const add = (count: number, tag: string) => t.run(async ctx => {
+      const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${tag}`, kind: 'direct', lineCount: 1, acceptedUnits: 0, rejectedUnits: 0, heldUnits: 2, hasExceptions: true, actorKey: 'boss', actorLabel: 'Boss', createdAt: 1, revision: 1 });
+      for (let i = 0; i < count; i++) {
+        const code = `${tag}${i}`;
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: code, price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: code }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1, needsRecount: true });
+        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: 5, revision: 1, changedBy: 'boss', changedAt: 1 });
+        const lotId = await ctx.db.insert('stockLots', { variantId, code, expiresAt: 1000 });
+        await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: 1000, onHand: 1, inStock: true, revision: 1 });
+        await ctx.db.insert('purchaseHolds', { branchId, status: 'open', receiptId, receiptReference: `GR-${tag}`, variantId, item: { productName: 'Robe', variantLabel: code }, quantity: 2, acceptedQuantity: 0, reason: 'Not ordered', createdAt: 1, revision: 1 });
+        await ctx.db.insert('stockTransfers', { originId, destinationId: branchId, sourceKey: code, state: 'inTransit', createdBy: 'boss', createdAt: 1 });
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${code}`, referenceCode: code, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, expectedDate: '2026-01-01', issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'boss', createdByLabel: 'Boss', createdAt: 1, updatedAt: 1 });
+        for (const status of ['awaiting_approval', 'approved'] as const) {
+          await ctx.db.insert('purchaseRequests', { branchId, reference: `PR-${code}-${status}`, referenceCode: code, status, requesterKey: 'nok', requesterLabel: 'Nok', lineCount: 1, revision: 1, needBySort: '9999-12-31', submittedAt: 1, createdAt: 1, updatedAt: 1 });
+        }
+      }
+    });
+    const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
+    await add(50, 'a');
+    const first = await read();
+    const many = { count: 9, more: true };
+    expect(first.result).toMatchObject({ recount: many, expiredLots: many, deliveriesDue: many, transfersArriving: many, requestsToApprove: many, requestsToOrder: many, heldDeliveries: many });
+    // Eight jobs of ten rows, plus access.
+    expect(first.db.documents).toBeLessThanOrEqual(90);
+    expect(first.db.ranges).toBeLessThanOrEqual(20);
+    // The deliveries due list pages 25 orders from the same range.
+    const readDue = () => measure(t, purchasingEndpoints.orders, { branchId, view: { kind: 'due', today: '2026-01-01' }, paginationOpts: { numItems: 25, cursor: null } }, boss);
+    const firstDue = await readDue();
+    expect((firstDue.result as { page: unknown[] }).page).toHaveLength(25);
+    expect(firstDue.db.documents).toBeLessThanOrEqual(35);
+    await add(50, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+    const secondDue = await readDue();
+    expect(secondDue.db.documents).toBe(firstDue.db.documents);
+    expect(secondDue.db.ranges).toBe(firstDue.db.ranges);
+    // Separate receiving: each order also says whether this person issued it, from one indexed read of its issued revision.
+    await t.run(ctx => ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 }));
+    const separateDue = await readDue();
+    expect(separateDue.db.documents).toBeLessThanOrEqual(firstDue.db.documents + 26);
+    expect(separateDue.db.ranges).toBeLessThanOrEqual(firstDue.db.ranges + 25);
+  }, 60_000);
+});
+
+describe('sidebar search, approvals bell and Today’s delivery check budgets', () => {
+  const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+  async function seed() {
+    const t = convexTest(schema, modules);
+    const { branchId, productId, supplierId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: boss.email, tokenIdentifier: boss.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: true, approver: true, buyer: false, receiver: true, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      return { branchId, productId, supplierId };
+    });
+    return { t, branchId, productId, supplierId };
+  }
+
+  it('reads five items however many match', async () => {
+    const { t, branchId, productId } = await seed();
+    const add = (count: number, tag: string) => t.run(async ctx => {
+      for (let i = 0; i < count; i++) {
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `${tag}${i}`, price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: `${tag}${i}` }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1 });
+        await ctx.db.insert('stockIncoming', { branchId, variantId, quantity: 2 });
+      }
+    });
+    const read = () => measure(t, searchEndpoints.items, { branchId, search: 'robe' }, boss);
+    await add(40, 'a');
+    const first = await read();
+    expect(first.result).toHaveLength(5);
+    // Five items, their balance and incoming units, and access.
+    expect(first.db.documents).toBeLessThanOrEqual(20);
+    expect(first.db.ranges).toBeLessThanOrEqual(18);
+    await add(40, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+  }, 60_000);
+
+  it('reads at most ten waiting requests beside the approver’s own for the bell', async () => {
+    const { t, branchId } = await seed();
+    const add = (count: number, requesterKey: string) => t.run(async ctx => {
+      for (let i = 0; i < count; i++) {
+        await ctx.db.insert('purchaseRequests', { branchId, reference: `PR-${requesterKey}-${i}`, referenceCode: `${i}`, status: 'awaiting_approval', requesterKey, requesterLabel: requesterKey, lineCount: 1, revision: 1, needBySort: '9999-12-31', submittedAt: 1, createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const read = () => measure(t, todayEndpoints.requestsWaiting, { branchId }, boss);
+    await add(5, 'boss');
+    await add(30, 'nok');
+    const first = await read();
+    expect(first.result).toEqual({ count: 9, more: true });
+    // Five of the approver's own, then room for them in the ten read, and access.
+    expect(first.db.documents).toBeLessThanOrEqual(24);
+    expect(first.db.ranges).toBeLessThanOrEqual(8);
+    await add(30, 'aom');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+  }, 60_000);
+
+  it('asks who issued each of the nine due orders at most once', async () => {
+    const { t, branchId, supplierId } = await seed();
+    await t.run(async ctx => {
+      for (let i = 0; i < 9; i++) {
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${i}`, referenceCode: `${i}`, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, expectedDate: '2026-01-01', issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'boss', createdByLabel: 'Boss', createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
+    const shared = await read();
+    await t.run(ctx => ctx.db.insert('stockBranchPolicies', { branchId, directOrder: false, directReceipt: false, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 }));
+    const separate = await read();
+    expect(separate.result).toMatchObject({ deliveriesDue: { count: 9, more: false, theirs: true } });
+    expect(separate.db.documents - shared.db.documents).toBeLessThanOrEqual(10);
+    expect(separate.db.ranges - shared.db.ranges).toBeLessThanOrEqual(9);
+  }, 60_000);
+});
+
+describe('Held goods queue budget', () => {
+  it('reads a few documents a hold for a full page of open holds with orders, with receiving separate', async () => {
+    const t = convexTest(schema, modules);
+    const buyer = { issuer: 'test', subject: 'buyer', tokenIdentifier: 'buyer', email: 'buyer@example.com', emailVerified: true };
+    const { branchId, supplierId, variantId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: buyer.email, tokenIdentifier: buyer.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: false, approver: false, buyer: true, receiver: false, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'M', price: 1000, status: 'active', revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      return { branchId, supplierId, variantId };
+    });
+    const item = { productName: 'Robe', variantLabel: 'M' };
+    // Worst case a row: its own open order with the item still due, the buyer's own issue to look up, and a supplier
+    // name only its receipt knows.
+    const add = (count: number, tag: string) => t.run(async ctx => {
+      for (let i = 0; i < count; i++) {
+        const code = `${tag}${i}`;
+        const orderId = await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${code}`, referenceCode: code, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'buyer', createdByLabel: 'Buyer', createdAt: 1, updatedAt: 1 });
+        await ctx.db.insert('purchaseOrderLines', { orderId, branchId, variantId, item, ordered: 1, cancelled: 0, accepted: 0, corrected: 0, returned: 0, rejected: 0, acceptedValue: 0, open: true, sort: 0 });
+        await ctx.db.insert('purchaseOrderRevisions', { orderId, branchId, revision: 1, reference: `PO-${code}`, supplier: { name: 'Coastal Supply' }, lines: [], actorKey: 'buyer', actorLabel: 'Buyer', issuedAt: 1 });
+        const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${code}`, kind: 'order', orderId, supplier: { name: 'Coastal Supply' }, lineCount: 1, acceptedUnits: 0, rejectedUnits: 0, heldUnits: 2, hasExceptions: true, actorKey: 'nok', actorLabel: 'Nok', createdAt: 1, revision: 1 });
+        await ctx.db.insert('purchaseHolds', { branchId, status: 'open', receiptId, receiptReference: `GR-${code}`, orderId, orderReference: `PO-${code}`, variantId, item, quantity: 2, acceptedQuantity: 0, reason: 'Not ordered', createdAt: 1, revision: 1 });
+      }
+    });
+    const read = () => measure(t, purchasingEndpoints.holds, { branchId, status: 'open', paginationOpts: { numItems: PURCHASING_PAGE_SIZE, cursor: null } }, buyer);
+    await add(PURCHASING_PAGE_SIZE, 'a');
+    const first = await read();
+    const rows = (first.result as { page: { acceptPath: { kind: string; selfReceiptBlocked?: boolean } }[] }).page;
+    expect(rows).toHaveLength(PURCHASING_PAGE_SIZE);
+    expect(rows.every(row => row.acceptPath.kind === 'own_order' && row.acceptPath.selfReceiptBlocked)).toBe(true);
+    // A row: the hold, its receipt, order, order line and issued revision; plus access.
+    expect(first.db.documents).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 5 + 10);
+    expect(first.db.ranges).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 4 + 10);
+    await add(PURCHASING_PAGE_SIZE, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+    // Rows that look for a linked order instead: nothing due on their order, and one linked order each.
+    await t.run(async ctx => {
+      for (const line of await ctx.db.query('purchaseOrderLines').collect()) await ctx.db.patch(line._id, { accepted: 1, open: false });
+      for (const hold of await ctx.db.query('purchaseHolds').collect()) {
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `${hold.orderReference}-R`, referenceCode: `${hold.orderReference}-R`, status: 'draft', phase: 'draft', forHoldId: hold._id, supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 0, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 2, acceptedUnits: 0, dueUnits: 2, totalCost: 0, createdByKey: 'buyer', createdByLabel: 'Buyer', createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const linked = await read();
+    const paths = (linked.result as { page: { acceptPath: { kind: string; replacement?: object } }[] }).page;
+    expect(paths.every(row => row.acceptPath.kind === 'no_due' && row.acceptPath.replacement)).toBe(true);
+    // A row: the hold, its receipt, order, order line and linked order; plus access.
+    expect(linked.db.documents).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 5 + 10);
+    expect(linked.db.ranges).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 4 + 10);
+  }, 60_000);
+});
+
+describe('Last supplier and price budget', () => {
+  it('reads a few lines an item for a 50-line order, however long the history', async () => {
+    const t = convexTest(schema, modules);
+    const buyer = { issuer: 'test', subject: 'buyer', tokenIdentifier: 'buyer', email: 'buyer@example.com', emailVerified: true };
+    const { branchId, supplierId, variantIds } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: buyer.email, tokenIdentifier: buyer.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: false, approver: false, buyer: true, receiver: false, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 50, sort: 0, revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      const variantIds: Id<'productVariants'>[] = [];
+      for (let i = 0; i < 50; i++) variantIds.push(await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `${i}`, price: 1000, status: 'active', revision: 1 }));
+      return { branchId, supplierId, variantIds };
+    });
+    // Worst case: every recent line has no price and sits on its own draft or unpriced receipt, so all of them are read.
+    const add = (rounds: number, tag: string) => t.run(async ctx => {
+      for (let round = 0; round < rounds; round++) {
+        for (const [i, variantId] of variantIds.entries()) {
+          const code = `${tag}${round}-${i}`;
+          const item = { productName: 'Robe', variantLabel: `${i}` };
+          for (const open of [true, false]) {
+            const orderId = await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${code}-${open}`, referenceCode: code, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'boss', createdByLabel: 'Boss', createdAt: 1, updatedAt: 1 });
+            await ctx.db.insert('purchaseOrderLines', { orderId, branchId, variantId, item, ordered: 1, cancelled: 0, accepted: 0, corrected: 0, returned: 0, rejected: 0, acceptedValue: 0, open, sort: 0 });
+          }
+          const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${code}`, kind: 'direct', lineCount: 1, acceptedUnits: 1, rejectedUnits: 0, heldUnits: 0, hasExceptions: false, actorKey: 'boss', actorLabel: 'Boss', createdAt: 1, revision: 1 });
+          await ctx.db.insert('supplierReceiptLines', { receiptId, branchId, variantId, item, accepted: 1, rejected: 0, corrected: 0, returned: 0 });
+        }
+      }
+    });
+    const read = () => measure(t, shortcutEndpoints.lastPurchases, { branchId, variantIds }, buyer);
+    await add(3, 'a');
+    const first = await read();
+    expect(first.result as unknown[]).toHaveLength(50);
+    // An item: 3 lists of 3 lines, their 9 orders or receipts and one supplier; plus access. Each document read by id
+    // counts as a range too. Measured: 654 ranges.
+    expect(first.db.documents).toBeLessThanOrEqual(50 * 19 + 10);
+    expect(first.db.ranges).toBeLessThanOrEqual(50 * 13 + 10);
+    expect(first.db.documents).toBeLessThanOrEqual(READ_BUDGET_DOCUMENTS);
+    expect(first.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
+    await add(3, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+  }, 60_000);
+
+  it('reads 100 reorder points for low stock in one bounded pass', async () => {
+    const t = convexTest(schema, modules);
+    const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+    const { branchId, productId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: boss.email, tokenIdentifier: boss.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: true, approver: false, buyer: false, receiver: false, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 200, sort: 0, revision: 1 });
+      return { branchId, productId };
+    });
+    const add = (count: number, tag: string, point: { onHand: number; quantity?: number; status?: 'active' | 'archived' }) => t.run(async ctx => {
+      const status = point.status ?? 'active';
+      for (let i = 0; i < count; i++) {
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `${tag}${i}`, price: 1000, status, revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: `${tag}${i}` }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: point.onHand, revision: 1 });
+        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: point.quantity, revision: 1, changedBy: 'boss', changedAt: 1 });
+      }
+    });
+    const read = () => measure(t, todayEndpoints.lowStock, { branchId }, boss);
+
+    // 100 set points, none low: one row and one stock level each, plus access.
+    await add(100, 'calm', { onHand: 9, quantity: 5 });
+    const calm = await read();
+    expect(calm.result).toBeNull();
+    expect(calm.db.documents).toBeLessThanOrEqual(205);
+    expect(calm.db.ranges).toBeLessThanOrEqual(110);
+    // The most it can read: 200 rows, half of them cleared, and 100 set points that each need their item read to
+    // find it is archived.
+    await t.run(async ctx => {
+      for (const table of ['stockReorderPoints', 'stockLevels', 'productVariants'] as const) for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+    });
+    await add(100, 'gone', { onHand: 1, quantity: 5, status: 'archived' });
+    await add(100, 'cleared', { onHand: 1 });
+    const worst = await read();
+    expect(worst.result).toBeNull();
+    expect(worst.db.documents).toBeLessThanOrEqual(405);
+    // Ten low ones end it: every row is still listed, but only the first ten items are looked at.
+    await t.run(async ctx => {
+      for (const row of await ctx.db.query('productVariants').take(10)) await ctx.db.patch(row._id, { status: 'active' });
+    });
+    const low = await read();
+    expect(low.result).toEqual({ count: 9, more: true });
+    expect(low.db.documents).toBeLessThanOrEqual(230);
+  }, 60_000);
+
+  it('reads a count in review with 60 leads without reading them all', async () => {
+    const t = convexTest(schema, modules);
+    const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+    const { branchId, sessionId, variantId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const roles = { requester: true, approver: false, buyer: false, receiver: false, lead: true };
+      for (let i = 0; i < 60; i++) {
+        const email = i === 0 ? boss.email : `lead${i}@example.com`;
+        const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email, tokenIdentifier: i === 0 ? boss.tokenIdentifier : `lead${i}`, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+        await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles, revision: 1, changedBy: 'owner', changedAt: 1 });
+      }
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'V0', price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: 'V0' }) });
+      await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1 });
+      const sessionId = await ctx.db.insert('stockCountSessions', {
+        branchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', recountUnits: 4, createdBy: 'lead1', createdByLabel: 'lead1@example.com',
+        lastActivityAt: 1, totals: { lines: 200, counted: 200, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 1,
+        state: 'review', open: true, startedAt: 1, submittedAt: 1,
+      });
+      return { branchId, sessionId, variantId };
+    });
+    const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
+
+    const notCounted = await read();
+    expect(notCounted.result).toMatchObject({ countsToReview: { count: 1, more: false, sessionId } });
+    // The count, its leads and access.
+    expect(notCounted.db.documents).toBeLessThanOrEqual(15);
+    expect(notCounted.db.ranges).toBeLessThanOrEqual(20);
+
+    await t.run(async ctx => {
+      const lineId = await ctx.db.insert('stockCountLines', { sessionId, branchId, variantId, label: 'Robe', status: 'counted', snapshotOnHand: 1, changed: false, overRule: false, recountRound: 0, revision: 1 });
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert('stockCountEntries', { sessionId, lineId, variantId, actor: 'boss', actorLabel: boss.email, quantity: 1, mode: 'replace', clientKey: `k${i}`, fingerprint: `f${i}`, countedQty: 1, lineRevision: 1, recountRound: 0, at: 1 });
+      }
+    });
+    const counted = await read();
+    expect(counted.result).not.toHaveProperty('countsToReview.sessionId');
+    // One saved count, 11 lead grants and the two staff rows that settle it: never every save or every lead.
+    expect(counted.db.documents - notCounted.db.documents).toBeLessThanOrEqual(14);
+    expect(counted.db.ranges - notCounted.db.ranges).toBeLessThanOrEqual(5);
+  }, 60_000);
+});
+
+describe('the quick count’s open-count lookup, at its worst', () => {
+  // A round still preparing has no line for an item yet, so a category round reads the item and its product, and a bin
+  // round reads its bin positions: the most one item may have (128). The sheet asks about 50 items at a time.
+  it.each(['category', 'bin'] as const)('keeps 50 items inside the invocation budget for a %s round', { timeout: 60_000 }, async (kind) => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const identity = { issuer: 'test', subject: 'counter', tokenIdentifier: 'test|counter', email: 'counter@example.com', emailVerified: true };
+    const { branchId, categoryId, bins } = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx, 'held-lookup');
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email: identity.email, role: 'manager', branchIds: [branchId], tokenIdentifier: identity.tokenIdentifier,
+        revision: 1, createdAt: now, updatedAt: now, updatedByEmail: 'owner@example.com',
+      });
+      await ctx.db.insert('stockGrants', {
+        branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: true, lead: false },
+        revision: 1, changedBy: 'owner', changedAt: now,
+      });
+      const bins: Id<'stockBins'>[] = [];
+      for (let b = 0; b < (kind === 'bin' ? 128 : 0); b++) bins.push(await ctx.db.insert('stockBins', { branchId, name: `Shelf ${b}`, normalizedName: `shelf ${b}` }));
+      return { branchId, categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }), bins };
+    });
+    const variantIds: Id<'productVariants'>[] = [];
+    for (let i = 0; i < 50; i++) {
+      variantIds.push(await t.run(async (ctx) => {
+        const name = `Item ${i}`;
+        const productId = await ctx.db.insert('products', {
+          categoryId, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: i, revision: 1,
+        });
+        const variantId = await ctx.db.insert('productVariants', {
+          productId, optionValueIds: [], label: '50ml', sku: `HELD-${i}`, price: 100, status: 'active', revision: 1,
+          ...stockSearchFields({ name, status: 'active' }, { label: '50ml', sku: `HELD-${i}`, barcode: undefined }),
+        });
+        for (const binId of bins) await ctx.db.insert('stockBinPositions', { branchId, variantId, binId, quantity: 1 });
+        return variantId;
+      }));
+    }
+    const sessionId = await t.run((ctx) => ctx.db.insert('stockCountSessions', {
+      branchId, scope: kind === 'bin' ? { kind, binId: bins.at(-1)! } : { kind, categoryId }, state: 'preparing', open: true,
+      blind: true, salesMode: 'keep', recountUnits: 4, createdBy: identity.tokenIdentifier, createdByLabel: identity.email,
+      startedAt: now, lastActivityAt: now, totals: { lines: 0, counted: 0, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 0,
+    }));
+
+    const { result, db } = await measure(t, countEndpoints.itemsInOpenCount, { branchId, variantIds }, identity);
+    expect(result).toMatchObject({ sessionId, variantIds });
+    // Inside the invocation budget (2,000 ranges, 16,000 docs, 8 MiB). Measured: category 156 ranges, 105 docs;
+    // bin 106 ranges, 6,405 docs (1.4 MB).
+    expect(db.ranges).toBeLessThanOrEqual(200);
+    expect(db.documents).toBeLessThanOrEqual(kind === 'bin' ? 6600 : 150);
+    expect(db.bytes).toBeLessThanOrEqual(2 * 1024 * 1024);
+  });
 });

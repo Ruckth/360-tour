@@ -3,8 +3,9 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Filter } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
-import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { useTranslations } from "use-intl";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { EmptyState, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
@@ -42,6 +43,16 @@ type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports
 
 const ALL_MOVEMENT_KINDS = Object.keys(MOVEMENT_KIND_META) as StockMovementKind[];
 
+/** Steps a filtered list takes by itself with nothing new in them (50 movements each) before it offers "Keep looking". */
+const AUTO_EMPTY_STEPS = 40;
+
+/** Why a movement was posted: the words typed, else its reason code. With nothing typed the server stores the code as the reason. */
+function movementReason(row: { reason?: string; reasonCode?: string }) {
+  if (!row.reasonCode || (row.reason && row.reason !== row.reasonCode)) return row.reason;
+  const labels: Partial<Record<string, string>> = STOCK_ACTIVITY_REASONS;
+  return labels[row.reasonCode] ?? row.reasonCode.replaceAll("_", " ");
+}
+
 function deltaClass(delta: number) {
   return cn("font-mono font-semibold tabular-nums", delta > 0 && "text-emerald-700 dark:text-emerald-300", delta < 0 && "text-red-700 dark:text-red-300");
 }
@@ -63,6 +74,7 @@ function sourceHeading(rows: { kind: StockMovementKind; sourceId?: string; sourc
 }
 
 export function StockActivityView() {
+  const t = useTranslations("Commerce.stock.activity");
   const { current: branch } = useAdminBranch();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -83,6 +95,7 @@ export function StockActivityView() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reportStatus, setReportStatus] = useState<StockProblemStatus>("open");
   const [selectedMovementId, setActiveMovementId] = useState<Id<"stockMovements"> | null>(null);
+  const [correcting, setCorrecting] = useState(false);
   const [activeReportContext, setActiveReportContext] = useState<ProblemReportRow | null>(null);
 
   const { notice, show, clear } = useNotice();
@@ -117,6 +130,7 @@ export function StockActivityView() {
     return rawSelectedVariant;
   }, [rawSelectedVariant, resolvedInitialVariants]);
 
+  const staff = useDebounced(actorFilter.trim());
   const queryArgs = useMemo(() => {
     if (!branch || !access?.read) return "skip" as const;
     const from = fromDate ? resortMidnight(fromDate) : undefined;
@@ -128,10 +142,10 @@ export function StockActivityView() {
       ...(to !== undefined ? { to } : {}),
       ...(selectedVariant ? { variantId: selectedVariant.id } : {}),
       ...(kindFilter !== "all" ? { kind: kindFilter } : {}),
-      ...(actorFilter.trim() ? { actor: actorFilter.trim() } : {}),
+      ...(staff ? { actor: staff } : {}),
       ...(reasonCodeFilter ? { reasonCode: reasonCodeFilter.trim() } : {}),
     };
-  }, [branch, access?.read, fromDate, toDate, selectedVariant, kindFilter, actorFilter, reasonCodeFilter]);
+  }, [branch, access?.read, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
 
   const dateRangeInvalid = Boolean(fromDate && toDate && toDate < fromDate);
 
@@ -140,6 +154,29 @@ export function StockActivityView() {
     status: movementStatus,
     loadMore: loadMoreMovements,
   } = usePaginatedQuery(api.commerce.stock.listActivity, queryArgs, { initialNumItems: STOCK_PAGE_SIZE });
+
+  // Staff, reason, and item with a type are matched row by row on the server, a bounded number of rows a step. The list
+  // keeps stepping until its page is full or it ends; many steps in a row with nothing new stop it at "Keep looking".
+  const matched = Boolean(staff || reasonCodeFilter || (selectedVariant && kindFilter !== "all"));
+  const search = JSON.stringify(queryArgs);
+  const newSearch = { search, wanted: STOCK_PAGE_SIZE, size: movements.length, status: movementStatus, empty: 0 };
+  const [steps, setSteps] = useState(newSearch);
+  if (steps.search !== search) setSteps(newSearch);
+  else if (steps.status !== movementStatus || steps.size !== movements.length) {
+    const grew = movements.length > steps.size;
+    const landed = steps.status === "LoadingMore" && movementStatus === "CanLoadMore";
+    setSteps({ ...steps, size: movements.length, status: movementStatus, empty: grew ? 0 : steps.empty + (landed ? 1 : 0) });
+  }
+  const unfilled = matched && movementStatus === "CanLoadMore" && movements.length < steps.wanted;
+  const stalled = unfilled && steps.empty >= AUTO_EMPTY_STEPS;
+  const looking = matched && !stalled && (unfilled || movementStatus === "LoadingMore");
+  useEffect(() => {
+    if (unfilled && !stalled) loadMoreMovements(STOCK_PAGE_SIZE);
+  }, [unfilled, stalled, steps.empty, movements.length, loadMoreMovements]);
+  function loadOlder() {
+    setSteps({ ...steps, wanted: stalled ? steps.wanted : movements.length + STOCK_PAGE_SIZE, empty: 0 });
+    if (!stalled) loadMoreMovements(STOCK_PAGE_SIZE);
+  }
 
   const {
     results: reports,
@@ -177,8 +214,9 @@ export function StockActivityView() {
 
   const activityGroups = [...groups].map(([key, rows]) => ({ key, rows, heading: sourceHeading(rows) }));
 
-  function openMovement(id: Id<"stockMovements">) {
+  function openMovement(id: Id<"stockMovements">, correct = false) {
     setActiveReportContext(null);
+    setCorrecting(correct);
     setActiveMovementId(id);
   }
 
@@ -255,7 +293,7 @@ export function StockActivityView() {
             </Select>
             <Popover>
               <PopoverTrigger asChild><Button variant="outline" className="max-w-40"><span className="min-w-0 truncate">{actorFilter || "Staff"}</span></Button></PopoverTrigger>
-              <PopoverContent><Input aria-label="Staff name or email" value={actorFilter} onChange={event => setActorFilter(event.target.value)} /></PopoverContent>
+              <PopoverContent><Input aria-label="Staff name or email" placeholder={t("staffPlaceholder")} value={actorFilter} onChange={event => setActorFilter(event.target.value)} /></PopoverContent>
             </Popover>
             <Popover>
               <PopoverTrigger asChild><Button variant="outline">{fromDate || toDate ? "Date range set" : "Date"}</Button></PopoverTrigger>
@@ -273,19 +311,21 @@ export function StockActivityView() {
               <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading stock movements" rows={6} />
+            ) : movements.length === 0 && looking ? (
+              <SkeletonRows label={t("looking")} rows={3} />
             ) : movements.length === 0 ? (
               <EmptyState compact
                 action={
-                  hasFilters ? (
+                  stalled ? (
+                    <Button type="button" variant="outline" size="sm" onClick={loadOlder}>{t("keepLooking")}</Button>
+                  ) : hasFilters ? (
                     <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
                       Clear filters
                     </Button>
                   ) : null
                 }
               >
-                {movementStatus === "CanLoadMore" || movementStatus === "LoadingMore"
-                  ? "No matches on this page. Load older movements to keep looking."
-                  : "No movements match these filters."}
+                {stalled ? t("notYet") : "No movements match these filters."}
               </EmptyState>
             ) : (
               <>
@@ -294,12 +334,18 @@ export function StockActivityView() {
                     <div key={key} className="divide-y">
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
-                        <button key={row._id} type="button" className="grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left hover:bg-muted/40" onClick={() => openMovement(row._id)}>
-                          <span className="truncate text-sm font-medium">{row.itemLabel}</span>
-                          <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
-                          <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}</span>
-                          <span className="truncate font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
-                        </button>
+                        <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
+                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} onClick={() => openMovement(row._id)}>
+                            <span className="truncate text-sm font-medium">{row.itemLabel}</span>
+                            <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
+                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}</span>
+                            <span className="truncate font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
+                            <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
+                          </button>
+                          {row.reversibleQuantity ? (
+                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
+                          ) : null}
+                        </div>
                       ))}
                     </div>
                   ))}
@@ -310,12 +356,13 @@ export function StockActivityView() {
                       {["Time", "Item", "Type & Qty", "Before → After", "Staff", "Reason"].map((label, index) =>
                         <th key={label} scope="col" className={cn("whitespace-nowrap px-3 py-2", ["w-[16%]", "w-[27%]", "w-[16%]", "w-[12%]", "w-[15%]", "w-[14%]"][index])}>{label}</th>
                       )}
+                      {access.lead ? <th scope="col" className="w-24 px-3 py-2"><span className="sr-only">{t("correct")}</span></th> : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {activityGroups.map(({ key, rows, heading }) => (
                       <Fragment key={key}>
-                        {heading ? <tr><th colSpan={6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
+                        {heading ? <tr><th colSpan={access.lead ? 7 : 6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
                         {rows.map(row => (
                           <tr key={row._id} className="cursor-pointer hover:bg-muted/40" onClick={() => openMovement(row._id)}>
                             <td className="truncate whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{staffDateTime(row.createdAt)}</td>
@@ -329,7 +376,14 @@ export function StockActivityView() {
                             </td>
                             <td className="truncate whitespace-nowrap px-3 py-2 font-mono text-xs">{row.before} → {row.after}</td>
                             <td className="truncate px-3 py-2 text-xs text-muted-foreground" title={row.actorLabel}>{row.actorLabel}</td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground"><span className="line-clamp-2 wrap-anywhere">{row.reason ?? (row.reasonCode ? row.reasonCode.replaceAll("_", " ") : "—")}</span></td>
+                            <td className="px-3 py-2 text-xs text-muted-foreground"><span className="line-clamp-2 wrap-anywhere">{movementReason(row) ?? "—"}</span></td>
+                            {access.lead ? (
+                              <td className="px-3 py-2 text-right">
+                                {row.reversibleQuantity ? (
+                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
+                                ) : null}
+                              </td>
+                            ) : null}
                           </tr>
                         ))}
                       </Fragment>
@@ -340,10 +394,11 @@ export function StockActivityView() {
             )}
           </Card>
 
-          {movementStatus === "CanLoadMore" ? (
+          {movements.length > 0 && looking ? <p role="status" className="text-center text-sm text-muted-foreground">{t("looking")}</p> : null}
+          {movementStatus === "CanLoadMore" && !looking && !(stalled && movements.length === 0) ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMoreMovements(STOCK_PAGE_SIZE)}>
-                Load older movements
+              <Button type="button" variant="outline" onClick={loadOlder}>
+                {stalled ? t("keepLooking") : "Load older movements"}
               </Button>
             </div>
           ) : null}
@@ -351,9 +406,7 @@ export function StockActivityView() {
       ) : (
         <div {...tabPanelProps("stock-activity", "reports")} className="grid gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">
-              Reports raised by staff or negative-balance reconciliation holds waiting for stock lead review.
-            </p>
+            <p className="text-sm text-muted-foreground">{t("reportsIntro")}</p>
             <Select value={reportStatus} onValueChange={(v) => setReportStatus(v as StockProblemStatus)}>
               <SelectTrigger aria-label="Report status filter" className="w-44">
                 <SelectValue />
@@ -409,6 +462,7 @@ export function StockActivityView() {
                         variant="outline"
                         size="sm"
                         onClick={() => {
+                          setCorrecting(false);
                           setActiveReportContext(report);
                           setActiveMovementId(report.movementId);
                         }}
@@ -448,7 +502,8 @@ export function StockActivityView() {
 
       {activeMovementId ? (
         <MovementInspectSheet
-          key={`${branch.id}:${activeMovementId}:${activeReportContext?._id ?? ""}`}
+          key={`${branch.id}:${activeMovementId}:${activeReportContext?._id ?? ""}:${correcting}`}
+          initialMode={correcting ? "correct" : "view"}
           branchId={branch.id}
           movementId={activeMovementId}
           access={access}
@@ -456,6 +511,7 @@ export function StockActivityView() {
           returnTo={`/admin/stock/activity?${movementParams}`}
           onClose={() => {
             setActiveMovementId(null);
+            setCorrecting(false);
             setActiveReportContext(null);
             if (linkedMovementId) {
               const params = new URLSearchParams(searchParams.toString());

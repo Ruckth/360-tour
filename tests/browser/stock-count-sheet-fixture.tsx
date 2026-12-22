@@ -49,10 +49,17 @@ const results = new Map<string, unknown>(kept?.results ?? []);
 const keep = () => localStorage.setItem(SERVER_KEY, JSON.stringify({ lines, saves, sent, results: [...results] }));
 Object.assign(window, { countSaves: saves, countSent: sent });
 
+/** As from Convex, a row that didn't change is the same object the next time it is read. */
+const rows = new Map<string, { text: string; row: unknown }>();
+const steady = <Row extends { _id: string }>(row: Row): Row => {
+  const text = JSON.stringify(row);
+  if (rows.get(row._id)?.text !== text) rows.set(row._id, { text, row });
+  return rows.get(row._id)!.row as Row;
+};
 const stockNow = (line: Line) => line.onHand ?? line.snapshotOnHand;
 const sheetLine = (line: Line) => {
   const { snapshotOnHand, onHand, ...rest } = line;
-  return blind ? rest : { ...rest, snapshotOnHand, systemAtCount: line.systemAtCount, onHand: onHand ?? snapshotOnHand };
+  return steady(blind ? rest : { ...rest, snapshotOnHand, systemAtCount: line.systemAtCount, onHand: onHand ?? snapshotOnHand });
 };
 const totals = () => {
   const counted = lines.filter((line) => line.status === "counted").length;

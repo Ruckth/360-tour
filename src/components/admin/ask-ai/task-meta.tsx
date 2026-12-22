@@ -1,4 +1,4 @@
-import { Barcode, Link2, Mail, Receipt, Scale, Sparkles, Ticket, TicketPercent, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Barcode, Gauge, Link2, Mail, PackagePlus, Receipt, Scale, Sparkles, Ticket, TicketPercent, type LucideIcon } from "lucide-react";
 
 /** The icon for a task; one a newer server adds before this page learns it gets the generic one. */
 const TASK_ICONS: Record<string, LucideIcon> = {
@@ -9,6 +9,9 @@ const TASK_ICONS: Record<string, LucideIcon> = {
   record_ad_spend: Receipt,
   make_tracking_link: Link2,
   change_cost_method: Scale,
+  request_stock: PackagePlus,
+  set_reorder_point: Gauge,
+  draft_transfer: ArrowLeftRight,
 };
 
 export function TaskIcon({ kind, className }: { kind: string; className?: string }) {

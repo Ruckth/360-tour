@@ -8,11 +8,11 @@ import {
   Callout,
   ChoiceGroup,
   EditorSheet,
-  SheetForm,
 } from "@/components/admin/marketing/MarketingBits";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { resortMidnight } from "convex/shared/time";
 import { isStockWriteConflict, postStockWithRetry } from "@/lib/stock-posting";
+import { PurchasingForm } from "./PurchasingForm";
 import {
   createOperationKey,
   expiredLotRefusal,
@@ -24,7 +24,7 @@ import {
   STOCK_MAX_LINES,
   STOCK_PAGE_SIZE,
 } from "./stock-format";
-import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, formatTotalUnits, packDraft, packTextChanged, parsePackQuantity, type PackLine, type PackText } from "./purchase-pack";
+import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, packDraft, packTextChanged, parsePackQuantity, type PackLine, type PackText } from "./purchase-pack";
 import type { StockLineDraft } from "./stock-types";
 import {
   ReceiveDeliveryMetaSection,
@@ -37,6 +37,7 @@ import {
   type ReceiveAcceptableHold,
 } from "./ReceiveDeliverySections";
 import { buildOrderReceiptLines, overReceiptErrors } from "./receive-order-lines";
+import { usePurchasingWords } from "./purchasing-words";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import type { StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
@@ -60,7 +61,7 @@ const NO_PREFILLED_VARIANTS: readonly Id<"productVariants">[] = [];
 
 /**
  * Shared Receiving sheet used from Balances, Orders list, Order detail, Products, and receipt follow-ups.
- * - Starts PO accepted quantities blank (with explicit "Receive all remaining")
+ * - Opened from an order, fills in what is still due; opened any other way, quantities start blank
  * - Supports partial, rejected (including zero-accepted), and Held-for-buyer lines
  * - Supports accepting eligible open held goods (`holdId`) on linked replacement or amended original POs
  * - Supports linked correction `followUp` (derives the actual item's variantId at submit) and `undercount`
@@ -94,8 +95,10 @@ export function ReceiveDeliverySheet({
   initialLines?: StockLineDraft[];
   prefillVariantIds?: readonly Id<"productVariants">[];
   onClose: () => void;
-  onPosted: (receiptId: Id<"supplierReceipts">) => void;
+  /** `quantity` is what went into stock ("48 units"), absent when nothing did. */
+  onPosted: (receiptId: Id<"supplierReceipts">, posted: { quantity?: string }) => void;
 }) {
+  const { t, quantity: quantityText } = usePurchasingWords();
   const expiredLotMessage = useTranslations("Commerce.stock.lots.receiving")("alreadyExpired");
   const [mode, setMode] = useState<"po" | "direct">(() => {
     if (initialOrderId) return "po";
@@ -152,8 +155,11 @@ export function ReceiveDeliverySheet({
         orderDetail.order.revision !== reviewedOrder.revision),
   );
 
-  // PO line inputs (blank by default)
+  // PO line inputs. Opened from an order, the accepted quantities start at what is due, once; typing always wins after that.
+  const [filledIn, setFilledIn] = useState<Record<string, PackText> | null>(null);
   const [acceptedByLine, setAcceptedByLine] = useState<Record<string, PackText>>({});
+  // Lines whose accepted number the sheet put there (as it opened, or "Receive all remaining") and nobody typed since.
+  const [sheetNumbered, setSheetNumbered] = useState<ReadonlySet<string>>(() => new Set());
   const [rejectedByLine, setRejectedByLine] = useState<Record<string, PackText>>({});
   const [rejectReasonByLine, setRejectReasonByLine] = useState<Record<string, string>>({});
   const [rejectCodeByLine, setRejectCodeByLine] = useState<Record<string, RejectReasonCodeValue | undefined>>({});
@@ -246,6 +252,40 @@ export function ReceiveDeliverySheet({
     }
   }
 
+  /** What is still due per line, capped by the held goods chosen for it. */
+  function dueQuantities() {
+    const next: Record<string, PackText> = {};
+    for (const line of orderDetail?.lines ?? []) {
+      const holdId = selectedHoldByLine[line._id] ?? (autoTargetHold?.orderLineId === line._id ? autoTargetHold.holdId : undefined);
+      const hold = holdId ? eligibleHoldsByLine.get(line._id)?.find((h) => h.holdId === holdId) : undefined;
+      const cap = hold ? Math.min(line.due, hold.remaining) : line.due;
+      if (cap > 0) next[line._id] = packDraft(cap, line);
+    }
+    return next;
+  }
+  /** On review, a number the sheet put in follows the new due quantity; one the person typed stays, even if the same. */
+  function refillSheetNumbers() {
+    const due = dueQuantities();
+    const refill = (current: Record<string, PackText>) => {
+      const next = { ...current };
+      for (const id of sheetNumbered) {
+        if (due[id]) next[id] = due[id];
+        else delete next[id];
+      }
+      return next;
+    };
+    setFilledIn((current) => current && refill(current));
+    setAcceptedByLine(refill);
+    setSheetNumbered(new Set([...sheetNumbered].filter((id) => due[id])));
+  }
+  const selfReceiptBlocked = mode === "po" && Boolean(orderDetail?.selfReceiptBlocked);
+  if (initialOrderId && !followUp && !undercount && !filledIn && orderDetail && !selfReceiptBlocked) {
+    const due = dueQuantities();
+    setFilledIn(due);
+    setAcceptedByLine(due);
+    setSheetNumbered(new Set(Object.keys(due)));
+  }
+
   // Proactively query open POs matching either directLines (in direct mode) or prefillVariantIds (on open)
   const watchedVariantIds = useMemo(() => {
     const ids = new Set<Id<"productVariants">>();
@@ -327,7 +367,9 @@ export function ReceiveDeliverySheet({
 
   const isDirty = useMemo(() => {
     const hasPoValues =
-      [...Object.values(acceptedByLine), ...Object.values(rejectedByLine)].some((text) => packTextChanged(text, BLANK)) ||
+      // Quantities the sheet filled in itself are nobody's typing.
+      Object.entries(acceptedByLine).some(([lineId, text]) => packTextChanged(text, BLANK) && packTextChanged(text, filledIn?.[lineId] ?? BLANK)) ||
+      Object.values(rejectedByLine).some((text) => packTextChanged(text, BLANK)) ||
       Object.values(rejectReasonByLine).some((v) => v.trim() !== "") ||
       Object.values(rejectCodeByLine).some(Boolean);
     const hasDirectEdits =
@@ -358,6 +400,7 @@ export function ReceiveDeliverySheet({
     );
   }, [
     acceptedByLine,
+    filledIn,
     rejectedByLine,
     rejectReasonByLine,
     rejectCodeByLine,
@@ -381,20 +424,10 @@ export function ReceiveDeliverySheet({
     return qty.ok ? qty.value ?? 0 : 0;
   }
 
-  function receiveAllRemaining() {
-    if (!orderDetail) return;
-    const next: Record<string, PackText> = {};
-    for (const line of orderDetail.lines) {
-      if (line.due > 0) {
-        const selectedHoldId = selectedHoldByLine[line._id];
-        const hold = selectedHoldId
-          ? eligibleHoldsByLine.get(line._id)?.find((h) => h.holdId === selectedHoldId)
-          : undefined;
-        const cap = hold ? Math.min(line.due, hold.remaining) : line.due;
-        if (cap > 0) next[line._id] = packDraft(cap, line);
-      }
-    }
+  /** Numbers for every line at once, all put there by the sheet. */
+  function setAccepted(next: Record<string, PackText>) {
     setAcceptedByLine(next);
+    setSheetNumbered(new Set(Object.keys(next)));
     setPoLineErrors({});
     setOpKey(createOperationKey("recv"));
   }
@@ -533,7 +566,7 @@ export function ReceiveDeliverySheet({
       };
       try {
         const res = await postStockWithRetry(() => receivePO(poPayload));
-        onPosted(res.id as Id<"supplierReceipts">);
+        onPosted(res.id as Id<"supplierReceipts">, posted);
       } catch (cause) {
         handleReceiveError(cause);
       }
@@ -624,7 +657,7 @@ export function ReceiveDeliverySheet({
     };
     try {
       const res = await postStockWithRetry(() => receiveDirect(directArgs));
-      onPosted(res.id as Id<"supplierReceipts">);
+      onPosted(res.id as Id<"supplierReceipts">, posted);
     } catch (cause) {
       handleReceiveError(cause);
     }
@@ -632,7 +665,7 @@ export function ReceiveDeliverySheet({
 
   function handleReceiveError(cause: unknown) {
     if (isStockWriteConflict(cause)) {
-      setError("Stock was busy with another update. Your entries are preserved — click Post receipt to retry safely.");
+      setError(t("receive.busy"));
       setSaving(false);
       return;
     }
@@ -675,6 +708,7 @@ export function ReceiveDeliverySheet({
     setSelectedOrderId(orderId);
     setReviewedOrder(null);
     setAcceptedByLine({});
+    setSheetNumbered(new Set());
     setRejectedByLine({});
     setRejectReasonByLine({});
     setRejectCodeByLine({});
@@ -692,8 +726,8 @@ export function ReceiveDeliverySheet({
         const qty = parsePackQuantity(line, line);
         return [qty.ok ? qty.value ?? 0 : 0, line];
       })).filter(([units]) => units > 0);
-  // ml and pieces do not add up: name the line count instead.
-  const totalAccepted = acceptedLines.length ? formatTotalUnits(acceptedLines) ?? `${acceptedLines.length} lines` : "0";
+  /** What the button puts into stock: accepted units only, never rejected or held ones. */
+  const posted = acceptedLines.length ? { quantity: quantityText(acceptedLines) } : {};
   const totalHeld = heldLines.reduce((sum, h) => sum + (Number(h.quantityText) || 0), 0);
 
   function addDirectItems(items: BalancePickerRow[]) {
@@ -739,17 +773,20 @@ export function ReceiveDeliverySheet({
                 ? `Post the linked follow-up receipt for the actual item received (exactly ${followUp.quantity} units). This closes the open correction follow-up.`
                 : undercount
                   ? "Post the supplemental receipt for units missed on the original delivery."
-                  : "Post accepted units into stock. Short, rejected, or damaged units stay due on the order; excess or substitute goods can be held for buyer."}
+                  : t("receive.lead")}
             </SheetDescription>
           </>
         }
       >
-        <SheetForm
+        <PurchasingForm
+          filledIn={filledIn !== null}
           onSubmit={handleSubmit}
           onCancel={requestClose}
           saving={saving}
           error={error}
-          submitLabel={`Post receipt (${totalAccepted} accepted${totalHeld > 0 ? ` · ${totalHeld} held` : ""})`}
+          submitLabel={posted.quantity ? t("receive.submit", { quantity: posted.quantity }) : t("receive.submitNone")}
+          submitDisabled={selfReceiptBlocked}
+          footerSummary={totalHeld > 0 ? t("receive.held", { count: totalHeld }) : undefined}
         >
           {followUp ? (
             <Callout tone="info" title="Linked correction follow-up">
@@ -823,17 +860,19 @@ export function ReceiveDeliverySheet({
               onAcceptStaleOrder={() => {
                 if (!orderDetail) return;
                 // Compare each line's pinned due with the new revision; keep typed values and flag any that now exceed it.
+                // A line added since had none due before, so it is listed too.
+                refillSheetNumbers();
                 const pinned = reviewedOrder?.dueByLine ?? {};
                 const changes = orderDetail.lines
-                  .filter((line) => pinned[line._id] !== undefined && pinned[line._id] !== line.due)
+                  .filter((line) => (pinned[line._id] ?? 0) !== line.due)
                   .map((line) => ({
-                    lineId: line._id, label: `${line.item.productName} · ${line.item.variantLabel}`, before: pinned[line._id], after: line.due,
+                    lineId: line._id, label: `${line.item.productName} · ${line.item.variantLabel}`, before: pinned[line._id] ?? 0, after: line.due,
                   }));
                 const errors: PoLineFieldErrors = {};
                 let firstExceeding: string | undefined;
                 for (const change of changes) {
                   const line = orderDetail.lines.find((row) => row._id === change.lineId)!;
-                  const typed = acceptedUnits(line);
+                  const typed = sheetNumbered.has(line._id) ? 0 : acceptedUnits(line);
                   if (typed > change.after) {
                     const after = formatPackQuantity(change.after, line);
                     errors[change.lineId] = { accepted: `Due changed ${formatPackQuantity(change.before, line)} → ${after}. Enter ${after} or less, or hold the excess.` };
@@ -855,8 +894,11 @@ export function ReceiveDeliverySheet({
                   requestAnimationFrame(() => document.getElementById(id)?.focus());
                 }
               }}
-              onReceiveAllRemaining={receiveAllRemaining}
+              filledIn={filledIn !== null}
+              onReceiveAllRemaining={() => setAccepted(dueQuantities())}
+              onClearAll={() => setAccepted({})}
               onAcceptedChange={(lineId, patch) => {
+                setSheetNumbered((curr) => new Set([...curr].filter((id) => id !== lineId)));
                 setAcceptedByLine((curr) => ({ ...curr, [lineId]: { ...(curr[lineId] ?? BLANK), ...patch } }));
                 setPoLineErrors((curr) => curr[lineId]?.accepted ? { ...curr, [lineId]: { ...curr[lineId], accepted: undefined } } : curr);
                 setOpKey(createOperationKey("recv"));
@@ -966,42 +1008,42 @@ export function ReceiveDeliverySheet({
               setOpKey(createOperationKey("recv"));
             }}
           />
-        </SheetForm>
+        </PurchasingForm>
+        {/* Inside the sheet: on touch, the tap that closes a picker beside it also counts as a tap outside the sheet. */}
+        <StockVariantPickerDialog
+          open={directPickerOpen}
+          onOpenChange={setDirectPickerOpen}
+          branchId={branchId}
+          selectedIds={directLines.map((l) => l.variantId)}
+          title={followUp ? "Select the actual item received" : "Add items to direct receipt"}
+          {...(followUp
+            ? { onSelect: (item: BalancePickerRow) => addDirectItems([item]) }
+            : { onSelectMany: addDirectItems })}
+        />
+
+        <StockVariantPickerDialog
+          open={heldPickerOpen}
+          onOpenChange={setHeldPickerOpen}
+          branchId={branchId}
+          selectedIds={heldLines.map((h) => h.variantId)}
+          title="Add held goods for buyer review"
+          onSelect={(item) => {
+            setHeldLines((curr) => [
+              ...curr,
+              {
+                key: `hold-${++holdKeySeq}`,
+                variantId: item.variantId,
+                productName: item.productName,
+                variantLabel: item.label,
+                sku: item.sku,
+                quantityText: "1",
+                reason: "",
+              },
+            ]);
+            setOpKey(createOperationKey("recv"));
+          }}
+        />
       </EditorSheet>
-
-      <StockVariantPickerDialog
-        open={directPickerOpen}
-        onOpenChange={setDirectPickerOpen}
-        branchId={branchId}
-        selectedIds={directLines.map((l) => l.variantId)}
-        title={followUp ? "Select the actual item received" : "Add items to direct receipt"}
-        {...(followUp
-          ? { onSelect: (item: BalancePickerRow) => addDirectItems([item]) }
-          : { onSelectMany: addDirectItems })}
-      />
-
-      <StockVariantPickerDialog
-        open={heldPickerOpen}
-        onOpenChange={setHeldPickerOpen}
-        branchId={branchId}
-        selectedIds={heldLines.map((h) => h.variantId)}
-        title="Add held goods for buyer review"
-        onSelect={(item) => {
-          setHeldLines((curr) => [
-            ...curr,
-            {
-              key: `hold-${++holdKeySeq}`,
-              variantId: item.variantId,
-              productName: item.productName,
-              variantLabel: item.label,
-              sku: item.sku,
-              quantityText: "1",
-              reason: "",
-            },
-          ]);
-          setOpKey(createOperationKey("recv"));
-        }}
-      />
     </>
   );
 }

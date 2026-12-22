@@ -15,6 +15,9 @@ type TransferDraftLine = { variantId: Id<'productVariants'>; quantity: number };
 type TransferReceiptLine = { lineId: TransferLineId; quantity: number; allocations?: Allocation[] };
 type TransferEventKind = Doc<'stockTransferEvents'>['kind'];
 
+/** The number staff read a transfer by. */
+export const transferReference = (transferId: TransferId) => 'TR-' + transferId.slice(-10).toUpperCase();
+
 export async function loadTransfer(ctx: QueryCtx, transferId: TransferId) {
   const transfer = await ctx.db.get(transferId);
   if (!transfer) expansionError('STOCK_TRANSFER_NOT_FOUND', 'The stock transfer does not exist.');
@@ -29,7 +32,7 @@ type DraftContent = {
   originId: Id<'branches'>; destinationId: Id<'branches'>; note?: string; lines: TransferDraftLine[];
 };
 
-async function validateDraft(ctx: MutationCtx, args: DraftContent, originActive: boolean) {
+async function validateDraft(ctx: QueryCtx, args: DraftContent, originActive: boolean) {
   const destination = await readBranch(ctx, args.destinationId);
   if (args.originId === args.destinationId || !originActive || destination?.state !== 'active') {
     expansionError('INVALID_TRANSFER_BRANCHES', 'Choose two different active branches.');
@@ -43,7 +46,7 @@ async function validateDraft(ctx: MutationCtx, args: DraftContent, originActive:
   return { lines, note };
 }
 
-async function validateVariants(ctx: MutationCtx, lines: TransferDraftLine[]) {
+async function validateVariants(ctx: QueryCtx, lines: TransferDraftLine[]) {
   const variants = await Promise.all(lines.map(line => ctx.db.get(line.variantId)));
   if (variants.some(variant => !variant || variant.status !== 'active')) {
     expansionError('INVALID_TRANSFER_ITEM', 'Only active variants can be added to a transfer.');
@@ -52,6 +55,14 @@ async function validateVariants(ctx: MutationCtx, lines: TransferDraftLine[]) {
 
 async function draftFingerprint(destinationId: Id<'branches'>, note: string | undefined, lines: TransferDraftLine[]) {
   return sha256(JSON.stringify([destinationId, note ?? null, lines.map(line => [line.variantId, line.quantity]).sort()]));
+}
+
+/** `createTransferDraft`'s own refusals, so a card can show them before anything is written. Reads only. */
+export async function checkTransferDraft(ctx: QueryCtx, actor: StaffActor, args: DraftContent) {
+  const access = await requireStockAccess(ctx, actor, args.originId, 'requester');
+  const content = await validateDraft(ctx, args, access.branch.state === 'active');
+  await validateVariants(ctx, content.lines);
+  return { ...content, originName: access.branch.name };
 }
 
 export async function createTransferDraft(ctx: MutationCtx, actor: StaffActor, args: DraftContent & { requestId: string }) {
@@ -252,4 +263,18 @@ export async function closeStockTransfer(
   return ctx.db.insert('stockTransferEvents', {
     transferId: id, kind, reason, ...event, actor: actor.tokenIdentifier, actorLabel: actor.email, actingBranchId, createdAt: now, receipts: [], shortages,
   });
+}
+
+/**
+ * A receipt and the closing of what is missing, as one change: the two steps above with their own role checks and
+ * keys, so a retry replays both and a refusal of either posts nothing.
+ */
+export async function receiveStockTransferShort(
+  ctx: MutationCtx, actor: StaffActor, id: TransferId, requestId: string,
+  input: { lines: TransferReceiptLine[]; short: { lineId: TransferLineId; quantity: number }[]; reason: string },
+) {
+  const key = stockText(requestId, 150, 'a request reference');
+  const receiptId = await receiveStockTransfer(ctx, actor, id, `${key}:receive`, input.lines);
+  const shortageId = await closeStockTransfer(ctx, actor, id, `${key}:short`, 'short', input.reason, undefined, input.short);
+  return { receiptId, shortageId };
 }

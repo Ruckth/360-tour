@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import { digestHasNews, renderStockDigest, type DigestContent, type DigestItem } from "convex/commerce/private/stockDigestText";
 import { formatStockQuantity, stockExpiryWindow } from "convex/shared/commerce/stock";
-import { itemLotsHref, lowStockHref, purchaseStartHref, stockExpiryHref } from "convex/shared/commerce/stockLinks";
+import { itemLotsHref, branchLowStockHref, purchaseStartHref, stockExpiryHref } from "convex/shared/commerce/stockLinks";
 import { resortDateLabel } from "convex/shared/time";
 
 const SITE = "https://resort.example";
@@ -132,7 +132,7 @@ describe("renderStockDigest", () => {
 
 describe("stock links and words", () => {
   it("names the branch on every link", () => {
-    expect(lowStockHref("b1")).toBe("/admin/stock/balances?view=low-stock&branch=b1");
+    expect(branchLowStockHref("b1")).toBe("/admin/stock/balances?view=low-stock&branch=b1");
     expect(stockExpiryHref("week", "b1")).toBe("/admin/stock/expansion?view=lots&expiry=week&branch=b1");
     expect(itemLotsHref("v1", "b1", "l1")).toBe("/admin/stock/expansion?view=lots&variantId=v1&lotId=l1&branch=b1");
     expect(purchaseStartHref("request", ["v1", "v2"], "b1")).toBe("/admin/stock/purchasing?tab=requests&new=1&variants=v1%2Cv2&branch=b1");
