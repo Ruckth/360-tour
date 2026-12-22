@@ -1,4 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
+import { LOW_STOCK_VIEW } from "convex/shared/commerce/stockLinks";
 import { withSearch, type AppHref } from "@/platform/href";
 import { PURCHASING_HUB_PATH } from "./purchasing-location";
 
@@ -13,7 +14,7 @@ const link = (path: AppHref, search: Record<string, string>) => withSearch(path,
 
 /** Opens the count sheet with the items to recount (the first 50). */
 export const recountHref = () => link(BALANCES, { view: "recount", job: "count" });
-export const lowStockHref = () => link(BALANCES, { view: "low-stock" });
+export const lowStockHref = () => link(BALANCES, { view: LOW_STOCK_VIEW });
 export const countItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { countVariantId: variantId });
 export const receiveItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { receiveVariantId: variantId });
 export const writeOffItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { writeOffVariantId: variantId });

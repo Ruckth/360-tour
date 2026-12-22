@@ -203,6 +203,24 @@ export async function activeLeads(ctx: QueryCtx, branchId: Id<'branches'>) {
   };
 }
 
+/** Lead grants `hasFewerThanTwoLeads` looks at. */
+const LEADS_LOOKED = 10;
+
+/**
+ * Whether the branch certainly has fewer than two active stock leads (`activeLeads`' eligibility), from a short read.
+ * False also where more lead grants than that leave it unknown.
+ */
+export async function hasFewerThanTwoLeads(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_lead', q =>
+    q.eq('branchId', branchId).eq('roles.lead', true)).take(LEADS_LOOKED + 1));
+  let active = 0;
+  for (const grant of grants.slice(0, LEADS_LOOKED)) {
+    const staff = await stockRead(ctx, () => ctx.db.get(grant.staffGrantId));
+    if (activeAtBranch(staff, branchId) && ++active === 2) return false;
+  }
+  return grants.length <= LEADS_LOOKED;
+}
+
 export async function requireStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, permission: StockPermission) {
   const access = await readStockAccess(ctx, actor, branchId);
   if (!access[permission]) {

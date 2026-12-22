@@ -4,8 +4,8 @@ import type { StaffActor } from '../../auth/model';
 import { reorderAlert } from '../../shared/commerce/stock';
 import { isIsoDate } from '../../shared/dates';
 import { actorOf } from './purchasingCore';
+import { hasFewerThanTwoLeads } from './stockAccess';
 import { readCountAccess } from './stockCount';
-import { approvalFor } from './stockCountReview';
 import { lotsInExpiryWindow } from './stockExpiry';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
 
@@ -76,15 +76,25 @@ async function transfersArrivingAt(ctx: QueryCtx, branchId: Id<'branches'>) {
   return waiting && { ...waiting, ...(rows.length === 1 ? { transferId: rows[0]._id } : {}) };
 }
 
-/** The branch's count in review, when this person may approve it now (the review page's own rule). One count is open per branch. */
-async function countsToReview(ctx: QueryCtx, staff: StaffActor, branchId: Id<'branches'>, access: Awaited<ReturnType<typeof readCountAccess>>) {
+/**
+ * Whether this person may approve a count in review now: `approvalFor`'s answer ("ready" or "confirmSelfApproval") from
+ * a few reads. A lead who counted may only as the only active lead, so who else counted never matters here. False where
+ * that would take a long read to know.
+ */
+export async function mayApproveForToday(ctx: QueryCtx, session: Doc<'stockCountSessions'>, staff: StaffActor, owner: boolean) {
+  if (owner) return true;
+  const counted = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_actor_and_clientKey', q =>
+    q.eq('sessionId', session._id).eq('actor', staff.tokenIdentifier)).first());
+  return !counted || hasFewerThanTwoLeads(ctx, session.branchId);
+}
+
+/** The branch's count in review, when this person may approve it now. One count is open per branch. */
+async function countsToReview(ctx: QueryCtx, staff: StaffActor, branchId: Id<'branches'>, owner: boolean) {
   const open = await stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_branchId_and_open', q =>
     q.eq('branchId', branchId).eq('open', true)).take(ROWS));
   const mine: Doc<'stockCountSessions'>[] = [];
   for (const session of open) {
-    if (session.state !== 'review') continue;
-    const { status } = await approvalFor(ctx, session, staff, access);
-    if (status === 'ready' || status === 'confirmSelfApproval') mine.push(session);
+    if (session.state === 'review' && await mayApproveForToday(ctx, session, staff, owner)) mine.push(session);
   }
   const waiting = job(mine.length);
   return waiting && { ...waiting, ...(mine.length === 1 ? { sessionId: mine[0]._id } : {}) };
@@ -113,7 +123,7 @@ export async function readStockToday(ctx: QueryCtx, staff: StaffActor, branchId:
       q.eq('branchId', branchId).eq('status', 'approved').lt('fullyOrdered', true))) : undefined,
     access.buyer ? rows(db.query('purchaseHolds').withIndex('by_branchId_and_status_and_createdAt', q =>
       q.eq('branchId', branchId).eq('status', 'open'))) : undefined,
-    access.canLead ? countsToReview(ctx, staff, branchId, access) : undefined,
+    access.canLead ? countsToReview(ctx, staff, branchId, access.owner) : undefined,
   ]);
   return {
     recount, expiredLots, lowStock: low, deliveriesDue, transfersArriving,
