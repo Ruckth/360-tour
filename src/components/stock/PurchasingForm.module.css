@@ -1,0 +1,14 @@
+/* On a phone the form's buttons are as wide as their words. Touch buttons have a small fixed minimum width, so the shared
+   footer splits the row evenly and a long label ("Add to order and accept 6 units") would run out of its button. Here the
+   summary keeps its own row, buttons that don't fit side by side stack, and a label longer than the row wraps. */
+@media (width < 40rem) {
+  .form form > :last-child > :last-child > :last-child {
+    flex-basis: 100%;
+  }
+
+  .form form > :last-child button {
+    height: auto;
+    min-width: fit-content;
+    white-space: normal;
+  }
+}

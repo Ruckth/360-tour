@@ -11,6 +11,7 @@ import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
 import * as stockEndpoints from '../../convex/commerce/stock';
 import * as stockLotEndpoints from '../../convex/commerce/stockLots';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
+import * as shortcutEndpoints from '../../convex/commerce/purchasingShortcuts';
 import * as expansionEndpoints from '../../convex/commerce/stockExpansion';
 import * as todayEndpoints from '../../convex/commerce/stockToday';
 import * as retailEndpoints from '../../convex/pos/retail';
@@ -18,6 +19,7 @@ import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
 import { postCountPage } from '../../convex/commerce/private/stockCountPosting';
 import type { MutationCtx } from '../../convex/_generated/server';
+import { PURCHASING_PAGE_SIZE } from '../../convex/commerce/purchasingTables';
 import { READ_BUDGET_BYTES, READ_BUDGET_DOCUMENTS, READ_BUDGET_RANGES, readBudget } from '../../convex/lib/readBudget';
 import schema from '../../convex/schema';
 import { asTestOwner, seedTestBranch } from '../../convex/testing/staff.test-support';
@@ -1011,7 +1013,124 @@ describe('Today budget', () => {
     // Eight jobs of ten rows, plus access.
     expect(first.db.documents).toBeLessThanOrEqual(90);
     expect(first.db.ranges).toBeLessThanOrEqual(20);
+    // The deliveries due list pages 25 orders from the same range.
+    const readDue = () => measure(t, purchasingEndpoints.orders, { branchId, view: { kind: 'due', today: '2026-01-01' }, paginationOpts: { numItems: 25, cursor: null } }, boss);
+    const firstDue = await readDue();
+    expect((firstDue.result as { page: unknown[] }).page).toHaveLength(25);
+    expect(firstDue.db.documents).toBeLessThanOrEqual(35);
     await add(50, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+    const secondDue = await readDue();
+    expect(secondDue.db.documents).toBe(firstDue.db.documents);
+    expect(secondDue.db.ranges).toBe(firstDue.db.ranges);
+    // Separate receiving: each order also says whether this person issued it, from one indexed read of its issued revision.
+    await t.run(ctx => ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 }));
+    const separateDue = await readDue();
+    expect(separateDue.db.documents).toBeLessThanOrEqual(firstDue.db.documents + 26);
+    expect(separateDue.db.ranges).toBeLessThanOrEqual(firstDue.db.ranges + 25);
+  }, 60_000);
+});
+
+describe('Held goods queue budget', () => {
+  it('reads a few documents a hold for a full page of open holds with orders, with receiving separate', async () => {
+    const t = convexTest(schema, modules);
+    const buyer = { issuer: 'test', subject: 'buyer', tokenIdentifier: 'buyer', email: 'buyer@example.com', emailVerified: true };
+    const { branchId, supplierId, variantId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: buyer.email, tokenIdentifier: buyer.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: false, approver: false, buyer: true, receiver: false, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'M', price: 1000, status: 'active', revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      return { branchId, supplierId, variantId };
+    });
+    const item = { productName: 'Robe', variantLabel: 'M' };
+    // Worst case a row: its own open order with the item still due, the buyer's own issue to look up, and a supplier
+    // name only its receipt knows.
+    const add = (count: number, tag: string) => t.run(async ctx => {
+      for (let i = 0; i < count; i++) {
+        const code = `${tag}${i}`;
+        const orderId = await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${code}`, referenceCode: code, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'buyer', createdByLabel: 'Buyer', createdAt: 1, updatedAt: 1 });
+        await ctx.db.insert('purchaseOrderLines', { orderId, branchId, variantId, item, ordered: 1, cancelled: 0, accepted: 0, corrected: 0, returned: 0, rejected: 0, acceptedValue: 0, open: true, sort: 0 });
+        await ctx.db.insert('purchaseOrderRevisions', { orderId, branchId, revision: 1, reference: `PO-${code}`, supplier: { name: 'Coastal Supply' }, lines: [], actorKey: 'buyer', actorLabel: 'Buyer', issuedAt: 1 });
+        const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${code}`, kind: 'order', orderId, supplier: { name: 'Coastal Supply' }, lineCount: 1, acceptedUnits: 0, rejectedUnits: 0, heldUnits: 2, hasExceptions: true, actorKey: 'nok', actorLabel: 'Nok', createdAt: 1, revision: 1 });
+        await ctx.db.insert('purchaseHolds', { branchId, status: 'open', receiptId, receiptReference: `GR-${code}`, orderId, orderReference: `PO-${code}`, variantId, item, quantity: 2, acceptedQuantity: 0, reason: 'Not ordered', createdAt: 1, revision: 1 });
+      }
+    });
+    const read = () => measure(t, purchasingEndpoints.holds, { branchId, status: 'open', paginationOpts: { numItems: PURCHASING_PAGE_SIZE, cursor: null } }, buyer);
+    await add(PURCHASING_PAGE_SIZE, 'a');
+    const first = await read();
+    const rows = (first.result as { page: { acceptPath: { kind: string; selfReceiptBlocked?: boolean } }[] }).page;
+    expect(rows).toHaveLength(PURCHASING_PAGE_SIZE);
+    expect(rows.every(row => row.acceptPath.kind === 'own_order' && row.acceptPath.selfReceiptBlocked)).toBe(true);
+    // A row: the hold, its receipt, order, order line and issued revision; plus access.
+    expect(first.db.documents).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 5 + 10);
+    expect(first.db.ranges).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 4 + 10);
+    await add(PURCHASING_PAGE_SIZE, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+    // Rows that look for a linked order instead: nothing due on their order, and one linked order each.
+    await t.run(async ctx => {
+      for (const line of await ctx.db.query('purchaseOrderLines').collect()) await ctx.db.patch(line._id, { accepted: 1, open: false });
+      for (const hold of await ctx.db.query('purchaseHolds').collect()) {
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `${hold.orderReference}-R`, referenceCode: `${hold.orderReference}-R`, status: 'draft', phase: 'draft', forHoldId: hold._id, supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 0, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 2, acceptedUnits: 0, dueUnits: 2, totalCost: 0, createdByKey: 'buyer', createdByLabel: 'Buyer', createdAt: 1, updatedAt: 1 });
+      }
+    });
+    const linked = await read();
+    const paths = (linked.result as { page: { acceptPath: { kind: string; replacement?: object } }[] }).page;
+    expect(paths.every(row => row.acceptPath.kind === 'no_due' && row.acceptPath.replacement)).toBe(true);
+    // A row: the hold, its receipt, order, order line and linked order; plus access.
+    expect(linked.db.documents).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 5 + 10);
+    expect(linked.db.ranges).toBeLessThanOrEqual(PURCHASING_PAGE_SIZE * 4 + 10);
+  }, 60_000);
+});
+
+describe('Last supplier and price budget', () => {
+  it('reads a few lines an item for a 50-line order, however long the history', async () => {
+    const t = convexTest(schema, modules);
+    const buyer = { issuer: 'test', subject: 'buyer', tokenIdentifier: 'buyer', email: 'buyer@example.com', emailVerified: true };
+    const { branchId, supplierId, variantIds } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: buyer.email, tokenIdentifier: buyer.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: false, approver: false, buyer: true, receiver: false, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 50, sort: 0, revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      const variantIds: Id<'productVariants'>[] = [];
+      for (let i = 0; i < 50; i++) variantIds.push(await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `${i}`, price: 1000, status: 'active', revision: 1 }));
+      return { branchId, supplierId, variantIds };
+    });
+    // Worst case: every recent line has no price and sits on its own draft or unpriced receipt, so all of them are read.
+    const add = (rounds: number, tag: string) => t.run(async ctx => {
+      for (let round = 0; round < rounds; round++) {
+        for (const [i, variantId] of variantIds.entries()) {
+          const code = `${tag}${round}-${i}`;
+          const item = { productName: 'Robe', variantLabel: `${i}` };
+          for (const open of [true, false]) {
+            const orderId = await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${code}-${open}`, referenceCode: code, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'boss', createdByLabel: 'Boss', createdAt: 1, updatedAt: 1 });
+            await ctx.db.insert('purchaseOrderLines', { orderId, branchId, variantId, item, ordered: 1, cancelled: 0, accepted: 0, corrected: 0, returned: 0, rejected: 0, acceptedValue: 0, open, sort: 0 });
+          }
+          const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${code}`, kind: 'direct', lineCount: 1, acceptedUnits: 1, rejectedUnits: 0, heldUnits: 0, hasExceptions: false, actorKey: 'boss', actorLabel: 'Boss', createdAt: 1, revision: 1 });
+          await ctx.db.insert('supplierReceiptLines', { receiptId, branchId, variantId, item, accepted: 1, rejected: 0, corrected: 0, returned: 0 });
+        }
+      }
+    });
+    const read = () => measure(t, shortcutEndpoints.lastPurchases, { branchId, variantIds }, buyer);
+    await add(3, 'a');
+    const first = await read();
+    expect(first.result as unknown[]).toHaveLength(50);
+    // An item: 3 lists of 3 lines, their 9 orders or receipts and one supplier; plus access. Each document read by id
+    // counts as a range too. Measured: 654 ranges.
+    expect(first.db.documents).toBeLessThanOrEqual(50 * 19 + 10);
+    expect(first.db.ranges).toBeLessThanOrEqual(50 * 13 + 10);
+    expect(first.db.documents).toBeLessThanOrEqual(READ_BUDGET_DOCUMENTS);
+    expect(first.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
+    await add(3, 'b');
     const second = await read();
     expect(second.db.documents).toBe(first.db.documents);
     expect(second.db.ranges).toBe(first.db.ranges);

@@ -128,6 +128,7 @@ import type * as commerce_private_purchasingOrders from "../commerce/private/pur
 import type * as commerce_private_purchasingReads from "../commerce/private/purchasingReads.js";
 import type * as commerce_private_purchasingReceipts from "../commerce/private/purchasingReceipts.js";
 import type * as commerce_private_purchasingRequests from "../commerce/private/purchasingRequests.js";
+import type * as commerce_private_purchasingShortcuts from "../commerce/private/purchasingShortcuts.js";
 import type * as commerce_private_purchasingSuppliers from "../commerce/private/purchasingSuppliers.js";
 import type * as commerce_private_readSettings from "../commerce/private/readSettings.js";
 import type * as commerce_private_saleSwitchRaise from "../commerce/private/saleSwitchRaise.js";
@@ -162,6 +163,7 @@ import type * as commerce_private_stockValuationBackfill from "../commerce/priva
 import type * as commerce_private_supplierActivity from "../commerce/private/supplierActivity.js";
 import type * as commerce_private_voucherCodes from "../commerce/private/voucherCodes.js";
 import type * as commerce_purchasing from "../commerce/purchasing.js";
+import type * as commerce_purchasingShortcuts from "../commerce/purchasingShortcuts.js";
 import type * as commerce_purchasingTables from "../commerce/purchasingTables.js";
 import type * as commerce_settings from "../commerce/settings.js";
 import type * as commerce_stock from "../commerce/stock.js";
@@ -621,6 +623,7 @@ import type * as shared_commerce_caps from "../shared/commerce/caps.js";
 import type * as shared_commerce_credit from "../shared/commerce/credit.js";
 import type * as shared_commerce_eligibility from "../shared/commerce/eligibility.js";
 import type * as shared_commerce_index from "../shared/commerce/index.js";
+import type * as shared_commerce_orderLimit from "../shared/commerce/orderLimit.js";
 import type * as shared_commerce_pricing from "../shared/commerce/pricing.js";
 import type * as shared_commerce_reasons from "../shared/commerce/reasons.js";
 import type * as shared_commerce_returns from "../shared/commerce/returns.js";
@@ -866,6 +869,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/purchasingReads": typeof commerce_private_purchasingReads;
   "commerce/private/purchasingReceipts": typeof commerce_private_purchasingReceipts;
   "commerce/private/purchasingRequests": typeof commerce_private_purchasingRequests;
+  "commerce/private/purchasingShortcuts": typeof commerce_private_purchasingShortcuts;
   "commerce/private/purchasingSuppliers": typeof commerce_private_purchasingSuppliers;
   "commerce/private/readSettings": typeof commerce_private_readSettings;
   "commerce/private/saleSwitchRaise": typeof commerce_private_saleSwitchRaise;
@@ -900,6 +904,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/supplierActivity": typeof commerce_private_supplierActivity;
   "commerce/private/voucherCodes": typeof commerce_private_voucherCodes;
   "commerce/purchasing": typeof commerce_purchasing;
+  "commerce/purchasingShortcuts": typeof commerce_purchasingShortcuts;
   "commerce/purchasingTables": typeof commerce_purchasingTables;
   "commerce/settings": typeof commerce_settings;
   "commerce/stock": typeof commerce_stock;
@@ -1359,6 +1364,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/credit": typeof shared_commerce_credit;
   "shared/commerce/eligibility": typeof shared_commerce_eligibility;
   "shared/commerce/index": typeof shared_commerce_index;
+  "shared/commerce/orderLimit": typeof shared_commerce_orderLimit;
   "shared/commerce/pricing": typeof shared_commerce_pricing;
   "shared/commerce/reasons": typeof shared_commerce_reasons;
   "shared/commerce/returns": typeof shared_commerce_returns;

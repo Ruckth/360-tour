@@ -32,6 +32,8 @@ const mockBranch = vi.hoisted(() => ({
   current: { id: "branch_1" as Id<"branches">, key: "samui", name: "Koh Samui", slug: "koh-samui", state: "active" as const },
 }));
 
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
@@ -208,7 +210,7 @@ describe("receiving sheets and queue", () => {
         ...base, _id: "hold_1" as Id<"purchaseHolds">, status: "open", receiptReference: "GR-261128-AAAAA",
         orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-261128-BBBBB", quantity: 10, acceptedQuantity: 4,
         reason: "Substitute pack", createdAt: now - 5 * DAY, supplierName: "Coastal Supply", unresolved: 6,
-        acceptPath: { kind: "own_order", orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-261128-BBBBB", status: "partially_received", orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4 },
+        acceptPath: { kind: "own_order", orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-261128-BBBBB", status: "partially_received", orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4, selfReceiptBlocked: false },
       },
       {
         ...base, _id: "hold_2" as Id<"purchaseHolds">, status: "declined", receiptReference: "GR-261128-CCCCC", quantity: 2,
@@ -218,15 +220,16 @@ describe("receiving sheets and queue", () => {
     ];
     mockConvex.paginated.mockImplementation(() => ({ results: rows, status: "Exhausted", loadMore: vi.fn() }));
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: true }, status: "open",
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, receiver: true, directOrder: true, policy: { separateReceiving: false } }, status: "open",
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(`/admin/stock/purchasing/${path}`), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
     }));
     expect(text()).toContain("6 unresolved");
     expect(text()).toContain("Coastal Supply");
     expect(text()).not.toContain("0800");
     expect(text()).toContain("Held 5 d");
-    expect(button("Accept on PO-261128-BBBBB (4 due)")).toBeDefined();
+    expect(button("Accept")?.getAttribute("aria-label")).toBe("Accept Sunscreen · 50 ml");
     // An open hold that its own order can absorb does not push the buyer to a linked order.
+    expect(button("Accept extra")).toBeUndefined();
     expect(button("Create linked order")).toBeUndefined();
     expect(text()).toContain("Return ref RMA-881");
     expect(text()).toContain("Awaiting pickup");
@@ -248,23 +251,23 @@ describe("receiving sheets and queue", () => {
       receiptId: "receipt_1" as Id<"supplierReceipts">, receiptReference: "GR-1", orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1",
       variantId: "variant_1" as Id<"productVariants">, item: { productName: "Sunscreen", variantLabel: "50 ml" }, quantity: 10, acceptedQuantity: 4,
       reason: "Extra", createdAt: Date.now(), revision: 3, unresolved: 6,
-      acceptPath: { kind: "own_order" as const, orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1", status: "ordered" as const, orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4 },
+      acceptPath: { kind: "own_order" as const, orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1", status: "ordered" as const, orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4, selfReceiptBlocked: false },
     };
     const sameReceipt = { ...row, _id: "hold_2", variantId: "variant_2", item: { productName: "Body wash", variantLabel: "200 ml" }, acceptPath: null };
     mockConvex.paginated.mockImplementation(() => ({ results: [row, sameReceipt], status: "Exhausted", loadMore: vi.fn() }));
     const onNotice = vi.fn();
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: false }, status: "open",
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, receiver: true, directOrder: false, policy: { separateReceiving: false } }, status: "open",
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice,
     }));
     const receiptLinks = [...document.querySelectorAll("a")].filter(link => link.textContent?.trim() === "GR-1");
     expect(receiptLinks).toHaveLength(1);
     expect(receiptLinks[0].closest("li")?.textContent).toContain("Body wash");
-    await act(async () => button("Accept on PO-1 (4 due)")!.click());
+    await act(async () => button("Accept")!.click());
     expect(document.querySelector<HTMLInputElement>("#hold-acc-qty")!.value).toBe("4");
-    await act(async () => button("Accept into On hand")!.click());
+    await act(async () => button("Accept 4 units")!.click());
     expect(accept).toHaveBeenCalledWith(expect.objectContaining({ holdId: "hold_1", expectedRevision: 3, quantity: 4 }));
-    expect(onNotice).toHaveBeenCalledWith("Held goods accepted into On hand on GR-261128-DDDDD.");
+    expect(onNotice).toHaveBeenCalledWith("4 units accepted into stock on GR-261128-DDDDD.");
   });
 
   it("warns about the lot date while accepting held goods, blocks a past date and shows the server refusal in Thai", async () => {
@@ -276,23 +279,23 @@ describe("receiving sheets and queue", () => {
       receiptId: "receipt_1" as Id<"supplierReceipts">, receiptReference: "GR-1", orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1",
       variantId: "variant_1" as Id<"productVariants">, item: { productName: "Sunscreen", variantLabel: "50 ml" }, quantity: 10, acceptedQuantity: 4,
       reason: "Extra", createdAt: Date.now(), revision: 3, unresolved: 6,
-      acceptPath: { kind: "own_order" as const, orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1", status: "ordered" as const, orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4 },
+      acceptPath: { kind: "own_order" as const, orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1", status: "ordered" as const, orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4, selfReceiptBlocked: false },
     };
     mockConvex.paginated.mockImplementation(() => ({ results: [row], status: "Exhausted", loadMore: vi.fn() }));
     await render(createElement(HeldGoodsPanel, {
-      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: false }, status: "open",
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, receiver: true, directOrder: false, policy: { separateReceiving: false } }, status: "open",
       onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
     }), thai);
-    await act(async () => button("Accept on PO-1 (4 due)")!.click());
+    await act(async () => button(thai.Commerce.stock.purchasing.held.accept)!.click());
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot")!, "L-1"));
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso()));
     expect(text()).toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);
-    await act(async () => button("Accept into On hand")!.click());
+    await act(async () => button("รับไว้ 4 หน่วย")!.click());
     expect(accept).not.toHaveBeenCalled();
 
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso(Date.now() + 12 * DAY)));
     expect(text()).toContain("ล็อตนี้จะหมดอายุในอีก 12 วัน");
-    await act(async () => button("Accept into On hand")!.click());
+    await act(async () => button("รับไว้ 4 หน่วย")!.click());
     expect(accept).toHaveBeenCalledTimes(1);
     expect(text()).toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);
     expect(text()).not.toContain("This lot has already expired.");

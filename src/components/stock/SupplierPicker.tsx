@@ -5,8 +5,9 @@ import type { Id } from "convex/_generated/dataModel";
 import { Building2, Check, History, Pencil, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
+import { PurchasingForm } from "./PurchasingForm";
 import { STOCK_TABLE } from "./stock-table";
-import { Callout, EditorSheet, NoticeBar, SheetForm, useNotice } from "@/components/admin/marketing/MarketingBits";
+import { Callout, EditorSheet, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -613,7 +614,7 @@ function SupplierEditorSheet({
         </>
       }
     >
-      <SheetForm
+      <PurchasingForm
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
@@ -693,7 +694,7 @@ function SupplierEditorSheet({
             <Input id="sup-status-reason" required value={statusReason} onChange={(event) => setStatusReason(event.target.value)} />
           </div>
         )}
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

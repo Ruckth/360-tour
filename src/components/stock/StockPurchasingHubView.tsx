@@ -5,6 +5,8 @@ import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, Filter, PackageCheck, Plus, X } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "use-intl";
+import { resortTodayIso } from "convex/shared/time";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -23,8 +25,10 @@ import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { HeldGoodsPanel } from "./HeldGoodsPanel";
 import { newRequestLine, OrderEditorSheet, RequestEditorSheet, RequestReorderPoint } from "./PurchasingEditorSheets";
+import { awaitsDelivery, ReceiveRowAction, RequestJobSheet, RequestRowAction, requestRowAction, type RequestJob } from "./PurchasingRowActions";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { PURCHASING_HUB_PATH, purchasingDetailHref, validatePurchasingSearch } from "./purchasing-location";
+import { opensPlain, rememberedTab, rememberTab, startingTab } from "./purchasing-start";
 import { formatMoney } from "@/shared/format";
 import {
   ORDER_STATUS_META,
@@ -44,6 +48,7 @@ import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purch
 export { OrderEditorSheet, RequestEditorSheet } from "./PurchasingEditorSheets";
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
+type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
 
 type PendingPurchasingAutoOpen = {
   action: "request" | "order" | "receive";
@@ -76,11 +81,24 @@ const scrollRegion = (label: string) => ({ role: "region", "aria-label": label, 
 
 export function StockPurchasingHubView() {
   const { current: branch } = useAdminBranch();
+  const t = useTranslations("Commerce.stock.purchasing");
   const router = useRouter();
   // The router's location, not the page's own: the reference fields are inputs driven by the URL, which
   // would lag behind typing until each write commits. URL writes from effects pass onlyWhileOn.
   const searchParams = useSearchParams();
-  const queue = validatePurchasingSearch(Object.fromEntries(searchParams));
+  const today = resortTodayIso();
+  const linked = validatePurchasingSearch(Object.fromEntries(searchParams));
+  // A link without a tab opens where this person has work. The URL then says so, so Back and links return to it.
+  const plain = opensPlain(linked);
+  const [remembered, setRemembered] = useState(rememberedTab);
+  const jobs = useQuery(api.commerce.stockToday.summary, branch && plain && remembered?.day !== today ? { branchId: branch.id, today } : "skip");
+  const start = plain ? startingTab(remembered, today, jobs) : undefined;
+  const opening = plain && !start;
+  const queue = start ? { ...linked, ...start } : linked;
+  const startSearch = start ? withSearch(PURCHASING_HUB_PATH, new URLSearchParams({ ...start, ...(linked.returnTo ? { returnTo: linked.returnTo } : {}) })) : undefined;
+  useEffect(() => {
+    if (startSearch) router.replace(startSearch, { scroll: false, onlyWhileOn: PURCHASING_HUB_PATH });
+  }, [startSearch, router]);
   const tabParam = queue.tab ?? null;
   const tab = queue.tab ?? "orders";
   const openNewFromParam = queue.new === "1";
@@ -131,6 +149,8 @@ export function StockPurchasingHubView() {
   const [newOrderPrefill, setNewOrderPrefill] = useState<StockLineDraft[]>([]);
   const [newOrderForHold, setNewOrderForHold] = useState<HoldRow | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
+  const [receivingOrder, setReceivingOrder] = useState<OrderRow | null>(null);
+  const [requestJob, setRequestJob] = useState<RequestJob | null>(null);
   const [receivePrefill, setReceivePrefill] = useState<{
     lines: StockLineDraft[];
     variantIds: Id<"productVariants">[];
@@ -162,7 +182,8 @@ export function StockPurchasingHubView() {
     if ((!openNewFromParam && !openReceiveFromParam && !variantsParam) || accessPending) return;
     const next = new URLSearchParams(searchParams);
     for (const flag of ["new", "receive", "variants"]) next.delete(flag);
-    if (linkOpensOrder) next.set("tab", "orders");
+    // The page under the sheet stays put: without a tab it would open wherever this person has work.
+    if (linkOpensOrder || !next.has("tab")) next.set("tab", "orders");
     router.replace(withSearch(PURCHASING_HUB_PATH, next), { onlyWhileOn: PURCHASING_HUB_PATH });
   }, [openNewFromParam, openReceiveFromParam, variantsParam, accessPending, linkOpensOrder, router, searchParams]);
 
@@ -294,6 +315,7 @@ export function StockPurchasingHubView() {
     }
     if (orderFilterMode === "draft") return { kind: "phase" as const, phase: "draft" as const };
     if (orderFilterMode === "closed") return { kind: "phase" as const, phase: "closed" as const };
+    if (orderFilterMode === "due") return { kind: "due" as const, today };
     if (orderFilterMode === "overdue") return { kind: "overdue" as const };
     if (orderFilterMode === "due_soon") return { kind: "dueSoon" as const };
     if (orderFilterMode === "awaiting_approval" || orderFilterMode === "received" || orderFilterMode === "closed_short" || orderFilterMode === "cancelled") {
@@ -309,7 +331,7 @@ export function StockPurchasingHubView() {
     loadMore: loadMoreRequests,
   } = usePaginatedQuery(
     api.commerce.purchasing.requests,
-    branch && access?.read && tab === "requests" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedRequestView } : "skip",
+    branch && access?.read && !opening && tab === "requests" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedRequestView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
@@ -319,7 +341,7 @@ export function StockPurchasingHubView() {
     loadMore: loadMoreOrders,
   } = usePaginatedQuery(
     api.commerce.purchasing.orders,
-    branch && access?.read && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
+    branch && access?.read && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
@@ -357,6 +379,10 @@ export function StockPurchasingHubView() {
       </Callout>
     );
   }
+
+  // The action column shows only when a row on screen has something for this person to do.
+  const requestActions = requestRows.some((request) => requestRowAction(request, access));
+  const orderActions = access.receiver && orderRows.some(awaitsDelivery);
 
   return (
     <div className="grid gap-3">
@@ -423,7 +449,11 @@ export function StockPurchasingHubView() {
         id="purchasing-hub"
         label="Purchasing sections"
         value={tab}
-        onValueChange={(next) => updateSearch({ tab: next })}
+        onValueChange={(next) => {
+          rememberTab(next, today);
+          setRemembered({ tab: next, day: today });
+          updateSearch({ tab: next });
+        }}
         tabs={[
           { value: "requests", label: "Requests" },
           { value: "orders", label: "Orders" },
@@ -433,7 +463,11 @@ export function StockPurchasingHubView() {
         ]}
       />
 
-      {(tab === "requests" || tab === "orders") ? (
+      {opening ? (
+        <div {...tabPanelProps("purchasing-hub", tab)}>
+          <SkeletonRows label={t("opening")} rows={5} />
+        </div>
+      ) : (tab === "requests" || tab === "orders") ? (
         // One panel holds the search, the queue filters and the results; the search keeps its position so typing never remounts it.
         <div {...tabPanelProps("purchasing-hub", tab)} className="grid gap-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -497,6 +531,7 @@ export function StockPurchasingHubView() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="open">Open orders</SelectItem>
+                    <SelectItem value="due">{t("dueFilter")}</SelectItem>
                     <SelectItem value="overdue">Overdue</SelectItem>
                     <SelectItem value="due_soon">Due this week</SelectItem>
                     <SelectItem value="awaiting_approval">Awaiting approval</SelectItem>
@@ -605,6 +640,7 @@ export function StockPurchasingHubView() {
                       <th scope="col">Requester</th>
                       <th scope="col">Need by</th>
                       <th scope="col">Items</th>
+                      {requestActions ? <th scope="col"><span className="sr-only">{t("actions")}</span></th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -634,6 +670,11 @@ export function StockPurchasingHubView() {
                           <td data-label="Items" className="break-words text-xs">
                             {itemSummaryLabel(req.itemSummary, req.lineCount)}
                           </td>
+                          {requestActions ? (
+                            <td className={cn("text-right empty:hidden", list.wide)}>
+                              <RequestRowAction request={req} access={access} job={requestJob} onStart={setRequestJob} />
+                            </td>
+                          ) : null}
                         </tr>
                       );
                     })}
@@ -668,6 +709,7 @@ export function StockPurchasingHubView() {
                       <th scope="col">Expected</th>
                       <th scope="col" className="text-right">Due / Ordered</th>
                       <th scope="col" className="text-right">Total</th>
+                      {orderActions ? <th scope="col"><span className="sr-only">{t("actions")}</span></th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -676,7 +718,7 @@ export function StockPurchasingHubView() {
                         <td data-label="Reference">
                           <Link
                             href={detailHref(`orders/${po._id}`)}
-                            className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-xs font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                            className="inline-flex min-h-11 min-w-20 items-center wrap-normal font-mono text-xs font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current @min-[48rem]:whitespace-nowrap"
                           >
                             {po.reference}
                           </Link>
@@ -706,6 +748,11 @@ export function StockPurchasingHubView() {
                             </span>
                           ) : null}
                         </td>
+                        {orderActions ? (
+                          <td className={cn("text-right empty:hidden", list.wide)}>
+                            <ReceiveRowAction order={po} onReceive={() => setReceivingOrder(po)} />
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
@@ -878,6 +925,44 @@ export function StockPurchasingHubView() {
               setNewOrderPrefill([]);
             });
             router.push(detailHref(`orders/${orderId}`), { onlyWhileOn: PURCHASING_HUB_PATH });
+          }}
+        />
+      ) : null}
+
+      {requestJob ? (
+        <RequestJobSheet
+          key={`${requestJob.action}:${requestJob.requestId}`}
+          job={requestJob}
+          branch={branch}
+          onClose={() => setRequestJob(null)}
+          onUnavailable={(message) => {
+            setRequestJob(null);
+            show(message, "danger");
+          }}
+          onApproved={(message) => {
+            setRequestJob(null);
+            show(message, "success");
+          }}
+          onOrdered={(orderId) => {
+            flushSync(() => setRequestJob(null));
+            router.push(detailHref(`orders/${orderId}`), { onlyWhileOn: PURCHASING_HUB_PATH });
+          }}
+        />
+      ) : null}
+
+      {receivingOrder ? (
+        // From its row: the next delivery is one tap away on the same list, so posting stays here.
+        <ReceiveDeliverySheet
+          branchId={branch.id}
+          branchName={branch.name}
+          initialOrderId={receivingOrder._id}
+          allowDirectReceipt={access.directReceipt}
+          canAddSupplier={access.buyer}
+          onClose={() => setReceivingOrder(null)}
+          onPosted={(_, { quantity }) => {
+            const { reference } = receivingOrder;
+            setReceivingOrder(null);
+            show(quantity ? t("receive.done", { quantity, reference }) : t("receive.doneNone", { reference }), "success");
           }}
         />
       ) : null}

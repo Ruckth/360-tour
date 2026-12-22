@@ -1,15 +1,18 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo, useState, type FormEvent } from "react";
-import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { useTranslations } from "use-intl";
+import { Callout, EditorSheet, FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { formatMoney } from "@/shared/format";
+import { PurchasingForm } from "./PurchasingForm";
 import {
   createOperationKey,
   parseOptionalSatang,
@@ -17,11 +20,13 @@ import {
   parseWholeQuantity,
   STOCK_MAX_QUANTITY,
 } from "./stock-format";
+import { LastPriceButton, lastSupplier, type OrderSupplier } from "./last-purchase";
 import { formatPackQuantity, formatUnits, packDraft, parsePackQuantity } from "./purchase-pack";
 import type { StockLineDraft } from "./stock-types";
 import { StockStaleBanner, useResolvedStockVariants, useStockDirtyGuard, type ResolvedBalanceRow } from "./StockFormGuard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { orderApprovalReason } from "convex/shared/commerce/orderLimit";
 import { addDays } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { SupplierPickerField } from "./SupplierPicker";
@@ -50,6 +55,17 @@ export function newRequestLine(item: {
       : pack ? `Suggested ${formatPackQuantity(suggested, item)} to cover a shortfall of ${formatUnits(quantity, item)}.`
       : `Suggested ${quantity} · Par ${reorderPoint} − on hand ${onHand} − on order ${onOrder} (minimum 1, maximum ${STOCK_MAX_QUANTITY.toLocaleString("en-US")})`,
   };
+}
+
+/** What the buyer did with an order: kept it as a draft, issued it, or (above the limit) sent it to another approver. */
+export type OrderOutcome = "draft" | "issued" | "awaiting_approval";
+
+/** The typed order, to tell whether the saved draft still matches it. */
+function buildOrderSnapshotKey(order: { supplierId?: string; expectedDate: string; supplierReference: string; note: string }, lines: readonly StockLineDraft[], tbc: ReadonlySet<string>) {
+  return JSON.stringify({
+    ...order, supplierReference: order.supplierReference.trim(), note: order.note.trim(),
+    lines: lines.map((line) => [line.variantId, line.quantityText.trim(), line.looseText?.trim() ?? "", (line.unitCostText ?? "").trim(), tbc.has(line.variantId)]),
+  });
 }
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -168,8 +184,10 @@ export function RequestEditorSheet({
   canSetReorderPoint?: boolean;
   initialLines?: StockLineDraft[];
   onClose: () => void;
-  onSaved: (requestId: Id<"purchaseRequests">, warning?: string) => void;
+  /** `warning` is the server's note on a submitted request, e.g. that nobody else can approve it. */
+  onSaved: (requestId: Id<"purchaseRequests">, saved: { submitted: boolean; warning?: string }) => void;
 }) {
+  const t = useTranslations("Commerce.stock.purchasing.request");
   const saveRequest = useMutation(api.commerce.purchasing.saveRequest);
   const submitRequest = useMutation(api.commerce.purchasing.submitRequestForApproval);
 
@@ -185,7 +203,6 @@ export function RequestEditorSheet({
   const variantIds = useMemo(() => lines.map((line) => line.variantId), [lines]);
   const { items: reorderRows } = useResolvedStockVariants(branchId, variantIds, { enabled: canSetReorderPoint, includeReorderPoint: true });
   const [lineErrors, setLineErrors] = useState<StockLineFieldErrors>({});
-  const [submitNow, setSubmitNow] = useState(!existing);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -222,8 +239,7 @@ export function RequestEditorSheet({
     existing && savedDraft && liveRevision !== undefined && liveRevision !== savedDraft.revision,
   );
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function save(submitNow: boolean) {
     setError("");
     if (needBy && needBy < today && (submitNow || needBy !== initialNeedBy)) {
       setDateError("Choose today or a future date.");
@@ -305,10 +321,7 @@ export function RequestEditorSheet({
           return;
         }
       }
-      if (activeDraft) {
-        if (warning) onSaved(activeDraft.requestId, warning);
-        else onSaved(activeDraft.requestId);
-      }
+      if (activeDraft) onSaved(activeDraft.requestId, { submitted: submitNow, ...(warning ? { warning } : {}) });
     } catch (cause) {
       setError(parseStockError(cause, "Could not save purchase request.").message);
       setSaving(false);
@@ -330,18 +343,15 @@ export function RequestEditorSheet({
           </>
         }
       >
-        <SheetForm
-          onSubmit={handleSubmit}
+        <PurchasingForm
+          filledIn
+          opensReady={lines.length > 0}
+          onSubmit={(event) => { event.preventDefault(); void save(true); }}
           onCancel={requestClose}
           saving={saving}
           error={error}
-          submitLabel={
-            submitPendingDraft && submitNow && savedDraft?.snapshotKey === currentSnapshotKey
-              ? "Retry submit for approval"
-              : submitNow
-                ? "Save & submit for approval"
-                : "Save draft"
-          }
+          submitLabel={t("submit")}
+          footerSummary={<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void save(false)}>{t("saveDraft")}</Button>}
         >
           {isStale && savedDraft && liveRevision !== undefined ? (
             <StockStaleBanner
@@ -361,7 +371,7 @@ export function RequestEditorSheet({
               tone="info"
               title={`Draft ${savedDraft.reference ?? ""} saved (rev ${savedDraft.revision})`}
               action={
-                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId)}>
+                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId, { submitted: false })}>
                   Open saved draft
                 </Button>
               }
@@ -435,34 +445,24 @@ export function RequestEditorSheet({
               ) : null;
             } : undefined}
           />
-
-          <label className="flex items-center gap-2.5 text-sm">
-            <input
-              type="checkbox"
-              checked={submitNow}
-              onChange={(event) => setSubmitNow(event.target.checked)}
-              className="size-4 accent-foreground"
-            />
-            <span>Submit immediately for approval after saving</span>
-          </label>
-        </SheetForm>
+        </PurchasingForm>
+        {/* Inside the sheet: on touch, the tap that closes a picker beside it also counts as a tap outside the sheet. */}
+        <StockVariantPickerDialog
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          branchId={branchId}
+          selectedIds={lines.map((line) => line.variantId)}
+          title="Add items to purchase request"
+          includeReorderPoint
+          onSelectMany={(items) => {
+            setLines((curr) => [
+              ...curr,
+              ...items.map(newRequestLine),
+            ]);
+            setSaveOpKey(createOperationKey("pr-save"));
+          }}
+        />
       </EditorSheet>
-
-      <StockVariantPickerDialog
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        branchId={branchId}
-        selectedIds={lines.map((line) => line.variantId)}
-        title="Add items to purchase request"
-        includeReorderPoint
-        onSelectMany={(items) => {
-          setLines((curr) => [
-            ...curr,
-            ...items.map(newRequestLine),
-          ]);
-          setSaveOpKey(createOperationKey("pr-save"));
-        }}
-      />
     </>
   );
 }
@@ -508,9 +508,11 @@ export function OrderEditorSheet({
   initialSupplier?: { id: Id<"suppliers">; name: string };
   initialLines?: StockLineDraft[];
   onClose: () => void;
-  onSaved: (orderId: Id<"purchaseOrders">) => void;
+  onSaved: (orderId: Id<"purchaseOrders">, outcome: OrderOutcome) => void;
 }) {
+  const t = useTranslations("Commerce.stock.purchasing.order");
   const saveOrder = useMutation(api.commerce.purchasing.saveOrder);
+  const issueOrder = useMutation(api.commerce.purchasing.issuePurchaseOrder);
   const [reviewedRevision, setReviewedRevision] = useState<number | undefined>(() => existing?.revision);
   const startSupplier = useMemo(
     () => (existing ? { id: existing.supplierId, name: existing.supplierName } : initialSupplier ?? null),
@@ -535,7 +537,8 @@ export function OrderEditorSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [supplier, setSupplier] = useState<{ id: Id<"suppliers">; name: string } | null>(startSupplier);
+  const [supplier, setSupplier] = useState<OrderSupplier | null>(startSupplier);
+  const [supplierChosen, setSupplierChosen] = useState(false);
   const [expectedDateEdited, setExpectedDateEdited] = useState(false);
   const [expectedDate, setExpectedDate] = useState(existing?.expectedDate ?? "");
   const [supplierReference, setSupplierReference] = useState(existing?.supplierReference ?? "");
@@ -547,14 +550,26 @@ export function OrderEditorSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("po-save"));
+  const [issueKey, setIssueKey] = useState(() => createOperationKey("po-issue"));
+  // The draft this sheet saved (or was opened on). Issuing can fail after saving: trying again issues the same draft.
+  const [savedDraft, setSavedDraft] = useState(() => existing ? {
+    orderId: existing.orderId, revision: existing.revision, reference: undefined as string | undefined,
+    snapshotKey: buildOrderSnapshotKey({
+      supplierId: existing.supplierId, expectedDate: existing.expectedDate ?? "", supplierReference: existing.supplierReference ?? "", note: existing.note ?? "",
+    }, startLines, tbc),
+  } : null);
   // Replacement orders for held or returned goods may issue without prices; others need a cost or TBC on every line.
   const pricesRequired = !forHold && !replacesReturnId;
   const unpricedLines = lines.filter((line) => !(line.unitCostText ?? "").trim());
   const expectedMin = existing?.expectedDate && existing.expectedDate < resortTodayIso() ? existing.expectedDate : resortTodayIso();
 
+  const snapshotKey = buildOrderSnapshotKey({ supplierId: supplier?.id, expectedDate, supplierReference, note }, lines, tbc);
+  const draftIsCurrent = savedDraft?.snapshotKey === snapshotKey;
   const isDirty = useMemo(() => {
-    if ((supplier?.id ?? null) !== (startSupplier?.id ?? null)) return true;
-    if (expectedDate !== (existing?.expectedDate ?? "")) return true;
+    if (draftIsCurrent) return false;
+    // A supplier and date the sheet filled in are nobody's typing.
+    if (supplierChosen && (supplier?.id ?? null) !== (startSupplier?.id ?? null)) return true;
+    if (expectedDateEdited && expectedDate !== (existing?.expectedDate ?? "")) return true;
     if (supplierReference !== (existing?.supplierReference ?? "")) return true;
     if (note !== (existing?.note ?? "")) return true;
     if (lines.length !== startLines.length) return true;
@@ -568,7 +583,7 @@ export function OrderEditorSheet({
         (init.unitCostText ?? "") !== (line.unitCostText ?? "")
       );
     });
-  }, [supplier, startSupplier, expectedDate, existing, supplierReference, note, lines, startLines, tbc]);
+  }, [draftIsCurrent, supplier, supplierChosen, startSupplier, expectedDate, expectedDateEdited, existing, supplierReference, note, lines, startLines, tbc]);
 
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
   const isStale = Boolean(
@@ -577,8 +592,33 @@ export function OrderEditorSheet({
 
   const requestId = existing?.requestId ?? fromRequest?.requestId;
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  // Only buyers see what an item cost and who sold it last.
+  const variantIds = lines.map((line) => line.variantId);
+  const last = useQuery(api.commerce.purchasingShortcuts.lastPurchases, canAddSupplier && variantIds.length > 0 ? { branchId, variantIds } : "skip");
+  const suggestion = last ? lastSupplier(last) : null;
+  function changeSupplier(next: OrderSupplier | null) {
+    setSupplier(next);
+    if (!existing && !expectedDateEdited) {
+      setExpectedDate(next?.leadTimeDays === undefined ? "" : addDays(resortTodayIso(), next.leadTimeDays));
+    }
+    setOpKey(createOperationKey("po-save"));
+  }
+  // The last supplier is filled in once for these items, and again when they change, until the buyer chooses one.
+  const itemsKey = variantIds.join();
+  const [filledFor, setFilledFor] = useState("");
+  if (suggestion && !startSupplier && !supplierChosen && filledFor !== itemsKey) {
+    setFilledFor(itemsKey);
+    changeSupplier(suggestion.supplier);
+  }
+
+  const limit = useQuery(api.commerce.stock.access, { branchId })?.policy.directOrderLimit ?? null;
+  const approval = orderApprovalReason(limit, { fromRequest: Boolean(requestId), pricesOptional: !pricesRequired }, lines.map((line) => {
+    const quantity = parsePackQuantity(line, line);
+    const cost = parseOptionalSatang(line.unitCostText ?? "");
+    return { quantity: quantity.ok ? quantity.value ?? 0 : 0, pack: line.pack, ...(cost.ok && cost.value !== undefined ? { unitCost: cost.value } : {}) };
+  }));
+
+  async function save(issue: boolean) {
     setError("");
     const errs: StockLineFieldErrors = {};
     let firstInvalidId: string | undefined;
@@ -609,6 +649,9 @@ export function OrderEditorSheet({
       if (!costParsed.ok) {
         errs[line.variantId] = { ...(errs[line.variantId] ?? {}), unitCost: costParsed.error };
         firstInvalidId ??= `po-line-cost-${line.variantId}`;
+      } else if (issue && pricesRequired && costParsed.value === undefined && !tbc.has(line.variantId)) {
+        errs[line.variantId] = { ...(errs[line.variantId] ?? {}), unitCost: t("priceNeeded") };
+        firstInvalidId ??= `po-line-cost-${line.variantId}`;
       }
       if (qtyParsed.ok && qtyParsed.value && costParsed.ok) {
         payloadLines.push({
@@ -631,23 +674,46 @@ export function OrderEditorSheet({
     }
 
     setSaving(true);
+    let draft = savedDraft;
+    let key = issueKey;
+    if (!draft || !draftIsCurrent) {
+      try {
+        const res = await saveOrder({
+          branchId,
+          ...(draft ? { orderId: draft.orderId, expectedRevision: existing ? reviewedRevision ?? draft.revision : draft.revision } : {}),
+          supplierId: supplier.id,
+          ...(requestId ? { requestId } : {}),
+          expectedDate: expectedDateEdited ? expectedDate : expectedDate || undefined,
+          supplierReference: supplierReference.trim() || undefined,
+          note: note.trim() || undefined,
+          ...(forHold ? { forHoldId: forHold._id } : {}),
+          ...(replacesReturnId ? { replacesReturnId } : {}),
+          lines: payloadLines,
+          operationKey: opKey,
+        });
+        const orderId = res.id as Id<"purchaseOrders">;
+        draft = { orderId, revision: res.revision ?? (draft?.revision ?? 0) + 1, reference: res.reference ?? draft?.reference, snapshotKey };
+        setSavedDraft(draft);
+        if (existing) setReviewedRevision(draft.revision);
+        key = createOperationKey("po-issue");
+        setIssueKey(key);
+        setOpKey(createOperationKey("po-save"));
+      } catch (cause) {
+        setError(parseStockError(cause, "Could not save purchase order draft.").message);
+        setSaving(false);
+        return;
+      }
+    }
+    if (!issue) {
+      onSaved(draft.orderId, "draft");
+      return;
+    }
     try {
-      const res = await saveOrder({
-        branchId,
-        ...(existing ? { orderId: existing.orderId, expectedRevision: reviewedRevision ?? existing.revision } : {}),
-        supplierId: supplier.id,
-        ...(requestId ? { requestId } : {}),
-        expectedDate: expectedDateEdited ? expectedDate : expectedDate || undefined,
-        supplierReference: supplierReference.trim() || undefined,
-        note: note.trim() || undefined,
-        ...(forHold ? { forHoldId: forHold._id } : {}),
-        ...(replacesReturnId ? { replacesReturnId } : {}),
-        lines: payloadLines,
-        operationKey: opKey,
-      });
-      onSaved(res.id as Id<"purchaseOrders">);
+      // The key stays with the draft, so trying again after a lost answer never issues twice.
+      const result = await issueOrder({ orderId: draft.orderId, expectedRevision: draft.revision, operationKey: key });
+      onSaved(draft.orderId, result.awaitingApproval ? "awaiting_approval" : "issued");
     } catch (cause) {
-      setError(parseStockError(cause, "Could not save purchase order draft.").message);
+      setError(t("savedNotIssued", { reason: parseStockError(cause, "Could not issue order.").message }));
       setSaving(false);
     }
   }
@@ -677,19 +743,22 @@ export function OrderEditorSheet({
                     : `Create purchase order · ${branchName}`}
             </SheetTitle>
             <SheetDescription>
-              Drafts do not affect On order until issued. Choose one supplier and review quantities and optional unit costs.
+              {t("lead")}
             </SheetDescription>
           </>
         }
       >
-        <SheetForm
-          onSubmit={handleSubmit}
+        <PurchasingForm
+          filledIn
+          opensReady={supplier !== null && lines.length > 0}
+          onSubmit={(event) => { event.preventDefault(); void save(true); }}
           onCancel={requestClose}
           saving={saving}
           error={error}
-          submitLabel="Save order draft"
+          submitLabel={t(approval ? "sendForApproval" : "issue")}
+          footerSummary={<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void save(false)}>{t("saveDraft")}</Button>}
         >
-          {isStale && reviewedRevision !== undefined && liveRevision !== undefined ? (
+          {isStale && !saving && reviewedRevision !== undefined && liveRevision !== undefined ? (
             <StockStaleBanner
               title="Draft purchase order changed while editing"
               description={`This order moved from revision ${reviewedRevision} to ${liveRevision}. Your typed values are preserved — review the latest revision before saving.`}
@@ -702,6 +771,16 @@ export function OrderEditorSheet({
             />
           ) : null}
 
+          {!existing && savedDraft ? (
+            <Callout
+              tone="info"
+              title={t("savedTitle", { reference: savedDraft.reference ?? "" })}
+              action={<Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.orderId, "draft")}>{t("openDraft")}</Button>}
+            >
+              {t("savedBody")}
+            </Callout>
+          ) : null}
+
           <div className="grid gap-1.5">
             <Label>Supplier</Label>
             <SupplierPickerField
@@ -711,13 +790,15 @@ export function OrderEditorSheet({
               canCreate={canAddSupplier}
               required
               onChange={(next) => {
-                setSupplier(next);
-                if (!existing && !expectedDateEdited) {
-                  setExpectedDate(next?.leadTimeDays === undefined ? "" : addDays(resortTodayIso(), next.leadTimeDays));
-                }
-                setOpKey(createOperationKey("po-save"));
+                setSupplierChosen(true);
+                changeSupplier(next);
               }}
             />
+            {!startSupplier && !supplierChosen && suggestion ? (
+              supplier ? <p className="text-xs text-muted-foreground">{t("lastSupplier")}</p>
+                : suggestion.choices.length > 0 ? <p className="text-xs text-muted-foreground">{t("severalSuppliers", { suppliers: suggestion.choices.join(", ") })}</p>
+                : null
+            ) : null}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -761,6 +842,17 @@ export function OrderEditorSheet({
             onAddClick={requestId ? undefined : () => setPickerOpen(true)}
             addLabel="Add order item"
             idPrefix="po-line"
+            renderLineExtra={(line, index) => {
+              const price = last?.find((item) => item.variantId === line.variantId)?.price;
+              return price ? (
+                <LastPriceButton price={price} line={line} costText={line.unitCostText ?? ""} supplierName={supplier?.name}
+                  onUse={(unitCostText) => {
+                    setLines((current) => current.map((item, i) => (i === index ? { ...item, unitCostText } : item)));
+                    setLineErrors((current) => ({ ...current, [line.variantId]: { ...current[line.variantId], unitCost: undefined } }));
+                    setOpKey(createOperationKey("po-save"));
+                  }} />
+              ) : null;
+            }}
           />
 
           {unpricedLines.length > 0 ? (
@@ -807,32 +899,37 @@ export function OrderEditorSheet({
               <p id="po-note-count" className="text-xs text-muted-foreground" aria-live="polite">{note.length} / {REQUEST_NOTE_LIMIT} characters</p>
             ) : null}
           </div>
-        </SheetForm>
+          {approval ? (
+            <Callout tone="warning" role="status">
+              {t(approval === "over_limit" ? "overLimit" : "unpricedLimit", { limit: formatMoney(limit ?? 0) })}
+            </Callout>
+          ) : null}
+        </PurchasingForm>
+        {/* Inside the sheet: on touch, the tap that closes a picker beside it also counts as a tap outside the sheet. */}
+        <StockVariantPickerDialog
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          branchId={branchId}
+          selectedIds={lines.map((line) => line.variantId)}
+          title="Add items to purchase order"
+          onSelectMany={(items) => {
+            setLines((curr) => [
+              ...curr,
+              ...items.map((item) => ({
+                variantId: item.variantId,
+                productName: item.productName,
+                variantLabel: item.label,
+                sku: item.sku,
+                onHand: item.onHand,
+                onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
+                quantityText: "1",
+                unitCostText: "",
+              })),
+            ]);
+            setOpKey(createOperationKey("po-save"));
+          }}
+        />
       </EditorSheet>
-
-      <StockVariantPickerDialog
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        branchId={branchId}
-        selectedIds={lines.map((line) => line.variantId)}
-        title="Add items to purchase order"
-        onSelectMany={(items) => {
-          setLines((curr) => [
-            ...curr,
-            ...items.map((item) => ({
-              variantId: item.variantId,
-              productName: item.productName,
-              variantLabel: item.label,
-              sku: item.sku,
-              onHand: item.onHand,
-              onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
-              quantityText: "1",
-              unitCostText: "",
-            })),
-          ]);
-          setOpKey(createOperationKey("po-save"));
-        }}
-      />
     </>
   );
 }
@@ -913,7 +1010,7 @@ export function DeclineHoldSheet({
         </>
       }
     >
-      <SheetForm
+      <PurchasingForm
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
@@ -968,7 +1065,7 @@ export function DeclineHoldSheet({
             <span>Goods were collected now. Leave unticked if the supplier picks them up later; you can record the pickup from the queue.</span>
           </label>
         </fieldset>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

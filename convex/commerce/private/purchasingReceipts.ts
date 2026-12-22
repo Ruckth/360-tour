@@ -259,12 +259,21 @@ async function postReceipt(
  * cannot post the receipt (even when someone else created the draft); with it off the receipt posts and is flagged.
  */
 async function checkSeparation(ctx: MutationCtx, order: Doc<'purchaseOrders'>, actor: Actor, separate: boolean) {
-  const revision = await stockRead(ctx, () => ctx.db.query('purchaseOrderRevisions').withIndex('by_orderId_and_revision', q =>
-    q.eq('orderId', order._id).eq('revision', order.issuedRevision)).unique());
-  const issuer = revision?.actorKey ?? order.createdByKey;
-  if (issuer !== actor.actorKey) return false;
+  if (await issuerKey(ctx, order) !== actor.actorKey) return false;
   if (separate) fail('SELF_RECEIPT', 'This branch separates ordering and receiving. Ask another receiver to post this delivery.');
   return true;
+}
+
+/** Who issued the order's current revision. */
+async function issuerKey(ctx: QueryCtx, order: Doc<'purchaseOrders'>) {
+  const revision = await stockRead(ctx, () => ctx.db.query('purchaseOrderRevisions').withIndex('by_orderId_and_revision', q =>
+    q.eq('orderId', order._id).eq('revision', order.issuedRevision)).unique());
+  return revision?.actorKey ?? order.createdByKey;
+}
+
+/** Whether `checkSeparation` would refuse this person's receipt on an open order, for pages to say so before they try. */
+export async function selfReceiptBlocked(ctx: QueryCtx, order: Doc<'purchaseOrders'>, me: string, policy: { separateReceiving: boolean }) {
+  return policy.separateReceiving && ISSUED_OPEN.includes(order.status) && await issuerKey(ctx, order) === me;
 }
 
 /**
