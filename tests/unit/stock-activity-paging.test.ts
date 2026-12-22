@@ -12,6 +12,9 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import commerce from "../../messages/commerce/en.json";
 import { StockActivityView } from "@/components/stock/StockActivityView";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 /*
  * The real Activity screen and the real usePaginatedQuery, answered by the real listActivity, so cursors and split

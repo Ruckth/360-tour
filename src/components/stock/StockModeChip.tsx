@@ -13,7 +13,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
-import { StockSettingsSheet, type StockModeAccess } from "./StockSettingsSheet";
+import type { StockModeAccess } from "./StockSettingsSheet";
+import { StockSettingsSheet, warmUp } from "./lazy-sheets";
 
 /** StatusBadge tones for the checkout stock mode: Off neutral, Warn warning, Block danger. */
 const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning", block: "danger" };
@@ -64,7 +65,7 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
   );
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
+    <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined} {...warmUp(StockSettingsSheet)}>
       {access.canChangeMode ? (
         <button
           type="button"

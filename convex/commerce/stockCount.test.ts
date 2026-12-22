@@ -759,6 +759,20 @@ it('refuses a quick count for an item of a Bin or Category round that is still p
   await expect(quick(f.unstocked, 1, 'q4')).resolves.toBeTruthy();
 });
 
+it('holds an item of a preparing Bin round by any position it has in that bin, and by none elsewhere', async () => {
+  const f = await fixture();
+  const sessionId = await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'b', scope: { kind: 'bin', binId: f.binId } });
+  await f.t.run(async ctx => {
+    const lotId = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0431')).unique())!._id;
+    // In the bin only as a lot; in the bin with nothing left; and in another bin only.
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId, quantity: 6 });
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.archived, binId: f.binId, quantity: 0 });
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.unstocked, binId: f.emptyBinId, quantity: 2 });
+  });
+  await expect(f.receiver.query(count.itemsInOpenCount, { branchId: f.branchId, variantIds: [f.robe, f.serum, f.unstocked, f.archived, f.recount] }))
+    .resolves.toEqual({ sessionId, scopeLabel: 'Shop shelf C', variantIds: [f.robe, f.serum, f.archived] });
+});
+
 it('names the items a quick count would be refused for, to receivers only', async () => {
   const f = await fixture();
   const ask = (who: typeof f.receiver, variantIds: Id<'productVariants'>[], branchId = f.branchId) => who.query(count.itemsInOpenCount, { branchId, variantIds });
@@ -768,7 +782,8 @@ it('names the items a quick count would be refused for, to receivers only', asyn
   await expect(ask(f.receiver, [f.unstocked])).resolves.toBeNull();
   await expect(ask(f.receiver, [f.robe], f.otherBranchId)).resolves.toBeNull();
   await expect(ask(f.requester, [f.robe])).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
-  await expect(ask(f.receiver, Array.from({ length: 51 }, () => f.robe))).rejects.toMatchObject(refusal('INVALID_STOCK_LINES'));
+  await expect(ask(f.receiver, Array.from({ length: 100 }, () => f.robe))).resolves.toMatchObject({ variantIds: [f.robe] });
+  await expect(ask(f.receiver, Array.from({ length: 101 }, () => f.robe))).rejects.toMatchObject(refusal('INVALID_STOCK_LINES'));
 });
 
 it('refuses to switch lot tracking on for an item in an open round at any branch', async () => {

@@ -11,6 +11,9 @@ import commerce from "../../messages/commerce/en.json";
 import { LotExpiryNotice } from "@/components/stock/ReceiveDeliverySections";
 import { BranchExpiry, StockExpansionView } from "@/components/stock/StockExpansionView";
 import { lotExpiryCheck } from "@/components/stock/stock-format";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 // Lot expiry list (tab counts, "Sells first") and the short-date warning on receive.
 const mockConvex = vi.hoisted(() => ({

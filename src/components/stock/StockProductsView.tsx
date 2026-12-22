@@ -28,7 +28,8 @@ import {
 import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
-import { ProductEditorSheet } from "./ProductEditorSheet";
+import { useMayReadStock } from "./use-may-read-stock";
+import { ProductEditorSheet, warmUp } from "./lazy-sheets";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -58,13 +59,10 @@ export function StockProductsView() {
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
-  const categories = useQuery(
-    api.commerce.stock.listCategories,
-    branch && access?.read ? { branchId: branch.id } : "skip",
-  );
+  const mayRead = useMayReadStock(branch?.id, access);
   const { results: products, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listProducts,
-    branch && access?.read
+    branch && mayRead
       ? {
           branchId: branch.id,
           status: statusFilter,
@@ -236,7 +234,7 @@ export function StockProductsView() {
   }
 
   return (
-    <div ref={screen} className="grid gap-3 sm:gap-4">
+    <div ref={screen} className="grid gap-3 sm:gap-4" {...warmUp(ProductEditorSheet)}>
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
       <Toast {...archiveToast} />
 
@@ -382,7 +380,6 @@ export function StockProductsView() {
         <ProductEditorSheet
           branchId={branch.id}
           productId={editingProductId === "new" ? undefined : editingProductId}
-          categories={categories ?? []}
           onClose={closeEditor}
           onCloseAutoFocus={restoreSheetFocus}
           onSaved={(productId) => {

@@ -63,23 +63,23 @@ function productDraft(detail: NonNullable<ProductDetail>): ProductDraft {
 export function ProductEditorSheet({
   branchId,
   productId,
-  categories,
   onClose,
   onCloseAutoFocus,
   onSaved,
 }: {
   branchId: Id<"branches">;
   productId?: Id<"products">;
-  categories: readonly CategoryRow[];
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
   onSaved: (productId: Id<"products">) => void;
 }) {
   const detail = useQuery(api.commerce.stock.getProduct, productId ? { branchId, productId } : "skip");
+  const categories = useQuery(api.commerce.stock.listCategories, { branchId });
 
-  if (productId && detail === undefined) {
+  // The form starts from both: a new product is put in the default category.
+  if ((productId && detail === undefined) || categories === undefined) {
     return (
-      <EditorSheet open wide onCloseAutoFocus={onCloseAutoFocus} onClose={onClose} header={<SheetTitle>Loading product…</SheetTitle>}>
+      <EditorSheet open wide onCloseAutoFocus={onCloseAutoFocus} onClose={onClose} header={<SheetTitle>{productId ? "Loading product…" : "New product"}</SheetTitle>}>
         <div className="p-6">
           <SkeletonRows label="Loading product" rows={4} />
         </div>

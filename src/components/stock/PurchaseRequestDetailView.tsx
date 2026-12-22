@@ -30,7 +30,6 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
-import { BranchStockAccessSheet } from "./BranchStockAccessSheet";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import {
   createOperationKey,
@@ -40,11 +39,11 @@ import {
   sanitizeStockReturnTo,
   stockReturnLabel,
 } from "./stock-format";
-import { ApproveRequestSheet, RequestStockContext } from "./PurchaseRequestApproveSheet";
+import { RequestStockContext } from "./RequestStockContext";
 import { formatPackQuantity, packDraft } from "./purchase-pack";
 import { orderLinesFromRequest } from "./purchase-request-lines";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OrderEditorSheet, RequestEditorSheet } from "./StockPurchasingHubView";
+import { ApproveRequestSheet, BranchStockAccessSheet, OrderEditorSheet, RequestEditorSheet, warmUp } from "./lazy-sheets";
 
 export function PurchaseRequestDetailView({ requestId }: { requestId: string }) {
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
@@ -209,7 +208,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5" {...warmUp(ApproveRequestSheet, RequestEditorSheet, OrderEditorSheet, BranchStockAccessSheet)}>
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-start justify-between gap-4">

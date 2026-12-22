@@ -15,6 +15,9 @@ import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
 import { StockPurchasingHubView } from "@/components/stock/StockPurchasingHubView";
 import { SupplierReceiptDetailView } from "@/components/stock/SupplierReceiptDetailView";
 import type { Href } from "@/platform/href";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 // Stock › Purchasing quick tasks: from the row to the last button, and what each of them must refuse.
 const convex = vi.hoisted(() => ({

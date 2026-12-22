@@ -5,7 +5,7 @@ import type { PaginationOptions, PaginationResult } from 'convex/server';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { readBudget } from '../../lib/readBudget';
+import { readBudget, readOnce } from '../../lib/readBudget';
 import { PURCHASING_MAX_LINES, PURCHASING_PAGE_SIZE, PURCHASING_TEXT_LIMITS, type OrderPhase, type OrderStatus, type RequestStatus } from '../purchasingTables';
 import { addDays, isIsoDate } from '../../shared/dates';
 import { resortTodayIso } from '../../shared/time';
@@ -558,9 +558,16 @@ async function holdReplacement(ctx: QueryCtx, holdId: Id<'purchaseHolds'>) {
  * with nothing due, or (closed order, or no order) only by a linked replacement order or a decline. Away from their own
  * order, goods that already have a linked order say which one.
  */
-async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, me: string, access: StockAccess) {
+/** Per-call caches for the hold list: the order, and whether this person issued it. */
+function holdOrderReads(ctx: QueryCtx, me: string, access: StockAccess) {
+  const order = readOnce((id: Id<'purchaseOrders'>) => get(ctx, id));
+  const blocked = readOnce(async (id: Id<'purchaseOrders'>) => selfReceiptBlocked(ctx, (await order(id))!, me, access.policy));
+  return { order, blocked };
+}
+
+async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, reads: ReturnType<typeof holdOrderReads>, access: StockAccess) {
   if (hold.status !== 'open') return null;
-  const target = hold.orderId ? await openLineForHold(ctx, hold) : null;
+  const target = hold.orderId ? await openLineForHold(ctx, hold, reads.order) : null;
   if (!target) return { kind: 'no_order' as const, ...await holdReplacement(ctx, hold._id) };
   const { order, line } = target;
   const base = { orderId: order._id, orderReference: order.reference, status: order.status };
@@ -569,7 +576,7 @@ async function holdAcceptPath(ctx: QueryCtx, hold: Doc<'purchaseHolds'>, me: str
   return {
     kind: 'own_order' as const, ...base, orderLineId: line._id, due: lineDue(line),
     // Accepting posts a receipt, so the branch may refuse it from the order's issuer.
-    selfReceiptBlocked: access.buyer && await selfReceiptBlocked(ctx, order, me, access.policy),
+    selfReceiptBlocked: access.buyer && await reads.blocked(order._id),
   };
 }
 
@@ -593,12 +600,13 @@ export async function listHolds(ctx: QueryCtx, staff: StaffActor, args: {
       ? ctx.db.query('purchaseHolds').withIndex('by_branchId_and_status_and_variantId', q =>
         q.eq('branchId', branchId).eq('status', status).eq('variantId', variantId))
       : ctx.db.query('purchaseHolds').withIndex('by_branchId_and_status_and_createdAt', q => q.eq('branchId', branchId).eq('status', status));
+  const reads = holdOrderReads(ctx, me, access);
   return mapPage(ctx, range.order('desc').paginate(page(args.paginationOpts)), async hold => {
     const supplierName = hold.supplierName ?? (await get(ctx, hold.receiptId))?.supplier?.name;
     return {
       ...holdRow(hold), ...(supplierName ? { supplierName } : {}),
       unresolved: hold.status === 'open' ? hold.quantity - hold.acceptedQuantity : 0,
-      acceptPath: await holdAcceptPath(ctx, hold, me, access),
+      acceptPath: await holdAcceptPath(ctx, hold, reads, access),
     };
   });
 }

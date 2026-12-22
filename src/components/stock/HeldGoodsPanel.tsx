@@ -20,12 +20,11 @@ import { staffDateTime } from "@/shared/format/dates";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { PurchasingForm } from "./PurchasingForm";
-import { DeclineHoldSheet } from "./PurchasingEditorSheets";
-import { HeldExtraSheet } from "./HeldExtraSheet";
 import { HeldLotFields, useHeldLot } from "./held-lot";
 import { usePurchasingWords } from "./purchasing-words";
 import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { DeclineHoldSheet, HeldExtraSheet, warmUp } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -86,7 +85,7 @@ export function HeldGoodsPanel({
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4" {...warmUp(DeclineHoldSheet, HeldExtraSheet)}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           Excess or substitute deliveries held outside On hand. Accept them onto an order or decline and return them.

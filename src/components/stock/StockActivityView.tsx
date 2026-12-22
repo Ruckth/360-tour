@@ -22,7 +22,6 @@ import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 import { useRouter, useSearchParams } from "@/platform/navigation";
-import { MovementInspectSheet } from "./MovementInspectSheet";
 import {
   formatSignedDelta,
   STOCK_ACTIVITY_REASONS,
@@ -38,6 +37,8 @@ import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useMayReadStock } from "./use-may-read-stock";
+import { MovementInspectSheet, warmUp } from "./lazy-sheets";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -102,7 +103,8 @@ export function StockActivityView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
-  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && access?.read && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
+  const mayRead = useMayReadStock(branchId, access);
+  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
   const activeMovementId = selectedMovementId ?? (linkedMovement ? linkedMovementId : null);
   const movementParams = new URLSearchParams(searchParams);
   if (activeMovementId) movementParams.set("movementId", activeMovementId);
@@ -132,7 +134,7 @@ export function StockActivityView() {
 
   const staff = useDebounced(actorFilter.trim());
   const queryArgs = useMemo(() => {
-    if (!branch || !access?.read) return "skip" as const;
+    if (!branch || !mayRead) return "skip" as const;
     const from = fromDate ? resortMidnight(fromDate) : undefined;
     const to = toDate ? resortDateTime(toDate, "23:59") + 59_999 : undefined;
     if (from !== undefined && to !== undefined && to < from) return "skip" as const;
@@ -145,7 +147,7 @@ export function StockActivityView() {
       ...(staff ? { actor: staff } : {}),
       ...(reasonCodeFilter ? { reasonCode: reasonCodeFilter.trim() } : {}),
     };
-  }, [branch, access?.read, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
+  }, [branch, mayRead, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
 
   const dateRangeInvalid = Boolean(fromDate && toDate && toDate < fromDate);
 
@@ -188,7 +190,7 @@ export function StockActivityView() {
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
-  const openCount = access?.openReportCount;
+  const openCount = useQuery(api.commerce.stock.openReportCount, branch && access?.lead ? { branchId: branch.id } : "skip");
   const hasFilters = Boolean(fromDate || toDate || selectedVariant || kindFilter !== "all" || actorFilter || reasonCodeFilter);
   const groups = new Map<string, typeof movements>();
   for (const row of movements) {
@@ -240,7 +242,7 @@ export function StockActivityView() {
   ];
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5" {...warmUp(MovementInspectSheet)}>
       <NoticeBar notice={notice} onClose={clear} />
       {linkedMovementId ? linkedMovement === undefined ? (
         <SkeletonRows label="Loading linked stock movement" rows={1} />

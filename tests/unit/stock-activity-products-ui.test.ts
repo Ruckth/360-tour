@@ -13,6 +13,9 @@ import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ProductEditorSheet } from "@/components/stock/ProductEditorSheet";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockProductsView } from "@/components/stock/StockProductsView";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const mock = vi.hoisted(() => ({
   queries: new Map<string, unknown>(),
@@ -369,9 +372,10 @@ describe("Products", () => {
     expect(text()).not.toContain("Variants updated");
   });
 
-  const editor = (categories: { _id: string; name: string }[]) => render(createElement(ProductEditorSheet, {
-    branchId, categories: categories as unknown as Parameters<typeof ProductEditorSheet>[0]["categories"], onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
-  }));
+  const editor = (categories: { _id: string; name: string }[]) => {
+    mock.queries.set(nameOf(stock.listCategories), categories);
+    return render(createElement(ProductEditorSheet, { branchId, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn() }));
+  };
 
   it("asks for name, SKU and price first, with the rest under More and the category it will really get", async () => {
     await editor([{ _id: "bath", name: "Bath" }, { _id: "general", name: "General" }]);

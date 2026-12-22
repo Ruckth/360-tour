@@ -17,8 +17,10 @@ import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } fro
 import type { CountCopy } from "./count-errors";
 import { CountStaleCard, CountWaitingCard, useWaitingCount } from "./CountListCards";
 import { CancelCountSheet } from "./CountSheetParts";
-import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { useMayReadStock } from "./use-may-read-stock";
+import { StartCountSheet, warmUp } from "./lazy-sheets";
 
 /**
  * Stock › Counts: what waits for this person on top, then the branch's open round and its history. Leads start a
@@ -29,9 +31,12 @@ export function StockCountsView() {
   const { current: branch } = useAdminBranch();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const canRead = Boolean(access && (access.read || access.canStartCount));
+  // The list is asked alongside `access` when the account already says it will be allowed (a role here, or the owner).
+  const mayRead = useMayReadStock(branch?.id, access);
+  const owner = useStaffAccess().role === "owner";
   const rounds = usePaginatedQuery(
     api.commerce.stockCount.listCounts,
-    branch && canRead ? { branchId: branch.id } : "skip",
+    branch && (access ? canRead : mayRead || owner) ? { branchId: branch.id } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
   const [starting, setStarting] = useState(false);
@@ -57,7 +62,7 @@ export function StockCountsView() {
   ) : null;
 
   return (
-    <div className="grid gap-5" data-testid="stock-counts">
+    <div className="grid gap-5" data-testid="stock-counts" {...warmUp(StartCountSheet)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="font-serif text-xl font-semibold text-foreground">{t("list.title")}</h2>

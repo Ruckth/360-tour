@@ -38,24 +38,14 @@ import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navi
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
 import { countsToReviewHref, readStockJobParams } from "./job-links";
-import { MovementInspectSheet } from "./MovementInspectSheet";
-import { newRequestLine, RequestEditorSheet } from "./PurchasingEditorSheets";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
+import { newRequestLine } from "./purchase-request-lines";
 import { ReorderPointDialog } from "./ReorderPointDialog";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
 import { CompareTabLabel, StockCompareSection } from "./StockCompareView";
-import {
-  BranchStockAccessSheet,
-  OpeningStockSheet,
-  StockAdjustSheet,
-  StockCountSheet,
-} from "./StockBalanceSheets";
-import { StockCountMode } from "./StockCountMode";
 import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
-import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
@@ -64,6 +54,8 @@ import { useLatest } from "./scan/use-latest";
 import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
+import { useMayReadStock } from "./use-may-read-stock";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, OpeningStockSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmWhen, warmUp } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -195,6 +187,13 @@ export function StockBalancesView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
+  // Asked alongside `access` for someone whose account names this branch, so the rows don't wait for two answers.
+  const mayRead = useMayReadStock(branch?.id, access);
+  const counting = useQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
+  const recountCount = counting?.recountCount ?? 0;
+
+  // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
+  useWarmWhen(access?.receiver === true, StockCountSheet, StockCountMode);
   const tScan = useTranslations("Commerce.stock.scan");
   const convex = useConvex();
   const lookups = useLatest();
@@ -229,12 +228,12 @@ export function StockBalancesView() {
   const undoChange = useChangeUndo();
 
   // The branches this person reads, for All branches: the tab shows only with two or more.
-  const compare = useQuery(api.commerce.stockCompare.branches, branch && access?.read ? {} : "skip");
+  const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
 
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
-    branch && access?.read && view !== COMPARE_VIEW
+    branch && mayRead && view !== COMPARE_VIEW
       ? {
           branchId: branch.id,
           includeReorderPoint: true,
@@ -386,7 +385,8 @@ export function StockBalancesView() {
   );
 
   if (!branch) return null;
-  if (access === undefined) return <SkeletonRows label="Loading stock balances" rows={5} />;
+  // The page takes its scans from the start, and does nothing with one until the roles are known.
+  if (access === undefined) return <>{scan.marker}<SkeletonRows label="Loading stock balances" rows={5} /></>;
 
   if (!access.read && !access.canManageGrants) {
     return (
@@ -452,7 +452,8 @@ export function StockBalancesView() {
   }
 
   return (
-    <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")}>
+    <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")} {...warmUp(ReceiveDeliverySheet, StockCountSheet, StockCountMode, StockAdjustSheet, OpeningStockSheet, RequestEditorSheet, BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet)}>
+      {scan.marker}
       {nextBatchPrompt ? (
         <Callout
           tone="info"
@@ -564,7 +565,7 @@ export function StockBalancesView() {
                   label: (
                     <>
                       <span>Needs recount</span>
-                      {(access.recountCount ?? 0) > 0 ? (
+                      {recountCount > 0 ? (
                         <span
                           className={cn(
                             "inline-flex min-w-5 items-center justify-center rounded-full border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none",
@@ -573,7 +574,7 @@ export function StockBalancesView() {
                             TONES.warning.border,
                           )}
                         >
-                          {(access.recountCount ?? 0) > 100 ? "100+" : access.recountCount}
+                          {recountCount > 100 ? "100+" : recountCount}
                         </span>
                       ) : null}
                     </>
@@ -726,7 +727,6 @@ export function StockBalancesView() {
               </div>
             ) : null}
 
-            {scan.marker}
             {scanNote && scanNote.matches !== null && scanNote.matches !== 1 ? (
               <div role="status" className="border-b border-border bg-muted/40 px-4 py-3 text-sm" data-testid="stock-scan-note">
                 {scanNote.matches === "failed" ? <p className="text-destructive">{tScan("lookupFailed")}</p>
@@ -749,9 +749,9 @@ export function StockBalancesView() {
                   <p className="text-sm font-medium text-foreground">
                     0 items need a recount at {branch.name}
                   </p>
-                  {access.lastVerifiedCountAt ? (
+                  {counting?.lastVerifiedCountAt ? (
                     <p className="text-xs text-muted-foreground">
-                      Last verified count: {staffDateTime(access.lastVerifiedCountAt)}
+                      Last verified count: {staffDateTime(counting.lastVerifiedCountAt)}
                     </p>
                   ) : null}
                   <Button type="button" variant="outline" size="sm" className="mt-1" onClick={() => replaceFilters("catalog")}>

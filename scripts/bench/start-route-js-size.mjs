@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Build Start first, then run this script with --route room for the room slice.
-// Omit --route to enforce all four comparison budgets. Add --browser-origin (and --auth inside
+// Omit --route to enforce every route budget. Add --browser-origin (and --auth inside
 // scripts/local-integration.mjs for the staff routes) to cross-check a real browser load.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -24,6 +24,14 @@ const budgets = {
   room: { route: "/{-$locale}/rooms/$id", next: "/[locale]/rooms/[id]", path: "/rooms/pool-villa", brotliKiB: 285 },
   property: { route: "/admin/properties/$id", next: "/admin/properties/[id]", path: "/admin/properties/$id", brotliKiB: 430 },
   checkout: { route: "/admin/checkout/", next: "/admin/checkout", path: "/admin/checkout", brotliKiB: 534 },
+  // Stock: the JavaScript each page loads before it can show (sheets opened by a tap come later).
+  ...Object.fromEntries(Object.entries({
+    stockBalances: ["/admin/stock/balances", 440], stockCounts: ["/admin/stock/counts/", 416], stockCount: ["/admin/stock/counts/$id", 462],
+    stockActivity: ["/admin/stock/activity", 438], stockValuation: ["/admin/stock/valuation", 428], stockProducts: ["/admin/stock/products", 418],
+    stockPurchasing: ["/admin/stock/purchasing/", 466], stockOrder: ["/admin/stock/purchasing/orders/$id", 422],
+    stockRequest: ["/admin/stock/purchasing/requests/$id", 421], stockReceipt: ["/admin/stock/purchasing/receipts/$id", 421],
+    stockTransfers: ["/admin/stock/expansion", 455],
+  }).map(([key, [route, brotliKiB]]) => [key, { route, next: route, path: route, brotliKiB }])),
 };
 
 function filesIn(directory) {
@@ -292,7 +300,8 @@ async function main() {
     auth: { type: "boolean" },
   } });
   const routeKeys = values.route ?? Object.keys(budgets);
-  const staffRoutes = routeKeys.some(key => key === "property" || key === "checkout");
+  const isStaffRoute = key => budgets[key]?.route.startsWith("/admin/");
+  const staffRoutes = routeKeys.some(isStaffRoute);
   if (values["browser-origin"] && routeKeys.includes("property") && !values["property-id"] && !values.auth) {
     throw new Error("Pass --property-id with the seeded property ID, or --auth inside the local integration harness, for browser observation");
   }
@@ -321,14 +330,14 @@ async function main() {
     if (browser) {
       const { observeStartRoute } = await import("./start-route-js-browser.mjs");
       for (const row of results) {
-        if ((row.key === "property" || row.key === "checkout") && !session) {
+        if (isStaffRoute(row.key) && !session) {
           throw new Error(`Pass --auth inside the local integration harness to observe ${row.nextRoute}`);
         }
         for (const directTour of row.key === "room" ? [false, true] : [false]) {
           const pathname = directTour ? row.path + "?tour=1" : row.path;
           const observation = await observeStartRoute(browser, {
             origin: values["browser-origin"], pathname, key: row.key, directTour, graph,
-            storageState: row.key === "property" || row.key === "checkout" ? session.storageState : undefined,
+            storageState: isStaffRoute(row.key) ? session.storageState : undefined,
           });
           const summary = summarizeBrowserObservation(row, observation, graph, measure, directTour);
           const label = sanitize(pathname);

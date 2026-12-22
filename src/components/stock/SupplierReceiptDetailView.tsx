@@ -32,9 +32,7 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
-import { CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./SupplierReceiptAdjustmentSheets";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { formatMoney } from "@/shared/format";
 import {
   CORRECTION_REASON_CHIPS,
@@ -52,7 +50,7 @@ import {
 } from "./stock-format";
 import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OrderEditorSheet } from "./StockPurchasingHubView";
+import { CorrectReceiptLineSheet, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet, warmUp } from "./lazy-sheets";
 
 type ReceiptDetailResult = FunctionReturnType<typeof api.commerce.purchasing.receipt>;
 type ReceiptRow = ReceiptDetailResult["receipt"];
@@ -169,7 +167,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5" {...warmUp(CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet, ReceiveDeliverySheet, OrderEditorSheet)}>
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-start justify-between gap-4">

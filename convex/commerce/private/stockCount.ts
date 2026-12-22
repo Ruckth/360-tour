@@ -842,7 +842,12 @@ async function roundHoldsItem(ctx: QueryCtx, session: Session, variantId: Id<'pr
   if (await firstCountLineForItem(ctx, session._id, variantId)) return true;
   if (session.state !== 'preparing') return false;
   if (session.scope.kind === 'bin') {
-    return (await readBinPositions(ctx, { branchId: session.branchId, variantId })).some(row => row.binId === session.scope.binId);
+    // One row answers it: an item can have a position in each of its bins, and more for its lots.
+    const { binId } = session.scope;
+    if (!binId) return false;
+    return !!await stockRead(ctx, () => ctx.db.query('stockBinPositions')
+      .withIndex('by_branchId_and_variantId_and_binId_and_lotId', q => q.eq('branchId', session.branchId).eq('variantId', variantId).eq('binId', binId))
+      .first());
   }
   if (session.scope.kind === 'category') {
     const variant = await stockRead(ctx, () => ctx.db.get(variantId));
@@ -871,13 +876,16 @@ export async function refuseItemsInOpenCount(ctx: QueryCtx, branchId: Id<'branch
   if (session) await refuseItemsInRound(ctx, session, variantIds);
 }
 
+/** A screen asks about two quick counts' lines at once, so it holds one subscription however long its list is. */
+const OPEN_COUNT_LOOKUP_LIMIT = 2 * STOCK_LINE_LIMIT;
+
 /**
  * Which of these items the branch's open round holds, so the quick count can say so before staff type
  * (`refuseItemsInOpenCount` refuses them when they post). Null when it holds none. Receivers only, as the quick count.
  */
 export async function readItemsInOpenCount(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, variantIds: Id<'productVariants'>[]) {
   await requireStockAccess(ctx, actor, branchId, 'receiver');
-  if (variantIds.length > STOCK_LINE_LIMIT) stockError('INVALID_STOCK_LINES', 'Choose at most 50 different stock items.');
+  if (variantIds.length > OPEN_COUNT_LOOKUP_LIMIT) stockError('INVALID_STOCK_LINES', `Choose at most ${OPEN_COUNT_LOOKUP_LIMIT} different stock items.`);
   const session = await readOpenCount(ctx, branchId);
   if (!session) return null;
   const held = await Promise.all([...new Set(variantIds)].map(async id => (await roundHoldsItem(ctx, session, id)) ? [id] : []));

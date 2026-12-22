@@ -2589,6 +2589,13 @@
       "recount": {
         "loading": "Zählung wird geladen…",
         "failed": "Die Zählung wurde nicht geladen. Bitte erneut versuchen."
+      },
+      "sheet": {
+        "loading": "Wird geöffnet…",
+        "failedTitle": "Konnte nicht geöffnet werden",
+        "failed": "Die Verbindung ist möglicherweise unterbrochen. Prüfen Sie sie und versuchen Sie es erneut.",
+        "retry": "Erneut versuchen",
+        "reload": "Seite neu laden"
       }
     },
     "calendar": {

@@ -2589,6 +2589,13 @@
       "recount": {
         "loading": "Loading count…",
         "failed": "The count didn’t load. Try again."
+      },
+      "sheet": {
+        "loading": "Opening…",
+        "failedTitle": "This didn't open",
+        "failed": "The connection may have dropped. Check it and try again.",
+        "retry": "Try again",
+        "reload": "Reload page"
       }
     },
     "calendar": {

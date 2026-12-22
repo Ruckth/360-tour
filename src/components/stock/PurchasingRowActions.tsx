@@ -6,9 +6,9 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { ApproveRequestSheet } from "./PurchaseRequestApproveSheet";
 import { orderLinesFromRequest } from "./purchase-request-lines";
-import { OrderEditorSheet, type OrderOutcome } from "./PurchasingEditorSheets";
+import type { OrderOutcome } from "./PurchasingEditorSheets";
+import { ApproveRequestSheet, OrderEditorSheet } from "./lazy-sheets";
 
 type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
 type RequestRow = FunctionReturnType<typeof api.commerce.purchasing.requests>["page"][number];

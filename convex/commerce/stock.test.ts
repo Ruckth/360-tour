@@ -557,10 +557,12 @@ it('intersects movement facets and records a one-submit negative correction in t
   const filters = { branchId, variantId, kind: 'opening' as const, reasonCode: 'opening_stock', paginationOpts };
   await expect(manager.query(stock.listActivity, filters)).resolves.toMatchObject({ page: [{ _id: movementId }] });
   await expect(manager.query(stock.listActivity, { ...filters, kind: 'sale' })).resolves.toMatchObject({ page: [] });
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({ openReportCount: 0 });
-  await expect(manager.query(stock.access, { branchId: otherBranchId })).resolves.toMatchObject({ openReportCount: 0, lead: false });
+  await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(0);
+  // Only the branch's stock leads are told how many reports wait.
+  await expect(manager.query(stock.access, { branchId: otherBranchId })).resolves.toMatchObject({ lead: false });
+  await expect(manager.query(stock.openReportCount, { branchId: otherBranchId })).rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
   const problemId = await manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Opening quantity differs', operationKey: 'one-report' });
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({ openReportCount: 1 });
+  await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(1);
   await expect(manager.query(stock.listReports, { branchId, paginationOpts })).resolves.toMatchObject({
     page: [{ _id: problemId, movement: { itemLabel: 'Handwoven Robe · Medium', kind: 'opening', delta: 24 } }],
   });
@@ -577,7 +579,7 @@ it('intersects movement facets and records a one-submit negative correction in t
   expect(corrected).toMatchObject({ physicalCount: 0, lines: [{ after: -6 }] });
   const reconciliations = await manager.query(stock.listReports, { branchId, status: 'resolved', paginationOpts });
   expect(reconciliations.page).toMatchObject([{ movementId, requestedQuantity: 24, correctionId: result.operationId }]);
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({ openReportCount: 1 });
+  await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(1);
 });
 
 it('detects a normalized duplicate active label when an existing variant was omitted', async () => {
