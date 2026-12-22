@@ -184,15 +184,14 @@ export async function acceptHeldExtra(ctx: MutationCtx, staff: StaffActor, args:
     const plan = await planExtra(ctx, hold, access);
     if (plan.kind === 'blocked') fail(plan.code, BLOCKED[plan.code], 'order' in plan ? { orderId: plan.order._id, reference: plan.order.reference } : {});
     const { way } = args;
-    if (plan.kind !== way.kind) fail('STALE', 'The order changed. Review how these units will be added.');
-    // Before anything is written: the new order below is received as any order is, by a receiver.
-    if (plan.kind === 'new_order') await purchasingAccess(ctx, staff, hold.branchId, 'receiver');
+    const otherWay = () => fail('STALE', 'The order changed. Review how these units will be added.');
     const step = (name: string) => `hold-extra-${name}:${commandId}`;
     const why = `Held goods ${hold.receiptReference} accepted beyond the order`.slice(0, PURCHASING_TEXT_LIMITS.reason);
     const price = {
       ...(args.pack ? { pack: args.pack } : {}), ...(args.unitCost !== undefined ? { unitCost: args.unitCost } : {}), ...(args.priceTbc ? { priceTbc: true } : {}),
     };
-    if (plan.kind === 'amend' && way.kind === 'amend') {
+    if (way.kind === 'amend') {
+      if (plan.kind !== 'amend') return otherWay();
       await amendOrder(ctx, staff, {
         orderId: plan.order._id, expectedRevision: way.orderRevision, reason: why, operationKey: step('amend'),
         ...(plan.line
@@ -204,7 +203,9 @@ export async function acceptHeldExtra(ctx: MutationCtx, staff: StaffActor, args:
         ...(args.lotReceipt ? { lotReceipt: args.lotReceipt } : {}),
       });
     }
-    if (way.kind !== 'new_order') fail('STALE', 'The order changed. Review how these units will be added.');
+    if (plan.kind !== 'new_order') return otherWay();
+    // Before anything is written: the new order below is received as any order is, by a receiver.
+    await purchasingAccess(ctx, staff, hold.branchId, 'receiver');
     const draft = await saveOrderDraft(ctx, staff, {
       branchId: hold.branchId, supplierId: way.supplierId, forHoldId: hold._id, operationKey: step('order'),
       // No expected date: the goods are here already, so the order must not count as an on-time delivery.
