@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * The two key rules of the Stock pages and their sheets, whatever a scanner's timing: Enter in a field never submits a
- * form (only a button posts), and Enter, Tab or Space right after typing never presses a button or a link.
+ * The two key rules of the Stock pages and their sheets: Enter in a field never submits a form (only a button posts),
+ * and the Enter, Tab or Space that ends a scanner's fast characters never presses a button or a link.
  */
 import { act, createElement } from "react";
 import { createPortal } from "react-dom";
@@ -55,33 +55,47 @@ describe("Enter in a field", () => {
   });
 });
 
+/** A scanner: characters as fast as it sends them, the first after `gap`. */
+const scans = (code: string, id?: string, gap = 1000) => [...code].forEach((char, index) => key(char, id, { gap: index ? 10 : gap }));
+
 describe("a scanner's Enter", () => {
-  it("presses no button and no link right after typing", () => {
+  it("presses no button and no link right after a fast run", () => {
     for (const end of ["Enter", "Tab"]) {
       for (const id of ["post", "sheetPost", "link"]) {
-        key("8", id);
+        scans("8850", id);
         expect(key(end, id, { gap: 400 }), `${id} ${end}`).toBe(false);
       }
     }
     expect(pressed.filter((entry) => /Enter|Tab/.test(entry))).toEqual([]);
   });
 
-  it("counts what was typed with nothing focused, and a Space that would press the button", () => {
-    key("8");
+  it("counts what was typed with nothing focused, and a Space inside a code", () => {
+    scans("8850");
     expect(key("Enter", "post")).toBe(false);
-    key("A", "post");
+    scans("DN-7");
     expect(key(" ", "post")).toBe(false);
     expect(key(" ", "post", { type: "keyup" })).toBe(false);
   });
 
+  it("holds the rest of a code that stopped, for a few seconds after its fast part", () => {
+    for (const stall of [400, 1200, 4000]) {
+      scans("88500", "qty", 6000);
+      scans("24", "post", stall);
+      expect(key("Enter", "post"), `${stall} ms`).toBe(false);
+      scans("88500", "qty", 6000);
+      key("3", "post", { gap: stall });
+      expect(key("Tab", "post"), `${stall} ms, one character`).toBe(false);
+    }
+  });
+
   it("holds a scanner set to send Tab and then Enter", () => {
-    key("8", "qty");
-    expect(key("Tab", "qty", { gap: 100 })).toBe(true);
-    expect(key("Enter", "post", { gap: 100 })).toBe(false);
+    scans("8850", "qty");
+    expect(key("Tab", "qty", { gap: 10 })).toBe(true);
+    expect(key("Enter", "post", { gap: 10 })).toBe(false);
   });
 
   it("lets Tab go on from a button once it has moved there by hand", () => {
-    key("8", "qty");
+    scans("8850", "qty");
     key("Tab", "qty", { gap: 100 });
     key("Shift", "post", { gap: 50 });
     expect(key("Tab", "post", { gap: 100 })).toBe(true);
@@ -89,13 +103,40 @@ describe("a scanner's Enter", () => {
 
   it("trusts a person who has moved on by hand", () => {
     // Two Tabs, an arrow or Escape: no scanner sends those, so the Enter after them is meant.
-    key("8", "qty");
+    scans("8850", "qty");
     key("Tab", "qty", { gap: 100 });
     key("Tab", "post", { gap: 100 });
     expect(key("Enter", "post", { gap: 100 })).toBe(true);
-    key("8", "qty", { gap: 600 });
+    scans("8850", "qty");
     key("ArrowRight", "qty", { gap: 100 });
     expect(key("Enter", "post", { gap: 100 })).toBe(true);
+  });
+
+  it("works on a person's first press: no single key, and no slow typing, arms it", () => {
+    // Type a count, Tab, and Enter 150 ms later.
+    key("8", "qty", { gap: 6000 });
+    key("Tab", "qty", { gap: 200 });
+    expect(key("Enter", "post", { gap: 150 })).toBe(true);
+    // Type three digits at a person's speed, Tab to Cancel, then Space.
+    for (const digit of "125") key(digit, "qty", { gap: 120 });
+    key("Tab", "qty", { gap: 100 });
+    expect(key(" ", "post", { gap: 150 })).toBe(true);
+    expect(key(" ", "post", { type: "keyup" })).toBe(true);
+    // A letter typed into a list, then Enter or Space on the option.
+    for (const end of ["Enter", " "]) {
+      key("c", "post", { gap: 6000 });
+      expect(key(end, "post", { gap: 150 }), end).toBe(true);
+    }
+  });
+
+  it("keeps a person's Space and Enter after a scan", () => {
+    // Space is never a scanner's end: pressed at a person's speed it always presses.
+    scans("8850000000017", "qty");
+    expect(key(" ", "post", { gap: 150 })).toBe(true);
+    expect(key(" ", "post", { type: "keyup" })).toBe(true);
+    // Typing after the scan, at a person's speed, then Enter.
+    key("7", "qty", { gap: 800 });
+    expect(key("Enter", "post", { gap: 150 })).toBe(true);
   });
 
   it("leaves a keyboard user alone", () => {
@@ -104,12 +145,12 @@ describe("a scanner's Enter", () => {
     expect(key(" ", "post")).toBe(true);
     expect(key(" ", "post", { type: "keyup" })).toBe(true);
     expect(key(" ", "post")).toBe(true);
-    key("8", "note");
+    scans("8850", "note");
     expect(key("Enter", "post", { gap: 600 })).toBe(true);
     // A shortcut is not typing, and Tab out of a field still moves on.
     key("k", "note", { gap: 600, ctrlKey: true });
     expect(key("Enter", "post")).toBe(true);
-    key("8", "note", { gap: 600 });
+    scans("8850", "note");
     expect(key("Tab", "note")).toBe(true);
   });
 });
