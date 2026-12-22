@@ -17,6 +17,9 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { parseMoneyInput } from "@/lib/money-input";
 import { MAX_MONEY } from "convex/shared/money";
+import { normalizeBarcode } from "convex/shared/commerce/barcode";
+import { BarcodeField } from "./scan/BarcodeField";
+import { useScanTarget } from "./scan/use-scan-target";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { describePack, formatUnits, parsePackFields, unitName } from "./purchase-pack";
 import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
@@ -46,6 +49,7 @@ function productDraft(detail: NonNullable<ProductDetail>): ProductDraft {
       variantId: variant._id,
       label: variant.label,
       sku: variant.sku ?? "",
+      barcode: normalizeBarcode(variant.barcode),
       stockUnit: variant.stockUnit ?? "",
       packLabel: variant.purchasePack?.label ?? "",
       packSize: variant.purchasePack ? String(variant.purchasePack.size) : "",
@@ -113,6 +117,9 @@ function ProductEditorForm({
 }) {
   const t = useTranslations("Commerce.range");
   const productsT = useTranslations("Commerce.stock.products");
+  const scanT = useTranslations("Commerce.stock.scan");
+  // No scan is taken here but by a barcode box. This keeps a scanner's digits out of the price boxes and its Enter from saving.
+  const scanGuard = useScanTarget({});
   const saveProduct = useMutation(api.commerce.stock.saveProduct);
   const [reviewed, setReviewed] = useState(() => ({
     revision: detail?.product.revision,
@@ -120,7 +127,7 @@ function ProductEditorForm({
       name: "",
       categoryId: categories.find(category => category.name === DEFAULT_CATEGORY)?._id ?? "",
       vatProfile: "standard" as VatProfile,
-      variants: [{ key: nextDraftKey(), label: "Standard", sku: "", priceBaht: "", status: "active" as const }],
+      variants: [{ key: nextDraftKey(), label: "Standard", sku: "", barcode: "", priceBaht: "", status: "active" as const }],
     },
   }));
   const [name, setName] = useState(reviewed.draft.name);
@@ -152,7 +159,7 @@ function ProductEditorForm({
   const liveRevision = detail?.product.revision;
   const liveDraft = detail && liveRevision !== reviewed.revision ? productDraft(detail) : null;
   const useLatest = latestChoices && latestChoices.revision === liveRevision ? latestChoices.keys : new Set<string>();
-  const review = liveDraft ? reviewProductDraft(reviewed.draft, liveDraft, currentDraft, useLatest) : null;
+  const review = liveDraft ? reviewProductDraft(reviewed.draft, liveDraft, currentDraft, useLatest, scanT("label")) : null;
 
   function applyReview(next: ProductDraft) {
     if (!liveDraft || liveRevision === undefined) return;
@@ -182,7 +189,7 @@ function ProductEditorForm({
     if (variants.length >= STOCK_MAX_LINES) return;
     setVariants((current) => [
       ...current,
-      { key: nextDraftKey(), label: "", sku: "", priceBaht: "", status: "active" },
+      { key: nextDraftKey(), label: "", sku: "", barcode: "", priceBaht: "", status: "active" },
     ]);
   }
 
@@ -206,6 +213,7 @@ function ProductEditorForm({
       variantId?: Id<"productVariants">;
       label: string;
       sku?: string;
+      barcode?: string | null;
       stockUnit: string | null;
       purchasePack: { label: string; size: number } | null;
       price: number;
@@ -248,6 +256,9 @@ function ProductEditorForm({
         ...(row.variantId ? { variantId: row.variantId } : {}),
         label: row.label.trim(),
         ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
+        // Sent only when changed here: a barcode saved untidy or shared long ago is left as it is.
+        ...(normalizeBarcode(row.barcode) !== (reviewed.draft.variants.find(original => original.key === row.key)?.barcode ?? "")
+          ? { barcode: normalizeBarcode(row.barcode) || null } : {}),
         price, rangedPrice: row.rangedPrice,
         status: row.status,
       });
@@ -302,7 +313,9 @@ function ProductEditorForm({
       });
       onSaved(id);
     } catch (cause) {
-      setError(parseStockError(cause, "Could not save this product. Check the fields and try again.").message);
+      const { message, payload } = parseStockError(cause, "Could not save this product. Check the fields and try again.");
+      const taken = payload as { code?: string; item?: string } | null;
+      setError(taken?.code === "DUPLICATE_STOCK_BARCODE" && taken.item ? scanT("add.duplicate", { item: taken.item }) : message);
       setSaving(false);
     } finally {
       submitting.current = false;
@@ -364,6 +377,7 @@ function ProductEditorForm({
         error={error}
         submitLabel={detail ? "Save product" : "Create product"}
       >
+        {scanGuard.marker}
         {review && liveDraft && liveRevision !== undefined ? (
           <Callout tone="warning" title="Review changed fields">
             <p>Revision {reviewed.revision} → {liveRevision}. The review includes new saved values and keeps your draft edits.</p>
@@ -426,6 +440,9 @@ function ProductEditorForm({
               <div className="grid gap-1.5">
                 <Label htmlFor={`var-label-${single.key}`}>Variant label</Label>
                 <Input id={`var-label-${single.key}`} value={single.label} onChange={event => updateVariant(0, { label: event.target.value })} />
+              </div>
+              <div className="sm:col-span-2 sm:max-w-sm">
+                <BarcodeField id={`var-barcode-${single.key}`} value={single.barcode ?? ""} onChange={barcode => updateVariant(0, { barcode })} />
               </div>
             </div>
             <div>
@@ -582,6 +599,9 @@ function VariantEditorRows({
       </tr>
       <tr className={cn("block", collapsible && !expanded && "hidden", archived ? expanded && "sm:table-row" : "sm:table-row")}>
         <td colSpan={5} className="block py-2 sm:table-cell">
+          <div className="mb-3 sm:max-w-sm">
+            <BarcodeField id={`var-barcode-${row.key}`} value={row.barcode ?? ""} onChange={barcode => onChange({ barcode })} />
+          </div>
           <PackFields row={row} error={error} onChange={onChange} />
           <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={parseMoneyInput(row.priceBaht)} value={row.rangedPrice}
             onChange={rangedPrice => onChange({ rangedPrice })} />

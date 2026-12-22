@@ -485,7 +485,7 @@ const HISTORY_FIELDS: Record<string, string> = {
   label: "Label", sku: "SKU", price: "Price", status: "Status",
 };
 /** Fields named from messages: `Commerce.stock.products.history`. */
-const NAMED_HISTORY_FIELDS = ["stockUnit", "purchasePack", "rangedPrice"] as const;
+const NAMED_HISTORY_FIELDS = ["barcode", "stockUnit", "purchasePack", "rangedPrice"] as const;
 const isNamedField = (field: string): field is (typeof NAMED_HISTORY_FIELDS)[number] => (NAMED_HISTORY_FIELDS as readonly string[]).includes(field);
 const showsInHistory = (field: string) => Object.hasOwn(HISTORY_FIELDS, field) || isNamedField(field);
 
