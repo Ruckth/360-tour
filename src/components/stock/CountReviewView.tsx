@@ -422,6 +422,7 @@ function ReasonPicker({ t, branchId, sessionId, line, name }: {
       </div>
       {showOther ? (
         <form
+          data-enter-submits
           className="flex flex-wrap items-center gap-2"
           onSubmit={(event) => { event.preventDefault(); if (noteText.trim()) void save("other", noteText.trim()); else setFailure(t("errors.noteRequired")); }}
         >

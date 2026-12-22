@@ -21,7 +21,8 @@ const PRESSED_BY_ENTER = new Set(["button", "submit", "reset", "image", "file"])
 /**
  * The key rules of the Stock pages and their sheets (React hands a sheet's keys up to here). A barcode scanner is a
  * keyboard that ends a code with Enter or Tab, so:
- * - Enter in a field never submits a form; only a button posts. Search boxes still search.
+ * - Enter in a field never submits a form; only a button posts. Search boxes still search. A short form that posts no
+ *   stock can ask for Enter back with `data-enter-submits`; a scanner's Enter still doesn't submit it.
  * - Right after a scanner's fast characters, or the rest of a code that stopped, Enter, Tab and Space do nothing on a
  *   button or a link. A person's own presses always work.
  */
@@ -84,7 +85,8 @@ export function StockKeyGuard({ children }: { children: ReactNode }) {
   function onKeyDown(event: KeyboardEvent) {
     const field = event.target;
     if (event.key !== "Enter" || !(field instanceof HTMLInputElement) || PRESSED_BY_ENTER.has(field.type)) return;
-    if (field.form && !field.closest('[role="search"]')) event.preventDefault();
+    if (!field.form || field.closest('[role="search"]')) return;
+    if (!field.closest("[data-enter-submits]") || fromScanner(event)) event.preventDefault();
   }
 
   return (

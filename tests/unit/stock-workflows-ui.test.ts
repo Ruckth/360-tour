@@ -283,6 +283,8 @@ describe("Stock UI components and workflow regressions", () => {
     }
     const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
     await act(async () => root.render(createElement(Host)));
+    // The "New bin" name posts no stock: a person's Enter saves it.
+    expect(document.querySelector("form")!.hasAttribute("data-enter-submits")).toBe(true);
     const [, to] = document.querySelectorAll<HTMLButtonElement>('button[role="combobox"]');
     await chooseOption(to, "A");
     await act(async () => {

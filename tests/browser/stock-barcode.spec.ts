@@ -271,7 +271,12 @@ test("Receive: opening from an order leaves the cursor out of the scan box, and 
   const sheet = page.getByRole("dialog");
   const [bath, hand] = [sheet.getByLabel("Accepted now").first(), sheet.getByLabel("Accepted now").last()];
   await expect(bath).toHaveValue("24");
-  await expect(sheet.getByRole("textbox", { name: "Scan or type a barcode or SKU" })).not.toBeFocused();
+  // The sheet itself has the focus: a scan made straight away finds its item and is typed into no field.
+  await expect(sheet).toBeFocused();
+  const reference = sheet.getByLabel(/Delivery reference/);
+  await scan(page, HAND_TOWEL);
+  await expect(hand).toBeFocused();
+  await expect(reference).toHaveValue("");
   const button = sheet.getByRole("button", { name: "Receive 48 units" });
 
   // One stall in the middle of the code, into a filled box: nothing of it stays.
@@ -283,9 +288,11 @@ test("Receive: opening from an order leaves the cursor out of the scan box, and 
     await expect(hand).toHaveValue("24");
   }
   // Enter in a text field posts nothing, and a stall just before the end leaves too little to be a scan of its own.
-  const reference = sheet.getByLabel(/Delivery reference/);
   await reference.tap();
   await scan(page, HAND_TOWEL, { at: 11, stall: 200 });
+  // A code may be scanned into a reference on purpose, so it stays there, and the sheet says so.
+  await expect(reference).toHaveValue(HAND_TOWEL);
+  await expect(sheet).toContainText("Scanned into Delivery reference");
   await reference.tap();
   await page.keyboard.press("Enter");
   // Nor does a scan with the post button focused, ended by Enter or by Tab.
@@ -382,4 +389,16 @@ test("no camera button where the browser can't read a barcode", async ({ page })
   await open(page, "/admin/stock/balances", "lead");
   await expect(page.getByRole("row").filter({ hasText: "LIN-TWB-WHI" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Scan a barcode" })).toHaveCount(0);
+});
+
+test("Enter is kept off stock forms, but saves in the supplier editor", async ({ page }) => {
+  await open(page, "/admin/stock/purchasing?tab=suppliers", "buyer");
+  await page.getByRole("button", { name: "Add supplier" }).first().tap();
+  const sheet = page.getByRole("dialog");
+  const name = sheet.getByRole("textbox", { name: "Supplier name" });
+  await name.tap();
+  await page.keyboard.type("Choeng Mon Bamboo", { delay: 90 });
+  await page.keyboard.press("Enter");
+  await expect(sheet).toBeHidden();
+  await expect(page.locator("main")).toContainText("Choeng Mon Bamboo");
 });

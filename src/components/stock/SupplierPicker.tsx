@@ -137,7 +137,7 @@ export function SupplierPickerField({
           </DialogHeader>
 
           {adding ? (
-            <form onSubmit={handleQuickAdd} className="grid gap-3">
+            <form onSubmit={handleQuickAdd} className="grid gap-3" data-enter-submits>
               {error ? (
                 <p role="alert" className="text-xs font-medium text-destructive">
                   {error}
@@ -614,87 +614,89 @@ function SupplierEditorSheet({
         </>
       }
     >
-      <PurchasingForm
-        onSubmit={handleSubmit}
-        onCancel={requestClose}
-        saving={saving}
-        error={error}
-        submitLabel={supplier ? "Save supplier" : "Add supplier"}
-      >
-        {isStale && supplier && reviewedRevision !== undefined ? (
-          <StockStaleBanner
-            title="Supplier changed while editing"
-            description={`This supplier moved from revision ${reviewedRevision} to ${supplier.revision}. Your typed edits are preserved — review the latest revision before saving.`}
-            actionLabel="Review updated revision"
-            onReview={() => {
-              setReviewedRevision(supplier.revision);
-              setError("");
-              setOpKey(createOperationKey("sup-save"));
-            }}
-          />
-        ) : null}
-        <div className="grid gap-1.5">
-          <Label htmlFor="sup-name">Supplier name</Label>
-          <Input id="sup-name" value={name} onChange={(event) => { setConfirmSimilar(false); setName(event.target.value); }} />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="sup-contact">Contact name</Label>
-            <Input id="sup-contact" value={contactName} onChange={(event) => setContactName(event.target.value)} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="sup-phone">Phone</Label>
-            <Input id="sup-phone" value={phone} onChange={(event) => { setConfirmSimilar(false); setPhone(event.target.value); }} />
-          </div>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="sup-email">Email</Label>
-          <Input id="sup-email" type="email" value={email} onChange={(event) => { setConfirmSimilar(false); setEmail(event.target.value); }} />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="sup-note">Notes</Label>
-          <Input id="sup-note" value={note} onChange={(event) => setNote(event.target.value)} />
-        </div>
-        {([
-          ["address", "Address"], ["taxId", "Tax ID"], ["paymentTerms", "Payment terms"],
-          ["leadTimeDays", "Lead time (days)"], ["deliveryDays", "Delivery days"], ["minimumOrder", "Minimum order"],
-        ] as const).map(([field, label]) => (
-          <div className="grid gap-1.5" key={field}>
-            <Label htmlFor={`sup-${field}`}>{label}</Label>
-            <Input id={`sup-${field}`} value={terms[field]}
-              {...(field === "leadTimeDays" ? { type: "number", min: 0, max: 3650, step: 1 } : {})}
-              onChange={(event) => setTerms({ ...terms, [field]: event.target.value })} />
-          </div>
-        ))}
-        {!supplier && <SimilarSuppliers branchId={branchId} name={name} phone={phone} email={email}
-          confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUse={onUse} />}
-        {supplier && impact?.organizationWide ? (
-          <label className="flex items-center gap-2.5 text-sm">
-            <input
-              type="checkbox"
-              checked={status === "active"}
-              onChange={(event) => setStatus(event.target.checked ? "active" : "inactive")}
-              className="size-4 accent-foreground"
+      <div className="contents" data-enter-submits>
+        <PurchasingForm
+          onSubmit={handleSubmit}
+          onCancel={requestClose}
+          saving={saving}
+          error={error}
+          submitLabel={supplier ? "Save supplier" : "Add supplier"}
+        >
+          {isStale && supplier && reviewedRevision !== undefined ? (
+            <StockStaleBanner
+              title="Supplier changed while editing"
+              description={`This supplier moved from revision ${reviewedRevision} to ${supplier.revision}. Your typed edits are preserved — review the latest revision before saving.`}
+              actionLabel="Review updated revision"
+              onReview={() => {
+                setReviewedRevision(supplier.revision);
+                setError("");
+                setOpKey(createOperationKey("sup-save"));
+              }}
             />
-            <span>Active supplier (inactive suppliers cannot be used on new issued orders)</span>
-          </label>
-        ) : null}
-        {supplier?.status === "active" && impact && !impact.organizationWide && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={requestDeactivation} onChange={(event) => setRequestDeactivation(event.target.checked)} />
-            Request deactivation
-          </label>
-        )}
-        {(statusChanging || requestDeactivation) && impact && (
-          <div className="grid gap-2">
-            <p className="text-sm">
-              {`${impact.openOrders} open POs ${impact.organizationWide ? "across the organization" : "at this branch"}.`}
-            </p>
-            <Label htmlFor="sup-status-reason">Reason</Label>
-            <Input id="sup-status-reason" required value={statusReason} onChange={(event) => setStatusReason(event.target.value)} />
+          ) : null}
+          <div className="grid gap-1.5">
+            <Label htmlFor="sup-name">Supplier name</Label>
+            <Input id="sup-name" value={name} onChange={(event) => { setConfirmSimilar(false); setName(event.target.value); }} />
           </div>
-        )}
-      </PurchasingForm>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="sup-contact">Contact name</Label>
+              <Input id="sup-contact" value={contactName} onChange={(event) => setContactName(event.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="sup-phone">Phone</Label>
+              <Input id="sup-phone" value={phone} onChange={(event) => { setConfirmSimilar(false); setPhone(event.target.value); }} />
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="sup-email">Email</Label>
+            <Input id="sup-email" type="email" value={email} onChange={(event) => { setConfirmSimilar(false); setEmail(event.target.value); }} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="sup-note">Notes</Label>
+            <Input id="sup-note" value={note} onChange={(event) => setNote(event.target.value)} />
+          </div>
+          {([
+            ["address", "Address"], ["taxId", "Tax ID"], ["paymentTerms", "Payment terms"],
+            ["leadTimeDays", "Lead time (days)"], ["deliveryDays", "Delivery days"], ["minimumOrder", "Minimum order"],
+          ] as const).map(([field, label]) => (
+            <div className="grid gap-1.5" key={field}>
+              <Label htmlFor={`sup-${field}`}>{label}</Label>
+              <Input id={`sup-${field}`} value={terms[field]}
+                {...(field === "leadTimeDays" ? { type: "number", min: 0, max: 3650, step: 1 } : {})}
+                onChange={(event) => setTerms({ ...terms, [field]: event.target.value })} />
+            </div>
+          ))}
+          {!supplier && <SimilarSuppliers branchId={branchId} name={name} phone={phone} email={email}
+            confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUse={onUse} />}
+          {supplier && impact?.organizationWide ? (
+            <label className="flex items-center gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={status === "active"}
+                onChange={(event) => setStatus(event.target.checked ? "active" : "inactive")}
+                className="size-4 accent-foreground"
+              />
+              <span>Active supplier (inactive suppliers cannot be used on new issued orders)</span>
+            </label>
+          ) : null}
+          {supplier?.status === "active" && impact && !impact.organizationWide && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={requestDeactivation} onChange={(event) => setRequestDeactivation(event.target.checked)} />
+              Request deactivation
+            </label>
+          )}
+          {(statusChanging || requestDeactivation) && impact && (
+            <div className="grid gap-2">
+              <p className="text-sm">
+                {`${impact.openOrders} open POs ${impact.organizationWide ? "across the organization" : "at this branch"}.`}
+              </p>
+              <Label htmlFor="sup-status-reason">Reason</Label>
+              <Input id="sup-status-reason" required value={statusReason} onChange={(event) => setStatusReason(event.target.value)} />
+            </div>
+          )}
+        </PurchasingForm>
+      </div>
     </EditorSheet>
   );
 }

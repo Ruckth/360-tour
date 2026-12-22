@@ -91,7 +91,7 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
         </div>)}
       </dl>
       {data.canManage ? <>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+        <form className="flex flex-wrap items-end gap-2" data-enter-submits onSubmit={event => {
           event.preventDefault();
           void run(async () => { await add({ branchId, name }); setName(""); }, "Bin saved.");
         }}>

@@ -25,6 +25,7 @@ beforeEach(async () => {
   await act(async () => root.render(createElement(StockKeyGuard, null,
     createElement("form", null, input("qty", "number"), input("note"), input("tick", "checkbox"), createElement("textarea", { id: "reason" }), button("post")),
     createElement("form", { role: "search" }, input("find", "search")),
+    createElement("div", { "data-enter-submits": true }, createElement("form", null, input("binName"))),
     createElement("a", { href: "/admin/stock/balances", id: "link" }, "Balances"),
     createPortal(createElement("form", null, input("sheetQty"), button("sheetPost")), document.body))));
 });
@@ -52,6 +53,16 @@ describe("Enter in a field", () => {
   it("still searches, and still starts a new line in a long text", () => {
     expect(key("Enter", "find")).toBe(true);
     expect(key("Enter", "reason")).toBe(true);
+  });
+});
+
+describe("a form that asks for Enter", () => {
+  it("submits on a person's Enter, never on a scanner's", () => {
+    key("A", "binName", { gap: 1000 });
+    key("1", "binName", { gap: 120 });
+    expect(key("Enter", "binName", { gap: 150 })).toBe(true);
+    scans("8850000000017", "binName");
+    expect(key("Enter", "binName", { gap: 10 })).toBe(false);
   });
 });
 
