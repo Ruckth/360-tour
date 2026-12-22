@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { requireStaff } from '../auth/model';
 import { addDaysIso } from '../shared/dates';
 import { resortTodayIso } from '../shared/time';
 import { addCountStaff, allPages, countBase, fakeCountTimers, refusal, seedCountItem } from '../testing/stockCount.test-support';
 import type { StockRoles } from './private/stockAccess';
+import { readCountAccess } from './private/stockCount';
+import { approvalFor } from './private/stockCountReview';
+import { mayApproveForToday } from './private/stockToday';
 
 /** Every count is checked against the list its link opens, on rows beside others the list leaves out. */
 
@@ -197,6 +201,67 @@ it.each([0, 1, 9, 10])('counts %i open held deliveries as the held goods queue d
 
 describe('counts to review', () => {
   const count = api.commerce.stockCount;
+
+  type Who = 'me' | 'other' | 'third';
+  /** A count in review at a branch with these leads, where these people saved a count. `invited`: lead grants nobody signed in to. */
+  async function inReview({ leads, counted, invited = 0 }: { leads: Who[]; counted: (Who | 'owner')[]; invited?: number }) {
+    const f = await countBase();
+    const robe = await f.t.run(async ctx => {
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      for (let index = 0; index < invited; index++) {
+        await addCountStaff(ctx, { email: `invited${index}@example.com`, role: 'cashier', branchIds: [f.branchId], roles: { lead: true } });
+      }
+      for (const who of ['me', 'other', 'third'] as const) {
+        const roles = leads.includes(who) ? { lead: true } : { receiver: true };
+        await addCountStaff(ctx, { email: `${who}@example.com`, tokenIdentifier: who, role: 'cashier', branchIds: [f.branchId], roles });
+      }
+      await addCountStaff(ctx, { email: 'nok@example.com', tokenIdentifier: 'receiver', role: 'cashier', branchIds: [f.branchId], roles: { receiver: true } });
+      return seedCountItem(ctx, f.branchId, categoryId, { name: 'Robe' });
+    });
+    const sessionId = await f.start({ scope: { kind: 'items', variantIds: [robe] } }, f.owner);
+    const [line] = await f.lines(sessionId, f.owner);
+    await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [{ lineId: line._id, quantity: 0, mode: 'replace', clientKey: 'k1', expectedRevision: line.revision }] });
+    await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
+    await f.t.run(async ctx => {
+      for (const actor of counted) {
+        await ctx.db.insert('stockCountEntries', {
+          sessionId, lineId: line._id, variantId: robe, actor, actorLabel: actor, quantity: 0, mode: 'replace',
+          clientKey: 'x', fingerprint: 'x', countedQty: 0, lineRevision: 2, recountRound: 0, at: 1,
+        });
+      }
+    });
+    /** Both answers for one person: the review's approver rule and Today's lighter one. */
+    const answers = (who: Who | 'owner') => f.as(`${who}@example.com`, who).run(async ctx => {
+      const staff = await requireStaff(ctx, 'checkout');
+      const access = await readCountAccess(ctx, staff, f.branchId);
+      const session = (await ctx.db.get(sessionId))!;
+      const { status } = await approvalFor(ctx, session, staff, access);
+      return { status, today: await mayApproveForToday(ctx, session, staff, access.owner) };
+    });
+    return { answers };
+  }
+
+  it.each<[string, Who | 'owner', Parameters<typeof inReview>[0], string]>([
+    ['the owner who counted', 'owner', { leads: ['me', 'other'], counted: ['owner', 'me', 'other'] }, 'ready'],
+    ['the only lead, who did not count', 'me', { leads: ['me'], counted: [] }, 'ready'],
+    ['the only lead, who counted', 'me', { leads: ['me'], counted: ['me'] }, 'confirmSelfApproval'],
+    ['one of two leads, neither counted', 'me', { leads: ['me', 'other'], counted: [] }, 'ready'],
+    ['the lead who did not count', 'me', { leads: ['me', 'other'], counted: ['other'] }, 'ready'],
+    ['the lead who counted, the other did not', 'me', { leads: ['me', 'other'], counted: ['me'] }, 'anotherLead'],
+    ['two leads who both counted', 'me', { leads: ['me', 'other'], counted: ['me', 'other'] }, 'ownerOnly'],
+    ['every lead counted', 'me', { leads: ['me', 'other', 'third'], counted: ['me', 'other', 'third'] }, 'ownerOnly'],
+    ['one active lead beside invitations', 'me', { leads: ['me'], counted: ['me'], invited: 3 }, 'confirmSelfApproval'],
+    ['two active leads among many invitations', 'me', { leads: ['me', 'other'], counted: ['me'], invited: 3 }, 'anotherLead'],
+  ])('answers as the approver rule does for %s', async (_, who, setup, status) => {
+    const { answers } = await inReview(setup);
+    expect(await answers(who)).toEqual({ status, today: status === 'ready' || status === 'confirmSelfApproval' });
+  });
+
+  it('leaves the job out where so many lead grants are inactive that a short read can’t tell', async () => {
+    const { answers } = await inReview({ leads: ['me'], counted: ['me'], invited: 12 });
+    expect(await answers('me')).toEqual({ status: 'confirmSelfApproval', today: false });
+  });
+
   /** Counts the robe as `by` and sends it. */
   async function sent(f: Fixture, by: Fixture['boss']) {
     const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } }, f.boss);

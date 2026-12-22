@@ -68,7 +68,7 @@ export function MovementInspectSheet({
   access: StockAccessResult;
   reportContext: ProblemReportRow | null;
   returnTo?: string;
-  /** Opens on the correction form (a row's Correct, or an Undo that would go below zero); Cancel then closes the sheet. */
+  /** "correct" opens on the correction form, where this person may correct the movement. */
   initialMode?: "view" | "correct";
   onClose: () => void;
   onSuccess: (message: string) => void;
@@ -104,10 +104,13 @@ export function MovementInspectSheet({
   const reportProblem = useMutation(api.commerce.stock.reportProblem);
   const resolveReport = useMutation(api.commerce.stock.resolveReport);
 
-  const [chosenMode, setMode] = useState<"view" | "correct" | "report" | "resolve">(access.lead ? initialMode : "view");
-  // Once sent, the form stays until the server's answer arrives, though the movement may already read as corrected.
-  const [sent, setSent] = useState(false);
-  const mode = chosenMode === "correct" && !sent && detail && !detail.canCorrect ? "view" : chosenMode;
+  const [mode, setMode] = useState<"view" | "correct" | "report" | "resolve">("view");
+  // Waits for the movement, then opens once: leaving the form stays left.
+  const [openCorrection, setOpenCorrection] = useState(initialMode === "correct");
+  if (openCorrection && detail) {
+    setOpenCorrection(false);
+    if (access.lead && detail.canCorrect) setMode("correct");
+  }
 
   // Correction state (preserved on error / reconciliation)
   const [typedQty, setTypedQty] = useState<string | null>(null);
@@ -144,10 +147,6 @@ export function MovementInspectSheet({
 
   function cancelSubMode() {
     if (saving) return;
-    if (initialMode === "correct" && mode === "correct") {
-      requestClose();
-      return;
-    }
     if (!isDirty) {
       setMode("view");
       setError("");
@@ -163,9 +162,11 @@ export function MovementInspectSheet({
 
   const parsedQty = parseWholeQuantity(qtyText, { allowZero: false });
   const previewQuantity = parsedQty.ok ? parsedQty.value : undefined;
-  const previewResult = useQueryStatus(api.commerce.stock.previewCorrection, mode === "correct" && access.lead && previewQuantity ? { branchId, movementId, quantity: previewQuantity } : "skip");
+  // Not asked while posting: once the units are put back the server refuses the same preview. The form keeps the one it sent.
+  const [sentPreview, setSentPreview] = useState<FunctionReturnType<typeof api.commerce.stock.previewCorrection>>();
+  const previewResult = useQueryStatus(api.commerce.stock.previewCorrection, mode === "correct" && !saving && access.lead && previewQuantity ? { branchId, movementId, quantity: previewQuantity } : "skip");
   const previewError = previewResult.error ?? null;
-  const preview = previewResult.data ?? undefined;
+  const preview = (saving ? sentPreview : previewResult.data) ?? undefined;
 
   // Pin observed stock balance revision once preview first loads in correction mode
   if (mode === "correct" && preview && reviewedBalance === null) {
@@ -245,7 +246,8 @@ export function MovementInspectSheet({
 
   async function sendCorrection(input: FunctionArgs<typeof api.commerce.stock.postCorrection>) {
     correctionAttempt.current = input;
-    setSent(true);
+    setTypedQty(String(input.quantity));
+    setSentPreview(preview);
     setSaving(true);
     try {
       const result = await postCorrection(input);
@@ -608,7 +610,6 @@ export function MovementInspectSheet({
                     setConfirmNegative(false);
                     setReviewedBalance(null);
                     setError("");
-                    setSent(false);
                     setMode("correct");
                   }}
                 >

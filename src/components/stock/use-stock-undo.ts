@@ -5,6 +5,19 @@ import type { ToastAction } from "@/components/ui/toast";
 import { parseStockError } from "./stock-format";
 import { canUndoStockKind, createStockUndo } from "./stock-undo";
 
+/**
+ * A toast action whose button stays for failures worth another tap and goes after a final answer: `run` throws
+ * `final(words)` for those. The toast reads `retryOnError` as it renders the error.
+ */
+function retryableAction(label: string, run: (final: (words: string) => Error) => Promise<void>): ToastAction {
+  let over = false;
+  const final = (words: string) => {
+    over = true;
+    return new Error(words);
+  };
+  return { label, get retryOnError() { return !over; }, run: () => run(final) };
+}
+
 /** What a sheet knows once stock posted. `kind` is what it posted ("adjust", "write_off", …). */
 export type PostedStock = { branchId: Id<"branches">; kind: string } & (
   | { operationId: Id<"stockOperations">; lineCount: number }
@@ -27,18 +40,15 @@ export function useStockUndo({ lead, onNeedsCorrection }: { lead: boolean; onNee
     if (!lead || !single || !canUndoStockKind(posted.kind)) return undefined;
     const undo = createStockUndo(convex, posted.branchId,
       "operationId" in posted ? { operationId: posted.operationId } : { movementId: posted.movementIds[0] });
-    return {
-      label: t("action"),
-      retryOnError: true,
-      run: async () => {
-        const outcome = await undo().catch((cause: unknown) => {
-          const { message, payload } = parseStockError(cause, t("failed"));
-          throw new Error(payload?.code === "STALE_STOCK_BALANCE" ? t("changed") : payload?.code === "STOCK_FORBIDDEN" ? t("notAllowed") : message);
-        });
-        if (outcome.status === "needsCorrection") onNeedsCorrection(outcome.movementId);
-        else if (outcome.status !== "undone") throw new Error(t(outcome.status));
-      },
-    };
+    return retryableAction(t("action"), async (final) => {
+      const outcome = await undo().catch((cause: unknown) => {
+        const { message, payload } = parseStockError(cause, t("failed"));
+        if (payload?.code === "STOCK_FORBIDDEN") throw final(t("notAllowed"));
+        throw new Error(payload?.code === "STALE_STOCK_BALANCE" ? t("changed") : message);
+      });
+      if (outcome.status === "needsCorrection") onNeedsCorrection(outcome.movementId);
+      else if (outcome.status !== "undone") throw final(t(outcome.status));
+    });
   };
 }
 
@@ -49,19 +59,23 @@ const CHANGED_SINCE = new Set(["STALE_STOCK_PRODUCT", "STALE_REORDER_POINT"]);
  * Undo for a change that posts no stock (an archived product, a reorder point). `restore` puts the old value back and
  * must send the revision the person's own save left (`expectedRevision` + 1): the server then refuses if anyone
  * changed it since, and the toast says so.
+ *
+ * `alreadyRestored`, asked after such a refusal, says whether the old value is back anyway (an earlier tap got through
+ * without an answer); then the undo is done.
  */
 export function useChangeUndo() {
   const t = useTranslations("Commerce.stock.undo");
-  return (restore: () => Promise<unknown>): ToastAction => ({
-    label: t("action"),
-    retryOnError: true,
-    run: async () => {
+  return (restore: () => Promise<unknown>, alreadyRestored?: () => boolean | Promise<boolean>): ToastAction =>
+    retryableAction(t("action"), async (final) => {
       try {
         await restore();
       } catch (cause) {
         const { message, payload } = parseStockError(cause, t("failed"));
-        throw new Error(payload?.code && CHANGED_SINCE.has(payload.code) ? t("changedSince") : message);
+        if (payload?.code === "STOCK_FORBIDDEN") throw final(t("notAllowed"));
+        if (!payload?.code || !CHANGED_SINCE.has(payload.code)) throw new Error(message);
+        // A check that fails leaves the answer unknown, so the button stays.
+        const back = await Promise.resolve(alreadyRestored?.()).catch(() => { throw new Error(t("failed")); });
+        if (!back) throw final(t("changedSince"));
       }
-    },
-  });
+    });
 }

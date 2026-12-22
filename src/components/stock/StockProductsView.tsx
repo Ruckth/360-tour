@@ -26,6 +26,7 @@ import {
   STOCK_PAGE_SIZE,
 } from "./stock-format";
 import { formatPackQuantity } from "./purchase-pack";
+import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { ProductEditorSheet } from "./ProductEditorSheet";
 
@@ -39,6 +40,7 @@ export function StockProductsView() {
   const confirm = useConfirm();
   const client = useConvex();
   const archiveToast = useToast(10_000);
+  const undoChange = useChangeUndo();
   const screen = useRef<HTMLDivElement>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
   const sheetClosing = useRef(false);
@@ -173,19 +175,23 @@ export function StockProductsView() {
       focusAfterRowRemoval(opener);
       clear();
       undoProductId.current = product._id;
+      const undo = undoChange(
+        () => restoreProduct({ ...args, expectedRevision: product.revision + 1 }),
+        async () => (await client.query(api.commerce.stock.getProduct, args))?.product.status === "active",
+      );
       archiveToast.show(`Archived ${product.name}.`, {
-        label: "Undo",
-        retryOnError: true,
+        label: undo.label,
+        get retryOnError() { return undo.retryOnError; },
         run: async () => {
           const undoTrigger = document.activeElement;
           try {
-            await restoreProduct({ ...args, expectedRevision: product.revision + 1 });
+            await undo.run();
             setStatusFilter("active");
             focusAfterRowRemoval(undoTrigger, "active");
           } catch (cause) {
+            // Still archived: show it where Restore is.
             setStatusFilter("archived");
-            const failure = parseStockError(cause, "Could not undo the archive.");
-            throw new Error(`${failure.message} You can also restore from the Archived tab.`);
+            throw cause;
           }
         },
       });
