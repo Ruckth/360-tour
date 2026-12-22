@@ -8,6 +8,7 @@ import {
   receiveOrderHref, recountHref, requestsToApproveHref, requestsToOrderHref, transfersArrivingHref,
 } from "@/components/stock/job-links";
 import type { AppHref } from "@/platform/href";
+import { useStoredState } from "@/lib/use-stored-state";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -54,16 +55,6 @@ function jobsOf(summary: Summary, low: Low | undefined): Job[] {
   return jobs;
 }
 
-/** Whether the line showed the last time it was read on this device; undefined before the first answer. */
-function shownLast(key: string): boolean | undefined {
-  try {
-    const stored = window.localStorage.getItem(key);
-    return stored === null ? undefined : stored === "1";
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Today's Stock line at the working branch: the jobs waiting that this person's stock roles let them act on. Nothing
  * for people without a stock role, when nothing waits, or when the read fails.
@@ -90,16 +81,13 @@ function StockJobs({ branchId, today, storageKey, holdsRole, mayShow }: {
   const jobs = result.data ? jobsOf(result.data, low.data) : [];
   const shows = jobs.length > 0;
   const answered = result.status === "success" && !lowPending;
+  // Whether the line showed last time on this device, so loading holds its row only then. Before that, the role says.
+  const [shownLast, rememberShown] = useStoredState(storageKey, holdsRole ? "1" : "0");
   useEffect(() => {
-    if (!answered) return;
-    try {
-      window.localStorage.setItem(storageKey, shows ? "1" : "0");
-    } catch {
-      // Private mode or a full quota: the next load goes by the role alone.
-    }
-  }, [answered, shows, storageKey]);
+    if (answered) rememberShown(shows ? "1" : "0");
+  }, [answered, shows, rememberShown]);
   if (loading) {
-    return mayShow && (shownLast(storageKey) ?? holdsRole) ? <div aria-hidden="true" className={ROW} /> : null;
+    return mayShow && shownLast === "1" ? <div aria-hidden="true" className={ROW} /> : null;
   }
   return shows ? <JobList jobs={jobs} /> : null;
 }
