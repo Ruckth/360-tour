@@ -25,7 +25,7 @@ type Attempt = { key: string; entry: string; what?: string; doubt: boolean; agai
  *
  * `entry` is everything the person entered. Call `resend` before checking the form: the screen may have moved because of
  * that very post. While a post is `unanswered`, a control that would rewrite the entry by itself leaves it, and offers
- * `sendAgain`: only a press that says it posts may post.
+ * `only` where there is one: only a press that says it posts may post.
  */
 export function useKeptPost({ prefix, entry, saving, setSaving }: {
   prefix: string; entry: unknown; saving: boolean; setSaving: (saving: boolean) => void;
@@ -35,6 +35,7 @@ export function useKeptPost({ prefix, entry, saving, setSaving }: {
   // Oldest first. A newer post that is turned down says nothing about an older one.
   const [kept, setKept] = useState<readonly Attempt[]>([]);
   const inDoubt = kept.filter((attempt) => attempt.doubt);
+  const only = inDoubt.length === 1 ? inDoubt[0] : undefined;
 
   /** `saving` stays on after a success, for a sheet that closes; one that stays open turns it off in `done`. */
   function send<Result>({ post, done, refused, what }: Save<Result>) {
@@ -82,10 +83,11 @@ export function useKeptPost({ prefix, entry, saving, setSaving }: {
     },
     /** A post may have gone through and nothing has said. */
     unanswered: inDoubt.length > 0,
-    /** What `sendAgain` would send, in the words it was sent with. */
-    unansweredWhat: inDoubt[0]?.what,
-    /** Sends the oldest unanswered post again as it was, whatever the entry says now. */
-    sendAgain: () => void inDoubt[0]?.again(),
+    /**
+     * The unanswered post, while there is just one: `send` posts it again as it was, whatever the entry says now. With
+     * more, nothing says which arrived, and sending one that didn't would add it to another that did.
+     */
+    only: only && { what: only.what, send: () => void only.again() },
     warning: inDoubt.length > 0 && !saving ? t(inDoubt.some((attempt) => attempt.entry === now) ? "unanswered" : "inDoubt") : null,
   };
 }

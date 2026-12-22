@@ -446,4 +446,67 @@ describe("a receive sheet with an unanswered post", () => {
     expectFinished();
     expect(await api_.stock()).toEqual({ movements: 3, small: 14, large: 24 });
   });
+
+  describe.each([
+    ["neither arrived", false, false],
+    ["only the first arrived", true, false],
+    ["only the second arrived", false, true],
+    ["both arrived", true, true],
+  ])("two receipts with no answer, %s", (_, first, second) => {
+    it("offers no resend, and only the person's own Post taps reach stock", async () => {
+      const sheet = await orderSheet();
+      await type(`#po-acc-${sheet.largeLine}`, "10");
+      line = first ? "answer lost" : "never arrived";
+      await submit();
+      await type(`#po-acc-${sheet.smallLine}`, "8");
+      line = second ? "answer lost" : "never arrived";
+      await submit();
+      const small = (a: boolean, b: boolean) => (a ? 10 : 0) + (b ? 8 : 0);
+      const large = (a: boolean, b: boolean) => (a ? 10 : 0) + (b ? 10 : 0);
+      const taken = (a: boolean, b: boolean) => ({ movements: (a ? 2 : 0) + (b ? 2 : 0), small: small(a, b), large: large(a, b) });
+      expect(await api_.stock()).toEqual(taken(first, second));
+      // The screen catches up with whatever arrived, so Review is there to tap.
+      await sheet.refresh();
+      line = "answered";
+      const controls = ["Clear all", "Receive all remaining", ...(first || second ? ["Review updated order"] : [])];
+      for (const label of controls) {
+        await tap(() => button(label));
+        expect(sendSame()).toBeUndefined();
+        expect(text()).toContain(words.severalUnanswered);
+        expect(text()).not.toContain(warnings.unanswered);
+        expect(input(`#po-acc-${sheet.smallLine}`).value).toBe("8");
+        expect(input(`#po-acc-${sheet.largeLine}`).value).toBe("10");
+      }
+      expect(sent).toHaveLength(2);
+      expect(await api_.stock()).toEqual(taken(first, second));
+      // Post sends what is on the sheet, under its own key.
+      await submit();
+      expect(sent).toHaveLength(3);
+      expect(sent[2]).toEqual(sent[1]);
+      expect(onPosted).toHaveBeenCalledTimes(1);
+      expect(await api_.stock()).toEqual(taken(first, true));
+    });
+  });
+
+  it("offers the resend again once the server has refused one of the two", async () => {
+    const sheet = await orderSheet();
+    await type(`#po-acc-${sheet.largeLine}`, "10");
+    line = "never arrived";
+    await submit();
+    await type(`#po-acc-${sheet.smallLine}`, "8");
+    await type(`#po-acc-${sheet.largeLine}`, "20");
+    await submit();
+    // Room for the first receipt's 10, not for the second's 20.
+    await api_.colleagueReceives(sheet.orderId, sheet.largeLine, 10);
+    line = "answered";
+    await tap(() => button("Clear all"));
+    expect(sendSame()).toBeUndefined();
+    await submit();
+    expect(onPosted).not.toHaveBeenCalled();
+    expect(sendSame()!.textContent).toBe(sendSameText("20 units"));
+    await sendAgain();
+    expect(sent.at(-1)).toEqual(sent[0]);
+    expect(onPosted).toHaveBeenCalledTimes(1);
+    expect(await api_.stock()).toEqual({ movements: 3, small: 10, large: 20 });
+  });
 });

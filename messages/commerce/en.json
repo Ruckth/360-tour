@@ -2225,6 +2225,7 @@
           "busy": "Stock was busy with another update. Your entries are kept. Try again: it never posts twice.",
           "sendSame": "Send the same delivery again",
           "sendSameQuantity": "Send the same delivery again: {quantity}",
+          "severalUnanswered": "More than one delivery may have posted. Check Activity before posting again.",
           "selfReceipt": "You issued this order, so another receiver must post it.",
           "done": "{quantity} received on {reference}.",
           "doneNone": "Receipt posted on {reference}. Nothing went into stock."

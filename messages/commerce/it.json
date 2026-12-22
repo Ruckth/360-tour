@@ -2225,6 +2225,7 @@
           "busy": "Il magazzino era occupato da un altro aggiornamento. I tuoi dati sono ancora qui. Riprova: non viene mai registrato due volte.",
           "sendSame": "Invia di nuovo la stessa consegna",
           "sendSameQuantity": "Invia di nuovo la stessa consegna: {quantity}",
+          "severalUnanswered": "Forse è stata registrata più di una consegna. Controlla Movimenti prima di riprovare.",
           "selfReceipt": "Hai emesso tu questo ordine, quindi deve riceverlo un'altra persona.",
           "done": "{quantity} a magazzino per {reference}.",
           "doneNone": "Ricevimento registrato per {reference}. Non è entrato nulla a magazzino."

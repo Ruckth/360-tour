@@ -799,7 +799,8 @@ export function ReceiveDeliverySheet({
     }
   }
 
-  // Counts the taps a waiting receipt held back. Each brings up the button that sends it again, and goes to it.
+  // Counts the taps a waiting receipt held back. Each brings up the button that sends it again, and goes to it; with
+  // more than one receipt waiting there is no button, only the words to check what posted.
   const [heldBack, setHeldBack] = useState(0);
   const sendSameButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (heldBack) sendSameButton.current?.focus(); }, [heldBack]);
@@ -820,7 +821,7 @@ export function ReceiveDeliverySheet({
     setError("");
     setPoLineErrors({});
     setDirectLineErrors({});
-    posting.sendAgain();
+    posting.only?.send();
   }
 
   const scan = useReceiveScan({
@@ -898,13 +899,13 @@ export function ReceiveDeliverySheet({
           error={error}
           submitLabel={posted.quantity ? t("receive.submit", { quantity: posted.quantity }) : t("receive.submitNone")}
           submitDisabled={selfReceiptBlocked}
-          footerSummary={totalHeld > 0 || posting.warning || (heldBack > 0 && posting.unanswered) ? (
+          footerSummary={totalHeld > 0 || posting.warning || (heldBack > 0 && posting.only) ? (
             <>
-              {posting.warning ? <PostWarning>{posting.warning}</PostWarning> : null}
-              {heldBack > 0 && posting.unanswered ? (
+              {posting.warning ? <PostWarning>{heldBack > 0 && !posting.only ? t("receive.severalUnanswered") : posting.warning}</PostWarning> : null}
+              {heldBack > 0 && posting.only ? (
                 <Button ref={sendSameButton} type="button" variant="outline" disabled={saving} onClick={sendSameAgain}
                   className="my-1.5 h-auto min-h-11 whitespace-normal text-start">
-                  {posting.unansweredWhat ? t("receive.sendSameQuantity", { quantity: posting.unansweredWhat }) : t("receive.sendSame")}
+                  {posting.only.what ? t("receive.sendSameQuantity", { quantity: posting.only.what }) : t("receive.sendSame")}
                 </Button>
               ) : null}
               {totalHeld > 0 ? t("receive.held", { count: totalHeld }) : null}

@@ -2225,6 +2225,7 @@
           "busy": "Der Bestand wurde gerade an anderer Stelle geändert. Ihre Eingaben sind noch da. Versuchen Sie es erneut: Es wird nie doppelt gebucht.",
           "sendSame": "Dieselbe Lieferung erneut senden",
           "sendSameQuantity": "Dieselbe Lieferung erneut senden: {quantity}",
+          "severalUnanswered": "Vielleicht wurde mehr als eine Lieferung gebucht. Vor erneutem Buchen unter Bewegungen prüfen.",
           "selfReceipt": "Sie haben diese Bestellung aufgegeben, daher muss jemand anderes den Wareneingang buchen.",
           "done": "{quantity} zu {reference} angenommen.",
           "doneNone": "Wareneingang zu {reference} gebucht. Der Bestand hat sich nicht geändert."

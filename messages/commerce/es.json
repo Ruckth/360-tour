@@ -2225,6 +2225,7 @@
           "busy": "El stock estaba ocupado con otro cambio. Tus datos siguen aquí. Inténtalo de nuevo: nunca se registra dos veces.",
           "sendSame": "Enviar de nuevo la misma entrega",
           "sendSameQuantity": "Enviar de nuevo la misma entrega: {quantity}",
+          "severalUnanswered": "Puede que se haya registrado más de una entrega. Revisa Movimientos antes de volver a registrar.",
           "selfReceipt": "Tú emitiste este pedido, así que otra persona debe registrar la recepción.",
           "done": "{quantity} en stock con {reference}.",
           "doneNone": "Recepción registrada en {reference}. No ha entrado nada en stock."
