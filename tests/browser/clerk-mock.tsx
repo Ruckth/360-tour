@@ -1,7 +1,11 @@
 // Browser fixtures have no Clerk session: a signed-in placeholder and inert account controls.
 import type { ReactNode } from "react";
 
-const user = { primaryEmailAddress: { emailAddress: "fixture@example.com" } };
+let user = { primaryEmailAddress: { emailAddress: "fixture@example.com" } };
+/** Who is signed in, for a fixture whose pages show it. Set it before rendering. */
+export function signInAs(emailAddress: string) {
+  user = { primaryEmailAddress: { emailAddress } };
+}
 
 export function useUser() {
   return { isLoaded: true, isSignedIn: true, user };
