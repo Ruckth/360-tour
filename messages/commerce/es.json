@@ -1638,6 +1638,7 @@
           "sendBack": "Devolver {count, plural, one {# línea} other {# líneas}} para recontar",
           "untickFirst": "Elige un motivo para las líneas seleccionadas, devuélvelas o desmárcalas.",
           "reasonsMissing": "Elige un motivo para {count, plural, one {# línea} other {# líneas}} antes de aprobar.",
+          "jumpMissing": "{count} sin motivo",
           "bulkMissing": "Un motivo para {count, plural, one {la línea sin motivo} other {las # líneas sin motivo}}",
           "bulkSelected": "Un motivo para {count, plural, one {# línea seleccionada} other {# líneas seleccionadas}}",
           "bulkAll": "Todas: {count}",

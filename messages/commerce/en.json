@@ -1638,6 +1638,7 @@
           "sendBack": "Send {count, plural, one {# line} other {# lines}} back for recount",
           "untickFirst": "Choose a reason for the selected lines, send them back, or untick them.",
           "reasonsMissing": "Choose a reason for {count, plural, one {# line} other {# lines}} before approving.",
+          "jumpMissing": "{count} without a reason",
           "bulkMissing": "One reason for {count, plural, one {the line without one} other {all # lines without one}}",
           "bulkSelected": "One reason for {count, plural, one {# selected line} other {# selected lines}}",
           "bulkAll": "All {count}",

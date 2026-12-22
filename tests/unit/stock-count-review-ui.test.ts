@@ -205,7 +205,7 @@ describe("review (lead)", () => {
   it("offers the reasons that fit each direction and asks for a note on Other", async () => {
     await showReview({}, review({}, { missingReasons: 2 }));
     expect(button("Approve and adjust stock")!.disabled).toBe(true);
-    expect(text()).toContain("Choose a reason for 2 lines before approving.");
+    expect(button("2 without a reason")).toBeDefined();
     const short = row("Singha 330 ml");
     const over = row("Disposable massage sheet");
     const labels = (el: Element) => [...el.querySelectorAll("[data-reason]")].map((item) => item.textContent);
@@ -334,7 +334,7 @@ describe("review (lead)", () => {
       query(count.countReviewLines, (args) => ((args.paginationOpts as { cursor: string | null }).cursor === null
         ? { page: [scrub, singha], isDone: false, continueCursor: "next" } : { page: later, isDone: true, continueCursor: "" }));
       expect(card()!.textContent).toContain("One reason for all 60 lines without one");
-      await click(chip("Short · 2+", "damaged"));
+      await click(chip("Short", "damaged"));
       // Only short lines without a reason; the lots of one item that even out need none.
       expect((mutation(count.setCountReasons).mock.lastCall![0] as { entries: { lineId: string }[] }).entries.map((entry) => entry.lineId))
         .toEqual([scrub._id, singha._id, later[0]._id]);
@@ -357,13 +357,40 @@ describe("review (lead)", () => {
     });
   });
 
-  it("keeps a line where it is when its reason moves it in the server's order", async () => {
-    const labels = () => [...document.querySelectorAll("[data-line-label]")].map((item) => item.getAttribute("data-line-label"));
-    await showReview({}, review({}, { missingReasons: 2 }), [scrub, singha, sheets]);
-    const before = labels();
-    await showReview({}, review({}, { missingReasons: 1 }), [singha, { ...scrub, reasonCode: "damaged" }, sheets]);
-    expect(labels()).toEqual(before);
-    expect(row("Coconut body scrub 250 ml").querySelector('[data-reason="damaged"]')!.getAttribute("aria-pressed")).toBe("true");
+  describe("to the next line without a reason", () => {
+    const focused = () => document.activeElement?.getAttribute("data-line-label");
+    const scroll = vi.fn();
+    beforeEach(() => { scroll.mockReset(); HTMLElement.prototype.scrollIntoView = scroll; });
+
+    it("goes down the list in the count's order, then round to the top", async () => {
+      await showReview({}, review({}, { missingReasons: 2 }), [scrub, sheets, singha]);
+      await click(button("2 without a reason")!);
+      expect(focused()).toBe(scrub.label);
+      await click(button("2 without a reason")!);
+      expect(focused()).toBe(singha.label);
+      await click(button("2 without a reason")!);
+      expect(focused()).toBe(scrub.label);
+      expect(scroll).toHaveBeenCalledWith({ block: "center" });
+    });
+
+    it("loads further pages until it finds one, and offers reasons for lines it hasn't loaded", async () => {
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 1 }), [sheets, { ...scrub, reasonCode: "damaged" }]);
+      const card = document.querySelector('[data-testid="count-bulk-reasons"]')!;
+      expect([...card.querySelectorAll('[role="group"]')].map((group) => group.getAttribute("aria-label"))).toEqual(["All", "Short", "Over"]);
+      await click(button("1 without a reason")!);
+      expect(mock.loadMore).toHaveBeenCalledWith(25);
+      mock.more.clear();
+      await showReview({}, review({}, { missingReasons: 1 }), [sheets, { ...scrub, reasonCode: "damaged" }, singha]);
+      expect(focused()).toBe(singha.label);
+    });
+
+    it("is only words for someone who can't set reasons", async () => {
+      const rights = { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false };
+      await showReview({}, review({ permissions: rights }, { missingReasons: 2 }), [scrub, singha]);
+      expect(button("2 without a reason")).toBeUndefined();
+      expect(text()).toContain("Choose a reason for 2 lines before approving.");
+    });
   });
 
   it("unticks: Approve opens again without sending anything back", async () => {

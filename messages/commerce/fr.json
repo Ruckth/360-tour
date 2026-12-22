@@ -1638,6 +1638,7 @@
           "sendBack": "Renvoyer {count, plural, one {# ligne} other {# lignes}} en recomptage",
           "untickFirst": "Choisissez un motif pour les lignes sélectionnées, renvoyez-les ou décochez-les.",
           "reasonsMissing": "Choisissez un motif pour {count, plural, one {# ligne} other {# lignes}} avant d'approuver.",
+          "jumpMissing": "{count} sans motif",
           "bulkMissing": "Un motif pour {count, plural, one {la ligne sans motif} other {les # lignes sans motif}}",
           "bulkSelected": "Un motif pour {count, plural, one {# ligne sélectionnée} other {# lignes sélectionnées}}",
           "bulkAll": "Toutes : {count}",

@@ -1638,6 +1638,7 @@
           "sendBack": "{count, plural, one {# पंक्ति} other {# पंक्तियाँ}} दोबारा गिनती के लिए वापस भेजें",
           "untickFirst": "चुनी गई पंक्तियों के लिए कारण चुनें, उन्हें वापस भेजें, या उनका निशान हटाएँ।",
           "reasonsMissing": "मंज़ूर करने से पहले {count, plural, one {# पंक्ति} other {# पंक्तियों}} के लिए कारण चुनें।",
+          "jumpMissing": "{count} बिना कारण",
           "bulkMissing": "{count, plural, one {बिना कारण वाली पंक्ति} other {बिना कारण वाली सभी # पंक्तियों}} के लिए एक कारण",
           "bulkSelected": "{count, plural, one {# चुनी गई पंक्ति} other {# चुनी गई पंक्तियों}} के लिए एक कारण",
           "bulkAll": "सभी {count}",

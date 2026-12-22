@@ -1638,6 +1638,7 @@
           "sendBack": "{count, plural, other {#줄}} 재실사로 돌려보내기",
           "untickFirst": "선택한 줄의 사유를 고르거나, 돌려보내거나, 체크를 해제하세요.",
           "reasonsMissing": "승인하기 전에 {count, plural, other {#줄}}의 사유를 고르세요.",
+          "jumpMissing": "사유 없음 {count}건",
           "bulkMissing": "사유가 없는 {count, plural, other {#줄 모두}}에 같은 사유 적용",
           "bulkSelected": "선택한 {count, plural, other {#줄}}에 같은 사유 적용",
           "bulkAll": "모두 · {count}",

@@ -18,21 +18,25 @@ const isShort = (line: CountReviewLine) => (line.diff ?? 0) < 0;
 export const inScope = (scope: ReasonScope) => (line: CountReviewLine) => scope === "all" || (scope === "short") === isShort(line);
 
 /**
- * The rows of reasons to offer. Lines that are all short, or all over, share one row. With both, the reasons that fit
- * every line come first, then each direction's own, so each reason shows once and says how many lines it goes to.
+ * The rows of reasons to offer for `short` lines counted short and `over` counted over. Lines of one direction share
+ * one row. With both, the reasons that fit every line come first, then each direction's own, so each reason shows once
+ * and says how many lines it goes to.
  */
-export function reasonGroups(lines: readonly CountReviewLine[]): ReasonGroup[] {
-  const short = lines.filter(isShort).length;
-  const over = lines.length - short;
-  if (!lines.length) return [];
+export function reasonGroupsFor(short: number, over: number): ReasonGroup[] {
+  if (!short && !over) return [];
   const forShort = reasonsFor(-1);
   const forOver = reasonsFor(1);
-  if (!short || !over) return [{ scope: short ? "short" : "over", count: lines.length, reasons: short ? forShort : forOver }];
+  if (!short || !over) return [{ scope: short ? "short" : "over", count: short + over, reasons: short ? forShort : forOver }];
   return [
-    { scope: "all", count: lines.length, reasons: forShort.filter((reason) => forOver.includes(reason)) },
+    { scope: "all", count: short + over, reasons: forShort.filter((reason) => forOver.includes(reason)) },
     { scope: "short", count: short, reasons: forShort.filter((reason) => !forOver.includes(reason)) },
     { scope: "over", count: over, reasons: forOver.filter((reason) => !forShort.includes(reason)) },
   ];
+}
+
+export function reasonGroups(lines: readonly CountReviewLine[]) {
+  const short = lines.filter(isShort).length;
+  return reasonGroupsFor(short, lines.length - short);
 }
 
 /**

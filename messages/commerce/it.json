@@ -1638,6 +1638,7 @@
           "sendBack": "Rimanda {count, plural, one {# riga} other {# righe}} al riconteggio",
           "untickFirst": "Scegli un motivo per le righe selezionate, rimandale o deselezionale.",
           "reasonsMissing": "Scegli un motivo per {count, plural, one {# riga} other {# righe}} prima di approvare.",
+          "jumpMissing": "{count} senza motivo",
           "bulkMissing": "Un motivo per {count, plural, one {la riga senza motivo} other {tutte le # righe senza motivo}}",
           "bulkSelected": "Un motivo per {count, plural, one {# riga selezionata} other {# righe selezionate}}",
           "bulkAll": "Tutte: {count}",

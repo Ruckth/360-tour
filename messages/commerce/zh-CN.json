@@ -1638,6 +1638,7 @@
           "sendBack": "退回 {count, plural, other {# 行}}复盘",
           "untickFirst": "请为已选的行选择原因、退回复盘，或取消勾选。",
           "reasonsMissing": "批准前请为 {count, plural, other {# 行}}选择原因。",
+          "jumpMissing": "{count} 行缺原因",
           "bulkMissing": "为 {count, plural, other {# 行}}无原因的记录统一选择原因",
           "bulkSelected": "为已选的 {count, plural, other {# 行}}统一选择原因",
           "bulkAll": "全部 {count}",

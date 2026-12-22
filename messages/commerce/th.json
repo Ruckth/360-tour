@@ -1638,6 +1638,7 @@
           "sendBack": "ส่ง {count, plural, other {# รายการ}}กลับไปนับใหม่",
           "untickFirst": "เลือกเหตุผลให้รายการที่เลือก ส่งกลับไปนับใหม่ หรือเอาเครื่องหมายออก",
           "reasonsMissing": "เลือกเหตุผลให้ {count, plural, other {# รายการ}}ก่อนอนุมัติ",
+          "jumpMissing": "ยังไม่มีเหตุผล {count}",
           "bulkMissing": "ใช้เหตุผลเดียวกับ {count, plural, other {# รายการ}}ที่ยังไม่มีเหตุผล",
           "bulkSelected": "ใช้เหตุผลเดียวกับ {count, plural, other {# รายการ}}ที่เลือก",
           "bulkAll": "ทั้งหมด {count}",

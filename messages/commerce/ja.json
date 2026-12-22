@@ -1638,6 +1638,7 @@
           "sendBack": "{count, plural, other {#行}}を再カウントに差し戻す",
           "untickFirst": "選択した行の理由を選ぶか、差し戻すか、チェックを外してください。",
           "reasonsMissing": "承認する前に{count, plural, other {#行}}の理由を選んでください。",
+          "jumpMissing": "理由なし {count}件",
           "bulkMissing": "理由のない{count, plural, other {#行すべて}}に同じ理由を付ける",
           "bulkSelected": "選択した{count, plural, other {#行}}に同じ理由を付ける",
           "bulkAll": "すべて · {count}",

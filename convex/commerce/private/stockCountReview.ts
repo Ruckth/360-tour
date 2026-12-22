@@ -238,7 +238,7 @@ export async function readCountReviewLines(ctx: QueryCtx, actor: StaffActor, arg
   await requireCountAccess(ctx, actor, args.branchId, 'canLead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   requireReviewable(session);
-  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed_and_reasonCode', q =>
+  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed', q =>
     q.eq('sessionId', session._id).eq('changed', true)).paginate(stockPage(args.paginationOpts));
   budgetPage(ctx, result);
   const live = session.state === 'review' || session.state === 'recount';

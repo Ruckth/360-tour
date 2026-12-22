@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { inScope, linesWithoutReason, reasonEntries, reasonGroups, saveReasons, type ReasonScope } from "./count-bulk-reasons";
+import { inScope, linesWithoutReason, reasonEntries, reasonGroups, reasonGroupsFor, saveReasons, type ReasonScope } from "./count-bulk-reasons";
 import { countError, type CountCopy } from "./count-errors";
 import type { CountReviewLine } from "./count-review";
 import { lineName } from "./CountRoundParts";
@@ -44,8 +44,10 @@ export function ReasonChip({ t, reason, className, ...props }: { t: CountCopy; r
  * One reason for many changed lines: the selected ones, or every line still without a reason, also those on pages
  * not loaded yet. A line another lead changed meanwhile is left as it is and said so.
  */
-export function useBulkReasons({ branchId, sessionId, rows, complete, selected, onSaved }: {
+export function useBulkReasons({ branchId, sessionId, rows, totals, complete, selected, onSaved }: {
   branchId: Id<"branches">; sessionId: Id<"stockCountSessions">; rows: CountReviewLine[];
+  /** Changed lines of the whole round, by direction. */
+  totals: { short: number; over: number };
   /** Every changed line is loaded. */
   complete: boolean;
   selected: CountReviewLine[];
@@ -57,6 +59,8 @@ export function useBulkReasons({ branchId, sessionId, rows, complete, selected, 
   const [result, setResult] = useState<{ saved: number; refused: number; error?: unknown } | null>(null);
   const lines = selected.length ? selected : linesWithoutReason(rows, complete);
   const known = selected.length > 0 || complete;
+  // Lines still to load may go either way, so until then the reasons follow the round's totals.
+  const groups = known ? reasonGroups(lines) : reasonGroupsFor(totals.short, totals.over);
 
   async function everyLine() {
     const all = new Map<LineId, CountReviewLine>();
@@ -94,7 +98,7 @@ export function useBulkReasons({ branchId, sessionId, rows, complete, selected, 
     }
   }
 
-  return { lines, known, busy, result, apply };
+  return { lines, groups, known, busy, result, apply };
 }
 
 export type BulkReasons = ReturnType<typeof useBulkReasons>;
@@ -104,9 +108,12 @@ export function BulkReasonChoices({ t, bulk, onDone }: { t: CountCopy; bulk: Bul
   const [other, setOther] = useState<ReasonScope | null>(null);
   const [note, setNote] = useState("");
   const [noteMissing, setNoteMissing] = useState(false);
-  const groups = reasonGroups(bulk.lines);
-  const more = bulk.known ? "" : "+";
-  const labelOf = (scope: ReasonScope, count: number) => (scope === "all" ? t("review.bulkAll", { count: `${count}${more}` }) : `${t(`review.${scope}`)} · ${count}${more}`);
+  const { groups } = bulk;
+  // How many lines a row goes to is said only once every one of them is on screen.
+  const labelOf = (scope: ReasonScope, count: number) => {
+    if (!bulk.known) return scope === "all" ? t("filters.all") : t(`review.${scope}`);
+    return scope === "all" ? t("review.bulkAll", { count: String(count) }) : `${t(`review.${scope}`)} · ${count}`;
+  };
   const noteGroup = groups.find((group) => group.scope === other && group.reasons.includes("other"));
 
   async function pick(scope: ReasonScope, reason: CountReason, withNote?: string) {
@@ -123,7 +130,7 @@ export function BulkReasonChoices({ t, bulk, onDone }: { t: CountCopy; bulk: Bul
         return (
           <div key={group.scope} className="grid gap-1.5" role="group" aria-label={label}>
             {/* One row for every line needs no name of its own: the title says how many. */}
-            {groups.length > 1 || !bulk.known ? <span aria-hidden className="text-xs text-muted-foreground">{label}</span> : null}
+            {groups.length > 1 ? <span aria-hidden className="text-xs text-muted-foreground">{label}</span> : null}
             <div className="flex flex-wrap gap-1.5">
               {group.reasons.map((reason) => (
                 <ReasonChip

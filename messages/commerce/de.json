@@ -1638,6 +1638,7 @@
           "sendBack": "{count, plural, one {# Zeile} other {# Zeilen}} zum Nachzählen zurückschicken",
           "untickFirst": "Wählen Sie einen Grund für die ausgewählten Zeilen, schicken Sie sie zurück oder entfernen Sie die Häkchen.",
           "reasonsMissing": "Wählen Sie vor der Freigabe einen Grund für {count, plural, one {# Zeile} other {# Zeilen}}.",
+          "jumpMissing": "{count} ohne Grund",
           "bulkMissing": "Ein Grund für {count, plural, one {die Zeile ohne Grund} other {alle # Zeilen ohne Grund}}",
           "bulkSelected": "Ein Grund für {count, plural, one {# ausgewählte Zeile} other {# ausgewählte Zeilen}}",
           "bulkAll": "Alle {count}",

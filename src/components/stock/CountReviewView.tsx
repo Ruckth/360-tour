@@ -2,6 +2,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { COUNT_NOTE_MAX, type CountReason } from "convex/shared/commerce/stockCount";
+import { ArrowDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
@@ -24,7 +25,7 @@ import { CancelCountSheet } from "./CountSheetParts";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 import { STOCK_TABLE } from "./stock-table";
 import { useLoadAhead } from "./use-load-ahead";
-import { useSteadyOrder } from "./use-steady-order";
+import { useNextMissingReason } from "./use-next-missing-reason";
 
 type LineId = Id<"stockCountLines">;
 type Sheet = "sendBack" | "reasons" | "approve" | "sales" | "cancel" | null;
@@ -52,8 +53,8 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   // After a send-back or approval, focus moves to the recount or posting status that follows.
   const [acted, setActed] = useState(false);
   const phase = `${review.data?.state}:${header.recountRound}`;
-  // A line given a reason moves in the server's order; on screen it stays where it is.
-  const rows = useSteadyOrder(lines.results, phase);
+  // The count's own order: a line stays where it is when it gets a reason.
+  const rows = lines.results;
   const allLoaded = lines.status === "Exhausted";
   const ticked = review.data?.permissions.canSendBack && picked.phase === phase ? picked.ids : NONE;
   const tickedRows = rows.filter((line) => ticked.has(line._id));
@@ -65,10 +66,14 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
     }
     return { phase, ids: next };
   });
-  const bulk = useBulkReasons({ branchId, sessionId, rows, complete: allLoaded, selected: tickedRows, onSaved: (lineIds) => tick(lineIds, false) });
+  const totals = { short: review.data?.totals.short.lines ?? 0, over: review.data?.totals.over.lines ?? 0 };
+  const bulk = useBulkReasons({ branchId, sessionId, rows, totals, complete: allLoaded, selected: tickedRows, onSaved: (lineIds) => tick(lineIds, false) });
   const bulkResult = useRef<HTMLParagraphElement>(null);
   const reasonButton = useRef<HTMLButtonElement>(null);
   const loadMore = () => lines.loadMore(STOCK_PAGE_SIZE);
+  const missingJump = useNextMissingReason({
+    lines: rows, complete: allLoaded, canLoad: lines.status === "CanLoadMore", load: loadMore,
+  });
   const strip = useLoadAhead({ ready: lines.status === "CanLoadMore", loaded: rows.length, rows: rows.length, load: loadMore });
 
   const heading = (
@@ -115,7 +120,7 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
           <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sales")}>{t("review.salesLink")}</Button>
         </div>
         {/* A round with one changed line has its reasons in the row. */}
-        {data.permissions.canSetReasons && data.totals.missingReasons > 0 && (rows.length > 1 || !allLoaded) && bulk.lines.length ? (
+        {data.permissions.canSetReasons && data.totals.missingReasons > 0 && (rows.length > 1 || !allLoaded) && bulk.groups.length ? (
           <BulkReasonCard t={t} bulk={bulk} selected={tickedRows.length} missing={data.totals.missingReasons} />
         ) : null}
         {data.permissions.canSetReasons ? <BulkReasonResult t={t} bulk={bulk} focusRef={bulkResult} /> : null}
@@ -139,7 +144,7 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
       {data.state === "review" || data.state === "recount" ? (
         <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-review-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
-            <BlockText t={t} block={block} />
+            <BlockText t={t} block={block} onJump={data.permissions.canSetReasons ? missingJump : undefined} />
             {data.permissions.canSendBack && tickedRows.length ? (
               <>
                 {data.permissions.canSetReasons ? (
@@ -235,8 +240,16 @@ function ReviewNotices({ t, review, branchName, onCount }: { t: CountCopy; revie
   );
 }
 
-function BlockText({ t, block }: { t: CountCopy; block: ReturnType<typeof approveBlock> }) {
+function BlockText({ t, block, onJump }: { t: CountCopy; block: ReturnType<typeof approveBlock>; /** To the next line without a reason. */ onJump?: () => void }) {
   if (!block) return null;
+  if (block.kind === "reasons" && onJump) {
+    return (
+      <Button type="button" variant="outline" className="min-h-11" onClick={onJump}>
+        {t("review.jumpMissing", { count: block.count })}
+        <ArrowDown aria-hidden className="size-4" />
+      </Button>
+    );
+  }
   const text = block.kind === "ticked" ? t("review.untickFirst")
     : block.kind === "reasons" ? t("review.reasonsMissing", { count: block.count })
     : block.kind === "closed" ? t("review.waitingRecount")
@@ -299,7 +312,7 @@ function ReviewTable({ t, branchId, sessionId, review, rows, ticked, netting, on
           const name = lineName(t, line);
           const diff = line.diff ?? 0;
           return (
-            <tr key={line._id} className={cn(STOCK_TABLE.row, canTick && "lg:[&>td:first-child]:w-12")} data-line-label={line.label}>
+            <tr key={line._id} className={cn(STOCK_TABLE.row, canTick && "lg:[&>td:first-child]:w-12")} data-line-label={line.label} data-line-id={line._id} tabIndex={-1}>
               {canTick ? (
                 <td className={cn(STOCK_TABLE.cell, "max-lg:col-span-full")}>
                   <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 text-sm">
