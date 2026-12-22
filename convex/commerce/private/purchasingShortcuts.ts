@@ -38,7 +38,8 @@ async function lastPurchase(ctx: QueryCtx, branchId: Id<'branches'>, variantId: 
   for (const line of [...open, ...closed, ...received].sort((a, b) => b._creationTime - a._creationTime)) {
     if (supplier !== undefined && price) break;
     const source = 'receiptId' in line
-      ? line.accepted > 0 ? await stockRead(ctx, () => ctx.db.get(line.receiptId)) : null
+      // A receipt corrected away in full brought nothing in, so it names no supplier and no price.
+      ? line.accepted - line.corrected > 0 ? await stockRead(ctx, () => ctx.db.get(line.receiptId)) : null
       : await stockRead(ctx, () => ctx.db.get(line.orderId));
     // Drafts and orders waiting for approval were never placed; a cancelled order brought nothing.
     if (!source || ('status' in source && (source.issuedRevision === 0 || source.status === 'cancelled'))) continue;

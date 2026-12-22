@@ -218,6 +218,26 @@ it('answers the last supplier and price of each item, from orders and receipts',
   expect((await last())[0]).toMatchObject({ supplier: null, price: { unitCost: 47_000 } });
 });
 
+it('forgets the price and supplier of a delivery that was corrected away in full', async () => {
+  const { ann, as, branchId, hat, supplierId, addSupplier } = await setup();
+  const other = await addSupplier('Blue Coast');
+  const deliver = async (from: Id<'suppliers'>, unitCost: number) => {
+    const { id } = await ann.mutation(p.receiveWithoutOrder, {
+      branchId, supplierId: from, reason: 'Rush delivery', bypassOpenOrders: true, lines: [{ variantId: hat, accepted: 2, unitCost }], operationKey: key(),
+    });
+    return (await ann.query(p.receipt, { receiptId: id as Id<'supplierReceipts'> })).lines[0]._id;
+  };
+  const last = async () => (await as('buyer').query(quick.lastPurchases, { branchId, variantIds: [hat] }))[0];
+  await deliver(supplierId, 45_000);
+  const wrong = await deliver(other, 99_000);
+  const correct = (quantity: number) => ann.mutation(p.correctReceipt, { receiptLineId: wrong, quantity, reason: 'Posted by mistake', operationKey: key() });
+  // Half of it is still a delivery.
+  await correct(1);
+  expect(await last()).toMatchObject({ supplier: { id: other }, price: { unitCost: 99_000 } });
+  await correct(1);
+  expect(await last()).toMatchObject({ supplier: { id: supplierId }, price: { unitCost: 45_000, supplierName: 'Andaman Hats' } });
+});
+
 it('gives last prices to buyers only, 50 items at a time', async () => {
   const { as, branchId, hat } = await setup();
   for (const person of ['receiver', 'approver', 'lead'] as const) {
