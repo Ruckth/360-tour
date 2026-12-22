@@ -21,6 +21,7 @@ import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
 import {
   closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, receiveStockTransferShort, sendStockTransfer, transferLines,
+  transferReference,
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
 import { appendRecordHistory } from '../audit/model';
@@ -46,7 +47,7 @@ const transferEventView = v.object({
 function transferSummary(transfer: Doc<'stockTransfers'>) {
   const { _id, originId, destinationId, state, createdAt, sentAt, closedAt } = transfer;
   return { _id, originId, destinationId, state, createdAt, sentAt, closedAt,
-    reference: 'TR-' + _id.slice(-10).toUpperCase(), revision: transfer.revision ?? 0 };
+    reference: transferReference(_id), revision: transfer.revision ?? 0 };
 }
 
 function eventView(event: Doc<'stockTransferEvents'>) {

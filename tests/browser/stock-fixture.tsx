@@ -7,6 +7,7 @@ import { usePagePathname, useRouter } from "@/platform/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTodayView } from "@/components/admin/AdminTodayView";
 import { branchStorageKeys } from "@/components/admin/branch/branch-selection";
+import CheckoutProducts from "@/components/checkout/CheckoutProducts";
 import { CountSheet } from "@/components/stock/CountSheet";
 import { PurchaseOrderDetailView } from "@/components/stock/PurchaseOrderDetailView";
 import { PurchaseRequestDetailView } from "@/components/stock/PurchaseRequestDetailView";
@@ -28,7 +29,7 @@ import { openStockDatabase } from "./stock-transport";
 import "@/app.css";
 
 /*
- * Every Stock page and Today in the real admin shell, on a database of the app's own Convex functions
+ * Every Stock page, Today and Checkout's Products in the real admin shell, on a database of the app's own Convex functions
  * (tests/support/stock-backend.ts). Links open the next page in place and keep the database. Query parameters:
  *   path=/admin/today            the page, with its own search params encoded: /admin/stock/purchasing?tab=orders.
  *                                Any /admin/stock/... page, with the order, receipt, request and count pages
@@ -81,6 +82,8 @@ function AdminPage() {
   }, [router, target]);
   if (target) return null;
   if (pathname === "/admin/today") return <AdminTodayView />;
+  // The till's Products pane alone: the rest of Checkout has nothing to do with stock.
+  if (pathname === "/admin/checkout") return <div className="@container mx-auto w-full max-w-5xl p-4"><CheckoutProducts busy={false} run={async () => false} onOpenOrder={async () => false} /></div>;
   // The section shell stays mounted from one Stock page to the next, as the layout route does.
   return pathname.startsWith("/admin/stock/") ? <StockSectionShell><StockPage path={pathname.slice("/admin/stock/".length)} /></StockSectionShell> : <NotHere />;
 }

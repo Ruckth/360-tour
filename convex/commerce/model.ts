@@ -26,3 +26,9 @@ export {
   cancelCostMethodChange, changeCostMethod, costChangeProblem, findWaiting, pendingCostChange, readStockCosting,
   type CostCancelProblem, type CostChangeProblem,
 } from './private/costMethodChange';
+export { writeReorderPoint } from './private/reorderPoint';
+export {
+  checkRequestTakeBack, checkReorderPointTask, checkStockRequest, checkTransferCancel, checkTransferTask, sendStockRequest,
+  takeBackStockRequest, type StockRequestInput, type TransferInput,
+} from './private/stockTasks';
+export { closeStockTransfer, createTransferDraft, transferReference } from './private/stockTransfers';

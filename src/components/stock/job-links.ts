@@ -14,6 +14,8 @@ const link = (path: AppHref, search: Record<string, string>) => withSearch(path,
 
 /** Opens the count sheet with the items to recount (the first 50). */
 export const recountHref = () => link(BALANCES, { view: "recount", job: "count" });
+/** Balances searched for one item (its SKU, else its name). */
+export const findItemHref = (search: string) => link(BALANCES, { q: search });
 export const lowStockHref = () => link(BALANCES, { view: LOW_STOCK_VIEW });
 export const countItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { countVariantId: variantId });
 export const receiveItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { receiveVariantId: variantId });

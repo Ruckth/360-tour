@@ -48,7 +48,7 @@ function useReturnApprovalsLive(): boolean | "loading" {
   return mode === undefined ? "loading" : mode === "attempts";
 }
 
-export default function ApprovalsList({ rows, states, history, verifying, selectedId, count, more, searching, loadingMore, onMore, onSelect, onDecided }: {
+export default function ApprovalsList({ rows, states, history, verifying, selectedId, count, more, searching, loadingMore, elsewhere, onMore, onSelect, onDecided }: {
   rows: ApprovalQueueRow[];
   states?: Record<string, ApprovalQueueStatus | Error | undefined>;
   history?: ExpiredApprovalQueueRow[];
@@ -58,6 +58,8 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   more: boolean;
   searching: boolean;
   loadingMore: boolean;
+  /** The panel links something else that waits (stock requests), so an empty list doesn't say nothing does. */
+  elsewhere?: boolean;
   onMore: () => void;
   onSelect: (id: ApprovalId) => void;
   onDecided: (requestId: string, result: string) => void;
@@ -116,7 +118,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
           Show more requests
         </Button>
       ) : null}
-      {!rows.length && !more ? <p className="text-sm text-muted-foreground">Nothing waiting.</p> : null}
+      {!rows.length && !more && !elsewhere ? <p className="text-sm text-muted-foreground">Nothing waiting.</p> : null}
     </>
   );
 }

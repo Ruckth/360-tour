@@ -210,12 +210,14 @@ export function undoLineFor(change: AskAiChange, state: CardState, format: CardF
     return newestLink(change)?.role === "undo" ? { Icon: Undo2, text: t("undoLine.putBackByUndo") } : { Icon: Redo2, text: t("undoLine.putBackByRedo") };
   }
   if (refused) return null;
+  const role = undoRoleOf(change);
+  // An undo that can't be redone has nothing to promise: say nothing until it ran.
+  if (role === "undo" && !done && change.undo.kind === "none") return null;
   if (state === "running") {
     return change.undo.kind === "none" ? { Icon: Check, text: noUndoText(format, change.kind) } : { Icon: Undo2, text: t("undoLine.afterRun") };
   }
   // An undo card's own action is a redo: it puts the change back while nothing has changed since. A redo card's own
   // action is an undo again, worded like a change's.
-  const role = undoRoleOf(change);
   if (role === "undo") return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.redo") } : null) : { Icon: Undo2, text: t("undoLine.undoRecorded") };
   if (role === "redo") return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.reverseDone") } : null) : { Icon: Undo2, text: t("undoLine.redoRecorded") };
   if (change.undo.kind === "reverse") {

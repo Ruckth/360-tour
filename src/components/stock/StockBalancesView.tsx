@@ -366,6 +366,10 @@ export function StockBalancesView() {
     () => results.filter((row) => !row.lotTracked),
     [results],
   );
+  // What an open round holds isn't counted here, so it isn't in the number on "Count all". Asked before the tap, it is
+  // also known as the count opens.
+  const visibleHeld = useItemsInOpenCount(branch?.id ?? null, view === "recount" && access?.receiver ? countableVisibleRows : []);
+  const countAllSize = countableVisibleRows.filter((row) => !visibleHeld.held.has(row.variantId)).length;
   const selectedIncoming = useQuery(
     api.commerce.purchasing.incoming,
     branch && access?.read && selectedRows.length > 0
@@ -589,9 +593,9 @@ export function StockBalancesView() {
                 Post a verified count to clear each flag.
               </p>
             ) : null}
-            {view === "recount" && access.receiver && countableVisibleRows.length > 0 ? (
+            {view === "recount" && access.receiver && countAllSize > 0 ? (
               <Button type="button" size="sm" className="hidden lg:inline-flex" onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
-                {t(status === "Exhausted" ? "countAll" : "countThese", { count: countableVisibleRows.length })}
+                {t(status === "Exhausted" ? "countAll" : "countThese", { count: countAllSize })}
               </Button>
             ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (

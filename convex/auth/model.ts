@@ -116,7 +116,7 @@ export { requireAdmin, requireOwner } from './private/adminAuth';
 export { accessForIdentity, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
 
 export { manualReduction } from '../shared/staffDiscount';
-export { hasBranchStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
+export { branchesWithStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
 export { stockGrantRoles } from './validators';
 export { createGuestToken, hashGuestToken, requireGuestToken } from './private/guestSession';
 

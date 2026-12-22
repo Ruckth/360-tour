@@ -27,7 +27,7 @@ import {
   STOCK_MAX_LINES,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
@@ -109,7 +109,7 @@ export function StockCountMode({
   // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
   const [counts, setCounts] = useState<Record<string, string | null>>({});
   // Items an open round holds are left out before the count is cut to the lines one post takes.
-  const { round, held, lines, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  const { round, held, lines, pending, mayShow, inRound, rest } = useQuickCountLines(branchId, openedItems);
   // A held line goes only while it is blank and off screen: the one on screen stays until it is left.
   const countableItems = useMemo(
     () => lines.filter((item, line) => !held.has(item.variantId) || line === position || Boolean(counts[item.variantId]?.trim())),
@@ -231,8 +231,10 @@ export function StockCountMode({
   const dirty = Object.values(counts).some((raw) => raw?.trim()) || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
-  const wantsPreview = step === "summary" && enteredLines.length > 0 && invalidEntries.length === 0;
-  const previewArgs = { branchId, kind: "count" as const, lines: enteredLines.map(({ variantId, quantity }) => ({ variantId, quantity })) };
+  // Only lines that may show their number are previewed: a preview reads the number on hand.
+  const previewable = enteredLines.filter((entry) => mayShow(entry.variantId));
+  const wantsPreview = step === "summary" && previewable.length > 0 && invalidEntries.length === 0;
+  const previewArgs = { branchId, kind: "count" as const, lines: previewable.map(({ variantId, quantity }) => ({ variantId, quantity })) };
   const previewResult = useQueryStatus(api.commerce.stock.previewOperation, wantsPreview ? previewArgs : "skip");
   const previewError = previewResult.error ?? null;
   const preview = previewResult.data ?? undefined;
@@ -255,6 +257,7 @@ export function StockCountMode({
     // An unanswered post may be what moved the balance: it is sent again first.
     if (unanswered) return changed;
     for (const entry of enteredLines) {
+      if (pending || held.has(entry.variantId)) continue;
       const reviewed = reviewedByVariant[entry.variantId];
       const live = liveByVariant.get(entry.variantId);
       if (reviewed && live && live.revision !== reviewed.revision) {
@@ -262,18 +265,24 @@ export function StockCountMode({
       }
     }
     return changed;
-  }, [enteredLines, reviewedByVariant, liveByVariant, unanswered]);
+  }, [enteredLines, pending, held, reviewedByVariant, liveByVariant, unanswered]);
 
-  const varianceCount = enteredLines.filter((entry) => entry.quantity !== reviewedByVariant[entry.variantId].onHand).length;
+  // Every tally is of what can be counted here: a line an open round holds is in none of them.
+  const openEntered = enteredLines.filter((entry) => !held.has(entry.variantId));
+  const allShown = openEntered.every((entry) => mayShow(entry.variantId));
+  const varianceCount = previewable.filter((entry) => entry.quantity !== reviewedByVariant[entry.variantId].onHand).length;
   const requiresReason = varianceCount > 0 || (staleEntries.length === 0 && Boolean(preview?.requiresReason));
-  const only = enteredLines.length === 1 ? { before: reviewedByVariant[enteredLines[0].variantId].onHand, after: enteredLines[0].quantity } : null;
-  const submitLabel = enteredLines.length === 0 ? t("post")
+  const only = openEntered.length === 1 ? { before: reviewedByVariant[openEntered[0].variantId].onHand, after: openEntered[0].quantity } : null;
+  // With a line that shows nothing, the button says only how many: "Confirm" or "Set" would say whether it differs.
+  const submitLabel = openEntered.length === 0 ? t("post")
+    : !allShown ? (only ? t("post") : t("postCounts", { count: openEntered.length }))
     : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
-    : varianceCount ? t("postMany", { count: enteredLines.length, changed: varianceCount }) : t("confirmMany", { count: enteredLines.length });
-  const skippedCount = countableItems.filter((item) => counts[item.variantId] === null).length;
+    : varianceCount ? t("postMany", { count: openEntered.length, changed: varianceCount }) : t("confirmMany", { count: openEntered.length });
+  const openItems = countableItems.filter((item) => !held.has(item.variantId));
+  const skippedCount = openItems.filter((item) => counts[item.variantId] === null).length;
   const unvisitedCount = Math.max(
     0,
-    countableItems.length - enteredLines.length - invalidEntries.length - skippedCount,
+    openItems.length - openEntered.length - invalidEntries.filter((entry) => !held.has(entry.item.variantId)).length - skippedCount,
   );
 
   function toggleBlind() {
@@ -388,6 +397,13 @@ export function StockCountMode({
       setError("Count at least one item before posting.");
       return;
     }
+    if (pending) return;
+    // A round holds a typed line: said here, before anything reads or asks about its number.
+    const inOpenCount = enteredLines.filter((entry) => held.has(entry.variantId)).map((entry) => entry.item);
+    if (round && inOpenCount.length > 0) {
+      setError(heldLinesError(t("inRound", { scope: round.scopeLabel }), inOpenCount));
+      return;
+    }
     if (previewError) {
       setError(parseStockError(previewError, "Cannot preview this stock count.").message);
       return;
@@ -440,11 +456,11 @@ export function StockCountMode({
   const currentVal = currentItem ? (counts[currentItem.variantId] ?? "") : "";
   const currentParsed = currentVal.trim() ? parseWholeQuantity(currentVal, { allowZero: true }) : null;
   const currentReviewed = currentItem ? (reviewedByVariant[currentItem.variantId] ?? { revision: currentItem.revision, onHand: currentItem.onHand }) : null;
-  const showExpectedForCurrent = !blindCount
-    || (currentItem !== undefined && seen.has(currentItem.variantId) && currentParsed?.ok && currentParsed.value !== undefined);
+  const showExpectedForCurrent = currentItem !== undefined && mayShow(currentItem.variantId)
+    && (!blindCount || (seen.has(currentItem.variantId) && currentParsed?.ok && currentParsed.value !== undefined));
   const currentDelta = showExpectedForCurrent && currentReviewed && currentParsed?.ok && currentParsed.value !== undefined
     ? currentParsed.value - currentReviewed.onHand : null;
-  const blank = countableItems.filter((item) => !enteredLines.some((entry) => entry.variantId === item.variantId));
+  const blank = countableItems.filter((item) => !held.has(item.variantId) && !enteredLines.some((entry) => entry.variantId === item.variantId));
   // Said above the button until it is known whether the post that got no answer went through.
   const warning = inDoubt && !saving ? t(unanswered ? "unanswered" : "inDoubt") : null;
   const moreWaiting = rest.length > 0 || hasMore ? (
@@ -480,7 +496,7 @@ export function StockCountMode({
                 ? ` · Batch ${batchInfo.batchNumber}/${batchInfo.totalBatches}`
                 : ""}
               {" · "}
-              {enteredLines.length} counted
+              {openEntered.length} counted
               {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
             </p>
           </div>
@@ -506,7 +522,7 @@ export function StockCountMode({
                 className="min-h-11 px-3 text-xs"
                 onClick={openSummary}
               >
-                Review ({enteredLines.length})
+                Review ({openEntered.length})
               </Button>
             ) : null}
             <Button
@@ -551,7 +567,7 @@ export function StockCountMode({
               {/* The same nodes hidden or shown: a box that changes shape as the field is left loses the focus. */}
               <div className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-center">
                 <p className="text-sm text-muted-foreground">
-                  <span>{showExpectedForCurrent ? "Expected on shelf: " : t("blind")}</span>
+                  <span>{showExpectedForCurrent ? "Expected on shelf: " : blindCount ? t("blind") : "\u00a0"}</span>
                   <strong className="font-mono text-base font-semibold tabular-nums text-foreground">
                     {showExpectedForCurrent ? currentReviewed.onHand : "\u00a0"}
                   </strong>
@@ -672,7 +688,7 @@ export function StockCountMode({
                 {round ? <OpenCountCallout round={round} items={inRound} /> : null}
                 {moreWaiting}
                 <p className="text-xs text-muted-foreground">
-                  {enteredLines.length} counted · {skippedCount} skipped
+                  {openEntered.length} counted · {skippedCount} skipped
                   {unvisitedCount > 0 ? ` · ${unvisitedCount} not visited` : ""}
                   {invalidEntries.length > 0 ? ` · ${invalidEntries.length} invalid` : ""}
                 </p>
@@ -732,7 +748,7 @@ export function StockCountMode({
                         revision: entry.item.revision,
                         onHand: entry.item.onHand,
                       };
-                      const delta = entry.quantity - reviewed.onHand;
+                      const delta = mayShow(entry.variantId) ? entry.quantity - reviewed.onHand : null;
                       const itemIdx = countableItems.findIndex((c) => c.variantId === entry.variantId);
                       return (
                         <li key={entry.variantId} className="flex items-center justify-between gap-3 px-3.5 py-3">
@@ -751,13 +767,15 @@ export function StockCountMode({
                             </span>
                             <span className="block truncate text-xs text-muted-foreground">
                               {entry.item.label}
-                              {entry.item.sku ? ` · ${entry.item.sku}` : ""} · {reviewed.onHand} → {entry.quantity}
+                              {entry.item.sku ? ` · ${entry.item.sku}` : ""} · {delta === null ? entry.quantity : `${reviewed.onHand} → ${entry.quantity}`}
                             </span>
                           </button>
-                          <StatusBadge
-                            tone={delta === 0 ? "success" : delta < 0 ? "danger" : "info"}
-                            label={delta === 0 ? "Matches" : formatSignedDelta(delta)}
-                          />
+                          {delta === null ? null : (
+                            <StatusBadge
+                              tone={delta === 0 ? "success" : delta < 0 ? "danger" : "info"}
+                              label={delta === 0 ? "Matches" : formatSignedDelta(delta)}
+                            />
+                          )}
                         </li>
                       );
                     })}
@@ -789,9 +807,9 @@ export function StockCountMode({
                 </p>
               ) : null}
               {warning ? <div className="mx-auto w-full max-w-lg"><PostWarning>{warning}</PostWarning></div> : null}
-              {enteredLines.length > 0 && blank.length > 0 ? (
+              {enteredLines.length > 0 && (pending || blank.length > 0) ? (
                 <p className="mx-auto w-full max-w-lg text-xs tabular-nums text-muted-foreground">
-                  {t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length })}
+                  {pending ? t("checking") : t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length })}
                 </p>
               ) : null}
               <div className="mx-auto flex w-full max-w-lg items-center gap-2">
@@ -810,7 +828,7 @@ export function StockCountMode({
                 <Button
                   type="submit"
                   className="h-auto min-h-11 flex-1 whitespace-normal"
-                  disabled={saving || (!unanswered && (enteredLines.length === 0 || invalidEntries.length > 0))}
+                  disabled={saving || (!unanswered && (pending || enteredLines.length === 0 || invalidEntries.length > 0))}
                 >
                   {saving ? <Spinner label="Posting" className="text-current" /> : null}
                   {submitLabel}

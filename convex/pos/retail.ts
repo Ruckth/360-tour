@@ -22,6 +22,8 @@ const branchValidator = v.object({ branchId: v.id('branches'), name: v.string() 
 const variantValidator = v.object({
   variantId: v.id('productVariants'), productName: v.string(), label: v.string(),
   sku: v.union(v.string(), v.null()), price: v.number(), rangedPrice: v.optional(rangedPriceValidator), onHand: v.number(), needsRecount: v.boolean(),
+  /** Counted lot by lot, on Balances; the till offers no one-number count. */
+  lotTracked: v.optional(v.literal(true)),
 });
 
 export const branches = staffQuery({
@@ -58,7 +60,8 @@ export const browse = staffQuery({
         q.eq('variantId', variant._id).eq('branchId', branchId)).unique();
       if (stock) budget.document(stock);
       return { variantId: variant._id, label: variant.label, productName: variant.productName ?? variant.label,
-        sku: variant.sku ?? null, price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false };
+        sku: variant.sku ?? null, price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false,
+        ...(variant.lotTracked ? { lotTracked: true as const } : {}) };
     }));
     budget.assert();
     return { ...page, page: results };

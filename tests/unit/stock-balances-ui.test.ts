@@ -983,6 +983,138 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(postOp).toHaveBeenCalledTimes(1);
   });
 
+  /** A round that holds these items, as the lookup answers it. */
+  const holding = (...variantIds: string[]) => openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds });
+  const lookupOut = () => ({});
+  /** Nothing in the dialog, seen or read aloud, gives the 22 on hand or says whether a count differs from it. */
+  const showsNoSystemNumber = () => {
+    const sheet = document.querySelector('[role="dialog"]')!;
+    const said = [sheet.textContent, ...[...sheet.querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label"))].join(" ");
+    expect(said).not.toMatch(/22|→|Matches|differ|[−+]\d|Set |Confirm/);
+  };
+  const previewsAsked = () => mockConvex.query.mock.calls.filter(([name]) => name === getFunctionName(api.commerce.stock.previewOperation))
+    .flatMap(([, args]) => (args as { lines: { variantId: string }[] }).lines.map((line) => line.variantId));
+  const countMode = (items: ReturnType<typeof makeRow>[]) => act(async () => root.render(wrap(createElement(StockCountMode, {
+    branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+  }))));
+  const press = (label: string | RegExp) => act(async () => [...document.querySelectorAll("button")]
+    .find((b) => typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? ""))!.click());
+  const arrivals = ["before typing", "while in the box", "after typing"] as const;
+
+  it.each(arrivals.flatMap((arrival) => [[arrival, true], [arrival, false]] as const))(
+    "shows nothing of a held line's number in the sheet when the answer comes %s (blind %s)",
+    async (arrival, blind) => {
+      const postOp = getMutationSpy(api.commerce.stock.postOperation);
+      mockConvex.query.mockImplementation((_name, args) => preview(args));
+      const items = [makeRow({ onHand: 22, needsRecount: blind })];
+      const answer = async () => { mockConvex.queries.mockImplementation(holding("var_1")); await countSheet(items); };
+      mockConvex.queries.mockImplementation(arrival === "after typing" ? openCount(null) : lookupOut);
+      await countSheet(items);
+      await act(async () => field("count-qty-var_1").focus());
+      if (arrival === "before typing") await answer();
+      await typeInto("count-qty-var_1", "5");
+      if (arrival === "while in the box") await answer();
+      await act(async () => field("count-qty-var_1").blur());
+      if (arrival === "after typing") {
+        // No round held it yet, so it showed; the round starts and it goes.
+        expect(document.body.textContent).toContain("22 → 5");
+        await answer();
+      } else expect(previewsAsked()).toEqual([]);
+      showsNoSystemNumber();
+      expect(submitButton().textContent).toBe("Post count");
+      expect(field("count-qty-var_1").value).toBe("5");
+      pause();
+      await submitForm();
+      expect(postOp).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("Aloe after-sun gel · 120 mL — In the open count “Shelf A”: count them there");
+      showsNoSystemNumber();
+    },
+  );
+
+  it("shows no expected number and posts nothing until the open-count lookup answers", async () => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation);
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    mockConvex.queries.mockImplementation(lookupOut);
+    const items = [makeRow({ onHand: 22 })];
+    await countSheet(items);
+    showsNoSystemNumber();
+    await typeInto("count-qty-var_1", "5");
+    await act(async () => field("count-qty-var_1").blur());
+    showsNoSystemNumber();
+    expect(submitButton().disabled).toBe(true);
+    expect(document.body.textContent).toContain("Checking open counts…");
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    expect(previewsAsked()).toEqual([]);
+    mockConvex.queries.mockImplementation(openCount(null));
+    await countSheet(items);
+    expect(document.body.textContent).toContain("22 → 5");
+    expect(submitButton().disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("Checking open counts…");
+  });
+
+  it("leaves a held line out of the button, the summary, the reason and the preview", async () => {
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    mockConvex.queries.mockImplementation(lookupOut);
+    const items = flagged(3);
+    await countSheet(items);
+    await typeInto("count-qty-flag_0", "7");
+    mockConvex.queries.mockImplementation(holding("flag_0"));
+    await countSheet(items);
+    await typeInto("count-qty-flag_1", "8");
+    await typeInto("count-qty-flag_2", "8");
+    await act(async () => field("count-qty-flag_2").blur());
+    expect(submitButton().textContent).toBe("Confirm 2 counts");
+    expect(document.body.textContent).toContain("2 of 2 counted · 0 differ");
+    expect(document.getElementById("count-reason")).toBeNull();
+    expect(previewsAsked()).not.toContain("flag_0");
+  });
+
+  it.each(arrivals)("shows nothing of a held item's number in Count mode when the answer comes %s", async (arrival) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation);
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    const items = [makeRow({ onHand: 22 })];
+    const answer = async () => { mockConvex.queries.mockImplementation(holding("var_1")); await countMode(items); };
+    const input = () => field("count-mode-input");
+    mockConvex.queries.mockImplementation(arrival === "after typing" ? openCount(null) : lookupOut);
+    await countMode(items);
+    await act(async () => input().focus());
+    if (arrival === "before typing") await answer();
+    await typeInto("count-mode-input", "5");
+    if (arrival === "while in the box") await answer();
+    await act(async () => input().blur());
+    if (arrival === "after typing") {
+      expect(document.body.textContent).toContain("22 → 5");
+      await answer();
+    }
+    showsNoSystemNumber();
+    await press("Summary");
+    showsNoSystemNumber();
+    expect(submitButton().textContent).toBe("Post count");
+    pause();
+    await submitForm();
+    expect(postOp).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Aloe after-sun gel · 120 mL — In the open count “Shelf A”: count them there");
+    showsNoSystemNumber();
+  });
+
+  it("shows no expected number in Count mode, not on its summary either, until the lookup answers", async () => {
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    mockConvex.queries.mockImplementation(lookupOut);
+    const items = [makeRow({ onHand: 22 })];
+    await countMode(items);
+    showsNoSystemNumber();
+    await typeInto("count-mode-input", "5");
+    await press("Summary");
+    showsNoSystemNumber();
+    expect(submitButton().disabled).toBe(true);
+    expect(previewsAsked()).toEqual([]);
+    mockConvex.queries.mockImplementation(openCount(null));
+    await countMode(items);
+    expect(document.body.textContent).toContain("22 → 5");
+    expect(submitButton().disabled).toBe(false);
+  });
+
   it("asks about the open count with two live reads at most, however many items it is given", async () => {
     await countSheet(flagged(260));
     const asked = mockConvex.queries.mock.calls.flatMap(([requests]) => Object.values(requests))
@@ -1307,6 +1439,15 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       await load("view=recount&job=count", { receiver: true }, rows);
       const fields = [...document.querySelectorAll('[role="dialog"] input[id^="count-qty-"]')].map((field) => field.id);
       expect(fields).toEqual(rows.slice(50).map((row) => `count-qty-${row.variantId}`));
+    });
+
+    it("counts on Count all only what an open count doesn't hold", async () => {
+      const rows = Array.from({ length: 4 }, (_, i) => makeRow({ variantId: `flag_${i}` as Id<"productVariants">, productName: `Flag ${i}`, needsRecount: true }));
+      mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_1"] }));
+      await load("view=recount", { receiver: true }, rows);
+      const labels = [...document.querySelectorAll("button")].map((b) => b.textContent);
+      expect(labels).toContain("Count all 3");
+      expect(labels).not.toContain("Count all 4");
     });
 
     it("leaves items in an open count out before cutting the recount sheet to 50, and says more are waiting", async () => {
