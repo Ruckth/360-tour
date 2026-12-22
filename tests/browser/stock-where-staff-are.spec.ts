@@ -86,3 +86,16 @@ test("Checkout offers no count to a person who may not", async ({ page }) => {
   await expect(page.getByText(/Needs recount/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Needs recount/ })).toHaveCount(0);
 });
+
+test("the approvals bell links an approver to the requests waiting, with Today's number", async ({ page }) => {
+  await open(page, "/admin/today", "approver");
+  const today = stockLine(page).getByRole("link", { name: /requests? to approve/ });
+  const words = await today.innerText();
+  await page.getByRole("button", { name: "Menu", exact: true }).tap();
+  await page.getByTestId("approvals-button").filter({ visible: true }).tap();
+  const link = page.getByRole("dialog", { name: "Approvals" }).getByRole("link", { name: words });
+  await expectTarget(link);
+  await link.tap();
+  await expect.poll(() => address(page).searchParams.get("requestFilter")).toBe("awaiting_approval");
+  await expect(page.getByRole("button", { name: /^Approve PR-/ })).toBeVisible();
+});
