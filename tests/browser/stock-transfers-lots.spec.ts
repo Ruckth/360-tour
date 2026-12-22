@@ -216,3 +216,33 @@ test("a box in hand: type its lot code and go to the lot", async ({ page }) => {
   await expect(page.locator("#lot-select")).toContainText("AG-1125");
   expect(taps).toBe(2);
 });
+
+for (const person of ["receiver", "buyer", "requester", "approver", "lead"] as const) {
+  test(`searching a lot code and picking it opens the item's lots: ${person}`, async ({ page }) => {
+    await open(page, "/admin/stock/expansion?view=lots", person);
+    await page.getByLabel("Find a lot by code").fill("ag-11");
+    await tap(button(page, /^AG-1125/));
+    await expect(page).toHaveURL(/lotId/);
+    await expect(page.getByRole("row").filter({ hasText: "AG-1125" })).toBeVisible();
+    if (person === "lead") await expect(page.locator("#lot-select")).toContainText("AG-1125");
+  });
+}
+
+test("a lot written off to nothing is found by its code and selected, ready to count", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots&expiry=expired", "lead");
+  await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
+  await tap(button(page.getByRole("row").filter({ hasText: "AG-1125" }), "Write off lot AG-1125"));
+  await page.getByRole("dialog").getByRole("textbox").first().fill("5");
+  await tap(option(page, "Damaged"));
+  await tap(button(page, "Write off 5 units"));
+  await expect(page.getByRole("row").filter({ hasText: "AG-1125" })).toHaveCount(0);
+  await page.getByLabel("Find a lot by code").fill("AG-1125");
+  await tap(button(page, /^AG-1125/));
+  await expect(page).toHaveURL(/lotId/);
+  await expect(page.locator("#lot-select")).toContainText("AG-1125 · 0 on hand");
+});
+
+test("a new-transfer link for an item that can't be transferred says so", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=transfers&newTransferVariantId=gone");
+  await expect(page.getByRole("dialog")).toContainText("That item is archived");
+});
