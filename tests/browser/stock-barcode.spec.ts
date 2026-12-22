@@ -211,6 +211,28 @@ test("Receive without an order: a scan adds a blank line once, and goes to it", 
   await expect(quantity).toHaveValue("6");
 });
 
+test("Receive with nothing chosen: a scan picks the item's one open order, or goes on without an order", async ({ page }) => {
+  await open(page, "/admin/stock/purchasing?tab=receipts", "receiver");
+  const start = async () => {
+    await page.getByRole("button", { name: /^Receive/ }).first().tap();
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Scan or type a barcode or SKU" })).toBeVisible();
+  };
+  const sheet = page.getByRole("dialog");
+  await start();
+  // Bath towel is on one open order: the sheet switches to it and goes to its line.
+  await scan(page, BATH_TOWEL);
+  await expect(sheet.getByLabel("Accepted now").first()).toBeFocused();
+  await expect(sheet.locator("[id^=direct-line-qty-]")).toHaveCount(0);
+
+  await page.reload();
+  await page.locator("[data-signed-in=receiver]").waitFor({ timeout: 60_000 });
+  await start();
+  // Tonic water is on no open order: a blank line on a delivery without one.
+  await scan(page, "8850000000055");
+  await expect(sheet.locator("[id^=direct-line-qty-]")).toBeFocused();
+  await expect(sheet.locator("[id^=direct-line-qty-]")).toHaveValue("");
+});
+
 test("product editor: a scanned barcode goes into its box, a duplicate is refused by name, and history shows it", async ({ page }) => {
   await open(page, "/admin/stock/products", "lead");
   await page.getByRole("button", { name: "New product" }).tap();
