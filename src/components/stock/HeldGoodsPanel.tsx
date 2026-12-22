@@ -314,7 +314,7 @@ export function HeldGoodsPanel({
  * What a buyer can do with open held goods: accept what the order still needs, or accept units beyond it. The longer
  * ways stay in the menu, and in view where one step won't do: a branch that separates ordering from receiving, or units
  * that need a new order while the buyer doesn't receive. Goods with a linked order already are left to it: the row opens
- * that order and offers no other way to accept them in view.
+ * that order and offers no other way to accept them.
  */
 function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreateLinkedOrder, onDecline }: {
   hold: HeldGoodsRow;
@@ -330,10 +330,11 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
   const path = hold.acceptPath;
   const item = `${hold.item.productName} · ${hold.item.variantLabel}`;
   const { separateReceiving } = access.policy;
-  const amend = path?.kind === "no_due" ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
   const raised = path && path.kind !== "own_order" && path.replacement
     ? { label: t("held.openOrder", { reference: path.replacement.orderReference }), href: orderHref(path.replacement.orderId) }
     : null;
+  // Raising their own order beside a linked one would take the same units twice.
+  const amend = path?.kind === "no_due" && !raised ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
   const canLink = access.directOrder && path?.kind !== "own_order" && !raised;
   const needsNewOrder = path?.kind === "no_order" || path?.kind === "order_closed";
   const longWay = separateReceiving || (needsNewOrder && !access.receiver);
