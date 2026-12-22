@@ -10,6 +10,7 @@ export const normalizeBarcode = (value: string | null | undefined) => (value ?? 
  */
 export function barcodeForms(value: string): string[] {
   const code = normalizeBarcode(value);
+  if (!code) return [];
   if (/^\d{12}$/.test(code)) return [code, `0${code}`];
   if (/^0\d{12}$/.test(code)) return [code, code.slice(1)];
   return [code];
@@ -19,6 +20,9 @@ export const sameBarcode = (a: string | null | undefined, b: string | null | und
   const code = normalizeBarcode(a);
   return code !== '' && barcodeForms(code).includes(normalizeBarcode(b));
 };
+
+/** An EAN or UPC as printed on a packet. Where it is also some item's SKU, the barcode is what was scanned. */
+export const isPrintedNumber = (term: string) => /^\d{8,14}$/.test(normalizeBarcode(term));
 
 /** A search term worth looking up as a barcode: one word with a digit in it. */
 export const looksLikeBarcode = (term: string) => term.length >= 4 && term.length <= BARCODE_MAX_LENGTH && /^\S*\d\S*$/.test(term);

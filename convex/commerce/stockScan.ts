@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { staffMutation, staffQuery } from '../auth/model';
-import { BARCODE_MAX_LENGTH, normalizeBarcode } from '../shared/commerce/barcode';
+import { BARCODE_MAX_LENGTH, isPrintedNumber, normalizeBarcode } from '../shared/commerce/barcode';
 import { catalogueFields, recordCatalogueEdit } from './private/adjustments';
 import { requireStockAccess } from './private/stockAccess';
 import { activeBarcodeHolders, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
@@ -13,7 +13,10 @@ const selected = 'selectedBranch' as const;
 const itemFields = { variantId: v.id('productVariants'), productName: v.string(), label: v.string() };
 const item = (variant: Doc<'productVariants'>, product: Doc<'products'>) => ({ variantId: variant._id, productName: product.name, label: variant.label });
 
-/** What a scanned or typed code means: the items in use with that barcode, else the one with that SKU. */
+/**
+ * What a scanned or typed code means, in the order stock search uses: the item with that SKU, else the items in use
+ * with that barcode. A printed EAN or UPC number is a barcode first.
+ */
 export const find = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, code: v.string() },
@@ -22,12 +25,16 @@ export const find = staffQuery({
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const code = normalizeBarcode(typed);
     if (!code || code.length > 100) stockError('INVALID_STOCK_TEXT', 'Enter a barcode or SKU of up to 100 characters.');
-    const holders = await activeBarcodeHolders(ctx, code);
-    if (holders.length) return holders.map(({ variant, product }) => item(variant, product));
-    const variant = await findStockSku(ctx, code);
-    if (!variant || variant.status !== 'active') return [];
-    const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
-    return product?.status === 'active' ? [item(variant, product)] : [];
+    const barcoded = async () => (await activeBarcodeHolders(ctx, code)).map(({ variant, product }) => item(variant, product));
+    const bySku = async () => {
+      const variant = await findStockSku(ctx, code);
+      if (!variant || variant.status !== 'active') return [];
+      const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
+      return product?.status === 'active' ? [item(variant, product)] : [];
+    };
+    const [first, second] = isPrintedNumber(code) ? [barcoded, bySku] : [bySku, barcoded];
+    const found = await first();
+    return found.length ? found : await second();
   },
 });
 
