@@ -2340,6 +2340,7 @@
         "archiveDeliveryHeld": "Une livraison de cet article attend une décision dans une succursale.",
         "archiveRequested": "Une demande d’achat pour cet article attend une approbation ou une commande.",
         "archiveUnissued": "Une commande pas encore émise ou un transfert pas encore envoyé le contient.",
+        "archiveCounting": "Un inventaire encore ouvert l’inclut.",
         "archiveUnchecked": "L’historique est trop long à vérifier, nous demandons donc confirmation.",
         "history": {
           "stockUnit": "Unité de stock",

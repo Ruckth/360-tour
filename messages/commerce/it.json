@@ -2340,6 +2340,7 @@
         "archiveDeliveryHeld": "Una sua consegna è in attesa di una decisione in una filiale.",
         "archiveRequested": "Una sua richiesta di acquisto attende l’approvazione o un ordine.",
         "archiveUnissued": "È incluso in un ordine non ancora emesso o in un trasferimento non ancora inviato.",
+        "archiveCounting": "Un inventario ancora aperto lo include.",
         "archiveUnchecked": "La cronologia è troppo lunga da controllare, quindi chiediamo conferma.",
         "history": {
           "stockUnit": "Unità di stock",

@@ -2340,6 +2340,7 @@
         "archiveDeliveryHeld": "A delivery of it is held for a decision at a branch.",
         "archiveRequested": "A purchase request for it is waiting for approval or an order.",
         "archiveUnissued": "An order not yet issued, or a transfer not yet sent, includes it.",
+        "archiveCounting": "A stock count that is still open includes it.",
         "archiveUnchecked": "There’s too much history to check, so we’re asking first.",
         "history": {
           "stockUnit": "Stock unit",

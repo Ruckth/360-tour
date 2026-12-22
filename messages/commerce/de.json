@@ -2340,6 +2340,7 @@
         "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
         "archiveRequested": "Eine Bedarfsanforderung dafür wartet auf Freigabe oder Bestellung.",
         "archiveUnissued": "Eine noch nicht ausgegebene Bestellung oder noch nicht gesendete Umlagerung enthält es.",
+        "archiveCounting": "Eine noch offene Inventur umfasst es.",
         "archiveUnchecked": "Der Verlauf ist zu umfangreich, um ihn zu prüfen, daher fragen wir nach.",
         "history": {
           "stockUnit": "Bestandseinheit",

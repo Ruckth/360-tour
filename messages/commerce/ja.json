@@ -2340,6 +2340,7 @@
         "archiveDeliveryHeld": "この商品の入荷が、ある支店で判断待ちになっています。",
         "archiveRequested": "この商品の購入依頼が、承認または発注を待っています。",
         "archiveUnissued": "未発行の発注、または未送付の移動にこの商品が含まれています。",
+        "archiveCounting": "まだ開いている棚卸にこの商品が含まれています。",
         "archiveUnchecked": "履歴が多すぎて確認しきれないため、先に確認しています。",
         "history": {
           "stockUnit": "在庫単位",
