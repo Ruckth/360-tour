@@ -59,7 +59,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   searching: boolean;
   loadingMore: boolean;
   /** The panel links something else that waits (stock requests), so an empty list doesn't say nothing does. */
-  elsewhere: boolean;
+  elsewhere?: boolean;
   onMore: () => void;
   onSelect: (id: ApprovalId) => void;
   onDecided: (requestId: string, result: string) => void;
