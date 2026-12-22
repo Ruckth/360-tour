@@ -32,7 +32,7 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { countAsReviewed, heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { countAsReviewed, heldLinesError, OpenCountCallout, OpenCountUnchecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { useOpeningGuard } from "./use-opening-guard";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
@@ -436,6 +436,7 @@ export function StockCountSheet({
           ) : undefined}
         >
           {round ? <OpenCountCallout round={round} items={inRound} /> : null}
+          {unknown ? <OpenCountUnchecked /> : null}
           {countableItems.length > 0 && (rest.length > 0 || hasMore) ? (
             <p role="status" className="text-xs text-muted-foreground">{t("moreWaiting", { count: countableItems.length })}</p>
           ) : null}

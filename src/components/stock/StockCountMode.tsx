@@ -28,7 +28,7 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { countAsReviewed, heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { countAsReviewed, heldLinesError, OpenCountCallout, OpenCountUnchecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { formatNumber } from "@/shared/format";
@@ -453,6 +453,7 @@ export function StockCountMode({
           <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6">
             <div className="mx-auto grid w-full max-w-md gap-5">
               {round ? <OpenCountCallout round={round} items={inRound} /> : null}
+              {unknown ? <OpenCountUnchecked /> : null}
               {moreWaiting}
               <div className="grid gap-1 text-center">
                 <p className="wrap-anywhere text-xl font-semibold text-foreground">{currentItem.productName}</p>
@@ -562,6 +563,7 @@ export function StockCountMode({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="mx-auto grid w-full max-w-lg gap-4">
                 {round ? <OpenCountCallout round={round} items={inRound} /> : null}
+                {unknown ? <OpenCountUnchecked /> : null}
                 {moreWaiting}
                 <p className="text-xs text-muted-foreground">
                   {openEntered.length} counted · {skippedCount} skipped

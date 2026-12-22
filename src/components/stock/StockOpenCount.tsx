@@ -90,6 +90,12 @@ export function heldLinesError(where: string, items: readonly BalanceRow[]) {
 
 const names = (items: readonly BalanceRow[]) => items.map((item) => `${item.productName} · ${item.label}`).join(", ");
 
+/** The lookup failed, so no expected number is shown: say why. */
+export function OpenCountUnchecked() {
+  const t = useTranslations("Commerce.stock.balances.count");
+  return <p role="status" className="text-xs text-muted-foreground">{t("unchecked")}</p>;
+}
+
 export function OpenCountCallout({ round, items }: { round: OpenRound; items: readonly BalanceRow[] }) {
   const t = useTranslations("Commerce.stock.balances.count");
   return (

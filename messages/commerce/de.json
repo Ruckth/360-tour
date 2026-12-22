@@ -2440,6 +2440,7 @@
           "checking": "Offene Zählungen werden geprüft…",
           "inRound": "In der offenen Zählung „{scope}“: bitte dort zählen",
           "openRound": "Zählung öffnen",
+          "unchecked": "Offene Zählungen ließen sich nicht prüfen, daher sind die Bestandszahlen ausgeblendet.",
           "stale": "Der Bestand hat sich beim Zählen geändert. Übernimm oben den neuen Bestand und buche dann.",
           "failed": "Die Zählung konnte nicht gebucht werden. Prüfe die Zahlen und versuche es erneut.",
           "reason": "Warum weicht es ab?",

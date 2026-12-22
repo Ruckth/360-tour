@@ -1115,16 +1115,19 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     mockConvex.queries.mockImplementation(lookupFailed);
     const items = [makeRow({ onHand: 22 })];
     const reason = screen === "sheet" ? "count-reason" : "count-mode-reason";
+    const why = "Couldn't check open counts, so stock numbers are hidden.";
     if (screen === "sheet") {
       await countSheet(items);
       await typeInto("count-qty-var_1", "5");
       await act(async () => field("count-qty-var_1").blur());
     } else {
       await countMode(items);
+      expect(document.body.textContent).toContain(why);
       await typeInto("count-mode-input", "5");
       await act(async () => field("count-mode-input").blur());
       await press("Summary");
     }
+    expect(document.body.textContent).toContain(why);
     showsNoSystemNumber();
     expect(submitButton().textContent).toBe("Post count");
     expect(document.getElementById(reason)).toBeNull();

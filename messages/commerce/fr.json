@@ -2440,6 +2440,7 @@
           "checking": "Vérification des inventaires en cours…",
           "inRound": "Dans le comptage ouvert « {scope} » : comptez-les là-bas",
           "openRound": "Ouvrir ce comptage",
+          "unchecked": "Impossible de vérifier les inventaires en cours : les quantités en stock sont masquées.",
           "stale": "Le stock a changé pendant le comptage. Utilisez le nouveau solde ci-dessus, puis validez.",
           "failed": "Impossible de valider le comptage. Vérifiez les nombres et réessayez.",
           "reason": "Pourquoi cet écart ?",

@@ -2440,6 +2440,7 @@
           "checking": "Checking open counts…",
           "inRound": "In the open count “{scope}”: count them there",
           "openRound": "Open that count",
+          "unchecked": "Couldn't check open counts, so stock numbers are hidden.",
           "stale": "Stock changed while you counted. Use the new balance above, then post.",
           "failed": "Couldn't post the count. Check the numbers and try again.",
           "reason": "Why is it different?",

@@ -2440,6 +2440,7 @@
           "checking": "Controllo dei conteggi aperti…",
           "inRound": "Nel conteggio aperto “{scope}”: contali lì",
           "openRound": "Apri quel conteggio",
+          "unchecked": "Impossibile controllare i conteggi aperti: le giacenze sono nascoste.",
           "stale": "Lo stock è cambiato mentre contavi. Usa il nuovo saldo qui sopra, poi registra.",
           "failed": "Impossibile registrare il conteggio. Controlla i numeri e riprova.",
           "reason": "Perché è diverso?",

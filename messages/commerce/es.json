@@ -2440,6 +2440,7 @@
           "checking": "Comprobando los recuentos abiertos…",
           "inRound": "En el conteo abierto «{scope}»: cuéntalos allí",
           "openRound": "Abrir ese conteo",
+          "unchecked": "No se pudieron comprobar los recuentos abiertos, así que las cifras de stock están ocultas.",
           "stale": "El stock cambió mientras contabas. Usa el nuevo saldo de arriba y registra.",
           "failed": "No se pudo registrar el conteo. Revisa los números e inténtalo de nuevo.",
           "reason": "¿Por qué hay diferencia?",
