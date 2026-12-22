@@ -966,6 +966,31 @@ describe("a slow or failed load", () => {
     vi.mocked(console.error).mockRestore();
   });
 
+  it("loads as far as before after a retry, so the rows below the first page don't stay stale", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mock.status = "CanLoadMore";
+    const lines = Array.from({ length: 50 }, (_, index) => line(`Item ${index}`));
+    await showSheet(header(), lines);
+    const answer = async (rows: () => CountLine[]) => {
+      mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), rows);
+      await render(createElement(CountSheet, { sessionId }));
+    };
+    await answer(() => { throw new Error("Server Error"); });
+    // The retry starts the list again with one page.
+    const first = lines.slice(0, 25);
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => first);
+    mock.loadMore.mockClear();
+    await click(button("Retry")!);
+    expect(mock.loadMore).toHaveBeenCalledWith(25);
+    mock.loadMore.mockClear();
+    await answer(() => lines);
+    // Caught up: a list that gets shorter later (a line leaving a filter) asks for nothing.
+    const shorter = lines.slice(0, 49);
+    await answer(() => shorter);
+    expect(mock.loadMore).not.toHaveBeenCalled();
+    vi.mocked(console.error).mockRestore();
+  });
+
   it("says a first page failed instead of loading for ever", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await showSheet(header(), []);
