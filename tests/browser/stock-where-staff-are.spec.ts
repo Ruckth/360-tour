@@ -86,6 +86,18 @@ test("Search finds an item with its units, and opens Balances on it", async ({ p
   await expect(page.locator("main").getByText("Aloe vera gel").first()).toBeVisible();
 });
 
+for (const width of [390, 1280]) {
+  test(`Search never cuts off an item's size (${width} px wide)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, "/admin/today", "lead");
+    if (width < 768) await page.getByRole("button", { name: "Menu", exact: true }).tap();
+    await page.getByRole("searchbox").fill("sunscreen");
+    const names = page.getByRole("region", { name: "Stock" }).getByText(/sunscreen.* · /i);
+    await expect(names.first()).toContainText(/ml$/);
+    for (const name of await names.all()) expect(await name.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
 test("Needs recount at Checkout counts that item, for a person who may count", async ({ page }) => {
   await open(page, "/admin/checkout", "receiver");
   await page.getByRole("searchbox", { name: "Find a product" }).fill("sunscreen");

@@ -45,7 +45,7 @@ function ItemList({ items, onOpen }: { items: Item[]; onOpen: () => void }) {
         >
           <Package aria-hidden="true" className="size-4 shrink-0" />
           <span className="grid min-w-0 flex-1">
-            <span className="truncate">{item.label ? `${item.productName} · ${item.label}` : item.productName}</span>
+            <span className="wrap-anywhere">{item.label ? `${item.productName} · ${item.label}` : item.productName}</span>
             <span className="text-xs text-sidebar-foreground/70">
               {t("onHand", { count: item.onHand })}{item.onOrder > 0 ? ` · ${t("onOrder", { count: item.onOrder })}` : ""}
             </span>
