@@ -14,6 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
+import { BulkReasonCard, BulkReasonResult, BulkReasonSheet, ReasonChip, useBulkReasons } from "./CountBulkReasons";
 import type { CountHeader } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import { approveBlock, nettingItems, reasonsFor, type CountReview, type CountReviewLine } from "./count-review";
@@ -22,15 +23,17 @@ import { ApproveSheet, SalesSheet, SendBackSheet } from "./CountReviewSheets";
 import { CancelCountSheet } from "./CountSheetParts";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 import { STOCK_TABLE } from "./stock-table";
+import { useLoadAhead } from "./use-load-ahead";
+import { useSteadyOrder } from "./use-steady-order";
 
 type LineId = Id<"stockCountLines">;
-type Sheet = "sendBack" | "approve" | "sales" | "cancel" | null;
+type Sheet = "sendBack" | "reasons" | "approve" | "sales" | "cancel" | null;
 const NONE: ReadonlySet<LineId> = new Set();
 
 /**
  * Stock › Counts › one round, for a lead or the owner once it is sent: the units summary, the changed lines with
- * their system numbers, reasons, ticks to send lines back, the approver's state and the confirm step; then posting
- * progress (Retry when it stopped). Counters never reach this page: system numbers come only from countReview.
+ * their system numbers, reasons (one for many lines, or line by line), ticks to give lines a reason or send them
+ * back, the approver's state and the confirm step; then posting progress (Retry when it stopped). Counters never reach this page: system numbers come only from countReview.
  */
 export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader;
@@ -47,6 +50,25 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   const [sheet, setSheet] = useState<Sheet>(null);
   // After a send-back or approval, focus moves to the recount or posting status that follows.
   const [acted, setActed] = useState(false);
+  const phase = `${review.data?.state}:${header.recountRound}`;
+  // A line given a reason moves in the server's order; on screen it stays where it is.
+  const rows = useSteadyOrder(lines.results, phase);
+  const allLoaded = lines.status === "Exhausted";
+  const ticked = review.data?.permissions.canSendBack && picked.phase === phase ? picked.ids : NONE;
+  const tickedRows = rows.filter((line) => ticked.has(line._id));
+  const tick = (lineIds: LineId[], on: boolean) => setPicked((current) => {
+    const next = new Set(current.phase === phase ? current.ids : NONE);
+    for (const lineId of lineIds) {
+      if (on) next.add(lineId);
+      else next.delete(lineId);
+    }
+    return { phase, ids: next };
+  });
+  const bulk = useBulkReasons({ branchId, sessionId, rows, complete: allLoaded, selected: tickedRows, onSaved: (lineIds) => tick(lineIds, false) });
+  const bulkResult = useRef<HTMLParagraphElement>(null);
+  const reasonButton = useRef<HTMLButtonElement>(null);
+  const loadMore = () => lines.loadMore(STOCK_PAGE_SIZE);
+  const strip = useLoadAhead({ ready: lines.status === "CanLoadMore", loaded: rows.length, rows: rows.length, load: loadMore });
 
   const heading = (
     <RoundHeading
@@ -63,23 +85,11 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   if (review.status === "error") return <div className="grid gap-5">{heading}<Callout tone="danger" role="alert">{countError(t, review.error).text}</Callout>{cancel}</div>;
 
   const data = review.data;
-  const rows = lines.results;
   const open = data.state === "review";
-  const phase = `${data.state}:${header.recountRound}`;
-  const ticked = data.permissions.canSendBack && picked.phase === phase ? picked.ids : NONE;
-  const tickedRows = rows.filter((line) => ticked.has(line._id));
   const block = approveBlock(data, tickedRows.length);
-  const netting = nettingItems(rows, lines.status === "Exhausted");
+  const netting = nettingItems(rows, allLoaded);
   const belowZero = data.totals.belowZero;
   const negative = open && belowZero.lines > belowZeroSeen ? rows.filter((line) => line.negativeAfterPosting) : [];
-  const tick = (lineIds: LineId[], on: boolean) => setPicked((current) => {
-    const next = new Set(current.phase === phase ? current.ids : NONE);
-    for (const lineId of lineIds) {
-      if (on) next.add(lineId);
-      else next.delete(lineId);
-    }
-    return { phase, ids: next };
-  });
 
   return (
     <div className="grid gap-5" data-testid="count-review">
@@ -103,8 +113,13 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
           <h3 id="count-review-lines" className="text-sm font-semibold">{t("review.table")}</h3>
           <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sales")}>{t("review.salesLink")}</Button>
         </div>
+        {/* A round with one changed line has its reasons in the row. */}
+        {data.permissions.canSetReasons && data.totals.missingReasons > 0 && (rows.length > 1 || !allLoaded) && bulk.lines.length ? (
+          <BulkReasonCard t={t} bulk={bulk} selected={tickedRows.length} missing={data.totals.missingReasons} />
+        ) : null}
+        {data.permissions.canSetReasons ? <BulkReasonResult t={t} bulk={bulk} focusRef={bulkResult} /> : null}
         <Card className="overflow-hidden">
-          {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("review.loading")} rows={4} /> : rows.length === 0 && lines.status === "Exhausted" ? (
+          {rows.length === 0 && !allLoaded ? <SkeletonRows label={t("review.loading")} rows={4} /> : rows.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("review.noChanges")}</p>
           ) : (
             <ReviewTable
@@ -114,9 +129,9 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
           )}
         </Card>
         {lines.status === "CanLoadMore" || lines.status === "LoadingMore" ? (
-          <Button type="button" variant="outline" className="min-h-11 justify-self-center" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
-            {t("review.loadMore")}
-          </Button>
+          <div ref={strip} className="flex justify-center">
+            <Button type="button" variant="outline" className="min-h-11" disabled={lines.status === "LoadingMore"} onClick={loadMore}>{t("review.loadMore")}</Button>
+          </div>
         ) : null}
       </section>
 
@@ -125,11 +140,17 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <BlockText t={t} block={block} />
             {data.permissions.canSendBack && tickedRows.length ? (
-              <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sendBack")}>
-                {t("review.sendBack", { count: tickedRows.length })}
-              </Button>
+              <>
+                {data.permissions.canSetReasons ? (
+                  <Button ref={reasonButton} type="button" className="min-h-11" onClick={() => setSheet("reasons")}>{t("review.bulkOpen")}</Button>
+                ) : null}
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sendBack")}>
+                  {t("review.sendBack", { count: tickedRows.length })}
+                </Button>
+              </>
             ) : null}
-            <Button type="button" className="min-h-11" disabled={block !== null} onClick={() => setSheet("approve")}>
+            {/* Waits while lines are selected; on a phone it leaves the room to what can be done with them. */}
+            <Button type="button" className={cn("min-h-11", tickedRows.length > 0 && "max-sm:hidden")} disabled={block !== null} onClick={() => setSheet("approve")}>
               {data.approval.status === "confirmSelfApproval" ? t("review.approveSelf") : t("review.approve")}
             </Button>
           </div>
@@ -140,6 +161,12 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
         <SendBackSheet
           t={t} branchId={branchId} branchName={branchName} header={header} review={data} lines={tickedRows}
           onClose={(sent) => { setSheet(null); if (sent) { setPicked({ phase, ids: NONE }); setActed(true); } }}
+        />
+      ) : null}
+      {sheet === "reasons" && tickedRows.length ? (
+        <BulkReasonSheet
+          t={t} bulk={bulk} onClose={() => setSheet(null)}
+          onCloseAutoFocus={(event) => { if (!reasonButton.current) { event.preventDefault(); bulkResult.current?.focus({ preventScroll: true }); } }}
         />
       ) : null}
       {sheet === "approve" ? (
@@ -257,7 +284,7 @@ function ReviewTable({ t, branchId, sessionId, review, rows, ticked, netting, on
     <table className={STOCK_TABLE.table}>
       <thead className={STOCK_TABLE.head}>
         <tr>
-          {canTick ? <th scope="col" className={cn(STOCK_TABLE.th, "w-12")}><span className="sr-only">{t("review.colRecount")}</span></th> : null}
+          {canTick ? <th scope="col" className={cn(STOCK_TABLE.th, "w-12")}><span className="sr-only">{t("review.colSelect")}</span></th> : null}
           <th scope="col" className={STOCK_TABLE.th}>{t("review.colItem")}</th>
           <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>{t("review.colSystem")}</th>
           <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>{t("review.colCounted")}</th>
@@ -279,10 +306,10 @@ function ReviewTable({ t, branchId, sessionId, review, rows, ticked, netting, on
                       type="checkbox"
                       className="size-5 accent-primary"
                       checked={ticked.has(line._id)}
-                      aria-label={t("review.pick", { name })}
+                      aria-label={t("review.select", { name })}
                       onChange={(event) => onTick(line._id, event.target.checked)}
                     />
-                    <span className="lg:sr-only">{t("review.colRecount")}</span>
+                    <span className="lg:sr-only">{t("review.colSelect")}</span>
                   </label>
                 </td>
               ) : null}
@@ -375,20 +402,7 @@ function ReasonPicker({ t, branchId, sessionId, line, name }: {
         {reasonsFor(line.diff).map((reason) => {
           const pressed = reason === "other" ? showOther : line.reasonCode === reason && !choosingOther;
           return (
-            <button
-              key={reason}
-              type="button"
-              data-reason={reason}
-              aria-pressed={pressed}
-              disabled={busy}
-              onClick={() => pick(reason)}
-              className={cn(
-                "min-h-11 shrink-0 rounded-full border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 lg:min-h-9",
-                pressed ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted",
-              )}
-            >
-              {t(`reasons.${reason}`)}
-            </button>
+            <ReasonChip key={reason} t={t} reason={reason} aria-pressed={pressed} disabled={busy} onClick={() => pick(reason)} />
           );
         })}
       </div>
