@@ -588,8 +588,8 @@ describe('Ask AI cards: undo', () => {
     // A payload's own shorter time limit closes with its own reason; one closed from the moment it ran means no undo.
     expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! + 10 } }, { mine: true, isOwner: true }, view.resolvedAt! + 10)).toEqual({ ok: false, reason: 'window_closed' });
     expect(undoEligibility({ ...view, undo: { until: view.resolvedAt! } }, { mine: true, isOwner: true }, view.resolvedAt! + 1)).toEqual({ ok: false, reason: 'irreversible' });
-    // A task's own longer limit replaces the 30 days: open up to it, closed from it.
-    const far = { ...view, undo: { until: view.resolvedAt! + 2 * UNDO_WINDOW_MS } };
+    // A cost method change's own longer limit replaces the 30 days: open up to it, closed from it with window_passed.
+    const far = { ...view, undo: { type: 'costMethodChange' as const, until: view.resolvedAt! + 2 * UNDO_WINDOW_MS } };
     expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + UNDO_WINDOW_MS + 1)).toEqual({ ok: true });
     expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + 2 * UNDO_WINDOW_MS - 1)).toEqual({ ok: true });
     expect(undoEligibility(far, { mine: true, isOwner: true }, view.resolvedAt! + 2 * UNDO_WINDOW_MS)).toEqual({ ok: false, reason: 'window_passed' });

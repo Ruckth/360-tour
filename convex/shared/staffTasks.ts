@@ -149,14 +149,14 @@ export function shownStatus(change: StatusFields, chain: Pick<UndoChain, 'latest
 export type UndoRefusal = 'not_allowed' | 'not_done' | 'already_undone' | 'irreversible' | 'window_passed' | 'window_closed' | 'changed_since';
 
 /** What the rule needs from a change: its status fields, when it ran, and whether (until when) it can be reversed. */
-type UndoSubject = StatusFields & { resolvedAt?: number; undo?: { until?: number } | null };
+type UndoSubject = StatusFields & { resolvedAt?: number; undo?: { type?: string; until?: number } | null };
 /** Who is asking: whether they made the change, and whether they are an owner. */
 type UndoViewer = { mine: boolean; isOwner: boolean };
 
 /**
  * By the person who made the change or any owner; within the window (30 days, or the task's own `undo.until` when it
- * sets one); only once; never for irreversible tasks. A payload whose time limit is no later than the change itself
- * has no undo at all (an undo that archived its record leaves its redo so: archived is final).
+ * sets one); only once; never for irreversible tasks. A `fields` payload whose time limit is no later than the change
+ * itself has no undo at all (an undo that archived its record leaves its redo so: archived is final).
  * The browser runs it on a change view with its own clock; the server enforces it again on undo and Confirm.
  */
 export function undoEligibility(change: UndoSubject, viewer: UndoViewer, now: number): { ok: true } | { ok: false; reason: UndoRefusal } {
@@ -164,10 +164,12 @@ export function undoEligibility(change: UndoSubject, viewer: UndoViewer, now: nu
   const status = effectiveStatus(change, now);
   if (status === 'undone') return { ok: false, reason: 'already_undone' };
   if (status !== 'confirmed' || change.resolvedAt === undefined) return { ok: false, reason: 'not_done' };
-  if (!change.undo || (change.undo.until !== undefined && change.undo.until <= change.resolvedAt)) return { ok: false, reason: 'irreversible' };
-  // A task's own limit replaces the 30-day window: shorter (e.g. 10 min) says window_closed, longer (e.g. cost method change) says window_passed.
+  if (!change.undo) return { ok: false, reason: 'irreversible' };
+  const isCostMethod = change.undo.type === 'costMethodChange';
+  if (!isCostMethod && change.undo.until !== undefined && change.undo.until <= change.resolvedAt) return { ok: false, reason: 'irreversible' };
+  // A task's own limit replaces the 30-day window: shorter marketing limits say window_closed, cost-method limits say window_passed.
   if (change.undo.until !== undefined) {
-    if (now >= change.undo.until) return { ok: false, reason: change.undo.until - change.resolvedAt < UNDO_WINDOW_MS ? 'window_closed' : 'window_passed' };
+    if (now >= change.undo.until) return { ok: false, reason: isCostMethod ? 'window_passed' : 'window_closed' };
     return { ok: true };
   }
   if (now - change.resolvedAt > UNDO_WINDOW_MS) return { ok: false, reason: 'window_passed' };
