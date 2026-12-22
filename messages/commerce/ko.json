@@ -2167,7 +2167,7 @@
         "takeOut": "{count, number}개 빼기",
         "takeOutBelowZero": "{count, number}개 빼고 0 미만으로 기록",
         "belowZeroConfirm": "선반을 세었습니다. 0 미만으로 기록하고 나중에 다시 셉니다.",
-        "correctedMeanwhile": "양식을 열어 둔 사이에 이 이동이 전부 정정되었습니다. 여기에 입력한 내용은 반영되지 않았습니다.",
+        "correctedMeanwhile": "양식을 열어 둔 사이에 이 이동이 전부 정정되었습니다. 다른 것을 반영하기 전에 정정 내역을 확인하세요.",
         "staffPlaceholder": "이름이나 이메일의 일부",
         "looking": "이전 재고 이동을 찾는 중",
         "notYet": "최근 재고 이동에는 아직 일치하는 항목이 없습니다.",

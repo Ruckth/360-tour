@@ -157,7 +157,7 @@ describe("Activity", () => {
     mock.queries.set(nameOf(stock.getMovement), detail({ canCorrect: false, reversibleQuantity: 0 }));
     await show([row({ reversibleQuantity: undefined })]);
     expect(document.querySelector("#corr-qty")).toBeNull();
-    expect(text()).toContain("This movement was corrected in full while the form was open. Nothing typed here was posted.");
+    expect(text()).toContain("This movement was corrected in full while the form was open. Check its corrections before posting anything else.");
     expect(text()).toContain("Already corrected in full.");
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(mutation(stock.postCorrection)).not.toHaveBeenCalled();

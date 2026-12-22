@@ -2167,7 +2167,7 @@
         "takeOut": "Togli {count, number} dallo stock",
         "takeOutBelowZero": "Togli {count, number}, vai sotto zero",
         "belowZeroConfirm": "Ho contato lo scaffale. Registra sotto zero e riconta più tardi.",
-        "correctedMeanwhile": "Questo movimento è stato corretto per intero mentre il modulo era aperto. Nulla di quanto scritto qui è stato registrato.",
+        "correctedMeanwhile": "Questo movimento è stato corretto per intero mentre il modulo era aperto. Controlla le sue correzioni prima di registrare altro.",
         "staffPlaceholder": "Parte di un nome o di un’email",
         "looking": "Ricerca nei movimenti precedenti",
         "notYet": "Ancora nessun risultato nei movimenti più recenti.",

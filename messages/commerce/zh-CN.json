@@ -2167,7 +2167,7 @@
         "takeOut": "从库存扣除 {count, number}",
         "takeOutBelowZero": "扣除 {count, number}，库存低于零",
         "belowZeroConfirm": "我已清点货架。先按低于零入账，稍后重新盘点。",
-        "correctedMeanwhile": "表单打开期间，这条变动已被全部更正。此处填写的内容没有记账。",
+        "correctedMeanwhile": "表单打开期间，这条变动已被全部更正。记其他账之前，请先查看它的更正记录。",
         "staffPlaceholder": "姓名或邮箱的一部分",
         "looking": "正在查找更早的库存变动",
         "notYet": "最近的库存变动中暂无匹配。",

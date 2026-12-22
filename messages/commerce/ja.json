@@ -2167,7 +2167,7 @@
         "takeOut": "{count, number}個を在庫から減らす",
         "takeOutBelowZero": "{count, number}個減らしてマイナスにする",
         "belowZeroConfirm": "棚を数えました。マイナスで記録し、後で数え直します。",
-        "correctedMeanwhile": "フォームを開いている間に、この移動はすべて訂正されました。ここに入力した内容は登録されていません。",
+        "correctedMeanwhile": "フォームを開いている間に、この移動はすべて訂正されました。ほかに登録する前に、訂正の内容を確認してください。",
         "staffPlaceholder": "名前やメールの一部",
         "looking": "過去の入出庫を検索しています",
         "notYet": "新しい入出庫にはまだ一致するものがありません。",

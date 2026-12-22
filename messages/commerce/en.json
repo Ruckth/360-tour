@@ -2167,7 +2167,7 @@
         "takeOut": "Take out {count, number}",
         "takeOutBelowZero": "Take out {count, number}, go below zero",
         "belowZeroConfirm": "I counted the shelf. Post below zero and recount later.",
-        "correctedMeanwhile": "This movement was corrected in full while the form was open. Nothing typed here was posted.",
+        "correctedMeanwhile": "This movement was corrected in full while the form was open. Check its corrections before posting anything else.",
         "staffPlaceholder": "Part of a name or email",
         "looking": "Looking through older movements",
         "notYet": "No matches in the newest movements yet.",
