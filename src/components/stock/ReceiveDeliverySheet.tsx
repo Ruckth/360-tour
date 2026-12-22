@@ -2,7 +2,7 @@ import { useMutation, usePaginatedQuery, useQueries, useQuery, type RequestForQu
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useMemo, useState, type FormEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import {
   Callout,
@@ -759,6 +759,59 @@ export function ReceiveDeliverySheet({
     setConfirmBypassOpenOrders(false);
   }
 
+  /** The order moved: compares each line's pinned due with the new revision, keeps typed values and flags any that now exceed it. */
+  function reviewOrder() {
+    if (!orderDetail) return;
+    // A line added since had none due before, so it is listed too.
+    refillSheetNumbers();
+    const pinned = reviewedOrder?.dueByLine ?? {};
+    const changes = orderDetail.lines
+      .filter((line) => (pinned[line._id] ?? 0) !== line.due)
+      .map((line) => ({
+        lineId: line._id, label: `${line.item.productName} · ${line.item.variantLabel}`, before: pinned[line._id] ?? 0, after: line.due,
+      }));
+    const errors: PoLineFieldErrors = {};
+    let firstExceeding: string | undefined;
+    for (const change of changes) {
+      const line = orderDetail.lines.find((row) => row._id === change.lineId)!;
+      const typed = sheetNumbered.has(line._id) ? 0 : acceptedUnits(line);
+      if (typed > change.after) {
+        const after = formatPackQuantity(change.after, line);
+        errors[change.lineId] = { accepted: `Due changed ${formatPackQuantity(change.before, line)} → ${after}. Enter ${after} or less, or hold the excess.` };
+        firstExceeding ??= `po-acc-${change.lineId}`;
+      }
+    }
+    setDueChanges(changes);
+    setReviewedOrder({
+      orderId: orderDetail.order._id,
+      issuedRevision: orderDetail.order.issuedRevision,
+      revision: orderDetail.order.revision,
+      dueByLine: Object.fromEntries(orderDetail.lines.map((line) => [line._id, line.due])),
+    });
+    setError("");
+    setPoLineErrors(errors);
+    if (firstExceeding) {
+      const id = firstExceeding;
+      requestAnimationFrame(() => document.getElementById(id)?.focus());
+    }
+  }
+
+  // What runs once an unanswered post is settled reads the sheet as it is by then.
+  const latest = useRef({ reviewOrder, dueQuantities });
+  useLayoutEffect(() => { latest.current = { reviewOrder, dueQuantities }; });
+
+  /**
+   * For every control that rewrites the entry by itself. A post with no answer may be in stock already, and posting
+   * what the control leaves would be a second receipt: it goes again as it was sent first. If it posted, the sheet
+   * finishes there; with still no answer it stays as it is; only once the server turned it down does the control act.
+   */
+  async function rewrite(change: () => void) {
+    if (saving) return;
+    if (!posting.unanswered) return change();
+    setError("");
+    if ((await posting.settle()) === "refused") change();
+  }
+
   const scan = useReceiveScan({
     branchId,
     mode,
@@ -861,7 +914,7 @@ export function ReceiveDeliverySheet({
               value={mode}
               onChange={(next) => {
                 scan.drop();
-                changeMode(next);
+                void rewrite(() => changeMode(next));
               }}
               options={[
                 { value: "po", label: "Receive against an open order", hint: "Links receipt and updates On order" },
@@ -908,46 +961,11 @@ export function ReceiveDeliverySheet({
               trackedVariantIds={trackedVariantIds}
               poLineErrors={poLineErrors}
               eligibleHoldsByLine={eligibleHoldsByLine}
-              onSelectOrder={(orderId) => { scan.drop(); switchToMatchedOrder(orderId); }}
-              onAcceptStaleOrder={() => {
-                if (!orderDetail) return;
-                // Compare each line's pinned due with the new revision; keep typed values and flag any that now exceed it.
-                // A line added since had none due before, so it is listed too.
-                refillSheetNumbers();
-                const pinned = reviewedOrder?.dueByLine ?? {};
-                const changes = orderDetail.lines
-                  .filter((line) => (pinned[line._id] ?? 0) !== line.due)
-                  .map((line) => ({
-                    lineId: line._id, label: `${line.item.productName} · ${line.item.variantLabel}`, before: pinned[line._id] ?? 0, after: line.due,
-                  }));
-                const errors: PoLineFieldErrors = {};
-                let firstExceeding: string | undefined;
-                for (const change of changes) {
-                  const line = orderDetail.lines.find((row) => row._id === change.lineId)!;
-                  const typed = sheetNumbered.has(line._id) ? 0 : acceptedUnits(line);
-                  if (typed > change.after) {
-                    const after = formatPackQuantity(change.after, line);
-                    errors[change.lineId] = { accepted: `Due changed ${formatPackQuantity(change.before, line)} → ${after}. Enter ${after} or less, or hold the excess.` };
-                    firstExceeding ??= `po-acc-${change.lineId}`;
-                  }
-                }
-                setDueChanges(changes);
-                setReviewedOrder({
-                  orderId: orderDetail.order._id,
-                  issuedRevision: orderDetail.order.issuedRevision,
-                  revision: orderDetail.order.revision,
-                  dueByLine: Object.fromEntries(orderDetail.lines.map((line) => [line._id, line.due])),
-                });
-                setError("");
-                setPoLineErrors(errors);
-                if (firstExceeding) {
-                  const id = firstExceeding;
-                  requestAnimationFrame(() => document.getElementById(id)?.focus());
-                }
-              }}
+              onSelectOrder={(orderId) => { scan.drop(); void rewrite(() => switchToMatchedOrder(orderId)); }}
+              onAcceptStaleOrder={() => void rewrite(() => latest.current.reviewOrder())}
               filledIn={filledIn !== null}
-              onReceiveAllRemaining={() => setAccepted(dueQuantities())}
-              onClearAll={() => setAccepted({})}
+              onReceiveAllRemaining={() => void rewrite(() => setAccepted(latest.current.dueQuantities()))}
+              onClearAll={() => void rewrite(() => setAccepted({}))}
               onAcceptedChange={(lineId, patch) => {
                 setSheetNumbered((curr) => new Set([...curr].filter((id) => id !== lineId)));
                 setAcceptedByLine((curr) => ({ ...curr, [lineId]: { ...(curr[lineId] ?? BLANK), ...patch } }));
@@ -1006,7 +1024,7 @@ export function ReceiveDeliverySheet({
                 setLotExpiryByKey((curr) => ({ ...curr, [variantId]: val }));
                 setDirectLineErrors((curr) => curr[variantId]?.lotExpiry ? { ...curr, [variantId]: { ...curr[variantId], lotExpiry: undefined } } : curr);
               }}
-              onSwitchToOrder={(orderId) => { scan.drop(); switchToMatchedOrder(orderId); }}
+              onSwitchToOrder={(orderId) => { scan.drop(); void rewrite(() => switchToMatchedOrder(orderId)); }}
               onConfirmBypassChange={(checked) => { setConfirmBypassOpenOrders(checked); }}
             />
           )}

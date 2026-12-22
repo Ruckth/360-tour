@@ -245,6 +245,11 @@ export function parseStockError(error: unknown, fallback: string): { message: st
 /** With a code the server refused it, so nothing posted. Without one there was no answer, and it may have. */
 export const refusedByServer = (cause: unknown) => Boolean(parseStockError(cause, "").payload?.code);
 
+/** Codes a caller is turned away with before the server looks at the operation key. */
+const DOOR_REFUSALS = new Set(["MAINTENANCE", "not_authenticated", "not_authorized", "STOCK_FORBIDDEN"]);
+/** Such a refusal of a resend says nothing about whether the first try posted. */
+export const refusedAtTheDoor = (cause: unknown) => DOOR_REFUSALS.has(String(parseStockError(cause, "").payload?.code));
+
 export const REQUEST_STATUS_META: Record<PurchaseRequestStatus, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },
   awaiting_approval: { label: "Awaiting approval", tone: "warning" },
