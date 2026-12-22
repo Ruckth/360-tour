@@ -1063,9 +1063,6 @@ describe("on to the next box", () => {
       if (how === "next") expect(button("Loading…")!.getAttribute("aria-disabled")).toBe("true");
       await showSheet(header(), [...lines, line("Towel")]);
       expect(document.activeElement).toBe(box("Towel"));
-      // The box left behind takes a digit again only once it is tapped.
-      expect(last.readOnly).toBe(true);
-      await click(last);
       expect(last.readOnly).toBe(false);
       expect(last.value).toBe("12");
       expect(notice()).toBe("");
@@ -1123,14 +1120,24 @@ describe("on to the next box", () => {
    * After 12 and Next with the page held: what happens, in order. Then what each box shows, where the focus is, and
    * every count that was sent. "7" is a key on whatever has the focus.
    */
-  type Step = "page" | "7" | "tap" | "scroll" | "other" | "focusBack" | "fail" | "retry" | "removed" | "recounted";
+  type Step = "page" | "7" | "tap" | "scroll" | "other" | "focusBack" | "nextAbove" | "button" | "done" | "appAway" | "appBack"
+    | "fail" | "retry" | "removed" | "recounted";
   it.each<[string, Step[], { left: string | null; first: string; next: string; focus: "left" | "first" | "next" | "none"; sent: number[] }]>([
     ["the page, then a digit", ["page", "7"], { left: "12", first: "", next: "7", focus: "next", sent: [12, 7] }],
     ["a key while locked, the page, a key", ["7", "page", "7"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
     ["a scroll from the box, the page, a digit", ["scroll", "page", "7"], { left: "12", first: "", next: "7", focus: "next", sent: [12, 7] }],
     ["a tap back, the page, a digit", ["tap", "page", "7"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
     ["another box, the page, a digit", ["other", "page", "7"], { left: "12", first: "7", next: "", focus: "first", sent: [12, 7] }],
-    ["another box, the focus back without a tap, the page", ["other", "focusBack", "7", "page", "7"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
+    ["another box, Shift+Tab back, a digit, the page", ["other", "focusBack", "7", "page"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["Next from the item above back, a digit", ["other", "nextAbove", "7", "page"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["a button, back to the box, a digit", ["button", "focusBack", "7", "page"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["the keyboard's Done, back to the box, a digit, the page", ["done", "focusBack", "7", "page"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["the focus moves on, back by a tap, a digit", ["page", "tap", "7"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["the focus moves on, back by Shift+Tab, a digit", ["page", "focusBack", "7"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["the focus moves on, back by Next from above, a digit", ["page", "other", "nextAbove", "7"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["another app and back, a digit", ["appAway", "appBack", "7", "page"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
+    ["another app and back, the page, a digit", ["appAway", "appBack", "page", "7"], { left: "12", first: "", next: "7", focus: "next", sent: [12, 7] }],
+    ["another app, the page, back, a digit", ["appAway", "page", "appBack", "7"], { left: "12", first: "", next: "7", focus: "next", sent: [12, 7] }],
     ["another box, back with a tap, a digit, the page", ["other", "tap", "7", "page"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
     ["the page fails, Retry, then the page", ["fail", "retry", "page"], { left: "12", first: "", next: "", focus: "next", sent: [12] }],
     ["the page fails, a key, Retry, the page", ["fail", "7", "retry", "page", "7"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
@@ -1156,6 +1163,17 @@ describe("on to the next box", () => {
       else if (step === "scroll") await act(async () => { for (const type of ["pointerdown", "pointercancel"]) last.dispatchEvent(new Event(type, { bubbles: true })); });
       else if (step === "other") await act(async () => box("Shampoo").focus());
       else if (step === "focusBack") await act(async () => last.focus());
+      else if (step === "nextAbove") await click(button("Next")!);
+      else if (step === "button") await act(async () => button("Review and send")!.focus());
+      else if (step === "done") await act(async () => last.blur());
+      // As a phone leaving the app: the box hears a blur, the document has no focus, and the box stays the active one.
+      else if (step === "appAway") {
+        vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        await act(async () => { last.dispatchEvent(new FocusEvent("blur")); });
+      } else if (step === "appBack") {
+        vi.mocked(document.hasFocus).mockRestore();
+        await act(async () => { document.activeElement!.dispatchEvent(new FocusEvent("focus")); });
+      }
       else if (step === "fail") {
         mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => { throw new Error("Server Error"); });
         await render(createElement(CountSheet, { sessionId }));
@@ -1187,7 +1205,7 @@ describe("on to the next box", () => {
     expect(loadOutbox(sessionId, null)?.map((entry) => entry.text)).toEqual(["12"]);
   });
 
-  it("keeps the box locked where the phone won't move the focus by itself", async () => {
+  it("keeps the box locked where the phone won't move the focus by itself, for as long as it has it", async () => {
     const { lines, last } = await typeThenNext("LoadingMore", "enter");
     mock.status = "Exhausted";
     const all = [...lines, line("Towel")];
@@ -1201,8 +1219,6 @@ describe("on to the next box", () => {
     expect(last.value).toBe("12");
     expect(document.activeElement).toBe(last);
     await act(async () => box("Towel").focus());
-    expect(last.readOnly).toBe(true);
-    await click(last);
     expect(last.readOnly).toBe(false);
   });
 
@@ -1213,7 +1229,6 @@ describe("on to the next box", () => {
     await showSheet(header(), lines);
     expect(document.activeElement).not.toBe(last);
     expect(last.value).toBe("12");
-    await click(last);
     expect(last.readOnly).toBe(false);
   });
 

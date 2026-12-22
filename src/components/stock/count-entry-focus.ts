@@ -25,14 +25,9 @@ export function keepClearOf(box: HTMLInputElement, px: number) {
   box.scrollIntoView({ block: "nearest" });
 }
 
-/**
- * Read-only until the person taps the box: no key, paste or dictation changes it meanwhile, and the keyboard can stay
- * up. Only a click gives it back, as a finger that scrolls from the box starts with the same events as a tap.
- */
-export function lockUntilTapped(box: HTMLInputElement) {
-  if (box.readOnly) return;
-  box.readOnly = true;
-  box.addEventListener("click", () => { box.readOnly = false; }, { once: true });
+/** While read-only, no key, paste or dictation changes the box, and the keyboard can stay up. */
+export function lockBox(box: HTMLInputElement, locked: boolean) {
+  box.readOnly = locked;
 }
 
 /** A key that would have changed the count. Android's keyboard often names none. */

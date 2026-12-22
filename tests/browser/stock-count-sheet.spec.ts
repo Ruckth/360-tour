@@ -326,7 +326,7 @@ test("Next and Enter past the last loaded item never put a digit on the item lef
   await expect(next).toHaveValue("");
   await page.getByTestId("count-next-bar").getByRole("button", { name: "Next" }).tap();
   await expect(next).toBeFocused();
-  await expect(last).toHaveJSProperty("readOnly", true);
+  await expect(last).toHaveJSProperty("readOnly", false);
   await expect.poll(() => quantities).toEqual([12]);
 });
 
@@ -347,6 +347,42 @@ test("a finger that scrolls from the box left behind doesn't give it back", asyn
   await expect(last).toHaveValue("12");
   await expect(next).toHaveValue("7");
   await expect.poll(() => quantities).toEqual([12, 7]);
+});
+
+test("once the focus has moved on, every way back to the box takes a digit", async ({ page }) => {
+  test.setTimeout(150_000);
+  const { last, next, quantities, release } = await nextOnHeldPage(page);
+  release("pass");
+  await expect(next).toBeFocused({ timeout: 20_000 });
+  await expect(last).toHaveJSProperty("readOnly", false);
+  // A digit goes in at the caret: to the end of what is there first (End does nothing in a box on a Mac).
+  const toEnd = async () => { for (let i = 0; i < 4; i += 1) await page.keyboard.press("ArrowRight"); };
+
+  await last.tap();
+  await toEnd();
+  await page.keyboard.type("7");
+  await expect(last).toHaveValue("127");
+  await expect.poll(() => quantities.at(-1)).toBe(127);
+
+  await next.tap();
+  for (let tabs = 0; tabs < 6 && !await last.evaluate((box) => box === document.activeElement); tabs += 1) await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  await toEnd();
+  await page.keyboard.type("0");
+  await expect(last).toHaveValue("1270");
+  await expect.poll(() => quantities.at(-1)).toBe(1270);
+
+  const boxes = page.locator("input[data-count-entry]");
+  const above = boxes.nth(await last.evaluate((box) => [...document.querySelectorAll("input[data-count-entry]")].indexOf(box) - 1));
+  await above.tap();
+  await page.getByTestId("count-next-bar").getByRole("button", { name: "Next" }).tap();
+  await expect(last).toBeFocused();
+  // Next selects what is there, so a digit types over it, as anywhere else.
+  await page.keyboard.type("4");
+  await expect(last).toHaveValue("4");
+  await expect.poll(() => quantities.at(-1)).toBe(4);
+  expect(quantities[0]).toBe(12);
+  await expect(next).toHaveValue("");
 });
 
 for (const by of ["a tap", "the keyboard"] as const) {
