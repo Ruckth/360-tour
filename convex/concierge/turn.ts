@@ -3,7 +3,12 @@ import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon, rememberDirec
 import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, proposalReply, replyLocale, toolFailureReply } from '../shared/conciergeCopy';
 import { confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
 import { InvalidAiResponseError, type ChatMessage, type LlmResponse, type ToolDef } from './llm';
+import type { Lookup } from './lookups';
 import { toolError } from './tools/validation';
+
+/** Reads with no side effects: neighbouring ones in a batch run together. Everything else keeps its turn. */
+const PARALLEL_READS = new Set(['check_availability', 'find_available_villas', 'calculate_price', 'get_property_details', 'list_properties', 'list_services', 'list_stay_add_ons', 'search_business_facts', 'preview_coupon', 'get_my_bookings']);
+const succeeded = (result: string) => { const value = JSON.parse(result) as { error?: unknown; ok?: unknown }; return !value.error && value.ok !== false; };
 
 type TurnOptions = {
   message: string;
@@ -14,6 +19,8 @@ type TurnOptions = {
   onTool?: (trace: { name: string; args: Record<string, unknown>; result: string }) => void | Promise<void>;
   invalidateProposal?: (name: string, invocationKey: string) => Promise<void>;
   deadlineAt: number;
+  /** Read calls made before the first model request (see ./lookups). A failed one is dropped: the model then looks for itself. */
+  lookups?: Lookup[];
   /** Optional metrics sink. Records each model request (ms) and each tool (name, ms, ok). */
   metrics?: {
     recordModelRequest?: (ms: number) => void;
@@ -30,7 +37,7 @@ function preparationTarget(name: string, args: unknown): string {
     : JSON.stringify([name, String(serviceSlug ?? '').trim(), String(guestName ?? '').trim().toLowerCase()]);
 }
 
-/** Bounded model/tool orchestration; writes stay sequential and are never retried here. */
+/** Bounded model/tool orchestration; writes stay sequential and are never retried here, neighbouring reads run together. */
 export async function runConciergeTurn(options: TurnOptions): Promise<{ content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string }> {
   const { messages, tools, message } = options;
   const allowed = new Set(tools.map(tool => tool.function.name));
@@ -55,7 +62,27 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       options.metrics?.recordModelRequest?.(Date.now() - startedAt);
     }
   };
+  /** Runs the look-ups together and hands them over as calls already answered. */
+  const lookUpFirst = async (lookups: Lookup[]) => {
+    const done = await Promise.all(lookups.filter(({ name }) => allowed.has(name)).map(async ({ name, args }, index) => {
+      const startedAt = Date.now();
+      const result = await options.execute(name, args, JSON.stringify([0, `lookup-${index + 1}`])).catch(() => null);
+      const ok = result !== null && succeeded(result);
+      options.metrics?.recordTool?.(name, Date.now() - startedAt, ok);
+      return ok ? { name, args, result: result! } : null;
+    }));
+    const found = done.filter(lookup => lookup !== null);
+    if (!found.length) return;
+    messages.push({ role: 'assistant', content: null, tool_calls: found.map(({ name, args }, index) => ({ id: `lookup_${index + 1}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) });
+    for (const [index, { name, args, result }] of found.entries()) {
+      reads.set(JSON.stringify([name, args]), result);
+      rememberDirectOffer(name, JSON.parse(result) as Record<string, unknown>, directOfferEvidence);
+      await options.onTool?.({ name, args, result });
+      messages.push({ role: 'tool', content: result, tool_call_id: `lookup_${index + 1}` });
+    }
+  };
   try {
+    if (options.lookups?.length) await lookUpFirst(options.lookups);
     let response = await request(tools);
     if (response.finishReason === 'length') return { content: toolFailureReply(message), failed: true };
     for (let round = 0;response.tool_calls?.length && round < 3;round++) {
@@ -67,8 +94,29 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       const failedPreparations = new Set<string>();
       // Whether each preparation tool's latest call in this round succeeded and left a confirmable proposal.
       const preparedOk = new Map<string, boolean>();
-      for (const call of response.tool_calls) {
+      const calls = response.tool_calls;
+      /** Reads already running for this batch, by position. */
+      const started = new Map<number, Promise<{ result: string; ms: number }>>();
+      const startReads = (from: number) => {
+        const running = new Map<string, Promise<{ result: string; ms: number }>>();
+        for (let index = from; index < calls.length && PARALLEL_READS.has(calls[index].function.name); index++) {
+          const { name, arguments: text } = calls[index].function;
+          // The loop refuses these itself, in order.
+          if (started.has(index) || !allowed.has(name) || toolCount + index - from > 12) continue;
+          let args: unknown;
+          try { args = JSON.parse(text); } catch { continue; }
+          const key = JSON.stringify([name, args]);
+          if (reads.has(key)) continue;
+          const startedAt = Date.now();
+          const run = running.get(key) ?? options.execute(name, args, JSON.stringify([requestCount, calls[index].id])).then(result => ({ result, ms: Date.now() - startedAt }));
+          run.catch(() => { /* Reported when the loop reaches this call. */ });
+          running.set(key, run);
+          started.set(index, run);
+        }
+      };
+      for (const [position, call] of calls.entries()) {
         const name = call.function.name;
+        let readMs: number | undefined;
         // A model call is distinct from its operation and arguments. The event scopes this key.
         const invocationKey = JSON.stringify([requestCount, call.id]);
         let args: unknown;
@@ -93,18 +141,19 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
           const writes = /^(?:prepare|confirm|cancel)_/.test(name);
           const key = JSON.stringify([name, args]);
           if (writes) reads.clear();
-          result = !writes && reads.has(key) ? reads.get(key)! : await options.execute(name, args, invocationKey);
-          if (!writes) {
-            const value = JSON.parse(result);
-            if (!value.error && value.ok !== false) reads.set(key, result);
-          }
+          if (PARALLEL_READS.has(name) && !reads.has(key) && !started.has(position)) startReads(position);
+          const run = started.get(position);
+          if (!writes && reads.has(key)) result = reads.get(key)!;
+          else if (run) ({ result, ms: readMs } = await run);
+          else result = await options.execute(name, args, invocationKey);
+          if (!writes && succeeded(result)) reads.set(key, result);
         } catch (error) {
           result = toolError('TOOL_REJECTED', error instanceof Error ? error.message : 'Tool failed');
         }
         const payload = JSON.parse(result) as Record<string, unknown>;
         const toolOk = !(payload.error || payload.ok === false);
         if (toolOk) rememberDirectOffer(name, payload, directOfferEvidence);
-        options.metrics?.recordTool?.(name, Date.now() - toolStartedAt, toolOk);
+        options.metrics?.recordTool?.(name, readMs ?? Date.now() - toolStartedAt, toolOk);
         failedTool ||= !toolOk;
         if (name.startsWith('prepare_')) {
           proposal = null;

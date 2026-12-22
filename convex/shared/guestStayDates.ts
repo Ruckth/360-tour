@@ -1,0 +1,129 @@
+/**
+ * The stay dates a guest wrote, only when they are clear: one range, or one arrival day plus nights.
+ * Anything else ("around New Year", two ranges, 10/1–12/1) returns null and is left to the concierge,
+ * so a wrong guess never becomes the dates a price is quoted for.
+ */
+import { addDaysIso, isIsoDate, nightsBetween } from './dates';
+import { resortTodayIso } from './time';
+
+export type GuestStayDates = { checkIn: string; checkOut: string };
+
+const MAX_LOOKUP_NIGHTS = 60;
+
+/** Month words of the chat languages, as prefixes where the endings vary. */
+const MONTHS: string[] = [
+	'jan(?:uary|uar|vier)?|ene(?:ro)?|gen(?:naio)?|янв(?:аря|арь)?|มกราคม|มกรา|ม\\.\\s?ค\\.?',
+	'feb(?:ruary|ruar|rero|braio)?|f[ée]vr(?:ier)?|февр?(?:аля|аль)?|กุมภาพันธ์|กุมภา|ก\\.\\s?พ\\.?',
+	'mar(?:ch|zo)?|mars|märz|марта?|มีนาคม|มีนา|มี\\.\\s?ค\\.?',
+	'apr(?:il|ile)?|avr(?:il)?|abr(?:il)?|апр(?:еля|ель)?|เมษายน|เมษา|เม\\.\\s?ย\\.?',
+	'may|mai|mayo|mag(?:gio)?|ма[яй]|พฤษภาคม|พฤษภา|พ\\.\\s?ค\\.?',
+	'june?|juin|juni|junio|giu(?:gno)?|июн[яь]?|มิถุนายน|มิถุนา|มิ\\.\\s?ย\\.?',
+	'july?|juil(?:let)?|juli|julio|lug(?:lio)?|июл[яь]?|กรกฎาคม|กรกฎา|ก\\.\\s?ค\\.?',
+	'aug(?:ust)?|ao[ûu]t|ago(?:sto)?|авг(?:уста?)?|สิงหาคม|สิงหา|ส\\.\\s?ค\\.?',
+	'sept?(?:ember|embre|tiembre)?|set(?:tembre)?|сент?(?:ября|ябрь)?|กันยายน|กันยา|ก\\.\\s?ย\\.?',
+	'oct(?:ober|obre|ubre)?|okt(?:ober)?|ott(?:obre)?|окт(?:ября|ябрь)?|ตุลาคม|ตุลา|ต\\.\\s?ค\\.?',
+	'nov(?:ember|embre|iembre)?|ноя(?:бря|брь)?|พฤศจิกายน|พฤศจิกา|พ\\.\\s?ย\\.?',
+	'd[ée]c(?:ember|embre)?|dez(?:ember)?|dic(?:iembre|embre)?|дек(?:абря|абрь)?|ธันวาคม|ธันวา|ธ\\.\\s?ค\\.?',
+];
+const MONTH = `(?:${MONTHS.map(words => `(?:${words})`).join('|')})(?![\\p{Script=Latin}\\p{Script=Cyrillic}])\\.?`;
+const MONTH_TESTS = MONTHS.map(words => new RegExp(`^(?:${words})\\.?$`, 'iu'));
+const DAY = '(?<!\\d)(\\d{1,2})(?:st|nd|rd|th|er|º|°)?(?!\\d)\\.?';
+const YEAR = '(?:\\s*,?\\s*(?:de\\s+|พ\\.?ศ\\.?\\s*|ค\\.?ศ\\.?\\s*)?(\\d{4}))?(?!\\d)';
+const TO = '\\s*,?\\s*(?:-|–|—|~|〜|～|to|till?|until|through|and|through\\s+to|au|al|a|bis|bis\\s+zum|по|до|ถึง(?:วันที่)?|จนถึง|부터|에서|到|至|から)\\s*(?:the\\s+|le\\s+|el\\s+|il\\s+|den\\s+|วันที่\\s*)?';
+const OF = '\\s*(?:of\\s+|de\\s+|เดือน\\s*)?';
+const NIGHTS = /(?<!\d)(\d{1,2})\s*(?:nights?|nuits?|nächte|nacht|noches?|notti|notte|ноч[иьей]+|คืน|박|晚|泊|रात(?:ें)?)/iu;
+const CJK_MONTH = '(?<!\\d)(\\d{1,2})\\s*(?:월|月)\\s*';
+const CJK_DAY = '(\\d{1,2})(?!\\d|\\s*(?:박|晚|泊|夜|명|人|名))\\s*(?:일|日|号|號)?';
+
+/** Weekday names and "check-in" words sit inside a range ("Fri 10 – Sun 12 January") without changing it. */
+const FILLER = /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b[,.]?|(?:วัน)?(?:จันทร์|อังคาร|พุธ|พฤหัส(?:บดี)?|ศุกร์|เสาร์|อาทิตย์)(?:ที่)?|[월화수목금토일]요일|\(\s*[월화수목금토일月火水木金土日]\s*\)|\b(?:check(?:ing)?[ -]?in|arriv(?:e|ing|al))\b(?:\s+(?:is|on))?:?|เช็[กค]อิน|체크인/giu;
+const LEAVING = /(?:\b(?:and|to|until|then)\s+)?\b(?:check(?:ing)?[ -]?out|leav(?:e|ing)|depart(?:ing|ure)?)\b(?:\s+(?:is|on))?:?|(?:และ|ถึง)?\s*เช็[กค]เอา(?:ต์|ท์)/giu;
+
+type Day = { year?: number; month: number; day: number };
+
+function monthIndex(word: string) {
+	return MONTH_TESTS.findIndex(test => test.test(word.trim())) + 1;
+}
+
+/** A Buddhist-era year is 543 ahead. */
+function gregorianYear(value: string | undefined) {
+	if (!value) return undefined;
+	const year = Number(value);
+	return year >= 2400 && year <= 2700 ? year - 543 : year;
+}
+
+const iso = (year: number, { month, day }: Day) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+/** A year-less date is the next one still to come. */
+function resolve(from: Day, to: Day, today: string): GuestStayDates | null {
+	const thisYear = Number(today.slice(0, 4));
+	const crossesYear = to.month < from.month;
+	let year = from.year ?? (to.year !== undefined ? to.year - (crossesYear ? 1 : 0) : undefined);
+	if (year === undefined) year = iso(thisYear, from) >= today ? thisYear : thisYear + 1;
+	return valid(iso(year, from), iso(to.year ?? (crossesYear ? year + 1 : year), to), today);
+}
+
+function valid(checkIn: string, checkOut: string, today: string): GuestStayDates | null {
+	if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkIn < today || checkOut <= checkIn || nightsBetween(checkIn, checkOut) > MAX_LOOKUP_NIGHTS) return null;
+	return { checkIn, checkOut };
+}
+
+type Reader = { pattern: RegExp; read: (match: RegExpExecArray) => [Day, Day] | null };
+const re = (source: string) => new RegExp(source, 'iu');
+const day = (month: number, value: string, year?: string): Day => ({ month, day: Number(value), year: gregorianYear(year) });
+
+const RANGES: Reader[] = [
+	{ pattern: /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)[^\d]{1,20}?(\d{4})-(\d{2})-(\d{2})(?!\d)/u, read: m => [day(Number(m[2]), m[3], m[1]), day(Number(m[5]), m[6], m[4])] },
+	// 10 January – 12 January · 30 Dec to 2 Jan 2027
+	{ pattern: re(`${DAY}${OF}(${MONTH})${YEAR}${TO}${DAY}${OF}(${MONTH})${YEAR}`), read: m => [day(monthIndex(m[2]), m[1], m[3]), day(monthIndex(m[5]), m[4], m[6])] },
+	// January 10 – January 12
+	{ pattern: re(`(?<!\\p{L})(${MONTH})\\s*(?:the\\s+)?${DAY}${YEAR}${TO}(${MONTH})\\s*(?:the\\s+)?${DAY}${YEAR}`), read: m => [day(monthIndex(m[1]), m[2], m[3]), day(monthIndex(m[4]), m[5], m[6])] },
+	// 10–12 January
+	{ pattern: re(`${DAY}${TO}${DAY}${OF}(${MONTH})${YEAR}`), read: m => [day(monthIndex(m[3]), m[1], undefined), day(monthIndex(m[3]), m[2], m[4])] },
+	// January 10–12
+	{ pattern: re(`(?<!\\p{L})(${MONTH})\\s*(?:the\\s+)?${DAY}${TO}${DAY}${YEAR}`), read: m => [day(monthIndex(m[1]), m[2]), day(monthIndex(m[1]), m[3], m[4])] },
+	// 1월 30일부터 2월 2일까지 · 1月10日到12日
+	{ pattern: re(`${CJK_MONTH}${CJK_DAY}${TO}(?:(\\d{1,2})\\s*(?:월|月)\\s*)?${CJK_DAY}`), read: m => [day(Number(m[1]), m[2]), day(Number(m[3] ?? m[1]), m[4])] },
+	// 20–22/12: only when the last day cannot be a month, so day and month are certain
+	{ pattern: /(?<![\d/])(\d{1,2})\s*[-–—]\s*(\d{1,2})\/(\d{1,2})(?![\d/])/u, read: m => Number(m[2]) > 12 ? [day(Number(m[3]), m[1]), day(Number(m[3]), m[2])] : null },
+];
+
+const ARRIVALS: Reader[] = [
+	{ pattern: /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/u, read: m => [day(Number(m[2]), m[3], m[1]), day(1, '1')] },
+	{ pattern: re(`${DAY}${OF}(${MONTH})${YEAR}`), read: m => [day(monthIndex(m[2]), m[1], m[3]), day(1, '1')] },
+	{ pattern: re(`(?<!\\p{L})(${MONTH})\\s*(?:the\\s+)?${DAY}${YEAR}`), read: m => [day(monthIndex(m[1]), m[2], m[3]), day(1, '1')] },
+	{ pattern: re(`${CJK_MONTH}${CJK_DAY}`), read: m => [day(Number(m[1]), m[2]), day(1, '1')] },
+];
+const RELATIVE: Array<[RegExp, number]> = [[/\btomorrow\b|พรุ่งนี้|내일|明天|明日/iu, 1], [/\b(?:today|tonight)\b|วันนี้|คืนนี้|오늘|今天|今日|今晚/iu, 0]];
+
+/** Any other sign of a date left after reading one means the guest wrote more than one. */
+const OTHER_DATE = re(`\\d{4}-\\d{2}-\\d{2}|(?<!\\d)\\d{1,2}(?:st|nd|rd|th)\\b|\\d{1,2}\\/\\d{1,2}|\\d{1,2}\\s*(?:${MONTH})|(?<!\\p{L})(?:${MONTH})\\s*\\d{1,2}|\\d\\s*(?:월|月)|\\b(?:tomorrow|today|tonight)\\b|พรุ่งนี้|วันนี้|내일|오늘|明天|今天|明日|今日|\\b(?:week(?:end)?|month)\\b`);
+
+export function guestStayDates(message: string, today = resortTodayIso()): GuestStayDates | null {
+	const text = message.normalize('NFC').replace(/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)).replace(FILLER, ' ').replace(LEAVING, ' to ').replace(/\s+/gu, ' ');
+	for (const { pattern, read } of RANGES) {
+		const match = pattern.exec(text);
+		if (!match) continue;
+		const days = read(match);
+		if (!days || days.some(({ month }) => !month) || OTHER_DATE.test(text.replace(match[0], ' '))) return null;
+		return resolve(days[0], days[1], today);
+	}
+	const nights = NIGHTS.exec(text);
+	if (!nights || NIGHTS.test(text.replace(nights[0], ' '))) return null;
+	const rest = text.replace(nights[0], ' ');
+	const count = Number(nights[1]);
+	const until = (checkIn: string) => isIsoDate(checkIn) && count > 0 ? valid(checkIn, addDaysIso(checkIn, count), today) : null;
+	for (const { pattern, read } of ARRIVALS) {
+		const match = pattern.exec(rest);
+		if (!match) continue;
+		const from = read(match)?.[0];
+		if (!from?.month || OTHER_DATE.test(rest.replace(match[0], ' '))) return null;
+		const year = Number(today.slice(0, 4));
+		return until(iso(from.year ?? (iso(year, from) >= today ? year : year + 1), from));
+	}
+	for (const [pattern, offset] of RELATIVE) {
+		const match = pattern.exec(rest);
+		if (match) return OTHER_DATE.test(rest.replace(match[0], ' ')) ? null : until(addDaysIso(today, offset));
+	}
+	return null;
+}

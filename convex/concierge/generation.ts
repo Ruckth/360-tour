@@ -19,6 +19,7 @@ import { addPromptChars, createTurnId, emitConciergeTurnLog, recordModelRequest,
 import { BOOKING_TOOLS, SERVICE_BOOKING_TOOLS, TOOLS } from './tools/metadata';
 import { executeTool } from './tools/dispatcher';
 import { conciergeReplyOutcome } from './outcome';
+import { planLookups } from './lookups';
 import { buildPrompt } from './prompt';
 import { addFactEvidence, factEvidenceFromResult, staffDraftFor, type FactEvidence, type StaffDraft } from './staffDraft';
 import { runConciergeTurn } from './turn';
@@ -210,6 +211,7 @@ export async function generateConciergeReply(
     messages: apiMessages,
     tools,
     deadlineAt,
+    lookups: planLookups({ message: guestText, history: recentHistory, properties, pageSlug: args.propertySlug ?? session.propertySlug, isMessaging }),
     request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
     invalidateProposal: async (name, key) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); },
     execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: serviceProposalIdentity(session) }),

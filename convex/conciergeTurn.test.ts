@@ -1,7 +1,7 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { runConciergeTurn } from './concierge/turn';
 import { BOOKING_TOOLS, TOOLS } from './concierge/model';
-import type { LlmResponse } from './concierge/llm';
+import type { ChatMessage, LlmResponse } from './concierge/llm';
 
 const call = (name: string, finishReason = 'tool_calls'): LlmResponse => ({ content: null, finishReason, tool_calls: [{ id: 'call', type: 'function', function: { name, arguments: '{}' } }] });
 
@@ -119,4 +119,66 @@ test('keeps verified direct discounts and unrelated property facts', async () =>
   const normal = await runConciergeTurn({ message: 'Tell me about the villa', messages: [], tools: TOOLS,
     deadlineAt: Date.now() + 20000, request: async () => ({ content: facts }), execute: vi.fn() });
   expect(normal.content).toBe(facts);
+});
+
+describe('look-ups made before the first AI request', () => {
+  const stay = { propertySlug: 'pool-villa', checkIn: '2027-01-10', checkOut: '2027-01-12' };
+  const available = JSON.stringify({ property: 'Pool Villa', ...stay, nights: 2, available: true, pricePerNight: 10000, directPrice: 8500, totalDirect: 17000, currency: 'THB' });
+  const base = { message: 'Is Pool Villa free 10-12 January?', tools: TOOLS, lookups: [{ name: 'check_availability' as const, args: stay }] };
+
+  test('hands the result over so one AI request is enough, with its discount as evidence', async () => {
+    const messages: ChatMessage[] = [{ role: 'user', content: base.message }];
+    const content = 'Yes, Pool Villa is free. The total is ฿17,000, 15% off when you book direct. [[ANSWERED]]';
+    const request = vi.fn(async (): Promise<LlmResponse> => ({ content }));
+    const execute = vi.fn(async () => available), onTool = vi.fn();
+    const result = await runConciergeTurn({ ...base, messages, deadlineAt: Date.now() + 20000, request, execute, onTool });
+    expect(result).toEqual({ content, failed: false });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(messages.slice(1)).toEqual([
+      { role: 'assistant', content: null, tool_calls: [{ id: 'lookup_1', type: 'function', function: { name: 'check_availability', arguments: JSON.stringify(stay) } }] },
+      { role: 'tool', content: available, tool_call_id: 'lookup_1' },
+    ]);
+    expect(onTool).toHaveBeenCalledWith({ name: 'check_availability', args: stay, result: available });
+  });
+
+  test('answers a repeat of the same call from the look-up, and lets the AI check other dates', async () => {
+    const again = (id: string, args: object): LlmResponse => ({ content: null, finishReason: 'tool_calls', tool_calls: [{ id, type: 'function', function: { name: 'check_availability', arguments: JSON.stringify(args) } }] });
+    const other = { ...stay, checkOut: '2027-01-13' };
+    const replies = [again('a', stay), again('b', other), { content: 'Both are free. [[ANSWERED]]' }];
+    const execute = vi.fn<(name: string, args: unknown) => Promise<string>>(async () => available);
+    await runConciergeTurn({ ...base, messages: [], deadlineAt: Date.now() + 20000, request: async () => replies.shift()!, execute });
+    expect(execute.mock.calls.map(([, args]) => args)).toEqual([stay, other]);
+  });
+
+  test.each([['returns an error', async () => JSON.stringify({ error: 'Check-in date cannot be in the past' })], ['throws', async () => { throw new Error('offline'); }]])('leaves no trace of a look-up that %s', async (_kind, execute) => {
+    const messages: ChatMessage[] = [];
+    const result = await runConciergeTurn({ ...base, messages, deadlineAt: Date.now() + 20000, request: async () => ({ content: 'Which dates would you like? [[AWAITING_GUEST]]' }), execute });
+    expect(messages).toEqual([]); expect(result.failed).toBe(false);
+  });
+
+  test('never runs a look-up for a tool this channel does not offer', async () => {
+    const execute = vi.fn();
+    await runConciergeTurn({ ...base, tools: BOOKING_TOOLS.slice(0, 1), messages: [], deadlineAt: Date.now() + 20000, request: async () => ({ content: 'Hi [[ANSWERED]]' }), execute });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+test('runs neighbouring reads together, keeps their order, and never overlaps a write', async () => {
+  const named = (id: string, name: string, args: object) => ({ id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } });
+  const events: string[] = [];
+  const execute = vi.fn(async (name: string, args: unknown) => {
+    const label = `${name}:${(args as { propertySlug?: string }).propertySlug ?? ''}`;
+    events.push(`start ${label}`);
+    await new Promise(resolve => setTimeout(resolve, name === 'check_availability' ? 20 : 5));
+    events.push(`end ${label}`);
+    return JSON.stringify(name === 'prepare_booking' ? { error: 'Villa is taken' } : { available: true });
+  });
+  const messages: ChatMessage[] = [];
+  const replies: LlmResponse[] = [{ content: null, finishReason: 'tool_calls', tool_calls: [
+    named('a', 'check_availability', { propertySlug: 'a' }), named('b', 'calculate_price', { propertySlug: 'b', nights: 2 }), named('c', 'prepare_booking', { propertySlug: 'c' }), named('d', 'check_availability', { propertySlug: 'd' }),
+  ] }, { content: 'That villa is taken. [[ANSWERED]]' }];
+  await runConciergeTurn({ message: 'Compare', messages, tools: [...TOOLS, ...BOOKING_TOOLS], deadlineAt: Date.now() + 20000, request: async () => replies.shift()!, execute });
+  expect(events.slice(0, 2)).toEqual(['start check_availability:a', 'start calculate_price:b']);
+  expect(events.slice(4)).toEqual(['start prepare_booking:c', 'end prepare_booking:c', 'start check_availability:d', 'end check_availability:d']);
+  expect(messages.filter(row => row.role === 'tool').map(row => row.role === 'tool' && row.tool_call_id)).toEqual(['a', 'b', 'c', 'd']);
 });
