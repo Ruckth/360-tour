@@ -1,0 +1,88 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { StockPerson } from "../support/stock-people";
+
+/*
+ * Stock where staff already are, on a phone: Today's Stock line, items in admin Search, and "Needs recount" at
+ * Checkout, on the app's own Convex functions (stock-fixture.tsx).
+ */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+const errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors.length = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+});
+test.afterEach(() => { expect(errors).toEqual([]); });
+
+async function open(page: Page, path: string, as: StockPerson) {
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path, as })}`);
+  await page.locator(`[data-signed-in=${as}]`).waitFor();
+}
+const address = (page: Page) => new URL(new URL(page.url()).searchParams.get("path") ?? "/", "http://fixture");
+const stockLine = (page: Page) => page.getByRole("navigation", { name: "Stock to do" });
+/** A finger needs 44 px. */
+async function expectTarget(target: Locator) {
+  expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+}
+const noSideways = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+test("Today names a receiver's jobs, and a tap opens the job", async ({ page }) => {
+  await open(page, "/admin/today", "receiver");
+  const line = stockLine(page);
+  await expect(line.getByRole("link")).toHaveText(["2 deliveries due", "1 transfer arriving", "4 items to recount"]);
+  for (const link of await line.getByRole("link").all()) await expectTarget(link);
+  await noSideways(page);
+  // Several deliveries open the due list, with Receive on each row (one alone opens its receive sheet: unit test).
+  await line.getByRole("link", { name: "2 deliveries due" }).tap();
+  await expect(page.getByRole("button", { name: /^Receive PO-/ })).toHaveCount(2);
+});
+
+test("Today shows each role only its own jobs, and nothing without one", async ({ page }) => {
+  await open(page, "/admin/today", "approver");
+  await expect(stockLine(page).getByRole("link")).toHaveText([/requests? to approve/]);
+  await open(page, "/admin/today", "none");
+  await expect(page.getByText("Bangkok business date")).toBeVisible();
+  await expect(stockLine(page)).toHaveCount(0);
+});
+
+test("Search finds an item with its units, and opens Balances on it", async ({ page }) => {
+  await open(page, "/admin/today", "lead");
+  await page.getByRole("button", { name: "Menu", exact: true }).tap();
+  await page.getByRole("searchbox").fill("aloe");
+  const result = page.getByRole("region", { name: "Stock" }).getByRole("link", { name: /Aloe vera gel/ }).first();
+  await expect(result).toContainText("on hand");
+  await expectTarget(result);
+  await result.tap();
+  await expect.poll(() => address(page).pathname).toBe("/admin/stock/balances");
+  expect(address(page).searchParams.get("q")).toBeTruthy();
+  await expect(page.locator("main").getByText("Aloe vera gel").first()).toBeVisible();
+});
+
+test("Needs recount at Checkout counts that item, for a person who may count", async ({ page }) => {
+  await open(page, "/admin/checkout", "receiver");
+  await page.getByRole("searchbox", { name: "Find a product" }).fill("sunscreen");
+  const recount = page.getByRole("button", { name: /^Needs recount: / }).first();
+  await expectTarget(recount);
+  await noSideways(page);
+  const name = (await recount.getAttribute("aria-label"))!.replace("Needs recount: ", "");
+  await recount.tap();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText(name.split(" · ")[0]);
+  await sheet.getByLabel("Shelf count").first().fill("3");
+  // An item that needs a recount is counted blind; a difference then needs its reason, as on Balances.
+  await sheet.getByRole("button", { name: "Post count" }).tap();
+  await sheet.getByRole("button", { name: "Shelf recount" }).or(sheet.getByText("Shelf recount", { exact: true })).first().tap();
+  // Past the half second in which the sheet ignores a second tap once a difference shows.
+  await page.waitForTimeout(600);
+  await sheet.getByRole("button", { name: /^Set \d+ → 3$/ }).tap();
+  await expect(page.getByTestId("toast").filter({ hasText: "1 item counted" })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Needs recount: ${name}` })).toHaveCount(0);
+});
+
+test("Checkout offers no count to a person who may not", async ({ page }) => {
+  await open(page, "/admin/checkout", "requester");
+  await page.getByRole("searchbox", { name: "Find a product" }).fill("sunscreen");
+  await expect(page.getByText(/Needs recount/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Needs recount/ })).toHaveCount(0);
+});
