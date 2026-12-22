@@ -13,6 +13,8 @@ test.beforeEach(({ page }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
 });
+// No camera button, wherever this runs: the Tab order here is the fields' own. The camera is stock-barcode.spec's.
+test.beforeEach(({ page }) => page.addInitScript(() => { delete (window as { BarcodeDetector?: unknown }).BarcodeDetector; }));
 test.afterEach(() => expect(errors).toEqual([]));
 
 async function open(page: Page, path: string) {
@@ -221,7 +223,8 @@ test("typing through the lookup's answer in the count sheet keeps every digit on
   const [first, second, third] = await fieldIds(fields);
   const name = (await sheet.locator("ul > li p").first().textContent())!;
   await server.holdInRound(first, second);
-  await page.keyboard.type("12");
+  // A person's speed: digits closer together than 50 ms are a barcode scanner's.
+  await page.keyboard.type("12", { delay: 120 });
   const typing = page.keyboard.type("3456", { delay: 120 });
   await page.waitForTimeout(150);
   lookup.answer();
@@ -272,7 +275,8 @@ test("typing through the lookup's answer in Count mode keeps every digit on its 
   const name = (await item.textContent())!;
   const total = Number((await mode.getByRole("heading").textContent())!.split(" of ")[1]);
   await server.holdInRound(first, second);
-  await page.keyboard.type("12");
+  // A person's speed: digits closer together than 50 ms are a barcode scanner's.
+  await page.keyboard.type("12", { delay: 120 });
   const typing = page.keyboard.type("3456", { delay: 120 });
   await page.waitForTimeout(150);
   lookup.answer();

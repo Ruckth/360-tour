@@ -74,13 +74,28 @@ describe("a scanner's Enter", () => {
     expect(key(" ", "post", { type: "keyup" })).toBe(false);
   });
 
-  it("lets Tab go on from a button once it has moved there by hand", () => {
+  it("holds a scanner set to send Tab and then Enter", () => {
     key("8", "qty");
     expect(key("Tab", "qty", { gap: 100 })).toBe(true);
+    expect(key("Enter", "post", { gap: 100 })).toBe(false);
+  });
+
+  it("lets Tab go on from a button once it has moved there by hand", () => {
+    key("8", "qty");
+    key("Tab", "qty", { gap: 100 });
     key("Shift", "post", { gap: 50 });
     expect(key("Tab", "post", { gap: 100 })).toBe(true);
-    // Enter is still held: a scanner set to send Tab and then Enter.
-    expect(key("Enter", "post", { gap: 100 })).toBe(false);
+  });
+
+  it("trusts a person who has moved on by hand", () => {
+    // Two Tabs, an arrow or Escape: no scanner sends those, so the Enter after them is meant.
+    key("8", "qty");
+    key("Tab", "qty", { gap: 100 });
+    key("Tab", "post", { gap: 100 });
+    expect(key("Enter", "post", { gap: 100 })).toBe(true);
+    key("8", "qty", { gap: 600 });
+    key("ArrowRight", "qty", { gap: 100 });
+    expect(key("Enter", "post", { gap: 100 })).toBe(true);
   });
 
   it("leaves a keyboard user alone", () => {

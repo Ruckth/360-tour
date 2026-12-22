@@ -7,6 +7,8 @@ const PRESSABLE = [
   "button", "a[href]", "summary", "[role=button]", "[role=link]", '[role^="menuitem"]', "[role=option]", "[role=tab]", "[role=switch]", "[role=checkbox]", "[role=radio]",
   'input[type="button"]', 'input[type="submit"]', 'input[type="reset"]', 'input[type="checkbox"]', 'input[type="radio"]', 'input[type="image"]', 'input[type="file"]',
 ].join(",");
+/** Keys no scanner sends. After one, or a second Tab, it is a person at the keyboard. */
+const BY_HAND = /^(Arrow(Up|Down|Left|Right)|Escape|Backspace|Delete|Home|End|Page(Up|Down))$/;
 /** Inputs that Enter presses, rather than submitting the form around them. */
 const PRESSED_BY_ENTER = new Set(["button", "submit", "reset", "image", "file"]);
 
@@ -15,18 +17,22 @@ const PRESSED_BY_ENTER = new Set(["button", "submit", "reset", "image", "file"])
  * keyboard that ends a code with Enter or Tab, and no timing tells a slow or stalling one from a person, so:
  * - Enter in a field never submits a form; only a button posts. Search boxes still search.
  * - Right after a typed character, Enter, Tab and Space do nothing on a button or a link.
- *   A second Tab in a row still moves on.
  */
 export function StockKeyGuard({ children }: { children: ReactNode }) {
   const typed = useRef(-Infinity);
-  const keys = useRef({ last: "", before: "" });
+  const lastKey = useRef("");
   const spaceHeld = useRef(false);
 
   // Heard on the window: a scanner also types while nothing here has the focus.
   useEffect(() => {
     const note = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Shift") keys.current = { last: event.key, before: keys.current.last };
-      if (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) typed.current = event.timeStamp;
+      if (event.key === "Shift") return;
+      if (event.key.length === 1) {
+        if (event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) typed.current = event.timeStamp;
+      } else if (BY_HAND.test(event.key) || (event.key === "Tab" && lastKey.current === "Tab")) {
+        typed.current = -Infinity;
+      }
+      lastKey.current = event.key;
     };
     window.addEventListener("keydown", note, true);
     return () => window.removeEventListener("keydown", note, true);
@@ -40,8 +46,6 @@ export function StockKeyGuard({ children }: { children: ReactNode }) {
   function onKeyDownCapture(event: KeyboardEvent) {
     if (event.key !== "Enter" && event.key !== "Tab" && event.key !== " ") return;
     if (event.timeStamp - typed.current > AFTER_TYPING_MS || !(event.target as Element).closest(PRESSABLE)) return;
-    // Tab after Tab is a person moving through the page.
-    if (event.key === "Tab" && keys.current.before === "Tab") return;
     // A button also presses when the Space key comes up.
     if (event.key === " ") spaceHeld.current = true;
     hold(event);
