@@ -1102,6 +1102,77 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     showsNoSystemNumber();
   });
 
+  /** The open-count lookup fails: which lines a round holds is not known. */
+  const lookupFailed = (requests: Parameters<ReturnType<typeof openCount>>[0]) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => [
+    key, getFunctionName(query) === getFunctionName(api.commerce.stockCount.itemsInOpenCount) ? new Error("Server Error") : undefined,
+  ]));
+  const refused = (code: string, message: string) => Object.assign(new Error(message), { data: { code, message } });
+
+  it.each(["sheet", "Count mode"] as const)("posts from the %s without showing or previewing anything when the lookup fails, and asks for a reason only when the server does", async (screen) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation)
+      .mockRejectedValueOnce(refused("STOCK_REASON_REQUIRED", "Enter a reason for this stock change.")).mockResolvedValue("op_1");
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    mockConvex.queries.mockImplementation(lookupFailed);
+    const items = [makeRow({ onHand: 22 })];
+    const reason = screen === "sheet" ? "count-reason" : "count-mode-reason";
+    if (screen === "sheet") {
+      await countSheet(items);
+      await typeInto("count-qty-var_1", "5");
+      await act(async () => field("count-qty-var_1").blur());
+    } else {
+      await countMode(items);
+      await typeInto("count-mode-input", "5");
+      await act(async () => field("count-mode-input").blur());
+      await press("Summary");
+    }
+    showsNoSystemNumber();
+    expect(submitButton().textContent).toBe("Post count");
+    expect(document.getElementById(reason)).toBeNull();
+    pause();
+    await submitForm();
+    // As typed, against the revision the screen opened with: the server refuses a held line before it reads a number.
+    expect(postOp).toHaveBeenCalledTimes(1);
+    expect(postOp.mock.calls[0][0]).toMatchObject({ reasonCode: "count_variance", lines: [{ variantId: "var_1", quantity: 5, expectedRevision: items[0].revision }] });
+    expect(document.getElementById(reason)).not.toBeNull();
+    await act(async () => setInputValue(field(reason), "Shelf check"));
+    pause();
+    await submitForm();
+    expect(postOp.mock.calls[1][0]).toMatchObject({ reason: "Shelf check", reasonCode: "count_variance" });
+    expect(previewsAsked()).toEqual([]);
+  });
+
+  it.each(["sheet", "Count mode"] as const)("says a held line's refusal in the %s, with no number, when the lookup had failed", async (screen) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation)
+      .mockRejectedValue(refused("stock_in_open_count", "Aloe after-sun gel · 120 mL is in the open count at Shelf A. Count it there."));
+    mockConvex.queries.mockImplementation(lookupFailed);
+    const items = [makeRow({ onHand: 22 })];
+    if (screen === "sheet") { await countSheet(items); await typeInto("count-qty-var_1", "5"); }
+    else { await countMode(items); await typeInto("count-mode-input", "5"); await press("Summary"); }
+    pause();
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("is in the open count at Shelf A. Count it there.");
+    expect(document.getElementById(screen === "sheet" ? "count-reason" : "count-mode-reason")).toBeNull();
+    showsNoSystemNumber();
+  });
+
+  it.each(["sheet", "Count mode"] as const)("tells of a moved balance in the %s without its numbers when the lookup had failed", async (screen) => {
+    mockConvex.queries.mockImplementation(lookupFailed);
+    const items = [makeRow({ onHand: 22 })];
+    const moved = [{ ...items[0], onHand: 27, revision: items[0].revision + 1 }];
+    const Screen = screen === "sheet" ? StockCountSheet : StockCountMode;
+    const show = (liveItems: typeof items) => act(async () => root.render(wrap(createElement(Screen, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems, onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    await show(items);
+    await typeInto(screen === "sheet" ? "count-qty-var_1" : "count-mode-input", "5");
+    if (screen === "Count mode") await press("Summary");
+    await show(moved);
+    const said = document.querySelector('[role="dialog"]')!.textContent!;
+    expect(said).toContain("Stock balance changed while counting");
+    expect(said).not.toMatch(/22|27|→/);
+  });
+
   it("shows no expected number in Count mode, not on its summary either, until the lookup answers", async () => {
     mockConvex.query.mockImplementation((_name, args) => preview(args));
     mockConvex.queries.mockImplementation(lookupOut);

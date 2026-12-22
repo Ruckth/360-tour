@@ -32,7 +32,7 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { countAsReviewed, heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { useOpeningGuard } from "./use-opening-guard";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
@@ -115,7 +115,9 @@ export function StockCountSheet({
     Object.fromEntries(openedItems.map((item) => [item.variantId, ""])),
   );
   // Items an open round holds are left out before the sheet is cut to the lines one post takes.
-  const { round, held, lines, pending, mayShow, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  const { round, held, lines, pending, unknown, mayShow, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  // Only the server can say a reason is needed while the open-count lookup has failed.
+  const [reasonAsked, setReasonAsked] = useState(false);
   // The line whose field has the focus.
   const [onLine, setOnLine] = useState<string | null>(null);
   // The lookup's answer takes a held line off the sheet only while it is blank and nobody is on it. Nothing else takes
@@ -204,7 +206,7 @@ export function StockCountSheet({
   const allShown = openFilled.every((item) => isLineRevealed(item.variantId));
   const shownVariance = openFilled.filter((item) => isLineRevealed(item.variantId) && differs(item)).length;
   const serverNeedsReason = !staleFilled && Boolean(preview?.requiresReason);
-  const showReason = shownVariance > 0 || (allShown && serverNeedsReason);
+  const showReason = reasonAsked || shownVariance > 0 || (allShown && serverNeedsReason);
   const useCompactGrid = openedItems.length > 3;
   const blank = openItems.filter((item) => !filledItems.includes(item));
   const openLines = validLines?.filter((line) => !held.has(line.variantId)) ?? [];
@@ -233,7 +235,7 @@ export function StockCountSheet({
   }
 
   function reveal(variantIds: string[]) {
-    if (blindCount && countableItems.some((item) => variantIds.includes(item.variantId) && !seen.has(item.variantId) && differs(item))) {
+    if (blindCount && countableItems.some((item) => variantIds.includes(item.variantId) && !seen.has(item.variantId) && mayShow(item.variantId) && differs(item))) {
       secondTap.arm();
     }
     setSeen((current) => new Set([...current, ...variantIds]));
@@ -322,9 +324,9 @@ export function StockCountSheet({
       return;
     }
     // A number that differs and hasn't been shown yet is shown first: it isn't posted on the tap that reveals it.
-    const unseen = filledItems.some((item) => differs(item) && !isLineRevealed(item.variantId));
+    const unseen = !unknown && filledItems.some((item) => differs(item) && !isLineRevealed(item.variantId));
     flushSync(() => reveal(filledItems.map((item) => item.variantId)));
-    if ((varianceCount > 0 || serverNeedsReason) && !reason.trim()) {
+    if (!unknown && (varianceCount > 0 || serverNeedsReason) && !reason.trim()) {
       askForReason();
       return;
     }
@@ -336,13 +338,13 @@ export function StockCountSheet({
     setSaving(true);
     try {
       // A quick typist posts before the live preview lands: read it once and carry on.
-      const current = preview ?? await readPreview(previewArgs!);
+      const current = unknown ? countAsReviewed(validLines, reviewedByVariant) : preview ?? await readPreview(previewArgs!);
       if (current.lines.some((line) => line.revision !== reviewedByVariant[line.variantId].revision)) {
         setError(t("stale"));
         setSaving(false);
         return;
       }
-      if (current.requiresReason && !reason.trim()) {
+      if (!unknown && current.requiresReason && !reason.trim()) {
         askForReason();
         setSaving(false);
         return;
@@ -360,8 +362,13 @@ export function StockCountSheet({
       }, { lines: current.lines });
       onSuccess(result, rest);
     } catch (cause) {
-      setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
       setSaving(false);
+      if (!(cause instanceof UnansweredPost) && parseStockError(cause, "").payload?.code === "STOCK_REASON_REQUIRED") {
+        flushSync(() => setReasonAsked(true));
+        askForReason();
+        return;
+      }
+      setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
     }
   }
 
