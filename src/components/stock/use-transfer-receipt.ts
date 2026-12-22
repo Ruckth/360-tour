@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { flushSync } from "react-dom";
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
+import type { useSheetConfirm } from "./use-sheet-confirm";
 import { staffDate } from "@/shared/format/dates";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 
@@ -68,14 +68,14 @@ function readReceipt(detail: TransferDetail, inputs: Record<string, string>) {
  * missing, a lead says what happened to them and the receipt and the shortage post together; anyone else receives
  * what came and the rest stays open.
  */
-export function useTransferReceipt({ branchId, detail, onError, onPosted }: {
+export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }: {
   branchId: Id<"branches">;
   detail: TransferDetail | null | undefined;
+  ask: ReturnType<typeof useSheetConfirm>["ask"];
   onError: (message: string) => void;
   onPosted: (message: string, done: boolean) => void;
 }) {
   const t = useTranslations("Commerce.stock.transfers");
-  const confirm = useConfirm();
   const receiveTransfer = useMutation(api.commerce.stockExpansion.receiveTransfer);
   const receiveShort = useMutation(api.commerce.stockExpansion.receiveTransferShort);
   const closeShort = useMutation(api.commerce.stockExpansion.closeTransferShort);
@@ -123,7 +123,7 @@ export function useTransferReceipt({ branchId, detail, onError, onPosted }: {
       }
       const reason = closes ? SHORTAGE_REASONS[cause] : "";
       const route = t("route", { origin: detail.origin ?? "Origin", branch: detail.destination ?? "Destination" });
-      const ok = await confirm({
+      const ok = await ask({
         title: closes ? t("confirmShort", { units: received, count: missingUnits }) : t("confirmReceive", { units: received }),
         description: closes ? `${route} · ${t(`shortage.${cause}`)}. ${t("closesNote")}`
           : missingUnits ? `${route} · ${t("staysOpen", { count: missingUnits })}` : route,

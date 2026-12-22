@@ -10,7 +10,6 @@ import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
 import {
   Callout,
   ChoiceGroup,
@@ -46,6 +45,7 @@ import { CreateTransferSheet } from "./CreateTransferSheet";
 import { readStockJobParams } from "./job-links";
 import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
+import { useSheetConfirm } from "./use-sheet-confirm";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 
@@ -318,7 +318,7 @@ export function StockExpansionView() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="min-h-11 sm:min-h-8"
+                         
                           onClick={() => setActiveTransferId(transfer._id)}
                         >
                           {direction === "destination" && transfer.state === "inTransit" && access.receiver ? transferCopy("receive") : "Open"}
@@ -521,10 +521,10 @@ export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, on
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {counts?.canCorrect && lot.code && !lot.unidentified ? (
-                          <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" aria-label={lots("fixDateFor", { code: lot.code })}
+                          <Button type="button" variant="outline" size="sm" aria-label={lots("fixDateFor", { code: lot.code })}
                             onClick={() => setFixing({ lotId: lot.lotId, code: lot.code ?? "", productName: lot.name, label: lot.label })}>{lots("fixDate")}</Button>
                         ) : null}
-                        <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
                       </div>
                     </li>
                   ))}
@@ -588,7 +588,7 @@ function TransferDetailSheet({
     status: eventsStatus,
     loadMore: loadMoreEvents,
   } = usePaginatedQuery(api.commerce.stockExpansion.transferEvents, detail ? { branchId, transferId: detail.transfer._id } : "skip", { initialNumItems: 10 });
-  const confirm = useConfirm();
+  const { ask, keepOpen } = useSheetConfirm();
   const sendTransfer = useMutation(api.commerce.stockExpansion.sendTransfer);
   const closeShort = useMutation(api.commerce.stockExpansion.closeTransferShort);
   const cancelTransfer = useMutation(api.commerce.stockExpansion.cancelTransfer);
@@ -607,7 +607,7 @@ function TransferDetailSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const receipt = useTransferReceipt({
-    branchId, detail, onError: setError,
+    branchId, detail, ask, onError: setError,
     onPosted: (message, done) => {
       onSuccess(message);
       if (done) onClose();
@@ -632,7 +632,7 @@ function TransferDetailSheet({
   async function handleSend() {
     if (!detail) return;
     const units = detail.lines.reduce((sum, line) => sum + line.quantity, 0);
-    const ok = await confirm({
+    const ok = await ask({
       title: "Send this transfer and deduct stock?",
       description: `${detail.origin ?? "Origin"} → ${detail.destination ?? "Destination"} · ${detail.lines.length} ${detail.lines.length === 1 ? "line" : "lines"} · ${units} ${units === 1 ? "unit" : "units"}`,
       confirmLabel: "Send transfer",
@@ -653,7 +653,7 @@ function TransferDetailSheet({
 
   async function handleCancel() {
     if (!detail) return;
-    const ok = await confirm({
+    const ok = await ask({
       title: "Cancel this draft transfer?",
       description: "Draft transfers have not deducted stock.",
       confirmLabel: "Cancel transfer",
@@ -717,7 +717,7 @@ function TransferDetailSheet({
     <EditorSheet
       open
       wide
-      onClose={requestClose}
+      onClose={keepOpen(requestClose)}
       header={
         <>
           <SheetTitle>{detail?.transfer.reference ?? "Branch transfer"}</SheetTitle>
@@ -743,7 +743,7 @@ function TransferDetailSheet({
         </Callout></div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-5 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge {...TRANSFER_STATE_META[detail.transfer.state]} />
               <div className="flex flex-wrap gap-2">
@@ -922,11 +922,11 @@ function TransferDetailSheet({
           <div className="grid gap-2 border-t border-border px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
             {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={requestClose}>
+              <Button type="button" variant="outline" onClick={requestClose}>
                 Close
               </Button>
               {receipt.shown && !shortReview ? (
-                <Button type="submit" form="transfer-receipt" className="min-h-11 flex-1 sm:min-h-9 sm:flex-none" disabled={busy || receipt.busy}>
+                <Button type="submit" form="transfer-receipt" className="flex-1 sm:flex-none" disabled={busy || receipt.busy}>
                   {receipt.submitLabel}
                 </Button>
               ) : null}

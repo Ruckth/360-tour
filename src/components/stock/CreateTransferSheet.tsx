@@ -5,7 +5,6 @@ import type { Id } from "convex/_generated/dataModel";
 import { MAX_TRANSFER_LINES } from "convex/shared/commerce/caps";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +15,7 @@ import { useStoredState } from "@/lib/use-stored-state";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 import { useStockDirtyGuard } from "./StockFormGuard";
+import { useSheetConfirm } from "./use-sheet-confirm";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 
@@ -44,7 +44,7 @@ export function CreateTransferSheet({
   const editTransfer = useMutation(api.commerce.stockExpansion.editTransfer);
   const sendTransfer = useMutation(api.commerce.stockExpansion.sendTransfer);
   const t = useTranslations("Commerce.stock.transfers");
-  const confirm = useConfirm();
+  const { ask, keepOpen } = useSheetConfirm();
   const access = useQuery(api.commerce.stock.access, draft ? "skip" : { branchId: originId });
   // Creating needs the requester role and sending the buyer role: without the second, the sheet makes the draft.
   const canSend = !draft && access?.buyer === true;
@@ -107,7 +107,7 @@ export function CreateTransferSheet({
 
     const units = payloadLines.reduce((sum, line) => sum + line.quantity, 0);
     const destination = destinations.find((branch) => branch.id === destinationId)?.name ?? "";
-    if (send && !await confirm({
+    if (send && !await ask({
       title: t("confirmSend", { units, branch: destination }),
       description: t("confirmSendBody", { origin: originName, branch: destination, count: payloadLines.length, units }),
       confirmLabel: t("sendUnits", { units }),
@@ -148,79 +148,77 @@ export function CreateTransferSheet({
   }
 
   return (
-    <>
-      <EditorSheet
-        open
-        wide
-        onClose={requestClose}
-        header={
-          <>
-            <SheetTitle>{draft ? `Edit ${draft.transfer.reference}` : "New branch transfer"}</SheetTitle>
-            <SheetDescription>Sending from {originName}. Stock deducts when the transfer is sent.</SheetDescription>
-          </>
-        }
+    <EditorSheet
+      open
+      wide
+      onClose={keepOpen(requestClose)}
+      header={
+        <>
+          <SheetTitle>{draft ? `Edit ${draft.transfer.reference}` : "New branch transfer"}</SheetTitle>
+          <SheetDescription>Sending from {originName}. Stock deducts when the transfer is sent.</SheetDescription>
+        </>
+      }
+    >
+      <SheetForm
+        onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(canSend); }}
+        onCancel={requestClose}
+        saving={saving}
+        error={error}
+        submitDisabled={!draft && access === undefined}
+        submitLabel={draft ? "Save draft changes" : canSend ? t("createSend") : "Create transfer draft"}
+        footerSummary={canSend ? (
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void submit(false)}>{t("saveDraft")}</Button>
+        ) : !draft && access ? t("buyerSends") : undefined}
       >
-        <SheetForm
-          onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(canSend); }}
-          onCancel={requestClose}
-          saving={saving}
-          error={error}
-          submitDisabled={!draft && access === undefined}
-          submitLabel={draft ? "Save draft changes" : canSend ? t("createSend") : "Create transfer draft"}
-          footerSummary={canSend ? (
-            <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-8" disabled={saving} onClick={() => void submit(false)}>{t("saveDraft")}</Button>
-          ) : !draft && access ? t("buyerSends") : undefined}
-        >
-          <div className="grid gap-1.5">
-            <Label htmlFor="transfer-dest">Destination branch</Label>
-            <Select value={destinationId} onValueChange={setDestinationId}>
-              <SelectTrigger id="transfer-dest">
-                <SelectValue placeholder="Choose destination" />
-              </SelectTrigger>
-              <SelectContent>
-                {destinations.map((dest) => (
-                  <SelectItem key={dest.id} value={dest.id}>
-                    {dest.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="transfer-dest">Destination branch</Label>
+          <Select value={destinationId} onValueChange={setDestinationId}>
+            <SelectTrigger id="transfer-dest">
+              <SelectValue placeholder="Choose destination" />
+            </SelectTrigger>
+            <SelectContent>
+              {destinations.map((dest) => (
+                <SelectItem key={dest.id} value={dest.id}>
+                  {dest.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
-          <StockLineEditor
-            lines={lines}
-            onChange={(next) => {
-              setLines(next);
-              setLineErrors({});
-            }}
-            lineErrors={lineErrors}
-            onAddClick={() => setPickerOpen(true)}
-            addLabel="Add item"
-            maxLines={MAX_TRANSFER_LINES}
-            idPrefix="transfer-line"
+        <StockLineEditor
+          lines={lines}
+          onChange={(next) => {
+            setLines(next);
+            setLineErrors({});
+          }}
+          lineErrors={lineErrors}
+          onAddClick={() => setPickerOpen(true)}
+          addLabel="Add item"
+          maxLines={MAX_TRANSFER_LINES}
+          idPrefix="transfer-line"
+        />
+
+        {availability?.map((row) => {
+          const item = lines.find((line) => line.variantId === row.variantId);
+          return item ? (
+            <p key={row.variantId} className="text-sm text-muted-foreground">
+              {item.sku || item.productName} · On hand {row.onHand} · Dispatchable {row.sellable}
+              {Number(item.quantityText) > row.sellable ? " · Requested quantity exceeds stock available after holds and expiry." : ""}
+            </p>
+          ) : null;
+        })}
+        <div className="grid gap-1.5">
+          <Label htmlFor="transfer-note">Note (optional)</Label>
+          <Input
+            id="transfer-note"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="Dispatch reference or driver note"
           />
-
-          {availability?.map((row) => {
-            const item = lines.find((line) => line.variantId === row.variantId);
-            return item ? (
-              <p key={row.variantId} className="text-sm text-muted-foreground">
-                {item.sku || item.productName} · On hand {row.onHand} · Dispatchable {row.sellable}
-                {Number(item.quantityText) > row.sellable ? " · Requested quantity exceeds stock available after holds and expiry." : ""}
-              </p>
-            ) : null;
-          })}
-          <div className="grid gap-1.5">
-            <Label htmlFor="transfer-note">Note (optional)</Label>
-            <Input
-              id="transfer-note"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Dispatch reference or driver note"
-            />
-          </div>
-        </SheetForm>
-      </EditorSheet>
-
+        </div>
+      </SheetForm>
+      {/* Inside the sheet: beside it, a tap that closes the picker on a phone also counts as a tap outside the sheet. */}
       <StockVariantPickerDialog
         open={pickerOpen}
         onOpenChange={setPickerOpen}
@@ -242,6 +240,6 @@ export function CreateTransferSheet({
           ]);
         }}
       />
-    </>
+    </EditorSheet>
   );
 }

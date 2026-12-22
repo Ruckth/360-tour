@@ -1,0 +1,153 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { StockPerson } from "../support/stock-people";
+
+/*
+ * Transfers and lots on a phone, on the app's own server functions (stock-fixture.tsx). 24 sarongs are on their way
+ * from Phuket, and lot AG-1125 of the aloe gel (5 units) has expired. `taps` counts every tap a job takes from its page.
+ */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+const errors: string[] = [];
+let taps = 0;
+test.beforeEach(({ page }) => {
+  errors.length = 0;
+  taps = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+});
+test.afterEach(() => { expect(errors).toEqual([]); });
+
+async function open(page: Page, path: string, as: StockPerson = "owner") {
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path, as })}`);
+  await page.locator(`[data-signed-in=${as}]`).waitFor();
+}
+/** One tap, on something big enough for a thumb and without sideways scroll around it. */
+async function tap(target: Locator) {
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  expect(Math.round(box.height), await target.innerText()).toBeGreaterThanOrEqual(44);
+  expect(await target.page().evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await target.tap();
+  taps += 1;
+}
+const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole("button", { name, exact: true });
+const option = (page: Page, name: string) => page.locator("label").filter({ hasText: name }).filter({ has: page.getByRole("radio") });
+const toast = (page: Page) => page.locator("main").getByTestId("toast").filter({ visible: true }).filter({ hasText: /\S/ });
+const asked = (page: Page) => page.getByRole("alertdialog");
+
+/** A new transfer with the bath towel (84 in stock). */
+async function startWithTowels(page: Page) {
+  await tap(button(page, "New transfer"));
+  await tap(button(page, "Add item"));
+  await page.getByLabel("Search items by name or SKU").fill("bath towel");
+  // The list has narrowed to it.
+  await expect(button(page, /^Coconut massage oil/)).toHaveCount(0);
+  await expect(button(page, /^Bath towel/)).toHaveCount(1);
+  await tap(button(page, /^Bath towel/));
+  await tap(button(page, "Add 1 item"));
+}
+
+test("a transfer on its way: the list opens on it, and receiving all of it is one button and a yes", async ({ page }) => {
+  await open(page, "/admin/stock/expansion");
+  await expect(page.getByText("Incoming · In transit")).toBeVisible();
+  await tap(button(page, "Receive"));
+  await tap(button(page, "Receive all 24"));
+  await expect(asked(page)).toContainText("Receive 24 units?");
+  await tap(button(asked(page), "Receive 24"));
+  await expect(toast(page)).toContainText("24 units received");
+  expect(taps).toBe(3);
+});
+
+test("Cancel in the question goes back to the sheet", async ({ page }) => {
+  await open(page, "/admin/stock/expansion");
+  await tap(button(page, "Receive"));
+  await tap(button(page, "Receive all 24"));
+  await tap(button(asked(page), "Cancel"));
+  await expect(asked(page)).toHaveCount(0);
+  await expect(button(page, "Receive all 24")).toBeVisible();
+});
+
+test("receive short: 22 came, 2 are lost, and the transfer closes in one post", async ({ page }) => {
+  await open(page, "/admin/stock/expansion");
+  await tap(button(page, "Receive"));
+  await page.getByLabel(/^Receive now/).fill("22");
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+  await tap(option(page, "Lost"));
+  await tap(button(page, "Receive 22, close 2 short"));
+  await tap(button(asked(page), "Receive 22, close 2 short"));
+  await expect(toast(page)).toContainText("Received 22, closed 2 short");
+  expect(taps).toBe(4);
+});
+
+test("a receiver who doesn't lead leaves the missing units open", async ({ page }) => {
+  await open(page, "/admin/stock/expansion", "receiver");
+  await tap(button(page, "Receive"));
+  await page.getByLabel(/^Receive now/).fill("22");
+  await expect(page.getByText("2 units stay open. A stock lead can close them.")).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await tap(button(page, "Receive 22, leave 2 open"));
+  await tap(button(asked(page), "Receive 22"));
+  // The sheet stays: two are still on their way.
+  await expect(button(page, "Receive all 2")).toBeVisible();
+});
+
+test("create and send: one sheet, one yes, and it is in transit", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=transfers&direction=origin");
+  await startWithTowels(page);
+  await page.getByLabel("Quantity", { exact: true }).fill("12");
+  await tap(button(page, "Create & send"));
+  await expect(asked(page)).toContainText("Send 12 units to Phuket?");
+  await expect(asked(page)).toContainText("1 item · 12 units");
+  await tap(button(asked(page), "Send 12 units"));
+  await expect(toast(page)).toContainText("12 units sent to Phuket");
+  await expect(page.getByRole("row").filter({ hasText: "Phuket" })).toContainText("In transit");
+  expect(taps).toBe(6);
+});
+
+test("a refused send keeps the one draft and says why", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=transfers&direction=origin");
+  await startWithTowels(page);
+  await page.getByLabel("Quantity", { exact: true }).fill("500");
+  await tap(button(page, "Create & send"));
+  await tap(button(asked(page), "Send 500 units"));
+  await expect(page.getByText(/^Draft saved, not sent\. .*84 dispatchable/)).toBeVisible();
+  // The refusal itself, as the fixture's server answers it.
+  expect(errors.splice(0)).toEqual([expect.stringContaining("status of 500")]);
+  await page.getByLabel("Quantity", { exact: true }).fill("10");
+  await tap(button(page, "Create & send"));
+  await tap(button(asked(page), "Send 10 units"));
+  await expect(toast(page)).toContainText("10 units sent to Phuket");
+  await expect(page.getByRole("row").filter({ hasText: "Phuket" })).toHaveCount(1);
+});
+
+test("write off from a lot, then Undo puts the unit back in that lot", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots&expiry=expired", "lead");
+  await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
+  const lot = page.getByRole("row").filter({ hasText: "AG-1125" });
+  await tap(button(lot, "Write off lot AG-1125"));
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+  await tap(option(page, "Damaged"));
+  await tap(button(page, "Write off 1 unit"));
+  await expect(toast(page)).toContainText("1 unit of AG-1125 written off");
+  expect(taps).toBe(4);
+  const onHand = lot.locator('[data-label="On hand"]');
+  await expect(onHand).toHaveText("4");
+  await button(toast(page), "Undo").click();
+  await expect(onHand).toHaveText("5");
+  await expect(toast(page)).toHaveCount(0);
+});
+
+test("fix a wrong expiry date from the expiry list", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots", "lead");
+  await tap(button(page, "Fix date · TS-1126"));
+  await expect(page.getByTestId("fix-expiry")).toContainText("Date printed on the box");
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+});
+
+test("someone who doesn't lead sees who counts lots, and no form", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots&expiry=expired", "receiver");
+  await expect(button(page, /^Fix date/)).toHaveCount(0);
+  await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
+  await expect(page.getByText("A stock lead counts and adjusts lots. If a number looks wrong, tell them.")).toBeVisible();
+  await expect(button(page, /^Write off lot/)).toHaveCount(0);
+});

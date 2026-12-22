@@ -314,7 +314,7 @@ export function LotDetailPanel({
                       <td data-label="Sellable" className="font-mono tabular-nums text-right">
                         {lot.available}
                       </td>
-                      <td data-label={lotCopy("actions")} className="text-right">
+                      <td data-label={lotCopy("actions")} className={cn(list.wide, "text-right")}>
                         {code ? (
                           <span className="inline-flex flex-wrap justify-end gap-1">
                             {balances.canAdjust && freeLotUnits(lot) > 0 ? (
