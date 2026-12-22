@@ -43,8 +43,8 @@ type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports
 
 const ALL_MOVEMENT_KINDS = Object.keys(MOVEMENT_KIND_META) as StockMovementKind[];
 
-/** Steps a filtered list takes by itself with nothing new in them (100 movements each) before it offers "Keep looking". */
-const AUTO_EMPTY_STEPS = 20;
+/** Steps a filtered list takes by itself with nothing new in them (50 movements each) before it offers "Keep looking". */
+const AUTO_EMPTY_STEPS = 40;
 
 /** Why a movement was posted: the words typed, else its reason code. With nothing typed the server stores the code as the reason. */
 function movementReason(row: { reason?: string; reasonCode?: string }) {

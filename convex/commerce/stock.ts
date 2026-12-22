@@ -237,8 +237,11 @@ async function activityRow(ctx: QueryCtx, movement: Doc<'stockMovements'>) {
     sku: movement.sku ?? variant?.sku, actorLabel: stockActorLabel(movement.actor, movement.actorLabel) ?? 'Staff member' };
 }
 
-/** Rows one step of a filtered Activity list looks at; the screen asks for more steps until its page is full or the list ends. */
-const ACTIVITY_SCAN = 100;
+/**
+ * Rows one step of a filtered Activity list looks at; the screen asks for more steps until its page is full or the list
+ * ends. Twice the screen's page at most: a longer page is split by the client, which reads the same rows again.
+ */
+const ACTIVITY_SCAN = 50;
 
 /** Units postCorrection can still put back on this movement; 0 for the kinds it refuses. */
 async function reversibleUnits(ctx: QueryCtx, movement: Doc<'stockMovements'>) {

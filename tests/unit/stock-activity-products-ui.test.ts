@@ -239,17 +239,19 @@ describe("Activity", () => {
     expect(mock.pageArgs.at(-1)).toEqual([nameOf(stock.listActivity), { branchId, actor: "des" }]);
     // One of 25 found: it goes on by itself.
     expect(mock.loadMore).toHaveBeenCalled();
-    for (let step = 0; step < 25; step++) {
+    // 40 empty steps of 50 rows: it stops after 2,000 movements.
+    for (let step = 0; step < 45; step++) {
       await show([], true, "LoadingMore");
       await show([], true, "CanLoadMore");
     }
+    expect(mock.loadMore).toHaveBeenCalledTimes(40);
     expect(text()).toContain("No matches in the newest movements yet.");
     const steps = mock.loadMore.mock.calls.length;
     await show([], true, "CanLoadMore");
     expect(mock.loadMore).toHaveBeenCalledTimes(steps);
     await click(button("Keep looking")!);
     expect(mock.loadMore).toHaveBeenCalledTimes(steps + 1);
-  }, 20_000);
+  }, 30_000);
 
   it("stops by itself once the page is full", async () => {
     await show([], true, "CanLoadMore");

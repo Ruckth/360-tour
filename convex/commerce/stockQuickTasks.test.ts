@@ -67,17 +67,26 @@ it('looks past the first page of rows for a staff, reason or item and type match
     { actor: 'x|desk', label: 'desk@example.com', reasonCode: 'damaged', kind: 'adjust' },
     ...Array.from({ length: 150 }, () => ({ actor: 'x|spa', label: 'spa@example.com' })),
   ]);
+  const page = (filter: { actor?: string; reasonCode?: string; variantId?: Id<'productVariants'>; kind?: 'adjust' }, cursor: string | null) =>
+    f.lead.query(stock.listActivity, { branchId: f.branchId, ...filter, paginationOpts: { numItems: 25, cursor } });
+  /** Every step from the top until one has a match: the pages it took. */
+  const steps = async (filter: Parameters<typeof page>[0]) => {
+    const pages = [await page(filter, null)];
+    while (!pages.at(-1)!.page.length && !pages.at(-1)!.isDone) pages.push(await page(filter, pages.at(-1)!.continueCursor));
+    return pages;
+  };
   for (const filter of [{ actor: 'desk' }, { reasonCode: 'damaged' }, { variantId: f.variantId, kind: 'adjust' as const }]) {
-    const first = await f.lead.query(stock.listActivity, { branchId: f.branchId, ...filter, paginationOpts });
-    expect(first).toMatchObject({ page: [], isDone: false });
-    const second = await f.lead.query(stock.listActivity, { branchId: f.branchId, ...filter, paginationOpts: { numItems: 25, cursor: first.continueCursor } });
-    expect(second.page).toMatchObject([{ kind: 'adjust', actorLabel: 'desk@example.com' }]);
+    const pages = await steps(filter);
+    // The match is row 151, so the fourth step of 50 rows finds it.
+    expect(pages.map(result => result.page.length)).toEqual([0, 0, 0, 1]);
+    expect(pages[3].page).toMatchObject([{ kind: 'adjust', actorLabel: 'desk@example.com' }]);
   }
-  const spa = await f.lead.query(stock.listActivity, { branchId: f.branchId, actor: 'spa', paginationOpts });
-  // A filtered step is every match among the hundred rows it looked at, not one screen page.
-  expect(spa.page).toHaveLength(100);
-  const next = await f.lead.query(stock.listActivity, { branchId: f.branchId, actor: 'spa', paginationOpts: { numItems: 25, cursor: spa.continueCursor } });
-  expect(new Set([...spa.page, ...next.page].map(row => row._id)).size).toBe(150);
+  // A filtered step is every match among the 50 rows it looked at: never longer than two screen pages, so the client doesn't split it.
+  const first = await page({ actor: 'spa' }, null);
+  expect(first.page).toHaveLength(50);
+  const second = await page({ actor: 'spa' }, first.continueCursor);
+  const third = await page({ actor: 'spa' }, second.continueCursor);
+  expect(new Set([...first.page, ...second.page, ...third.page].map(row => row._id)).size).toBe(150);
 });
 
 it('tells only stock leads how many units a row can still put back', async () => {

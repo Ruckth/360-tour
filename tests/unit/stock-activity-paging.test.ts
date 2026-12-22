@@ -178,13 +178,13 @@ describe("filtered Activity pages", () => {
 
   it("keeps stepping until the page is full, adding below what is already there", async () => {
     const db = await database();
-    // Older first: one match in each hundred rows, then a full step of them.
-    await db.add([...matches(100), ...[0, 1, 2].flatMap(() => [...others(99), true])]);
+    // Older first: a full step of matches, then one match in each step of 50 rows.
+    await db.add([...matches(50), ...[0, 1, 2].flatMap(() => [...others(49), true])]);
     const live = await screen(db);
     await filterStaff(live, "desk");
     const rows = shown();
-    expect(rows).toHaveLength(103);
-    expect(new Set(rows).size).toBe(103);
+    expect(rows).toHaveLength(53);
+    expect(new Set(rows).size).toBe(53);
   }, 30_000);
 
   it("applies two filters together", async () => {
