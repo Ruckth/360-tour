@@ -10,5 +10,6 @@ export type StockPerson = keyof typeof STOCK_PEOPLE;
 /**
  * `day`: one day at the resort, everything the Stock pages can show waiting to be done.
  * `stocktake`: 100 items in stock and no count open. `empty`: people and branches, no products.
+ * `lot-recount`: `day`, with the lot-tracked Jasmine body lotion flagged "Needs recount".
  */
-export type StockScenario = "day" | "stocktake" | "empty";
+export type StockScenario = "day" | "stocktake" | "empty" | "lot-recount";

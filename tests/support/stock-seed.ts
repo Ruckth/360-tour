@@ -237,6 +237,14 @@ export async function seedStock(t: Test, clock: StockClock, scenario: StockScena
   // Ten minutes ago: five candles written off, but only one had broken.
   at("2026-11-07", "09:50");
   await adjust("candle", -5, "damaged");
+  if (scenario === "lot-recount") {
+    // A lot-tracked item flagged for a recount. Written directly: the day itself never leaves one flagged.
+    await t.run(async (ctx) => {
+      const level = await ctx.db.query("stockLevels")
+        .withIndex("by_variantId_and_branchId", (q) => q.eq("variantId", id("jasmine")).eq("branchId", branchId)).unique();
+      await ctx.db.patch(level!._id, { needsRecount: true });
+    });
+  }
   return finish();
 
   async function requestRevision(requestId: Id<"purchaseRequests">) {
