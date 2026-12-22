@@ -87,3 +87,35 @@ test("one movement", async ({ page }) => {
   await follow(page, `/admin/stock/activity?movementId=${movementId}`, "lead");
   await expect(page.getByRole("dialog", { name: "Movement details" })).toContainText(title);
 });
+
+const BALANCES = "/admin/stock/balances";
+
+test("items to recount with their count sheet, and the low stock list", async ({ page }) => {
+  await open(page, `${BALANCES}?view=recount&job=count`, "receiver");
+  await expect(page.getByRole("dialog", { name: /^Count stock/ })).toBeVisible();
+  await expect.poll(() => address(page).searchParams.get("job")).toBeNull();
+  await follow(page, `${BALANCES}?view=low-stock`, "requester");
+  await expect(page.getByRole("button", { name: /^Request (all )?\d/ })).toBeVisible();
+});
+
+test("count, receive and write off one item", async ({ page }) => {
+  await open(page, `${BALANCES}?q=RET-DIF-100`, "lead");
+  await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: /^More actions/ }).tap();
+  await page.getByRole("menuitem", { name: "Activity", exact: true }).tap();
+  await expect.poll(() => address(page).searchParams.get("variantId")).not.toBeNull();
+  const variantId = address(page).searchParams.get("variantId")!;
+
+  for (const [param, as, name] of [["countVariantId", "receiver", /^Count stock/], ["receiveVariantId", "receiver", /Receive delivery/], ["writeOffVariantId", "lead", /^Write off/]] as const) {
+    await follow(page, `${BALANCES}?${param}=${variantId}`, as);
+    await expect(page.getByRole("dialog", { name }), param).toContainText("RET-DIF-100");
+    await expect.poll(() => address(page).searchParams.get(param), param).toBeNull();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
+
+test("the expired lots review", async ({ page }) => {
+  await open(page, `${BALANCES}?job=expired`, "lead");
+  await expect(page.getByTestId("expired-lots-review")).toBeVisible();
+  await expect.poll(() => address(page).searchParams.get("job")).toBeNull();
+});
