@@ -56,7 +56,7 @@ const branchId = "branch_1" as Id<"branches">;
 
 let root: Root;
 const render = (node: ReactNode) => act(async () => root.render(
-  createElement(IntlProvider, { locale: "en", messages: commerce, timeZone: "Asia/Bangkok" } as ComponentProps<typeof IntlProvider>, createElement(ConfirmProvider, null, node)),
+  createElement(IntlProvider, { locale: "en", messages: commerce, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(ConfirmProvider, null, node)),
 ));
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
@@ -154,7 +154,7 @@ describe("Activity", () => {
   });
 
   it("says who and why on a phone row", async () => {
-    await show([row()], false);
+    await show([row({ reason: "lost" })], false);
     expect(document.querySelector(".lg\\:hidden")?.textContent).toContain("desk@example.com · Lost");
   });
 

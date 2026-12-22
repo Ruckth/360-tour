@@ -40,28 +40,26 @@ for (const { name, ...viewport } of SCREENS) {
       await tap(page.getByRole("menuitem", { name: "View Activity" }));
       const correct = page.getByRole("button", { name: /^Correct Beach tote bag/ }).first();
       await expect(correct).toBeVisible();
-      await expect(main(page).getByText(/ · Lost/).first()).toBeVisible();
+      await expect(main(page).getByText(/(^| · )Lost$/).filter({ visible: true }).first()).toBeVisible();
       await fits(page, correct);
       await page.screenshot({ path: info.outputPath("activity.png") });
       await tap(correct);
       await expect(page.getByRole("button", { name: "Put back 3" })).toBeVisible();
       await expect(page.getByLabel("Reason for correction")).toHaveValue("");
       await page.screenshot({ path: info.outputPath("correct.png") });
-      await tap(page.getByRole("button", { name: "Duplicate posting" }).or(page.getByRole("button", { name: "Posted against wrong SKU" })).first());
+      await tap(page.getByRole("button", { name: "Duplicate entry" }));
       await tap(page.getByRole("button", { name: "Put back 3" }));
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(main(page).getByText("+3").filter({ visible: true }).first()).toBeVisible();
       expect(taps).toBeLessThanOrEqual(7);
-      info.annotations.push({ type: "taps", description: `fixold ${taps}` });
+      console.log(`fixold ${name}: ${taps} taps`);
       expect(errors).toEqual([]);
     });
 
     test("costs: five prices, one reason", async ({ page }, info) => {
-      await open(page, "/admin/stock", "owner");
-      let taps = 1;
+      await open(page, "/admin/stock/valuation", "owner");
+      let taps = 2; // Stock, Valuation
       const tap = async (target: Locator) => { taps++; await target.click(); };
-      await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/stock/valuation", as: "owner" })}`);
-      taps++; // Valuation
       await tap(page.getByRole("tab", { name: /^Needs a cost/ }).or(page.getByRole("radio", { name: /^Needs a cost/ })).or(page.getByRole("button", { name: /^Needs a cost/ })).first());
       await expect(page.getByRole("button", { name: "Enter cost" }).first()).toBeVisible();
       await page.screenshot({ path: info.outputPath("needs-cost.png") });
@@ -71,10 +69,11 @@ for (const { name, ...viewport } of SCREENS) {
       const sheet = page.getByRole("dialog");
       for (let left = rows; left > 0; left--) {
         await expect(sheet.locator("#enter-cost-price")).toHaveValue("");
+        if (left < rows) await expect(sheet.locator("#enter-cost-price")).toBeFocused();
         if (left === rows) {
           await sheet.locator("#enter-cost-price").click();
           await page.keyboard.type("450");
-          await tap(sheet.getByRole("group").getByRole("button").first().or(sheet.getByRole("button", { name: "Supplier invoice" })).first());
+          await tap(sheet.getByRole("button", { name: /invoice/i }).first());
           await page.screenshot({ path: info.outputPath("cost-first.png") });
           await fits(page);
         } else await page.keyboard.type("450"); // the price has the focus
@@ -84,7 +83,7 @@ for (const { name, ...viewport } of SCREENS) {
       await expect(sheet).toHaveCount(0);
       await expect(main(page).getByText("Every unit in stock has a cost.")).toBeVisible();
       expect(taps).toBeLessThanOrEqual(10);
-      info.annotations.push({ type: "taps", description: `costs ${taps}` });
+      console.log(`costs ${name}: ${taps} taps`);
       expect(errors).toEqual([]);
     });
 
@@ -106,6 +105,7 @@ for (const { name, ...viewport } of SCREENS) {
 
     test("archive: an unused product goes without a question, and comes back", async ({ page }, info) => {
       await open(page, "/admin/stock/products", "lead");
+      await page.getByLabel("Search products by name or SKU").fill("sunset");
       await page.getByRole("button", { name: "Actions for Sunset postcard set" }).filter({ visible: true }).click();
       await page.getByRole("menuitem", { name: "Archive" }).click();
       await expect(page.getByText("Archived Sunset postcard set.")).toBeVisible();
@@ -113,6 +113,7 @@ for (const { name, ...viewport } of SCREENS) {
       await page.screenshot({ path: info.outputPath("archived.png") });
       await page.getByRole("button", { name: "Undo" }).click();
       await expect(page.getByRole("button", { name: "Actions for Sunset postcard set" }).filter({ visible: true })).toBeVisible();
+      await page.getByLabel("Search products by name or SKU").fill("tote");
       await page.getByRole("button", { name: "Actions for Beach tote bag" }).filter({ visible: true }).click();
       await page.getByRole("menuitem", { name: "Archive" }).click();
       await expect(page.getByRole("alertdialog")).toContainText("Hides from new orders; open orders stay receivable.");
