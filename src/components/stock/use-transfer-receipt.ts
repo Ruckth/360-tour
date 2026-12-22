@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { flushSync } from "react-dom";
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import type { useSheetConfirm } from "./use-sheet-confirm";
+import type { useConfirm } from "@/components/admin/ConfirmDialog";
 import { staffDate } from "@/shared/format/dates";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 
@@ -71,7 +71,7 @@ function readReceipt(detail: TransferDetail, inputs: Record<string, string>) {
 export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }: {
   branchId: Id<"branches">;
   detail: TransferDetail | null | undefined;
-  ask: ReturnType<typeof useSheetConfirm>["ask"];
+  ask: ReturnType<typeof useConfirm>;
   onError: (message: string) => void;
   onPosted: (message: string, done: boolean) => void;
 }) {

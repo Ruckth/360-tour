@@ -48,7 +48,6 @@ import { CreateTransferSheet } from "./CreateTransferSheet";
 import { readStockJobParams } from "./job-links";
 import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
-import { useSheetConfirm } from "./use-sheet-confirm";
 import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
@@ -610,7 +609,7 @@ function TransferDetailSheet({
     status: eventsStatus,
     loadMore: loadMoreEvents,
   } = usePaginatedQuery(api.commerce.stockExpansion.transferEvents, detail ? { branchId, transferId: detail.transfer._id } : "skip", { initialNumItems: 10 });
-  const { ask, keepOpen } = useSheetConfirm();
+  const ask = useConfirm();
   const sendTransfer = useMutation(api.commerce.stockExpansion.sendTransfer);
   const closeShort = useMutation(api.commerce.stockExpansion.closeTransferShort);
   const cancelTransfer = useMutation(api.commerce.stockExpansion.cancelTransfer);
@@ -741,7 +740,7 @@ function TransferDetailSheet({
     <EditorSheet
       open
       wide
-      onClose={keepOpen(requestClose)}
+      onClose={requestClose}
       header={
         <>
           <SheetTitle>{detail?.transfer.reference ?? "Branch transfer"}</SheetTitle>

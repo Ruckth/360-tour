@@ -5,6 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { MAX_TRANSFER_LINES } from "convex/shared/commerce/caps";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Callout, EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,6 @@ import { useStoredState } from "@/lib/use-stored-state";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 import { useStockDirtyGuard } from "./StockFormGuard";
-import { useSheetConfirm } from "./use-sheet-confirm";
 import { useOpeningGuard } from "./use-opening-guard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
@@ -48,7 +48,7 @@ export function CreateTransferSheet({
   const editTransfer = useMutation(api.commerce.stockExpansion.editTransfer);
   const sendTransfer = useMutation(api.commerce.stockExpansion.sendTransfer);
   const t = useTranslations("Commerce.stock.transfers");
-  const { ask, keepOpen } = useSheetConfirm();
+  const ask = useConfirm();
   const access = useQuery(api.commerce.stock.access, draft ? "skip" : { branchId: originId });
   // Creating needs the requester role and sending the buyer role: without the second, the sheet makes the draft.
   const canSend = !draft && access?.buyer === true;
@@ -158,7 +158,7 @@ export function CreateTransferSheet({
     <EditorSheet
       open
       wide
-      onClose={keepOpen(requestClose)}
+      onClose={requestClose}
       header={
         <>
           <SheetTitle>{draft ? `Edit ${draft.transfer.reference}` : "New branch transfer"}</SheetTitle>

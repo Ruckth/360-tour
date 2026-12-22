@@ -170,3 +170,30 @@ test.describe("a double tap on a phone", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe("a question over a sheet, on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("answering it is not also a tap outside the sheet behind it", async ({ page }) => {
+    await open(page, "/admin/stock/products", "owner");
+    await page.getByRole("button", { name: "New product", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "New product" });
+    const name = sheet.getByLabel("Product name");
+    await name.fill("Palm sugar soap");
+    const question = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    // Both ways of saying no: its button, and a tap on the dimmed page around it.
+    for (const answer of [() => question.getByRole("button", { name: "Keep editing" }).tap(), () => page.touchscreen.tap(195, 40)]) {
+      await sheet.getByRole("button", { name: "Cancel", exact: true }).tap();
+      await expect(question).toBeVisible();
+      await answer();
+      // It came straight back within the same tap when the sheet took the tap for one outside it.
+      await page.waitForTimeout(300);
+      await expect(question).toHaveCount(0);
+      await expect(name).toHaveValue("Palm sugar soap");
+    }
+    await sheet.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await question.getByRole("button", { name: "Discard" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
