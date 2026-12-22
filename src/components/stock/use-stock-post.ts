@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { scanSettled, useScanParticipant } from "./scan/scan-run";
-import { createOperationKey, parseStockError } from "./stock-format";
+import { createOperationKey, refusedByServer } from "./stock-format";
 
 type PostArgs = Omit<FunctionArgs<typeof api.commerce.stock.postOperation>, "operationKey">;
 type PreviewArgs = FunctionArgs<typeof api.commerce.stock.previewOperation>;
@@ -71,8 +71,8 @@ export function useStockPost<Result>(prefix: string) {
       return { operationId, result };
     } catch (cause) {
       await scanSettled();
-      // With a code the server refused it, so nothing posted. That answers for an earlier try only when this was its resend.
-      const refused = Boolean(parseStockError(cause, "").payload?.code);
+      // A refusal answers for an earlier try only when this was its resend.
+      const refused = refusedByServer(cause);
       setUnanswered(refused ? null : { args, result });
       if (!refused) setInDoubt(true);
       else if (unanswered) setInDoubt(false);

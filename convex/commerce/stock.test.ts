@@ -487,6 +487,8 @@ it('rejects movement, operation, and report IDs from another authorized branch',
   const move = await manager.query(stock.getOperation, { branchId, operationId });
   const movementId = move.lines[0].movementId;
   const reportId = await manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Wrong shelf', operationKey: 'report' });
+  await expect(manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Wrong item', operationKey: 'report' }))
+    .rejects.toMatchObject({ data: { code: 'STOCK_KEY_CONFLICT' } });
   const rejected = { branchId: otherBranchId, movementId };
   await expect(manager.query(stock.getMovement, rejected)).rejects.toMatchObject({ data: { code: 'STOCK_MOVEMENT_NOT_FOUND' } });
   await expect(manager.query(stock.getOperation, { branchId: otherBranchId, operationId })).rejects.toMatchObject({ data: { code: 'STOCK_OPERATION_NOT_FOUND' } });

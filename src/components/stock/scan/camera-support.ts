@@ -2,8 +2,8 @@
  * The browser's own barcode reader (Barcode Detection API). Chrome on Android, Samsung Internet and Chrome on a Mac
  * have it; iPhone and iPad browsers, Firefox and Chrome on Windows don't, so no camera button shows there.
  */
-export type DetectedBarcode = { rawValue: string; format: string };
-export type BarcodeReader = { detect: (source: HTMLVideoElement) => Promise<DetectedBarcode[]> };
+type DetectedBarcode = { rawValue: string; format: string };
+type BarcodeReader = { detect: (source: HTMLVideoElement) => Promise<DetectedBarcode[]> };
 type Detector = {
   new (options?: { formats: string[] }): BarcodeReader;
   getSupportedFormats: () => Promise<string[]>;

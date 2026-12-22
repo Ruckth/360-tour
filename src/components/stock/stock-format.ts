@@ -242,6 +242,9 @@ export function parseStockError(error: unknown, fallback: string): { message: st
   return { message: errorText(error, fallback), payload: null };
 }
 
+/** With a code the server refused it, so nothing posted. Without one there was no answer, and it may have. */
+export const refusedByServer = (cause: unknown) => Boolean(parseStockError(cause, "").payload?.code);
+
 export const REQUEST_STATUS_META: Record<PurchaseRequestStatus, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },
   awaiting_approval: { label: "Awaiting approval", tone: "warning" },

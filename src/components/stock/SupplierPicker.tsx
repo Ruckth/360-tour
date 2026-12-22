@@ -6,6 +6,8 @@ import { Building2, Check, History, Pencil, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { PurchasingForm } from "./PurchasingForm";
+import { PostWarning } from "./PostWarning";
+import { useKeptPost } from "./use-kept-post";
 import { STOCK_TABLE } from "./stock-table";
 import { Callout, EditorSheet, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -20,7 +22,7 @@ import Link from "@/platform/link";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
-import { createOperationKey, parseStockError, rejectReasonLabel, STOCK_PAGE_SIZE, SUPPLIER_STATUS_META } from "./stock-format";
+import { parseStockError, rejectReasonLabel, STOCK_PAGE_SIZE, SUPPLIER_STATUS_META } from "./stock-format";
 import { supplierActivityHref } from "./purchasing-location";
 import type { SupplierStatus } from "./stock-types";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
@@ -57,9 +59,9 @@ export function SupplierPickerField({
   const [newEmail, setNewEmail] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("sup-add"));
 
   const [confirmSimilar, setConfirmSimilar] = useState(false);
+  const posting = useKeptPost({ prefix: "sup-add", entry: [newName, newContact, newPhone, newEmail, confirmSimilar], saving, setSaving });
   const addSupplier = useMutation(api.commerce.purchasing.addSupplier);
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.purchasing.suppliers,
@@ -72,35 +74,33 @@ export function SupplierPickerField({
   async function handleQuickAdd(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     if (!newName.trim()) {
       setError("Enter a supplier name.");
       return;
     }
-    setSaving(true);
-    try {
-      const res = await addSupplier({
-        branchId,
-        name: newName.trim(),
-        contactName: newContact.trim() || undefined,
-        phone: newPhone.trim() || undefined,
-        email: newEmail.trim() || undefined,
-        confirmSimilar,
-        operationKey: opKey,
-      });
-      onChange({ id: res.id as Id<"suppliers">, name: newName.trim() });
-      setAdding(false);
-      setNewName("");
-      setNewContact("");
-      setNewPhone("");
-      setNewEmail("");
-      setOpKey(createOperationKey("sup-add"));
-      setOpen(false);
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not add supplier.").message);
-      setOpKey(createOperationKey("sup-add"));
-    } finally {
-      setSaving(false);
-    }
+    const args = {
+      branchId,
+      name: newName.trim(),
+      contactName: newContact.trim() || undefined,
+      phone: newPhone.trim() || undefined,
+      email: newEmail.trim() || undefined,
+      confirmSimilar,
+    };
+    await posting.send({
+      post: (operationKey) => addSupplier({ ...args, operationKey }),
+      done: (res) => {
+        onChange({ id: res.id as Id<"suppliers">, name: args.name });
+        setSaving(false);
+        setAdding(false);
+        setNewName("");
+        setNewContact("");
+        setNewPhone("");
+        setNewEmail("");
+        setOpen(false);
+      },
+      refused: (cause) => setError(parseStockError(cause, "Could not add supplier.").message),
+    });
   }
 
   return (
@@ -143,6 +143,7 @@ export function SupplierPickerField({
                   {error}
                 </p>
               ) : null}
+              {posting.warning ? <PostWarning>{posting.warning}</PostWarning> : null}
               <div className="grid gap-1.5">
                 <Label htmlFor="quick-sup-name">Supplier name</Label>
                 <Input
@@ -526,7 +527,10 @@ function SupplierEditorSheet({
   const [status, setStatus] = useState<SupplierStatus>(supplier?.status ?? "active");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("sup-save"));
+  const posting = useKeptPost({
+    prefix: "sup-save", saving, setSaving,
+    entry: [name, contactName, phone, email, note, status, terms, statusReason, requestDeactivation, confirmSimilar, reviewedRevision],
+  });
 
   const statusChanging = Boolean(supplier && status !== supplier.status);
   const isDirty =
@@ -544,6 +548,7 @@ function SupplierEditorSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     if (!name.trim()) {
       setError("Supplier name is required.");
       document.getElementById("sup-name")?.focus();
@@ -563,44 +568,31 @@ function SupplierEditorSheet({
       minimumOrder: terms.minimumOrder.trim() || undefined,
       leadTimeDays: terms.leadTimeDays === "" ? undefined : Number(terms.leadTimeDays),
     };
-    setSaving(true);
-    try {
-      if (supplier) {
-        await editSupplier({
-          branchId,
-          supplierId: supplier._id,
-          expectedRevision: reviewedRevision ?? supplier.revision,
-          status,
-          statusReason: statusReason.trim() || undefined,
-          requestDeactivation,
-          replaceTerms: true,
-          ...buyingTerms,
-          name: name.trim(),
-          contactName: contactName.trim() || undefined,
-          phone: phone.trim() || undefined,
-          email: email.trim() || undefined,
-          note: note.trim() || undefined,
-          operationKey: opKey,
-        });
-      } else {
-        await addSupplier({
-          branchId,
-          ...buyingTerms,
-          confirmSimilar,
-          name: name.trim(),
-          contactName: contactName.trim() || undefined,
-          phone: phone.trim() || undefined,
-          email: email.trim() || undefined,
-          note: note.trim() || undefined,
-          operationKey: opKey,
-        });
-      }
-      onSaved(requestDeactivation);
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not save supplier.").message);
-      setOpKey(createOperationKey("sup-save"));
-      setSaving(false);
-    }
+    const fields = {
+      ...buyingTerms,
+      name: name.trim(),
+      contactName: contactName.trim() || undefined,
+      phone: phone.trim() || undefined,
+      email: email.trim() || undefined,
+      note: note.trim() || undefined,
+    };
+    const change = supplier ? {
+      branchId,
+      supplierId: supplier._id,
+      expectedRevision: reviewedRevision ?? supplier.revision,
+      status,
+      statusReason: statusReason.trim() || undefined,
+      requestDeactivation,
+      replaceTerms: true,
+      ...fields,
+    } : null;
+    await posting.send({
+      post: (operationKey) => change
+        ? editSupplier({ ...change, operationKey })
+        : addSupplier({ branchId, confirmSimilar, ...fields, operationKey }),
+      done: () => onSaved(requestDeactivation),
+      refused: (cause) => setError(parseStockError(cause, "Could not save supplier.").message),
+    });
   }
 
   return (
@@ -621,6 +613,7 @@ function SupplierEditorSheet({
           saving={saving}
           error={error}
           submitLabel={supplier ? "Save supplier" : "Add supplier"}
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}
         >
           {isStale && supplier && reviewedRevision !== undefined ? (
             <StockStaleBanner
@@ -630,7 +623,6 @@ function SupplierEditorSheet({
               onReview={() => {
                 setReviewedRevision(supplier.revision);
                 setError("");
-                setOpKey(createOperationKey("sup-save"));
               }}
             />
           ) : null}

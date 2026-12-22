@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PurchasingForm } from "./PurchasingForm";
+import { PostWarning } from "./PostWarning";
+import { useKeptPost } from "./use-kept-post";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import {
   CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
@@ -296,7 +298,7 @@ export function ReturnToSupplierSheet({
   const [supplierReference, setSupplierReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-ret"));
+  const posting = useKeptPost({ prefix: "gr-ret", entry: [qty, reason, outcome, supplierReference], saving, setSaving });
 
   const isDirty = packTextChanged(qty, BLANK) || reason.trim() !== "" || supplierReference.trim() !== "" || outcome !== null;
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
@@ -304,6 +306,7 @@ export function ReturnToSupplierSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     const parsed = parsePackQuantity(qty, line, { max: line.eligible });
     if (!parsed.ok || !parsed.value) {
       setError(parsed.ok ? "Enter return quantity." : parsed.error);
@@ -320,22 +323,18 @@ export function ReturnToSupplierSheet({
       document.getElementById("ret-outcome-credit_expected")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      const result = await submitReturn({
-        receiptLineId: line._id,
-        quantity: parsed.value,
-        reason: reason.trim(),
-        outcome,
-        supplierReference: supplierReference.trim() || undefined,
-        operationKey: opKey,
-      });
-      onDone({ adjustmentId: result.id as Id<"supplierReceiptAdjustments">, outcome, quantity: parsed.value });
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not post supplier return.").message);
-      setOpKey(createOperationKey("gr-ret"));
-      setSaving(false);
-    }
+    const args = {
+      receiptLineId: line._id,
+      quantity: parsed.value,
+      reason: reason.trim(),
+      outcome,
+      supplierReference: supplierReference.trim() || undefined,
+    };
+    await posting.send({
+      post: (operationKey) => submitReturn({ ...args, operationKey }),
+      done: (result) => onDone({ adjustmentId: result.id as Id<"supplierReceiptAdjustments">, outcome, quantity: args.quantity }),
+      refused: (cause) => setError(parseStockError(cause, "Could not post supplier return.").message),
+    });
   }
 
   return (
@@ -352,7 +351,8 @@ export function ReturnToSupplierSheet({
         </>
       }
     >
-      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return"
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
         <PackQuantityField
           id="ret-qty"
           label={`Quantity leaving stock (max ${formatUnits(line.eligible, line)})`}
@@ -378,10 +378,7 @@ export function ReturnToSupplierSheet({
                 name="ret-outcome"
                 value={option.value}
                 checked={outcome === option.value}
-                onChange={() => {
-                  setOutcome(option.value);
-                  setOpKey(createOperationKey("gr-ret"));
-                }}
+                onChange={() => setOutcome(option.value)}
                 className="mt-0.5 size-4 accent-foreground"
               />
               <span className="grid gap-0.5">
@@ -417,7 +414,7 @@ export function ReverseReturnSheet({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-revret"));
+  const posting = useKeptPost({ prefix: "gr-revret", entry: [qtyText, reason], saving, setSaving });
 
   const isDirty = qtyText !== String(maxQty) || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
@@ -425,6 +422,7 @@ export function ReverseReturnSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     const parsed = parseWholeQuantity(qtyText, { allowZero: false, max: maxQty });
     if (!parsed.ok || !parsed.value) {
       setError(parsed.ok ? "Enter quantity to reverse." : parsed.error);
@@ -436,20 +434,12 @@ export function ReverseReturnSheet({
       document.getElementById("rev-ret-reason")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      await reverseReturn({
-        adjustmentId: adjustment._id,
-        quantity: parsed.value,
-        reason: reason.trim(),
-        operationKey: opKey,
-      });
-      onDone();
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not reverse supplier return.").message);
-      setOpKey(createOperationKey("gr-revret"));
-      setSaving(false);
-    }
+    const args = { adjustmentId: adjustment._id, quantity: parsed.value, reason: reason.trim() };
+    await posting.send({
+      post: (operationKey) => reverseReturn({ ...args, operationKey }),
+      done: onDone,
+      refused: (cause) => setError(parseStockError(cause, "Could not reverse supplier return.").message),
+    });
   }
 
   return (
@@ -466,7 +456,8 @@ export function ReverseReturnSheet({
         </>
       }
     >
-      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal"
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
         <div className="grid gap-1.5">
           <Label htmlFor="rev-ret-qty">Quantity to restore (max {maxQty})</Label>
           <NumberField id="rev-ret-qty" value={qtyText} onChange={(e) => setQtyText(e.target.value)} />

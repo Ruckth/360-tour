@@ -12,11 +12,11 @@ export const SCAN_RUN_GAP_MS = 300;
 /** A run that may only be the front of a scan is joined to one that starts this soon after its last key. */
 export const SCAN_CARRY_MS = 900;
 /** Shortest code taken as a scan when Enter or Tab ends it. */
-export const SCAN_MIN_LENGTH = 4;
+const SCAN_MIN_LENGTH = 4;
 /** A code of only digits needs this many: "1250" typed fast on a number pad is a quantity. */
-export const SCAN_MIN_DIGITS = 6;
+const SCAN_MIN_DIGITS = 6;
 /** With no key at the end, a code with letters needs this many: a word typed fast is not looked up. */
-export const SCAN_NO_END_LENGTH = 8;
+const SCAN_NO_END_LENGTH = 8;
 /** A second end key (CR then LF) or a late one, right after a scan, is part of it. */
 const TAIL_MS = 300;
 
