@@ -30,12 +30,26 @@ export const TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'list_services',
-      description: 'Browse active resort services. With no filters, returns categories first. Pass an exact category from that result, or query a service name, to get up to five services with current prices and a See all link.',
+      description: 'Browse active resort services. Search with English terms for all guest languages. With no filters, returns categories first. Pass an exact category from that result, or query a service name, to get up to five services with current prices and a See all link.',
       parameters: {
         type: 'object', properties: {
           category: { type: 'string', description: 'Exact category from list_services, such as Wellness' },
-          query: { type: 'string', description: 'Service name search, such as massage or yoga' },
+          query: { type: 'string', description: 'Service name search in English, such as massage or yoga; translate the guest\'s words first' },
           limit: { type: 'integer', minimum: 1, maximum: 5, description: 'Number of suggestions (default 5)' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_stay_add_ons',
+      description:
+        'Extras added to a villa stay (breakfast, extra bed and the like) with price, charge unit, notice needed and whether the resort must confirm. Spa and activity services are list_services instead. Guests cannot add these in chat; the resort arranges them.',
+      parameters: {
+        type: 'object',
+        properties: {
+          propertySlug: { type: 'string', description: 'Villa slug, to list only what that villa is offered' }
         }
       }
     }
@@ -80,6 +94,23 @@ export const TOOLS: ToolDef[] = [
           }
         },
         required: ['propertySlug', 'checkIn', 'checkOut']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'find_available_villas',
+      description:
+        'Which villas are free for specific dates, when the guest has not named one ("what is free next weekend for 4?"). Returns the free villas with their total price or price range and deposit, the booked ones by name, and villas too small for the party. One call covers every villa; do not call check_availability per villa.',
+      parameters: {
+        type: 'object',
+        properties: {
+          checkIn: { type: 'string', format: 'date', description: 'Check-in date in YYYY-MM-DD format' },
+          checkOut: { type: 'string', format: 'date', description: 'Check-out date in YYYY-MM-DD format' },
+          guests: { type: 'integer', minimum: 1, description: 'Number of guests, if known' }
+        },
+        required: ['checkIn', 'checkOut']
       }
     }
   },
@@ -214,7 +245,7 @@ export const BOOKING_TOOLS: ToolDef[] = [
     function: {
       name: 'get_my_bookings',
       description:
-        "List this guest's villa bookings and upcoming service appointments, with references, dates, status, and villa payment links where applicable. Takes no arguments.",
+        "List this guest's villa bookings and upcoming service appointments, with references, dates, status, amountPaid, amountOwed (still to pay; priceNotFinal means staff have not set the final price, so amountOwed is only the deposit or balance due so far) and payment links where applicable. Takes no arguments.",
       parameters: { type: 'object', properties: {} }
     }
   },

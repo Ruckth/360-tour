@@ -122,6 +122,7 @@ it('refuses every eval and AI-EVAL fixture command off a local backend, before a
     () => t.action(internal.maintenance.chatEval.messagingTurn, { sessionId, userMessage: 'book' }),
     () => t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId: goneId, role: 'user', content: 'Hello' }),
     () => t.action(internal.maintenance.chatEval.messagingTurn, { sessionId: goneId, userMessage: 'book' }),
+    () => t.mutation(internal.maintenance.chatEval.releaseSession, { sessionId }),
     () => t.mutation(internal.maintenance.aiEval.seed, {}),
     () => t.mutation(internal.maintenance.aiEval.cancelTestBookings, {}),
     () => t.mutation(internal.maintenance.aiEval.cleanup, { confirm: 'AI-EVAL' }),

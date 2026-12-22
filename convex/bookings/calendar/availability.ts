@@ -1,7 +1,8 @@
 import { availabilityGetBlockedDatesResult, availabilityGetBlockedDatesByPropertyResult, availabilityIsAvailableResult } from '../validators';
 import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
-import { type QueryCtx, adminQuery, publicQuery } from '../../auth/model';
+import { type QueryCtx, adminQuery, internalQuery, publicQuery } from '../../auth/model';
+import { assertStayDates } from '../private/bookingWrites';
 import { MAX_STAY_NIGHTS, nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { findBlockingNight, findOverlappingBookings, MAX_ROWS_PER_NIGHT } from '../private/stayOverlap';
@@ -179,22 +180,39 @@ export const isAvailable = publicQuery({
 		checkIn: v.string(),
 		checkOut: v.string()
 	},
+	handler: async (ctx, args) => stayIsFree(ctx, args.propertyId, args.checkIn, args.checkOut)
+});
+
+/** The one availability truth behind `isAvailable` and `freeStays`. */
+async function stayIsFree(ctx: QueryCtx, propertyId: Id<'properties'>, checkIn: string, checkOut: string): Promise<boolean> {
+	assertValidIsoDate(checkIn, 'Check-in date');
+	assertValidIsoDate(checkOut, 'Check-out date');
+	if (checkOut <= checkIn) return false;
+	// Longer stays can't be booked (assertStayDates), so they are never available.
+	if (nightsBetween(checkIn, checkOut) > MAX_STAY_NIGHTS) return false;
+	if (await findBlockingNight(ctx, propertyId, checkIn, checkOut)) return false;
+
+	const overlapping = await findOverlappingBookings(ctx, propertyId, checkIn, checkOut, blocksNewBookings);
+	return !overlapping.some(blocksNewBookings);
+}
+
+/**
+ * Which of these villas are free for the stay, in one read for the concierge. Dates are held to the
+ * guest booking rule (assertStayDates); inactive villas are never free. Reads share one budget, so a
+ * calendar too large to check fully is refused rather than answered in part.
+ */
+export const freeStays = internalQuery({
+	args: { propertyIds: v.array(v.id('properties')), checkIn: v.string(), checkOut: v.string() },
+	returns: v.array(v.id('properties')),
 	handler: async (ctx, args) => {
-		assertValidIsoDate(args.checkIn, 'Check-in date');
-		assertValidIsoDate(args.checkOut, 'Check-out date');
-		if (args.checkOut <= args.checkIn) return false;
-		// Longer stays can't be booked (assertStayDates), so they are never available.
-		if (nightsBetween(args.checkIn, args.checkOut) > MAX_STAY_NIGHTS) return false;
-		if (await findBlockingNight(ctx, args.propertyId, args.checkIn, args.checkOut)) return false;
-
-
-		const overlapping = await findOverlappingBookings(
-			ctx,
-			args.propertyId,
-			args.checkIn,
-			args.checkOut,
-			blocksNewBookings
-		);
-		return !overlapping.some(blocksNewBookings);
+		assertStayDates(args.checkIn, args.checkOut);
+		if (args.propertyIds.length > MAX_PROPERTY_IDS) refuse('refused', `Ask for at most ${MAX_PROPERTY_IDS} villas`);
+		const free: Id<'properties'>[] = [];
+		for (const propertyId of new Set(args.propertyIds)) {
+			const property = await ctx.db.get(propertyId);
+			if (property?.status !== 'active') continue;
+			if (await stayIsFree(ctx, propertyId, args.checkIn, args.checkOut)) free.push(propertyId);
+		}
+		return free;
 	}
 });

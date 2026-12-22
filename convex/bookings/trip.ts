@@ -6,9 +6,9 @@ import { internalMutation, publicQuery } from '../auth/model';
 import { stayTerms } from '../shared/guestPolicy';
 import { stayTermsValidator } from '../shared/guestPolicyValidators';
 import { paidReceiptNumber } from '../pos/model';
-import { checkoutBalance, stayMoney } from '../shared/stayMoney';
+import { stayMoney } from '../shared/stayMoney';
 import { resortDateTime } from '../shared/time';
-import { guestPayment, holdExpired } from './private/guestPay';
+import { guestAmountOwed, holdExpired } from './private/guestPay';
 import { closeStayLinks, readTripLink, stayCalendar } from './private/tripAccess';
 
 /**
@@ -178,7 +178,7 @@ export const view = publicQuery({
 		const stage = stayStage(booking, startsAt, endsAt, now);
 		const money = stayMoney(booking);
 		const cancelled = stage === 'cancelled';
-		const owed = cancelled ? 0 : booking.rangeFinal ? checkoutBalance(booking) : (await guestPayment(ctx, booking, property, now)).amountDue;
+		const owed = await guestAmountOwed(ctx, booking, property, now);
 		return {
 			state: 'trip', ...header, stage, nights: booking.nights, guests: booking.guests,
 			checkInLocal: calendar.checkInLocal, checkOutLocal: calendar.checkOutLocal,
