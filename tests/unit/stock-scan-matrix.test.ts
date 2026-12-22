@@ -265,3 +265,65 @@ describe("a scan with the cursor on a choice, not a box", () => {
     }
   });
 });
+
+/** A page with its own search box (`kind` "search"), or a window with a box that only finds items ("find"). */
+function Finder({ kind, heard }: { kind: "search" | "find"; heard: unknown[] }) {
+  const [value, setValue] = useState("");
+  const scan = useScanTarget({
+    // What the box held when the screen was told: emptied, its list would have changed under a finger.
+    onScan: (code, { searched }) => { heard.push([code, searched === true, box().value]); },
+    known: async (code) => items.includes(code),
+  });
+  return createElement("div", { "data-scan-find": kind === "search" ? "search" : "" }, scan.marker,
+    createElement("input", { id: "qty", type: "text", value, onChange: (event: { target: HTMLInputElement }) => setValue(event.target.value) }));
+}
+
+async function finder(kind: "search" | "find") {
+  const heard: unknown[] = [];
+  await act(async () => root.render(createElement(Finder, { key: `${clock}`, kind, heard })));
+  box().focus();
+  return heard;
+}
+
+describe("a code in the page's own search box", () => {
+  it("with no end key is a search: the box keeps it, whatever the code or the speed", async () => {
+    for (const code of CODES) {
+      for (const gap of [0, 5, 49]) {
+        const heard = await finder("search");
+        await scanIn(code, steady(code, gap), "none");
+        expect([heard, box().value], `${code} ${gap}`).toEqual([[[code, true, code]], code]);
+      }
+    }
+  });
+
+  it("with no end key stays in the box when a tap ends it at once", async () => {
+    const heard = await finder("search");
+    for (let i = 0; i < 12; i += 1) await key("ADJ-12ab34cd"[i], i ? 0 : 2000);
+    await act(async () => { window.dispatchEvent(new Event("pointerdown")); });
+    expect([heard, box().value]).toEqual([[["ADJ-12ab34cd", true, "ADJ-12ab34cd"]], "ADJ-12ab34cd"]);
+  });
+
+  it("with no end key and one pause ends as the whole code, only ever as a search", async () => {
+    for (const code of CODES) {
+      for (const stall of [120, 280, 600]) {
+        items = [code];
+        const heard = await finder("search");
+        await scanIn(code, stalled(code, 9, stall), "none");
+        expect(box().value, `${code} ${stall}`).toBe(code);
+        expect(heard.filter((call) => !(call as [string, boolean])[1]), `${code} ${stall}`).toEqual([]);
+      }
+    }
+  });
+
+  it("with Enter is a scan as anywhere, taken out of the box", async () => {
+    const heard = await finder("search");
+    await scanIn("ABC-1234-XY", steady("ABC-1234-XY", 5), "Enter");
+    expect([heard, box().value]).toEqual([[["ABC-1234-XY", false, ""]], ""]);
+  });
+
+  it("is still a scan in a window's find box, end key or not", async () => {
+    const heard = await finder("find");
+    await scanIn("8850000000024", steady("8850000000024", 5), "none");
+    expect([heard, box().value]).toEqual([[["8850000000024", false, ""]], ""]);
+  });
+});

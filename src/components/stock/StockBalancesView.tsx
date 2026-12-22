@@ -198,29 +198,34 @@ export function StockBalancesView() {
   const convex = useConvex();
   const lookups = useLatest();
   /** The last scan here. `matches`: how many items the code is, null while looking. */
-  const [lastScan, setLastScan] = useState<{ branchId: Id<"branches">; code: string; matches: number | "failed" | null; doubt?: ScanDoubt } | null>(null);
+  const [lastScan, setLastScan] = useState<{ branchId: Id<"branches">; code: string; matches: number | "failed" | null; doubt?: ScanDoubt; searched?: boolean } | null>(null);
 
-  /** A scan filters the list to its item and, when it is just one that can be counted here, opens that count. */
-  function scanned(code: string, doubt?: ScanDoubt) {
+  /**
+   * A scan filters the list to its item and, when it is just one that can be counted here, opens that count. One typed
+   * into the search box with no end key (`searched`) only searches: the rows stay where they are.
+   */
+  function scanned(code: string, doubt?: ScanDoubt, searched = false) {
     if (!branch || !access?.read) return;
     const branchId = branch.id;
     // What is typed next must not go into the box the scan left.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    // No button to near: the scan itself is what comes before the count it opens.
-    if (access.receiver) void StockCountSheet.preload();
+    if (!searched) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      // No button to near: the scan itself is what comes before the count it opens.
+      if (access.receiver) void StockCountSheet.preload();
+    }
     setPendingRouteAction(null);
-    setLastScan({ branchId, code, matches: null });
+    setLastScan({ branchId, code, matches: null, searched });
     replaceFilters("catalog", code);
     void lookups.run(() => convex.query(api.commerce.stockScan.find, { branchId, code })).then((answer) => {
       if (!answer) return;
-      if ("error" in answer) return setLastScan({ branchId, code, matches: "failed" });
+      if ("error" in answer) return setLastScan({ branchId, code, matches: "failed", searched });
       const [first] = answer.value;
-      if (answer.value.length === 1) setPendingRouteAction({ kind: "scan", variantId: first.variantId, branchId });
-      setLastScan({ branchId, code, matches: answer.value.length, doubt });
+      if (answer.value.length === 1 && !searched) setPendingRouteAction({ kind: "scan", variantId: first.variantId, branchId });
+      setLastScan({ branchId, code, matches: answer.value.length, doubt, searched });
     });
   }
   const scan = useScanTarget({
-    onScan: (code, { doubt }) => scanned(code, doubt),
+    onScan: (code, { doubt, searched }) => scanned(code, doubt, searched),
     known: async (code) => Boolean(branch) && (await convex.query(api.commerce.stockScan.find, { branchId: branch!.id, code })).length > 0,
     onIgnored: (doubt) => toast.fail(doubt ? tScan("doubt", { box: doubt.box, number: doubt.now }) : tScan("closeFirst")),
   });
@@ -593,7 +598,7 @@ export function StockBalancesView() {
               ]}
             />
             {view === COMPARE_VIEW ? null : view === "catalog" ? (
-              <div className="flex min-w-[14rem] flex-1 items-center gap-2" data-scan-find="">
+              <div className="flex min-w-[14rem] flex-1 items-center gap-2" data-scan-find="search">
                 <SearchBox
                   value={search}
                   onChange={(value) => { lookups.cancel(); setLastScan(null); replaceFilters("catalog", value); }}
@@ -747,7 +752,7 @@ export function StockBalancesView() {
 
             {/* Nothing with an On hand shows while a scan is on its way to a count, which may be a blind one. */}
             {status === "LoadingFirstPage" || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink
-              || scanNote?.matches === null || pendingRouteAction?.kind === "scan" ? (
+              || (scanNote?.matches === null && !scanNote.searched) || pendingRouteAction?.kind === "scan" ? (
               <SkeletonRows label="Loading stock balances" rows={6} />
             ) : results.length === 0 ? (
               scanNote ? null :

@@ -14,6 +14,12 @@ export function into(field: ScanField | null): ScanInto {
   return field.matches(QUANTITY) ? "quantity" : "text";
 }
 
+/**
+ * A page's own search box. What lands there with no end key is already the search: emptying the box, or opening the
+ * item's count over the list, would take the row someone is about to tap.
+ */
+export const searchBox = (field: ScanField | null) => Boolean(field?.closest('[data-scan-find="search"]'));
+
 /** Sets an input's text the way typing does, so React hears of it. */
 export function setValue(field: ScanField, value: string) {
   const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;

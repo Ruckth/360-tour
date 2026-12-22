@@ -173,6 +173,87 @@ test("Balances: a scan filters the list and opens the item's count, empty and un
   await expect(page.getByTestId("toast").filter({ hasText: "counted" })).toHaveCount(0);
 });
 
+/** Slows the code lookup, so a tap lands while it is still out. */
+const slowLookups = (page: Page, ms = 2500) => page.route("**/__checkout-fixture", async (route) => {
+  if (route.request().postData()?.includes("stockScan")) await new Promise((done) => setTimeout(done, ms));
+  await route.continue();
+});
+
+/** A scanner with no end key, with the cursor in the search box: fast keys and nothing after them. */
+async function typeFast(page: Page, code: string) {
+  const find = page.getByRole("searchbox", { name: "Search catalog by name or SKU" });
+  await find.tap();
+  await find.pressSequentially(code);
+  return find;
+}
+
+const ROW_ACTIONS = [
+  { name: "Count", opens: /count/i, tap: async (page: Page, row: Locator) => row.getByRole("button", { name: "Count", exact: true }).tap({ timeout: 1000 }) },
+  { name: "Write off", opens: /^Write off/, tap: async (page: Page, row: Locator) => row.getByRole("button", { name: "Write off", exact: true }).tap({ timeout: 1000 }) },
+  {
+    name: "⋯ then Receive", opens: /receive/i,
+    tap: async (page: Page, row: Locator) => {
+      await row.getByRole("button", { name: /^More actions for Bath towel/ }).tap({ timeout: 1000 });
+      await page.getByRole("menuitem", { name: "Receive" }).tap({ timeout: 1000 });
+    },
+  },
+];
+
+// The first tap comes before the run is over (300 ms), or after it with the lookup still out.
+for (const [when, wait] of [["at once", 0], ["while the code is looked up", 800]] as const) {
+  for (const action of ROW_ACTIONS) {
+    test(`Balances: a SKU typed fast, then ${action.name} ${when}, opens at the first tap`, async ({ page }) => {
+      await open(page, "/admin/stock/balances", "owner");
+      const row = page.getByRole("row").filter({ hasText: "LIN-TWB-WHI" });
+      await expect(row).toBeVisible();
+      await slowLookups(page);
+      const find = await typeFast(page, "LIN-TWB-WHI");
+      await page.waitForTimeout(wait);
+      await action.tap(page, row);
+      const sheet = page.getByRole("dialog", { name: action.opens });
+      // Well before the lookup answers, so it is this tap that opened it.
+      await expect(sheet).toBeVisible({ timeout: 1500 });
+      // The answer comes: it neither closes that nor opens a count over it.
+      await page.waitForTimeout(3000);
+      await expect(sheet).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      // Receiving goes to Purchasing; the other two leave the search as it was typed.
+      if (action.name === "⋯ then Receive") return;
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(find).toHaveValue("LIN-TWB-WHI");
+    });
+  }
+}
+
+test("Balances: a code typed fast into the search box is a search, with a barcode or without one", async ({ page }) => {
+  await open(page, "/admin/stock/balances", "owner");
+  await expect(page.getByRole("row").filter({ hasText: "LIN-TWB-WHI" })).toBeVisible();
+  const find = page.getByRole("searchbox", { name: "Search catalog by name or SKU" });
+  const note = page.getByText(/No item has the code/);
+  // An exact SKU of an item with no barcode, after something typed by hand; then a barcode.
+  await find.tap();
+  await find.pressSequentially("towel", { delay: 90 });
+  for (const [code, sku] of [["LIN-TWP-BLU", "LIN-TWP-BLU"], [BATH_TOWEL, "LIN-TWB-WHI"]]) {
+    await page.waitForTimeout(400);
+    await find.pressSequentially(code);
+    await expect(find).toHaveValue(code);
+    await expect(page.getByRole("row").filter({ hasText: sku })).toBeVisible();
+    await page.waitForTimeout(1200);
+    await expect(note).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await find.fill("");
+  }
+  await typeFast(page, "8859999999999");
+  await expect(note).toBeVisible();
+  // With an end key it is a scan as anywhere: the count opens.
+  await find.fill("");
+  await find.tap();
+  await scan(page, "LIN-TWP-BLU");
+  await expect(page.locator("[id^=count-qty-]")).toBeFocused();
+  await expect(page.locator("[id^=count-qty-]")).toHaveValue("");
+});
+
 test("Receive: a scan goes to the order line's box and changes no quantity", async ({ page }) => {
   await open(page, "/admin/stock/purchasing?tab=orders&orderFilter=due", "receiver");
   await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();

@@ -1,13 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { barcodeCheckDigitOk, isPrintedNumber } from "convex/shared/commerce/barcode";
-import { fieldName, into, setValue, textField } from "./scan-field";
+import { fieldName, into, searchBox, setValue, textField } from "./scan-field";
 import { createScanReader, SCAN_CARRY_MS, SCAN_RUN_GAP_MS, type ScanStep } from "./scan-keys";
 import { doubtOf, findWhole, openParts, putBackPast, SCAN_CONTEXT_MS, seal, type Past, type ScanDoubt } from "./scan-past";
 import { closeScanRun, markParticipants, openScanRun, type ScanField, type ScanRestore } from "./scan-run";
 
 export type { ScanDoubt };
-/** `from`: the box the code was typed in. `doubt`: nothing matches, and a box was left with digits of it. */
-export type ScanRead = { from: ScanField | null; doubt?: ScanDoubt };
+/**
+ * `from`: the box the code was typed in. `doubt`: nothing matches, and a box was left with digits of it.
+ * `searched`: no end key, in the page's own search box, which keeps the code: a search, so nothing may open over it.
+ */
+export type ScanRead = { from: ScanField | null; doubt?: ScanDoubt; searched?: boolean };
 
 export type ScanTarget = {
   /** A code was scanned while this page or sheet is in front. Absent: the keys are only guarded. */
@@ -163,7 +166,7 @@ function listen() {
       if (hit) {
         putBackPast([...hit.taken, past]);
         history = [];
-        return take.onScan!(hit.code, { from: field });
+        return take.onScan!(hit.code, { from: field, searched: !past.byKey && searchBox(field) });
       }
       const doubt = prior.scan ? doubtOf([...before, past]) : undefined;
       if (doubt) take.onScan!(prior.chars, { from: field, doubt });
@@ -210,14 +213,22 @@ function listen() {
     const field = done?.at?.isConnected ? done.at : null;
     const joined = step.joins ? front : null;
     const textBefore = field && [...(joined?.values ?? []), ...(done?.values ?? [])].find(([at]) => at === field)?.[1];
-    if (done) putBack(done);
-    if (joined) putBack(joined);
+    const searched = !step.byKey && searchBox(field);
+    if (!searched) {
+      if (done) putBack(done);
+      if (joined) putBack(joined);
+    }
     dropFront();
     // Whatever waited for these keys runs now, on what was there before them.
     closeScanRun();
     if (!step.code) return;
     // The run it went on from is part of this one.
     if (step.joins) history.pop();
+    // Asked at once: the box already shows what was typed, so there is nothing to wait for and nothing to move.
+    if (searched) {
+      history = [];
+      return queue(() => pick(field).take?.onScan?.(step.code, { from: field, searched }));
+    }
     if (field && into(field) === "text") {
       history = [];
       return typedIntoText(field, step.code, textBefore ?? "", [...(joined?.restores ?? []), ...(done?.restores ?? [])]);
