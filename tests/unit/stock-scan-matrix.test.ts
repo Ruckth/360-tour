@@ -19,6 +19,7 @@ let scanned: string[] = [];
 let doubts: ScanDoubt[] = [];
 /** What the lookup knows; by default nothing, as on a screen that never needs to ask. */
 let items: string[] = [];
+let looked: string[] = [];
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -41,7 +42,7 @@ function Sheet({ initial }: { initial: string }) {
   // The real screens leave the box a scan was read in.
   const scan = useScanTarget({
     onScan: (code, { doubt }) => { scanned.push(code); if (doubt) doubts.push(doubt); (document.activeElement as HTMLElement | null)?.blur(); },
-    known: async (code) => items.includes(code),
+    known: async (code) => { looked.push(code); return items.includes(code); },
   });
   return createElement("form", null, scan.marker,
     createElement("input", { id: "qty", inputMode: "numeric", value, onChange: (event: { target: HTMLInputElement }) => setValue(event.target.value) }),
@@ -108,6 +109,21 @@ function expectHarmless(initial: string, what: string) {
   const value = box().value;
   if (value !== initial) expect(usable(value), `${what}: box "${value}"`).toBe(false);
 }
+
+describe("a stalled scan", () => {
+  it("is looked up once, with an end key or without", async () => {
+    for (const end of ENDS) {
+      for (const stall of [120, 280]) {
+        await mount("");
+        scanned = [];
+        looked = [];
+        await scanIn("8850000000024", stalled("8850000000024", 5, stall), end);
+        expect(scanned, `${stall} ms, ${end}`).toEqual(["8850000000024"]);
+        expect(looked.length, `${stall} ms, ${end}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});
 
 describe("a scan with one pause of up to 300 ms anywhere", () => {
   for (const code of CODES) {

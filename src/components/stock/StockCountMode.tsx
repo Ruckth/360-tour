@@ -136,7 +136,7 @@ export function StockCountMode({
   const [found, setFound] = useState<{ code: string; matches: ScanMatch[] | "failed"; doubt?: ScanDoubt } | null>(null);
   /** A code scanned into the reason: it stays there, and this says so. */
   const [textScan, setTextScan] = useState<{ field: string; undo: () => void } | null>(null);
-  // Said aloud after a scan: the box is only called "Shelf count".
+  // Said aloud after a scan: the focus is already in the box, so its new name is not read out.
   const [said, setSaid] = useState("");
   // Bumped to put the focus back after a scan, on the same item too.
   const [refocus, setRefocus] = useState(0);
@@ -599,7 +599,7 @@ export function StockCountMode({
 
               <div className="grid gap-2">
                 <Label htmlFor="count-mode-input" className="text-center text-sm font-medium">
-                  Shelf count
+                  Shelf count<span className="sr-only">: {currentItem.productName} · {currentItem.label}</span>
                 </Label>
                 <div className="flex items-center gap-2">
                 <Input

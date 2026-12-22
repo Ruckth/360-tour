@@ -18,6 +18,7 @@ import {
   createOperationKey,
   expiredLotRefusal,
   lotExpiryCheck,
+  parseInvoiceTotal,
   parseOptionalSatang,
   parseStockError,
   type RejectReasonCodeValue,
@@ -539,7 +540,7 @@ export function ReceiveDeliverySheet({
       return;
     }
 
-    const invoiceParsed = parseOptionalSatang(invoiceTotalText);
+    const invoiceParsed = parseInvoiceTotal(invoiceTotalText);
     if (!invoiceParsed.ok) {
       setInvoiceTotalError(invoiceParsed.error);
       setError("Fix the invoice total before posting.");

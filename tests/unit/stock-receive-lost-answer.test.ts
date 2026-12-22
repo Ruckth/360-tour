@@ -174,3 +174,36 @@ describe("a receipt whose answer was lost", () => {
     expect(send.mock.calls[1]![0]).toEqual(send.mock.calls[0]![0]);
   });
 });
+
+// A barcode is no amount: a scan the sheet could not take back must not post as the invoice total.
+describe("the invoice total", () => {
+  let root: Root;
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    mockConvex.mutations.clear();
+    mockConvex.query.mockReset().mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.order) ? order(false) : undefined);
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses eight or more digits without a decimal point", async () => {
+    const send = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rc_1" });
+    await act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(ReceiveDeliverySheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", initialOrderId: "po_1" as Id<"purchaseOrders">,
+      allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
+    })))));
+    for (const code of ["88500000", "8850000000017"]) {
+      await type("#recv-invoice-total", code);
+      await submit();
+      expect(text(), code).toContain("That looks like a barcode.");
+      expect(send).not.toHaveBeenCalled();
+    }
+    await type("#recv-invoice-total", "1234567.50");
+    await submit();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ invoiceTotal: 123456750 }));
+  });
+});

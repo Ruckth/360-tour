@@ -107,6 +107,17 @@ describe("purchase pack screens", () => {
     expect(input("#qty-loose")).toBeNull();
   });
 
+  it("names a box after its item when it is given one", async () => {
+    const field = (line: PackLine) => createElement(PackQuantityField, {
+      id: "qty", label: "Accepted quantity", name: "Massage Oil · Standard", line, value: { quantityText: "" }, onChange: () => {},
+    });
+    await render(field({}));
+    expect(input("#qty")?.labels?.[0]?.textContent).toBe("Accepted quantity: Massage Oil · Standard");
+    await render(field({ pack, stockUnit: "ml" }));
+    expect(input("#qty")?.getAttribute("aria-label")).toBe("Massage Oil · Standard: Bottle, 500 ml each");
+    expect(input("#qty-loose")?.getAttribute("aria-label")).toBe("Massage Oil · Standard: Loose ml");
+  });
+
   it("lets an approver approve whole packs and shows what the last price priced", async () => {
     const approve = mutation(api.commerce.purchasing.approvePurchaseRequest).mockResolvedValue({ id: "req_1" });
     mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.request) ? {

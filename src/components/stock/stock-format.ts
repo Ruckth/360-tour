@@ -126,6 +126,12 @@ export function parseOptionalSatang(raw: string): { ok: true; value: number | un
   return { ok: true, value: satang };
 }
 
+/** An invoice total. Eight or more digits with no decimal point is a code a scanner left there, not an amount. */
+export function parseInvoiceTotal(raw: string): ReturnType<typeof parseOptionalSatang> {
+  if (/^\d{8,}$/.test(raw.trim())) return { ok: false, error: barcodeLine, code: "format" };
+  return parseOptionalSatang(raw);
+}
+
 /** A quantity has at most seven characters (the stock cap is 1,000,000). Longer is a barcode a scanner typed in. */
 export const QUANTITY_MAX_CHARS = 7;
 let barcodeLine = "That looks like a barcode.";
