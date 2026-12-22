@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ProductEditorSheet } from "@/components/stock/ProductEditorSheet";
+import { StaffAccessProvider, type useStaffAccess } from "@/components/admin/staff-access";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockProductsView } from "@/components/stock/StockProductsView";
 import { preloadStockSheets } from "../support/preload-stock-sheets";
@@ -22,6 +23,7 @@ const mock = vi.hoisted(() => ({
   read: vi.fn<(name: string) => unknown>(),
   paginated: new Map<string, { results: unknown[]; status: string }>(),
   pageArgs: [] as [string, unknown][],
+  asked: new Set<string>(),
   loadMore: vi.fn(),
   preview: undefined as unknown,
   asking: false,
@@ -39,7 +41,11 @@ vi.mock("convex/react", () => ({
       return name.endsWith(":productArchiveUnissued") ? mock.drafts : mock.read(name);
     },
   }),
-  useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mock.queries.get(getFunctionName(ref))),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    mock.asked.add(getFunctionName(ref));
+    return mock.queries.get(getFunctionName(ref));
+  },
   useQueries: (queries: Record<string, unknown>) => {
     mock.asking = Object.keys(queries).length > 0;
     return mock.asking ? { data: mock.preview } : {};
@@ -112,6 +118,17 @@ describe("Activity", () => {
     mock.paginated.set(nameOf(stock.listActivity), { results: rows, status });
     await render(createElement(StockActivityView));
   };
+
+  it("asks how many reports wait as soon as the role hint says this person has stock here", async () => {
+    mock.asked.clear();
+    const account = { stockBranchIds: ["branch_1"] } as unknown as ReturnType<typeof useStaffAccess>;
+    await render(createElement(StaffAccessProvider, { access: account }, createElement(StockActivityView)));
+    expect(mock.asked).toContain(nameOf(stock.openReportCount));
+    // Once the role is known, nobody but a stock lead is counted.
+    mock.asked.clear();
+    await show([row()], false);
+    expect(mock.asked).not.toContain(nameOf(stock.openReportCount));
+  });
 
   it("corrects from the row: the whole quantity is filled in, the reason is not, and the button says what it puts back", async () => {
     mock.queries.set(nameOf(stock.getMovement), detail());

@@ -541,7 +541,7 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
 });
 
 it('intersects movement facets and records a one-submit negative correction in the branch review history', async () => {
-  const { t, manager, cashier, branchId, otherBranchId, variantId } = await fixture();
+  const { t, owner, manager, cashier, cashierId, branchId, otherBranchId, variantId } = await fixture();
   const opening = await manager.mutation(stock.postOperation, {
     branchId, kind: 'opening', reasonCode: 'opening_stock', operationKey: 'opening-once',
     lines: [{ variantId, quantity: 24, expectedRevision: 0 }],
@@ -558,6 +558,9 @@ it('intersects movement facets and records a one-submit negative correction in t
   // Only the branch's stock leads are told how many reports wait.
   await expect(manager.query(stock.access, { branchId: otherBranchId })).resolves.toMatchObject({ lead: false });
   await expect(manager.query(stock.openReportCount, { branchId: otherBranchId })).rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
+  // Activity asks before it knows the role, so someone with another stock role there gets no number, not a refusal.
+  await owner.mutation(stock.setGrant, { branchId, staffGrantId: cashierId, roles: { ...emptyStockRoles, receiver: true }, expectedRevision: 0 });
+  await expect(cashier.query(stock.openReportCount, { branchId })).resolves.toBeNull();
   const problemId = await manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Opening quantity differs', operationKey: 'one-report' });
   await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(1);
   await expect(manager.query(stock.listReports, { branchId, paginationOpts })).resolves.toMatchObject({

@@ -97,12 +97,15 @@ export const recountSummary = staffQuery({
   },
 });
 
-/** Open problem reports for Activity's "Needs review" tab (read to 101), which only stock leads have. */
+/**
+ * Open problem reports for Activity's "Needs review" tab (read to 101), which only stock leads have. The page asks
+ * before it knows the role, so another stock role gets null rather than a refusal.
+ */
 export const openReportCount = staffQuery({
   capability: 'checkout', scope: selected,
   args: branchIdArg,
   handler: async (ctx, { branchId }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    if (!(await requireStockAccess(ctx, ctx.staff, branchId, 'read')).lead) return null;
     const reports = await stockRead(ctx, () => ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
       q.eq('branchId', branchId).eq('status', 'open')).take(101));
     return reports.length;

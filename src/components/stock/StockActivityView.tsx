@@ -192,7 +192,8 @@ export function StockActivityView() {
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
-  const openCount = useQuery(api.commerce.stock.openReportCount, branch && access?.lead ? { branchId: branch.id } : "skip");
+  // Asked with the lists, before the role is known; it answers null to anyone but a stock lead.
+  const openCount = useQuery(api.commerce.stock.openReportCount, branch && mayRead && access?.lead !== false ? { branchId: branch.id } : "skip");
   const hasFilters = Boolean(fromDate || toDate || selectedVariant || kindFilter !== "all" || actorFilter || reasonCodeFilter);
   const groups = new Map<string, typeof movements>();
   for (const row of movements) {
