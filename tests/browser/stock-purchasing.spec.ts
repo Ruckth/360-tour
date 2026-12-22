@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createTranslator } from "use-intl";
 import { locales } from "../../src/i18n/routing";
@@ -39,6 +39,8 @@ const shot = async (page: Page, name: string) => {
 };
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/** A sheet that opens ready to post ignores its button for a moment, so the second tap of a double tap does nothing. */
+const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 /** The sheet's last button: its words fit inside it, it is tall enough to tap, and the sheet has no sideways scroll. */
 async function lastButton(page: Page, name: string | RegExp) {
   const button = page.getByRole("dialog").getByRole("button", { name, exact: true });
@@ -49,6 +51,7 @@ async function lastButton(page: Page, name: string | RegExp) {
   });
   expect(fit).toEqual({ spill: 0, height: expect.any(Number), inside: true });
   expect(fit.height).toBeGreaterThanOrEqual(44);
+  await readingTheSheet(page);
   return button;
 }
 /** On hand of an item, from its Balances row. */
@@ -123,7 +126,7 @@ test("held: units the order still needs, then units beyond a closed order", asyn
   await open(page, `${HUB}?tab=holds&holdStatus=open`, "buyer");
   await shot(page, "held-1-list");
   // On a phone the goods keep the row's full width, with their buttons below them.
-  for (const [name, action] of [["Straw sun hat", /^Accept extra .*hat/i], ["foot soak", /^Accept .*[Ff]oot soak/]] as const) {
+  for (const [name, action] of [["Straw sun hat", /^Create linked order$/], ["foot soak", /^Accept .*[Ff]oot soak/]] as const) {
     const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: action }) }).last();
     const text = await row.getByText("6 held", { exact: false }).last().evaluate((el) => el.closest("div")!.getBoundingClientRect().toJSON() as DOMRect);
     const button = (await row.getByRole("button", { name: action }).boundingBox())!;
@@ -133,6 +136,12 @@ test("held: units the order still needs, then units beyond a closed order", asyn
   await page.getByRole("button", { name: /^Accept .*[Ff]oot soak/ }).tap();
   await (await lastButton(page, "Accept 6 units")).tap();
   await expectToast(page, "6 units accepted into stock on GR-");
+  // The hats' order is closed and this buyer doesn't receive: they order, and a receiver accepts.
+  await expect(page.getByRole("button", { name: /^Accept extra .*hat/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create linked order", exact: true })).toBeVisible();
+  await shot(page, "held-2-buyer-only");
+  // Someone who buys and receives does it in one step.
+  await switchTo(page, "owner", `${HUB}?tab=holds&holdStatus=open`);
   await page.getByRole("button", { name: /^Accept extra .*hat/i }).tap();
   const accept = await lastButton(page, "Create order and accept 6");
   await shot(page, "held-2-closed-order");
@@ -246,5 +255,50 @@ for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180]
     await shot(page, `requests-${width}`);
     await expect.poll(() => requests.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(await sidewaysScroll(page)).toBe(0);
+  });
+}
+
+for (const [size, width, height, touch] of [["desktop", 1280, 800, false], ["tablet", 820, 1180, true]] as const) {
+  test.describe(`a double tap on a row's button at ${size} size`, () => {
+    test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+
+    const press = (button: Locator) => touch ? button.tap() : button.click();
+    /**
+     * The second tap lands on the sheet's own button, which is where it falls for a row near the bottom right. Nothing
+     * posts and the sheet stays; a later single tap posts.
+     */
+    async function doubleTap(page: Page, row: Locator, submit: string, toast: string | RegExp) {
+      // The sheet is where it will be as soon as it opens, so the second tap really is that quick.
+      await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important }" });
+      const said = page.getByTestId("toast").filter({ hasText: toast });
+      await press(row);
+      const button = page.getByRole("dialog").getByRole("button", { name: submit, exact: true });
+      await press(button);
+      await expect(button).toBeEnabled();
+      await readingTheSheet(page);
+      await expect(said).toHaveCount(0);
+      await press(button);
+      await expect(said).toHaveCount(1);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+
+    test("receives the delivery once", async ({ page }) => {
+      await open(page, `${HUB}?tab=orders&orderFilter=due`, "receiver");
+      const row = page.getByRole("row").filter({ hasText: "Andaman Linen Supply" });
+      await doubleTap(page, row.getByRole("button", { name: /^Receive PO-/ }), "Receive 48 units", "48 units received on PO-");
+      await expectOnHand(page, "bath towel", "LIN-TWB-WHI", "108 piece");
+    });
+
+    test("approves the request once", async ({ page }) => {
+      await open(page, `${HUB}?tab=requests&requestFilter=awaiting_approval`, "approver");
+      await doubleTap(page, page.getByRole("button", { name: /^Approve PR-/ }), "Approve request", /PR-\S+ approved\./);
+    });
+
+    test("accepts held goods once, on their order and beyond it", async ({ page }) => {
+      await open(page, `${HUB}?tab=holds&holdStatus=open`, "owner");
+      await doubleTap(page, page.getByRole("button", { name: /^Accept .*[Ff]oot soak/ }), "Accept 6 units", "6 units accepted into stock on GR-");
+      await switchTo(page, "owner", `${HUB}?tab=holds&holdStatus=open`);
+      await doubleTap(page, page.getByRole("button", { name: /^Accept extra .*hat/i }), "Create order and accept 6", "6 units accepted into stock on GR-");
+    });
   });
 }
