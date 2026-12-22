@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { STOCKTAKE_ITEMS } from "../support/stock-catalogue";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /*
  * Stock › Counts: the phone count sheet at 380 px. Every target 44 × 44 px, no sideways scroll, a total
@@ -101,9 +102,6 @@ test("Next sits above the phone's keyboard and moves on with it open", async ({ 
   await expect(page.getByTestId("count-lots")).toBeVisible();
 });
 
-// A sheet or screen that opens ready to act ignores its button for a moment (use-opening-guard).
-const readingTheSheet = (page: Page) => page.waitForTimeout(800);
-
 /* 100 items on the app's own server functions, paged 25 at a time as Convex does (stock-fixture.tsx). */
 test("a whole stocktake: 100 counts typed with Enter, no Load more, one reason, approved by the owner", async ({ page }) => {
   test.setTimeout(150_000);
@@ -113,7 +111,7 @@ test("a whole stocktake: 100 counts typed with Enter, no Load more, one reason, 
   let taps = 0;
   const tap = async (target: ReturnType<Page["getByRole"]>) => { await target.tap(); taps += 1; };
   await tap(page.getByRole("button", { name: "Start a count" }).first());
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("button", { name: "Start count", exact: true }));
   await tap(page.getByRole("button", { name: "Start count", exact: true }));
   await expect(page.getByText("0 of 100 counted")).toBeVisible();
 
@@ -146,7 +144,7 @@ test("a whole stocktake: 100 counts typed with Enter, no Load more, one reason, 
   test.info().annotations.push({ type: "pages that arrived while typing", description: String(pagesArrived) });
   await expect(page.getByTestId("count-progress")).toHaveText("100 of 100 counted · 100%", { timeout: 20_000 });
   await tap(page.getByRole("button", { name: "Review and send" }));
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: "Send for review" }));
   await tap(page.getByRole("dialog").getByRole("button", { name: "Send for review" }));
   // Four eyes: the lead who counted sees the review, but someone else approves it.
   await expect(page.getByText("so another lead must approve it.")).toBeVisible({ timeout: 20_000 });
@@ -157,7 +155,7 @@ test("a whole stocktake: 100 counts typed with Enter, no Load more, one reason, 
   await expect(page.getByTestId("count-bulk-reasons")).toContainText("One reason for all 5 lines without one");
   await tap(page.getByTestId("count-bulk-reasons").getByRole("button", { name: "Damaged / lost" }));
   await tap(page.getByTestId("count-review-bar").getByRole("button", { name: "Approve and adjust stock" }));
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }));
   await tap(page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }));
   await expect(page.locator("main")).toContainText("5 lines adjusted · 95 matched.", { timeout: 20_000 });
   expect(taps, "taps from the Counts page, the first box included").toBe(9);
@@ -179,7 +177,7 @@ test("an open round shows stock now and saves All lots match as matching the sys
   await expect(page.getByText("System 6")).toBeVisible();
   await expect(page.getByText("System 7")).toHaveCount(0);
   await page.getByRole("button", { name: /Vitamin C serum 30 ml/ }).click();
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("button", { name: "All lots match the system" }));
   await page.getByRole("button", { name: "All lots match the system" }).click();
   await expect(page.getByRole("textbox", { name: "Count of Vitamin C serum 30 ml · L-0412" })).toHaveValue("2");
   await expect(page.getByRole("textbox", { name: "Count of Vitamin C serum 30 ml · L-0440" })).toHaveValue("9");
@@ -296,7 +294,7 @@ async function nextOnHeldPage(page: Page) {
   await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=stocktake");
   await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
   await page.getByRole("button", { name: "Start a count" }).first().tap();
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("button", { name: "Start count", exact: true }));
   await page.getByRole("button", { name: "Start count", exact: true }).tap();
   const boxes = page.locator("input[data-count-entry]");
   await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
@@ -338,14 +336,36 @@ test("Next and Enter past the last loaded item never put a digit on the item lef
   await expect.poll(() => quantities).toEqual([12]);
 });
 
+/** Until the page's own smooth scroll to the box has ended: a box measured on the way is not where the finger finds it. */
+const atRest = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  let was = window.scrollY;
+  let still = 0;
+  const frame = () => {
+    still = window.scrollY === was ? still + 1 : 0;
+    was = window.scrollY;
+    if (still < 10) requestAnimationFrame(frame);
+    else done();
+  };
+  requestAnimationFrame(frame);
+}));
+
+/** A finger that lands on `start` and drags the page down. A synthesized scroll gesture lifts off without moving on CI's Linux. */
+async function dragDown(page: Page, start: { x: number; y: number }, distance: number) {
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+  for (let moved = 20; moved <= distance; moved += 20) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: start.x, y: start.y + moved }] });
+    await page.waitForTimeout(16);
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 test("a finger that scrolls from the box left behind doesn't give it back", async ({ page }) => {
   test.setTimeout(150_000);
   const { last, next, quantities, release } = await nextOnHeldPage(page);
+  await atRest(page);
   const before = (await last.boundingBox())!;
-  const touch = await page.context().newCDPSession(page);
-  await touch.send("Input.synthesizeScrollGesture", {
-    x: Math.round(before.x + before.width / 2), y: Math.round(before.y + before.height / 2), yDistance: 200, gestureSourceType: "touch",
-  });
+  await dragDown(page, { x: Math.round(before.x + before.width / 2), y: Math.round(before.y + before.height / 2) }, 200);
   await expect.poll(async () => (await last.boundingBox())!.y).toBeGreaterThan(before.y + 50);
   await expect(last).toHaveJSProperty("readOnly", true);
   await expect(last).toBeFocused();

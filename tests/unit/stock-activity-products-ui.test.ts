@@ -25,7 +25,7 @@ const mock = vi.hoisted(() => ({
   loadMore: vi.fn(),
   preview: undefined as unknown,
   asking: false,
-  waiting: { waiting: false, heldDelivery: false, requested: false, unchecked: false },
+  waiting: { waiting: false, heldDelivery: false, requested: false, counting: false, unchecked: false },
   drafts: { unissued: false, unchecked: false },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
@@ -89,7 +89,7 @@ beforeEach(() => {
   mock.loadMore.mockReset();
   mock.read.mockReset();
   mock.preview = undefined;
-  mock.waiting = { waiting: false, heldDelivery: false, requested: false, unchecked: false };
+  mock.waiting = { waiting: false, heldDelivery: false, requested: false, counting: false, unchecked: false };
   mock.drafts = { unissued: false, unchecked: false };
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -324,12 +324,22 @@ describe("Products", () => {
 
   it("says when a delivery is held or a request is waiting, also here", async () => {
     mock.read.mockReturnValue(unused);
-    mock.waiting = { waiting: true, heldDelivery: true, requested: true, unchecked: false };
+    mock.waiting = { waiting: true, heldDelivery: true, requested: true, counting: false, unchecked: false };
     await show();
     await menu("Archive");
     expect(text()).toContain("A delivery of it is held for a decision at a branch.");
-    expect(text()).toContain("A purchase request for it is waiting for approval or an order.");
+    expect(text()).toContain("A purchase request for it is still a draft, waiting for approval or not ordered yet.");
     expect(text()).not.toContain("at another branch");
+  });
+
+  it("asks while an open count includes it, naming the count and not another branch", async () => {
+    mock.read.mockReturnValue(unused);
+    mock.waiting = { waiting: true, heldDelivery: false, requested: false, counting: true, unchecked: false };
+    await show();
+    await menu("Archive");
+    expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain("A stock count that is still open includes it.");
+    expect(text()).not.toContain("at another branch");
+    expect(mutation(stock.archiveProduct)).not.toHaveBeenCalled();
   });
 
   it.each([

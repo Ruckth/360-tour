@@ -622,7 +622,7 @@ export function StockPurchasingHubView() {
                 onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
             ) : null}
 
-            <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
+            <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame, requestActions && list.withActions)}>
               {filterPending || reqStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase requests" rows={5} />
               ) : requestRows.length === 0 ? (
@@ -700,7 +700,7 @@ export function StockPurchasingHubView() {
           ) : (
             <div className="grid gap-4">
 
-            <Card {...(!filterPending && orderRows.length > 0 ? scrollRegion("Purchase orders") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
+            <Card {...(!filterPending && orderRows.length > 0 ? scrollRegion("Purchase orders") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame, orderActions && list.withActions)}>
               {filterPending || orderStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase orders" rows={5} />
               ) : orderRows.length === 0 ? (
@@ -724,7 +724,7 @@ export function StockPurchasingHubView() {
                         <td data-label="Reference">
                           <Link
                             href={detailHref(`orders/${po._id}`)}
-                            className="inline-flex min-h-11 min-w-20 items-center wrap-normal font-mono text-xs font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current @min-[48rem]:whitespace-nowrap"
+                            className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-xs font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                           >
                             {po.reference}
                           </Link>

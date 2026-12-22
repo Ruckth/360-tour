@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, one {{total} trasferimento in arrivo} other {{total} trasferimenti in arrivo}}",
         "requestsToApprove": "{count, plural, one {{total} richiesta da approvare} other {{total} richieste da approvare}}",
         "requestsToOrder": "{count, plural, one {{total} richiesta approvata da ordinare} other {{total} richieste approvate da ordinare}}",
-        "heldDeliveries": "{count, plural, one {{total} consegna trattenuta da risolvere} other {{total} consegne trattenute da risolvere}}",
+        "heldDeliveries": "Merce trattenuta: {total} da sistemare",
         "countsToReview": "{count, plural, one {{total} inventario da verificare} other {{total} inventari da verificare}}",
         "label": "Da fare in magazzino",
         "lowStockUnknown": "Controlla scorte basse",
@@ -2338,8 +2338,9 @@
         "archiveHeld": "Alcune unità sono riservate a clienti.",
         "archiveElsewhere": "Potrebbe avere stock o ordini aperti in un’altra filiale, o essere in viaggio tra filiali.",
         "archiveDeliveryHeld": "Una sua consegna è in attesa di una decisione in una filiale.",
-        "archiveRequested": "Una sua richiesta di acquisto attende l’approvazione o un ordine.",
+        "archiveRequested": "Una sua richiesta di acquisto è ancora una bozza, attende l’approvazione o non è ancora stata ordinata.",
         "archiveUnissued": "È incluso in un ordine non ancora emesso o in un trasferimento non ancora inviato.",
+        "archiveCounting": "Un inventario ancora aperto lo include.",
         "archiveUnchecked": "La cronologia è troppo lunga da controllare, quindi chiediamo conferma.",
         "history": {
           "stockUnit": "Unità di stock",
@@ -2493,7 +2494,7 @@
           "once": "Lo stock iniziale si registra una sola volta. Usa Conta."
         },
         "view": {
-          "receiverOnly": "Qui può farlo solo chi riceve e conta la merce.",
+          "receiverOnly": "Qui può farlo solo chi riceve la merce.",
           "leadOnly": "Qui solo un responsabile dello stock può eliminare dallo stock.",
           "expiredLead": "Qui solo un responsabile dello stock può controllare i lotti scaduti.",
           "lotLead": "{item} è gestito per lotto. Lo fa un responsabile dello stock, lotto per lotto.",
@@ -2505,7 +2506,7 @@
           "counted": "{count, plural, one {# articolo contato} other {# articoli contati}}",
           "countAll": "{count, plural, one {Conta # articolo} other {Conta tutti e #}}",
           "countThese": "{count, plural, one {Conta questo articolo} other {Conta questi #}}",
-          "whoCounts": "Chi riceve e conta la merce registra questi conteggi",
+          "whoCounts": "Chi riceve la merce registra questi conteggi",
           "whoCountsLead": "Puoi avviare un conteggio dello stock per questi articoli.",
           "whoCountsAsk": "Chiedi a chi riceve la merce in questa filiale di contarli.",
           "openCounts": "Apri Conteggi",

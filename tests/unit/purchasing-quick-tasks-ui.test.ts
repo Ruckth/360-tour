@@ -622,6 +622,7 @@ describe("held goods", () => {
     ["a buyer who receives", closed, { receiver: true }, {}],
     ["separate receiving", closed, { receiver: true }, { separateReceiving: true }],
     ["goods without an order", { kind: "no_order", replacement }, { receiver: false }, {}],
+    ["an order with nothing due", { kind: "no_due", orderId: "1", orderReference: "PO-1", replacement }, { receiver: true }, {}],
   ])("opens the linked order the goods already have instead of offering another (%s)", async (_, acceptPath, who, rules) => {
     await panel(hold({ acceptPath }), rules, who);
     expect([...document.querySelectorAll("a")].find((el) => el.textContent === "Open PO-9")?.getAttribute("href")).toContain("orders/9");
@@ -670,6 +671,11 @@ describe("held goods", () => {
     expect(button("Accept extra Sun hat · Standard")).toBeUndefined();
     expect(text()).toContain("Amend PO-1 to accept");
     expect(button("Create linked order")).toBeDefined();
+    // With a linked order raised, only that order: amending their own as well would take the units twice.
+    await panel(hold({ acceptPath: { kind: "no_due", orderId: "1", orderReference: "PO-1", status: "ordered", replacement: { orderId: "7", orderReference: "PO-7", status: "ordered" } } }), { separateReceiving: true });
+    expect(text()).toContain("PO-7");
+    expect(text()).not.toContain("Amend PO-1 to accept");
+    expect(button("Create linked order")).toBeUndefined();
     await panel(hold({ acceptPath: { kind: "own_order", orderId: "1", orderReference: "PO-1", status: "ordered", orderLineId: "a", due: 6, selfReceiptBlocked: true } }), { separateReceiving: true });
     expect(button("Accept Sun hat · Standard")).toBeUndefined();
     expect(text()).toContain("You issued this order, so another receiver must post it.");

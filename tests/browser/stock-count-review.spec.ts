@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import ru from "../../messages/commerce/ru.json" with { type: "json" };
 import { STOCKTAKE_ITEMS } from "../support/stock-catalogue";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /*
  * Stock › Counts › a sent round. The lead's review is built for a wide screen and still fits a phone; the
@@ -21,8 +22,6 @@ const smallTargets = (page: Page, scope: string) => page.evaluate((selector) => 
   .filter((el) => { const box = el.getBoundingClientRect(); return box.width < 43.5 || box.height < 43.5; })
   .map((el) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${Math.round(el.getBoundingClientRect().width)}×${Math.round(el.getBoundingClientRect().height)}`), scope);
 
-/** A sheet that acts on one tap ignores a press made at once (use-opening-guard). */
-const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 const overflowX = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const calls = (page: Page, name: string) => page.evaluate((wanted) =>
   (window as unknown as { countCalls: [string, unknown][] }).countCalls.filter(([called]) => called === wanted).map(([, args]) => args), name);
@@ -55,7 +54,7 @@ test.describe("the lead's review on a wide screen", () => {
     await page.getByRole("button", { name: "Send 1 line back for recount" }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByText("Send back for recount?")).toBeVisible();
-    await readingTheSheet(page);
+    await readingTheSheet(sheet.getByRole("button", { name: "Send back", exact: true }));
     await sheet.getByRole("button", { name: "Send back", exact: true }).click();
     await expect.poll(() => calls(page, "sendBackForRecount")).toEqual([expect.objectContaining({ expectedRevision: 7 })]);
   });
@@ -94,7 +93,7 @@ test.describe("on a phone", () => {
     await bar.getByRole("button", { name: "Choose a reason" }).tap();
     const sheet = page.getByRole("dialog", { name: "One reason for 1 selected line" });
     await expect(sheet).toBeVisible();
-    await readingTheSheet(page);
+    await readingTheSheet(sheet.getByRole("button", { name: "Used, not recorded" }));
     await sheet.getByRole("button", { name: "Used, not recorded" }).tap();
     await expect(sheet).toBeHidden();
     await expect(page.getByRole("checkbox", { name: "Select Singha 330 ml" })).not.toBeChecked();
@@ -169,7 +168,7 @@ test.describe("a sent count on the real functions", () => {
 
     await bar.getByRole("button", { name: "Approve and adjust stock" }).tap();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" })).toBeVisible();
-    await readingTheSheet(page);
+    await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }));
     await page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }).tap();
     await expect(page.locator("main")).toContainText("Count posted", { timeout: 20_000 });
     await expect(page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
@@ -196,7 +195,7 @@ test.describe("a long review on a phone", () => {
     await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
     await page.getByRole("button", { name: "Start a count" }).first().tap();
     await expect(page.getByRole("button", { name: "Start count", exact: true })).toBeVisible();
-    await readingTheSheet(page);
+    await readingTheSheet(page.getByRole("button", { name: "Start count", exact: true }));
     await page.getByRole("button", { name: "Start count", exact: true }).tap();
     const boxes = page.locator("input[data-count-entry]");
     await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
@@ -219,7 +218,7 @@ test.describe("a long review on a phone", () => {
     await expect.poll(() => tappable(send)).toBe(true);
     await send.tap();
     await expect(page.getByRole("dialog").getByRole("button", { name: ru.Commerce.stock.count.send.send })).toBeEnabled({ timeout: 30_000 });
-    await readingTheSheet(page);
+    await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: ru.Commerce.stock.count.send.send }));
     await page.getByRole("dialog").getByRole("button", { name: ru.Commerce.stock.count.send.send }).tap();
     await expect(page.getByText(ru.Commerce.stock.count.review.table, { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => (window as unknown as Fixture).stockFixture.as("owner", "/admin/stock/counts"));

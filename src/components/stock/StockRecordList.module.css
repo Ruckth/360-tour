@@ -4,6 +4,17 @@
   min-width: 0;
 }
 
+/* A row button needs about 8rem more before the columns fit as a table. Container queries measure without the
+   padding, so these rows turn into cards that much sooner; the table still fills the card. */
+.withActions {
+  padding-inline-end: 8rem;
+}
+
+.withActions > .table {
+  width: calc(100% + 8rem);
+  margin-inline-end: -8rem;
+}
+
 .table {
   width: 100%;
   text-align: start;

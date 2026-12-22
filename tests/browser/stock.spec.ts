@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /*
  * Today and every Stock page on the app's own server functions (stock-fixture.tsx): each page loads on a desk screen
@@ -83,8 +84,7 @@ test.describe("one real write per page", () => {
     await row.getByRole("button", { name: "Write off", exact: true }).click();
     await page.getByLabel("Units", { exact: true }).fill("2");
     await page.getByText("Damaged", { exact: true }).click();
-    // A press this soon after the sheet opens is taken for the second half of a double tap.
-    await page.waitForTimeout(800);
+    await readingTheSheet(page.getByRole("button", { name: "Write off 2" }));
     await page.getByRole("button", { name: "Write off 2" }).click();
     await expect(row).toContainText("9 piece");
   });
@@ -108,8 +108,7 @@ test.describe("one real write per page", () => {
     await expect(main(page).getByText("Awaiting approval")).toBeVisible();
     const request = new URL(page.url()).searchParams.get("path")!;
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
-    await page.waitForTimeout(800);
+    await readingTheSheet(page.getByRole("button", { name: "Approve request" }));
     await page.getByRole("button", { name: "Approve request" }).click();
     await expect(main(page).getByText("Purchase request approved.")).toBeVisible();
     await switchTo(page, "buyer", request);
@@ -138,8 +137,7 @@ test.describe("one real write per page", () => {
     await expect(transfer.getByText("Draft", { exact: true })).toBeVisible();
     await switchTo(page, "buyer", "/admin/stock/expansion");
     await main(page).getByRole("button", { name: "Open" }).click();
-    // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
-    await page.waitForTimeout(800);
+    await readingTheSheet(page.getByRole("button", { name: "Send transfer" }));
     await page.getByRole("button", { name: "Send transfer" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Send transfer" }).click();
     await expect(transfer.getByText("In transit", { exact: true })).toBeVisible();
@@ -151,8 +149,7 @@ test.describe("one real write per page", () => {
   test("Counts: a new count's lines are prepared by the scheduled job", async ({ page }) => {
     await open(page, "/admin/stock/counts", "lead", "stocktake");
     await page.getByRole("button", { name: "Start a count" }).first().click();
-    // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
-    await page.waitForTimeout(800);
+    await readingTheSheet(page.getByRole("button", { name: "Start count", exact: true }));
     await page.getByRole("button", { name: "Start count", exact: true }).click();
     await expect(main(page).getByText("0 of 100 counted")).toBeVisible();
   });

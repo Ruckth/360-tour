@@ -3,6 +3,7 @@ import { api } from '../../convex/_generated/api';
 import { branchStorageKeys } from '../../src/components/admin/branch/branch-selection';
 import { signedInBackend } from './backend';
 import { expect, test } from './fixtures';
+import { readingTheSheet } from './opened-sheet';
 import { grantAllStockRoles } from './stock-roles';
 
 const stock = api.commerce.stock;
@@ -108,8 +109,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await form.getByLabel('Accepted now').fill('5');
   await form.getByLabel('Delivery reference / invoice #').fill(`SLIP-${token}`);
   await expect(form.getByLabel('Lot code (required for accepted units)')).toBeVisible();
-  // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
-  await page.waitForTimeout(800);
+  await readingTheSheet(form.getByRole('button', { name: 'Receive 5 units', exact: true }));
   await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form.getByText(`Enter a lot code for ${name}.`)).toBeVisible();
   await expect(form.getByLabel('Accepted now')).toHaveValue('5');
@@ -207,8 +207,7 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   // Recover with a valid decrease and verify updated balance
   await qtyInput.fill('2');
   await expect(writeOffDialog).toContainText('3 → 1');
-  // A press this soon after the sheet opens is taken for the second half of a double tap (use-opening-guard).
-  await page.waitForTimeout(800);
+  await readingTheSheet(writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }));
   await writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }).click();
   await expect(writeOffDialog).toBeHidden();
   await expect(row).toContainText('1');
@@ -226,8 +225,7 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
     return url.pathname === '/admin/stock/purchasing' && !url.searchParams.has('new') && !url.searchParams.has('variants');
   }).toBe(true);
 
-  // A sheet that opens ready to post ignores its button for a moment (use-opening-guard).
-  await page.waitForTimeout(800);
+  await readingTheSheet(requestDialog.getByRole('button', { name: 'Submit request', exact: true }));
   await requestDialog.getByRole('button', { name: 'Submit request', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/stock\/purchasing\/requests\//);
   await expect(page.getByText(name)).toBeVisible();

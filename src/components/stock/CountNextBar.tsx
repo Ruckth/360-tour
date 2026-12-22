@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { MOBILE_KEYBOARD_THRESHOLD } from "@/components/chat/session/keyboard-viewport";
 import { Button } from "@/components/ui/button";
@@ -54,7 +54,6 @@ export function CountNextBar({ t, more = false, wait = null, onNext }: {
   /** Same as Enter in the box. */
   onNext: (from: HTMLInputElement) => void;
 }) {
-  const bar = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<HTMLInputElement | null>(null);
   const inset = useSyncExternalStore(onViewport, keyboardInset, () => 0);
   const keyboard = useSyncExternalStore(onViewport, keyboardHeight, () => 0);
@@ -95,7 +94,6 @@ export function CountNextBar({ t, more = false, wait = null, onNext }: {
       <div aria-hidden style={{ height: keyboard + BAR_PX }} />
       {createPortal(
         <div
-          ref={bar}
           data-testid="count-next-bar"
           className="pointer-events-auto fixed inset-x-0 z-[60] flex justify-end border-t border-border bg-background px-3 py-1.5"
           style={{ bottom: inset }}

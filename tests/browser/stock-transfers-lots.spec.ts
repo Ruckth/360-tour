@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /*
  * Transfers and lots on a phone, on the app's own server functions (stock-fixture.tsx). 24 sarongs are on their way
@@ -34,8 +35,6 @@ const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole
 const option = (page: Page, name: string) => page.locator("label").filter({ hasText: name }).filter({ has: page.getByRole("radio") });
 const toast = (page: Page) => page.locator("main").getByTestId("toast").filter({ visible: true }).filter({ hasText: /\S/ });
 const asked = (page: Page) => page.getByRole("alertdialog");
-/** A sheet that opens ready to post ignores its button for a moment, so the second tap of a double tap does nothing. */
-const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 
 /** A new transfer with the bath towel (84 in stock). */
 async function startWithTowels(page: Page) {
@@ -53,7 +52,7 @@ test("a transfer on its way: the list opens on it, and receiving all of it is on
   await open(page, "/admin/stock/expansion");
   await expect(page.getByText("Incoming · In transit")).toBeVisible();
   await tap(button(page, "Receive"));
-  await readingTheSheet(page);
+  await readingTheSheet(button(page, "Receive all 24"));
   await tap(button(page, "Receive all 24"));
   await expect(asked(page)).toContainText("Receive 24 units?");
   await tap(button(asked(page), "Receive 24"));
@@ -64,7 +63,7 @@ test("a transfer on its way: the list opens on it, and receiving all of it is on
 test("Cancel in the question goes back to the sheet", async ({ page }) => {
   await open(page, "/admin/stock/expansion");
   await tap(button(page, "Receive"));
-  await readingTheSheet(page);
+  await readingTheSheet(button(page, "Receive all 24"));
   await tap(button(page, "Receive all 24"));
   await tap(button(asked(page), "Cancel"));
   await expect(asked(page)).toHaveCount(0);
@@ -74,7 +73,7 @@ test("Cancel in the question goes back to the sheet", async ({ page }) => {
 test("receive short: 22 came, 2 are lost, and the transfer closes in one post", async ({ page }) => {
   await open(page, "/admin/stock/expansion");
   await tap(button(page, "Receive"));
-  await readingTheSheet(page);
+  await readingTheSheet(button(page, "Receive all 24"));
   await page.getByLabel(/^Receive now/).fill("22");
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await tap(option(page, "Lost"));
@@ -87,7 +86,7 @@ test("receive short: 22 came, 2 are lost, and the transfer closes in one post", 
 test("a receiver who doesn't lead leaves the missing units open", async ({ page }) => {
   await open(page, "/admin/stock/expansion", "receiver");
   await tap(button(page, "Receive"));
-  await readingTheSheet(page);
+  await readingTheSheet(button(page, "Receive all 24"));
   await page.getByLabel(/^Receive now/).fill("22");
   await expect(page.getByText("2 units stay open. A stock lead can close them.")).toBeVisible();
   await expect(page.getByRole("radio")).toHaveCount(0);
@@ -131,7 +130,7 @@ test("write off from a lot, then Undo puts the unit back in that lot", async ({ 
   await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
   const lot = page.getByRole("row").filter({ hasText: "AG-1125" });
   await tap(button(lot, "Write off lot AG-1125"));
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: /^Write off/ }));
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await tap(option(page, "Damaged"));
   await tap(button(page, "Write off 1 unit"));
@@ -168,7 +167,7 @@ test("a link to a new transfer opens it with that item, lots and all: one yes fr
     `/admin/stock/expansion?view=transfers&newTransferVariantId=${variantId}`);
   await expect(page.getByRole("dialog")).toContainText("Aloe vera gel");
   await expect(page).not.toHaveURL(/newTransferVariantId/);
-  await readingTheSheet(page);
+  await readingTheSheet(button(page, "Create & send"));
   await page.getByLabel("Quantity", { exact: true }).fill("6");
   await tap(button(page, "Create & send"));
   await tap(button(asked(page), "Send 6 units"));
@@ -240,7 +239,7 @@ test("a lot written off to nothing is found by its code and selected, ready to c
   await open(page, "/admin/stock/expansion?view=lots&expiry=expired", "lead");
   await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
   await tap(button(page.getByRole("row").filter({ hasText: "AG-1125" }), "Write off lot AG-1125"));
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: /^Write off/ }));
   await page.getByRole("dialog").getByRole("textbox").first().fill("5");
   await tap(option(page, "Damaged"));
   await tap(button(page, "Write off 5 units"));
@@ -291,7 +290,7 @@ test("after a reload of an emptied lot's link, picking it selects it", async ({ 
   await open(page, "/admin/stock/expansion?view=lots&expiry=expired", "lead");
   await tap(button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots"));
   await tap(button(page.getByRole("row").filter({ hasText: "AG-1125" }), "Write off lot AG-1125"));
-  await readingTheSheet(page);
+  await readingTheSheet(page.getByRole("dialog").getByRole("button", { name: /^Write off/ }));
   await page.getByRole("dialog").getByRole("textbox").first().fill("5");
   await tap(option(page, "Damaged"));
   await tap(button(page, "Write off 5 units"));
@@ -327,7 +326,7 @@ test("a double tap on Write off opens the lot's sheet and posts nothing", async 
   // No reason is picked for them, so nothing could post; the second tap doesn't even ask for one.
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
-  await readingTheSheet(page);
+  await readingTheSheet(submit);
   await tap(submit);
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("Choose a reason.");
 });
@@ -338,7 +337,7 @@ test("a double tap on a transfer's Receive opens the sheet and asks nothing", as
   await doubleTap(page, button(page, "Receive"), submit);
   await expect(submit).toBeVisible();
   await expect(asked(page)).toHaveCount(0);
-  await readingTheSheet(page);
+  await readingTheSheet(submit);
   await tap(submit);
   await expect(asked(page)).toContainText("Receive 24 units?");
 });
