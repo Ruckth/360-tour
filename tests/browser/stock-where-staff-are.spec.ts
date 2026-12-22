@@ -85,7 +85,8 @@ test("Search finds an item with its units, and opens Balances on it", async ({ p
   await result.tap();
   await expect.poll(() => address(page).pathname).toBe("/admin/stock/balances");
   expect(address(page).searchParams.get("q")).toBeTruthy();
-  await expect(page.locator("main").getByText("Aloe vera gel").first()).toBeVisible();
+  // The expired lots callout names it too, in a table a phone hides: only the list's own card counts.
+  await expect(page.locator("main").getByText("Aloe vera gel").filter({ visible: true }).first()).toBeVisible();
 });
 
 for (const width of [390, 1280]) {
