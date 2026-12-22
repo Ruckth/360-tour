@@ -88,6 +88,7 @@ async function otherLeadMayApprove(ctx: QueryCtx, sessionId: Id<'stockCountSessi
  * The approver rule. The owner may always approve. A lead who counted in the round may not when the branch has
  * two or more active leads (`ownerOnly` when every other lead counted too); with one, they may after confirming,
  * and the round is marked self-approved.
+ * Exported for the test that holds `mayApproveForToday` (stockToday.ts) to the same answer.
  */
 export async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
   const [counted, leads] = await Promise.all([itemsCountedBy(ctx, session._id, actor), activeLeads(ctx, session.branchId)]);

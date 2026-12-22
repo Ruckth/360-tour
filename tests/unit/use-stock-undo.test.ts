@@ -104,7 +104,6 @@ it("says when it was already corrected, and posts nothing", async () => {
 
 it.each([
   ["STALE_STOCK_BALANCE", "Stock changed just now. Nothing was undone. Try again.", 2],
-  ["STOCK_FORBIDDEN", "Only a stock lead at this branch can undo this.", 1],
   ["STOCK_RESERVED", "Server words.", 1],
 ])("words a %s refusal in the toast and keeps Undo there", async (code, words, sends) => {
   server.mutation.mockRejectedValue(refuse(code));
@@ -119,13 +118,55 @@ it.each([
   expect(keys.size).toBe(1);
 });
 
-it("puts back a change that posted nothing, unless someone changed it since", async () => {
-  const restore = vi.fn().mockRejectedValueOnce(refuse("STALE_STOCK_PRODUCT")).mockRejectedValueOnce(refuse("STALE_REORDER_POINT")).mockResolvedValueOnce(null);
+it.each([
+  ["already corrected", () => { movement = { ...movement, reversibleQuantity: 0 }; }, "This was already corrected."],
+  ["not undoable", () => { movement = { ...movement, kind: "opening" }; }, "can't be undone here"],
+  ["not allowed", () => { server.mutation.mockRejectedValue(refuse("STOCK_FORBIDDEN")); }, "Only a stock lead at this branch can undo this."],
+])("takes the button away once the answer is final: %s", async (_, arrange, words) => {
+  arrange();
+  await show(page.undoStock(written));
+  await tapUndo();
+  expect(card().textContent).toContain(words);
+  expect(undoButton()).toBeUndefined();
+});
+
+it("keeps Undo after a lost answer", async () => {
+  server.mutation.mockRejectedValueOnce(new Error("Lost connection"));
+  await show(page.undoStock(written));
+  await tapUndo();
+  expect(undoButton()).toBeDefined();
+});
+
+it.each(["STALE_STOCK_PRODUCT", "STALE_REORDER_POINT", "STOCK_FORBIDDEN"])("puts back a change that posted nothing, and drops the button on %s", async (code) => {
+  const restore = vi.fn().mockRejectedValue(refuse(code));
   await show(page.undoChange(restore));
-  for (let tap = 0; tap < 2; tap++) {
-    await tapUndo();
-    expect(card().textContent).toContain("Someone changed this since. Nothing was undone.");
-  }
+  await tapUndo();
+  expect(card().textContent).toContain(code === "STOCK_FORBIDDEN" ? "Only a stock lead" : "Someone changed this since. Nothing was undone.");
+  expect(undoButton()).toBeUndefined();
+});
+
+it("keeps the button after a failure worth retrying", async () => {
+  const restore = vi.fn().mockRejectedValueOnce(new Error("Lost connection")).mockResolvedValueOnce(null);
+  await show(page.undoChange(restore));
+  await tapUndo();
   await tapUndo();
   expect(card().textContent).toBe("");
+});
+
+it("counts a stale restore as done when the old value is already back", async () => {
+  const restore = vi.fn().mockRejectedValue(refuse("STALE_REORDER_POINT"));
+  const back = vi.fn().mockRejectedValueOnce(new Error("Lost connection")).mockResolvedValueOnce(true);
+  await show(page.undoChange(restore, back));
+  await tapUndo();
+  // The check itself failed: nothing is known yet, so Undo stays.
+  expect(undoButton()).toBeDefined();
+  await tapUndo();
+  expect(card().textContent).toBe("");
+});
+
+it("says someone changed it when the check says the old value is not back", async () => {
+  await show(page.undoChange(vi.fn().mockRejectedValue(refuse("STALE_STOCK_PRODUCT")), () => false));
+  await tapUndo();
+  expect(card().textContent).toContain("Someone changed this since.");
+  expect(undoButton()).toBeUndefined();
 });

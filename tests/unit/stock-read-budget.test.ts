@@ -1016,4 +1016,53 @@ describe('Today budget', () => {
     expect(second.db.documents).toBe(first.db.documents);
     expect(second.db.ranges).toBe(first.db.ranges);
   }, 60_000);
+
+  it('reads 9 reorder points in full, and a count in review with 60 leads without reading them all', async () => {
+    const t = convexTest(schema, modules);
+    const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+    const { branchId, sessionId, variantId } = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const roles = { requester: true, approver: false, buyer: false, receiver: false, lead: true };
+      for (let i = 0; i < 60; i++) {
+        const email = i === 0 ? boss.email : `lead${i}@example.com`;
+        const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email, tokenIdentifier: i === 0 ? boss.tokenIdentifier : `lead${i}`, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+        await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles, revision: 1, changedBy: 'owner', changedAt: 1 });
+      }
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 9, sort: 0, revision: 1 });
+      let variantId!: Id<'productVariants'>;
+      for (let i = 0; i < 9; i++) {
+        variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: `V${i}`, price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: `V${i}` }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1 });
+        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: 5, revision: 1, changedBy: 'boss', changedAt: 1 });
+      }
+      const sessionId = await ctx.db.insert('stockCountSessions', {
+        branchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', recountUnits: 4, createdBy: 'lead1', createdByLabel: 'lead1@example.com',
+        lastActivityAt: 1, totals: { lines: 200, counted: 200, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 1,
+        state: 'review', open: true, startedAt: 1, submittedAt: 1,
+      });
+      return { branchId, sessionId, variantId };
+    });
+    const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
+    const low = { count: 9, more: false };
+
+    const notCounted = await read();
+    expect(notCounted.result).toMatchObject({ lowStock: low, countsToReview: { count: 1, more: false, sessionId } });
+    // 9 reorder points with their balance and item, the count, and access.
+    expect(notCounted.db.documents).toBeLessThanOrEqual(40);
+    expect(notCounted.db.ranges).toBeLessThanOrEqual(45);
+
+    await t.run(async ctx => {
+      const lineId = await ctx.db.insert('stockCountLines', { sessionId, branchId, variantId, label: 'Robe', status: 'counted', snapshotOnHand: 1, changed: false, overRule: false, recountRound: 0, revision: 1 });
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert('stockCountEntries', { sessionId, lineId, variantId, actor: 'boss', actorLabel: boss.email, quantity: 1, mode: 'replace', clientKey: `k${i}`, fingerprint: `f${i}`, countedQty: 1, lineRevision: 1, recountRound: 0, at: 1 });
+      }
+    });
+    const counted = await read();
+    expect(counted.result).toMatchObject({ lowStock: low });
+    expect(counted.result).not.toHaveProperty('countsToReview.sessionId');
+    // One saved count, 11 lead grants and the two staff rows that settle it: never every save or every lead.
+    expect(counted.db.documents - notCounted.db.documents).toBeLessThanOrEqual(14);
+    expect(counted.db.ranges - notCounted.db.ranges).toBeLessThanOrEqual(5);
+  }, 60_000);
 });
