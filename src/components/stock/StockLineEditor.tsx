@@ -150,6 +150,7 @@ export function StockLineEditor({
                 <div className={cn("grid gap-3", showUnitCost ? "sm:grid-cols-2" : "sm:max-w-xs")}>
                   <PackQuantityField
                     id={qtyId}
+                    name={`${line.productName} · ${line.variantLabel}`}
                     label={quantityLabel + (line.maxQuantity !== undefined ? ` (max ${formatUnits(line.maxQuantity, line)})`
                       : !packOf(line) && line.stockUnit ? ` (${line.stockUnit})` : "")}
                     line={line}

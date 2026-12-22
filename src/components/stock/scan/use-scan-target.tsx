@@ -171,13 +171,18 @@ function listen() {
   }
 
   /** A whole code that landed in a text field: said, never silent. */
-  function typedIntoText(field: ScanField, code: string, before: string) {
+  function typedIntoText(field: ScanField, code: string, before: string, restores: ScanRestore[]) {
     const { take } = pick(field);
     if (!take?.onTextScan || code.length < 8) return;
     const after = field.value;
     const tell = () => take.onTextScan!(code, {
       field: fieldName(field),
-      undo: () => { if (field.isConnected && field.value === after) setValue(field, before); },
+      undo: () => {
+        if (!field.isConnected || field.value !== after) return;
+        setValue(field, before);
+        // Taking it out is not an edit of the entry: what the screen kept for it stands.
+        for (const restore of [...restores].reverse()) restore(true);
+      },
     });
     if (isPrintedNumber(code)) return tell();
     queue(async () => { if (await take.known?.(code).catch(() => false)) tell(); });
@@ -215,7 +220,7 @@ function listen() {
     if (step.joins) history.pop();
     if (field && into(field) === "text") {
       history = [];
-      return typedIntoText(field, step.code, textBefore ?? "");
+      return typedIntoText(field, step.code, textBefore ?? "", [...(joined?.restores ?? []), ...(done?.restores ?? [])]);
     }
     const past: Past = { chars: step.code, at: done?.last ?? 0, scan: true, byKey: step.byKey, fast: true, touched: [], restores: [] };
     const before = openParts(history);

@@ -10,7 +10,7 @@ import { describePack, formatUnits, packOf, parsePackQuantity, unitName, type Pa
  * Ids: `${id}` packs or quantity, `${id}-loose`, `${id}-hint`, `${id}-total`, `${id}-err`.
  */
 export function PackQuantityField({
-  id, label, line, value, onChange, error, hint, max, disabled, placeholder, className,
+  id, label, line, value, onChange, error, hint, max, disabled, placeholder, className, name,
 }: {
   id: string;
   label: ReactNode;
@@ -25,13 +25,15 @@ export function PackQuantityField({
   /** Unpacked lines only. */
   placeholder?: string;
   className?: string;
+  /** The item the box counts: what a scan message calls it. */
+  name?: string;
 }) {
   const pack = packOf(line);
   const parsed = pack ? parsePackQuantity(value, line, { allowZero: true }) : undefined;
   const total = parsed?.ok ? parsed.value ?? 0 : 0;
   const over = max !== undefined && total > max;
   const describedBy = [error && `${id}-err`, hint && `${id}-hint`, pack && `${id}-total`].filter(Boolean).join(" ") || undefined;
-  const input = { disabled, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy } as const;
+  const input = { disabled, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy, "data-scan-name": name } as const;
   const hintText = hint ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p> : null;
 
   if (!pack) {

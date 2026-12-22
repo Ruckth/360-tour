@@ -134,6 +134,8 @@ export function StockCountMode({
   const lookups = useLatest();
   /** What a scan found, other than one item of this count. */
   const [found, setFound] = useState<{ code: string; matches: ScanMatch[] | "failed"; doubt?: ScanDoubt } | null>(null);
+  /** A code scanned into the reason: it stays there, and this says so. */
+  const [textScan, setTextScan] = useState<{ field: string; undo: () => void } | null>(null);
   // Said aloud after a scan: the box is only called "Shelf count".
   const [said, setSaid] = useState("");
   // Bumped to put the focus back after a scan, on the same item too.
@@ -199,6 +201,7 @@ export function StockCountMode({
     onScan: (code, { doubt }) => void scanned(code, doubt),
     known: async (code) => (await convex.query(api.commerce.stockScan.find, { branchId, code })).length > 0,
     leave: leaveField,
+    onTextScan: (_, read) => setTextScan(read),
   });
   // A barcode's digits must not stay as a shelf count, nor count as having typed one. Only the item in the box is put
   // back: this may come after other items were counted.
@@ -818,6 +821,14 @@ export function StockCountMode({
                     chips={COUNT_VARIANCE_CHIPS}
                     placeholder={t("reasonPlaceholder")}
                   />
+                ) : null}
+                {textScan ? (
+                  <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                    <p className="[overflow-wrap:anywhere]">{tScan("intoText", { field: textScan.field })}</p>
+                    <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { textScan.undo(); setTextScan(null); }}>
+                      {tScan("takeOut")}
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             </div>

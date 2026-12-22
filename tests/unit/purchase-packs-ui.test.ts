@@ -141,6 +141,8 @@ describe("purchase pack screens", () => {
       allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
     }));
     expect(text()).toContain("1,500 ml still due.");
+    // Opening lands on the sheet itself: a first scan must not be typed into a field.
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
     // Opened from the order, it starts at what is due.
     expect([input("#po-acc-line")?.value, input("#po-acc-line-loose")?.value]).toEqual(["3", ""]);
     expect(text()).toContain("Receive 1,500 ml");

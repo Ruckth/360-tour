@@ -115,11 +115,10 @@ function SheetCloseButton({ className, label = "Close" }: { className: string; l
 }
 
 // The header × precedes the body. Match Radix's initial focus, leaving the × as its fallback.
-// `data-no-autofocus`: a box above the form that opening the sheet must not land in.
 function focusPastClose(event: Event) {
   if (!(event.currentTarget instanceof HTMLElement)) return;
   for (const el of event.currentTarget.querySelectorAll<HTMLElement>("*")) {
-    if (el.tabIndex < 0 || el.dataset.slot === "sheet-close" || el.closest("[data-no-autofocus]") || el.matches("a, :disabled, [hidden], input[type=hidden]")) continue;
+    if (el.tabIndex < 0 || el.dataset.slot === "sheet-close" || el.matches("a, :disabled, [hidden], input[type=hidden]")) continue;
     el.focus({ preventScroll: true });
     if (document.activeElement !== el) continue;
     if (el instanceof HTMLInputElement) el.select();

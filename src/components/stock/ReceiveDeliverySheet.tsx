@@ -814,6 +814,12 @@ export function ReceiveDeliverySheet({
         open
         wide
         onClose={requestClose}
+        // The sheet itself, not a field: a scan made straight away must not be typed into one.
+        onOpenAutoFocus={(event) => {
+          if (!(event.currentTarget instanceof HTMLElement)) return;
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+        }}
         header={
           <>
             <SheetTitle>Receive delivery · {branchName}</SheetTitle>

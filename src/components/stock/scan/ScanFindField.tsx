@@ -16,7 +16,7 @@ export function ScanFindField({ onFind, children }: { onFind: (code: string) => 
   }
 
   return (
-    <div className="grid gap-1.5" data-scan-find="" data-no-autofocus="">
+    <div className="grid gap-1.5" data-scan-find="">
       <Label htmlFor={id}>{t("findLabel")}</Label>
       <div className="flex items-center gap-2">
         <Input
