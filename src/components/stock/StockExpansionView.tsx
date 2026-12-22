@@ -43,8 +43,6 @@ import { LotDetailPanel } from "./StockLotDetailPanel";
 import { LotFind, type FoundLot } from "./StockLotFind";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { MovementInspectSheet } from "./MovementInspectSheet";
-import { CreateTransferSheet } from "./CreateTransferSheet";
 import { readStockJobParams } from "./job-links";
 import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
@@ -52,6 +50,7 @@ import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 import { useMayReadStock } from "./use-may-read-stock";
+import { CreateTransferSheet, MovementInspectSheet, warmUp } from "./lazy-sheets";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
 
@@ -212,7 +211,7 @@ export function StockExpansionView() {
   const otherBranches = branches.filter((b) => b.id !== branch.id && b.state === "active");
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5" {...warmUp(CreateTransferSheet, MovementInspectSheet)}>
       <Toast {...toast} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">

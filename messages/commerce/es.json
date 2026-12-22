@@ -2536,6 +2536,13 @@
       "recount": {
         "loading": "Cargando recuento…",
         "failed": "No se pudo cargar el recuento. Inténtalo de nuevo."
+      },
+      "sheet": {
+        "loading": "Abriendo…",
+        "failedTitle": "No se pudo abrir",
+        "failed": "Puede que se haya perdido la conexión. Revísala y vuelve a intentarlo.",
+        "retry": "Intentar de nuevo",
+        "reload": "Recargar la página"
       }
     },
     "calendar": {

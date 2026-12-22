@@ -2536,6 +2536,13 @@
       "recount": {
         "loading": "Caricamento del conteggio…",
         "failed": "Il conteggio non si è caricato. Riprova."
+      },
+      "sheet": {
+        "loading": "Apertura…",
+        "failedTitle": "Impossibile aprire",
+        "failed": "La connessione potrebbe essersi interrotta. Controllala e riprova.",
+        "retry": "Riprova",
+        "reload": "Ricarica la pagina"
       }
     },
     "calendar": {

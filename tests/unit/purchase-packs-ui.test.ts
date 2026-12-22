@@ -6,7 +6,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { PackQuantityField } from "@/components/stock/PackQuantityField";
 import { ProductEditorSheet } from "@/components/stock/ProductEditorSheet";
@@ -15,6 +15,7 @@ import { PurchaseRequestDetailView } from "@/components/stock/PurchaseRequestDet
 import type { PackLine, PackText } from "@/components/stock/purchase-pack";
 import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
 import { ReturnToSupplierSheet } from "@/components/stock/SupplierReceiptAdjustmentSheets";
+import { ApproveRequestSheet as LazyApproveRequestSheet } from "@/components/stock/lazy-sheets";
 
 // Purchase packs: what buyers, approvers and receivers see and type.
 const mockConvex = vi.hoisted(() => ({
@@ -67,6 +68,9 @@ const submit = () => act(async () => { document.querySelector("form")!.dispatchE
 const pack = { label: "Bottle", size: 500 };
 const item = { productName: "Massage Oil", variantLabel: "Standard", stockUnit: "ml" };
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
+
+// These tests read a sheet the moment it opens, as it opens once its code has been fetched.
+beforeAll(async () => { await LazyApproveRequestSheet.preload(); });
 
 describe("purchase pack screens", () => {
   let root: Root;

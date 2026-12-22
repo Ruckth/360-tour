@@ -22,7 +22,6 @@ import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 import { useRouter, useSearchParams } from "@/platform/navigation";
-import { MovementInspectSheet } from "./MovementInspectSheet";
 import {
   formatSignedDelta,
   STOCK_ACTIVITY_REASONS,
@@ -39,6 +38,7 @@ import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useMayReadStock } from "./use-may-read-stock";
+import { MovementInspectSheet, warmUp } from "./lazy-sheets";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -242,7 +242,7 @@ export function StockActivityView() {
   ];
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5" {...warmUp(MovementInspectSheet)}>
       <NoticeBar notice={notice} onClose={clear} />
       {linkedMovementId ? linkedMovement === undefined ? (
         <SkeletonRows label="Loading linked stock movement" rows={1} />

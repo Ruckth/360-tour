@@ -2536,6 +2536,13 @@
       "recount": {
         "loading": "Chargement du comptage…",
         "failed": "Le comptage n’a pas chargé. Réessayez."
+      },
+      "sheet": {
+        "loading": "Ouverture…",
+        "failedTitle": "Impossible d’ouvrir",
+        "failed": "La connexion a peut-être été coupée. Vérifiez-la, puis réessayez.",
+        "retry": "Réessayer",
+        "reload": "Recharger la page"
       }
     },
     "calendar": {

@@ -2536,6 +2536,13 @@
       "recount": {
         "loading": "正在加载盘点…",
         "failed": "盘点未能加载，请重试。"
+      },
+      "sheet": {
+        "loading": "正在打开…",
+        "failedTitle": "未能打开",
+        "failed": "网络连接可能已中断。请检查后重试。",
+        "retry": "重试",
+        "reload": "重新加载页面"
       }
     },
     "calendar": {

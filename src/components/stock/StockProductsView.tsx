@@ -28,8 +28,8 @@ import {
 import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
-import { ProductEditorSheet } from "./ProductEditorSheet";
 import { useMayReadStock } from "./use-may-read-stock";
+import { ProductEditorSheet, warmUp } from "./lazy-sheets";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -234,7 +234,7 @@ export function StockProductsView() {
   }
 
   return (
-    <div ref={screen} className="grid gap-3 sm:gap-4">
+    <div ref={screen} className="grid gap-3 sm:gap-4" {...warmUp(ProductEditorSheet)}>
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
       <Toast {...archiveToast} />
 

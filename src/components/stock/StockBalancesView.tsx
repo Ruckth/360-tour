@@ -38,29 +38,20 @@ import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navi
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
 import { countsToReviewHref, readStockJobParams } from "./job-links";
-import { MovementInspectSheet } from "./MovementInspectSheet";
-import { newRequestLine, RequestEditorSheet } from "./PurchasingEditorSheets";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
+import { newRequestLine } from "./purchase-request-lines";
 import { ReorderPointDialog } from "./ReorderPointDialog";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
 import { CompareTabLabel, StockCompareSection } from "./StockCompareView";
-import {
-  BranchStockAccessSheet,
-  OpeningStockSheet,
-  StockAdjustSheet,
-  StockCountSheet,
-} from "./StockBalanceSheets";
-import { StockCountMode } from "./StockCountMode";
 import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
-import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, OpeningStockSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmWhen, warmUp } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -196,6 +187,9 @@ export function StockBalancesView() {
   const mayRead = useMayReadStock(branch?.id, access);
   const counting = useQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
   const recountCount = counting?.recountCount ?? 0;
+
+  // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
+  useWarmWhen(access?.receiver === true, StockCountSheet, StockCountMode);
 
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
   const undoChange = useChangeUndo();
@@ -417,7 +411,7 @@ export function StockBalancesView() {
   }
 
   return (
-    <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")}>
+    <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")} {...warmUp(ReceiveDeliverySheet, StockCountSheet, StockCountMode, StockAdjustSheet, OpeningStockSheet, RequestEditorSheet, BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet)}>
       {nextBatchPrompt ? (
         <Callout
           tone="info"

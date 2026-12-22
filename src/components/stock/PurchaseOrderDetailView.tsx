@@ -31,7 +31,6 @@ import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
 import { awaitsDelivery } from "./PurchasingRowActions";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { formatMoney } from "@/shared/format";
 import {
   createOperationKey,
@@ -45,10 +44,9 @@ import {
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
-import { AmendOrderSheet, CloseRemainderSheet, ReasonSheet } from "./PurchaseOrderSheets";
 import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
+import { AmendOrderSheet, CloseRemainderSheet, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, warmUp } from "./lazy-sheets";
 
-import { OrderEditorSheet } from "./StockPurchasingHubView";
 
 type OrderDetailResult = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type OrderRow = OrderDetailResult["order"];
@@ -250,7 +248,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
     : null;
 
   return (
-    <div className="grid gap-3 sm:gap-5">
+    <div className="grid gap-3 sm:gap-5" {...warmUp(ReceiveDeliverySheet, AmendOrderSheet, CloseRemainderSheet, ReasonSheet, OrderEditorSheet)}>
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-4">

@@ -25,6 +25,7 @@ import {
   parseWholeQuantity,
   STOCK_MAX_LINES,
 } from "./stock-format";
+import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
@@ -33,32 +34,6 @@ import { formatNumber } from "@/shared/format";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
-
-function blindCountStorageKey(staffKey?: string | null): string {
-  const normalized = staffKey?.trim().toLowerCase();
-  return normalized ? `stock:blind-count-pref:${normalized}` : "stock:blind-count-pref";
-}
-
-export function readBlindCountPref(defaultValue: boolean, staffKey?: string | null): boolean {
-  if (typeof window === "undefined") return defaultValue;
-  try {
-    const raw = window.localStorage?.getItem(blindCountStorageKey(staffKey));
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-  } catch {
-    // Ignore storage access errors in private contexts
-  }
-  return defaultValue;
-}
-
-export function writeBlindCountPref(value: boolean, staffKey?: string | null) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage?.setItem(blindCountStorageKey(staffKey), value ? "true" : "false");
-  } catch {
-    // Ignore storage access errors in private contexts
-  }
-}
 
 export function StockCountMode({
   branchId,

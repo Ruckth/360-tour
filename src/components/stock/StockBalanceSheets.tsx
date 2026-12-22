@@ -30,7 +30,7 @@ import {
   STOCK_MAX_LINES,
   stockLotHref,
 } from "./stock-format";
-import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
+import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";

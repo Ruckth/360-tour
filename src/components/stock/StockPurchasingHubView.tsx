@@ -24,9 +24,9 @@ import { withSearch } from "@/platform/href";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { HeldGoodsPanel } from "./HeldGoodsPanel";
-import { newRequestLine, OrderEditorSheet, RequestEditorSheet, RequestReorderPoint } from "./PurchasingEditorSheets";
+import { newRequestLine } from "./purchase-request-lines";
+import { RequestReorderPoint } from "./RequestReorderPoint";
 import { awaitsDelivery, ReceiveRowAction, RequestJobSheet, RequestRowAction, requestRowAction, type RequestJob } from "./PurchasingRowActions";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { PURCHASING_HUB_PATH, purchasingDetailHref, validatePurchasingSearch } from "./purchasing-location";
 import { opensPlain, rememberedTab, rememberTab, startingTab } from "./purchasing-start";
 import { formatMoney } from "@/shared/format";
@@ -45,8 +45,8 @@ import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker"
 
 import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { useMayReadStock } from "./use-may-read-stock";
+import { ApproveRequestSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, warmUp } from "./lazy-sheets";
 
-export { OrderEditorSheet, RequestEditorSheet } from "./PurchasingEditorSheets";
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
@@ -388,7 +388,7 @@ export function StockPurchasingHubView() {
   const orderActions = access.receiver && orderRows.some(awaitsDelivery);
 
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-3" {...warmUp(ReceiveDeliverySheet, RequestEditorSheet, OrderEditorSheet, ApproveRequestSheet)}>
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
