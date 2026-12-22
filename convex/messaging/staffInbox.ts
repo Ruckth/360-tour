@@ -143,12 +143,16 @@ export const emailInboundEnabled = () => inboundEnabled();
 const dueRows = (ctx: Pick<QueryCtx, 'db'>, until: number) => ctx.db.query('staffChannelInbound')
   .withIndex('by_status_and_nextAttemptAt', q => q.eq('status', 'pending').lte('nextAttemptAt', until));
 
-/** Waiting inbound emails a resume would restart now, counted up to `cap`. `more`: the scan stopped at the cap. */
+/**
+ * Waiting inbound emails a resume would restart now, counted up to `cap`. `more`: the scan stopped at the cap.
+ * `oldestAt` (when the oldest of them arrived) and `failedBefore` (how many had a fetch fail) cover the rows read.
+ */
 export async function countWaitingEmail(ctx: Pick<QueryCtx, 'db'>, cap = 500) {
   const now = Date.now();
   const rows = await dueRows(ctx, now).take(cap + 1);
-  const count = rows.filter(row => row.channel === 'email' && reclaimable(row, now)).length;
-  return { count: Math.min(count, cap), more: rows.length > cap };
+  const waiting = rows.filter(row => row.channel === 'email' && reclaimable(row, now));
+  const oldestAt = waiting.reduce<number | null>((oldest, row) => (oldest === null || row.createdAt < oldest ? row.createdAt : oldest), null);
+  return { count: Math.min(waiting.length, cap), more: rows.length > cap, oldestAt, failedBefore: waiting.filter(row => row.attempts > 0).length };
 }
 
 /**

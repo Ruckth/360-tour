@@ -224,3 +224,35 @@ describe('Ask AI pilot: resume waiting email', () => {
     expect(await cli.t.mutation(internal.messaging.staffInbox.resumePendingEmail, {})).toBe(0);
   });
 });
+
+describe('Ask AI: how many emails are waiting', () => {
+  const ask = async (t: T, who = OWNER) => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const threadId = await t.run(ctx => ctx.db.insert('staffAssistantThreads', { tokenIdentifier: who.tokenIdentifier, email: who.email, title: 'Email', createdAt: Date.now(), updatedAt: Date.now() }));
+    return await t.query(internal.concierge.staffAssistantTurn.readTool, { threadId, name: 'check_waiting_email', args: {} });
+  };
+
+  it('gives counts, the reason and the oldest age, never an address or anything from the email', async () => {
+    const t = createHarness(convexTest);
+    await asTestOwner(t, OWNER);
+    expect(JSON.parse(await ask(t))).toEqual({ waiting: 0, failed_before: 0, inbound_email_on: true, maintenance_on: false });
+
+    await insertRows(t, 1, { createdAt: Date.now() - 5 * 3_600_000, attempts: 2, error: 'secret fetch error from guest@example.org' });
+    await insertRows(t, 2);
+    await insertDistractors(t);
+    const answer = await ask(t);
+    expect(JSON.parse(answer)).toMatchObject({ waiting: 3, oldest_waiting_hours: 5, failed_before: 1, inbound_email_on: true });
+    expect(answer).not.toContain('@');
+    expect(answer).not.toContain('secret');
+
+    vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '');
+    expect(JSON.parse(await ask(t))).toMatchObject({ inbound_email_on: false, why: 'Inbound email is turned off, so new mail is held.' });
+    expect(await kicked(t)).toEqual([]);
+  });
+
+  it('is refused for a person without Ask AI access', async () => {
+    const t = createHarness(convexTest);
+    await asTestOwner(t, OWNER);
+    await expect(ask(t, { ...OWNER, tokenIdentifier: 'issuer|stranger', email: 'stranger@example.com' })).rejects.toEqual(refusal('not_authorized'));
+  });
+});
