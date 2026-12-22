@@ -1,10 +1,11 @@
 import { useQuery, usePaginatedQuery, useQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import Link from "@/platform/link";
+import type { AppHref } from "@/platform/href";
 import { keepFocusOnClose } from "@/lib/focus-return";
 import { useNow } from "@/lib/staff-bookings";
 import { ShieldCheck } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,12 +23,15 @@ const ApprovalsList = lazy(() => import("./ApprovalsList"));
 /** Marks the approvals button and panel: using them leaves an open checkout sheet as it is (CheckoutLayers). */
 const APPROVALS_AREA = "data-approvals";
 
+/** Purchase requests waiting for this person: a link beside the queue, never part of its number. */
+export type StockRequestsLink = { href: AppHref; label: ReactNode };
+
 /**
  * The approvals queue as the admin's navigation shows it (AdminApprovals): the number waiting and a
  * way to open the panel, or, when the queue failed to load, a way to try again.
  */
 export type ApprovalsHandle =
-  | { state: "ready"; count: number; more: boolean; heldGoods: string | null; open: (opener: HTMLElement | null) => void }
+  | { state: "ready"; count: number; more: boolean; heldGoods: string | null; requests: StockRequestsLink | null; open: (opener: HTMLElement | null) => void }
   | { state: "unavailable"; retry: () => void };
 
 /**
@@ -35,10 +39,10 @@ export type ApprovalsHandle =
  * the number waiting, which opens the approvals panel over the current page. With `publish`, the
  * panel has no button of its own: it hands the queue to `publish` for the navigation to show.
  */
-export function CheckoutStaffControls({ heldGoods = null, publish }: { heldGoods?: string | null; publish?: (handle: ApprovalsHandle | null) => void } = {}) {
+export function CheckoutStaffControls({ heldGoods = null, requests = null, publish }: { heldGoods?: string | null; requests?: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void } = {}) {
   const access = useStaffAccess();
   if (access.role === "cashier") return <Badge variant="outline" data-testid="cashier-badge">Cashier</Badge>;
-  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} publish={publish} />;
+  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} requests={requests} publish={publish} />;
   return null;
 }
 
@@ -74,7 +78,7 @@ function useQueueStates(rows: ApprovalQueueRow[]) {
  * Only the selected request reads its detail, so the panel never fans out to orders or details.
  * "Nothing waiting" shows only once the server says there are no more pages.
  */
-function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; publish?: (handle: ApprovalsHandle | null) => void }) {
+function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string | null; requests: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void }) {
   // One cursor-paged compact list; only the selected request's detail is read (no per-row order or detail reads).
   const page = usePaginatedQuery(api.pos.staffApprovals.pendingPage, useStaffAccess().capabilities.approve ? {} : "skip", { initialNumItems: APPROVAL_PAGE });
   const rows = page.results;
@@ -114,8 +118,8 @@ function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; pub
   // Opened from the navigation (`publish`): focus goes back to `opener` when the panel closes.
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    publish?.({ state: "ready", count, more, heldGoods, open: (from) => { opener.current = from; setOpen(true); } });
-  }, [publish, count, more, heldGoods]);
+    publish?.({ state: "ready", count, more, heldGoods, requests, open: (from) => { opener.current = from; setOpen(true); } });
+  }, [publish, count, more, heldGoods, requests]);
   useEffect(() => (publish ? () => publish(null) : undefined), [publish]);
 
   // Read the queue as it is when the decision lands, not as it was when Approve was tapped.
@@ -197,6 +201,7 @@ function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; pub
             <DialogDescription className="sr-only">Requests from cashiers waiting for a manager.</DialogDescription>
           </DialogHeader>
           {heldGoods ? <Link href="/admin/stock/purchasing?tab=holds&holdStatus=open" onClick={() => setOpen(false)} className="min-h-11 content-center text-sm font-medium underline">Held goods · {heldGoods}</Link> : null}
+          {requests ? <Link href={requests.href} onClick={() => setOpen(false)} className="min-h-11 content-center text-sm font-medium underline">{requests.label}</Link> : null}
           <p role="status" className={notice ? "rounded-lg bg-muted/60 px-3 py-2 text-sm" : "sr-only"}>{notice}</p>
           {page.status === "LoadingFirstPage" ? (
             <Spinner label="Loading approvals" />
@@ -204,7 +209,7 @@ function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; pub
             <Suspense fallback={<Spinner label="Loading approvals" />}>
               <ApprovalsList
                 rows={sortedRows} states={states} history={history} verifying={checking} selectedId={selected?._id ?? null} count={count} more={more} searching={searching}
-                loadingMore={page.status === "LoadingMore"} onMore={() => page.loadMore(APPROVAL_PAGE)} onSelect={setSelectedId} onDecided={onDecided}
+                loadingMore={page.status === "LoadingMore"} elsewhere={!!requests} onMore={() => page.loadMore(APPROVAL_PAGE)} onSelect={setSelectedId} onDecided={onDecided}
               />
             </Suspense>
           )}

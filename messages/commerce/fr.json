@@ -964,7 +964,12 @@
         "requestsToApprove": "{count, plural, one {{total} demande à approuver} other {{total} demandes à approuver}}",
         "requestsToOrder": "{count, plural, one {{total} demande approuvée à commander} other {{total} demandes approuvées à commander}}",
         "heldDeliveries": "{count, plural, one {{total} livraison retenue à traiter} other {{total} livraisons retenues à traiter}}",
-        "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}"
+        "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}",
+        "label": "Stock à traiter",
+        "lowStockUnknown": "Vérifier le stock bas",
+        "deliveriesDueTheirs": "{count, plural, one {{total} livraison attendue, à réceptionner par une autre personne} other {{total} livraisons attendues, à réceptionner par une autre personne}}",
+        "more": "+{count, plural, one {{count} autre} other {{count} autres}}",
+        "moreLabel": "{count, plural, one {{count} autre tâche de stock} other {{count} autres tâches de stock}}"
       },
       "states": {
         "needsRecount": "Recomptage requis"
@@ -2520,6 +2525,16 @@
           "requestNext": "Demander {count} de plus",
           "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}"
         }
+      },
+      "search": {
+        "heading": "Stock",
+        "onHand": "{count} en stock",
+        "onOrder": "{count} en commande",
+        "failed": "La recherche dans le stock n’a pas chargé."
+      },
+      "recount": {
+        "loading": "Chargement du comptage…",
+        "failed": "Le comptage n’a pas chargé. Réessayez."
       }
     },
     "calendar": {
@@ -2668,6 +2683,21 @@
           "title": "Changer la méthode de valorisation du stock",
           "description": "Après accord du Revenue Department, passer à PEPS ou à la moyenne pondérée à partir du 1er d’un mois à venir.",
           "domain": "Stocks"
+        },
+        "request_stock": {
+          "title": "Demander du stock",
+          "description": "Un article, envoyé pour approbation. Rien n’est commandé.",
+          "domain": "Stock"
+        },
+        "set_reorder_point": {
+          "title": "Définir un seuil de réapprovisionnement",
+          "description": "À ce niveau ou en dessous, l’article est signalé en stock bas.",
+          "domain": "Stock"
+        },
+        "draft_transfer": {
+          "title": "Préparer un transfert",
+          "description": "Un brouillon seulement. Le stock bouge à l’expédition.",
+          "domain": "Stock"
         }
       },
       "forms": {
@@ -2746,6 +2776,18 @@
           "reason": "Motif",
           "reasonPlaceholder": "p. ex. passage à la moyenne pondérée approuvé",
           "choose": "Choisir…"
+        },
+        "stock": {
+          "chooseBranch": "Choisissez un site",
+          "needs": {
+            "requester": "Il faut le rôle de demandeur de stock sur ce site.",
+            "lead": "Il faut le rôle de responsable du stock sur ce site."
+          },
+          "searchPlaceholder": "Nom ou SKU",
+          "pick": "Choisissez l’article",
+          "none": "Aucun article trouvé.",
+          "change": "Changer",
+          "onHand": "{count} en stock"
         }
       },
       "ops": {
@@ -2792,7 +2834,21 @@
         "costChange": "Changement de méthode",
         "cancelsChangeTo": "Annule le passage à",
         "plannedStart": "Devait commencer le",
-        "staysOn": "Reste sur"
+        "staysOn": "Reste sur",
+        "stockBranch": "Site",
+        "stockItem": "Article",
+        "requestedUnits": "Quantité",
+        "needBy": "Pour le",
+        "requestNote": "Remarque",
+        "requestGoes": "Envoyée à",
+        "stockRequest": "Demande",
+        "requestState": "État de la demande",
+        "reorderPoint": "Seuil de réapprovisionnement",
+        "transferFrom": "Depuis",
+        "transferTo": "Vers",
+        "transferUnits": "Quantité",
+        "transferState": "État du transfert",
+        "transferDraft": "Transfert"
       },
       "values": {
         "none": "aucun",
@@ -2831,7 +2887,12 @@
           "spaMenu": "Carte du spa",
           "noPublishRight": "Votre accès marketing n’enregistre que des brouillons",
           "villaHidden": "La villa n’est pas encore sur le site",
-          "ended": "Terminée"
+          "ended": "Terminée",
+          "noOtherApprover": "Aucun autre approbateur pour l’instant",
+          "forApproval": "Un approbateur du stock",
+          "awaitingApproval": "En attente d’approbation",
+          "draftNotSent": "Brouillon, non expédié",
+          "cancelled": "Annulé"
         }
       },
       "badges": {
@@ -2915,7 +2976,10 @@
           "create_coupon": "Annuler l’archive (son code reste réservé), ou le met en pause s’il a déjà servi",
           "change_coupon": "Annuler le rétablit tant que personne ne l’a modifié depuis",
           "record_ad_spend": "Annuler supprime cette entrée de dépense",
-          "make_tracking_link": "Annulation possible pendant 10 min, jusqu’à ce que quelqu’un ouvre le lien"
+          "make_tracking_link": "Annulation possible pendant 10 min, jusqu’à ce que quelqu’un ouvre le lien",
+          "request_stock": "Annulable tant qu’elle attend",
+          "set_reorder_point": "Annulable tant que personne ne l’a modifié",
+          "draft_transfer": "Annuler supprime le brouillon s’il n’a pas changé"
         }
       },
       "irreversible": {
@@ -2986,7 +3050,19 @@
         "cost_change_started": "Ce changement a déjà commencé, il ne peut plus être annulé.",
         "typed_not_given": "Écrivez d’abord vous-même la valeur dans le chat. L’IA n’utilise que les valeurs que vous lui donnez.",
         "cost_start_too_far": "Une nouvelle méthode de coût peut commencer au plus 12 mois à l'avance. Choisissez un mois dans les 12 prochains.",
-        "undo_chain_too_long": "Cette modification a été annulée puis rétablie trop de fois. Refaites-la à la main."
+        "undo_chain_too_long": "Cette modification a été annulée puis rétablie trop de fois. Refaites-la à la main.",
+        "reorder_point_unchanged": "Le seuil est déjà à cette valeur.",
+        "STOCK_FORBIDDEN": "Vous n’avez pas le rôle de stock requis sur ce site.",
+        "STOCK_NOT_REQUESTER": "Seule la personne qui a fait la demande peut la retirer.",
+        "ITEM_NOT_AVAILABLE": "Cet article n’est plus actif. Choisissez-en un autre.",
+        "ITEM_INACTIVE": "Cet article n’est plus actif. Choisissez-en un autre.",
+        "ITEM_NOT_FOUND": "Cet article n’est plus actif. Choisissez-en un autre.",
+        "STALE_REORDER_POINT": "Le seuil vient de changer. Vérifiez et réessayez.",
+        "INVALID_QUANTITY": "Saisissez une quantité entière valide.",
+        "INVALID_STOCK_QUANTITY": "Saisissez une quantité entière valide.",
+        "DATE_IN_PAST": "Choisissez une date à partir d’aujourd’hui.",
+        "INVALID_TRANSFER_BRANCHES": "Choisissez deux sites actifs différents.",
+        "INVALID_TRANSFER_ITEM": "Cet article ne peut pas être transféré. Choisissez-en un autre."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."

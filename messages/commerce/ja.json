@@ -964,7 +964,12 @@
         "requestsToApprove": "{count, plural, other {承認待ちの依頼 {total}件}}",
         "requestsToOrder": "{count, plural, other {発注が必要な承認済み依頼 {total}件}}",
         "heldDeliveries": "{count, plural, other {対応が必要な保留中の納品 {total}件}}",
-        "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}"
+        "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}",
+        "label": "在庫の作業",
+        "lowStockUnknown": "在庫少の品を確認",
+        "deliveriesDueTheirs": "{count, plural, other {到着予定の納品 {total}件（別の受領担当者が対応）}}",
+        "more": "他{count}件",
+        "moreLabel": "{count, plural, other {ほかの在庫タスク{count}件}}"
       },
       "states": {
         "needsRecount": "再棚卸が必要"
@@ -2520,6 +2525,16 @@
           "requestNext": "残り{count}件を依頼",
           "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。"
         }
+      },
+      "search": {
+        "heading": "在庫",
+        "onHand": "在庫 {count}",
+        "onOrder": "発注中 {count}",
+        "failed": "在庫の検索を読み込めませんでした。"
+      },
+      "recount": {
+        "loading": "カウントを読み込み中…",
+        "failed": "カウントを読み込めませんでした。もう一度お試しください。"
       }
     },
     "calendar": {
@@ -2668,6 +2683,21 @@
           "title": "在庫評価方法を変更",
           "description": "歳入局（Revenue Department）の承認後、今後の月の1日から先入先出法（FIFO）または加重平均に切り替えます。",
           "domain": "在庫"
+        },
+        "request_stock": {
+          "title": "在庫を申請",
+          "description": "商品1点を承認に回します。発注はしません。",
+          "domain": "在庫"
+        },
+        "set_reorder_point": {
+          "title": "発注点を設定",
+          "description": "この数以下になると在庫少と表示されます。",
+          "domain": "在庫"
+        },
+        "draft_transfer": {
+          "title": "移動の下書き",
+          "description": "下書きのみです。発送すると在庫が動きます。",
+          "domain": "在庫"
         }
       },
       "forms": {
@@ -2746,6 +2776,18 @@
           "reason": "理由",
           "reasonPlaceholder": "例：加重平均への変更が承認された",
           "choose": "選択…"
+        },
+        "stock": {
+          "chooseBranch": "店舗を選択",
+          "needs": {
+            "requester": "この店舗の在庫申請者の権限が必要です。",
+            "lead": "この店舗の在庫リーダーの権限が必要です。"
+          },
+          "searchPlaceholder": "名前またはSKU",
+          "pick": "商品を選択",
+          "none": "該当する商品はありません。",
+          "change": "変更",
+          "onHand": "在庫 {count}"
         }
       },
       "ops": {
@@ -2792,7 +2834,21 @@
         "costChange": "方法の変更",
         "cancelsChangeTo": "取り消す変更先",
         "plannedStart": "予定していた開始日",
-        "staysOn": "引き続き使用"
+        "staysOn": "引き続き使用",
+        "stockBranch": "店舗",
+        "stockItem": "商品",
+        "requestedUnits": "数量",
+        "needBy": "必要日",
+        "requestNote": "メモ",
+        "requestGoes": "送信先",
+        "stockRequest": "購入申請",
+        "requestState": "申請の状態",
+        "reorderPoint": "発注点",
+        "transferFrom": "移動元の店舗",
+        "transferTo": "移動先の店舗",
+        "transferUnits": "数量",
+        "transferState": "移動の状態",
+        "transferDraft": "移動"
       },
       "values": {
         "none": "なし",
@@ -2831,7 +2887,12 @@
           "spaMenu": "スパメニュー",
           "noPublishRight": "あなたのマーケティング権限では下書きのみ保存できます",
           "villaHidden": "このヴィラはまだウェブサイトに掲載されていません",
-          "ended": "終了"
+          "ended": "終了",
+          "noOtherApprover": "ほかの承認者がまだいません",
+          "forApproval": "在庫の承認者",
+          "awaitingApproval": "承認待ち",
+          "draftNotSent": "下書き（未発送）",
+          "cancelled": "キャンセル済み"
         }
       },
       "badges": {
@@ -2915,7 +2976,10 @@
           "create_coupon": "元に戻すとアーカイブし（コードは予約されたまま）、使用済みなら一時停止します",
           "change_coupon": "その後誰も変更していなければ元に戻せます",
           "record_ad_spend": "元に戻すとこの費用の記録を削除します",
-          "make_tracking_link": "10 分間、誰かがリンクを開くまで元に戻せます"
+          "make_tracking_link": "10 分間、誰かがリンクを開くまで元に戻せます",
+          "request_stock": "承認前なら取り消せます",
+          "set_reorder_point": "その後だれも変更していなければ元に戻せます",
+          "draft_transfer": "下書きが未変更なら、元に戻すと取り消されます"
         }
       },
       "irreversible": {
@@ -2986,7 +3050,19 @@
         "cost_change_started": "この変更はすでに始まっているため、元に戻せません。",
         "typed_not_given": "先にチャットでこの値をご自身で入力してください。AI はあなたが伝えた値しか使いません。",
         "cost_start_too_far": "新しい原価計算方法は最大12か月先までしか開始できません。今後12か月以内の月を選んでください。",
-        "undo_chain_too_long": "この変更は取り消しとやり直しが多すぎます。代わりに手動で行ってください。"
+        "undo_chain_too_long": "この変更は取り消しとやり直しが多すぎます。代わりに手動で行ってください。",
+        "reorder_point_unchanged": "発注点はすでにこの数です。",
+        "STOCK_FORBIDDEN": "この店舗で必要な在庫の権限がありません。",
+        "STOCK_NOT_REQUESTER": "この申請を取り下げられるのは、申請した本人だけです。",
+        "ITEM_NOT_AVAILABLE": "この商品は無効になっています。別の商品を選んでください。",
+        "ITEM_INACTIVE": "この商品は無効になっています。別の商品を選んでください。",
+        "ITEM_NOT_FOUND": "この商品は無効になっています。別の商品を選んでください。",
+        "STALE_REORDER_POINT": "発注点が変更されました。確認してやり直してください。",
+        "INVALID_QUANTITY": "範囲内の整数を入力してください。",
+        "INVALID_STOCK_QUANTITY": "範囲内の整数を入力してください。",
+        "DATE_IN_PAST": "今日以降の日付を選んでください。",
+        "INVALID_TRANSFER_BRANCHES": "異なる2つの営業中の店舗を選んでください。",
+        "INVALID_TRANSFER_ITEM": "この商品は移動できません。別の商品を選んでください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"

@@ -964,7 +964,12 @@
         "requestsToApprove": "{count, plural, one {{total} richiesta da approvare} other {{total} richieste da approvare}}",
         "requestsToOrder": "{count, plural, one {{total} richiesta approvata da ordinare} other {{total} richieste approvate da ordinare}}",
         "heldDeliveries": "{count, plural, one {{total} consegna trattenuta da risolvere} other {{total} consegne trattenute da risolvere}}",
-        "countsToReview": "{count, plural, one {{total} inventario da verificare} other {{total} inventari da verificare}}"
+        "countsToReview": "{count, plural, one {{total} inventario da verificare} other {{total} inventari da verificare}}",
+        "label": "Da fare in magazzino",
+        "lowStockUnknown": "Controlla scorte basse",
+        "deliveriesDueTheirs": "{count, plural, one {{total} consegna prevista, la riceve un’altra persona} other {{total} consegne previste, le riceve un’altra persona}}",
+        "more": "+{count, plural, one {{count} altra} other {{count} altre}}",
+        "moreLabel": "{count, plural, one {{count} altra attività di magazzino} other {{count} altre attività di magazzino}}"
       },
       "states": {
         "needsRecount": "Da ricontare"
@@ -2520,6 +2525,16 @@
           "requestNext": "Richiedi altri {count}",
           "requestedAll": "{count, plural, one {# articolo richiesto. Qui non resta nulla da richiedere.} other {# articoli richiesti. Qui non resta nulla da richiedere.}}"
         }
+      },
+      "search": {
+        "heading": "Magazzino",
+        "onHand": "{count} disponibili",
+        "onOrder": "{count} in ordine",
+        "failed": "La ricerca in magazzino non si è caricata."
+      },
+      "recount": {
+        "loading": "Caricamento del conteggio…",
+        "failed": "Il conteggio non si è caricato. Riprova."
       }
     },
     "calendar": {
@@ -2668,6 +2683,21 @@
           "title": "Cambia il metodo di valorizzazione del magazzino",
           "description": "Dopo l’approvazione del Revenue Department, passa a FIFO o media ponderata dal 1° di un mese prossimo.",
           "domain": "Magazzino"
+        },
+        "request_stock": {
+          "title": "Richiedi scorte",
+          "description": "Un articolo, inviato per l’approvazione. Non ordina nulla.",
+          "domain": "Magazzino"
+        },
+        "set_reorder_point": {
+          "title": "Imposta un punto di riordino",
+          "description": "A questo livello o sotto, l’articolo risulta in esaurimento.",
+          "domain": "Magazzino"
+        },
+        "draft_transfer": {
+          "title": "Prepara un trasferimento",
+          "description": "Solo una bozza. Le scorte si muovono alla spedizione.",
+          "domain": "Magazzino"
         }
       },
       "forms": {
@@ -2746,6 +2776,18 @@
           "reason": "Motivo",
           "reasonPlaceholder": "es. approvato il passaggio alla media ponderata",
           "choose": "Scegli…"
+        },
+        "stock": {
+          "chooseBranch": "Scegli una sede",
+          "needs": {
+            "requester": "Serve il ruolo di richiedente di magazzino in questa sede.",
+            "lead": "Serve il ruolo di responsabile di magazzino in questa sede."
+          },
+          "searchPlaceholder": "Nome o SKU",
+          "pick": "Scegli l’articolo",
+          "none": "Nessun articolo trovato.",
+          "change": "Cambia",
+          "onHand": "{count} disponibili"
         }
       },
       "ops": {
@@ -2792,7 +2834,21 @@
         "costChange": "Cambio di metodo",
         "cancelsChangeTo": "Annulla il passaggio a",
         "plannedStart": "Doveva iniziare il",
-        "staysOn": "Resta su"
+        "staysOn": "Resta su",
+        "stockBranch": "Sede",
+        "stockItem": "Articolo",
+        "requestedUnits": "Quantità",
+        "needBy": "Serve entro",
+        "requestNote": "Nota",
+        "requestGoes": "Va a",
+        "stockRequest": "Richiesta",
+        "requestState": "Stato della richiesta",
+        "reorderPoint": "Punto di riordino",
+        "transferFrom": "Dalla sede",
+        "transferTo": "Alla sede",
+        "transferUnits": "Quantità",
+        "transferState": "Stato del trasferimento",
+        "transferDraft": "Trasferimento"
       },
       "values": {
         "none": "nessuno",
@@ -2831,7 +2887,12 @@
           "spaMenu": "Menù della spa",
           "noPublishRight": "Il tuo accesso marketing salva solo bozze",
           "villaHidden": "La villa non è ancora sul sito",
-          "ended": "Terminata"
+          "ended": "Terminata",
+          "noOtherApprover": "Ancora nessun altro approvatore",
+          "forApproval": "Un approvatore di magazzino",
+          "awaitingApproval": "In attesa di approvazione",
+          "draftNotSent": "Bozza, non spedito",
+          "cancelled": "Annullato"
         }
       },
       "badges": {
@@ -2915,7 +2976,10 @@
           "create_coupon": "Annulla lo archivia (il codice resta riservato) o lo mette in pausa se è già stato usato",
           "change_coupon": "Annulla lo ripristina finché nessuno l’ha modificato da allora",
           "record_ad_spend": "Annulla elimina questa voce di spesa",
-          "make_tracking_link": "Annullabile per 10 min, finché qualcuno non apre il link"
+          "make_tracking_link": "Annullabile per 10 min, finché qualcuno non apre il link",
+          "request_stock": "Si può ritirare finché è in attesa",
+          "set_reorder_point": "Si può annullare finché nessuno l’ha modificato",
+          "draft_transfer": "Annulla la bozza se non è cambiata"
         }
       },
       "irreversible": {
@@ -2986,7 +3050,19 @@
         "cost_change_started": "Questo cambio è già iniziato, quindi non si può più annullare.",
         "typed_not_given": "Scrivi prima tu il valore nella chat. L’IA usa solo i valori che le hai dato.",
         "cost_start_too_far": "Un nuovo metodo di costo può iniziare al massimo tra 12 mesi. Scegli un mese entro i prossimi 12.",
-        "undo_chain_too_long": "Questa modifica è stata annullata e ripristinata troppe volte. Rifalla a mano."
+        "undo_chain_too_long": "Questa modifica è stata annullata e ripristinata troppe volte. Rifalla a mano.",
+        "reorder_point_unchanged": "Il punto di riordino è già questo numero.",
+        "STOCK_FORBIDDEN": "Non hai il ruolo di magazzino richiesto in questa sede.",
+        "STOCK_NOT_REQUESTER": "Solo chi ha fatto la richiesta può ritirarla.",
+        "ITEM_NOT_AVAILABLE": "Questo articolo non è più attivo. Scegline un altro.",
+        "ITEM_INACTIVE": "Questo articolo non è più attivo. Scegline un altro.",
+        "ITEM_NOT_FOUND": "Questo articolo non è più attivo. Scegline un altro.",
+        "STALE_REORDER_POINT": "Il punto di riordino è appena cambiato. Controlla e riprova.",
+        "INVALID_QUANTITY": "Inserisci un numero intero di unità valido.",
+        "INVALID_STOCK_QUANTITY": "Inserisci un numero intero di unità valido.",
+        "DATE_IN_PAST": "Scegli una data da oggi in poi.",
+        "INVALID_TRANSFER_BRANCHES": "Scegli due sedi attive diverse.",
+        "INVALID_TRANSFER_ITEM": "Questo articolo non si può trasferire. Scegline un altro."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."

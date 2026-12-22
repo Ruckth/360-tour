@@ -964,7 +964,12 @@
         "requestsToApprove": "{count, plural, other {{total} 份申请待批准}}",
         "requestsToOrder": "{count, plural, other {{total} 份已批准申请待下单}}",
         "heldDeliveries": "{count, plural, other {{total} 批暂扣到货待处理}}",
-        "countsToReview": "{count, plural, other {{total} 次盘点待审核}}"
+        "countsToReview": "{count, plural, other {{total} 次盘点待审核}}",
+        "label": "库存待办",
+        "lowStockUnknown": "查看库存不足商品",
+        "deliveriesDueTheirs": "{count, plural, other {{total} 批到货到期（需由他人收货）}}",
+        "more": "+{count} 项",
+        "moreLabel": "{count, plural, other {还有 {count} 项库存待办}}"
       },
       "states": {
         "needsRecount": "需复盘"
@@ -2520,6 +2525,16 @@
           "requestNext": "再申请 {count} 项",
           "requestedAll": "已申请 {count} 项，这里没有可申请的了。"
         }
+      },
+      "search": {
+        "heading": "库存",
+        "onHand": "现有 {count}",
+        "onOrder": "在途订购 {count}",
+        "failed": "库存搜索未能加载。"
+      },
+      "recount": {
+        "loading": "正在加载盘点…",
+        "failed": "盘点未能加载，请重试。"
       }
     },
     "calendar": {
@@ -2668,6 +2683,21 @@
           "title": "更改库存成本计价方法",
           "description": "经税务厅（Revenue Department）批准后，自未来某月 1 日起改为先进先出（FIFO）或加权平均。",
           "domain": "库存"
+        },
+        "request_stock": {
+          "title": "申请补货",
+          "description": "一种商品，提交审批。不会下单。",
+          "domain": "库存"
+        },
+        "set_reorder_point": {
+          "title": "设置补货点",
+          "description": "库存等于或低于此数时显示不足。",
+          "domain": "库存"
+        },
+        "draft_transfer": {
+          "title": "起草调拨单",
+          "description": "仅为草稿。有人发出后库存才变动。",
+          "domain": "库存"
         }
       },
       "forms": {
@@ -2746,6 +2776,18 @@
           "reason": "原因",
           "reasonPlaceholder": "例如：已批准改为加权平均",
           "choose": "请选择…"
+        },
+        "stock": {
+          "chooseBranch": "选择门店",
+          "needs": {
+            "requester": "需要此门店的库存申请人角色。",
+            "lead": "需要此门店的库存主管角色。"
+          },
+          "searchPlaceholder": "名称或 SKU",
+          "pick": "选择商品",
+          "none": "没有匹配的商品。",
+          "change": "更换",
+          "onHand": "现有 {count}"
         }
       },
       "ops": {
@@ -2792,7 +2834,21 @@
         "costChange": "方法变更",
         "cancelsChangeTo": "取消改为",
         "plannedStart": "原定开始日期",
-        "staysOn": "继续使用"
+        "staysOn": "继续使用",
+        "stockBranch": "门店",
+        "stockItem": "商品",
+        "requestedUnits": "数量",
+        "needBy": "需用日期",
+        "requestNote": "备注",
+        "requestGoes": "发送给",
+        "stockRequest": "采购申请",
+        "requestState": "申请状态",
+        "reorderPoint": "补货点",
+        "transferFrom": "调出门店",
+        "transferTo": "调入门店",
+        "transferUnits": "数量",
+        "transferState": "调拨状态",
+        "transferDraft": "调拨单"
       },
       "values": {
         "none": "无",
@@ -2831,7 +2887,12 @@
           "spaMenu": "水疗菜单",
           "noPublishRight": "你的营销权限只能保存草稿",
           "villaHidden": "这栋别墅尚未在网站上线",
-          "ended": "已结束"
+          "ended": "已结束",
+          "noOtherApprover": "暂无其他审批人",
+          "forApproval": "库存审批人",
+          "awaitingApproval": "等待审批",
+          "draftNotSent": "草稿，未发出",
+          "cancelled": "已取消"
         }
       },
       "badges": {
@@ -2915,7 +2976,10 @@
           "create_coupon": "撤销时归档(优惠码仍被占用),若已被使用则暂停",
           "change_coupon": "在无人再次更改之前可撤销恢复",
           "record_ad_spend": "撤销会删除这条花费记录",
-          "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销"
+          "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销",
+          "request_stock": "审批前可撤回",
+          "set_reorder_point": "之后无人修改时可撤销",
+          "draft_transfer": "草稿未改动时，撤销即取消"
         }
       },
       "irreversible": {
@@ -2986,7 +3050,19 @@
         "cost_change_started": "此变更已经开始，无法再撤销。",
         "typed_not_given": "请先在聊天中亲自写出这个值。AI 只使用你提供的值。",
         "cost_start_too_far": "新的计价方法最多只能在 12 个月后开始。请选择未来 12 个月内的月份。",
-        "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。"
+        "undo_chain_too_long": "此更改已被撤销和恢复太多次。请改为手动重新操作。",
+        "reorder_point_unchanged": "补货点已经是这个数。",
+        "STOCK_FORBIDDEN": "你在此门店没有所需的库存角色。",
+        "STOCK_NOT_REQUESTER": "只有提出申请的人才能撤回这份申请。",
+        "ITEM_NOT_AVAILABLE": "该商品已停用，请另选。",
+        "ITEM_INACTIVE": "该商品已停用，请另选。",
+        "ITEM_NOT_FOUND": "该商品已停用，请另选。",
+        "STALE_REORDER_POINT": "补货点刚刚有变动，请核对后重试。",
+        "INVALID_QUANTITY": "请输入范围内的整数数量。",
+        "INVALID_STOCK_QUANTITY": "请输入范围内的整数数量。",
+        "DATE_IN_PAST": "请选择今天或之后的日期。",
+        "INVALID_TRANSFER_BRANCHES": "请选择两个不同的营业门店。",
+        "INVALID_TRANSFER_ITEM": "该商品无法调拨，请另选。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

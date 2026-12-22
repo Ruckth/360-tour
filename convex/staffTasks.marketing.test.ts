@@ -110,6 +110,7 @@ describe('Ask AI marketing: create_coupon', () => {
 
     const back = await s.undo(changeId);
     expect(back.card.rows).toEqual([{ label: 'couponCode', value: text('SONGKRAN15') }, { label: 'couponStatus', before: choice('active'), value: choice('archived') }]);
+    expect(back.card.undo).toEqual({ type: 'irreversible' });
     expect(await s.confirm(back.changeId)).toMatchObject({ status: 'confirmed' });
     expect((await s.t.run(ctx => ctx.db.get(coupon._id)))?.status).toBe('archived');
     // An archived coupon can't come back, so that Undo offers no Redo: its payload is closed from the moment it ran.
@@ -129,6 +130,8 @@ describe('Ask AI marketing: create_coupon', () => {
       { label: 'couponStatus', before: choice('active'), value: choice('paused') },
       { label: 'couponUsed', value: { type: 'count', count: 2 } },
     ]);
+    // Paused, so this Undo can be redone.
+    expect(back.card.undo).toEqual({ type: 'undoable' });
     await s.confirm(back.changeId);
     expect((await s.t.run(ctx => ctx.db.get(coupon._id)))?.status).toBe('paused');
     const redo = await s.undo(back.changeId);
@@ -352,6 +355,7 @@ describe('Ask AI marketing: make_tracking_link', () => {
     const s = await setup();
     const hidden = await s.run('make_tracking_link', { name: 'Teak House launch', campaign_id: s.campaignId, opens: 'villa', villa_slug: 'teak-house' });
     const back = await s.undo(hidden.changeId);
+    expect(back.card.undo).toEqual({ type: 'irreversible' });
     expect(await s.confirm(back.changeId)).toMatchObject({ status: 'confirmed', result: { rows: [expect.anything(), { label: 'linkStatus', value: choice('archived') }] } });
     // Archived is final: the Undo's own payload is closed from the moment it ran, so there is no Redo to offer.
     const undone = (await s.owner.query(api.concierge.staffTasks.changes.get, { changeId: back.changeId }))!;

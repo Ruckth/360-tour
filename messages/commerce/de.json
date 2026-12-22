@@ -964,7 +964,12 @@
         "requestsToApprove": "{count, plural, one {{total} Anforderung zu genehmigen} other {{total} Anforderungen zu genehmigen}}",
         "requestsToOrder": "{count, plural, one {{total} genehmigte Anforderung zu bestellen} other {{total} genehmigte Anforderungen zu bestellen}}",
         "heldDeliveries": "{count, plural, one {{total} zurückgehaltene Lieferung zu klären} other {{total} zurückgehaltene Lieferungen zu klären}}",
-        "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}"
+        "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}",
+        "label": "Offene Lageraufgaben",
+        "lowStockUnknown": "Niedrigen Bestand prüfen",
+        "deliveriesDueTheirs": "{count, plural, one {{total} Lieferung fällig, Annahme durch jemand anderen} other {{total} Lieferungen fällig, Annahme durch jemand anderen}}",
+        "more": "+{count} weitere",
+        "moreLabel": "{count, plural, one {{count} weitere Lageraufgabe} other {{count} weitere Lageraufgaben}}"
       },
       "states": {
         "needsRecount": "Nachzählung nötig"
@@ -2520,6 +2525,16 @@
           "requestNext": "{count} weitere anfordern",
           "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
         }
+      },
+      "search": {
+        "heading": "Lager",
+        "onHand": "{count} auf Lager",
+        "onOrder": "{count} bestellt",
+        "failed": "Die Lagersuche wurde nicht geladen."
+      },
+      "recount": {
+        "loading": "Zählung wird geladen…",
+        "failed": "Die Zählung wurde nicht geladen. Bitte erneut versuchen."
       }
     },
     "calendar": {
@@ -2668,6 +2683,21 @@
           "title": "Bestandsbewertungsmethode ändern",
           "description": "Nach Genehmigung durch das Finanzamt (Revenue Department) ab dem 1. eines kommenden Monats auf FIFO oder gewichteten Durchschnitt umstellen.",
           "domain": "Lager"
+        },
+        "request_stock": {
+          "title": "Ware anfordern",
+          "description": "Ein Artikel, zur Freigabe gesendet. Es wird nichts bestellt.",
+          "domain": "Lager"
+        },
+        "set_reorder_point": {
+          "title": "Meldebestand festlegen",
+          "description": "Ab diesem Wert abwärts gilt der Artikel als knapp.",
+          "domain": "Lager"
+        },
+        "draft_transfer": {
+          "title": "Umlagerung entwerfen",
+          "description": "Nur ein Entwurf. Der Bestand bewegt sich erst beim Versenden.",
+          "domain": "Lager"
         }
       },
       "forms": {
@@ -2746,6 +2776,18 @@
           "reason": "Grund",
           "reasonPlaceholder": "z. B. Umstellung auf gewichteten Durchschnitt genehmigt",
           "choose": "Auswählen…"
+        },
+        "stock": {
+          "chooseBranch": "Standort wählen",
+          "needs": {
+            "requester": "Dafür braucht es die Rolle Lageranforderung an diesem Standort.",
+            "lead": "Dafür braucht es die Rolle Lagerleitung an diesem Standort."
+          },
+          "searchPlaceholder": "Name oder SKU",
+          "pick": "Artikel wählen",
+          "none": "Kein passender Artikel.",
+          "change": "Ändern",
+          "onHand": "{count} auf Lager"
         }
       },
       "ops": {
@@ -2792,7 +2834,21 @@
         "costChange": "Methodenänderung",
         "cancelsChangeTo": "Zurückgenommene Umstellung auf",
         "plannedStart": "Sollte beginnen am",
-        "staysOn": "Bleibt bei"
+        "staysOn": "Bleibt bei",
+        "stockBranch": "Standort",
+        "stockItem": "Artikel",
+        "requestedUnits": "Menge",
+        "needBy": "Benötigt bis",
+        "requestNote": "Notiz",
+        "requestGoes": "Geht an",
+        "stockRequest": "Anforderung",
+        "requestState": "Status der Anforderung",
+        "reorderPoint": "Meldebestand",
+        "transferFrom": "Von Standort",
+        "transferTo": "An Standort",
+        "transferUnits": "Menge",
+        "transferState": "Status der Umlagerung",
+        "transferDraft": "Umlagerung"
       },
       "values": {
         "none": "keine",
@@ -2831,7 +2887,12 @@
           "spaMenu": "Spa-Menü",
           "noPublishRight": "Dein Marketing-Zugang speichert nur Entwürfe",
           "villaHidden": "Die Villa ist noch nicht auf der Website",
-          "ended": "Beendet"
+          "ended": "Beendet",
+          "noOtherApprover": "Noch keine andere Freigabeperson",
+          "forApproval": "Eine Freigabeperson für das Lager",
+          "awaitingApproval": "Wartet auf Freigabe",
+          "draftNotSent": "Entwurf, nicht versendet",
+          "cancelled": "Storniert"
         }
       },
       "badges": {
@@ -2915,7 +2976,10 @@
           "create_coupon": "Rückgängig archiviert ihn (der Code bleibt vergeben) oder pausiert ihn, wenn er schon genutzt wurde",
           "change_coupon": "Rückgängig stellt ihn wieder her, solange ihn niemand seitdem geändert hat",
           "record_ad_spend": "Rückgängig löscht diesen Ausgabeneintrag",
-          "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet"
+          "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet",
+          "request_stock": "Rücknahme möglich, solange sie wartet",
+          "set_reorder_point": "Rücknahme möglich, solange niemand sie geändert hat",
+          "draft_transfer": "Rücknahme storniert den unveränderten Entwurf"
         }
       },
       "irreversible": {
@@ -2986,7 +3050,19 @@
         "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen.",
         "typed_not_given": "Schreiben Sie den Wert zuerst selbst in den Chat. Die KI verwendet nur Werte, die Sie angegeben haben.",
         "cost_start_too_far": "Eine neue Methode kann höchstens 12 Monate im Voraus beginnen. Wählen Sie einen Monat innerhalb der nächsten 12.",
-        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor."
+        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor.",
+        "reorder_point_unchanged": "Der Meldebestand hat bereits diesen Wert.",
+        "STOCK_FORBIDDEN": "Dir fehlt die nötige Lagerrolle an diesem Standort.",
+        "STOCK_NOT_REQUESTER": "Nur wer die Anfrage gestellt hat, kann sie zurücknehmen.",
+        "ITEM_NOT_AVAILABLE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "ITEM_INACTIVE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "ITEM_NOT_FOUND": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "STALE_REORDER_POINT": "Der Meldebestand wurde gerade geändert. Bitte prüfen und erneut versuchen.",
+        "INVALID_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
+        "INVALID_STOCK_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
+        "DATE_IN_PAST": "Bitte ein Datum ab heute wählen.",
+        "INVALID_TRANSFER_BRANCHES": "Bitte zwei verschiedene aktive Standorte wählen.",
+        "INVALID_TRANSFER_ITEM": "Dieser Artikel kann nicht umgelagert werden. Bitte einen anderen wählen."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

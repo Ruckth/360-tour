@@ -23,6 +23,7 @@ import {
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
 import { activeStockVariants, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
+import { writeReorderPoint } from './private/reorderPoint';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
 import { PURCHASING_MAX_QUANTITY } from './purchasingTables';
@@ -106,23 +107,7 @@ export const setReorderPoint = staffMutation({
   },
   // The revision this call wrote, or null when the point already was that and nothing changed.
   returns: v.union(v.number(), v.null()),
-  handler: async (ctx, { branchId, variantId, quantity, expectedRevision }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
-    if (quantity !== null) stockQuantity(quantity, 'Reorder point', 0, PURCHASING_MAX_QUANTITY);
-    const variant = await ctx.db.get(variantId);
-    const product = variant && await ctx.db.get(variant.productId);
-    if (variant?.status !== 'active' || product?.status !== 'active') {
-      stockError('ITEM_NOT_AVAILABLE', 'Choose an active stock item.');
-    }
-    const current = await readReorderPoint(ctx, branchId, variantId);
-    if ((current?.quantity ?? null) === quantity) return null;
-    const revision = current?.revision ?? 0;
-    if (revision !== expectedRevision) stockError('STALE_REORDER_POINT', 'The reorder point changed. Review the latest value and try again.');
-    const patch = { quantity: quantity ?? undefined, revision: revision + 1, changedAt: Date.now(), changedBy: ctx.staff.email };
-    if (current) await ctx.db.patch(current._id, patch);
-    else await ctx.db.insert('stockReorderPoints', { branchId, variantId, ...patch });
-    return patch.revision;
-  },
+  handler: (ctx, args) => writeReorderPoint(ctx, ctx.staff, args),
 });
 
 async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant: Doc<'productVariants'>,
