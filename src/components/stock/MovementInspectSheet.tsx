@@ -39,6 +39,7 @@ export function MovementInspectSheet({
   access,
   reportContext,
   returnTo,
+  initialMode = "view",
   onClose,
   onSuccess,
 }: {
@@ -47,6 +48,8 @@ export function MovementInspectSheet({
   access: StockAccessResult;
   reportContext: ProblemReportRow | null;
   returnTo?: string;
+  /** "correct" opens on the empty correction form, where this person may correct the movement. */
+  initialMode?: "view" | "correct";
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
@@ -81,6 +84,12 @@ export function MovementInspectSheet({
   const resolveReport = useMutation(api.commerce.stock.resolveReport);
 
   const [mode, setMode] = useState<"view" | "correct" | "report" | "resolve">("view");
+  // Waits for the movement, then opens once: leaving the form stays left.
+  const [openCorrection, setOpenCorrection] = useState(initialMode === "correct");
+  if (openCorrection && detail) {
+    setOpenCorrection(false);
+    if (access.lead && detail.canCorrect) setMode("correct");
+  }
 
   // Correction state (preserved on error / reconciliation)
   const [qtyText, setQtyText] = useState("");

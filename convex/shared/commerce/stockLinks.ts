@@ -17,7 +17,7 @@ const withBranch = (path: string, params: Record<string, string>, branchId: Bran
   `${path}?${new URLSearchParams({ ...params, [BRANCH_LINK_PARAM]: branchId })}`;
 
 /** Balances, Low stock view, at the branch. */
-export function lowStockHref(branchId: BranchRef) {
+export function branchLowStockHref(branchId: BranchRef) {
   return withBranch(STOCK_BALANCES_PATH, { view: LOW_STOCK_VIEW }, branchId);
 }
 

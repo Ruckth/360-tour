@@ -743,4 +743,29 @@ describe("movement inspect sheet", () => {
     expect(mock.queryArgs.map(([query]) => query)).not.toContain(name(sv.movementCost));
     expect(text()).not.toContain("฿485.00");
   });
+
+  it.each([
+    ["a lead, correctable", true, true, "correct", true],
+    ["a lead, not correctable", true, false, "correct", false],
+    ["someone who does not lead", false, true, "correct", false],
+    ["no mode asked for", true, true, undefined, false],
+  ] as const)("opens on the correction form only where it can: %s", async (_, lead, canCorrect, initialMode, open) => {
+    const movement = { itemLabel: "Massage oil", kind: "adjust", delta: 2, before: 1, after: 3, actorLabel: "Till", createdAt: started, canCorrect, reversibleQuantity: 2, reports: [] };
+    const sheet = () => createElement(MovementInspectSheet, {
+      branchId, movementId: "movement_1" as Id<"stockMovements">, reportContext: null, onSuccess: vi.fn(), onClose: vi.fn(), initialMode,
+      access: { read: true, lead, canReadCost: false } as Parameters<typeof MovementInspectSheet>[0]["access"],
+    });
+    // Still loading, then the movement arrives.
+    await render(sheet());
+    mock.queries.set(name(api.commerce.stock.getMovement), movement);
+    await render(sheet());
+    expect(document.querySelector("#corr-qty") !== null).toBe(open);
+    if (open) {
+      expect(document.querySelector<HTMLInputElement>("#corr-qty")!.value).toBe("");
+      // Cancel goes to the details and stays there.
+      await click(button("Cancel")!);
+      await render(sheet());
+      expect(document.querySelector("#corr-qty")).toBeNull();
+    }
+  });
 });
