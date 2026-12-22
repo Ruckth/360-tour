@@ -946,6 +946,26 @@
       "tillRetired": "Cassa ritirata"
     },
     "stock": {
+      "undo": {
+        "action": "Annulla",
+        "alreadyCorrected": "È già stato corretto. Non è stato registrato nulla.",
+        "notUndoable": "Non si può annullare da qui. Aprilo in Attività.",
+        "changed": "Le scorte sono appena cambiate. Non è stato annullato nulla. Riprova.",
+        "changedSince": "Qualcuno l'ha modificato nel frattempo. Non è stato annullato nulla.",
+        "notAllowed": "Solo un responsabile di magazzino di questa sede può annullarlo.",
+        "failed": "Impossibile confermare l'annullamento. Riprova."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} articolo da ricontare} other {{total} articoli da ricontare}}",
+        "expiredLots": "{count, plural, one {{total} lotto scaduto da controllare} other {{total} lotti scaduti da controllare}}",
+        "lowStock": "{count, plural, one {{total} articolo in esaurimento} other {{total} articoli in esaurimento}}",
+        "deliveriesDue": "{count, plural, one {{total} consegna prevista} other {{total} consegne previste}}",
+        "transfersArriving": "{count, plural, one {{total} trasferimento in arrivo} other {{total} trasferimenti in arrivo}}",
+        "requestsToApprove": "{count, plural, one {{total} richiesta da approvare} other {{total} richieste da approvare}}",
+        "requestsToOrder": "{count, plural, one {{total} richiesta approvata da ordinare} other {{total} richieste approvate da ordinare}}",
+        "heldDeliveries": "{count, plural, one {{total} consegna trattenuta da risolvere} other {{total} consegne trattenute da risolvere}}",
+        "countsToReview": "{count, plural, one {{total} inventario da verificare} other {{total} inventari da verificare}}"
+      },
       "states": {
         "needsRecount": "Da ricontare"
       },

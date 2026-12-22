@@ -946,6 +946,26 @@
       "tillRetired": "Caisse retirée"
     },
     "stock": {
+      "undo": {
+        "action": "Annuler",
+        "alreadyCorrected": "Ceci a déjà été corrigé. Rien n'a été enregistré.",
+        "notUndoable": "Impossible d'annuler ici. Ouvrez-le dans Activité.",
+        "changed": "Le stock vient de changer. Rien n'a été annulé. Réessayez.",
+        "changedSince": "Quelqu'un l'a modifié depuis. Rien n'a été annulé.",
+        "notAllowed": "Seul un responsable du stock de ce site peut annuler ceci.",
+        "failed": "Impossible de confirmer l'annulation. Réessayez."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} article à recompter} other {{total} articles à recompter}}",
+        "expiredLots": "{count, plural, one {{total} lot expiré à vérifier} other {{total} lots expirés à vérifier}}",
+        "lowStock": "{count, plural, one {{total} article en stock bas} other {{total} articles en stock bas}}",
+        "deliveriesDue": "{count, plural, one {{total} livraison attendue} other {{total} livraisons attendues}}",
+        "transfersArriving": "{count, plural, one {{total} transfert en route} other {{total} transferts en route}}",
+        "requestsToApprove": "{count, plural, one {{total} demande à approuver} other {{total} demandes à approuver}}",
+        "requestsToOrder": "{count, plural, one {{total} demande approuvée à commander} other {{total} demandes approuvées à commander}}",
+        "heldDeliveries": "{count, plural, one {{total} livraison retenue à traiter} other {{total} livraisons retenues à traiter}}",
+        "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}"
+      },
       "states": {
         "needsRecount": "Recomptage requis"
       },

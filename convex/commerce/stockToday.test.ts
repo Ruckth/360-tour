@@ -1,0 +1,261 @@
+// @vitest-environment edge-runtime
+import { describe, expect, it } from 'vitest';
+import { api } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
+import { addDaysIso } from '../shared/dates';
+import { resortTodayIso } from '../shared/time';
+import { addCountStaff, allPages, countBase, fakeCountTimers, refusal, seedCountItem } from '../testing/stockCount.test-support';
+import type { StockRoles } from './private/stockAccess';
+
+/** Every count is checked against the list its link opens, on rows beside others the list leaves out. */
+
+const summary = api.commerce.stockToday.summary;
+const stock = api.commerce.stock;
+const purchasing = api.commerce.purchasing;
+const DAY = 86_400_000;
+const today = resortTodayIso();
+const EVERY: StockRoles = { requester: true, approver: true, buyer: true, receiver: true, lead: true };
+const shown = (count: number) => (count === 0 ? undefined : { count: Math.min(count, 9), more: count > 9 });
+
+fakeCountTimers();
+
+async function fixture() {
+  const base = await countBase();
+  const { t, branchId, otherBranchId } = base;
+  const person = async (name: string, roles: Partial<StockRoles>, role: 'manager' | 'cashier' = 'cashier') => {
+    await t.run(ctx => addCountStaff(ctx, { email: `${name}@example.com`, tokenIdentifier: name, role, branchIds: [branchId], roles }));
+    return base.as(`${name}@example.com`, name);
+  };
+  const boss = await person('boss', EVERY, 'manager');
+  const seed = await t.run(async ctx => {
+    const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+    const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+    return { categoryId, supplierId, robe: await seedCountItem(ctx, branchId, categoryId, { name: 'Robe' }) };
+  });
+  let seq = 0;
+  const next = () => String(++seq).padStart(5, '0');
+  /** Writes `count` rows with `write`, in one go. */
+  const times = (count: number, write: (ctx: MutationCtx, index: number) => Promise<unknown>) =>
+    t.run(async ctx => { for (let index = 0; index < count; index++) await write(ctx, index); });
+  const item = (extra: Partial<Parameters<typeof seedCountItem>[3]> = {}, at = branchId) => (ctx: MutationCtx) => seedCountItem(ctx, at, seed.categoryId, { name: `Item ${next()}`, ...extra });
+  const order = (expectedDate: string | undefined, phase: 'open' | 'closed' | 'draft' = 'open', at = branchId) => (ctx: MutationCtx) => ctx.db.insert('purchaseOrders', {
+    branchId: at, reference: `PO-${next()}`, referenceCode: next(), status: phase === 'open' ? 'ordered' : phase === 'closed' ? 'received' : 'draft', phase,
+    supplierId: seed.supplierId, supplier: { name: 'Coastal Supply' }, expectedDate, issuedRevision: 1, revision: 1, lineCount: 1,
+    openLineCount: phase === 'open' ? 1 : 0, orderedUnits: 1, acceptedUnits: 0, dueUnits: phase === 'open' ? 1 : 0, totalCost: 0,
+    createdByKey: 'boss', createdByLabel: 'Boss', createdAt: seq, updatedAt: seq,
+  });
+  const request = (requesterKey: string, status: 'awaiting_approval' | 'approved' | 'draft', fullyOrdered?: boolean, needBySort = '9999-12-31') => (ctx: MutationCtx) => ctx.db.insert('purchaseRequests', {
+    branchId, reference: `PR-${next()}`, referenceCode: next(), status, requesterKey, requesterLabel: requesterKey, lineCount: 1, revision: 1, needBySort, fullyOrdered,
+    submittedAt: seq, createdAt: seq, updatedAt: seq,
+  });
+  const transfer = (state: 'draft' | 'inTransit' | 'received', to = branchId) => (ctx: MutationCtx) => ctx.db.insert('stockTransfers', {
+    originId: to === branchId ? otherBranchId : branchId, destinationId: to, sourceKey: next(), state, createdBy: 'boss', createdAt: seq,
+  });
+  const hold = (status: 'open' | 'declined') => async (ctx: MutationCtx) => ctx.db.insert('purchaseHolds', {
+    branchId, status, receiptReference: 'GR-1', variantId: seed.robe, item: { productName: 'Robe', variantLabel: 'Standard' },
+    receiptId: await ctx.db.insert('supplierReceipts', {
+      branchId, reference: `GR-${next()}`, kind: 'direct', lineCount: 1, acceptedUnits: 0, rejectedUnits: 0, heldUnits: 2, hasExceptions: true,
+      actorKey: 'boss', actorLabel: 'Boss', createdAt: 1, revision: 1,
+    }),
+    quantity: 2, acceptedQuantity: 0, reason: 'Not ordered', supplierName: 'Coastal Supply', createdAt: 1, revision: 1,
+  });
+  const see = (who = boss, at = branchId, on = today) => who.query(summary, { branchId: at, today: on });
+  return { ...base, ...seed, boss, person, times, item, order, request, transfer, hold, see };
+}
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+const balances = (f: Fixture, filter: { recountOnly?: boolean; lowOnly?: boolean }) =>
+  allPages(paginationOpts => f.boss.query(stock.listBalances, { branchId: f.branchId, ...filter, paginationOpts }));
+const requests = (f: Fixture, view: { kind: 'approvalQueue' } | { kind: 'approved'; fullyOrdered: boolean }) =>
+  allPages(paginationOpts => f.boss.query(purchasing.requests, { branchId: f.branchId, view, paginationOpts }));
+
+it.each([0, 1, 9, 10, 14])('counts %i items to recount as the Needs recount list does, archived ones included', async count => {
+  const f = await fixture();
+  await f.times(count, (ctx, index) => f.item({ onHand: 3, needsRecount: true, status: index === 0 ? 'archived' : 'active' })(ctx));
+  await f.times(2, f.item({ onHand: 3 }));
+  await f.times(2, f.item({ onHand: 3, needsRecount: true }, f.otherBranchId));
+  expect(await balances(f, { recountOnly: true })).toHaveLength(count);
+  expect((await f.see()).recount).toEqual(shown(count));
+});
+
+it.each([0, 1, 9, 12])('counts %i expired lots as the review does', async count => {
+  const f = await fixture();
+  const lot = (expiresAt: number, inStock = true) => async (ctx: MutationCtx, index: number) => {
+    const lotId = await ctx.db.insert('stockLots', { variantId: f.robe, code: `L-${expiresAt}-${index}`, expiresAt, receivedAt: 1 });
+    await ctx.db.insert('stockLotBalances', { branchId: f.branchId, variantId: f.robe, lotId, expiresAt, onHand: inStock ? 1 : 0, inStock, revision: 1 });
+  };
+  await f.times(count, lot(Date.now() - 1000));
+  await f.times(2, lot(Date.now() + DAY));
+  await f.times(2, lot(Date.now() - 2000, false));
+  expect((await f.boss.query(api.commerce.stockLots.expiredLotsReview, { branchId: f.branchId })).lots).toHaveLength(count);
+  expect((await f.see()).expiredLots).toEqual(shown(count));
+});
+
+describe('low on stock', () => {
+  const point = (f: Fixture, onHand: number | undefined, quantity: number | undefined, status: 'active' | 'archived' = 'active') => async (ctx: MutationCtx) => {
+    const variantId = await f.item({ onHand, status })(ctx);
+    await ctx.db.insert('stockReorderPoints', { branchId: f.branchId, variantId, quantity, revision: 1, changedBy: 'boss', changedAt: 1 });
+  };
+
+  it('counts what the Low stock list shows while the branch has at most 9 reorder points', async () => {
+    const f = await fixture();
+    await f.times(1, point(f, 2, 5));
+    await f.times(1, point(f, 5, 5));
+    await f.times(1, point(f, 0, 5));
+    await f.times(1, point(f, -1, 0));
+    expect(await balances(f, { lowOnly: true })).toHaveLength(4);
+    // Above its point, cleared, never stocked and archived: none is low.
+    await f.times(1, point(f, 6, 5));
+    await f.times(1, point(f, 1, undefined));
+    await f.times(1, point(f, undefined, 5));
+    await f.times(1, point(f, 1, 5, 'archived'));
+    expect(await balances(f, { lowOnly: true })).toHaveLength(4);
+    expect((await f.see()).lowStock).toEqual({ count: 4, more: false });
+    await f.times(1, point(f, 1, 5));
+    expect((await f.see()).lowStock).toEqual({ count: 5, more: false });
+  });
+
+  it('gives no number at all past that, rather than a partial one', async () => {
+    const f = await fixture();
+    await f.times(10, point(f, 1, 5));
+    expect(await balances(f, { lowOnly: true })).toHaveLength(10);
+    expect(await f.see()).not.toHaveProperty('lowStock');
+  });
+});
+
+it.each([0, 1, 9, 11])('counts %i deliveries due today or earlier as the order lists do', async count => {
+  const f = await fixture();
+  await f.times(count, (ctx, index) => f.order(addDaysIso(today, -(index % 3)))(ctx));
+  for (const other of [f.order(addDaysIso(today, 1)), f.order(undefined), f.order(today, 'closed'), f.order(today, 'draft'), f.order(today, 'open', f.otherBranchId)]) await f.times(1, other);
+  const list = async (kind: 'overdue' | 'dueSoon') => allPages(async paginationOpts => {
+    const result = await f.boss.query(purchasing.orders, { branchId: f.branchId, view: { kind }, paginationOpts });
+    return { ...result, page: result.page.map(({ expectedDate, dueUnits }) => ({ expectedDate, dueUnits })) };
+  });
+  const due = [...await list('overdue'), ...await list('dueSoon')].filter(order => order.expectedDate! <= today);
+  expect(due).toHaveLength(count);
+  expect(due.every(order => order.dueUnits > 0)).toBe(true);
+  expect((await f.see()).deliveriesDue).toEqual(shown(count));
+});
+
+it('follows the day the page sends', async () => {
+  const f = await fixture();
+  await f.times(1, f.order(addDaysIso(today, 1)));
+  expect(await f.see()).toEqual({});
+  expect(await f.see(f.boss, f.branchId, addDaysIso(today, 1))).toEqual({ deliveriesDue: { count: 1, more: false } });
+  for (const bad of ['', '2026-02-30', 'today']) await expect(f.see(f.boss, f.branchId, bad)).rejects.toMatchObject(refusal('INVALID_DATE'));
+});
+
+it.each([0, 1, 2, 9, 10])('counts %i transfers arriving, with the id of the only one', async count => {
+  const f = await fixture();
+  await f.times(count, f.transfer('inTransit'));
+  for (const other of [f.transfer('draft'), f.transfer('received'), f.transfer('inTransit', f.otherBranchId)]) await f.times(1, other);
+  const list = await allPages(paginationOpts => f.boss.query(api.commerce.stockExpansion.listTransfers, { branchId: f.branchId, direction: 'destination', state: 'inTransit', paginationOpts }));
+  expect(list).toHaveLength(count);
+  const waiting = shown(count);
+  expect((await f.see()).transfersArriving).toEqual(waiting && { ...waiting, ...(count === 1 ? { transferId: list[0]._id } : {}) });
+});
+
+describe('requests', () => {
+  it.each([[0, 0], [0, 3], [1, 0], [2, 9], [9, 4], [10, 9], [3, 10], [12, 12]])('counts %i to approve beside %i of the approver’s own', async (others, own) => {
+    const f = await fixture();
+    // The person's own come first in the queue, where they would hide the others.
+    await f.times(own, f.request('boss', 'awaiting_approval', undefined, '2026-01-01'));
+    await f.times(others, f.request('nok', 'awaiting_approval'));
+    await f.times(2, f.request('nok', 'draft'));
+    const list = await requests(f, { kind: 'approvalQueue' });
+    expect(list.filter(request => !request.mine)).toHaveLength(others);
+    expect((await f.see()).requestsToApprove).toEqual(shown(others));
+  });
+
+  it('stays exact past many own requests, and gives no number once they could hide someone else’s', async () => {
+    const f = await fixture();
+    await f.times(3, f.request('nok', 'awaiting_approval', undefined, '2026-01-01'));
+    await f.times(39, f.request('boss', 'awaiting_approval', undefined, '2026-01-02'));
+    await f.times(1, f.request('nok', 'awaiting_approval'));
+    expect((await f.see()).requestsToApprove).toEqual({ count: 4, more: false });
+    await f.times(20, f.request('boss', 'awaiting_approval', undefined, '2026-01-02'));
+    expect(await f.see()).not.toHaveProperty('requestsToApprove');
+  });
+
+  it.each([0, 1, 9, 13])('counts %i approved to order as the Approved list does', async count => {
+    const f = await fixture();
+    await f.times(count, (ctx, index) => f.request('nok', 'approved', index % 2 ? false : undefined)(ctx));
+    await f.times(2, f.request('nok', 'approved', true));
+    expect(await requests(f, { kind: 'approved', fullyOrdered: false })).toHaveLength(count);
+    expect((await f.see()).requestsToOrder).toEqual(shown(count));
+  });
+});
+
+it.each([0, 1, 9, 10])('counts %i open held deliveries as the held goods queue does', async count => {
+  const f = await fixture();
+  await f.times(count, f.hold('open'));
+  await f.times(2, f.hold('declined'));
+  expect(await allPages(paginationOpts => f.boss.query(purchasing.holds, { branchId: f.branchId, status: 'open', paginationOpts }))).toHaveLength(count);
+  expect((await f.see()).heldDeliveries).toEqual(shown(count));
+});
+
+describe('counts to review', () => {
+  const count = api.commerce.stockCount;
+  /** Counts the robe as `by` and sends it. */
+  async function sent(f: Fixture, by: Fixture['boss']) {
+    const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } }, f.boss);
+    const [line] = await f.lines(sessionId, f.boss);
+    await by.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [{ lineId: line._id, quantity: 0, mode: 'replace', clientKey: 'k1', expectedRevision: line.revision }] });
+    expect(await f.see()).not.toHaveProperty('countsToReview');
+    await by.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
+    return sessionId;
+  }
+  /** The review page's own answer for the same person. */
+  const mayApprove = async (f: Fixture, sessionId: Id<'stockCountSessions'>, who: Fixture['boss']) =>
+    (await who.query(count.countReview, { branchId: f.branchId, sessionId })).permissions.canApprove;
+
+  it('shows the count, by id, to whoever may approve it', async () => {
+    const f = await fixture();
+    const nok = await f.person('nok', { receiver: true });
+    const lead = await f.person('kai', { lead: true, receiver: true });
+    const sessionId = await sent(f, lead);
+    const waiting = { countsToReview: { count: 1, more: false, sessionId } };
+    expect(await mayApprove(f, sessionId, f.boss)).toBe(true);
+    expect(await f.see()).toMatchObject(waiting);
+    // The lead who counted it can't while another lead didn't; the owner always may, with no stock role here.
+    expect(await mayApprove(f, sessionId, lead)).toBe(false);
+    expect(await f.see(lead)).toEqual({});
+    expect(await mayApprove(f, sessionId, f.owner)).toBe(true);
+    expect(await f.see(f.owner)).toEqual(waiting);
+    expect(await f.see(nok)).toEqual({});
+  });
+
+  it('shows it to the only lead who counted it, who confirms as they approve', async () => {
+    const f = await fixture();
+    const sessionId = await sent(f, f.boss);
+    expect(await mayApprove(f, sessionId, f.boss)).toBe(true);
+    expect((await f.see()).countsToReview).toEqual({ count: 1, more: false, sessionId });
+  });
+});
+
+it('gives each role only its own jobs, and nothing without one', async () => {
+  const f = await fixture();
+  await f.times(1, f.item({ onHand: 1, needsRecount: true }));
+  await f.times(1, async ctx => {
+    const lotId = await ctx.db.insert('stockLots', { variantId: f.robe, code: 'L-1', expiresAt: 1000 });
+    await ctx.db.insert('stockLotBalances', { branchId: f.branchId, variantId: f.robe, lotId, expiresAt: 1000, onHand: 1, inStock: true, revision: 1 });
+    const variantId = await f.item({ onHand: 1 })(ctx);
+    await ctx.db.insert('stockReorderPoints', { branchId: f.branchId, variantId, quantity: 5, revision: 1, changedBy: 'boss', changedAt: 1 });
+  });
+  await f.times(1, f.hold('open'));
+  await f.times(1, f.order(today));
+  await f.times(1, f.transfer('inTransit'));
+  await f.times(1, f.request('nok', 'awaiting_approval'));
+  await f.times(1, f.request('nok', 'approved'));
+  const jobs = async (roles: Partial<StockRoles>, name: string) => Object.keys(await f.see(await f.person(name, roles))).sort();
+  expect(await jobs({ requester: true }, 'r1')).toEqual(['lowStock']);
+  expect(await jobs({ approver: true }, 'r2')).toEqual(['requestsToApprove']);
+  expect(await jobs({ buyer: true }, 'r3')).toEqual(['heldDeliveries', 'requestsToOrder']);
+  expect(await jobs({ receiver: true }, 'r4')).toEqual(['deliveriesDue', 'recount', 'transfersArriving']);
+  expect(await jobs({ lead: true }, 'r5')).toEqual(['expiredLots', 'recount']);
+  expect(await jobs({}, 'r6')).toEqual([]);
+  // The owner without stock roles, and staff who don't work at the branch.
+  expect(await f.see(f.owner)).toEqual({});
+  await expect(f.see(f.boss, f.otherBranchId)).rejects.toThrow();
+});

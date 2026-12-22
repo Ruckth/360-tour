@@ -946,6 +946,26 @@
       "tillRetired": "Kasse abgemeldet"
     },
     "stock": {
+      "undo": {
+        "action": "Rückgängig",
+        "alreadyCorrected": "Das wurde bereits korrigiert. Es wurde nichts gebucht.",
+        "notUndoable": "Das lässt sich hier nicht rückgängig machen. Öffnen Sie es unter Aktivität.",
+        "changed": "Der Bestand hat sich gerade geändert. Nichts wurde rückgängig gemacht. Versuchen Sie es erneut.",
+        "changedSince": "Jemand hat das inzwischen geändert. Nichts wurde rückgängig gemacht.",
+        "notAllowed": "Nur eine Lagerleitung an diesem Standort kann das rückgängig machen.",
+        "failed": "Das Rückgängigmachen konnte nicht bestätigt werden. Versuchen Sie es erneut."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} Artikel nachzuzählen} other {{total} Artikel nachzuzählen}}",
+        "expiredLots": "{count, plural, one {{total} abgelaufene Charge zu prüfen} other {{total} abgelaufene Chargen zu prüfen}}",
+        "lowStock": "{count, plural, one {{total} Artikel mit niedrigem Bestand} other {{total} Artikel mit niedrigem Bestand}}",
+        "deliveriesDue": "{count, plural, one {{total} Lieferung fällig} other {{total} Lieferungen fällig}}",
+        "transfersArriving": "{count, plural, one {{total} Umlagerung unterwegs hierher} other {{total} Umlagerungen unterwegs hierher}}",
+        "requestsToApprove": "{count, plural, one {{total} Anforderung zu genehmigen} other {{total} Anforderungen zu genehmigen}}",
+        "requestsToOrder": "{count, plural, one {{total} genehmigte Anforderung zu bestellen} other {{total} genehmigte Anforderungen zu bestellen}}",
+        "heldDeliveries": "{count, plural, one {{total} zurückgehaltene Lieferung zu klären} other {{total} zurückgehaltene Lieferungen zu klären}}",
+        "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}"
+      },
       "states": {
         "needsRecount": "Nachzählung nötig"
       },

@@ -89,7 +89,7 @@ async function otherLeadMayApprove(ctx: QueryCtx, sessionId: Id<'stockCountSessi
  * two or more active leads (`ownerOnly` when every other lead counted too); with one, they may after confirming,
  * and the round is marked self-approved.
  */
-async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
+export async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
   const [counted, leads] = await Promise.all([itemsCountedBy(ctx, session._id, actor), activeLeads(ctx, session.branchId)]);
   const selfApproval = counted.lines > 0;
   const status = session.state !== 'review' ? 'closed' as const

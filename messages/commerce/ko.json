@@ -946,6 +946,26 @@
       "tillRetired": "단말기 사용이 중지되었습니다"
     },
     "stock": {
+      "undo": {
+        "action": "되돌리기",
+        "alreadyCorrected": "이미 정정된 항목입니다. 기록한 것이 없습니다.",
+        "notUndoable": "여기서는 되돌릴 수 없습니다. 활동에서 여세요.",
+        "changed": "방금 재고가 바뀌어 되돌리지 않았습니다. 다시 시도하세요.",
+        "changedSince": "그 사이 다른 사람이 변경하여 되돌리지 않았습니다.",
+        "notAllowed": "이 지점의 재고 책임자만 되돌릴 수 있습니다.",
+        "failed": "되돌렸는지 확인하지 못했습니다. 다시 시도하세요."
+      },
+      "today": {
+        "recount": "{count, plural, other {재실사할 품목 {total}개}}",
+        "expiredLots": "{count, plural, other {확인할 유통기한 지난 로트 {total}개}}",
+        "lowStock": "{count, plural, other {재고가 부족한 품목 {total}개}}",
+        "deliveriesDue": "{count, plural, other {도착 예정 납품 {total}건}}",
+        "transfersArriving": "{count, plural, other {오는 중인 이동 {total}건}}",
+        "requestsToApprove": "{count, plural, other {승인할 요청 {total}건}}",
+        "requestsToOrder": "{count, plural, other {발주할 승인된 요청 {total}건}}",
+        "heldDeliveries": "{count, plural, other {처리할 보류 납품 {total}건}}",
+        "countsToReview": "{count, plural, other {검토할 실사 {total}건}}"
+      },
       "states": {
         "needsRecount": "재실사 필요"
       },

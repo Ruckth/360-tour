@@ -413,6 +413,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "maintenance/aiEval:seed": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/staffAssistantEval:evalCase": "Operator command: scripts/staff-assistant-eval.ts runs it (usage in convex/maintenance/staffAssistantEval.ts).",
   "messaging/staffInbox:resumePendingEmail": "Deployment operator resumes pending inbound mail after maintenance using the DEPLOYMENT.md recovery runbook.",
+  "commerce/stockToday:summary": "Staged: the Today jobs on the Stock page (Stock quick tasks S6); remove when S6 calls it.",
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "commerce/stockValuation:changeMethod": "Operator command: records a cost method change the Revenue Department approved (no button by design).",
   "commerce/stockValuation:cancelMethodChange": "Operator command: takes back a waiting cost method change and its merge before it starts (no button by design).",

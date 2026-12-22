@@ -1,0 +1,122 @@
+import type { Doc, Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
+import type { StaffActor } from '../../auth/model';
+import { reorderAlert } from '../../shared/commerce/stock';
+import { isIsoDate } from '../../shared/dates';
+import { actorOf } from './purchasingCore';
+import { readCountAccess } from './stockCount';
+import { approvalFor } from './stockCountReview';
+import { lotsInExpiryWindow } from './stockExpiry';
+import { readStockLevel, stockError, stockRead } from './stockLedger';
+
+/** Today's jobs show up to this many, then "9+". */
+const TODAY_JOB_CAP = 9;
+const ROWS = TODAY_JOB_CAP + 1;
+/** An approver's own waiting requests the approval count can look past. */
+const OWN_REQUESTS = 40;
+
+/** One job waiting: `more` when there are more than `count`. */
+type Job = { count: number; more: boolean };
+
+function job(rows: number): Job | undefined {
+  return rows > 0 ? { count: Math.min(rows, TODAY_JOB_CAP), more: rows > TODAY_JOB_CAP } : undefined;
+}
+
+/**
+ * Open orders expected on or before `today` (YYYY-MM-DD), soonest first. An order is open only while units are due
+ * (`orderSummary`), and undated orders are left out. The one definition for Today's count and the `due` order list.
+ */
+export function ordersDueBy(ctx: QueryCtx, branchId: Id<'branches'>, today: string) {
+  return ctx.db.query('purchaseOrders').withIndex('by_branchId_and_phase_and_expectedDate', q =>
+    q.eq('branchId', branchId).eq('phase', 'open').gt('expectedDate', '').lte('expectedDate', today)).order('asc');
+}
+
+/**
+ * Requests waiting for approval that the approver may decide: everyone's but their own. No answer (undefined), never a
+ * wrong number, in the unlikely case that 40 of their own are waiting too and hide the rest.
+ */
+async function requestsToApprove(ctx: QueryCtx, staff: StaffActor, branchId: Id<'branches'>) {
+  const me = actorOf(staff).actorKey;
+  const own = await stockRead(ctx, () => ctx.db.query('purchaseRequests').withIndex('by_branchId_and_requesterKey_and_status_and_updatedAt', q =>
+    q.eq('branchId', branchId).eq('requesterKey', me).eq('status', 'awaiting_approval')).take(OWN_REQUESTS));
+  // Room for the own requests in between, so they never hide someone else's.
+  const limit = ROWS + own.length;
+  const rows = await stockRead(ctx, () => ctx.db.query('purchaseRequests').withIndex('by_branchId_and_status_and_needBySort_and_submittedAt', q =>
+    q.eq('branchId', branchId).eq('status', 'awaiting_approval')).order('asc').take(limit));
+  const others = rows.filter(request => request.requesterKey !== me).length;
+  if (others < ROWS && own.length === OWN_REQUESTS && rows.length === limit) return undefined;
+  return job(others);
+}
+
+/**
+ * Items at or below their reorder point, by the Low stock list's rules. No index holds "low", so this answers only
+ * where every reorder point at the branch fits in one job's read; a branch with more gets no answer (undefined),
+ * never a partial count.
+ */
+async function lowStock(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const points = await stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
+    q.eq('branchId', branchId)).take(ROWS));
+  if (points.length === ROWS) return undefined;
+  const low = await Promise.all(points.map(async point => {
+    if (point.quantity === undefined) return false;
+    const balance = await readStockLevel(ctx, branchId, point.variantId);
+    if (!balance || reorderAlert(balance.onHand, point.quantity) === null) return false;
+    const variant = await stockRead(ctx, () => ctx.db.get(point.variantId));
+    if (variant?.status !== 'active') return false;
+    return (variant.productStatus ?? (await stockRead(ctx, () => ctx.db.get(variant.productId)))?.status) === 'active';
+  }));
+  return job(low.filter(Boolean).length);
+}
+
+/** Transfers on their way to the branch, with the transfer itself when there is only one. */
+async function transfersArrivingAt(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const rows = await stockRead(ctx, () => ctx.db.query('stockTransfers').withIndex('by_destinationId_and_state', q =>
+    q.eq('destinationId', branchId).eq('state', 'inTransit')).take(ROWS));
+  const waiting = job(rows.length);
+  return waiting && { ...waiting, ...(rows.length === 1 ? { transferId: rows[0]._id } : {}) };
+}
+
+/** The branch's count in review, when this person may approve it now (the review page's own rule). One count is open per branch. */
+async function countsToReview(ctx: QueryCtx, staff: StaffActor, branchId: Id<'branches'>, access: Awaited<ReturnType<typeof readCountAccess>>) {
+  const open = await stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_branchId_and_open', q =>
+    q.eq('branchId', branchId).eq('open', true)).take(ROWS));
+  const mine: Doc<'stockCountSessions'>[] = [];
+  for (const session of open) {
+    if (session.state !== 'review') continue;
+    const { status } = await approvalFor(ctx, session, staff, access);
+    if (status === 'ready' || status === 'confirmSelfApproval') mine.push(session);
+  }
+  const waiting = job(mine.length);
+  return waiting && { ...waiting, ...(mine.length === 1 ? { sessionId: mine[0]._id } : {}) };
+}
+
+/**
+ * The Stock jobs waiting at a branch that this person's roles let them act on; a job with nothing waiting is left out.
+ * Each count is the one its linked list shows. No stock role: an empty result.
+ */
+export async function readStockToday(ctx: QueryCtx, staff: StaffActor, branchId: Id<'branches'>, today: string) {
+  if (!isIsoDate(today)) stockError('INVALID_DATE', 'Send today as YYYY-MM-DD.');
+  const access = await readCountAccess(ctx, staff, branchId);
+  const rows = async (read: { take: (count: number) => Promise<unknown[]> }) => job((await stockRead(ctx, () => read.take(ROWS))).length);
+
+  const { db } = ctx;
+  const [recount, expiredLots, low, deliveriesDue, transfersArriving, toApprove, requestsToOrder, heldDeliveries, toReview] = await Promise.all([
+    access.receiver || access.lead ? rows(db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
+      q.eq('branchId', branchId).eq('needsRecount', true))) : undefined,
+    // The clock, as the expired lots list reads it: a lot can expire at any time of day.
+    access.lead ? rows(lotsInExpiryWindow(ctx, branchId, 'expired', Date.now())) : undefined,
+    access.requester ? lowStock(ctx, branchId) : undefined,
+    access.receiver ? rows(ordersDueBy(ctx, branchId, today)) : undefined,
+    access.receiver && access.branch.state === 'active' ? transfersArrivingAt(ctx, branchId) : undefined,
+    access.approver ? requestsToApprove(ctx, staff, branchId) : undefined,
+    access.buyer ? rows(db.query('purchaseRequests').withIndex('by_branchId_and_status_and_fullyOrdered_and_updatedAt', q =>
+      q.eq('branchId', branchId).eq('status', 'approved').lt('fullyOrdered', true))) : undefined,
+    access.buyer ? rows(db.query('purchaseHolds').withIndex('by_branchId_and_status_and_createdAt', q =>
+      q.eq('branchId', branchId).eq('status', 'open'))) : undefined,
+    access.canLead ? countsToReview(ctx, staff, branchId, access) : undefined,
+  ]);
+  return {
+    recount, expiredLots, lowStock: low, deliveriesDue, transfersArriving,
+    requestsToApprove: toApprove, requestsToOrder, heldDeliveries, countsToReview: toReview,
+  };
+}

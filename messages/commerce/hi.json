@@ -946,6 +946,26 @@
       "tillRetired": "टिल बंद किया गया"
     },
     "stock": {
+      "undo": {
+        "action": "पूर्ववत करें",
+        "alreadyCorrected": "इसे पहले ही ठीक किया जा चुका है। कुछ दर्ज नहीं हुआ।",
+        "notUndoable": "इसे यहाँ से पूर्ववत नहीं किया जा सकता। इसे Activity में खोलें।",
+        "changed": "स्टॉक अभी-अभी बदला है। कुछ भी पूर्ववत नहीं हुआ। फिर से कोशिश करें।",
+        "changedSince": "इस बीच किसी ने इसे बदल दिया। कुछ भी पूर्ववत नहीं हुआ।",
+        "notAllowed": "इसे केवल इस शाखा का स्टॉक लीड पूर्ववत कर सकता है।",
+        "failed": "पूर्ववत होने की पुष्टि नहीं हो सकी। फिर से कोशिश करें।"
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} आइटम दोबारा गिनना है} other {{total} आइटम दोबारा गिनने हैं}}",
+        "expiredLots": "{count, plural, one {{total} एक्सपायर लॉट जाँचना है} other {{total} एक्सपायर लॉट जाँचने हैं}}",
+        "lowStock": "{count, plural, one {{total} आइटम का स्टॉक कम है} other {{total} आइटम का स्टॉक कम है}}",
+        "deliveriesDue": "{count, plural, one {{total} डिलीवरी आनी है} other {{total} डिलीवरी आनी हैं}}",
+        "transfersArriving": "{count, plural, one {{total} ट्रांसफ़र आ रहा है} other {{total} ट्रांसफ़र आ रहे हैं}}",
+        "requestsToApprove": "{count, plural, one {{total} अनुरोध मंज़ूर करना है} other {{total} अनुरोध मंज़ूर करने हैं}}",
+        "requestsToOrder": "{count, plural, one {{total} मंज़ूर अनुरोध का ऑर्डर देना है} other {{total} मंज़ूर अनुरोधों का ऑर्डर देना है}}",
+        "heldDeliveries": "{count, plural, one {{total} रोकी गई डिलीवरी निपटानी है} other {{total} रोकी गई डिलीवरी निपटानी हैं}}",
+        "countsToReview": "{count, plural, one {{total} गिनती की समीक्षा करनी है} other {{total} गिनतियों की समीक्षा करनी है}}"
+      },
       "states": {
         "needsRecount": "दोबारा गिनती आवश्यक"
       },

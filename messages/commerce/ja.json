@@ -946,6 +946,26 @@
       "tillRetired": "レジを廃止しました"
     },
     "stock": {
+      "undo": {
+        "action": "元に戻す",
+        "alreadyCorrected": "すでに訂正されています。何も記録していません。",
+        "notUndoable": "ここでは元に戻せません。アクティビティで開いてください。",
+        "changed": "在庫が変わったため、元に戻していません。もう一度お試しください。",
+        "changedSince": "その後に変更されたため、元に戻していません。",
+        "notAllowed": "元に戻せるのは、この店舗の在庫リーダーだけです。",
+        "failed": "元に戻せたか確認できませんでした。もう一度お試しください。"
+      },
+      "today": {
+        "recount": "{count, plural, other {再棚卸が必要な商品 {total}件}}",
+        "expiredLots": "{count, plural, other {確認が必要な期限切れロット {total}件}}",
+        "lowStock": "{count, plural, other {在庫が少ない商品 {total}件}}",
+        "deliveriesDue": "{count, plural, other {到着予定の納品 {total}件}}",
+        "transfersArriving": "{count, plural, other {こちらへ移動中の在庫 {total}件}}",
+        "requestsToApprove": "{count, plural, other {承認待ちの依頼 {total}件}}",
+        "requestsToOrder": "{count, plural, other {発注が必要な承認済み依頼 {total}件}}",
+        "heldDeliveries": "{count, plural, other {対応が必要な保留中の納品 {total}件}}",
+        "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}"
+      },
       "states": {
         "needsRecount": "再棚卸が必要"
       },

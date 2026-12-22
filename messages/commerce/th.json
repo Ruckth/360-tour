@@ -946,6 +946,26 @@
       "tillRetired": "ปลดเครื่องคิดเงินแล้ว"
     },
     "stock": {
+      "undo": {
+        "action": "ย้อนกลับ",
+        "alreadyCorrected": "รายการนี้แก้ไขไปแล้ว ไม่มีการบันทึกเพิ่ม",
+        "notUndoable": "ย้อนกลับจากตรงนี้ไม่ได้ เปิดรายการในหน้าความเคลื่อนไหว",
+        "changed": "สต็อกเพิ่งเปลี่ยน ยังไม่ได้ย้อนกลับ ลองอีกครั้ง",
+        "changedSince": "มีคนแก้ไขรายการนี้ไปแล้ว ไม่ได้ย้อนกลับ",
+        "notAllowed": "เฉพาะหัวหน้าสต็อกของสาขานี้เท่านั้นที่ย้อนกลับได้",
+        "failed": "ยืนยันการย้อนกลับไม่ได้ ลองอีกครั้ง"
+      },
+      "today": {
+        "recount": "{count, plural, other {{total} รายการต้องนับใหม่}}",
+        "expiredLots": "{count, plural, other {{total} ล็อตหมดอายุรอตรวจ}}",
+        "lowStock": "{count, plural, other {{total} รายการสต็อกใกล้หมด}}",
+        "deliveriesDue": "{count, plural, other {{total} การส่งของถึงกำหนด}}",
+        "transfersArriving": "{count, plural, other {{total} การโอนกำลังมาถึง}}",
+        "requestsToApprove": "{count, plural, other {{total} คำขอรออนุมัติ}}",
+        "requestsToOrder": "{count, plural, other {{total} คำขอที่อนุมัติแล้วรอสั่งซื้อ}}",
+        "heldDeliveries": "{count, plural, other {{total} การส่งของที่พักไว้รอจัดการ}}",
+        "countsToReview": "{count, plural, other {{total} การนับรอตรวจ}}"
+      },
       "states": {
         "needsRecount": "ต้องนับใหม่"
       },

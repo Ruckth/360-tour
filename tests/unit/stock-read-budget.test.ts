@@ -12,6 +12,7 @@ import * as stockEndpoints from '../../convex/commerce/stock';
 import * as stockLotEndpoints from '../../convex/commerce/stockLots';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as expansionEndpoints from '../../convex/commerce/stockExpansion';
+import * as todayEndpoints from '../../convex/commerce/stockToday';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
@@ -365,6 +366,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           count_lines_mine: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, mine: true, paginationOpts: page }),
           count_posted_changes: await runProbe(countEndpoints.countPostedChanges as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
           count_posting_notes: await runProbe(countEndpoints.countPostingNotes as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
+          today_summary: await runProbe(todayEndpoints.summary as unknown as RawHandler, { branchId: setup.hotBranchId, today: new Date(now).toISOString().slice(0, 10) }),
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
       });
@@ -967,4 +969,51 @@ describe('lot correction budgets', () => {
     expect(history.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
     expect(history.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
   }, 600_000);
+});
+
+describe('Today budget', () => {
+  it('reads at most ten rows a job however many are waiting', async () => {
+    const t = convexTest(schema, modules);
+    const boss = { issuer: 'test', subject: 'boss', tokenIdentifier: 'boss', email: 'boss@example.com', emailVerified: true };
+    const seed = await t.run(async ctx => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const originId = await seedTestBranch(ctx, 'phuket');
+      const staffGrantId = await ctx.db.insert('staffGrants', { role: 'manager', branchIds: [branchId], email: boss.email, tokenIdentifier: boss.tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true }, revision: 1, changedBy: 'owner', changedAt: 1 });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1 });
+      const supplierId = await ctx.db.insert('suppliers', { name: 'Coastal Supply', nameKey: 'coastal supply', status: 'active', revision: 1, createdAt: 1, updatedAt: 1 });
+      return { branchId, originId, productId, supplierId };
+    });
+    const { branchId, originId, productId, supplierId } = seed;
+    const add = (count: number, tag: string) => t.run(async ctx => {
+      const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${tag}`, kind: 'direct', lineCount: 1, acceptedUnits: 0, rejectedUnits: 0, heldUnits: 2, hasExceptions: true, actorKey: 'boss', actorLabel: 'Boss', createdAt: 1, revision: 1 });
+      for (let i = 0; i < count; i++) {
+        const code = `${tag}${i}`;
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: code, price: 1000, status: 'active', revision: 1, ...stockSearchFields({ name: 'Robe', status: 'active' }, { label: code }) });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 1, revision: 1, needsRecount: true });
+        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: 5, revision: 1, changedBy: 'boss', changedAt: 1 });
+        const lotId = await ctx.db.insert('stockLots', { variantId, code, expiresAt: 1000 });
+        await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: 1000, onHand: 1, inStock: true, revision: 1 });
+        await ctx.db.insert('purchaseHolds', { branchId, status: 'open', receiptId, receiptReference: `GR-${tag}`, variantId, item: { productName: 'Robe', variantLabel: code }, quantity: 2, acceptedQuantity: 0, reason: 'Not ordered', createdAt: 1, revision: 1 });
+        await ctx.db.insert('stockTransfers', { originId, destinationId: branchId, sourceKey: code, state: 'inTransit', createdBy: 'boss', createdAt: 1 });
+        await ctx.db.insert('purchaseOrders', { branchId, reference: `PO-${code}`, referenceCode: code, status: 'ordered', phase: 'open', supplierId, supplier: { name: 'Coastal Supply' }, expectedDate: '2026-01-01', issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 1, acceptedUnits: 0, dueUnits: 1, totalCost: 0, createdByKey: 'boss', createdByLabel: 'Boss', createdAt: 1, updatedAt: 1 });
+        for (const status of ['awaiting_approval', 'approved'] as const) {
+          await ctx.db.insert('purchaseRequests', { branchId, reference: `PR-${code}-${status}`, referenceCode: code, status, requesterKey: 'nok', requesterLabel: 'Nok', lineCount: 1, revision: 1, needBySort: '9999-12-31', submittedAt: 1, createdAt: 1, updatedAt: 1 });
+        }
+      }
+    });
+    const read = () => measure(t, todayEndpoints.summary, { branchId, today: '2026-01-01' }, boss);
+    await add(50, 'a');
+    const first = await read();
+    const many = { count: 9, more: true };
+    expect(first.result).toMatchObject({ recount: many, expiredLots: many, deliveriesDue: many, transfersArriving: many, requestsToApprove: many, requestsToOrder: many, heldDeliveries: many });
+    // Eight jobs of ten rows, plus access.
+    expect(first.db.documents).toBeLessThanOrEqual(90);
+    expect(first.db.ranges).toBeLessThanOrEqual(20);
+    await add(50, 'b');
+    const second = await read();
+    expect(second.db.documents).toBe(first.db.documents);
+    expect(second.db.ranges).toBe(first.db.ranges);
+  }, 60_000);
 });

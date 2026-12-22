@@ -946,6 +946,26 @@
       "tillRetired": "Caja retirada"
     },
     "stock": {
+      "undo": {
+        "action": "Deshacer",
+        "alreadyCorrected": "Esto ya se había corregido. No se registró nada.",
+        "notUndoable": "Esto no se puede deshacer aquí. Ábrelo en Actividad.",
+        "changed": "El stock acaba de cambiar. No se deshizo nada. Inténtalo de nuevo.",
+        "changedSince": "Alguien lo cambió después. No se deshizo nada.",
+        "notAllowed": "Solo un responsable de stock de esta sede puede deshacerlo.",
+        "failed": "No se pudo confirmar que se deshizo. Inténtalo de nuevo."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} artículo por recontar} other {{total} artículos por recontar}}",
+        "expiredLots": "{count, plural, one {{total} lote caducado por revisar} other {{total} lotes caducados por revisar}}",
+        "lowStock": "{count, plural, one {{total} artículo con stock bajo} other {{total} artículos con stock bajo}}",
+        "deliveriesDue": "{count, plural, one {{total} entrega prevista} other {{total} entregas previstas}}",
+        "transfersArriving": "{count, plural, one {{total} traslado en camino} other {{total} traslados en camino}}",
+        "requestsToApprove": "{count, plural, one {{total} solicitud por aprobar} other {{total} solicitudes por aprobar}}",
+        "requestsToOrder": "{count, plural, one {{total} solicitud aprobada por pedir} other {{total} solicitudes aprobadas por pedir}}",
+        "heldDeliveries": "{count, plural, one {{total} entrega retenida por resolver} other {{total} entregas retenidas por resolver}}",
+        "countsToReview": "{count, plural, one {{total} recuento por revisar} other {{total} recuentos por revisar}}"
+      },
       "states": {
         "needsRecount": "Requiere recuento"
       },

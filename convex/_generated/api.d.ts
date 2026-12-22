@@ -155,6 +155,7 @@ import type * as commerce_private_stockMargins from "../commerce/private/stockMa
 import type * as commerce_private_stockOperations from "../commerce/private/stockOperations.js";
 import type * as commerce_private_stockReads from "../commerce/private/stockReads.js";
 import type * as commerce_private_stockReservations from "../commerce/private/stockReservations.js";
+import type * as commerce_private_stockToday from "../commerce/private/stockToday.js";
 import type * as commerce_private_stockTransfers from "../commerce/private/stockTransfers.js";
 import type * as commerce_private_stockValuation from "../commerce/private/stockValuation.js";
 import type * as commerce_private_stockValuationBackfill from "../commerce/private/stockValuationBackfill.js";
@@ -174,6 +175,7 @@ import type * as commerce_stockExpansionTables from "../commerce/stockExpansionT
 import type * as commerce_stockLots from "../commerce/stockLots.js";
 import type * as commerce_stockMarginTables from "../commerce/stockMarginTables.js";
 import type * as commerce_stockMargins from "../commerce/stockMargins.js";
+import type * as commerce_stockToday from "../commerce/stockToday.js";
 import type * as commerce_stockValidators from "../commerce/stockValidators.js";
 import type * as commerce_stockValuation from "../commerce/stockValuation.js";
 import type * as commerce_stockValuationTables from "../commerce/stockValuationTables.js";
@@ -891,6 +893,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockOperations": typeof commerce_private_stockOperations;
   "commerce/private/stockReads": typeof commerce_private_stockReads;
   "commerce/private/stockReservations": typeof commerce_private_stockReservations;
+  "commerce/private/stockToday": typeof commerce_private_stockToday;
   "commerce/private/stockTransfers": typeof commerce_private_stockTransfers;
   "commerce/private/stockValuation": typeof commerce_private_stockValuation;
   "commerce/private/stockValuationBackfill": typeof commerce_private_stockValuationBackfill;
@@ -910,6 +913,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/stockLots": typeof commerce_stockLots;
   "commerce/stockMarginTables": typeof commerce_stockMarginTables;
   "commerce/stockMargins": typeof commerce_stockMargins;
+  "commerce/stockToday": typeof commerce_stockToday;
   "commerce/stockValidators": typeof commerce_stockValidators;
   "commerce/stockValuation": typeof commerce_stockValuation;
   "commerce/stockValuationTables": typeof commerce_stockValuationTables;

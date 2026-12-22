@@ -946,6 +946,26 @@
       "tillRetired": "已停用收银台"
     },
     "stock": {
+      "undo": {
+        "action": "撤销",
+        "alreadyCorrected": "此记录已更正，未过账任何内容。",
+        "notUndoable": "无法在此撤销。请在“动态”中打开。",
+        "changed": "库存刚刚发生变化，未撤销任何内容。请重试。",
+        "changedSince": "此后有人修改过，未撤销任何内容。",
+        "notAllowed": "只有此门店的库存主管可以撤销。",
+        "failed": "无法确认是否已撤销。请重试。"
+      },
+      "today": {
+        "recount": "{count, plural, other {{total} 件商品待复盘}}",
+        "expiredLots": "{count, plural, other {{total} 个过期批次待检查}}",
+        "lowStock": "{count, plural, other {{total} 件商品库存不足}}",
+        "deliveriesDue": "{count, plural, other {{total} 批到货到期}}",
+        "transfersArriving": "{count, plural, other {{total} 笔调拨即将到达}}",
+        "requestsToApprove": "{count, plural, other {{total} 份申请待批准}}",
+        "requestsToOrder": "{count, plural, other {{total} 份已批准申请待下单}}",
+        "heldDeliveries": "{count, plural, other {{total} 批暂扣到货待处理}}",
+        "countsToReview": "{count, plural, other {{total} 次盘点待审核}}"
+      },
       "states": {
         "needsRecount": "需复盘"
       },

@@ -946,6 +946,26 @@
       "tillRetired": "Till retired"
     },
     "stock": {
+      "undo": {
+        "action": "Undo",
+        "alreadyCorrected": "This was already corrected. Nothing was posted.",
+        "notUndoable": "This can't be undone here. Open it in Activity.",
+        "changed": "Stock changed just now. Nothing was undone. Try again.",
+        "changedSince": "Someone changed this since. Nothing was undone.",
+        "notAllowed": "Only a stock lead at this branch can undo this.",
+        "failed": "Couldn't confirm the undo. Try again."
+      },
+      "today": {
+        "recount": "{count, plural, one {{total} item to recount} other {{total} items to recount}}",
+        "expiredLots": "{count, plural, one {{total} expired lot to check} other {{total} expired lots to check}}",
+        "lowStock": "{count, plural, one {{total} item low on stock} other {{total} items low on stock}}",
+        "deliveriesDue": "{count, plural, one {{total} delivery due} other {{total} deliveries due}}",
+        "transfersArriving": "{count, plural, one {{total} transfer arriving} other {{total} transfers arriving}}",
+        "requestsToApprove": "{count, plural, one {{total} request to approve} other {{total} requests to approve}}",
+        "requestsToOrder": "{count, plural, one {{total} approved request to order} other {{total} approved requests to order}}",
+        "heldDeliveries": "{count, plural, one {{total} held delivery to settle} other {{total} held deliveries to settle}}",
+        "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}"
+      },
       "states": {
         "needsRecount": "Needs recount"
       },
