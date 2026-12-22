@@ -1024,6 +1024,11 @@ describe('Today budget', () => {
     const secondDue = await readDue();
     expect(secondDue.db.documents).toBe(firstDue.db.documents);
     expect(secondDue.db.ranges).toBe(firstDue.db.ranges);
+    // Separate receiving: each order also says whether this person issued it, from one indexed read of its issued revision.
+    await t.run(ctx => ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, separateReceiving: true, revision: 1, changedBy: 'owner', changedAt: 1 }));
+    const separateDue = await readDue();
+    expect(separateDue.db.documents).toBeLessThanOrEqual(firstDue.db.documents + 26);
+    expect(separateDue.db.ranges).toBeLessThanOrEqual(firstDue.db.ranges + 25);
   }, 60_000);
 });
 

@@ -623,6 +623,7 @@ import type * as shared_commerce_caps from "../shared/commerce/caps.js";
 import type * as shared_commerce_credit from "../shared/commerce/credit.js";
 import type * as shared_commerce_eligibility from "../shared/commerce/eligibility.js";
 import type * as shared_commerce_index from "../shared/commerce/index.js";
+import type * as shared_commerce_orderLimit from "../shared/commerce/orderLimit.js";
 import type * as shared_commerce_pricing from "../shared/commerce/pricing.js";
 import type * as shared_commerce_reasons from "../shared/commerce/reasons.js";
 import type * as shared_commerce_returns from "../shared/commerce/returns.js";
@@ -1363,6 +1364,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/credit": typeof shared_commerce_credit;
   "shared/commerce/eligibility": typeof shared_commerce_eligibility;
   "shared/commerce/index": typeof shared_commerce_index;
+  "shared/commerce/orderLimit": typeof shared_commerce_orderLimit;
   "shared/commerce/pricing": typeof shared_commerce_pricing;
   "shared/commerce/reasons": typeof shared_commerce_reasons;
   "shared/commerce/returns": typeof shared_commerce_returns;

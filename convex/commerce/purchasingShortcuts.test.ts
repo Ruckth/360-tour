@@ -10,6 +10,7 @@ import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { addDays } from '../shared/dates';
+import { extraApprovalReason, orderApprovalReason } from '../shared/commerce/orderLimit';
 import { resortTodayIso } from '../shared/time';
 import { seedTestBranch } from '../testing/staff.test-support';
 
@@ -223,6 +224,44 @@ it('gives last prices to buyers only, 50 items at a time', async () => {
     expect(await code(as(person).query(quick.lastPurchases, { branchId, variantIds: [hat] }))).toBe('STOCK_FORBIDDEN');
   }
   expect(await code(as('buyer').query(quick.lastPurchases, { branchId, variantIds: Array.from({ length: 51 }, () => hat) }))).toBe('TOO_MANY_LINES');
+});
+
+// ---------- What the buttons say about the limit ----------
+
+it('sends for approval exactly the orders the Issue button says it will', async () => {
+  const s = await setup();
+  const limit = 100_000;
+  await s.setPolicy({ directOrderLimit: limit });
+  const pack = { label: 'Box', size: 12 };
+  await s.t.run(ctx => ctx.db.patch(s.visor, { purchasePack: pack }));
+  const cases: { quantity: number; unitCost?: number; priceTbc?: boolean; pack?: typeof pack }[][] = [
+    [{ quantity: 10, unitCost: 10_000 }], [{ quantity: 10, unitCost: 10_001 }],
+    [{ quantity: 24, unitCost: 50_000, pack }], [{ quantity: 36, unitCost: 50_000, pack }],
+    [{ quantity: 1, priceTbc: true }], [{ quantity: 3, unitCost: 20_000 }, { quantity: 2, unitCost: 20_000 }], [{ quantity: 3, unitCost: 20_000 }, { quantity: 3, unitCost: 20_000 }],
+  ];
+  const sent: boolean[] = [];
+  for (const lines of cases) {
+    const draft = await s.as('buyer').mutation(p.saveOrder, {
+      branchId: s.branchId, supplierId: s.supplierId, lines: lines.map((line, i) => ({ variantId: line.pack ? s.visor : [s.hat, s.cap][i], ...line })), operationKey: key(),
+    });
+    const issued = await s.as('buyer').mutation(p.issuePurchaseOrder, { orderId: draft.id as Id<'purchaseOrders'>, expectedRevision: draft.revision!, operationKey: key() });
+    sent.push(issued.awaitingApproval ?? false);
+  }
+  expect(cases.map(lines => orderApprovalReason(limit, { fromRequest: false, pricesOptional: false }, lines) !== null)).toEqual(sent);
+  expect(sent).toEqual([false, true, false, true, true, false, true]);
+});
+
+it('refuses exactly the held units its sheet says are over the limit', async () => {
+  const s = await setup();
+  await openWithExtra(s);
+  // ฿3,000 is ordered, so four more hats at ฿250 reach the limit and a fifth passes it.
+  await s.setPolicy({ directOrderLimit: 400_000 });
+  const { plan, accept } = await extra(s);
+  const limit = plan?.kind === 'amend' ? plan.limit : null;
+  expect([4, 5].map(quantity => extraApprovalReason(limit, { quantity, unitCost: 25_000 }))).toEqual([null, 'over_limit']);
+  expect(await code(accept({ quantity: 5 }))).toBe('DIRECT_ORDER_LIMIT');
+  await accept({ quantity: 4 });
+  expect(await s.onHand()).toBe(14);
 });
 
 // ---------- Held goods beyond the order ----------
