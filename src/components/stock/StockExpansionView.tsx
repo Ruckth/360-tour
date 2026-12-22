@@ -50,7 +50,7 @@ import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 import { useMayReadStock } from "./use-may-read-stock";
-import { CreateTransferSheet, MovementInspectSheet, warmUp } from "./lazy-sheets";
+import { CreateTransferSheet, MovementInspectSheet, nearby } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
@@ -212,7 +212,7 @@ export function StockExpansionView() {
   const otherBranches = branches.filter((b) => b.id !== branch.id && b.state === "active");
 
   return (
-    <div className="grid gap-5" {...warmUp(CreateTransferSheet, MovementInspectSheet)}>
+    <div className="grid gap-5">
       <Toast {...toast} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -221,7 +221,7 @@ export function StockExpansionView() {
         </div>
         {returnTo ? <ButtonLink href={returnTo} variant="ghost" size="sm"><ArrowLeft aria-hidden className="size-4" />Back to {stockReturnLabel(returnTo, "Stock")}</ButtonLink> : null}
         {tab === "transfers" && access.requester && otherBranches.length > 0 ? (
-          <Button type="button" onClick={() => setCreateOriginId(branch.id)}>
+          <Button type="button" {...nearby(CreateTransferSheet)} onClick={() => setCreateOriginId(branch.id)}>
             <ArrowRightLeft aria-hidden className="size-4" />
             New transfer
           </Button>
@@ -289,7 +289,7 @@ export function StockExpansionView() {
               <EmptyState compact
                 action={
                   direction === "origin" && access.requester && otherBranches.length > 0 ? (
-                    <Button type="button" variant="outline" size="sm" onClick={() => setCreateOriginId(branch.id)}>
+                    <Button type="button" variant="outline" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setCreateOriginId(branch.id)}>
                       <Plus aria-hidden className="size-4" />
                       Create transfer draft
                     </Button>
@@ -931,7 +931,7 @@ function TransferDetailSheet({
                           {evidence.allocations.map((lot) => <p key={lot.lotId} className="text-muted-foreground">
                             {item?.lots.find((entry) => entry.lotId === lot.lotId)?.code ?? lot.lotId} · {lot.quantity}
                           </p>)}
-                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" onClick={() => setMovementId(evidence.movementId)}>
+                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" {...nearby(MovementInspectSheet)} onClick={() => setMovementId(evidence.movementId)}>
                             View stock movement
                           </button> : null}
                         </div>;

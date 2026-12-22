@@ -30,23 +30,29 @@ export const StockSettingsSheet = lazySheet(() => import("./StockSettingsSheet")
 
 type Warmable = { preload: () => Promise<void> };
 
-/**
- * Spread on a page's root: the first pointer, focus or touch anywhere in it (its menus included) fetches the sheets
- * that page can open, ahead of the tap that opens one.
- */
-export function warmUp(...sheets: Warmable[]) {
-  const warm = () => { for (const sheet of sheets) void sheet.preload(); };
-  return { onPointerOverCapture: warm, onFocusCapture: warm, onTouchStartCapture: warm };
-}
+const fetching = (sheets: Warmable[]) => () => { for (const sheet of sheets) void sheet.preload(); };
 
 /**
- * For a count sheet, whose first box must take focus inside the tap for a phone to raise its keyboard: fetched as soon
- * as the page knows this person counts, without waiting for a touch.
+ * Spread on the button that opens a sheet: the pointer or the focus reaching it, a finger landing on it included,
+ * fetches that sheet ahead of the tap. A button a role doesn't get fetches nothing.
  */
-export function useWarmWhen(wanted: boolean, ...sheets: Warmable[]) {
+export function nearby(...sheets: Warmable[]) {
+  const warm = fetching(sheets);
+  return { onPointerEnter: warm, onFocus: warm };
+}
+
+/** For a menu that opens sheets: fetches what its items open, as it opens. */
+export const whenOpened = (...sheets: (Warmable | false)[]) => fetching(sheets.filter((sheet): sheet is Warmable => Boolean(sheet)));
+
+/**
+ * A count sheet's first box must take focus inside the tap for a phone to raise its keyboard, and a finger gives no
+ * approach to fetch on. So on a touch screen, and only there, the count sheets are fetched once the page knows this
+ * person counts.
+ */
+export function useWarmOnTouch(wanted: boolean, ...sheets: Warmable[]) {
   useEffect(() => {
-    if (!wanted) return;
-    const timer = setTimeout(() => { for (const sheet of sheets) void sheet.preload(); }, 0);
+    if (!wanted || !window.matchMedia?.("(pointer: coarse)").matches) return;
+    const timer = setTimeout(fetching(sheets), 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the sheets are module constants
   }, [wanted]);

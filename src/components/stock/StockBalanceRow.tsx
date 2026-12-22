@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { formatNumber } from "@/shared/format";
 import Link from "@/platform/link";
 import { itemActivityHref, newTransferHref } from "./job-links";
+import { nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountSheet, whenOpened } from "./lazy-sheets";
 import { formatPackQuantity, formatUnits, packBreakdown } from "./purchase-pack";
 import { balanceStatusBadges, stockLotHref } from "./stock-format";
 
@@ -179,7 +180,7 @@ export function StockBalanceRow({
                 variant="outline"
                 size="sm"
                 className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
-                onClick={onOpenOpening}
+                {...nearby(OpeningStockSheet)} onClick={onOpenOpening}
               >
                 Record opening stock
               </Button>
@@ -196,12 +197,12 @@ export function StockBalanceRow({
           ) : (
             <>
               {access.receiver ? (
-                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" onClick={onOpenCount}>
+                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" {...nearby(StockCountSheet)} onClick={onOpenCount}>
                   {t("count")}
                 </Button>
               ) : null}
               {access.lead && row.onHand > 0 ? (
-                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" onClick={() => onOpenAdjust("remove")}>
+                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" {...nearby(StockAdjustSheet)} onClick={() => onOpenAdjust("remove")}>
                   {t("writeOff")}
                 </Button>
               ) : null}
@@ -210,6 +211,11 @@ export function StockBalanceRow({
           <MoreMenu
             label={`More actions for ${row.productName} ${row.label}`}
             className="@2xl/balances:size-8 pointer-coarse:size-11"
+            onOpen={whenOpened(
+              access.lead && !row.lotTracked && StockAdjustSheet, access.receiver && ReceiveDeliverySheet,
+              access.requester && RequestEditorSheet, access.directOrder && OrderEditorSheet,
+              !row.hasBalance && access.receiver && !row.lotTracked && StockCountSheet,
+            )}
             items={[
               {
                 label: t("transfer"),

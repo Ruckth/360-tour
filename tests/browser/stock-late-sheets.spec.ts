@@ -133,3 +133,30 @@ test("a scan still coming in as the sheet arrives stays out of its boxes", async
   expect(await numbers(sheet)).toEqual(["1"]);
   await expect(sheet).toBeVisible();
 });
+
+test.describe("what a page fetches ahead", () => {
+  /** Every sheet chunk the page has asked for, by the module's name. */
+  const sheetsAsked = (page: Page) => page.evaluate(() => performance.getEntriesByType("resource")
+    .flatMap((entry) => /\/assets\/(StockBalanceSheets|StockCountMode|OpeningStockSheet|PurchasingEditorSheets|ReceiveDeliverySheet|BranchStockAccessSheet|ExpiredLotsReviewSheet|MovementInspectSheet)-[\w-]+\.js$/.exec(entry.name)?.[1] ?? [])
+    .sort()).then((names) => [...new Set(names)]);
+
+  test.describe("with a mouse", () => {
+    test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, isMobile: false });
+
+    test("nothing until the pointer reaches a sheet's own button", async ({ page }) => {
+      await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
+      const writeOff = page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" });
+      await expect(writeOff).toBeVisible();
+      await page.getByRole("heading", { name: "Balances" }).click();
+      await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByText("RET-DIF-100").hover();
+      expect(await sheetsAsked(page)).toEqual([]);
+      await writeOff.hover();
+      await expect.poll(() => sheetsAsked(page)).toEqual(["StockBalanceSheets"]);
+    });
+  });
+
+  test("on a phone, a receiver's two count sheets come without a touch, so a tap keeps the keyboard", async ({ page }) => {
+    await open(page, "/admin/stock/balances?q=RET-DIF-100", "receiver");
+    await expect.poll(() => sheetsAsked(page)).toEqual(["StockBalanceSheets", "StockCountMode"]);
+  });
+});

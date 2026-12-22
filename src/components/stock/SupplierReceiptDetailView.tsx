@@ -50,7 +50,7 @@ import {
 } from "./stock-format";
 import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { CorrectReceiptLineSheet, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet, warmUp } from "./lazy-sheets";
+import { CorrectReceiptLineSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./lazy-sheets";
 
 type ReceiptDetailResult = FunctionReturnType<typeof api.commerce.purchasing.receipt>;
 type ReceiptRow = ReceiptDetailResult["receipt"];
@@ -167,7 +167,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
   }
 
   return (
-    <div className="grid gap-5" {...warmUp(CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet, ReceiveDeliverySheet, OrderEditorSheet)}>
+    <div className="grid gap-5">
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -219,7 +219,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
         <div className="flex flex-wrap gap-2">
           {permissions.receiver && (receipt.orderId || permissions.directReceipt) && lines.length > 0 ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setReceivingMissing(true)}>
+            <Button type="button" variant="outline" size="sm" {...nearby(ReceiveDeliverySheet)} onClick={() => setReceivingMissing(true)}>
               <PackagePlus aria-hidden className="size-3.5" />
               Receive missing units
             </Button>
@@ -347,7 +347,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={event => openAdjustment(event.currentTarget, () => setCorrectingLineId(line._id))}
+                            {...nearby(CorrectReceiptLineSheet)} onClick={event => openAdjustment(event.currentTarget, () => setCorrectingLineId(line._id))}
                             title="We counted or posted wrong"
                           >
                             <RotateCcw aria-hidden className="size-3.5" />
@@ -357,7 +357,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={event => openAdjustment(event.currentTarget, () => setReturningLineId(line._id))}
+                            {...nearby(ReturnToSupplierSheet)} onClick={event => openAdjustment(event.currentTarget, () => setReturningLineId(line._id))}
                             title="Goods go back to the supplier"
                           >
                             <Undo2 aria-hidden className="size-3.5" />
@@ -454,7 +454,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={event => openAdjustment(event.currentTarget, () => setReversingAdjustment(adj))}
+                            {...nearby(ReverseReturnSheet)} onClick={event => openAdjustment(event.currentTarget, () => setReversingAdjustment(adj))}
                           >
                             Reverse return
                           </Button>
@@ -467,7 +467,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => setReplacementReturn({ ...adj, quantity: adj.replacement?.remaining ?? 0 })}
+                            {...nearby(OrderEditorSheet)} onClick={() => setReplacementReturn({ ...adj, quantity: adj.replacement?.remaining ?? 0 })}
                           >
                             Replacement order
                           </Button>

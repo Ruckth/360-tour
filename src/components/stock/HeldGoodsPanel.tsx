@@ -24,7 +24,7 @@ import { HeldLotFields, useHeldLot } from "./held-lot";
 import { usePurchasingWords } from "./purchasing-words";
 import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { DeclineHoldSheet, HeldExtraSheet, warmUp } from "./lazy-sheets";
+import { DeclineHoldSheet, HeldExtraSheet, nearby, OrderEditorSheet, whenOpened } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -85,7 +85,7 @@ export function HeldGoodsPanel({
   }
 
   return (
-    <div className="grid gap-4" {...warmUp(DeclineHoldSheet, HeldExtraSheet)}>
+    <div className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           Excess or substitute deliveries held outside On hand. Accept them onto an order or decline and return them.
@@ -314,7 +314,7 @@ export function HeldGoodsPanel({
  * What a buyer can do with open held goods: accept what the order still needs, or accept units beyond it. The longer
  * ways stay in the menu, and in view where one step won't do: a branch that separates ordering from receiving, or units
  * that need a new order while the buyer doesn't receive. Goods with a linked order already are left to it: the row opens
- * that order and offers no other way to accept them in view.
+ * that order and offers no other way to accept them.
  */
 function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreateLinkedOrder, onDecline }: {
   hold: HeldGoodsRow;
@@ -330,10 +330,11 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
   const path = hold.acceptPath;
   const item = `${hold.item.productName} · ${hold.item.variantLabel}`;
   const { separateReceiving } = access.policy;
-  const amend = path?.kind === "no_due" ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
   const raised = path && path.kind !== "own_order" && path.replacement
     ? { label: t("held.openOrder", { reference: path.replacement.orderReference }), href: orderHref(path.replacement.orderId) }
     : null;
+  // Raising their own order beside a linked one would take the same units twice.
+  const amend = path?.kind === "no_due" && !raised ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
   const canLink = access.directOrder && path?.kind !== "own_order" && !raised;
   const needsNewOrder = path?.kind === "no_order" || path?.kind === "order_closed";
   const longWay = separateReceiving || (needsNewOrder && !access.receiver);
@@ -350,22 +351,23 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
         <>
           {amend ? <ButtonLink href={amend.href} size="sm" variant="outline">{amend.label}</ButtonLink> : null}
           {raised ? <ButtonLink href={raised.href} size="sm" variant="outline">{raised.label}</ButtonLink> : null}
-          {canLink ? <Button type="button" size="sm" variant="outline" onClick={onCreateLinkedOrder}>{t("held.createLinked")}</Button> : null}
+          {canLink ? <Button type="button" size="sm" variant="outline" {...nearby(OrderEditorSheet)} onClick={onCreateLinkedOrder}>{t("held.createLinked")}</Button> : null}
         </>
       ) : raised ? (
         <ButtonLink href={raised.href} size="sm" variant="outline">{raised.label}</ButtonLink>
       ) : amend || canLink ? (
-        <Button type="button" size="sm" aria-label={t("held.extraFor", { item })} onClick={onAcceptExtra}>
+        <Button type="button" size="sm" aria-label={t("held.extraFor", { item })} {...nearby(HeldExtraSheet)} onClick={onAcceptExtra}>
           <PackageCheck aria-hidden className="size-3.5 max-sm:hidden" />
           {t("held.extra")}
         </Button>
       ) : null}
-      <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={onDecline}>
+      <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" {...nearby(DeclineHoldSheet)} onClick={onDecline}>
         <ShieldAlert aria-hidden className="size-3.5 max-sm:hidden" />
         Decline & return
       </Button>
       <MoreMenu
         label={t("held.more", { item })}
+        onOpen={whenOpened(!longWay && canLink && OrderEditorSheet)}
         items={[
           { label: amend?.label ?? "", hidden: longWay || !amend, onSelect: () => { if (amend) router.push(amend.href); } },
           { label: t("held.createLinked"), hidden: longWay || !canLink, onSelect: onCreateLinkedOrder },

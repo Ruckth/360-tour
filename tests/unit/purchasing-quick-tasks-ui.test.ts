@@ -124,6 +124,28 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe("a reference being typed", () => {
+  const paused = () => act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+  const at = async (search: string) => {
+    nav.search = new URLSearchParams(search);
+    await render(createElement(StockPurchasingHubView));
+  };
+
+  it.each([
+    ["a purchase reference", "tab=orders&reference=PO-9", "No matching purchase documents at Koh Samui."],
+    ["a receipt reference", "tab=receipts&receiptReference=GR-9", "No receipts match this reference."],
+  ])("does not call %s not found before it has been searched", async (_, search, nothing) => {
+    signIn({ buyer: true });
+    query(api.commerce.purchasing.purchaseReference, { requests: [], orders: [] });
+    await at(search);
+    expect(text()).toContain(nothing);
+    await at(`${search}0`);
+    expect(text()).not.toContain(nothing);
+    await paused();
+    expect(text()).toContain(nothing);
+  });
+});
+
 describe("receive from the order row", () => {
   it("fills in what is due, names the units on the button and stays on the list", async () => {
     signIn({ receiver: true });
@@ -671,6 +693,11 @@ describe("held goods", () => {
     expect(button("Accept extra Sun hat · Standard")).toBeUndefined();
     expect(text()).toContain("Amend PO-1 to accept");
     expect(button("Create linked order")).toBeDefined();
+    // With a linked order raised, only that order: amending their own as well would take the units twice.
+    await panel(hold({ acceptPath: { kind: "no_due", orderId: "1", orderReference: "PO-1", status: "ordered", replacement: { orderId: "7", orderReference: "PO-7", status: "ordered" } } }), { separateReceiving: true });
+    expect(text()).toContain("PO-7");
+    expect(text()).not.toContain("Amend PO-1 to accept");
+    expect(button("Create linked order")).toBeUndefined();
     await panel(hold({ acceptPath: { kind: "own_order", orderId: "1", orderReference: "PO-1", status: "ordered", orderLineId: "a", due: 6, selfReceiptBlocked: true } }), { separateReceiving: true });
     expect(button("Accept Sun hat · Standard")).toBeUndefined();
     expect(text()).toContain("You issued this order, so another receiver must post it.");

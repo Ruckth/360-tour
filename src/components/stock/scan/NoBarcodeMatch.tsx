@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { looksLikeBarcode } from "convex/shared/commerce/barcode";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { lazySheet } from "../lazy-sheet";
@@ -30,15 +30,14 @@ export function NoBarcodeMatch({ branchId, code, text, doubt, onAdded }: {
   const t = useTranslations("Commerce.stock.scan");
   const access = useQuery(api.commerce.stock.access, { branchId });
   const [adding, setAdding] = useState(false);
-  const mayAdd = !doubt && Boolean(access?.canManageProducts) && looksLikeBarcode(code);
-  // Fetched as the button appears, so the tap opens the dialog itself.
-  useEffect(() => { if (mayAdd) void AddBarcodeDialog.preload(); }, [mayAdd]);
+  // As `nearby` in lazy-sheets: fetched when the pointer, the focus or a finger reaches its button.
+  const near = () => void AddBarcodeDialog.preload();
   if (doubt) return <ScanDoubtNote doubt={doubt} />;
   return (
     <div className="grid gap-2">
       <p className="[overflow-wrap:anywhere]">{text ?? t("noMatch", { code })}</p>
-      {mayAdd ? (
-        <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => setAdding(true)}>
+      {access?.canManageProducts && looksLikeBarcode(code) ? (
+        <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onPointerEnter={near} onFocus={near} onClick={() => setAdding(true)}>
           {t("addAction")}
         </Button>
       ) : null}

@@ -29,7 +29,7 @@ import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { useMayReadStock } from "./use-may-read-stock";
-import { ProductEditorSheet, warmUp } from "./lazy-sheets";
+import { nearby, ProductEditorSheet } from "./lazy-sheets";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -234,7 +234,7 @@ export function StockProductsView() {
   }
 
   return (
-    <div ref={screen} className="grid gap-3 sm:gap-4" {...warmUp(ProductEditorSheet)}>
+    <div ref={screen} className="grid gap-3 sm:gap-4">
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
       <Toast {...archiveToast} />
 
@@ -243,7 +243,7 @@ export function StockProductsView() {
           <h2 className="font-serif text-xl font-semibold text-foreground">Products</h2>
         </div>
         {access.canManageProducts ? (
-          <Button type="button" onClick={event => openEditor("new", event.currentTarget)}>
+          <Button type="button" {...nearby(ProductEditorSheet)} onClick={event => openEditor("new", event.currentTarget)}>
             <PackagePlus aria-hidden className="size-4" />
             New product
           </Button>
@@ -287,7 +287,7 @@ export function StockProductsView() {
           <EmptyState compact
             action={
               access.canManageProducts && statusFilter === "active" && !debounced ? (
-                <Button type="button" onClick={event => openEditor("new", event.currentTarget)}>
+                <Button type="button" {...nearby(ProductEditorSheet)} onClick={event => openEditor("new", event.currentTarget)}>
                   <Plus aria-hidden className="size-4" />
                   Create first product
                 </Button>
@@ -316,7 +316,7 @@ export function StockProductsView() {
                 <tr key={product._id} className={list.rowWithActions}>
                   <td data-label="Product">
                     {access.canManageProducts && product.status !== "archived" ? (
-                      <Button type="button" variant="link" className="h-auto min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-start whitespace-normal px-0 text-left leading-tight" onClick={event => openEditor(product._id, event.currentTarget)}>
+                      <Button type="button" variant="link" className="h-auto min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-start whitespace-normal px-0 text-left leading-tight" {...nearby(ProductEditorSheet)} onClick={event => openEditor(product._id, event.currentTarget)}>
                         {product.name}
                       </Button>
                     ) : <span className="font-medium text-foreground">{product.name}</span>}
