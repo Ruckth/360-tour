@@ -38,9 +38,6 @@ import { useOpeningGuard } from "./use-opening-guard";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
-export { BranchStockAccessSheet } from "./BranchStockAccessSheet";
-export { OpeningStockSheet } from "./OpeningStockSheet";
-
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
 
 /** Items this sheet can't change because their units live in lots, with the way to each item's lots. */
