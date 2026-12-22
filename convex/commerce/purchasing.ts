@@ -212,6 +212,7 @@ const orderView = v.union(
   v.object({ kind: v.literal('openSearch'), search: v.string() }),
   v.object({ kind: v.literal('overdue') }),
   v.object({ kind: v.literal('dueSoon') }),
+  v.object({ kind: v.literal('due'), today: v.string() }),
 );
 
 export const orders = staffQuery({
@@ -234,6 +235,8 @@ export const order = staffQuery({
   returns: v.object({
     order: orderRowValidator, lines: v.array(orderLineRowValidator), holds: v.array(holdRowValidator),
     acceptableHolds: v.array(acceptableHoldValidator), permissions: permissionsValidator,
+    /** Whether the caller may approve this order's issue, or send it back to draft (never the person who asked). */
+    issueDecision: v.object({ approve: v.boolean(), sendBack: v.boolean() }),
     sourceRequest: v.union(v.object({ id: v.id('purchaseRequests'), reference: v.string(), status: requestStatus }), v.null()),
     /** Approved source-request lines an amendment may add (not yet on the order, approval left). */
     addableRequestLines: v.array(v.object({

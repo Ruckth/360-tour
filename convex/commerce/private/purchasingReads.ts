@@ -7,7 +7,7 @@ import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { readBudget } from '../../lib/readBudget';
 import { PURCHASING_MAX_LINES, PURCHASING_PAGE_SIZE, PURCHASING_TEXT_LIMITS, type OrderPhase, type OrderStatus, type RequestStatus } from '../purchasingTables';
-import { addDays } from '../../shared/dates';
+import { addDays, isIsoDate } from '../../shared/dates';
 import { resortTodayIso } from '../../shared/time';
 import {
   replacementCoverage, actorOf, availableApproval, canSeeBranchRequests, correctionClosesRemainder, deliveryKey, fail, ISSUED_OPEN, lineDue, purchasingAccess, quantity, readIncoming,
@@ -19,6 +19,7 @@ import { supplierNameKey } from './purchasingSuppliers';
 import { readStockAccess } from './stockAccess';
 import { otherApproverCount } from './stockAccess';
 import { stockRead } from './stockLedger';
+import { ordersDueBy } from './stockToday';
 
 const page = (opts: PaginationOptions): PaginationOptions => ({ ...opts, numItems: Math.min(Math.max(1, opts.numItems), PURCHASING_PAGE_SIZE) });
 
@@ -303,7 +304,9 @@ export type OrderView =
   | { kind: 'supplier'; supplierId: Id<'suppliers'> } | { kind: 'item'; variantId: Id<'productVariants'>; openOnly: boolean }
   | { kind: 'openSearch'; search: string }
   /** Open orders by expected date (P11): past due, or due from today through the next 6 days. Undated orders are excluded. */
-  | { kind: 'overdue' } | { kind: 'dueSoon' };
+  | { kind: 'overdue' } | { kind: 'dueSoon' }
+  /** Deliveries due: open orders expected on or before `today` (YYYY-MM-DD), soonest first. The list behind Today's count. */
+  | { kind: 'due'; today: string };
 
 export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branchId: Id<'branches'>; view: OrderView; paginationOpts: PaginationOptions }) {
   const access = await purchasingAccess(ctx, staff, args.branchId, 'read');
@@ -343,6 +346,10 @@ export async function listOrders(ctx: QueryCtx, staff: StaffActor, args: { branc
     });
     return mapPage(ctx, range.order('asc').paginate(page(args.paginationOpts)), order => ({ ...orderRow(order, buyer, costs), line: null }));
   }
+  if (view.kind === 'due') {
+    if (!isIsoDate(view.today)) fail('INVALID_DATE', 'Send today as YYYY-MM-DD.');
+    return mapPage(ctx, ordersDueBy(ctx, branchId, view.today).paginate(page(args.paginationOpts)), order => ({ ...orderRow(order, buyer, costs), line: null }));
+  }
   const headers = view.kind === 'phase'
     ? ctx.db.query('purchaseOrders').withIndex('by_branchId_and_phase_and_updatedAt', q => q.eq('branchId', branchId).eq('phase', view.phase))
     : view.kind === 'status'
@@ -378,11 +385,20 @@ export async function getOrder(ctx: QueryCtx, staff: StaffActor, orderId: Id<'pu
     order: orderRow(order, access.buyer, canSeeCosts(access)), lines: lines.map(line => orderLineRow(line, canSeeCosts(access))),
     addableRequestLines: await addableRequestLines(ctx, order, request, lines),
     holds: related.map(holdRow), acceptableHolds: ISSUED_OPEN.includes(order.status) ? acceptableHolds(order, lines, related) : [],
-    permissions: permissions(access),
+    permissions: permissions(access), issueDecision: issueDecision(order, actorOf(staff).actorKey, access),
     overReceiptTolerancePct: order.replacesReturnId ? 0 : access.policy.overReceiptTolerancePct,
     returnsAwaitingCredit: await returnsAwaitingCredit(ctx, order._id),
     sourceRequest: request ? { id: request._id, reference: request.reference, status: request.status } : null,
   };
+}
+
+/**
+ * What this person may decide on an order above the direct order limit, by the rules approveOrderIssue and
+ * declineOrderIssue enforce: actor keys never leave the server, so the page can't work it out itself.
+ */
+function issueDecision(order: Doc<'purchaseOrders'>, me: string, access: StockAccess) {
+  const mayDecide = access.approver && order.status === 'awaiting_approval' && order.approvalRequestedByKey !== me;
+  return { approve: mayDecide && order.createdByKey !== me, sendBack: mayDecide };
 }
 
 /**
