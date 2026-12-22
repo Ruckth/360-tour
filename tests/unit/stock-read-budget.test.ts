@@ -350,6 +350,12 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         return {
           balances_default: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
           balances_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, paginationOpts: page }),
+          // What the Balances page sends: each row with its reorder point.
+          balances_page: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, includeReorderPoint: true, paginationOpts: page }),
+          balances_page_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, includeReorderPoint: true, paginationOpts: page }),
+          balances_low: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, lowOnly: true, includeReorderPoint: true, paginationOpts: page }),
+          balances_last_movements: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: { numItems: 5, cursor: null } }),
+          count_items_held: await runProbe(countEndpoints.itemsInOpenCount as unknown as RawHandler, { branchId: setup.hotBranchId, variantIds: fiftyVariants }),
           activity_hot: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: page }),
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
           orders_open: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'phase', phase: 'open' }, paginationOpts: page }),
@@ -378,11 +384,13 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
 
     for (const [name, s1] of Object.entries(m1x)) {
       const s2 = m2x[name as keyof typeof m2x];
+      // A page of 25 items with their reorder points reads one more range an item; a check of 50 items, one an item.
+      const ranges = name.startsWith('balances_page') || name === 'balances_low' || name === 'count_items_held' ? 90 : 60;
       expect(s1.db.documents, `${name} 1x docs`).toBeLessThanOrEqual(150);
-      expect(s1.db.ranges, `${name} 1x ranges`).toBeLessThanOrEqual(60);
+      expect(s1.db.ranges, `${name} 1x ranges`).toBeLessThanOrEqual(ranges);
       expect(s1.db.bytes, `${name} 1x bytes`).toBeLessThanOrEqual(256 * 1024);
       expect(s2.db.documents, `${name} 2x docs`).toBeLessThanOrEqual(150);
-      expect(s2.db.ranges, `${name} 2x ranges`).toBeLessThanOrEqual(60);
+      expect(s2.db.ranges, `${name} 2x ranges`).toBeLessThanOrEqual(ranges);
       expect(s2.db.bytes, `${name} 2x bytes`).toBeLessThanOrEqual(256 * 1024);
       if (s1.db.documents > 0) {
         expect((s2.db.documents - s1.db.documents) / s1.db.documents, `${name} 1x->2x doc growth`).toBeLessThanOrEqual(0.1);

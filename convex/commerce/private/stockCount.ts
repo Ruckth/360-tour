@@ -8,7 +8,7 @@ import { budgetPage, reserveWrites } from '../../lib/readBudget';
 import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS, COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
-import { activeAtBranch, activeLeads, readStockAccess } from './stockAccess';
+import { activeAtBranch, activeLeads, readStockAccess, requireStockAccess } from './stockAccess';
 import { expansionError, readBinPositions, readsTracking, stockItemLabel, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
@@ -825,6 +825,20 @@ async function refuseItemsInRound(ctx: QueryCtx, session: Session, variantIds: I
 export async function refuseItemsInOpenCount(ctx: QueryCtx, branchId: Id<'branches'>, variantIds: Id<'productVariants'>[]) {
   const session = await readOpenCount(ctx, branchId);
   if (session) await refuseItemsInRound(ctx, session, variantIds);
+}
+
+/**
+ * Which of these items the branch's open round holds, so the quick count can say so before staff type
+ * (`refuseItemsInOpenCount` refuses them when they post). Null when it holds none. Receivers only, as the quick count.
+ */
+export async function readItemsInOpenCount(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, variantIds: Id<'productVariants'>[]) {
+  await requireStockAccess(ctx, actor, branchId, 'receiver');
+  if (variantIds.length > STOCK_LINE_LIMIT) stockError('INVALID_STOCK_LINES', 'Choose at most 50 different stock items.');
+  const session = await readOpenCount(ctx, branchId);
+  if (!session) return null;
+  const held = await Promise.all([...new Set(variantIds)].map(async id => (await roundHoldsItem(ctx, session, id)) ? [id] : []));
+  const inRound = held.flat();
+  return inRound.length ? { sessionId: session._id, scopeLabel: await countScopeLabel(ctx, session), variantIds: inRound } : null;
 }
 
 /** Lot tracking changes an item at every branch, so it waits for every open round that holds the item. */

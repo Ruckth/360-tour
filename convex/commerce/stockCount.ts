@@ -5,7 +5,7 @@ import { requireBranchAccess } from '../branches/model';
 import { COUNT_RECOUNT_DEFAULT } from '../shared/commerce/stockCount';
 import {
   addFoundLotToCount, addItemToCount, cancelCountRound, COUNT_MAX_QUANTITY, findCountLine, listCountRounds,
-  previewCountRound, readCountHeader, readCountItemLines, readCountLines, readCountStartOptions, resolveCountLine,
+  previewCountRound, readCountHeader, readCountItemLines, readItemsInOpenCount, readCountLines, readCountStartOptions, resolveCountLine,
   retryPreparingRound, saveCountEntries, sendCountRound, startCountRound,
 } from './private/stockCount';
 import { prepareCountPage as prepareCountRoundPage } from './private/stockCountPrepare';
@@ -51,6 +51,16 @@ export const countItemLines = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...round, variantId: v.id('productVariants') },
   handler: (ctx, args) => readCountItemLines(ctx, ctx.staff, args),
+});
+
+/** The items of a quick count that the branch's open round already holds. Receivers only, as the quick count itself. */
+export const itemsInOpenCount = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { branchId: v.id('branches'), variantIds: v.array(v.id('productVariants')) },
+  returns: v.union(v.null(), v.object({
+    sessionId: v.id('stockCountSessions'), scopeLabel: v.string(), variantIds: v.array(v.id('productVariants')),
+  })),
+  handler: (ctx, { branchId, variantIds }) => readItemsInOpenCount(ctx, ctx.staff, branchId, variantIds),
 });
 
 export const findCountItem = staffQuery({
