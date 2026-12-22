@@ -39,7 +39,8 @@ import "@/app.css";
  *                                open; empty: no products; lot-recount: day with a lot item flagged for a recount
  *   theme=dark                   the dark theme
  *   locale=ru                    the Stock words in another language
- * `window.stockFixture.as("buyer")` signs in someone else on the same database, starting on Today (or `href`).
+ * `window.stockFixture.as("buyer")` signs in someone else on the same database, starting on Today (or `href`);
+ * `.locale("ru")` shows the same page in another language and `.refresh()` reads what is on screen again.
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
@@ -89,10 +90,16 @@ function AdminPage() {
 
 async function main() {
   const database = await openStockDatabase({ scenario }, start);
-  const locale = params.get("locale") ?? "en";
-  const words = locale === "en" ? commerce : (await import(`../../messages/commerce/${locale}.json`) as { default: typeof commerce }).default;
+  // For layout checks in the longer languages; only the Stock texts follow it.
+  const textsIn = async (locale: string) => {
+    const words = locale === "en" ? commerce : (await import(`../../messages/commerce/${locale}.json`) as { default: typeof commerce }).default;
+    return { locale, messages: { ...en, ...words } };
+  };
+  let texts = await textsIn(params.get("locale") ?? "en");
   const root = createRoot(document.getElementById("root")!);
+  let shown = start;
   function show(person: StockPerson) {
+    shown = person;
     const email = STOCK_PEOPLE[person];
     signInAs(email);
     // Everyone has two branches; this device already works at the main one.
@@ -100,7 +107,7 @@ async function main() {
     sessionStorage.setItem(keys.session, database.branchId);
     localStorage.setItem(keys.device, database.branchId);
     root.render(
-      <IntlProvider key={person} locale={locale} timeZone="Asia/Bangkok" messages={{ ...en, ...words }}>
+      <IntlProvider key={`${person}:${texts.locale}`} locale={texts.locale} timeZone="Asia/Bangkok" messages={texts.messages}>
         <div data-fixture-ready="" data-signed-in={person} className="contents">
           <AdminShell><AdminPage /></AdminShell>
         </div>
@@ -114,6 +121,11 @@ async function main() {
       database.signIn(person);
       void fixtureRouter.replace(href, { ignoreBlocker: true });
       show(person);
+    },
+    refresh: () => database.refresh(),
+    async locale(next: string) {
+      texts = await textsIn(next);
+      show(shown);
     },
   };
   Object.assign(window, { stockFixture });

@@ -91,7 +91,7 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
     }>
       <SheetForm compact onSubmit={(event) => void submit(event)} onCancel={requestClose} saving={saving} savingLabel={t("saving")}
         error={error || (submitted && reasonMissing ? t(reason === "other" ? "errors.reasonRequired" : "off.pickReason") : "")}
-        submitDisabled={stale} submitLabel={units ? t("confirm", { units }) : t("off.action")}>
+        submitDisabled={stale} submitLabel={units ? t("off.submit", { units }) : t("off.action")}>
         {stale ? (
           <StockStaleBanner title={t("off.changed")} description={t("off.free", { count: freeLotUnits(live) })} actionLabel={t("reload")}
             onReview={() => { setReviewed(live); setError(""); }} />

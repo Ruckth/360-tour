@@ -3,7 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CheckCircle2, Minus, Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { SelectCheckbox, SkeletonRows } from "@/components/admin/admin-bulk";
@@ -14,13 +14,17 @@ import { staffDate } from "@/shared/format/dates";
 import { ExpiredLotCode, itemName, lotCodeText, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { FixExpirySheet } from "./StockLotCorrection";
+import { useOpeningGuard } from "./use-opening-guard";
 
 export type ExpiredLot = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsToWriteOff>["lots"][number];
+
+/** A written-off lot with units that stay in stock, held for an order or in a bin. */
+type KeptLot = { lot: ExpiredLot; held: number; inBins: number };
 
 type Phase =
   | { kind: "review" }
   | { kind: "confirm" }
-  | { kind: "done"; lots: number; units: number; kept: number }
+  | { kind: "done"; lots: number; units: number; kept: KeptLot[] }
   | { kind: "stale"; lot: ExpiredLot | undefined };
 
 /** Free units found on the shelf, per ticked lot. A lot is ticked when it has an entry. */
@@ -39,10 +43,12 @@ const reviewOrder = (a: ExpiredLot, b: ExpiredLot) => Number(b.likelyTypedWrong)
  * that are missing (they leave as Lost), confirm. The lots are pinned when the sheet opens; each is sent
  * with the revision and free units it showed, so a lot that changed meanwhile refuses the whole write-off.
  */
-export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
+export function ExpiredLotsReviewSheet({ branchId, branchName, onClose, onPosted }: {
   branchId: Id<"branches">;
   branchName: string;
   onClose: () => void;
+  /** Stock was written off, so a page's Undo for something posted before it is out of date. */
+  onPosted?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const [busy, setBusy] = useState(false);
@@ -56,18 +62,36 @@ export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
     <EditorSheet open onClose={busy ? () => undefined : onClose} header={header}>
       <div data-testid="expired-lots-review" className="flex min-h-0 flex-1 flex-col">
         <LotsBoundary resetKey={branchId}>
-          <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} />
+          <LeadOnly branchId={branchId} onClose={onClose}>
+            <LotsBoundary resetKey={branchId}>
+              <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} onPosted={onPosted} />
+            </LotsBoundary>
+          </LeadOnly>
         </LotsBoundary>
       </div>
     </EditorSheet>
   );
 }
 
-function ReviewBody({ branchId, branchName, onClose, onBusy }: {
+/** A link can open the sheet for someone who can't write lots off: it says who can. */
+function LeadOnly({ branchId, onClose, children }: { branchId: Id<"branches">; onClose: () => void; children: ReactNode }) {
+  const t = useTranslations("Commerce.stock.lots");
+  const review = useQuery(api.commerce.stockLots.expiredLotsReview, { branchId });
+  if (!review || review.canWriteOff) return children;
+  return (
+    <div className="grid justify-items-start gap-3 px-5 py-4 text-sm sm:px-6">
+      <p>{review.lots.length ? t("cardReceiver") : t("emptyTitle")}</p>
+      <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>{t("close")}</Button>
+    </div>
+  );
+}
+
+function ReviewBody({ branchId, branchName, onClose, onBusy, onPosted }: {
   branchId: Id<"branches">;
   branchName: string;
   onClose: () => void;
   onBusy: (busy: boolean) => void;
+  onPosted?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const live = useQuery(api.commerce.stockLots.expiredLotsToWriteOff, { branchId });
@@ -97,6 +121,8 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   const ticked = lots.filter((lot) => picks[lot.lotId] !== undefined && lot.writable > 0);
   const units = ticked.reduce((sum, lot) => sum + lot.writable, 0);
   const flagged = ticked.filter((lot) => lot.likelyTypedWrong);
+  // The lots come ticked: the second half of a double tap on the button that opened this doesn't move on to confirm.
+  const justOpened = useOpeningGuard(ticked.length > 0);
 
   function reload() {
     if (!live) return;
@@ -130,7 +156,12 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
         branchId, operationKey,
         lots: ticked.map((lot) => ({ lotId: lot.lotId, expectedRevision: lot.revision, free: lot.writable, found: picks[lot.lotId] ?? lot.writable })),
       });
-      setPhase({ kind: "done", lots: ticked.length, units: result.units, kept: result.skipped.reduce((sum, row) => sum + row.held + row.inBins, 0) });
+      const kept = result.skipped.flatMap(({ lotId, held, inBins }) => {
+        const lot = lots.find((row) => row.lotId === lotId);
+        return lot ? [{ lot, held, inBins }] : [];
+      });
+      setPhase({ kind: "done", lots: ticked.length, units: result.units, kept });
+      onPosted?.();
     } catch (cause) {
       const { payload, message } = parseStockError(cause, t("failed"));
       if (payload?.code && STALE_CODES.has(payload.code)) {
@@ -155,7 +186,16 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
       <div className="grid justify-items-center gap-2 py-6 text-center" role="status">
         <CheckCircle2 aria-hidden className="size-8 text-emerald-600" />
         <p className="font-medium text-foreground">{t("doneTitle", { count: phase.lots, units: phase.units })}</p>
-        {phase.kept ? <p className="text-sm text-muted-foreground">{t("skipped", { units: phase.kept })}</p> : null}
+        {phase.kept.length ? (
+          <>
+            <p className="text-sm text-muted-foreground">{t("skipped", { units: phase.kept.reduce((sum, row) => sum + row.held + row.inBins, 0) })}</p>
+            <ul className="grid gap-1 text-sm">
+              {phase.kept.map((row) => (
+                <li key={row.lot.lotId}>{itemName(row.lot)} · <ExpiredLotCode lot={row.lot} /> · <KeptUnits held={row.held} inBins={row.inBins} /></li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         {left === 0 ? (
           <>
             <p className="mt-2 font-medium text-foreground">{t("nothingLeft")}</p>
@@ -189,12 +229,17 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   } else if (phase.kind === "confirm") {
     body = (
       <div className="grid gap-3">
-        <p className="font-medium text-foreground">{t("confirmTitle", { units })}</p>
+        <p className="font-medium text-foreground">{t("confirmTitle", { units, count: ticked.length })}</p>
         <p className="text-sm text-muted-foreground">{t("confirmLead")}</p>
         <ul className="grid gap-1 text-sm">
           {ticked.map((lot) => (
             <li key={lot.lotId} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 last:border-0">
-              <span className="min-w-0">{itemName(lot)} · <ExpiredLotCode lot={lot} /></span>
+              <span className="min-w-0">
+                {itemName(lot)} · <ExpiredLotCode lot={lot} />
+                {lot.held || lot.inBins ? (
+                  <span className="block text-xs text-muted-foreground">{t("stays")}: <KeptUnits held={lot.held} inBins={lot.inBins} /></span>
+                ) : null}
+              </span>
               <span className="font-mono tabular-nums">−{lot.writable}</span>
             </li>
           ))}
@@ -207,8 +252,11 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
     );
     footer = (
       <>
-        <Button type="button" variant="outline" onClick={() => setPhase({ kind: "review" })} disabled={saving}>{t("back")}</Button>
-        <Button type="button" onClick={() => void submit()} disabled={saving}>{saving ? t("saving") : t("confirm", { units })}</Button>
+        {/* A second tap meant for the button before must not answer the question: on a phone Back takes its place. */}
+        <Button type="button" variant="outline" className="order-1 w-full sm:order-none sm:w-auto" onClick={() => setPhase({ kind: "review" })} disabled={saving}>{t("back")}</Button>
+        <Button type="button" className="w-full sm:w-auto" onClick={(event) => { if (event.detail < 2) void submit(); }} disabled={saving}>
+          {saving ? t("saving") : t("confirm", { units, count: ticked.length })}
+        </Button>
       </>
     );
   } else {
@@ -225,7 +273,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
       </ul>
     );
     footer = (
-      <Button type="button" className="flex-1 sm:flex-none" disabled={ticked.length === 0} onClick={() => setPhase({ kind: "confirm" })}>
+      <Button type="button" className="flex-1 sm:flex-none" disabled={ticked.length === 0} onClick={() => { if (!justOpened()) setPhase({ kind: "confirm" }); }}>
         {ticked.length ? t("writeOff", { count: ticked.length, units }) : lots.some((lot) => lot.writable > 0) ? t("tickLots") : t("nothingWritable")}
       </Button>
     );
@@ -252,6 +300,12 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
       ) : null}
     </>
   );
+}
+
+/** "Held 1 · In bins 2": the units of a lot a write-off leaves in stock. */
+function KeptUnits({ held, inBins }: { held: number; inBins: number }) {
+  const t = useTranslations("Commerce.stock.lots");
+  return <>{[held ? `${t("held")} ${held}` : null, inBins ? `${t("inBins")} ${inBins}` : null].filter(Boolean).join(" · ")}</>;
 }
 
 function ReviewLot({ lot, found, onChange, onFixDate }: {

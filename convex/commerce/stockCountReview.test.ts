@@ -138,6 +138,25 @@ it('needs a reason on every changed line, by direction, and a note for Other', a
   expect(movements.map(row => [row.delta, row.reasonCode, row.reason ?? null]).sort()).toEqual([[-3, 'unrecorded_use', null], [2, 'other', 'Box behind the shelf']]);
 });
 
+it('takes a call of reasons whole or not at all, up to 50, so a lead can halve one a changed line refused', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.candle] } });
+  await f.countAs(sessionId, { Robe: 7, Candle: 1 });
+  await f.send(sessionId);
+  const [first, second] = await f.reviewLines(sessionId);
+  const entry = (row: typeof first, reasonCode = 'entry_error') => ({ lineId: row._id, reasonCode, expectedRevision: row.revision });
+  const reasons = (entries: ReturnType<typeof entry>[]) => f.lead.mutation(count.setCountReasons, { branchId: f.branchId, sessionId, entries });
+  const stored = async () => (await f.reviewLines(sessionId)).map(row => row.reasonCode ?? null).sort();
+  // The owner answered the second line meanwhile: nothing of the call goes in, and their answer stays.
+  await f.owner.mutation(count.setCountReasons, { branchId: f.branchId, sessionId, entries: [{ ...entry(second, 'other'), note: 'Checked with Nok' }] });
+  await expect(reasons([entry(first), entry(second)])).rejects.toMatchObject(refusal('STALE_COUNT'));
+  expect(await stored()).toEqual(['other', null].sort());
+  await reasons([entry(first)]);
+  expect(await stored()).toEqual(['entry_error', 'other']);
+  await expect(f.review(sessionId)).resolves.toMatchObject({ totals: { changed: 2, missingReasons: 0 } });
+  await expect(reasons(Array.from({ length: 51 }, () => entry(first)))).rejects.toMatchObject(refusal('INVALID_COUNT_ENTRIES'));
+});
+
 it('flags the over-rule line by the rule copied when the round started', async () => {
   const f = await fixture();
   const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] }, blind: false });
@@ -1595,3 +1614,38 @@ it('reads a counter’s own counts on the server, and how many sent-back lines w
   // Sent-back lines leave the counter's own counts until counted again.
   expect(await mine(sessionId, f.second)).toEqual(['Oil']);
 });
+
+it('keeps a changed line on its page when it gets a reason, across 100 changed lines', async () => {
+  const f = await fixture();
+  const variantIds = await f.t.run(async ctx => {
+    const ids: Id<'productVariants'>[] = [];
+    for (let i = 0; i < 100; i++) ids.push(await seedCountItem(ctx, f.branchId, f.categoryId, { name: `Towel ${String(i).padStart(3, '0')}`, sku: `TOW-${i}`, onHand: 5 }));
+    return ids;
+  });
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds } });
+  const rows = await f.lines(sessionId);
+  for (let from = 0; from < rows.length; from += 25) {
+    await f.receiver.mutation(count.saveCounts, {
+      branchId: f.branchId, sessionId,
+      entries: rows.slice(from, from + 25).map((row, i) => ({ lineId: row._id, quantity: 4, mode: 'replace' as const, clientKey: `long${from + i}`, expectedRevision: row.revision })),
+    });
+  }
+  await f.send(sessionId);
+  const page = (cursor: string | null) => f.lead.query(count.countReviewLines, { branchId: f.branchId, sessionId, paginationOpts: { numItems: 25, cursor } });
+  const first = await page(null);
+  const second = await page(first.continueCursor);
+  const ids = (result: { page: { _id: string }[] }) => result.page.map(line => line._id);
+  // The first line of the first page and of the second: an answered line used to move past every loaded page.
+  await f.lead.mutation(count.setCountReasons, {
+    branchId: f.branchId, sessionId,
+    entries: [first.page[0]!, second.page[0]!].map(line => ({ lineId: line._id, reasonCode: 'entry_error', expectedRevision: line.revision })),
+  });
+  const firstAfter = await page(null);
+  const secondAfter = await page(firstAfter.continueCursor);
+  expect(ids(firstAfter)).toEqual(ids(first));
+  expect(ids(secondAfter)).toEqual(ids(second));
+  expect(firstAfter.page[0]!.reasonCode).toBe('entry_error');
+  const all = await f.reviewLines(sessionId);
+  expect(new Set(all.map(line => line._id)).size).toBe(100);
+  await expect(f.review(sessionId)).resolves.toMatchObject({ totals: { missingReasons: 98 } });
+}, 60_000);
