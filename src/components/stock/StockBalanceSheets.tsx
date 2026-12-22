@@ -391,7 +391,7 @@ export function StockCountSheet({
           footerSummary={summary ? <span className="tabular-nums">{summary}</span> : undefined}
         >
           {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
-          {rest.length > 0 || hasMore ? (
+          {countableItems.length > 0 && (rest.length > 0 || hasMore) ? (
             <p role="status" className="text-xs text-muted-foreground">{t("moreWaiting", { count: countableItems.length })}</p>
           ) : null}
           {/* With nothing to type here, the lot items are the whole sheet; otherwise they follow the fields. */}
