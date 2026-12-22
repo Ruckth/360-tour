@@ -2718,6 +2718,11 @@
           "title": "Block villa dates",
           "description": "Keep a villa from being booked on some nights.",
           "domain": "Villas"
+        },
+        "record_time_off": {
+          "title": "Record time off",
+          "description": "Leave or a few hours away, so the person isn’t booked then.",
+          "domain": "Team"
         }
       },
       "forms": {
@@ -2819,6 +2824,13 @@
           "chooseVilla": "Choose a villa",
           "lastHint": "The villa is free for check-in the next day. The same day as the first for one night.",
           "reasonPlaceholder": "e.g. Owner stay"
+        },
+        "timeOff": {
+          "chooseStaff": "Choose a person",
+          "startTime": "Starts at",
+          "endTime": "Ends at",
+          "timesHint": "Leave both times empty for whole days.",
+          "reasonPlaceholder": "e.g. Annual leave"
         }
       },
       "ops": {
@@ -2892,7 +2904,13 @@
         "lastNight": "Last night blocked",
         "openAgain": "Open again for check-in",
         "nightsBlocked": "Nights",
-        "blockState": "Date block"
+        "blockState": "Date block",
+        "staffMember": "Staff member",
+        "firstDay": "First day off",
+        "lastDay": "Last day off",
+        "hours": "Hours",
+        "appointmentsInWay": "Booked appointments in the way",
+        "timeOffState": "Time off"
       },
       "values": {
         "none": "none",
@@ -2942,7 +2960,8 @@
           "answered": "Answered",
           "reopened": "Open again",
           "blocked": "Blocked",
-          "removed": "Removed"
+          "removed": "Removed",
+          "allDay": "All day"
         }
       },
       "badges": {
@@ -3121,7 +3140,8 @@
         "dates_have_stay": "Those nights overlap a booked stay.",
         "dates_have_block": "Those nights overlap another date block.",
         "dates_have_import": "Those nights are taken on a connected calendar.",
-        "dates_unchecked": "There are too many blocks to check here. Use the calendar."
+        "dates_unchecked": "There are too many blocks to check here. Use the calendar.",
+        "staff_has_appointments": "Reassign or cancel the appointments in that time first."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
@@ -3207,10 +3227,11 @@
           "not_found": "This chat is gone. Start a new one."
         }
       },
-      "reasonDates": {
+      "reasonDetail": {
         "dates_have_stay": "Those nights overlap a booked stay: {from} to {to}.",
         "dates_have_block": "Those nights overlap another date block: {from} to {to}.",
-        "dates_have_import": "Taken on a connected calendar: {from} to {to}."
+        "dates_have_import": "Taken on a connected calendar: {from} to {to}.",
+        "staff_has_appointments": "{count, plural, one {# booked appointment is in the way. Reassign or cancel it first.} other {# booked appointments are in the way. Reassign or cancel them first.}}"
       }
     }
   }

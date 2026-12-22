@@ -2718,6 +2718,11 @@
           "title": "ヴィラの日程をブロック",
           "description": "指定した夜はヴィラを予約できないようにします。",
           "domain": "ヴィラ"
+        },
+        "record_time_off": {
+          "title": "休みを記録",
+          "description": "休暇や数時間の不在を登録し、その間は予約されないようにします。",
+          "domain": "チーム"
         }
       },
       "forms": {
@@ -2819,6 +2824,13 @@
           "chooseVilla": "ヴィラを選ぶ",
           "lastHint": "翌日からチェックインできます。1泊なら最初の夜と同じ日です。",
           "reasonPlaceholder": "例：オーナー滞在"
+        },
+        "timeOff": {
+          "chooseStaff": "スタッフを選ぶ",
+          "startTime": "開始時刻",
+          "endTime": "終了時刻",
+          "timesHint": "終日の場合は両方の時刻を空欄にします。",
+          "reasonPlaceholder": "例：年次休暇"
         }
       },
       "ops": {
@@ -2892,7 +2904,13 @@
         "lastNight": "ブロックする最後の夜",
         "openAgain": "チェックイン再開日",
         "nightsBlocked": "泊数",
-        "blockState": "日程ブロック"
+        "blockState": "日程ブロック",
+        "staffMember": "スタッフ",
+        "firstDay": "休みの初日",
+        "lastDay": "休みの最終日",
+        "hours": "時間",
+        "appointmentsInWay": "重なる予約",
+        "timeOffState": "休み"
       },
       "values": {
         "none": "なし",
@@ -2942,7 +2960,8 @@
           "answered": "回答済み",
           "reopened": "未回答に戻す",
           "blocked": "ブロック中",
-          "removed": "解除"
+          "removed": "解除",
+          "allDay": "終日"
         }
       },
       "badges": {
@@ -3121,7 +3140,8 @@
         "dates_have_stay": "その夜は予約済みの滞在と重なっています。",
         "dates_have_block": "その夜は別のブロックと重なっています。",
         "dates_have_import": "その夜は連携カレンダーで埋まっています。",
-        "dates_unchecked": "件数が多くここでは確認できません。カレンダーを使ってください。"
+        "dates_unchecked": "件数が多くここでは確認できません。カレンダーを使ってください。",
+        "staff_has_appointments": "先にその時間の予約を振り替えるかキャンセルしてください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -3207,10 +3227,11 @@
           "not_found": "このチャットはもうありません。新しいチャットを始めてください。"
         }
       },
-      "reasonDates": {
+      "reasonDetail": {
         "dates_have_stay": "予約済みの滞在と重なります：{from}～{to}の夜。",
         "dates_have_block": "別のブロックと重なります：{from}～{to}の夜。",
-        "dates_have_import": "連携カレンダーで埋まっています：{from}～{to}の夜。"
+        "dates_have_import": "連携カレンダーで埋まっています：{from}～{to}の夜。",
+        "staff_has_appointments": "{count} 件の予約が重なっています。先に振り替えるかキャンセルしてください。"
       }
     }
   }

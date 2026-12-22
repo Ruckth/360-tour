@@ -2718,6 +2718,11 @@
           "title": "关闭别墅日期",
           "description": "让别墅在某些晚上不可预订。",
           "domain": "别墅"
+        },
+        "record_time_off": {
+          "title": "记录休假",
+          "description": "休假或外出几小时，期间不会被预约。",
+          "domain": "团队"
         }
       },
       "forms": {
@@ -2819,6 +2824,13 @@
           "chooseVilla": "选择别墅",
           "lastHint": "次日即可入住。只关一晚时与首晚相同。",
           "reasonPlaceholder": "例如：业主入住"
+        },
+        "timeOff": {
+          "chooseStaff": "选择员工",
+          "startTime": "开始时间",
+          "endTime": "结束时间",
+          "timesHint": "整天休假请将两个时间留空。",
+          "reasonPlaceholder": "例如：年假"
         }
       },
       "ops": {
@@ -2892,7 +2904,13 @@
         "lastNight": "最后一个关闭的晚上",
         "openAgain": "可再次入住日期",
         "nightsBlocked": "晚数",
-        "blockState": "日期关闭"
+        "blockState": "日期关闭",
+        "staffMember": "员工",
+        "firstDay": "休假首日",
+        "lastDay": "休假末日",
+        "hours": "时间",
+        "appointmentsInWay": "冲突的预约",
+        "timeOffState": "休假"
       },
       "values": {
         "none": "无",
@@ -2942,7 +2960,8 @@
           "answered": "已回答",
           "reopened": "重新待回答",
           "blocked": "已关闭",
-          "removed": "已移除"
+          "removed": "已移除",
+          "allDay": "全天"
         }
       },
       "badges": {
@@ -3121,7 +3140,8 @@
         "dates_have_stay": "这些晚上与已预订的入住重叠。",
         "dates_have_block": "这些晚上与其他关闭日期重叠。",
         "dates_have_import": "这些晚上在已连接的日历中已被占用。",
-        "dates_unchecked": "关闭记录过多，无法在此检查。请使用日历。"
+        "dates_unchecked": "关闭记录过多，无法在此检查。请使用日历。",
+        "staff_has_appointments": "请先改派或取消该时段的预约。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -3207,10 +3227,11 @@
           "not_found": "此对话已不存在。请开始新对话。"
         }
       },
-      "reasonDates": {
+      "reasonDetail": {
         "dates_have_stay": "与已预订的入住重叠：{from} 至 {to}。",
         "dates_have_block": "与其他关闭日期重叠：{from} 至 {to}。",
-        "dates_have_import": "已连接日历中已占用：{from} 至 {to}。"
+        "dates_have_import": "已连接日历中已占用：{from} 至 {to}。",
+        "staff_has_appointments": "有 {count} 个预约冲突，请先改派或取消。"
       }
     }
   }

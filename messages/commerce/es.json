@@ -2718,6 +2718,11 @@
           "title": "Bloquear fechas",
           "description": "Evita que se reserve una villa ciertas noches.",
           "domain": "Alojamientos"
+        },
+        "record_time_off": {
+          "title": "Registrar ausencia",
+          "description": "Vacaciones o unas horas fuera, para que no se le reserve entonces.",
+          "domain": "Personal"
         }
       },
       "forms": {
@@ -2819,6 +2824,13 @@
           "chooseVilla": "Elegir una villa",
           "lastHint": "Al día siguiente ya se puede entrar. Para una noche, la misma fecha.",
           "reasonPlaceholder": "p. ej. estancia del propietario"
+        },
+        "timeOff": {
+          "chooseStaff": "Elegir una persona",
+          "startTime": "Empieza a las",
+          "endTime": "Termina a las",
+          "timesHint": "Deja ambas horas vacías para días completos.",
+          "reasonPlaceholder": "p. ej. vacaciones"
         }
       },
       "ops": {
@@ -2892,7 +2904,13 @@
         "lastNight": "Última noche bloqueada",
         "openAgain": "Vuelve a admitir entrada",
         "nightsBlocked": "Noches",
-        "blockState": "Bloqueo"
+        "blockState": "Bloqueo",
+        "staffMember": "Persona del equipo",
+        "firstDay": "Primer día libre",
+        "lastDay": "Último día libre",
+        "hours": "Horario",
+        "appointmentsInWay": "Citas en conflicto",
+        "timeOffState": "Ausencia"
       },
       "values": {
         "none": "ninguno",
@@ -2942,7 +2960,8 @@
           "answered": "Respondida",
           "reopened": "Abierta de nuevo",
           "blocked": "Bloqueado",
-          "removed": "Quitado"
+          "removed": "Quitado",
+          "allDay": "Todo el día"
         }
       },
       "badges": {
@@ -3121,7 +3140,8 @@
         "dates_have_stay": "Esas noches coinciden con una reserva.",
         "dates_have_block": "Esas noches coinciden con otro bloqueo.",
         "dates_have_import": "Esas noches están ocupadas en un calendario conectado.",
-        "dates_unchecked": "Hay demasiados bloqueos para revisarlos aquí. Usa el calendario."
+        "dates_unchecked": "Hay demasiados bloqueos para revisarlos aquí. Usa el calendario.",
+        "staff_has_appointments": "Primero reasigna o cancela las citas de ese tiempo."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -3207,10 +3227,11 @@
           "not_found": "Este chat ya no existe. Empieza uno nuevo."
         }
       },
-      "reasonDates": {
+      "reasonDetail": {
         "dates_have_stay": "Coincide con una reserva: noches del {from} al {to}.",
         "dates_have_block": "Coincide con otro bloqueo: noches del {from} al {to}.",
-        "dates_have_import": "Ocupado en un calendario conectado: del {from} al {to}."
+        "dates_have_import": "Ocupado en un calendario conectado: del {from} al {to}.",
+        "staff_has_appointments": "{count, plural, one {Hay # cita en conflicto. Reasígnala o cancélala primero.} other {Hay # citas en conflicto. Reasígnalas o cancélalas primero.}}"
       }
     }
   }

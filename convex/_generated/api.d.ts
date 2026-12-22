@@ -225,6 +225,7 @@ import type * as concierge_staffTasks_tasks_draftTransfer from "../concierge/sta
 import type * as concierge_staffTasks_tasks_makeTrackingLink from "../concierge/staffTasks/tasks/makeTrackingLink.js";
 import type * as concierge_staffTasks_tasks_marketingParts from "../concierge/staffTasks/tasks/marketingParts.js";
 import type * as concierge_staffTasks_tasks_recordAdSpend from "../concierge/staffTasks/tasks/recordAdSpend.js";
+import type * as concierge_staffTasks_tasks_recordTimeOff from "../concierge/staffTasks/tasks/recordTimeOff.js";
 import type * as concierge_staffTasks_tasks_requestStock from "../concierge/staffTasks/tasks/requestStock.js";
 import type * as concierge_staffTasks_tasks_resumeWaitingEmail from "../concierge/staffTasks/tasks/resumeWaitingEmail.js";
 import type * as concierge_staffTasks_tasks_setReorderPoint from "../concierge/staffTasks/tasks/setReorderPoint.js";
@@ -977,6 +978,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffTasks/tasks/makeTrackingLink": typeof concierge_staffTasks_tasks_makeTrackingLink;
   "concierge/staffTasks/tasks/marketingParts": typeof concierge_staffTasks_tasks_marketingParts;
   "concierge/staffTasks/tasks/recordAdSpend": typeof concierge_staffTasks_tasks_recordAdSpend;
+  "concierge/staffTasks/tasks/recordTimeOff": typeof concierge_staffTasks_tasks_recordTimeOff;
   "concierge/staffTasks/tasks/requestStock": typeof concierge_staffTasks_tasks_requestStock;
   "concierge/staffTasks/tasks/resumeWaitingEmail": typeof concierge_staffTasks_tasks_resumeWaitingEmail;
   "concierge/staffTasks/tasks/setReorderPoint": typeof concierge_staffTasks_tasks_setReorderPoint;

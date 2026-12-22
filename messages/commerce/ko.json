@@ -2718,6 +2718,11 @@
           "title": "빌라 날짜 차단",
           "description": "지정한 밤에는 빌라를 예약할 수 없게 합니다.",
           "domain": "빌라"
+        },
+        "record_time_off": {
+          "title": "휴무 기록",
+          "description": "휴가나 몇 시간의 부재를 등록해 그때 예약되지 않게 합니다.",
+          "domain": "팀"
         }
       },
       "forms": {
@@ -2819,6 +2824,13 @@
           "chooseVilla": "빌라 선택",
           "lastHint": "다음 날부터 체크인할 수 있습니다. 1박이면 첫 밤과 같은 날입니다.",
           "reasonPlaceholder": "예: 오너 숙박"
+        },
+        "timeOff": {
+          "chooseStaff": "직원 선택",
+          "startTime": "시작 시간",
+          "endTime": "종료 시간",
+          "timesHint": "종일이면 두 시간 모두 비워 두세요.",
+          "reasonPlaceholder": "예: 연차"
         }
       },
       "ops": {
@@ -2892,7 +2904,13 @@
         "lastNight": "차단 마지막 밤",
         "openAgain": "체크인 재개일",
         "nightsBlocked": "박 수",
-        "blockState": "날짜 차단"
+        "blockState": "날짜 차단",
+        "staffMember": "직원",
+        "firstDay": "휴무 첫날",
+        "lastDay": "휴무 마지막 날",
+        "hours": "시간",
+        "appointmentsInWay": "겹치는 예약",
+        "timeOffState": "휴무"
       },
       "values": {
         "none": "없음",
@@ -2942,7 +2960,8 @@
           "answered": "답변됨",
           "reopened": "다시 미답변",
           "blocked": "차단됨",
-          "removed": "해제됨"
+          "removed": "해제됨",
+          "allDay": "하루 종일"
         }
       },
       "badges": {
@@ -3121,7 +3140,8 @@
         "dates_have_stay": "해당 밤이 예약된 숙박과 겹칩니다.",
         "dates_have_block": "해당 밤이 다른 차단과 겹칩니다.",
         "dates_have_import": "해당 밤은 연결된 캘린더에서 이미 차 있습니다.",
-        "dates_unchecked": "차단이 너무 많아 여기서 확인할 수 없습니다. 캘린더를 이용하세요."
+        "dates_unchecked": "차단이 너무 많아 여기서 확인할 수 없습니다. 캘린더를 이용하세요.",
+        "staff_has_appointments": "먼저 해당 시간의 예약을 재배정하거나 취소하세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."
@@ -3207,10 +3227,11 @@
           "not_found": "이 채팅은 더 이상 없습니다. 새 채팅을 시작하세요."
         }
       },
-      "reasonDates": {
+      "reasonDetail": {
         "dates_have_stay": "예약된 숙박과 겹칩니다: {from} – {to}.",
         "dates_have_block": "다른 차단과 겹칩니다: {from} – {to}.",
-        "dates_have_import": "연결된 캘린더에서 차 있음: {from} – {to}."
+        "dates_have_import": "연결된 캘린더에서 차 있음: {from} – {to}.",
+        "staff_has_appointments": "겹치는 예약이 {count}건 있습니다. 먼저 재배정하거나 취소하세요."
       }
     }
   }

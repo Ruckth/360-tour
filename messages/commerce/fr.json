@@ -2718,6 +2718,11 @@
           "title": "Bloquer des dates",
           "description": "Empêcher la réservation d’une villa certaines nuits.",
           "domain": "Hébergements"
+        },
+        "record_time_off": {
+          "title": "Enregistrer un congé",
+          "description": "Un congé ou quelques heures d’absence, sans réservation pendant ce temps.",
+          "domain": "Équipe"
         }
       },
       "forms": {
@@ -2819,6 +2824,13 @@
           "chooseVilla": "Choisir une villa",
           "lastHint": "L’arrivée est possible le lendemain. Même date pour une seule nuit.",
           "reasonPlaceholder": "p. ex. séjour du propriétaire"
+        },
+        "timeOff": {
+          "chooseStaff": "Choisir une personne",
+          "startTime": "Début",
+          "endTime": "Fin",
+          "timesHint": "Laissez les deux heures vides pour des journées entières.",
+          "reasonPlaceholder": "p. ex. congés annuels"
         }
       },
       "ops": {
@@ -2892,7 +2904,13 @@
         "lastNight": "Dernière nuit bloquée",
         "openAgain": "Arrivée de nouveau possible",
         "nightsBlocked": "Nuits",
-        "blockState": "Blocage"
+        "blockState": "Blocage",
+        "staffMember": "Membre de l’équipe",
+        "firstDay": "Premier jour d’absence",
+        "lastDay": "Dernier jour d’absence",
+        "hours": "Horaires",
+        "appointmentsInWay": "Rendez-vous en conflit",
+        "timeOffState": "Congé"
       },
       "values": {
         "none": "aucun",
@@ -2942,7 +2960,8 @@
           "answered": "Répondue",
           "reopened": "Rouverte",
           "blocked": "Bloqué",
-          "removed": "Retiré"
+          "removed": "Retiré",
+          "allDay": "Toute la journée"
         }
       },
       "badges": {
@@ -3121,7 +3140,8 @@
         "dates_have_stay": "Ces nuits chevauchent un séjour réservé.",
         "dates_have_block": "Ces nuits chevauchent un autre blocage.",
         "dates_have_import": "Ces nuits sont prises dans un calendrier connecté.",
-        "dates_unchecked": "Trop de blocages à vérifier ici. Utilisez le calendrier."
+        "dates_unchecked": "Trop de blocages à vérifier ici. Utilisez le calendrier.",
+        "staff_has_appointments": "Réattribuez ou annulez d’abord les rendez-vous de cette période."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -3207,10 +3227,11 @@
           "not_found": "Cette discussion n’existe plus. Commencez-en une nouvelle."
         }
       },
-      "reasonDates": {
+      "reasonDetail": {
         "dates_have_stay": "Chevauche un séjour réservé : nuits du {from} au {to}.",
         "dates_have_block": "Chevauche un autre blocage : nuits du {from} au {to}.",
-        "dates_have_import": "Pris dans un calendrier connecté : du {from} au {to}."
+        "dates_have_import": "Pris dans un calendrier connecté : du {from} au {to}.",
+        "staff_has_appointments": "{count, plural, one {# rendez-vous est en conflit. Réattribuez-le ou annulez-le d’abord.} other {# rendez-vous sont en conflit. Réattribuez-les ou annulez-les d’abord.}}"
       }
     }
   }

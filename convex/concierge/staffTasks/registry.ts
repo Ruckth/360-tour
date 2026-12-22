@@ -13,6 +13,7 @@ import { setReorderPointTask } from './tasks/setReorderPoint';
 import { draftTransfer } from './tasks/draftTransfer';
 import { teachAnswer } from './tasks/teachAnswer';
 import { blockVillaDates } from './tasks/blockVillaDates';
+import { recordTimeOff } from './tasks/recordTimeOff';
 
 export { canRunTask, type AnyStaffTask, type StaffReadTool, type StaffTask, type TaskAnnotations, type TaskPreview, type TaskRun } from './task';
 
@@ -30,6 +31,7 @@ export const TASKS: readonly AnyStaffTask[] = [
   draftTransfer,
   teachAnswer,
   blockVillaDates,
+  recordTimeOff,
 ];
 
 export function taskByKind(kind: string, tasks: readonly AnyStaffTask[] = TASKS) {
@@ -55,4 +57,5 @@ export const staffTaskRequest = v.union(
   v.object({ kind: v.literal(draftTransfer.kind), args: draftTransfer.args }),
   v.object({ kind: v.literal(teachAnswer.kind), args: teachAnswer.args }),
   v.object({ kind: v.literal(blockVillaDates.kind), args: blockVillaDates.args }),
+  v.object({ kind: v.literal(recordTimeOff.kind), args: recordTimeOff.args }),
 );
