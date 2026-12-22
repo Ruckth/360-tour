@@ -177,7 +177,9 @@ const SPLIT = new Set(['recountSummary', 'openReportCount', 'countApproval']);
 
 /** The most each query may read, [documents, ranges]: a little above what it reads today. */
 const LIMITS: Record<string, [number, number]> = {
-  access: [219, 9],
+  access: [6, 6],
+  recountSummary: [112, 7],
+  openReportCount: [111, 6],
   openHoldCount: [36, 6],
   balances: [90, 84],
   balancesSearch: [90, 87],

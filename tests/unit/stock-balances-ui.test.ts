@@ -206,9 +206,10 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
         return {
           read: true, requester: true, approver: true, buyer: true, receiver: true, lead: true,
           directOrder: true, directReceipt: true, canManageGrants: true, canManageProducts: true,
-          branchName: "Koh Samui", recountCount: 3, openReportCount: 0, lastVerifiedCountAt: null,
+          branchName: "Koh Samui",
         };
       }
+      if (name === getFunctionName(api.commerce.stock.recountSummary)) return { recountCount: 3, lastVerifiedCountAt: null };
       return undefined;
     });
     mockConvex.paginated.mockImplementation((name, args) => ({
@@ -1282,7 +1283,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
   });
 
   describe("jobs opened by a link", () => {
-    const roles = { read: true, requester: false, approver: false, buyer: false, receiver: false, lead: false, directOrder: false, directReceipt: false, canManageGrants: false, recountCount: 1 };
+    const roles = { read: true, requester: false, approver: false, buyer: false, receiver: false, lead: false, directOrder: false, directReceipt: false, canManageGrants: false };
     const load = async (params: string, access: Partial<typeof roles>, rows = [makeRow({ needsRecount: true })]) => {
       mockNav.searchParams = new URLSearchParams(params);
       mockConvex.query.mockImplementation((name) =>

@@ -50,18 +50,18 @@ async function setup() {
   });
   const product = await manager.query(stock.getProduct, { branchId, productId });
   return {
-    t, owner, manager, branchId, otherBranchId, managerId, cashierId, otherCashierId, productId,
+    t, owner, manager, cashier, branchId, otherBranchId, managerId, cashierId, otherCashierId, productId,
     v1: product!.variants[0]._id, v2: product!.variants[1]._id,
   };
 }
 
-it('returns recountCount and lastVerifiedCountAt from stock.access (S05, S07)', async () => {
-  const { t, manager, branchId, v1 } = await setup();
+it('returns recountCount and lastVerifiedCountAt from stock.recountSummary, to anyone with a stock role (S05, S07)', async () => {
+  const { t, manager, cashier, branchId, otherBranchId, v1 } = await setup();
   // Before any counts or recounts: recountCount=0 and lastVerifiedCountAt=null
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({
-    recountCount: 0,
-    lastVerifiedCountAt: null,
-  });
+  await expect(manager.query(stock.recountSummary, { branchId })).resolves.toEqual({ recountCount: 0, lastVerifiedCountAt: null });
+  // No stock role (the cashier) or not this person's branch: refused like every stock read.
+  await expect(cashier.query(stock.recountSummary, { branchId })).rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
+  await expect(manager.query(stock.recountSummary, { branchId: otherBranchId })).rejects.toMatchObject({ data: { code: 'BRANCH_FORBIDDEN' } });
 
   // Flag an item for recount
   await t.run(async ctx => {
@@ -69,19 +69,18 @@ it('returns recountCount and lastVerifiedCountAt from stock.access (S05, S07)', 
       branchId, variantId: v1, delta: 2, kind: 'opening', sourceKey: 's05:open', actor: 'manager', markRecount: true,
     });
   });
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({
-    recountCount: 1,
-    lastVerifiedCountAt: null,
-  });
+  await expect(manager.query(stock.recountSummary, { branchId })).resolves.toEqual({ recountCount: 1, lastVerifiedCountAt: null });
 
   // Post a verified count -> clears recountCount and records lastVerifiedCountAt
   await manager.mutation(stock.postOperation, {
     branchId, kind: 'count', operationKey: 's07:count',
     lines: [{ variantId: v1, quantity: 2, expectedRevision: 1 }],
   });
-  const after = await manager.query(stock.access, { branchId });
+  const after = await manager.query(stock.recountSummary, { branchId });
   expect(after.recountCount).toBe(0);
   expect(typeof after.lastVerifiedCountAt).toBe('number');
+  // `access` no longer reads or reports them.
+  expect(await manager.query(stock.access, { branchId })).not.toHaveProperty('recountCount');
 });
 
 it('records optional unitCost, restricts cost visibility to buyers/leads, and supports multi-line opening stock (S19, S20)', async () => {

@@ -43,7 +43,7 @@ vi.mock('convex/react', async (importOriginal) => {
       if (name === 'pos/staffApprovals:recentExpired') return [];
       if (name === 'auth/staffAccess:myAccess' && access.branches) return staffAccessFor('manager', 'staff@example.com', access.branches);
       // The real Stock balances page: a stock reader with nothing in stock.
-      if (name === 'commerce/stock:access') return { read: true, receiver: stock.receiver, canManageGrants: false, recountCount: 0 };
+      if (name === 'commerce/stock:access') return { read: true, receiver: stock.receiver, canManageGrants: false };
       if (name === 'commerce/stock:selectedBalances') return stock.lookup;
       // A stock reader at one branch only: no All branches tab.
       if (name === 'commerce/stockCompare:branches') return { branches: [], capped: false };

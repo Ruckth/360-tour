@@ -191,6 +191,9 @@ export function StockBalancesView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
+  const counting = useQuery(api.commerce.stock.recountSummary, branch && access?.read ? { branchId: branch.id } : "skip");
+  const recountCount = counting?.recountCount ?? 0;
+
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
   const undoChange = useChangeUndo();
 
@@ -523,7 +526,7 @@ export function StockBalancesView() {
                   label: (
                     <>
                       <span>Needs recount</span>
-                      {(access.recountCount ?? 0) > 0 ? (
+                      {recountCount > 0 ? (
                         <span
                           className={cn(
                             "inline-flex min-w-5 items-center justify-center rounded-full border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none",
@@ -532,7 +535,7 @@ export function StockBalancesView() {
                             TONES.warning.border,
                           )}
                         >
-                          {(access.recountCount ?? 0) > 100 ? "100+" : access.recountCount}
+                          {recountCount > 100 ? "100+" : recountCount}
                         </span>
                       ) : null}
                     </>
@@ -693,9 +696,9 @@ export function StockBalancesView() {
                   <p className="text-sm font-medium text-foreground">
                     0 items need a recount at {branch.name}
                   </p>
-                  {access.lastVerifiedCountAt ? (
+                  {counting?.lastVerifiedCountAt ? (
                     <p className="text-xs text-muted-foreground">
-                      Last verified count: {staffDateTime(access.lastVerifiedCountAt)}
+                      Last verified count: {staffDateTime(counting.lastVerifiedCountAt)}
                     </p>
                   ) : null}
                   <Button type="button" variant="outline" size="sm" className="mt-1" onClick={() => replaceFilters("catalog")}>

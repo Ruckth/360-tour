@@ -188,7 +188,7 @@ export function StockActivityView() {
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
-  const openCount = access?.openReportCount;
+  const openCount = useQuery(api.commerce.stock.openReportCount, branch && access?.lead ? { branchId: branch.id } : "skip");
   const hasFilters = Boolean(fromDate || toDate || selectedVariant || kindFilter !== "all" || actorFilter || reasonCodeFilter);
   const groups = new Map<string, typeof movements>();
   for (const row of movements) {
