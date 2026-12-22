@@ -70,6 +70,8 @@ export async function openStockDatabase(options: StockFixtureOptions, start: Sto
   });
   return {
     ...await call("branches"),
+    /** Reads what is on screen again and forgets the rest, a page that failed included. */
+    refresh,
     /** From now on the page reads and writes as this person, on the same database. */
     signIn(next: StockPerson) {
       person = next;

@@ -56,11 +56,14 @@ export function RoundHeading({ t, title, subtitle, state, tags = [], menu }: {
         <ArrowLeft aria-hidden className="size-5" />
       </ButtonLink>
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <h2 className="font-serif text-xl font-semibold text-foreground [overflow-wrap:anywhere]">{title}</h2>
+        {/* The state goes under a title that needs the whole width of a phone. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <h2 className="font-serif text-xl font-semibold text-foreground [overflow-wrap:anywhere]">{title}</h2>
+          <StatusBadge tone={COUNT_STATE_TONE[state]} label={t(`states.${state}`)} />
+        </div>
         <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>
         {tags.length ? <span className="flex flex-wrap gap-1.5 pt-1">{tags.map((tag) => <StatusBadge key={tag} tone="muted" label={tag} />)}</span> : null}
       </div>
-      <StatusBadge tone={COUNT_STATE_TONE[state]} label={t(`states.${state}`)} className="mt-2.5" />
       {menu}
     </div>
   );

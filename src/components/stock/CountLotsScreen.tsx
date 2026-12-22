@@ -14,7 +14,9 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDate } from "@/shared/format/dates";
 import { orderLotsForCounting, sheetSystemNumber, type CountLine } from "./count-display";
+import { focusNextEntry } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
+import { CountNextBar } from "./CountNextBar";
 import { CountEntry } from "./CountSheetParts";
 import type { CountAutosave } from "./use-count-autosave";
 
@@ -180,6 +182,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             {t("lots.found")}
           </Button>
         ) : null}
+        <CountNextBar t={t} onNext={(from) => { void autosave.flush(); focusNextEntry(from); }} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
         <span className="text-sm text-muted-foreground" role="status">{t("lots.progress", { count: counted, total: all.length })}</span>
