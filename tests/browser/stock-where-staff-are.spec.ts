@@ -276,13 +276,27 @@ test("the line refits when the phone turns and when the language is longer", asy
   await expectWhole(page);
 });
 
-test("a job too long for the phone wraps inside its row instead of being cut", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 });
-  await answer(page, { deliveriesDue: { ...waiting(9, true), theirs: true }, recount: waiting(4) }, null);
-  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale: "de" })}`);
-  await expect(line(page).locator("a").first()).toBeVisible();
-  await expectWhole(page);
-});
+for (const [name, jobs, buttons] of [
+  ["alone", { deliveriesDue: { ...waiting(9, true), theirs: true } }, 0],
+  ["beside the button", { expiredLots: waiting(9, true), recount: waiting(4) }, 1],
+] as const) {
+  test(`a first job too long for a narrow phone wraps inside its row instead of being cut (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await answer(page, jobs, null);
+    await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale: "de" })}`);
+    const first = line(page).locator("a").first();
+    await expect(first).toBeVisible();
+    await expect(moreButton(page)).toHaveCount(buttons);
+    const lines = () => first.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    });
+    expect(await lines()).toBe(2);
+    await expectWhole(page);
+    await noSideways(page);
+  });
+}
 
 test("the keyboard reaches only what is shown, and after the button what it opened", async ({ page }) => {
   await answer(page, NINE, waiting(5));
