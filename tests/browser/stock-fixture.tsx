@@ -35,13 +35,13 @@ import "@/app.css";
  *   as=lead                      who is signed in: owner, lead, receiver, requester, approver, buyer, or none
  *                                (no stock role); STOCK_PEOPLE
  *   scenario=day                 a resort day with something waiting on every page; stocktake: 100 items, no count
- *                                open; empty: no products
+ *                                open; empty: no products; lot-recount: day with a lot item flagged for a recount
  *   theme=dark                   the dark theme
  * `window.stockFixture.as("buyer")` signs in someone else on the same database, starting on Today (or `href`).
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-const scenario = (["day", "stocktake", "empty"] as const satisfies readonly StockScenario[]).find((value) => value === params.get("scenario")) ?? "day";
+const scenario = (["day", "stocktake", "empty", "lot-recount"] as const satisfies readonly StockScenario[]).find((value) => value === params.get("scenario")) ?? "day";
 const isPerson = (value: string | null): value is StockPerson => value !== null && value in STOCK_PEOPLE;
 const asked = params.get("as");
 const start: StockPerson = isPerson(asked) ? asked : "lead";
