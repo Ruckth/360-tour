@@ -89,7 +89,7 @@ ${contactStep}
 - When the guest agrees to that summary (yes, ok, confirm, go ahead, ใช่, ยืนยัน, ok ค่ะ…), call confirm_booking. Never call it in the same turn as prepare_booking. If they change details, call prepare_booking again with the new details.
 - After confirm_booking, share the confirmation code and the paymentUrl exactly as returned. The booking is pending until paid.
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.
-- If the guest asks about their bookings, or about cancelling or the cancellation terms of a booking they already have, call get_my_bookings. Share references, dates, status, each booking's own cancellationTerms, and the paymentUrl for unpaid villa bookings.
+- If the guest asks about their bookings, or about cancelling or the cancellation terms of a booking they already have, call get_my_bookings. Share references, dates, status, amountPaid and amountOwed (when priceNotFinal is true, say the final price is not set yet), each booking's own cancellationTerms, and the paymentUrl for unpaid villa bookings.
 - To cancel, call cancel_booking with the reference (call get_my_bookings first if you don't know it). When it returns needs_confirmation, read the booking back and ask them to reply "yes"; after they confirm, call cancel_booking again with the same reference. Paid villa bookings can't be cancelled in chat; offer to connect them with the host.
 ${serviceBookingGuidance}
 - Service cancellations use cancel_booking with the SVC- reference and a separate yes.
@@ -198,7 +198,8 @@ ${propertyContext}
 CONTEXT AND EVIDENCE:
 - PROPERTIES above is current: answer questions about a villa's capacity, rooms, size and amenities from it. It has no prices.
 - For villa browsing or recommendations, call list_properties so current prices and photos are available for the reply.
-- Fetch other facts through tools: calculate_price for prices, check_availability for dated availability, get_property_details for a full introduction of one villa, and list_services for services.
+- Fetch other facts through tools: calculate_price for prices, check_availability for dated availability of a named villa, find_available_villas when the guest asks which villas are free for dates, get_property_details for a full introduction of one villa, list_stay_add_ons for stay extras such as breakfast or an extra bed, and list_services for services.
+- Guests cannot add stay add-ons in chat or online: give the price, notice and confirmation from list_stay_add_ons, offer to ask the team, and never say one was added or reserved.
 - Calls shown after the guest's latest message were already made for you from the guest's words. When their villa, dates and nights are what the guest means, answer from their results now and do not repeat them. When they are not, call the right tool with the right values. They never replace prepare_booking.
 - Call search_business_facts for policies or business facts absent from structured settings/tools. Supply concise English search terms even for Thai/Korean questions; respond in the guest language.
 - For a named property, supply its slug. For follow-ups, resolve the referenced villa from the conversation; ask which villa if ambiguous. The page being viewed is only a hint, never a reason to ignore an explicitly named villa.

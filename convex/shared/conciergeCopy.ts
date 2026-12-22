@@ -815,6 +815,17 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 	return null;
 }
 
+/** What was paid, refunded and is still owed, when there is something to say. A cancelled booking owes nothing. */
+function bookingMoneyParts(row: Record<string, unknown>, locale: 'en' | 'th' | 'ko'): string[] {
+	const amount = (value: unknown, label: Record<'en' | 'th' | 'ko', string>) => typeof value === 'number' && value > 0 ? [`${label[locale]}: ${chatMoney(value, row.currency)}`] : [];
+	return [
+		...amount(row.amountPaid, { en: 'paid', th: 'ชำระแล้ว', ko: '결제 금액' }),
+		...amount(row.amountRefunded, { en: 'refunded', th: 'คืนเงินแล้ว', ko: '환불 금액' }),
+		...(row.status === 'cancelled' ? [] : amount(row.amountOwed, { en: 'still to pay', th: 'ยอดค้างชำระ', ko: '남은 금액' })),
+		...(row.priceNotFinal === true && row.status !== 'cancelled' ? [{ en: 'final price not set yet', th: 'ยังไม่ได้กำหนดราคาสุดท้าย', ko: '최종 금액 미정' }[locale]] : []),
+	];
+}
+
 /** Status words and references come directly from owned rows, never model prose. */
 export function bookingStatusReply(result: Record<string, unknown>, message: string): string | null {
 	if (result.error || result.ok === false || !Array.isArray(result.bookings) || !Array.isArray(result.services)) return null;
@@ -824,7 +835,7 @@ export function bookingStatusReply(result: Record<string, unknown>, message: str
 		: { en: 'No booking records were found for this guest.', th: 'ไม่พบรายการจองของผู้เข้าพักนี้ครับ', ko: '이 고객의 예약 내역이 없습니다.' }[replyLocale(message)];
 	const locale = replyLocale(message);
 	return [title, ...rows.map(row => [
-		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [chatMoney(row.total, row.currency)] : []), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
+		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [chatMoney(row.total, row.currency)] : []), ...bookingMoneyParts(row, locale), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
 		savedTermsLine(row.cancellationTerms, locale),
 	].filter(Boolean).join('\n'))].join('\n');
 }

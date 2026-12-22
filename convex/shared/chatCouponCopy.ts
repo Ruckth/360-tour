@@ -26,7 +26,7 @@ export type DirectOfferEvidence = { percents: Set<number>; savings: Set<number> 
 
 /** Only successful pricing tools can justify numeric direct-offer claims in model prose. */
 export function rememberDirectOffer(name: string, result: Record<string, unknown>, evidence: DirectOfferEvidence) {
-  if (!['calculate_price', 'check_availability', 'get_property_details', 'list_properties'].includes(name)) return;
+  if (!['calculate_price', 'check_availability', 'get_property_details', 'list_properties', 'find_available_villas'].includes(name)) return;
   const numbers = (row: Record<string, unknown>) => {
     if (typeof row.discountPercent === 'number') evidence.percents.add(row.discountPercent);
     if (typeof row.discountAmount === 'number') evidence.savings.add(row.discountAmount);
