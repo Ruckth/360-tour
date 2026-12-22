@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createTranslator } from "use-intl";
 import { locales } from "../../src/i18n/routing";
 import type { StockPerson } from "../support/stock-people";
+import { readingTheSheet } from "./helpers/opened-sheet";
 
 /*
  * Stock › Purchasing on a phone, by taps: each job starts at its list row and ends on the button that names the change,
@@ -39,8 +40,6 @@ const shot = async (page: Page, name: string) => {
 };
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-/** A sheet that opens ready to post ignores its button for a moment, so the second tap of a double tap does nothing. */
-const readingTheSheet = (page: Page) => page.waitForTimeout(800);
 /** The sheet's last button: its words fit inside it, it is tall enough to tap, and the sheet has no sideways scroll. */
 async function lastButton(page: Page, name: string | RegExp) {
   const button = page.getByRole("dialog").getByRole("button", { name, exact: true });
@@ -51,7 +50,7 @@ async function lastButton(page: Page, name: string | RegExp) {
   });
   expect(fit).toEqual({ spill: 0, height: expect.any(Number), inside: true });
   expect(fit.height).toBeGreaterThanOrEqual(44);
-  await readingTheSheet(page);
+  await readingTheSheet(button);
   return button;
 }
 /** On hand of an item, from its Balances row. */
@@ -288,7 +287,7 @@ test("a tap the busy page gets to late is judged by when it was made", async ({ 
   const tappedAt = Date.now();
   await Promise.all([touch("touchStart", tappedAt), touch("touchEnd", tappedAt + 30)]);
   expect(await page.evaluate(() => (window as unknown as Stamps).freeAt - (window as unknown as Stamps).touchedAt)).toBeGreaterThan(1_000);
-  await readingTheSheet(page);
+  await readingTheSheet(button);
   const said = page.getByTestId("toast").filter({ hasText: "48 units received on PO-" });
   await expect(said).toHaveCount(0);
   await button.tap();
@@ -312,8 +311,7 @@ for (const [size, width, height, touch] of [["desktop", 1280, 800, false], ["tab
       await press(row);
       const button = page.getByRole("dialog").getByRole("button", { name: submit, exact: true });
       await press(button);
-      await expect(button).toBeEnabled();
-      await readingTheSheet(page);
+      await readingTheSheet(button);
       await expect(said).toHaveCount(0);
       await press(button);
       await expect(said).toHaveCount(1);
