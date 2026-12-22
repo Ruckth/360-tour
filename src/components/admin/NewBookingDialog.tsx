@@ -41,6 +41,8 @@ import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
 import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { formatMoney } from "@/shared/format";
+import type { HeardFrom } from "convex/shared/heardFrom";
+import { HeardFromChips } from "./HeardFromChips";
 
 export type NewBookingPrefill = { propertyId?: string; checkIn?: string; checkOut?: string };
 
@@ -96,9 +98,11 @@ export function NewBookingDialog({
   const [couponInput, setCouponInput] = useState("");
   /** createBooking refused the code (e.g. its last use went meanwhile). */
   const [couponError, setCouponError] = useState("");
+  /** How the guest heard of us: optional, one tap. */
+  const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(null);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || Object.values(guest).some(Boolean) || guests !== "2" || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput);
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || Object.values(guest).some(Boolean) || guests !== "2" || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== null;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -190,6 +194,7 @@ export function NewBookingDialog({
         ...(!range && custom && customAmount !== null ? { priceOverride: { total: customAmount, reason: customReason.trim() } } : {}),
         ...(archivedVilla ? { archivedVillaReason: villaReason.trim() } : {}),
         ...(couponToSend ? { couponCode: couponToSend } : {}),
+        ...(heardFrom ? { heardFrom } : {}),
       });
       onCreated(id);
     } catch (err) {
@@ -461,6 +466,12 @@ export function NewBookingDialog({
                 </div>
               </div>
             </section>
+            <div className="grid content-start gap-1.5">
+              <p id="nb-heard-label" className="text-xs font-medium text-muted-foreground">
+                Heard from <span className="font-normal">(optional)</span>
+              </p>
+              <HeardFromChips labelledBy="nb-heard-label" value={heardFrom} onChange={setHeardFrom} disabled={saving} />
+            </div>
 
           </fieldset>
           {/* Separate from the scroller: the footer never covers a field. */}

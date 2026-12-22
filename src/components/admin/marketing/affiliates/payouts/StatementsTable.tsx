@@ -1,6 +1,6 @@
 import { api } from "convex/_generated/api";
 import { useMutation } from "convex/react";
-import { Check } from "lucide-react";
+import { Check, FileText } from "lucide-react";
 import { useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,10 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toCsv } from "@/lib/admin/csv";
+import Link from "@/platform/link";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
+import { WITHHOLDING_402 } from "../programme-copy";
 import { money, monthName, whole, type PayoutRow, type PayoutRun } from "./types";
 
 /** “Carried to Mar” (carry over on) or “Waits for ฿500” (wait); a minus always carries. */
@@ -56,7 +58,17 @@ export function StatementsTable({ run, withholdingEnabled, refs, onRef }: {
           {run.rows.map((row) => (
             <tr key={row.statementId} data-testid="payout-row">
               <td className="px-3 py-2">
-                <span className="block font-medium">{row.name}</span>
+                {/* The partner's own statement (print view, its 50 ทวิ once paid). */}
+                <Link
+                  href={`/admin/marketing/affiliates/statement/${row.statementId}`}
+                  target="_blank"
+                  rel="noopener"
+                  aria-label={`${row.name} statement`}
+                  className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  {row.name}
+                  <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </Link>
                 <span className="block text-xs text-muted-foreground">{[row.payeeLabel, payToText(row)].filter(Boolean).join(" · ")}</span>
               </td>
               <td className="px-3 py-2 text-right tabular-nums">
@@ -128,9 +140,7 @@ function WithholdingInput({ row }: { row: PayoutRow }) {
   return (
     <form className="grid justify-items-end gap-1" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <span className="flex items-center gap-1.5">
-        <InfoTip label="About 40(2) withholding">
-          A Thai individual’s commission is 40(2) income, taxed at progressive rates, so there is no flat rate. Enter the amount your accountant confirms; ฿0 is common on small payouts.
-        </InfoTip>
+        <InfoTip label="About 40(2) withholding">{WITHHOLDING_402}</InfoTip>
         <Input
           aria-label={`40(2) withholding for ${row.name}`}
           inputMode="decimal"

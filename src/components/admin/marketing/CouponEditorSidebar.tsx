@@ -1,7 +1,6 @@
-import { Archive, Pause, Play, Send } from "lucide-react";
+import type { Href } from "@/platform/href";
+import Link from "@/platform/link";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { personLabel } from "../person-label";
 import { StatusBadge } from "../StatusBadge";
 import { SideCard, SlugChip, UsageBar } from "./MarketingBits";
@@ -17,23 +16,7 @@ import {
   type couponState,
 } from "./marketing-format";
 import { staffDateTime } from "@/shared/format/dates";
-import type { CouponDetail, CouponStatus } from "./types";
-
-const STATUS_ACTIONS: Record<CouponStatus, { status: CouponStatus; label: string; icon: typeof Send; destructive?: boolean }[]> = {
-  draft: [
-    { status: "active", label: "Publish", icon: Send },
-    { status: "archived", label: "Archive", icon: Archive, destructive: true },
-  ],
-  active: [
-    { status: "paused", label: "Pause", icon: Pause },
-    { status: "archived", label: "Archive", icon: Archive, destructive: true },
-  ],
-  paused: [
-    { status: "active", label: "Resume", icon: Play },
-    { status: "archived", label: "Archive", icon: Archive, destructive: true },
-  ],
-  archived: [],
-};
+import type { CouponDetail } from "./types";
 
 export function CouponSummaryCard({
   id,
@@ -113,47 +96,6 @@ export function CouponSummaryCard({
   );
 }
 
-export function CouponStatusCard({
-  id,
-  detail,
-  dirty,
-  statusBusy,
-  onChangeStatus,
-}: {
-  id: string;
-  detail: CouponDetail;
-  dirty: boolean;
-  statusBusy: boolean;
-  onChangeStatus: (status: CouponStatus) => void;
-}) {
-  const actions = STATUS_ACTIONS[detail.status];
-  if (!actions.length) return null;
-  return (
-    <SideCard
-      id={`${id}-status`}
-      title="Status"
-      description={detail.status === "draft" ? "Guests can’t use a draft yet" : detail.status === "paused" ? "Quotes ignore it until you resume" : "Guests can use it within its dates and limits"}
-    >
-      <div className="flex flex-wrap gap-2 p-4">
-        {actions.map(({ status, label, icon: Icon, destructive }) => (
-          <Button
-            key={status}
-            type="button"
-            size="sm"
-            variant={status === "active" && detail.status === "draft" && !dirty ? "default" : "outline"}
-            disabled={statusBusy}
-            className={cn("flex-1", destructive && "text-destructive")}
-            onClick={() => onChangeStatus(status)}
-          >
-            <Icon aria-hidden className="size-4" />
-            {label}
-          </Button>
-        ))}
-      </div>
-    </SideCard>
-  );
-}
-
 export function CouponVersionsCard({ id, detail }: { id: string; detail: CouponDetail }) {
   return (
     <SideCard id={`${id}-versions`} title="Versions" description="A rule change adds a version; old ones never change">
@@ -178,18 +120,35 @@ export function CouponVersionsCard({ id, detail }: { id: string; detail: CouponD
   );
 }
 
-export function CouponLinksCard({ id, detail, canQr }: { id: string; detail: CouponDetail; canQr: boolean }) {
+export function CouponLinksCard({ id, detail, canQr, linkHref }: { id: string; detail: CouponDetail; canQr: boolean; linkHref?: (shortUrlPath: string) => Href }) {
   return (
     <SideCard id={`${id}-links`} title="Links that suggest it">
       {detail.links.length ? (
         <ul className="divide-y divide-border">
-          {detail.links.map((link) => (
-            <li key={link._id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-              <SlugChip path={link.shortUrlPath} />
-              <span className="min-w-0 flex-1 truncate text-foreground">{link.name}</span>
-              <StatusBadge {...LINK_STATUS[link.status]} />
-            </li>
-          ))}
+          {detail.links.map((link) => {
+            const row = (
+              <>
+                <SlugChip path={link.shortUrlPath} />
+                <span className="min-w-0 flex-1 truncate text-foreground">{link.name}</span>
+                <StatusBadge {...LINK_STATUS[link.status]} />
+              </>
+            );
+            return (
+              <li key={link._id}>
+                {linkHref ? (
+                  <Link
+                    href={linkHref(link.shortUrlPath)}
+                    aria-label={`Open ${link.name} on Links & QR`}
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {row}
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-3 px-4 py-2.5 text-sm">{row}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="p-4 text-sm text-muted-foreground">None yet{canQr ? " · QR card makes one" : ""}</p>

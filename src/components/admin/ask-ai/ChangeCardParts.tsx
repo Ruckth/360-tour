@@ -218,7 +218,11 @@ export function undoLineFor(change: AskAiChange, state: CardState, format: CardF
   const role = undoRoleOf(change);
   if (role === "undo") return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.redo") } : null) : { Icon: Undo2, text: t("undoLine.undoRecorded") };
   if (role === "redo") return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.reverseDone") } : null) : { Icon: Undo2, text: t("undoLine.redoRecorded") };
-  if (change.undo.kind === "reverse") return { Icon: Undo2, text: t(done ? "undoLine.reverseDone" : "undoLine.reverse") };
+  if (change.undo.kind === "reverse") {
+    // A task can say what its own Undo does ("Undo archives it while nobody has used it, else pauses it").
+    const own = `undoLine.byTask.${change.kind}`;
+    return { Icon: Undo2, text: format.has(own) ? t(own) : t(done ? "undoLine.reverseDone" : "undoLine.reverse") };
+  }
   if (change.undo.kind === "until") {
     return { Icon: Clock, text: t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatUndoLimit(change.undo.until, format) }) };
   }

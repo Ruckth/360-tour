@@ -998,3 +998,86 @@ it('preserves service revenue when returning a ranged deposit surplus', async ()
   expect(await recognized()).toBe(15000);
   expect((await report()).lines).toMatchObject([{ kind: 'Service', revenue: 20000 }, { kind: 'Refund', revenue: -5000 }]);
 });
+
+it('suggests the visit guest’s profile first: same phone, then email, then name', async () => {
+  const { t, user, ids } = await setup();
+  const { visit, phoneMatch, emailMatch, nameMatch, similar } = await t.run(async (ctx) => {
+    const customer = (name: string, extra: Partial<Doc<'customers'>> = {}) =>
+      ctx.db.insert('customers', { name, createdBy: email, createdAt: nov, updatedAt: nov, ...extra });
+    const phoneMatch = await customer('Nok Saelim', { phone: '+66 81 234 5678', phoneDigits: '66812345678' });
+    const emailMatch = await customer('N. Saelim', { email: 'Nok@Example.com', emailNormalized: 'nok@example.com' });
+    const nameMatch = await customer('nok  saelee');
+    const similar = await customer('Nok Saelee Wong');
+    await customer('Nok Saelee', { archivedAt: nov, phoneDigits: '0812345678' });
+    const merged = await customer('Nok Saelee');
+    await ctx.db.patch(merged, { mergedInto: phoneMatch });
+    const visit = await deliver(ctx, { staffId: ids.staffId, serviceId: ids.serviceId }, nov, 10_700_000, {
+      guestName: 'Nok Saelee',
+      guestPhone: '081-234-5678',
+      guestPhoneDigits: '0812345678',
+      guestEmail: 'nok@example.com',
+      guestEmailNormalized: 'nok@example.com',
+    });
+    return { visit, phoneMatch, emailMatch, nameMatch, similar };
+  });
+  const suggestions = await user.query(finance.suggestCustomers, { appointmentId: visit });
+  expect(suggestions.map((s) => [s.id, s.match])).toEqual([
+    [phoneMatch, 'phone'],
+    [emailMatch, 'email'],
+    [nameMatch, 'name'],
+    [similar, 'similar'],
+  ]);
+  expect(suggestions[0]).toMatchObject({ name: 'Nok Saelim', phoneEnding: '5678' });
+  // Once a customer is assigned, that profile comes first as the current one, matching or not.
+  await user.mutation(finance.identifyCustomer, { appointmentId: visit, expected: null, customerId: similar });
+  const edited = await user.query(finance.suggestCustomers, { appointmentId: visit });
+  expect(edited.map((s) => [s.id, s.match])).toEqual([
+    [similar, 'current'],
+    [phoneMatch, 'phone'],
+    [emailMatch, 'email'],
+    [nameMatch, 'name'],
+  ]);
+  // A visit with a known attendee needs no suggestion, and staff without finance can't ask.
+  const attended = await t.run((ctx) => deliver(ctx, ids, nov + day));
+  expect(await user.query(finance.suggestCustomers, { appointmentId: attended })).toEqual([]);
+  const manager = t.withIdentity({ email: 'manager@company.test', tokenIdentifier: 'manager', emailVerified: true });
+  await t.run((ctx) =>
+    ctx.db.insert('marketingGrants', {
+      email: 'manager@company.test',
+      role: 'manager',
+      tokenIdentifier: 'manager',
+      createdAt: nov,
+      updatedAt: nov,
+      updatedByEmail: email,
+    }),
+  );
+  await expect(manager.query(finance.suggestCustomers, { appointmentId: visit })).rejects.toThrow();
+});
+
+it('offers the last confirmed month to copy and lists the months with unclassified spend', async () => {
+  const { t, user, ids, query } = await setup();
+  const [kept, outside, added] = await t.run(async (ctx) => {
+    await deliver(ctx, ids);
+    const campaign = (name: string) =>
+      ctx.db.insert('marketingCampaigns', { name, source: 'google', medium: 'cpc', status: 'active', createdAt: nov, updatedAt: nov, updatedByEmail: email });
+    return Promise.all([campaign('Search'), campaign('Hotel only'), campaign('New in November')]);
+  });
+  expect((await user.query(finance.financeInputs, { month: '2026-11', from: base.from })).previousStatement).toBeNull();
+  const september = { ...month, month: '2026-09', overhead: 50_000, campaignIds: [kept], excludedCampaignIds: [outside] };
+  await user.mutation(finance.recordMonth, september);
+  const october = await user.mutation(finance.recordMonth, { ...september, month: '2026-10', overhead: 80_000, tax: 1_000 });
+  await user.mutation(finance.recordMonth, { ...september, month: '2026-10', overhead: 90_000, tax: 1_000, expected: october, reason: 'Late invoice' });
+  const inputs = await user.query(finance.financeInputs, { month: '2026-11', from: base.from });
+  expect(inputs.statement).toBeNull();
+  // The latest revision of the latest month before November.
+  expect(inputs.previousStatement).toMatchObject({ month: '2026-10', overhead: 90_000, tax: 1_000, campaignIds: [kept], excludedCampaignIds: [outside] });
+  expect((await user.query(finance.financeInputs, { month: '2026-10', from: '2026-10-01' })).previousStatement).toMatchObject({ month: '2026-09' });
+
+  for (const campaignId of [kept, added]) await user.mutation(api.marketing.report.saveSpend, { campaignId, from: '2026-10-20', to: '2026-11-10', amount: 22_000 });
+  const report = await query({ from: '2026-10-01', to: '2026-11-30' });
+  // October classified both of its campaigns' spend except the one added later; November has no accounts yet.
+  expect(report.unmappedMonths).toEqual(['2026-10', '2026-11']);
+  expect(report.missingMonths).toEqual(['2026-11']);
+  await user.mutation(finance.recordMonth, { ...month, campaignIds: [kept, added] });
+  expect((await query({ from: '2026-11-01', to: '2026-11-30' })).unmappedMonths).toEqual([]);
+});

@@ -19,7 +19,7 @@ export async function appendRecordHistory(ctx: MutationCtx, event: {
 }
 
 /** Latest recorded configuration at or before the business event. */
-export function recordAt(ctx: QueryCtx, entityType: string, entityId: string, at: number) {
+export function recordAt(ctx: Pick<QueryCtx, 'db'>, entityType: string, entityId: string, at: number) {
  return ctx.db.query('recordChanges')
   .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', entityType).eq('entityId', entityId).lte('recordedAt', at))
   .order('desc').first();

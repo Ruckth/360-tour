@@ -125,6 +125,18 @@ describe("card states", () => {
     expect(button("Undo")).toBeUndefined();
   });
 
+  it("undone: a result that no longer holds is gone (an undone coupon is not Live); done and put back still show it", async () => {
+    const done = { status: "confirmed" as const, resolvedAt: AT, result: [{ label: "couponStatus", value: { type: "choice" as const, choice: "active" } }] };
+    await card({ change: reversible(done) });
+    expect(text()).toContain("Coupon statusLive");
+    await card({ change: reversible({ ...done, undoneBy: "c2" }) });
+    expect(group().dataset.state).toBe("undone");
+    expect(text()).not.toContain("Coupon status");
+    await card({ change: reversible({ ...done, undoneBy: "c2", undoChain: { role: null, latest: { changeId: "c3", role: "redo" }, inPlace: true } }) });
+    expect(group().dataset.state).toBe("put-back");
+    expect(text()).toContain("Coupon statusLive");
+  });
+
   it("output-denied: the cancel reason shows and the footer says nothing ran", async () => {
     await card({ change: change({ status: "cancelled", resolvedAt: AT, cancelReason: "wrong variant" }) });
     expect(group().dataset.state).toBe("output-denied");
@@ -213,7 +225,7 @@ describe("card states", () => {
   });
 
   it("every code the engine stores or throws has its own words, not the generic line", async () => {
-    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized", "typed_not_given", "undo_chain_too_long", "cost_start_too_far"]) {
+    for (const code of ["stalled", "progress_lost", "digest_mismatch", "not_found", "irreversible", "not_allowed", "not_done", "unknown_task", "not_offered_to_ai", "invalid_reason", "not_asker", "not_authenticated", "typed_mismatch", "not_pending", "invalid_args", "rate_limited", "window_passed", "window_closed", "already_undone", "changed_since", "inbound_off", "maintenance_on", "not_authorized", "typed_not_given", "undo_chain_too_long", "cost_start_too_far"]) {
       expect(en.Commerce.assistant.reasons[code as keyof typeof en.Commerce.assistant.reasons], code).toBeTruthy();
     }
     await card({ change: change({ status: "failed", refusal: { reasonKey: "digest_mismatch" } }) });

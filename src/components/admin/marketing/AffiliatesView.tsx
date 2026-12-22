@@ -4,7 +4,7 @@ import { formatMoney } from "@/shared/format";
 
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
@@ -13,6 +13,7 @@ import type { AffiliateRow, CreditRow } from 'convex/shared/marketingAffiliateTy
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ReasonField } from "@/components/ui/reason-field";
 import { Textarea } from "@/components/ui/textarea";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -26,11 +27,14 @@ import {
   useNotice,
 } from "./MarketingBits";
 import { useConfirm } from "../ConfirmDialog";
+import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
+import { SearchBox } from "../admin-bulk";
 import { CampaignPicker } from "./CampaignPicker";
 import { errorText } from "@/shared/format/errors";
 import { PARTNER_LOCALES, PARTNER_TYPES, type PartnerLocale } from "convex/shared/partnerPayout";
-import { PARTNER_LOCALE_LABELS, PARTNER_TYPE_LABELS, partnerSlug } from "./affiliates/partner-fields";
+import { PARTNER_LOCALE_LABELS, PARTNER_TYPE_LABELS, matchesPartner, partnerSlug } from "./affiliates/partner-fields";
 import { PartnerPortalSection } from "./affiliates/PartnerPortalSection";
+import { DECISION_CHIPS, FLAG_LABEL } from "./affiliates/programme-copy";
 import type {
   CampaignOption,
   CouponRow,
@@ -55,13 +59,9 @@ export type AffiliateActions = {
   saveCampaign?: MarketingActions["saveCampaign"];
 };
 
-const flagLabels: Record<string, string> = {
-  affiliate_conflict: "Link and coupon name different partners",
-  referral_claimed_slug: "Partner slug claimed without a recorded visit",
-  self_referral: "Guest matches partner contact",
-  staff_referral: "Staff-created referral",
-  staff_order: "Staff-created referral",
-};
+/** A credit's flags in words (programme-copy's FLAG_LABEL, the one source), unknown ones as written. */
+const flagText = (flags: readonly string[]) =>
+  [...new Set(flags.map((flag) => FLAG_LABEL[flag] ?? flag.replaceAll("_", " ")))].join(" · ");
 function Field({
   label,
   id,
@@ -95,6 +95,8 @@ export function AffiliatesView({
   portalEnabled = false,
   partnerTypes,
   lead,
+  invitesInHeader = false,
+  newPartner,
   children,
 }: {
   partners: AffiliateRow[] | undefined;
@@ -111,6 +113,10 @@ export function AffiliatesView({
   partnerTypes?: { value: string; label: string }[];
   /** The programme overview above the list; `openPartner` opens a partner's editor. */
   lead?: (openPartner: (id: string) => void) => ReactNode;
+  /** Partners are invited from the page header (partner sign-in on), so the list has no second New partner form. */
+  invitesInHeader?: boolean;
+  /** The New partner form opened from Invite partner › Add without invite (`?add=partner`); `onClose` drops it. */
+  newPartner?: { open: boolean; onClose: () => void };
   selectedPartner: string;
   focusedPartner?: string;
   missingPartner?: boolean;
@@ -119,8 +125,18 @@ export function AffiliatesView({
 }) {
   const confirm = useConfirm();
   const sheet = useEditorSheet<{ partner?: AffiliateRow }>();
+  // Opened by the page address rather than a button here, so it keeps its own unsaved-changes guard.
+  const adding = Boolean(newPartner?.open) && canManage && sheet.editing === null;
+  const addingDirty = useRef(false);
+  async function closeAdding(saved: boolean) {
+    if (!saved && addingDirty.current && !(await confirm(DISCARD_CHANGES))) return;
+    addingDirty.current = false;
+    newPartner?.onClose();
+  }
   const { notice, show, clear } = useNotice();
   const [busy, setBusy] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const shown = (partners ?? []).filter((partner) => (!focusedPartner || partner._id === focusedPartner) && matchesPartner(partner, search));
   async function change(partner: AffiliateRow, status: AffiliateRow["status"]) {
     if (
       status === "archived" &&
@@ -169,10 +185,20 @@ export function AffiliatesView({
           <p className="text-sm text-muted-foreground">
             {lead
               ? "Each partner's link, codes and status. Commission follows Settings."
-              : "Track referrals and manually approve credit. Amounts show net collections attributed to a partner; no commissions or payouts are calculated."}
+              : "What each partner's guests paid. You approve referrals by hand; no commission is worked out."}
           </p>
         </div>
-        {canManage && (
+        {partners && partners.length > 1 ? (
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            label="Find a partner"
+            placeholder="Name, code or link"
+            maxLength={60}
+            className="basis-60 sm:max-w-xs"
+          />
+        ) : null}
+        {canManage && !invitesInHeader && (
           <Button
             onClick={() => sheet.open({})}
             disabled={
@@ -201,8 +227,14 @@ export function AffiliatesView({
           referrals are tracked.
         </Callout>
       ) : (
+        <>
+        {search.trim() ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {shown.length ? `${shown.length} of ${partners.length} partners` : `No partner matches “${search.trim()}”.`}
+          </p>
+        ) : null}
         <ul className="grid min-w-0 gap-3 md:grid-cols-2">
-          {partners.filter((partner) => !focusedPartner || partner._id === focusedPartner).map((partner) => (
+          {shown.map((partner) => (
             <li
               key={partner._id}
               className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4"
@@ -286,11 +318,12 @@ export function AffiliatesView({
             </li>
           ))}
         </ul>
+        </>
       )}
       {typeof children === "function" ? children(partnerFilter) : <>{partnerFilter}{children}</>}
       <EditorSheet
-        open={sheet.editing !== null}
-        onClose={() => void sheet.close()}
+        open={sheet.editing !== null || adding}
+        onClose={() => void (adding ? closeAdding(false) : sheet.close())}
         header={
           <>
             <SheetTitle>
@@ -304,12 +337,13 @@ export function AffiliatesView({
           </>
         }
       >
-        {sheet.editing && campaigns && coupons && properties && (
+        {(sheet.editing || adding) && campaigns && coupons && properties && (
           <PartnerEditor
-            key={sheet.editing.key}
+            key={sheet.editing?.key ?? "add"}
             partner={
-              partners?.find((p) => p._id === sheet.editing?.partner?._id) ??
-              sheet.editing.partner
+              sheet.editing
+                ? partners?.find((p) => p._id === sheet.editing?.partner?._id) ?? sheet.editing.partner
+                : undefined
             }
             campaigns={campaigns}
             coupons={coupons}
@@ -317,10 +351,11 @@ export function AffiliatesView({
             actions={actions}
             portalEnabled={portalEnabled}
             partnerTypes={partnerTypes}
-            onDirtyChange={sheet.setDirty}
-            onCancel={() => void sheet.close()}
+            onDirtyChange={adding ? (dirty) => { addingDirty.current = dirty; } : sheet.setDirty}
+            onCancel={() => void (adding ? closeAdding(false) : sheet.close())}
             onDone={() => {
-              sheet.done();
+              if (adding) void closeAdding(true);
+              else sheet.done();
               show("Partner saved");
             }}
           />
@@ -743,9 +778,7 @@ export function CreditList({
                 </p>
                 {c.flags.length > 0 && (
                   <p className="text-sm text-amber-800 dark:text-amber-300">
-                    {c.flags
-                      .map((f) => flagLabels[f] ?? f.replaceAll("_", " "))
-                      .join(" · ")}
+                    {flagText(c.flags)}
                   </p>
                 )}
               </div>
@@ -862,9 +895,7 @@ export function CreditReview({
             )}
             {credit.flags.length > 0 && (
               <Callout tone="warning" title="Review flags">
-                {credit.flags
-                  .map((f) => flagLabels[f] ?? f.replaceAll("_", " "))
-                  .join(" · ")}
+                {flagText(credit.flags)}
               </Callout>
             )}
             <div className="grid gap-2">
@@ -916,15 +947,14 @@ export function CreditReview({
                     ]}
                   />
                 </Field>
-                <Field label="Decision reason" id="credit-reason">
-                  <Textarea
-                    id="credit-reason"
-                    maxLength={1000}
-                    required
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                </Field>
+                <ReasonField
+                  id="credit-reason"
+                  label="Decision reason"
+                  chips={DECISION_CHIPS}
+                  maxLength={1000}
+                  value={reason}
+                  onChange={setReason}
+                />
                 <div className="flex flex-wrap gap-2">
                   <Button
                     disabled={

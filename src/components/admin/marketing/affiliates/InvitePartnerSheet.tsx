@@ -8,18 +8,21 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldLabel } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { staffDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { PARTNER_LOCALE_LABELS, PARTNER_TYPE_LABELS, partnerSlug } from "./partner-fields";
 import { CampaignPicker } from "../CampaignPicker";
-import { CopyButton } from "../MarketingBits";
+import { Callout, CopyButton } from "../MarketingBits";
 import type { CampaignOption, MarketingActions } from "../types";
 
 /**
- * Invite a partner to sign in to the partner portal. Saves a new (paused) partner, then
+ * Invite a partner to sign in to the partner portal. Saves a new partner, active at once ("Active now",
+ * on by default: its /r/ link opens and its sales earn, as Activate on the Overview would) or paused, then
  * makes a one-use join link that lasts 14 days. Nothing is sent: the owner copies the link or shares it
- * on LINE.
+ * on LINE. "Add without invite" opens the full New partner form instead (link name, properties, dates,
+ * notes). If the partner saved but the link didn't, the sheet says so and Retry makes the link only.
  */
 
 const INVITE_TEXT: Record<PartnerLocale, (link: string) => string> = {
@@ -67,12 +70,12 @@ function inviteSlug(name: string, lineId: string | undefined, retry: boolean) {
   return `${base.slice(0, 25)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-type Invited = { url: string; expiresAt: number; locale: PartnerLocale; name: string };
+type Invited = { url: string; expiresAt: number; locale: PartnerLocale; name: string; active: boolean };
 
 type TypeOption = { value: string; label: string };
 const FIXED_TYPES: TypeOption[] = PARTNER_TYPES.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
 
-export function InvitePartnerSheet({ open, onOpenChange, campaigns, partnerTypes, onCreateCampaign, onInvited }: {
+export function InvitePartnerSheet({ open, onOpenChange, campaigns, partnerTypes, onCreateCampaign, onInvited, onAddWithoutInvite }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   campaigns: CampaignOption[] | undefined;
@@ -81,21 +84,24 @@ export function InvitePartnerSheet({ open, onOpenChange, campaigns, partnerTypes
   /** Left out when the role can't create campaigns. */
   onCreateCampaign?: MarketingActions["saveCampaign"];
   onInvited: () => void;
+  /** Opens the full New partner form (no sign-in link); left out when there is none to open. */
+  onAddWithoutInvite?: () => void;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent header={<SheetTitle>Invite a partner</SheetTitle>}>
-        {open ? <InviteForm campaigns={campaigns} partnerTypes={partnerTypes?.length ? partnerTypes : FIXED_TYPES} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onClose={() => onOpenChange(false)} /> : null}
+        {open ? <InviteForm campaigns={campaigns} partnerTypes={partnerTypes?.length ? partnerTypes : FIXED_TYPES} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onAddWithoutInvite={onAddWithoutInvite} onClose={() => onOpenChange(false)} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onClose }: {
+function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onAddWithoutInvite, onClose }: {
   campaigns: CampaignOption[] | undefined;
   partnerTypes: TypeOption[];
   onCreateCampaign?: MarketingActions["saveCampaign"];
   onInvited: () => void;
+  onAddWithoutInvite?: () => void;
   onClose: () => void;
 }) {
   const save = useMutation(api.marketing.commands.saveAffiliate.saveAffiliate);
@@ -106,6 +112,7 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
   const [type, setType] = useState(partnerTypes[0]!.value);
   const [locale, setLocale] = useState<PartnerLocale>("th");
   const [campaignId, setCampaignId] = useState(campaigns?.[0]?._id ?? "");
+  const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [invited, setInvited] = useState<Invited | null>(null);
@@ -121,7 +128,7 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
     const contactFields = splitContact(contact);
     const args = {
       name: name.trim(), campaignId: campaignId as Id<"marketingCampaigns">, partnerType: type, locale,
-      contactEmail: email.trim() || undefined, ...contactFields,
+      contactEmail: email.trim() || undefined, ...contactFields, ...(active ? { active: true } : {}),
     };
     try {
       let affiliateId = savedId;
@@ -136,7 +143,7 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
         setSavedId(affiliateId);
       }
       const link = await invite({ affiliateId });
-      setInvited({ ...link, locale, name: name.trim() });
+      setInvited({ ...link, locale, name: name.trim(), active });
       onInvited();
     } catch (err) {
       setError(errorText(err, "Couldn’t invite this partner."));
@@ -149,8 +156,8 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
     return (
       <div className="mt-2 grid gap-4">
         <SheetDescription>
-          Send this link to {invited.name}. They sign in with LINE, phone or email and link their account. The partner
-          starts paused: activate it on Overview when you’re ready.
+          Send this link to {invited.name}. They sign in with LINE, phone or email.
+          {invited.active ? null : " The partner is paused until you activate it on Overview."}
         </SheetDescription>
         <InviteLink url={invited.url} expiresAt={invited.expiresAt} locale={invited.locale} />
         <Button type="button" size="sm" className="justify-self-start" onClick={onClose}>Done</Button>
@@ -164,46 +171,75 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onCl
         Makes a sign-in link for the partner portal. Nothing is sent: copy it or share it on LINE.
       </SheetDescription>
       <form className="mt-4 grid gap-3" noValidate onSubmit={(event) => void submit(event)}>
-        <div className="grid gap-1.5">
-          <FieldLabel htmlFor="invite-name">Name</FieldLabel>
-          <Input id="invite-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <FieldLabel htmlFor="invite-contact">Phone or LINE ID</FieldLabel>
-          <Input id="invite-contact" value={contact} placeholder="081 234 5678 or @line.id" onChange={(event) => setContact(event.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <FieldLabel htmlFor="invite-email">Email (optional)</FieldLabel>
-          <Input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <span className="text-sm font-medium">Partner type</span>
-          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Partner type" value={type} onValueChange={setType}>
-            {partnerTypes.map((option) => <ToggleGroupItem key={option.value} value={option.value}>{option.label}</ToggleGroupItem>)}
-          </ToggleGroup>
-        </div>
-        <div className="grid gap-1.5">
-          <span className="text-sm font-medium">Language</span>
-          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Language" value={locale} onValueChange={setLocale}>
-            {PARTNER_LOCALES.map((value) => <ToggleGroupItem key={value} value={value}>{PARTNER_LOCALE_LABELS[value]}</ToggleGroupItem>)}
-          </ToggleGroup>
-        </div>
-        <div className="grid gap-1.5">
-          <FieldLabel htmlFor="invite-campaign">Campaign</FieldLabel>
-          <CampaignPicker
-            id="invite-campaign"
-            value={campaignId}
-            onChange={setCampaignId}
-            campaigns={campaigns ?? []}
-            onCreate={onCreateCampaign}
-            defaults={{ name: name.trim() ? `${name.trim()} referrals` : "Partner referrals", source: "partner", medium: "affiliate" }}
-          />
-        </div>
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        {/* Saved already: only the link is left to make, so the partner's details are fixed. */}
+        <fieldset disabled={savedId !== null} className="m-0 grid min-w-0 gap-3 border-0 p-0">
+          <div className="grid gap-1.5">
+            <FieldLabel htmlFor="invite-name">Name</FieldLabel>
+            <Input id="invite-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
+          </div>
+          <div className="grid gap-1.5">
+            <FieldLabel htmlFor="invite-contact">Phone or LINE ID</FieldLabel>
+            <Input id="invite-contact" value={contact} placeholder="081 234 5678 or @line.id" onChange={(event) => setContact(event.target.value)} />
+          </div>
+          <div className="grid gap-1.5">
+            <FieldLabel htmlFor="invite-email">Email (optional)</FieldLabel>
+            <Input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </div>
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium">Partner type</span>
+            <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Partner type" value={type} onValueChange={setType}>
+              {partnerTypes.map((option) => <ToggleGroupItem key={option.value} value={option.value}>{option.label}</ToggleGroupItem>)}
+            </ToggleGroup>
+          </div>
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium">Language</span>
+            <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Language" value={locale} onValueChange={setLocale}>
+              {PARTNER_LOCALES.map((value) => <ToggleGroupItem key={value} value={value}>{PARTNER_LOCALE_LABELS[value]}</ToggleGroupItem>)}
+            </ToggleGroup>
+          </div>
+          <div className="grid gap-1.5">
+            <FieldLabel htmlFor="invite-campaign">Campaign</FieldLabel>
+            <CampaignPicker
+              id="invite-campaign"
+              value={campaignId}
+              onChange={setCampaignId}
+              campaigns={campaigns ?? []}
+              onCreate={onCreateCampaign}
+              defaults={{ name: name.trim() ? `${name.trim()} referrals` : "Partner referrals", source: "partner", medium: "affiliate" }}
+            />
+          </div>
+          <label className="flex items-center justify-between gap-3 border-t border-border pt-2">
+            <span className="grid gap-0.5">
+              <span id="invite-active-label" className="text-sm font-medium">Active now</span>
+              <span id="invite-active-hint" className="text-xs text-muted-foreground">
+                {active ? "Their link works and sales earn from today." : "Paused: activate it on Overview later."}
+              </span>
+            </span>
+            <Switch
+              id="invite-active"
+              checked={active}
+              disabled={savedId !== null}
+              onCheckedChange={setActive}
+              aria-labelledby="invite-active-label"
+              aria-describedby="invite-active-hint"
+            />
+          </label>
+        </fieldset>
+        {savedId !== null && error ? (
+          <Callout tone="danger" role="alert" title={`${name.trim()} is saved, but the invite link wasn’t made`}>
+            {error} Retry makes the link only, not a second partner.
+          </Callout>
+        ) : error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <Button type="submit" className="mt-1" disabled={saving || !campaigns}>
           <UserPlus className="size-4" aria-hidden="true" />
-          {saving ? "Inviting…" : "Make invite link"}
+          {savedId !== null ? (saving ? "Making the link…" : "Retry invite link") : saving ? "Inviting…" : "Make invite link"}
         </Button>
+        {onAddWithoutInvite && savedId === null ? (
+          <p className="text-xs text-muted-foreground">
+            Need a link name, properties, dates or notes?{" "}
+            <Button type="button" variant="link" size="sm" className="text-xs" onClick={onAddWithoutInvite}>Add without invite</Button>
+          </p>
+        ) : null}
       </form>
     </>
   );

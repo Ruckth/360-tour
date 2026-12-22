@@ -74,7 +74,9 @@ function taskProblems(task: AnyStaffTask): string[] {
 describe('Ask AI task registry', () => {
   it('has unique, tool-safe names and one prepare-request member per task, with its own args validator', () => {
     const kinds = TASKS.map(task => task.kind);
-    const readTools = TASKS.flatMap(task => task.readTools.map(tool => tool.name));
+    // Tasks may share a read tool (the marketing tasks' find_campaigns), never two different ones under one name.
+    const shared = [...new Set(TASKS.flatMap(task => task.readTools))];
+    const readTools = shared.map(tool => tool.name);
     expect(kinds.length).toBeGreaterThan(0);
     expect(new Set([...kinds, ...readTools]).size).toBe(kinds.length + readTools.length);
     const members = staffTaskRequest.members;

@@ -37,6 +37,7 @@ const mutations = vi.hoisted(() => ({
   linkGuestCustomer: vi.fn(),
   unlinkGuestCustomer: vi.fn(),
   undoGuestLinkChange: vi.fn(),
+  setHeardFrom: vi.fn(),
 }));
 const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(), stayAppointments: vi.fn(),
   bookingCustomer: vi.fn(() => ({ customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [] })) }));
@@ -494,6 +495,21 @@ describe("booking history", () => {
     await click(button("Load earlier history"));
     expect(pages.loadMore).toHaveBeenCalledWith(10);
     expect(pages.read).toHaveBeenCalledWith({ bookingId: "b1" });
+  });
+
+  it("shows the Heard from answer picked in New booking and each later change", async () => {
+    pages.read.mockReturnValue({
+      status: "Exhausted", loadMore: pages.loadMore,
+      results: [
+        { _id: "h2", kind: "heard_from", actor: "desk@example.com", recordedAt: NOW, effectiveAt: NOW, before: { heardFrom: "phone" }, after: { heardFrom: "walk_in" } },
+        { _id: "h1", kind: "created", actor: "desk@example.com", recordedAt: NOW - 60_000, effectiveAt: NOW - 60_000, before: null, after: { checkIn: "2027-01-10", checkOut: "2027-01-12", guests: 2, guestName: "Somchai Prasert", total: 900000, status: "confirmed", paymentStatus: "unpaid", source: "admin", heardFrom: "phone" } },
+      ],
+    });
+    await render(createElement(BookingHistory, { bookingId: "b1" as import("convex/_generated/dataModel").Id<"bookings">, currency: "THB", villaName: () => "Pool Villa" }));
+    const entry = (label: string) => [...document.querySelectorAll("ol > li")].find((li) => li.querySelector("p")?.textContent?.startsWith(label));
+    const details = (label: string) => [...(entry(label)?.querySelectorAll("ul > li") ?? [])].map((li) => li.textContent);
+    expect(details("Heard from changed")).toEqual(["Heard from: Phone → Walk-in"]);
+    expect(details("Booking created")).toContain("Heard from: Phone");
   });
 });
 

@@ -195,6 +195,11 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   // WIRE-1c: the guest switches stay off in fixtures (the footer's My trip and Google review links, My trip's Find offer).
   if (name === "bookings/tripRecovery:status") return { available: false };
   if (name === "settings/googleReviews:publicLinks") return null;
+  // Marketing where staff are: no review link saved, nothing to share or find, nothing due on Today.
+  if (name === "settings/googleReviews:reviewRequestLink") return null;
+  if (name === "marketing/touchpoints:shareables") return { coupons: [], links: [] };
+  if (name === "marketing/touchpoints:search") return { coupons: [], links: [], campaigns: [] };
+  if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   // Unpublished intake profiles keep fixtures contact-only and the arrival register disabled.
@@ -280,19 +285,28 @@ export function useQueries(requests: Record<string, { query: Parameters<typeof g
     }
   }));
 }
+/** One function per registered mutation, as Convex's own hook returns, so an effect that depends on it runs once. */
+const registeredMutations = new Map<string, (args: unknown) => Promise<unknown>>();
+function registeredMutation(name: string) {
+  let call = registeredMutations.get(name);
+  if (!call) {
+    call = async (args: unknown) => {
+      document.body.dataset.submission = JSON.stringify(args);
+      try {
+        return await mutationHandlers.get(name)!(args);
+      } finally {
+        notifyFixtureStore();
+      }
+    };
+    registeredMutations.set(name, call);
+  }
+  return call;
+}
 export function useMutation(mutation?: Parameters<typeof getFunctionName>[0]) {
   const provided = useContext(Provided);
   const backend = mutation ? backendFor(getFunctionName(mutation), mutationHandlers, provided) : undefined;
   if (backend) return (args: Record<string, unknown>) => backend.write(getFunctionName(mutation!), args);
-  const handler = mutation ? mutationHandlers.get(getFunctionName(mutation)) : undefined;
-  if (handler) return async (args: unknown) => {
-    document.body.dataset.submission = JSON.stringify(args);
-    try {
-      return await handler(args);
-    } finally {
-      notifyFixtureStore();
-    }
-  };
+  if (mutation && mutationHandlers.has(getFunctionName(mutation))) return registeredMutation(getFunctionName(mutation));
   return async (args: unknown) => {
     document.body.dataset.submission = JSON.stringify(args);
     window.dispatchEvent(new CustomEvent("fixture-mutation", { detail: args }));

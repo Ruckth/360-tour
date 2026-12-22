@@ -3,6 +3,7 @@ import { v, type Infer } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { isIsoDate } from './dates';
 import { ATTRIBUTION_MODEL } from './marketingAttribution';
+import { heardFromValidator, type HeardFrom } from './heardFrom';
 
 /**
  * Release 3b: what the marketing dashboard reads.
@@ -40,8 +41,10 @@ export const reportBasisValidator = v.union(v.literal('cohort'), v.literal('cash
  * unknown: web or web-chat with no link (typed address, declined measurement, other device, direct visit).
  * staff: admin bookings, checkout orders and desk appointments without a scanned link.
  * messaging: stays booked through LINE, WhatsApp, Messenger or Instagram.
+ * told: stays with no tracked link where staff recorded what the guest said ("Heard from"). Staff-reported,
+ *   so never part of tracked figures; without an answer such a stay stays in staff, messaging or unknown.
  */
-export type ReportBucket = 'tracked' | 'unknown' | 'staff' | 'messaging';
+export type ReportBucket = 'tracked' | 'unknown' | 'staff' | 'messaging' | 'told';
 
 /** A link touch. Stays use the frozen booking snapshot; scanned POS coupons use the link as it is now. */
 export type ReportTouch = {
@@ -67,6 +70,8 @@ export type ReportSale = {
 	/** web_chat: a web stay booked through the concierge. pos: checkout order. desk: appointment desk payment. */
 	channel: 'web' | 'web_chat' | 'messaging' | 'admin' | 'pos' | 'desk';
 	bucket: ReportBucket;
+	/** Told staff sales only: the guest's answer. */
+	heardFrom?: HeardFrom;
 	/** How the touch is known. Only on tracked sales. */
 	evidence?: 'tracked' | 'current_link' | 'scanned';
 	/** Verified attribution.sessionId and its recorded cohort; never includes visitor identity. */
@@ -148,7 +153,8 @@ const reportSale = v.object({
   kind: v.union(v.literal('stay'), v.literal('order'), v.literal('appointment')),
   id: v.string(), label: v.string(), ref: v.optional(v.string()), propertyId: v.optional(v.id('properties')),
   channel: v.union(v.literal('web'), v.literal('web_chat'), v.literal('messaging'), v.literal('admin'), v.literal('pos'), v.literal('desk')),
-  bucket: v.union(v.literal('tracked'), v.literal('unknown'), v.literal('staff'), v.literal('messaging')),
+  bucket: v.union(v.literal('tracked'), v.literal('unknown'), v.literal('staff'), v.literal('messaging'), v.literal('told')),
+  heardFrom: v.optional(heardFromValidator),
   evidence: v.optional(v.union(v.literal('tracked'), v.literal('current_link'), v.literal('scanned'))),
   session: v.optional(reportSession), customPrice: v.optional(v.boolean()), last: v.optional(reportTouch), first: v.optional(reportTouch),
   coupon: v.optional(v.object({ couponId: v.id('coupons'), code: v.string(), campaignId: v.optional(v.id('marketingCampaigns')) })),

@@ -65,7 +65,7 @@ type Column = { key: SortKey; label: string };
 function columns(b: Breakdown, cash: boolean): Column[] {
   const label = VIEWS.find((v) => v.value === b.view)!.label;
   return [
-    { key: "name", label: b.path.length ? (b.path[b.path.length - 1].level === "source" ? "Campaign" : "Link") : label },
+    { key: "name", label: b.path.length ? drillColumn(b.path[b.path.length - 1]) : label },
     ...(b.showSessions ? [{ key: "sessions" as const, label: "Sessions" }] : []),
     { key: "paid", label: cash ? "First paid" : b.view === "coupon" ? "Paid uses" : "Paid" },
     ...(b.showSessions ? [{ key: "conv" as const, label: "Booked rate" }] : []),
@@ -75,6 +75,11 @@ function columns(b: Breakdown, cash: boolean): Column[] {
     { key: "net", label: "Net" },
     ...(b.showRoas ? [{ key: "roas" as const, label: "ROAS" }] : []),
   ];
+}
+
+/** What the rows under a drill step are. */
+function drillColumn(step: DrillStep) {
+  return step.level === "source" ? "Campaign" : step.level === "told" ? "Heard from" : "Link";
 }
 
 function RoasCell({ roas, onAddSpend, tracked, eligible = [] }: { roas?: Roas; onAddSpend?: (ids: string[]) => void; tracked: boolean; eligible?: string[] }) {
@@ -105,7 +110,7 @@ function RoasCell({ roas, onAddSpend, tracked, eligible = [] }: { roas?: Roas; o
 
 function Cell({ row, col, onAddSpend, eligible }: { row: BreakdownRow | TotalRow; col: SortKey; onAddSpend?: (ids: string[]) => void; eligible?: string[] }) {
   const kind = "kind" in row ? row.kind : "total";
-  const untracked = kind === "unknown" || kind === "staff" || kind === "messaging" || kind === "none";
+  const untracked = kind === "unknown" || kind === "staff" || kind === "messaging" || kind === "told" || kind === "none";
   switch (col) {
     case "sessions":
       return row.sessions === null ? <Dash /> : <>{num(row.sessions)}</>;
@@ -136,7 +141,7 @@ function Cell({ row, col, onAddSpend, eligible }: { row: BreakdownRow | TotalRow
 }
 
 function drillHint(row: BreakdownRow) {
-  return row.drill.level === "sales" ? "Show sales" : row.drill.level === "source" ? "Show campaigns" : "Show links";
+  return row.drill.level === "sales" ? "Show sales" : row.drill.level === "source" ? "Show campaigns" : row.drill.level === "told" ? "Show answers" : "Show links";
 }
 
 function NameButton({ row, onOpen, card = false }: { row: BreakdownRow; onOpen: (row: BreakdownRow) => void; card?: boolean }) {
@@ -317,7 +322,7 @@ export function DashboardBreakdown({
   const crumbs = b.path.length ? (
     <nav aria-label="Drill-down" className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/20 px-4 py-2 text-sm">
       <button type="button" onClick={() => backTo([])} className="rounded px-1 font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-        All {b.view === "source" ? "sources" : "campaigns"}
+        All {b.view === "source" ? "sources" : b.view === "link" ? "links" : "campaigns"}
       </button>
       {b.path.map((step, i) => (
         <span key={`${step.level}:${step.id}`} className="inline-flex items-center gap-1">
@@ -410,7 +415,7 @@ export function DashboardBreakdown({
       <div className="grid gap-3 border-b border-border px-4 pt-3">
         <div className="min-w-0">
           <h2 ref={heading} id="marketing-breakdown" tabIndex={-1} className="text-base font-semibold text-foreground">
-            Breakdown{b.path.length ? ` · ${b.path.at(-1)?.level === "source" ? "Campaigns" : "Links"} for ${stepName(p, b.path[b.path.length - 1])}` : ""}
+            Breakdown{b.path.length ? ` · ${{ source: "Campaigns", campaign: "Links", told: "Answers" }[b.path[b.path.length - 1].level]} for ${stepName(p, b.path[b.path.length - 1])}` : ""}
           </h2>
         </div>
         <SegmentedTabs tabs={VIEWS} value={b.view} onValueChange={onView} label="Breakdown by" id="breakdown" className="-mb-px shadow-none" />

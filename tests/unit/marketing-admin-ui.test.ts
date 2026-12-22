@@ -260,10 +260,23 @@ describe("marketing editor sheets", () => {
     const [source, medium] = document.querySelectorAll<HTMLInputElement>("input[list]");
     await type(source, "Facebook");
     await type(medium, "Social");
-    await click(button("Create campaign"));
+    await click(button("Save draft"));
     expect(a.saveCampaign).toHaveBeenCalledWith({ campaignId: undefined, name: "Spa week", source: "facebook", medium: "social", startsOn: undefined, endsOn: undefined, budget: undefined, notes: undefined });
     expect(input(NAME)).toBeNull();
     expect(document.body.textContent).toContain("Created Spa week as a draft");
+  });
+
+  it("creates and starts in one step from a preset chip, with Undo back to draft", async () => {
+    const a = actions();
+    await render(campaigns(a));
+    await click(button("New campaign"));
+    await click(button("Instagram · Always on"));
+    expect(input(NAME)?.value).toBe("Instagram · Always on");
+    await click(button("Create & start"));
+    expect(a.saveCampaign).toHaveBeenCalledWith(expect.objectContaining({ name: "Instagram · Always on", source: "instagram", medium: "social", start: true }));
+    expect(document.body.textContent).toContain("Instagram · Always on started");
+    await click(button("Undo"));
+    expect(a.setCampaignStatus).toHaveBeenCalledWith({ campaignId: "c2", status: "draft" });
   });
 
   it("shows a failed save's ConvexError message and keeps the form open", async () => {
@@ -275,20 +288,33 @@ describe("marketing editor sheets", () => {
     const [source, medium] = document.querySelectorAll<HTMLInputElement>("input[list]");
     await type(source, "facebook");
     await type(medium, "social");
-    await click(button("Create campaign"));
+    await click(button("Save draft"));
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("Name is taken");
     expect(input(NAME)?.value).toBe("Spa week");
   });
 
-  it("confirms a status change, runs it and reports it", async () => {
+  it("starts without asking and offers Undo back to draft with the version it returned", async () => {
     const a = actions();
+    a.setCampaignStatus.mockResolvedValueOnce(7).mockResolvedValueOnce(8);
     await render(campaigns(a));
     await click([...document.querySelectorAll("button")].find((el) => el.textContent === "November escape"));
     await click(button("Start"));
-    expect(document.body.textContent).toContain("Start “November escape”?");
-    await click(button("Confirm"));
-    expect(a.setCampaignStatus).toHaveBeenCalledWith({ campaignId: "c1", status: "active" });
+    expect(document.body.textContent).not.toContain("Start “November escape”?");
+    expect(a.setCampaignStatus).toHaveBeenCalledWith({ campaignId: "c1", status: "active", expectedUpdatedAt: 0 });
     expect(document.body.textContent).toContain("November escape is active");
+    await click(button("Undo"));
+    expect(a.setCampaignStatus).toHaveBeenNthCalledWith(2, { campaignId: "c1", status: "draft", expectedUpdatedAt: 7 });
+  });
+
+  it("still asks before ending a campaign", async () => {
+    const a = actions();
+    await render(campaigns(a, { ...campaign, status: "active", updatedAt: 41 }));
+    await click(button("November escape"));
+    await click(button("End"));
+    expect(document.body.textContent).toContain("End “November escape”?");
+    expect(a.setCampaignStatus).not.toHaveBeenCalled();
+    await click(button("End campaign"));
+    expect(a.setCampaignStatus).toHaveBeenCalledWith({ campaignId: "c1", status: "ended" });
   });
 
   it("offers Undo for the version that was just paused", async () => {
@@ -297,7 +323,6 @@ describe("marketing editor sheets", () => {
     await render(campaigns(a, { ...campaign, status: "active", updatedAt: 41 }));
     await click(button("November escape"));
     await click(button("Pause"));
-    await click(button("Confirm"));
     expect(a.setCampaignStatus).toHaveBeenNthCalledWith(1, { campaignId: "c1", status: "paused", expectedUpdatedAt: 41 });
     await click(button("Undo"));
     expect(a.setCampaignStatus).toHaveBeenNthCalledWith(2, { campaignId: "c1", status: "active", expectedUpdatedAt: 42 });
@@ -381,6 +406,9 @@ describe("change history in the marketing editors", () => {
     await render(couponEditor({ isNew: true }));
     expect(slot()).toBeUndefined();
     await render(couponEditor({ detail: coupon, isNew: false }));
+    // History is its own tab on a saved coupon's page, mounted when first opened.
+    expect(slot()).toBeUndefined();
+    await click(button("History"));
     expect(slot()).toBe("History of k1");
   });
 
@@ -424,7 +452,7 @@ describe("change history in the marketing editors", () => {
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     }));
     await click(button("Items"));
-    expect(document.body.textContent).toContain("Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons.");
+    expect(document.body.textContent).toContain("Not gift vouchers, packages, fees or custom prices.");
     await click(button("Choose branches"));
     expect(document.body.textContent).toContain("Koh Samui");
 

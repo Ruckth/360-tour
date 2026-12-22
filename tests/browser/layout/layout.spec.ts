@@ -416,6 +416,10 @@ layoutCase("marketing-nav", (vp, open) => test("marketing nav: the current secti
       run.expectExact(state, "focused-link-in-view", `marketing nav › ${key} to ${target}`, clearOfFades(focused), focused);
     }
   }
+  // With referrals to decide, Affiliates carries a count badge: the page stays the screen's width.
+  await page.goto(`${url("dashboard")}&scenario=badge`);
+  await expect(nav.locator('[data-slot="count-badge"]')).toBeVisible();
+  await run!.check("count badge showing", { allow });
   await run!.finish();
 }));
 
@@ -971,6 +975,8 @@ layoutCase("short-link", (vp, open) => test("short link: a long site address bef
   ];
   for (const { state, locator, input } of states) {
     if (state === "qr card setup") await page.getByRole("button", { name: "Open the QR card" }).click();
+    // The link form keeps its slug field under More.
+    else await page.getByRole("button", { name: /^More/ }).click();
     await expect(input).toBeVisible();
     await run.check(state);
     // F-12: the long address ends in an ellipsis inside its own span, the field is 44px tall on

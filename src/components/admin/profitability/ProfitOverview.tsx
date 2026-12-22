@@ -157,7 +157,7 @@ export function Overview({
                         category: part[0].toUpperCase() + part.slice(1),
                         additional: null,
                       })}
-                      aria-label={'Review ' + part + ' costs'}
+                      aria-label={formatMoney(s.costs[part]) + ' · review ' + part + ' costs'}
                       className="inline-flex min-h-6 items-center font-medium tabular-nums underline pointer-coarse:min-h-11 decoration-muted-foreground/60 underline-offset-2"
                     >
                       {formatMoney(s.costs[part])}
@@ -279,7 +279,7 @@ export function Overview({
                         <Link
                           className="inline-flex items-center pointer-coarse:min-h-11 text-primary underline pointer-coarse:min-w-11"
                           href={url('gross', 'Awaiting cost')}
-                          aria-label={'Review missing costs for ' + row.name}
+                          aria-label={row.missingCount + ' · review missing costs for ' + row.name}
                         >
                           {row.missingCount}
                         </Link>

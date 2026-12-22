@@ -24,6 +24,7 @@ export function bookingSnapshot(booking: Booking) {
 	return {
 		...Object.fromEntries(HISTORY_FIELDS.map((field) => [field, booking[field] ?? null])),
 		source: booking.source ?? 'web',
+		...(booking.heardFrom ? { heardFrom: booking.heardFrom } : {}),
 		createdAt: booking.createdAt,
 		createdBy: booking.createdBy ?? null,
 		hasStripePayment: Boolean(booking.stripePaymentIntentId),

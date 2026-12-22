@@ -108,6 +108,32 @@ describe('Ask AI chat tools', () => {
     expect(() => buildToolset([toolTask(pilot), toolTask(pilot)])).toThrow('Duplicate Ask AI tool name');
   });
 
+  it('lists a read tool that several tasks share once, and still refuses two different tools under one name', () => {
+    const [pilot] = TASKS;
+    const find = { name: 'find_things', description: 'Finds things.', toolParameters: pilot.toolParameters };
+    const sharing = (kind: string, tool = find) => ({ ...toolTask(pilot), kind, readTools: [tool] });
+    const shared = buildToolset([sharing('first_task'), sharing('second_task')]);
+    expect(shared.defs.filter(def => def.function.name === 'find_things')).toHaveLength(1);
+    expect(shared.byName.get('find_things')).toEqual({ type: 'read', kind: 'first_task', name: 'find_things' });
+    expect(() => buildToolset([sharing('first_task'), sharing('second_task', { ...find, description: 'Finds other things.' })])).toThrow('Duplicate Ask AI tool name: find_things');
+  });
+
+  it('names in its descriptions only tools the AI has, and each task lists the read tools it names', () => {
+    // A word that starts like a tool name (find_…, create_…) or is a bare task kind (change_coupon) is meant as a tool.
+    const prefixes = new Set(tools.defs.map(def => def.function.name.split('_')[0]));
+    const kinds = new Set(tools.tasks.map(task => task.kind));
+    const toolNames = (text: string) => (text.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []).filter(word => prefixes.has(word.split('_')[0]) || kinds.has(word));
+    for (const def of tools.defs) {
+      for (const name of toolNames(def.function.description)) expect(tools.byName.has(name), `${def.function.name} names ${name}`).toBe(true);
+    }
+    // A task's own description names only read tools it brings, so it never leans on another task being offered.
+    for (const task of tools.tasks) {
+      const own = new Set(task.readTools.map(tool => tool.name));
+      const reads = toolNames(`${task.description} ${task.notFor ?? ''}`).filter(name => tools.byName.get(name)?.type === 'read');
+      for (const name of reads) expect(own.has(name), `${task.kind} names ${name}`).toBe(true);
+    }
+  });
+
   it('runs tools only through prepare-card mutations and read queries, however the references are written', () => {
     const turn = backendReferences(TURN);
     expect(turn.roots).toEqual(['internal']);

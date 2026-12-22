@@ -138,6 +138,18 @@ describe("admin payout run", () => {
     expect(document.body.textContent).toContain("Hold to mark ฿1,200.00 paid");
   });
 
+  it("links each partner's row to its own statement, and says the 40(2) rule once, in a tip", async () => {
+    backend.results.set(RUN, view(run([row({ name: "Somchai" }), row({ statementId: sid("s-ben"), name: "Ben Hotel" })])));
+    await render(createElement(PayoutsTab));
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-testid="payout-row"] a[aria-label$=" statement"]')];
+    expect(links.map((link) => [link.textContent, link.getAttribute("href"), link.target])).toEqual([
+      ["Somchai", "/admin/marketing/affiliates/statement/s-anna", "_blank"],
+      ["Ben Hotel", "/admin/marketing/affiliates/statement/s-ben", "_blank"],
+    ]);
+    // Not repeated under the run: the table's tip and Settings carry it.
+    expect(document.body.textContent).not.toContain("This doesn't move money");
+  });
+
   it("marks the run paid with a full hold, sends the bank refs it was given, and offers Undo in the toast", async () => {
     vi.useFakeTimers();
     const anna = row();

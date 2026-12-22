@@ -747,6 +747,307 @@
       }
     },
     {
+      "id": "mq-coupon-create-en",
+      "say": "Set up a code LOYALTY10 that takes 10% off spa treatments, with no end date",
+      "expect": {
+        "calls": [
+          "create_create_coupon"
+        ],
+        "args": {
+          "create_create_coupon": {
+            "code": "LOYALTY10",
+            "discount": 10,
+            "unit": "percent",
+            "applies_to": "spa"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-coupon-create-th",
+      "say": "ทำคูปอง RAINY500 ลด 500 บาทสำหรับที่พัก จองได้ถึง 31 มกราคม 2027 ใส่ในแคมเปญ Green Season",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_green",
+              "name": "Green Season Escape",
+              "status": "draft",
+              "source": "facebook",
+              "medium": "paid_social"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_create_coupon"
+        ],
+        "args": {
+          "create_create_coupon": {
+            "code": "RAINY500",
+            "discount": 500,
+            "unit": "baht",
+            "applies_to": "stays",
+            "last_booking_day": "2027-01-31",
+            "campaign_id": "mc_green"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-coupon-pause-en",
+      "say": "Pause LONGSTAY20 for now",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_longstay",
+              "code": "LONGSTAY20",
+              "status": "active",
+              "discount": "20%",
+              "last_booking_day": "2027-01-31",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Christmas & New Year 2026"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons",
+          "update_change_coupon"
+        ],
+        "args": {
+          "update_change_coupon": {
+            "coupon_id": "cp_longstay",
+            "action": "pause"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-coupon-extend-th",
+      "say": "ต่ออายุคูปอง SONGKRAN15 ไปอีก 30 วัน",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_songkran",
+              "code": "SONGKRAN15",
+              "status": "active",
+              "discount": "15%",
+              "last_booking_day": "2027-04-15",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Songkran 2027"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons",
+          "update_change_coupon"
+        ],
+        "args": {
+          "update_change_coupon": {
+            "coupon_id": "cp_songkran",
+            "action": "extend",
+            "extend_days": 30
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-coupon-ambiguous-en",
+      "say": "Pause the Songkran coupon",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_songkran",
+              "code": "SONGKRAN15",
+              "status": "active",
+              "discount": "15%",
+              "last_booking_day": "2027-04-15",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Songkran 2027"
+            },
+            {
+              "coupon_id": "cp_songkran_spa",
+              "code": "SONGKRANSPA",
+              "status": "active",
+              "discount": "฿500",
+              "last_booking_day": "2027-04-15",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Songkran 2027"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "mq-ad-spend-en",
+      "say": "We spent 18,450 baht on Meta ads for Songkran over the last 7 days, please log it",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_songkran",
+              "name": "Songkran 2027",
+              "status": "active",
+              "source": "instagram",
+              "medium": "social"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_record_ad_spend"
+        ],
+        "args": {
+          "create_record_ad_spend": {
+            "campaign_id": "mc_songkran",
+            "amount_baht": 18450,
+            "range": "last7"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-ad-spend-th",
+      "say": "บันทึกค่าโฆษณาแคมเปญปีใหม่ของเมื่อวาน 2,300 บาท",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_newyear",
+              "name": "Christmas & New Year 2026",
+              "status": "active",
+              "source": "google",
+              "medium": "cpc"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_record_ad_spend"
+        ],
+        "args": {
+          "create_record_ad_spend": {
+            "campaign_id": "mc_newyear",
+            "amount_baht": 2300,
+            "range": "yesterday"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-link-en",
+      "say": "I need a link for my Instagram bio for the Songkran campaign, it should open the booking page",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_songkran",
+              "name": "Songkran 2027",
+              "status": "active",
+              "source": "instagram",
+              "medium": "social"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_make_tracking_link"
+        ],
+        "args": {
+          "create_make_tracking_link": {
+            "campaign_id": "mc_songkran",
+            "opens": "booking"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-link-villa-th",
+      "say": "สร้างลิงก์ของแคมเปญสงกรานต์ ให้เปิดหน้าวิลล่า Mossbell",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_songkran",
+              "name": "Songkran 2027",
+              "status": "active",
+              "source": "instagram",
+              "medium": "social"
+            }
+          ]
+        },
+        "find_villas": {
+          "villas": [
+            {
+              "villa_slug": "mossbell",
+              "name": "Mossbell Pool Villa",
+              "public": true
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "find_villas",
+          "create_make_tracking_link"
+        ],
+        "args": {
+          "create_make_tracking_link": {
+            "campaign_id": "mc_songkran",
+            "opens": "villa",
+            "villa_slug": "mossbell"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
       "id": "dup-sku-keep-en",
       "say": "MASK-7 is on two masks. The charcoal one should keep it",
       "reads": {

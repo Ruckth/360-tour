@@ -2234,11 +2234,6 @@
         "tagOwner": "Inhaber"
       },
       "taskInfo": {
-        "clear_duplicate_sku": {
-          "title": "Doppelte SKU entfernen",
-          "description": "Wenn Varianten dieselbe SKU haben, bleibt sie bei einer und wird bei den anderen entfernt.",
-          "domain": "Bestand"
-        },
         "unknown": {
           "title": "Aufgabe",
           "description": "Eine Aufgabe, die diese Seite noch nicht kennt.",
@@ -2249,6 +2244,31 @@
           "description": "Nach der Wartung wartende eingehende E-Mails neu starten.",
           "domain": "Posteingang"
         },
+        "create_coupon": {
+          "title": "Gutschein erstellen",
+          "description": "Ein Code, den Gäste bei der Buchung eingeben, mit %- oder ฿-Rabatt. Er ist aktiv, sobald du bestätigst.",
+          "domain": "Werbung"
+        },
+        "change_coupon": {
+          "title": "Gutschein ändern",
+          "description": "Einen Gutschein pausieren, fortsetzen, verlängern oder heute beenden.",
+          "domain": "Werbung"
+        },
+        "record_ad_spend": {
+          "title": "Werbeausgaben erfassen",
+          "description": "Was die Anzeigen einer Kampagne gekostet haben, damit ihre Ergebnisse die Kosten pro Buchung zeigen.",
+          "domain": "Werbung"
+        },
+        "make_tracking_link": {
+          "title": "Tracking-Link erstellen",
+          "description": "Ein Kurzlink für eine Kampagne, der die Buchungsseite, eine Villa oder das Spa-Menü öffnet.",
+          "domain": "Werbung"
+        },
+        "clear_duplicate_sku": {
+          "title": "Doppelte SKU entfernen",
+          "description": "Wenn Varianten dieselbe SKU haben, bleibt sie bei einer und wird bei den anderen entfernt.",
+          "domain": "Bestand"
+        },
         "change_cost_method": {
           "title": "Bestandsbewertungsmethode ändern",
           "description": "Nach Genehmigung durch das Finanzamt (Revenue Department) ab dem 1. eines kommenden Monats auf FIFO oder gewichteten Durchschnitt umstellen.",
@@ -2256,6 +2276,56 @@
         }
       },
       "forms": {
+        "resumeEmail": {
+          "intro": "Das startet eingehende E-Mails neu, die nach der Wartung warten. Die nächste Karte zeigt, wie viele warten, und läuft nur, wenn der E-Mail-Eingang an und die Wartung aus ist."
+        },
+        "marketing": {
+          "optional": "{label} (freiwillig)",
+          "loading": "Wird geladen…",
+          "chooseCampaign": "Kampagne wählen",
+          "noCampaign": "Keine Kampagne",
+          "noCampaigns": "Noch keine Kampagnen. Lege zuerst eine auf der Seite Kampagnen an."
+        },
+        "createCoupon": {
+          "codeHint": "3 bis 32 Buchstaben, Ziffern oder Bindestriche. Gäste geben ihn bei der Buchung ein.",
+          "unit": "Rabatt in Prozent oder Baht",
+          "readsAsBaht": "Über 100 mit % gilt als {amount}, wie im Gutschein-Editor.",
+          "lastDayHint": "Leer lassen für kein Ende."
+        },
+        "changeCoupon": {
+          "search": "Gutschein suchen",
+          "searchPlaceholder": "Code oder Kampagne, z. B. SONGKRAN",
+          "none": "Kein Gutschein passt.",
+          "action": "{code} ändern",
+          "pause": "Pausieren",
+          "resume": "Fortsetzen",
+          "extend": "Um {days} Tage verlängern",
+          "endToday": "Heute beenden",
+          "stayEnded": "Der Aufenthaltszeitraum ist vorbei, daher ist Verlängern aus.",
+          "noActions": "Hier gibt es an diesem Gutschein nichts zu ändern. Öffne ihn auf der Seite Gutscheine.",
+          "summary": "{value} · letzter Buchungstag {date}"
+        },
+        "adSpend": {
+          "amount": "Betrag (฿)",
+          "dates": "Zeitraum",
+          "ranges": {
+            "yesterday": "Gestern",
+            "last7": "Letzte 7 Tage",
+            "lastWeek": "Letzte Woche",
+            "thisMonth": "Dieser Monat",
+            "custom": "Eigene Daten"
+          },
+          "notePlaceholder": "z. B. Meta-Anzeigen"
+        },
+        "trackingLink": {
+          "namePlaceholder": "z. B. Instagram-Bio · Songkran",
+          "shortLink": "Kurzlink: {value} (die Karte zeigt den endgültigen)",
+          "shortLinkLater": "Der Kurzlink wird aus dem Namen gebildet.",
+          "chooseVilla": "Villa wählen",
+          "villaDraft": "{name} (nicht auf der Website)",
+          "villaHidden": "Diese Villa ist noch nicht auf der Website, daher wird der Link als Entwurf gespeichert.",
+          "noCoupon": "Kein Gutschein"
+        },
         "duplicateSku": {
           "searchLabel": "SKU oder Produktname",
           "searchPlaceholder": "z. B. ROB-019",
@@ -2270,9 +2340,6 @@
           "archived": "Archiviert",
           "archivedCannotKeep": "Eine archivierte Variante kann die SKU nicht behalten.",
           "more": "Weitere Varianten haben diese SKU. Eine Karte entfernt sie bei höchstens {max}; erstelle für den Rest eine weitere Karte."
-        },
-        "resumeEmail": {
-          "intro": "Das startet eingehende E-Mails neu, die nach der Wartung warten. Die nächste Karte zeigt, wie viele warten, und läuft nur, wenn der E-Mail-Eingang an und die Wartung aus ist."
         },
         "costMethod": {
           "intro": "Nur verwenden, wenn das Revenue Department die Änderung genehmigt hat. Ab dem Startdatum wird jeder Artikel im Bestand nach der neuen Methode bewertet. Bis dahin lässt es sich rückgängig machen; danach bleibt es.",
@@ -2293,17 +2360,37 @@
         "run": "Ausführen"
       },
       "rows": {
+        "unknown": "Einzelheit",
+        "inboundEmail": "E-Mail-Eingang",
+        "waitingEmails": "Wartende E-Mails",
+        "maintenance": "Wartung",
+        "resumedEmails": "Fortgesetzte E-Mails",
+        "couponCode": "Gutscheincode",
+        "discount": "Rabatt",
+        "appliesTo": "Gilt für",
+        "couponEnds": "Letzter Buchungstag",
+        "campaign": "Kampagne",
+        "couponStatus": "Gutscheinstatus",
+        "couponUsed": "Buchungen damit",
+        "adSpend": "Werbeausgaben",
+        "spendFrom": "Von",
+        "spendTo": "Bis",
+        "spendNote": "Notiz",
+        "spendEntry": "Ausgabeneintrag",
+        "linkName": "Linkname",
+        "shortLink": "Kurzlink",
+        "linkOpens": "Öffnet",
+        "villaPage": "Welche Villa",
+        "linkCoupon": "Vorgeschlagener Gutschein",
+        "linkStatus": "Linkstatus",
+        "whyDraft": "Warum ein Entwurf",
+        "campaignStatus": "Kampagnenstatus",
         "reason": "Grund",
         "skuKeptBy": "Behält die SKU",
         "variant": "Variante",
         "sku": "SKU-Code",
         "skusCleared": "Entfernte SKUs",
         "skusRestored": "Wiederhergestellte SKUs",
-        "unknown": "Einzelheit",
-        "inboundEmail": "E-Mail-Eingang",
-        "waitingEmails": "Wartende E-Mails",
-        "maintenance": "Wartung",
-        "resumedEmails": "Fortgesetzte E-Mails",
         "costMethod": "Bewertungsmethode",
         "startsOn": "Beginnt am",
         "approvalRef": "Genehmigungsnummer",
@@ -2331,6 +2418,25 @@
             "on": "Wartet auf Beginn",
             "off": "Storniert"
           }
+        },
+        "choice": {
+          "stays": "Villa-Aufenthalte",
+          "spa": "Spa-Anwendungen",
+          "both": "Aufenthalte und Spa",
+          "noEnd": "Kein Ende",
+          "none": "Keiner",
+          "draft": "Entwurf",
+          "active": "Aktiv",
+          "paused": "Pausiert",
+          "archived": "Archiviert",
+          "recorded": "Erfasst",
+          "deleted": "Gelöscht",
+          "bookingPage": "Buchungsseite",
+          "villaPage": "Eine Villenseite",
+          "spaMenu": "Spa-Menü",
+          "noPublishRight": "Dein Marketing-Zugang speichert nur Entwürfe",
+          "villaHidden": "Die Villa ist noch nicht auf der Website",
+          "ended": "Beendet"
         }
       },
       "badges": {
@@ -2350,7 +2456,10 @@
       "card": {
         "rows": {
           "from": "Von",
-          "to": "Zu"
+          "to": "Zu",
+          "copy": "{value} kopieren",
+          "copied": "Link kopiert",
+          "copyFailed": "Kopieren fehlgeschlagen. Markiere den Link und kopiere ihn von Hand."
         },
         "runsAsYou": "Läuft als Sie (Inhaber)",
         "runsAsOther": "Läuft als {name} (Inhaber)",
@@ -2406,17 +2515,18 @@
         "redo": "Stellt die Änderung wieder her, solange sich seitdem nichts geändert hat",
         "redoRecorded": "Das Wiederholen wird ebenfalls erfasst und lässt sich rückgängig machen",
         "putBackByRedo": "Rückgängig gemacht, dann durch Wiederholen wiederhergestellt",
-        "putBackByUndo": "Rückgängig gemacht, dann durch Rückgängigmachen wiederhergestellt"
+        "putBackByUndo": "Rückgängig gemacht, dann durch Rückgängigmachen wiederhergestellt",
+        "byTask": {
+          "create_coupon": "Rückgängig archiviert ihn (der Code bleibt vergeben) oder pausiert ihn, wenn er schon genutzt wurde",
+          "change_coupon": "Rückgängig stellt ihn wieder her, solange ihn niemand seitdem geändert hat",
+          "record_ad_spend": "Rückgängig löscht diesen Ausgabeneintrag",
+          "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet"
+        }
       },
       "irreversible": {
         "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
       },
       "reasons": {
-        "sku_conflict_changed": "Diese Varianten teilen sich die SKU nicht mehr. Suche sie erneut.",
-        "sku_taken": "Eine andere Variante hat diese SKU jetzt, daher kann sie nicht wiederhergestellt werden. Ändere eine davon von Hand.",
-        "sku_keeper_archived": "Die Variante, die die SKU behält, ist archiviert. Wähle eine aktive Variante, die sie behält.",
-        "sku_too_many_holders": "Zu viele Varianten teilen diese SKU, um sie sicher zu prüfen. Ändere sie im Bildschirm Produkte.",
-        "PRODUCT_SEARCH_NOT_READY": "Die Produktsuche wird noch vorbereitet. Versuche es später erneut.",
         "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
         "not_authorized": "Das können nur Inhaber.",
         "inbound_off": "Der E-Mail-Eingang ist ausgeschaltet.",
@@ -2440,6 +2550,39 @@
         "not_offered_to_ai": "Die KI kann diese Aufgabe nicht vorbereiten.",
         "invalid_reason": "Der Grund darf höchstens 500 Zeichen lang sein.",
         "not_authenticated": "Die Sitzung ist abgelaufen. Bitte erneut anmelden.",
+        "coupon_code_taken": "Dieser Gutscheincode ist vergeben. Wähle einen anderen Code.",
+        "invalid_coupon_code": "Verwende für den Code 3 bis 32 Buchstaben, Ziffern oder Bindestriche.",
+        "invalid_coupon_benefit": "Gib einen Rabatt ein: einen Prozentsatz von 1 bis 100 oder einen Betrag in Baht.",
+        "coupon_end_past": "Wähle einen letzten Buchungstag ab heute.",
+        "invalid_coupon_targets": "Wähle, wofür der Gutschein gilt.",
+        "invalid_date_range": "Prüfe die Daten: Das Ende muss am oder nach dem Beginn liegen.",
+        "campaign_not_found": "Diese Kampagne gibt es nicht mehr. Wähle eine andere Kampagne.",
+        "coupon_not_found": "Diesen Gutschein gibt es nicht mehr. Wähle einen anderen Gutschein.",
+        "link_not_found": "Diesen Link gibt es nicht mehr.",
+        "coupon_archived": "Archivierte Gutscheine lassen sich nicht ändern. Erstelle stattdessen einen neuen Gutschein.",
+        "coupon_not_live": "Dieser Gutschein ist nicht aktiv, es gibt also nichts zu pausieren.",
+        "coupon_not_paused": "Dieser Gutschein ist nicht pausiert, es gibt also nichts fortzusetzen.",
+        "coupon_changed": "Jemand hat diesen Gutschein gerade geändert. Prüfe ihn und versuche es erneut.",
+        "coupon_no_end": "Dieser Gutschein hat keinen letzten Buchungstag zum Verlängern.",
+        "coupon_stay_ended": "Sein Aufenthaltszeitraum ist vorbei, weitere Buchungstage würden nichts verkaufen. Erstelle stattdessen einen neuen Gutschein.",
+        "coupon_not_started": "Dieser Gutschein hat noch nicht begonnen und kann daher nicht heute enden.",
+        "coupon_already_ended": "Dieser Gutschein ist bereits abgelaufen.",
+        "invalid_spend": "Prüfe Betrag und Daten: ein positiver Betrag, vom ersten bis zum letzten Tag.",
+        "link_opened": "Jemand hat diesen Link schon geöffnet, er bleibt also aktiv. Pausiere oder archiviere ihn stattdessen.",
+        "link_stays_live": "Dieser Link kann nicht zum Entwurf zurück. Pausiere oder archiviere ihn stattdessen.",
+        "slug_taken": "Alle Kurzlinks aus diesem Namen sind vergeben. Verwende einen anderen Namen.",
+        "villa_not_public": "Diese Villa ist noch nicht auf der Website, ihr Link kann daher nur ein Entwurf sein.",
+        "property_not_found": "Diese Villa wurde nicht gefunden. Wähle eine Villa aus der Liste.",
+        "invalid_transition": "Diese Änderung ist im aktuellen Status nicht möglich.",
+        "stale_link": "Jemand hat diesen Link gerade geändert. Prüfe ihn und versuche es erneut.",
+        "window_closed": "Die Zeit zum Rückgängigmachen ist abgelaufen.",
+        "campaign_archived": "Diese Kampagne ist archiviert. Wähle eine Kampagne, die nicht archiviert ist.",
+        "link_archived": "Archivierte Links lassen sich nicht ändern. Erstelle stattdessen einen neuen Link.",
+        "sku_conflict_changed": "Diese Varianten teilen sich die SKU nicht mehr. Suche sie erneut.",
+        "sku_taken": "Eine andere Variante hat diese SKU jetzt, daher kann sie nicht wiederhergestellt werden. Ändere eine davon von Hand.",
+        "sku_keeper_archived": "Die Variante, die die SKU behält, ist archiviert. Wähle eine aktive Variante, die sie behält.",
+        "sku_too_many_holders": "Zu viele Varianten teilen diese SKU, um sie sicher zu prüfen. Ändere sie im Bildschirm Produkte.",
+        "PRODUCT_SEARCH_NOT_READY": "Die Produktsuche wird noch vorbereitet. Versuche es später erneut.",
         "valuation_not_started": "Die Bestandsbewertung hat noch nicht begonnen, daher gibt es noch keine Methode zu ändern.",
         "cost_start_passed": "Dieser Monat hat bereits begonnen. Wählen Sie einen späteren Monat.",
         "cost_start_not_month_start": "Eine neue Bewertungsmethode beginnt am 1. eines Monats.",

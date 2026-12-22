@@ -1,6 +1,7 @@
 import { AnswerEvidenceReview } from "./ChatQualityPanel";
 import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
+import { InsertedNote, InsertFlash, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
 import { adminReplyCounterText, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { buildContactEmailDraftHref } from "@/lib/contact-links";
 import Link from "@/platform/link";
@@ -274,6 +275,8 @@ export function AdminSessionDetail({
   const nearBottomRef = useRef(true);
   const lastLoadRequestCountRef = useRef<number | null>(null);
   const smsGuard = useSmsComposerGuard(selectedSession, replyDraft);
+  const replyInputRef = useRef<HTMLTextAreaElement>(null);
+  const replyInsert = useReplyInsert({ inputRef: replyInputRef, draft: replyDraft, onDraftChange: onReplyDraftChange, max: MAX_ADMIN_REPLY_LENGTH });
 
   const requestOlderMessages = useCallback(() => {
     const node = transcriptScrollRef.current;
@@ -557,27 +560,39 @@ export function AdminSessionDetail({
             <label className="sr-only" htmlFor={replyInputId}>
               Reply via {sourceLabel(session.channel)}
             </label>
-            <div className="flex items-end gap-2">
-              <ChatInput
-                id={replyInputId}
-                aria-label="Type an admin reply"
-                aria-describedby={replyHintId}
-                // A 3:1 field edge and a solid focus ring, 44px tall at every size.
-                className="min-h-11 border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11"
-                value={replyDraft}
-                onChange={(event) => onReplyDraftChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  } else if (event.key === "Escape") {
-                    event.currentTarget.blur();
-                  }
-                }}
-                maxLength={MAX_ADMIN_REPLY_LENGTH}
+            {/* One row; with very large text the reply box takes its own line rather than squeeze. */}
+            <div className="flex flex-wrap items-end gap-2">
+              <ReplyInsertMenu
+                channel={session.channel}
                 disabled={replyPending || loadingTranscript || !replyWindow}
-                placeholder={`Reply on ${sourceLabel(session.channel)}…`}
+                finalFocus={replyInputRef}
+                onInsert={replyInsert.insert}
               />
+              {/* The reply box, with a gold edge that fades once after Insert adds something. */}
+              <div className="relative flex min-w-0 flex-[1_1_8rem]">
+                <ChatInput
+                  ref={replyInputRef}
+                  id={replyInputId}
+                  aria-label="Type an admin reply"
+                  aria-describedby={replyHintId}
+                  // A 3:1 field edge and a solid focus ring, 44px tall at every size.
+                  className="min-h-11 border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11"
+                  value={replyDraft}
+                  onChange={(event) => onReplyDraftChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    } else if (event.key === "Escape") {
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  maxLength={MAX_ADMIN_REPLY_LENGTH}
+                  disabled={replyPending || loadingTranscript || !replyWindow}
+                  placeholder={`Reply on ${sourceLabel(session.channel)}…`}
+                />
+                <InsertFlash flash={replyInsert.flash} className="max-md:rounded-xl md:rounded-lg" />
+              </div>
               <Button
                 type="submit"
                 className="min-h-11 max-md:rounded-xl disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
@@ -592,6 +607,7 @@ export function AdminSessionDetail({
                 Send
               </Button>
             </div>
+            <InsertedNote note={replyInsert.note} />
             <div id={replyHintId}>
               {session.channel === "email" && (
                 <p className="mt-2 text-xs text-muted-foreground">

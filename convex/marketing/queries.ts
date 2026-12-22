@@ -1,7 +1,7 @@
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { marketingTables } from './tables';
 import { ConvexError, v } from 'convex/values';
-import type { Doc } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { marketingQuery } from '../auth/model';
 import { readBudget, ReadBudgetExceeded } from '../lib/readBudget';
 import { canReadMarketingPersonalData } from '../shared/marketingPrivacy';
@@ -9,7 +9,7 @@ import { activeServiceById, serviceQuery } from '../services/model';
 import { type OfferResult } from '../shared/offers';
 import { formatReceiptNumber, orderTitle } from '../shared/orderMath';
 import { CAMPAIGN_PAGE_SIZE, type CampaignRow, type CouponDetail, type CouponRow, type LinkRow, type RedemptionRow, type SlugCheck } from '../shared/marketingTypes';
-import { campaignStatus, couponRules, currentRules, enrichCoupon, enrichLink, getOrThrow, publishStatus, quote, quoteArgs, slugCheck, validatedCouponCode, validateRuleProperties, validateRules } from './catalogModel';
+import { campaignStatus, couponRules, currentRules, enrichCoupon, enrichLink, getOrThrow, linkRow, publishStatus, quote, quoteArgs, slugCheck, validatedCouponCode, validateRuleProperties, validateRules } from './catalogModel';
 import { listBranchesForAccess } from '../branches/model';
 import { requireEditableDraft } from './accessPolicy';
 import { refuse } from '../shared/refuse';
@@ -102,15 +102,42 @@ export const listCampaignOptions = marketingQuery({
 
 export const listLinks = marketingQuery({
   permission: 'view',
-	args: { campaignId: v.optional(v.id('marketingCampaigns')), status: v.optional(publishStatus) },
+	args: { campaignId: v.optional(v.id('marketingCampaigns')), status: v.optional(publishStatus), withCoupon: v.optional(v.literal(true)) },
 	handler: async (ctx, args): Promise<LinkRow[]> => {
-		const links = args.campaignId
+		const rawLinks = args.campaignId
 			? await ctx.db.query('marketingLinks').withIndex('by_campaign', q => {
 				const index = q.eq('campaignId', args.campaignId!);
 				return args.status ? index.eq('status', args.status) : index;
 			}).take(500)
-			: await ctx.db.query('marketingLinks').withIndex('by_status', q => args.status ? q.eq('status', args.status) : q).take(500);
-		return Promise.all(links.map(link => enrichLink(ctx, link)));
+			: args.withCoupon
+				// Status is filtered after the 500-row cap when no campaign is given (no caller combines both today).
+				? await ctx.db.query('marketingLinks').withIndex('by_couponId', q => q.gt('couponId', undefined)).take(500)
+				: await ctx.db.query('marketingLinks').withIndex('by_status', q => args.status ? q.eq('status', args.status) : q).take(500);
+		const links = rawLinks.filter(link =>
+			(!args.withCoupon || link.couponId !== undefined) && (!args.status || link.status === args.status));
+		// Share one lookup per campaign and coupon across all rows in the response.
+		const campaigns = new Map<Id<'marketingCampaigns'>, Promise<Doc<'marketingCampaigns'> | null>>();
+		const coupons = new Map<Id<'coupons'>, Promise<Doc<'coupons'> | null>>();
+		const getCampaign = (id: Id<'marketingCampaigns'>) => {
+			let pending = campaigns.get(id);
+			if (!pending) {
+				pending = ctx.db.get(id);
+				campaigns.set(id, pending);
+			}
+			return pending;
+		};
+		const getCoupon = (id: Id<'coupons'>) => {
+			let pending = coupons.get(id);
+			if (!pending) {
+				pending = ctx.db.get(id);
+				coupons.set(id, pending);
+			}
+			return pending;
+		};
+		return Promise.all(links.map(async link => {
+			const [campaign, coupon] = await Promise.all([getCampaign(link.campaignId), link.couponId ? getCoupon(link.couponId) : null]);
+			return linkRow(link, campaign, coupon);
+		}));
 	}
 });
 

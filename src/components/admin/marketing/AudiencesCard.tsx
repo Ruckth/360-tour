@@ -3,7 +3,11 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { CHANNEL_LABELS, CONSENT_CHANNELS } from "convex/shared/customerConsent";
 import { useId } from "react";
+import { canOpenCustomers } from "@/components/admin/admin-access";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { chasePath } from "@/components/admin/customers/customer-chase";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import Link from "@/platform/link";
 import { staffDateTime } from "@/shared/format/dates";
 
 type Audiences = NonNullable<FunctionReturnType<typeof api.pos.customerOutreach.audiences>>;
@@ -32,11 +36,16 @@ export function AudiencesCard() {
 
 export function AudiencesView({ data }: { data: Audiences | null | undefined }) {
   const headingId = useId();
+  // To chase is a Customers page: the link only for those who can open it.
+  const chase = canOpenCustomers(useStaffAccess());
   return (
     <section aria-labelledby={headingId} className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4 sm:p-6">
       <div className="grid gap-1">
         <h2 id={headingId} className="text-lg font-semibold">Audiences</h2>
-        <p className="text-sm text-muted-foreground">Guests who agreed to marketing on each channel. Counts only; staff contact guests from Customers › To chase. Nothing is sent automatically.</p>
+        <p className="text-sm text-muted-foreground">
+          Guests who agreed to marketing on each channel. Counts only; contact them from{" "}
+          {chase ? <Link href={chasePath("outreach")} className="font-medium text-foreground underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Customers › To chase</Link> : "Customers › To chase"}. Nothing is sent automatically.
+        </p>
       </div>
       {data === undefined ? <SkeletonRows label="Loading audiences" rows={3} />
         : data === null ? <p className="text-sm text-muted-foreground">Counts appear after the first nightly run.</p>

@@ -39,7 +39,8 @@ import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
-import { BookingMarketingSource } from "./BookingMarketingSource";
+import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSource";
+import { hasTrackedLink } from "convex/shared/heardFrom";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { bookingEditPrice, reviewedPrice, type BookingEditQuoteState } from "./booking-edit-price";
 import { bookingPromotion } from "@/lib/booking/coupon";
@@ -436,7 +437,8 @@ function BookingDetails({
         </Detail>
         <Detail label="Source">
           {sourceLabel(booking.source)}
-          <BookingMarketingSource attribution={booking.marketingAttribution} />
+          <BookingMarketingSource attribution={booking.marketingAttribution} resultsLink={staffAccess.capabilities.marketing} />
+          {hasTrackedLink(booking) ? null : <BookingHeardFrom bookingId={booking._id} heardFrom={booking.heardFrom} />}
         </Detail>
         <Detail label="Created">
           {staffDateTime(booking.createdAt)}

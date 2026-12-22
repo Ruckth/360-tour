@@ -9,6 +9,7 @@ import { resortTodayIso } from '../../shared/time';
 import { normalizeCouponCode } from '../../shared/offers';
 import { cleanPriceOverride, priceOverrideInput, queueBookingEmails } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { heardFromValidator } from '../../shared/heardFrom';
 
 /**
  * Manual / phone booking entered by the host. Pending ones are exempt from the 24h expiry.
@@ -32,13 +33,15 @@ export const createBooking = adminMutation({
 		archivedVillaReason: v.optional(v.string()),
 		priceOverride: v.optional(priceOverrideInput),
 		/** Release 2: optional coupon, same rules and errors as the public create. */
-		couponCode: v.optional(v.string())
+		couponCode: v.optional(v.string()),
+		/** Optional: how the guest said they heard of us (shared/heardFrom). */
+		heardFrom: v.optional(heardFromValidator)
 	},
 	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, ...args }) => {
 		const admin = ctx.admin;
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
-		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : [])]);
+		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : [])]);
 		if (key) {
 			const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
 			if (previous) {

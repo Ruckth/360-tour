@@ -12,6 +12,7 @@ import { useDebounced } from "./admin-bulk";
 import { guestLabel } from "./labels";
 import { canOpenResortDesk } from "./admin-access";
 import { useStaffAccess } from "./staff-access";
+import { canDraftMarketing, MarketingSearchActions, MarketingSearchResults } from "./share/MarketingSearchResults";
 
 const SHOWN = 5;
 
@@ -21,7 +22,8 @@ function stayHref(bookingId: string): AppHref {
 }
 
 /**
- * Stays, chats and appointments matching admin Search. Each source uses the destination
+ * Stays, chats, appointments and marketing records matching admin Search, plus "New coupon" and
+ * "New link" for people who can make them. Each source uses the destination
  * domain’s own bounded search and server authorization, and runs only
  * when this person's capabilities open that page. A result is shown only for the text it was
  * fetched for, so a slower earlier response never replaces newer results.
@@ -31,6 +33,7 @@ export function AdminRecordSearch({ query, onOpen }: { query: string; onOpen: ()
   const canOpenHotel = canOpenResortDesk(access, "bookings");
   const canOpenChats = canOpenResortDesk(access, "chats");
   const canOpenSpa = access.capabilities.services;
+  const canOpenMarketing = access.capabilities.marketing;
   const text = useDebounced(query.trim(), 300);
   const ready = text.length >= 2 && text.length <= 100 && text === query.trim();
   if (!ready) return null;
@@ -39,6 +42,8 @@ export function AdminRecordSearch({ query, onOpen }: { query: string; onOpen: ()
       {canOpenHotel && <SearchSource key={`stays:${text}`} label="Stays"><StayResults text={text} onOpen={onOpen} /></SearchSource>}
       {canOpenChats && <SearchSource key={`chats:${text}`} label="Chats"><ChatResults text={text} onOpen={onOpen} /></SearchSource>}
       {canOpenSpa && <SearchSource key={`appointments:${text}`} label="Appointments"><AppointmentResults text={text} onOpen={onOpen} /></SearchSource>}
+      {canOpenMarketing && <SearchSource key={`marketing:${text}`} label="Marketing"><MarketingSearchResults text={text} onOpen={onOpen} /></SearchSource>}
+      {canDraftMarketing(access) && <MarketingSearchActions text={text} onOpen={onOpen} />}
     </div>
   );
 }

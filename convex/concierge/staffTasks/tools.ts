@@ -3,7 +3,9 @@ import { MAX_CHOICE_CHARS, MAX_CHOICES } from '../../shared/staffAssistant';
 import type { StaffTaskOp } from '../../shared/staffTasks';
 import type { ToolDef } from '../llm';
 import { TASKS, tasksFor, type AnyStaffTask } from './registry';
-import type { ToolParameters } from './task';
+import { writeToolName, type ToolParameters } from './task';
+
+export { writeToolName };
 
 /**
  * The Ask AI chat's tools, generated from the task registry for one person. The AI gets:
@@ -39,10 +41,6 @@ export type AssistantToolset = { defs: ToolDef[]; byName: ReadonlyMap<string, As
 /** The tasks the AI may prepare for this person: their own capability, offered to the AI, and no outside-world effect. */
 export function aiTasksFor(actor: Pick<StaffActor, 'capabilities' | 'role'>, tasks: readonly AnyStaffTask[] = TASKS): AnyStaffTask[] {
   return tasksFor(actor, tasks).filter(task => task.offeredToAi && !task.annotations.openWorldHint);
-}
-
-export function writeToolName(task: Pick<ToolTask, 'op' | 'kind'>): string {
-  return `${task.op}_${task.kind}`;
 }
 
 export function toolTask(task: AnyStaffTask): ToolTask {
@@ -116,7 +114,11 @@ export function buildToolset(tasks: readonly ToolTask[]): AssistantToolset {
   };
   for (const task of tasks) {
     for (const tool of task.readTools) {
-      add({ type: 'function', function: { name: tool.name, description: `${tool.description} Read only.`, parameters: tool.toolParameters } }, { type: 'read', kind: task.kind, name: tool.name });
+      const def: ToolDef = { type: 'function', function: { name: tool.name, description: `${tool.description} Read only.`, parameters: tool.toolParameters } };
+      // Tasks may share one read tool (the marketing tasks' find_campaigns): the same definition is listed once.
+      const listed = byName.get(tool.name)?.type === 'read' ? defs.find(other => other.function.name === tool.name) : undefined;
+      if (listed && JSON.stringify(listed) === JSON.stringify(def)) continue;
+      add(def, { type: 'read', kind: task.kind, name: tool.name });
     }
     add({ type: 'function', function: { name: writeToolName(task), description: writeDescription(task), parameters: task.toolParameters } }, { type: 'write', kind: task.kind });
   }

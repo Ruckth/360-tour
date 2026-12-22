@@ -130,3 +130,8 @@ export function defineStaffTask<Fields extends PropertyValidators, Expect extend
 export function canRunTask(task: Pick<AnyStaffTask, 'capability' | 'ownerOnly'>, actor: Pick<StaffActor, 'capabilities' | 'role'>) {
   return actor.capabilities[task.capability] && (!task.ownerOnly || actor.role === 'owner');
 }
+
+/** The write tool the AI prepares a task's card with: `<op>_<kind>`. Here, not in tools.ts, so a task's description can name another task's tool. */
+export function writeToolName(task: { op: StaffTaskOp; kind: string }): string {
+  return `${task.op}_${task.kind}`;
+}

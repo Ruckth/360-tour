@@ -34,7 +34,7 @@ export type MarketingActions = {
   saveCampaign: (args: SaveCampaignArgs) => Promise<Id<"marketingCampaigns">>;
   setCampaignStatus: (args: FunctionArgs<typeof api.marketing.commands.setCampaignStatus.setCampaignStatus>) => Promise<FunctionReturnType<typeof api.marketing.commands.setCampaignStatus.setCampaignStatus>>;
   saveLink: (args: SaveLinkArgs) => Promise<Id<"marketingLinks">>;
-  setLinkStatus: (args: { linkId: Id<"marketingLinks">; status: LinkStatus }) => Promise<null>;
+  setLinkStatus: (args: { linkId: Id<"marketingLinks">; status: LinkStatus; expectedStatus?: LinkStatus }) => Promise<null>;
   saveCoupon: (args: SaveCouponArgs) => Promise<{ couponId: Id<"coupons">; version: number }>;
   setCouponStatus: (args: { couponId: Id<"coupons">; status: CouponStatus }) => Promise<null>;
   /** One-off checks, not subscriptions: the views debounce them and drop stale answers. */

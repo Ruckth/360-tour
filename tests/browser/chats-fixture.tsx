@@ -10,12 +10,19 @@ import { registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import { enableLiveNavigation } from "./navigation-mock";
+import { byRole, bySelector, playScenario, press, typeText, waitFor } from "./scenario-play";
 import "@/app.css";
 
 /*
  * Three guests wait in "Needs you" (newest first: Anna on the web, Somchai on LINE, Kenji on
  * WhatsApp) and Marta's Instagram chat is In progress with a follow-up. Every mutation the page
  * sends is appended to window.fixtureCalls as [name, args].
+ * Marketing where staff are (?scenario=, add &session=chat-ploy on phones): Ploy asks on LINE for an
+ * April promotion, with SONGKRAN15 and three more coupons, published links and the review link saved.
+ *   scenario=reply-insert-menu       the reply box's Insert menu open on Coupon…
+ *   scenario=reply-coupon-inserted   SONGKRAN15 and its link added to the reply, "Added" showing
+ *   scenario=reply-link-menu         Insert › Tracked link… with this chat's LINE links first
+ *   scenario=reply-taps              the same data with nothing played, for specs that tap for real
  */
 enableLiveNavigation();
 const now = Date.now();
@@ -113,6 +120,24 @@ const sessions: Row[] = [
   }),
 ];
 
+const scenario = new URLSearchParams(location.search).get("scenario");
+if (scenario?.startsWith("reply-")) {
+  sessions.unshift(row({
+    _id: "chat-ploy" as Id<"conversations">,
+    channel: "line",
+    visitorName: "Ploy Srisuk",
+    channelRecipientId: "U2b7c0e5d9f1a4c8e9b3d6f0a1c2e4b6d",
+    propertyName: "Garden Villa",
+    needsReply: true,
+    inboxState: "needs_staff",
+    inboxReason: "handoff",
+    messages: messages(
+      ["user", "Hi! We're two adults, three nights in mid April.", 4],
+      ["user", "Any promotion for April?", 2],
+    ),
+  }));
+}
+
 // ?layout (layout suite): long names, emails, villa names and Thai text, and two more waiting guests.
 if (layoutMode) {
   Object.assign(sessions[0]!, { visitorName: LONG.name, visitorEmail: LONG.email, propertyName: LONG.property, currentPath: `/villas/${LONG.token}` });
@@ -167,6 +192,32 @@ function stable<A>(name: string, compute: (args: A) => unknown) {
     if (!cache.has(key)) cache.set(key, compute(args));
     return cache.get(key);
   };
+}
+
+// What the reply box's Insert menu offers in the scenarios: coupons a guest can use today (two with a
+// live link) and published links, LINE ones first for Ploy.
+const shareables = {
+  coupons: [
+    { _id: "fxcpn000001", code: "SONGKRAN15", benefit: { kind: "percent", percent: 1500 }, bookTo: "2027-04-16", linkSlug: "songkran" },
+    { _id: "fxcpn000002", code: "WELCOME500", benefit: { kind: "fixed", amount: 50_000 }, linkSlug: null },
+    { _id: "fxcpn000003", code: "SPAWEEK20", benefit: { kind: "percent", percent: 2000 }, bookTo: "2027-04-30", linkSlug: "spa-week" },
+    { _id: "fxcpn000004", code: "LONGSTAY10", benefit: { kind: "percent", percent: 1000 }, linkSlug: null },
+  ],
+  links: [
+    { _id: "fxlnk000001", slug: "ig-bio", name: "Instagram bio", campaignName: "Instagram bio", source: "instagram", couponCode: null },
+    { _id: "fxlnk000002", slug: "songkran", name: "Songkran LINE post", campaignName: "Songkran spa week", source: "line", couponCode: "SONGKRAN15" },
+    { _id: "fxlnk000003", slug: "fb-april", name: "April villa carousel", campaignName: "April Facebook ads", source: "facebook", couponCode: null },
+    { _id: "fxlnk000004", slug: "line-menu", name: "LINE rich menu", campaignName: "LINE OA", source: "line", couponCode: null },
+    { _id: "fxlnk000005", slug: "spa-week", name: "Spa week poster", campaignName: "Songkran spa week", source: "print", couponCode: "SPAWEEK20" },
+  ],
+};
+if (scenario?.startsWith("reply-")) {
+  registerFixtureFunctions({
+    queries: {
+      "marketing/touchpoints:shareables": () => shareables,
+      "settings/googleReviews:reviewRequestLink": () => "https://g.page/r/CaUrAlIsCoVe/review",
+    },
+  });
 }
 
 registerFixtureFunctions({
@@ -281,3 +332,26 @@ createRoot(document.getElementById("root")!).render(
     </TooltipProvider>
   </ConfirmProvider>,
 );
+
+// Open the reply box's Insert menu once Ploy's chat and its transcript are on screen.
+const openInsert = async () => {
+  const trigger = await waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="reply-insert"]');
+    return button && !button.disabled ? button : null;
+  });
+  press(trigger);
+};
+if (scenario === "reply-insert-menu") playScenario([openInsert, async () => press(await waitFor(byRole("menuitem", "Coupon…")), "touch")]);
+if (scenario === "reply-link-menu") playScenario([openInsert, async () => press(await waitFor(byRole("menuitem", "Tracked link…")), "touch")]);
+if (scenario === "reply-coupon-inserted") {
+  playScenario([
+    async () => {
+      // Staff had started the reply; the coupon goes after it.
+      const box = await waitFor(bySelector<HTMLTextAreaElement>("#admin-reply-desktop, #admin-reply-mobile"));
+      typeText(box, "Yes! Book by 16 April with this code for 15% off:");
+    },
+    openInsert,
+    async () => press(await waitFor(byRole("menuitem", "Coupon…")), "touch"),
+    async () => press(await waitFor(byRole("menuitem", "SONGKRAN15"))),
+  ]);
+}

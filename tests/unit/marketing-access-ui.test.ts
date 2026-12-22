@@ -18,13 +18,13 @@ import { SpendDialog } from "@/components/admin/marketing/SpendDialog";
 import { MarketingSectionNav } from "@/components/admin/marketing/MarketingSectionNav";
 import type { CampaignRow, CouponDetail, LinkRow, MarketingActions } from "@/components/admin/marketing/types";
 
-const mocked = vi.hoisted(() => ({ auth: { isLoading: false, isAuthenticated: true }, access: undefined as MarketingAccess | undefined, grants: [] as unknown[], mutate: vi.fn(), query: vi.fn(), childMount: vi.fn(), childUnmount: vi.fn(), routerPush: vi.fn() }));
+const mocked = vi.hoisted(() => ({ auth: { isLoading: false, isAuthenticated: true }, access: undefined as MarketingAccess | undefined, grants: [] as unknown[], decisions: undefined as { count: number; more: boolean } | undefined, mutate: vi.fn(), query: vi.fn(), childMount: vi.fn(), childUnmount: vi.fn(), routerPush: vi.fn() }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => mocked.auth,
   useMutation: () => mocked.mutate,
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref); mocked.query(name, args);
-    return args === "skip" ? undefined : name === "marketing/access:current" ? mocked.access : name === "marketing/access:listGrants" ? mocked.grants : undefined;
+    return args === "skip" ? undefined : name === "marketing/access:current" ? mocked.access : name === "marketing/access:listGrants" ? mocked.grants : name === "marketing/affiliateOverview:needsDecision" ? mocked.decisions : undefined;
   },
 }));
 vi.mock("@clerk/tanstack-react-start", () => ({ SignOutButton: ({ children }: { children: ReactNode }) => children, SignInButton: ({ children }: { children: ReactNode }) => children }));
@@ -38,7 +38,7 @@ const render = async (node: ReactNode, role?: MarketingRole) => act(async () => 
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent?.trim() === text);
 const click = async (node: HTMLElement | undefined) => { expect(node).toBeDefined(); await act(async () => node!.click()); };
 const type = async (node: HTMLInputElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(node, value); node.dispatchEvent(new Event("input", { bubbles: true })); });
-beforeEach(() => { mocked.auth = { isLoading: false, isAuthenticated: true }; mocked.access = undefined; mocked.grants = []; mocked.query.mockClear(); mocked.routerPush.mockClear(); mocked.mutate.mockReset().mockResolvedValue(null); mocked.childMount.mockClear(); mocked.childUnmount.mockClear(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+beforeEach(() => { mocked.auth = { isLoading: false, isAuthenticated: true }; mocked.access = undefined; mocked.grants = []; mocked.decisions = undefined; mocked.query.mockClear(); mocked.routerPush.mockClear(); mocked.mutate.mockReset().mockResolvedValue(null); mocked.childMount.mockClear(); mocked.childUnmount.mockClear(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 function ProtectedChild() {
   const current = useMarketingAccess();
@@ -96,6 +96,27 @@ it.each(["manager", "admin"] as const)("links no Access page for %s: Marketing r
   expect(document.querySelector('a[href="/admin/marketing/access"]')).toBeNull(); expect(document.querySelector('a[href="/admin/marketing/affiliates"]')).not.toBeNull(); expect(mocked.query.mock.calls.some(call => call[0] === "marketing/access:listGrants")).toBe(false);
 });
 
+it.each([
+  { role: "finance", badge: true },
+  { role: "admin", badge: true },
+  { role: "manager", badge: false },
+  { role: "viewer", badge: false },
+] as const)("counts referrals to decide on Affiliates and opens Review for $role (badge: $badge)", async ({ role, badge }) => {
+  mocked.decisions = { count: 3, more: false };
+  await render(createElement(MarketingSectionNav, null, null), role);
+  const review = document.querySelector<HTMLAnchorElement>('a[href="/admin/marketing/affiliates?tab=review"]');
+  expect(!!review).toBe(badge);
+  expect(!!document.querySelector('a[href="/admin/marketing/affiliates"]')).toBe(!badge);
+  if (badge) { expect(review!.querySelector('[data-slot="count-badge"]')?.getAttribute("data-count")).toBe("3"); expect(review!.textContent).toContain("3 to decide"); }
+  else expect(mocked.query).toHaveBeenCalledWith("marketing/affiliateOverview:needsDecision", "skip");
+  mocked.decisions = { count: 99, more: true };
+  await render(createElement(MarketingSectionNav, null, null), role);
+  if (badge) expect(document.querySelector('[data-slot="count-badge"]')?.getAttribute("data-count")).toBe("99+");
+  mocked.decisions = { count: 0, more: false };
+  await render(createElement(MarketingSectionNav, null, null), role);
+  expect(document.querySelector('a[href="/admin/marketing/affiliates"]')).not.toBeNull();
+});
+
 
 it.each([
   { role: "marketer", status: "draft", editable: true },
@@ -142,7 +163,10 @@ it("copies a partner alias as an explicit ordinary draft for marketers", async (
   const checkSlug = vi.fn<MarketingActions["checkSlug"]>().mockResolvedValue({ ok: true, slug: "anna-copy" });
   await render(createElement(LinkEditor, { preset: { from: partnerLink }, links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", today: "2026-11-09", campaignsHref: unsafeHref("/c"), actions: { saveLink, checkSlug }, onDone() {}, onCancel() {}, onDuplicate() {} }), "marketer");
   expect(document.body.textContent).toContain("partner association is not copied");
+  // A marketer can't publish: the form offers Save draft only, and the slug sits under More.
+  expect(button("Create & copy")).toBeUndefined();
+  await click(button("Edit"));
   await type(document.querySelector<HTMLInputElement>('input[placeholder="f2"]')!, "anna-copy");
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
-  await click(button("Create link")); expect(saveLink).toHaveBeenCalledOnce(); expect(saveLink.mock.calls[0][0]).not.toHaveProperty("affiliateId");
+  await click(button("Save draft")); expect(saveLink).toHaveBeenCalledOnce(); expect(saveLink.mock.calls[0][0]).not.toHaveProperty("affiliateId"); expect(saveLink.mock.calls[0][0]).not.toHaveProperty("publish");
 });

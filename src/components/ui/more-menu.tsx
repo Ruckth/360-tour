@@ -1,7 +1,8 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check, MoreHorizontal } from "lucide-react";
-import { useCallback, useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { useDialogContainer } from "@/components/ui/use-dialog-container";
 import { cn } from "@/lib/utils";
 
 export type MoreMenuItem = {
@@ -35,11 +36,7 @@ const itemClass =
 export function MoreMenu({ items, buttonRef, label = "More actions", disabled = false, align = "end", className }: MoreMenuProps) {
   // Inside a dialog or sheet the menu renders in it, so the dialog's focus trap and outside-click
   // handling treat it as part of the dialog.
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const triggerRef = useCallback((button: HTMLButtonElement | null) => {
-    if (buttonRef) buttonRef.current = button;
-    setContainer(button?.closest<HTMLElement>('[role="dialog"]') ?? null);
-  }, [buttonRef]);
+  const { container, ref: triggerRef } = useDialogContainer(buttonRef);
   const visible = items.filter((item) => !item.hidden);
   if (visible.length === 0) return null;
   const regular = visible.filter((item) => !item.destructive);

@@ -130,8 +130,7 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     await page.getByRole('link', { name: /without an identified attendee/ }).click();
     await page.getByRole('button', { name: 'Identify customer' }).click();
     await page.getByLabel('Find customer').fill(name);
-    await page.getByRole('combobox', { name: 'Matching profiles', exact: true }).click();
-    await page.getByRole('option', { name: name, exact: true }).click();
+    await page.getByRole('radiogroup').getByRole('radio', { name }).check();
     await page.getByRole('button', { name: 'Confirm customer' }).last().click();
     await expect(page.getByText('No records match the selected rules and search.')).toBeVisible();
     await page.getByRole('link', { name: 'Profitability overview' }).click();

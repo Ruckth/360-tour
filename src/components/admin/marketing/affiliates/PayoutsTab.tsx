@@ -220,11 +220,12 @@ function RunView({ run, periods, unpaidEarlier, withholdingEnabled, onPeriod, no
       <StatementsTable run={run} withholdingEnabled={withholdingEnabled} refs={refs} onRef={(id, ref) => setRefs((now) => ({ ...now, [id]: ref }))} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid min-w-0 flex-1 basis-60 gap-1 text-xs text-muted-foreground">
-          <p>
-            {run.paid
-              ? `Marked paid by ${run.paidByEmail ?? "—"} · ${run.paidAt ? formatDateTime(run.paidAt) : ""}.${run.totals.certificates ? ` ${run.totals.certificates} ${run.totals.certificates === 1 ? "partner gets" : "partners get"} a 50 ทวิ in their portal.` : ""}`
-              : `This doesn't move money. Transfer each amount in your bank, then mark it paid here.${withholdingEnabled ? " Withholding follows the payee type in Settings; your accountant confirms the rates." : ""}`}
-          </p>
+          {/* Unpaid, the header already says it: transfer in your bank, then mark it here. */}
+          {run.paid ? (
+            <p>
+              {`Marked paid by ${run.paidByEmail ?? "—"} · ${run.paidAt ? formatDateTime(run.paidAt) : ""}.${run.totals.certificates ? ` ${run.totals.certificates} ${run.totals.certificates === 1 ? "partner gets" : "partners get"} a 50 ทวิ in their portal.` : ""}`}
+            </p>
+          ) : null}
           {!run.paid && run.paidAt ? (
             <p className="flex flex-wrap items-center gap-2">
               <span>Last marked paid by {run.paidByEmail ?? "—"} · {formatDateTime(run.paidAt)}</span>

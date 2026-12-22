@@ -64,6 +64,7 @@ export function CopyButton({
   className,
   variant = "ghost",
   size,
+  status,
 }: {
   text: string;
   /** Accessible name, e.g. "Copy book.auralis.example/f1". */
@@ -72,6 +73,8 @@ export function CopyButton({
   className?: string;
   variant?: "ghost" | "outline";
   size?: "sm" | "default" | "icon";
+  /** What screen readers hear after a copy, for a translated page; the Marketing screens' own words by default. */
+  status?: { copied: string; failed: string };
 }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<number | undefined>(undefined);
@@ -100,7 +103,7 @@ export function CopyButton({
         {showLabel ? (state === "copied" ? "Copied" : "Copy") : null}
       </Button>
       <span role="status" className="sr-only">
-        {state === "copied" ? "Link copied" : state === "failed" ? "Couldn’t copy. Select the link and copy it by hand." : ""}
+        {state === "copied" ? (status?.copied ?? "Link copied") : state === "failed" ? (status?.failed ?? "Couldn’t copy. Select the link and copy it by hand.") : ""}
       </span>
     </>
   );
@@ -461,7 +464,7 @@ export function RowMenu({ label, actions, className }: { label: string; actions:
           <MoreHorizontal aria-hidden className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-52 p-1">
+      <PopoverContent align="end" className="w-52 p-1" aria-label={label}>
         <ul className="grid">
           {actions.map(({ label: text, icon: Icon, onSelect, destructive, disabled }) => (
             <li key={text}>

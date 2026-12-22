@@ -2234,11 +2234,6 @@
         "tagOwner": "소유자"
       },
       "taskInfo": {
-        "clear_duplicate_sku": {
-          "title": "중복 SKU 정리",
-          "description": "여러 옵션이 같은 SKU를 쓰면 하나에만 남기고 나머지에서 지웁니다.",
-          "domain": "재고"
-        },
         "unknown": {
           "title": "작업",
           "description": "이 페이지가 아직 모르는 작업입니다.",
@@ -2249,6 +2244,31 @@
           "description": "점검 후 대기 중인 수신 이메일을 다시 시작합니다.",
           "domain": "받은편지함"
         },
+        "create_coupon": {
+          "title": "쿠폰 만들기",
+          "description": "손님이 예약할 때 입력하는 코드로, % 또는 ฿ 할인이 적용됩니다. 확인하면 바로 게시됩니다.",
+          "domain": "마케팅"
+        },
+        "change_coupon": {
+          "title": "쿠폰 변경",
+          "description": "쿠폰을 일시 중지, 재개, 연장하거나 오늘 종료합니다.",
+          "domain": "마케팅"
+        },
+        "record_ad_spend": {
+          "title": "광고비 기록",
+          "description": "캠페인 광고에 든 비용으로, 결과에 예약당 비용이 표시됩니다.",
+          "domain": "마케팅"
+        },
+        "make_tracking_link": {
+          "title": "추적 링크 만들기",
+          "description": "예약 페이지, 빌라 또는 스파 메뉴를 여는 캠페인용 짧은 링크입니다.",
+          "domain": "마케팅"
+        },
+        "clear_duplicate_sku": {
+          "title": "중복 SKU 정리",
+          "description": "여러 옵션이 같은 SKU를 쓰면 하나에만 남기고 나머지에서 지웁니다.",
+          "domain": "재고"
+        },
         "change_cost_method": {
           "title": "재고 원가 방법 변경",
           "description": "국세청(Revenue Department) 승인 후, 다가오는 달의 1일부터 선입선출(FIFO) 또는 가중 평균으로 바꿉니다.",
@@ -2256,6 +2276,56 @@
         }
       },
       "forms": {
+        "resumeEmail": {
+          "intro": "점검 후 대기 중인 수신 이메일을 다시 시작합니다. 다음 카드에 대기 중인 수가 표시되며, 수신 이메일이 켜져 있고 점검이 꺼져 있을 때만 실행됩니다."
+        },
+        "marketing": {
+          "optional": "{label} (선택)",
+          "loading": "불러오는 중…",
+          "chooseCampaign": "캠페인 선택",
+          "noCampaign": "캠페인 없음",
+          "noCampaigns": "아직 캠페인이 없습니다. 먼저 캠페인 페이지에서 만드세요."
+        },
+        "createCoupon": {
+          "codeHint": "영문자, 숫자, 하이픈 3~32자. 손님이 예약할 때 입력합니다.",
+          "unit": "퍼센트 또는 바트 할인",
+          "readsAsBaht": "%로 100을 넘으면 쿠폰 편집기와 같이 {amount}(으)로 처리됩니다.",
+          "lastDayHint": "종료일이 없으면 비워 두세요."
+        },
+        "changeCoupon": {
+          "search": "쿠폰 찾기",
+          "searchPlaceholder": "코드 또는 캠페인, 예: SONGKRAN",
+          "none": "일치하는 쿠폰이 없습니다.",
+          "action": "{code} 변경",
+          "pause": "일시 중지",
+          "resume": "재개",
+          "extend": "{days}일 연장",
+          "endToday": "오늘 종료",
+          "stayEnded": "숙박 기간이 끝나 연장할 수 없습니다.",
+          "noActions": "여기서 이 쿠폰에 변경할 것이 없습니다. 쿠폰 페이지에서 여세요.",
+          "summary": "{value} · 마지막 예약일 {date}"
+        },
+        "adSpend": {
+          "amount": "금액(฿)",
+          "dates": "기간",
+          "ranges": {
+            "yesterday": "어제",
+            "last7": "지난 7일",
+            "lastWeek": "지난주",
+            "thisMonth": "이번 달",
+            "custom": "직접 선택"
+          },
+          "notePlaceholder": "예: Meta 광고"
+        },
+        "trackingLink": {
+          "namePlaceholder": "예: Instagram 프로필 · 송끄란",
+          "shortLink": "짧은 링크: {value} (최종 링크는 카드에 표시됩니다)",
+          "shortLinkLater": "짧은 링크는 이름으로 만들어집니다.",
+          "chooseVilla": "빌라 선택",
+          "villaDraft": "{name} (웹사이트에 없음)",
+          "villaHidden": "이 빌라는 아직 웹사이트에 없어서 링크가 초안으로 저장됩니다.",
+          "noCoupon": "쿠폰 없음"
+        },
         "duplicateSku": {
           "searchLabel": "SKU 또는 상품명",
           "searchPlaceholder": "예: ROB-019",
@@ -2270,9 +2340,6 @@
           "archived": "보관됨",
           "archivedCannotKeep": "보관된 옵션은 SKU를 유지할 수 없습니다.",
           "more": "이 SKU를 쓰는 옵션이 더 있습니다. 카드 한 장으로 최대 {max}개까지 지울 수 있으니 나머지는 카드를 하나 더 만드세요."
-        },
-        "resumeEmail": {
-          "intro": "점검 후 대기 중인 수신 이메일을 다시 시작합니다. 다음 카드에 대기 중인 수가 표시되며, 수신 이메일이 켜져 있고 점검이 꺼져 있을 때만 실행됩니다."
         },
         "costMethod": {
           "intro": "국세청이 변경을 승인한 뒤에만 사용하세요. 시작일부터 재고의 모든 품목이 새 방법으로 평가됩니다. 그때까지는 되돌릴 수 있지만, 시작된 뒤에는 그대로 유지됩니다.",
@@ -2293,17 +2360,37 @@
         "run": "실행"
       },
       "rows": {
+        "unknown": "세부 정보",
+        "inboundEmail": "수신 이메일",
+        "waitingEmails": "대기 중인 이메일",
+        "maintenance": "점검",
+        "resumedEmails": "재개된 이메일",
+        "couponCode": "쿠폰 코드",
+        "discount": "할인",
+        "appliesTo": "적용 대상",
+        "couponEnds": "마지막 예약일",
+        "campaign": "캠페인",
+        "couponStatus": "쿠폰 상태",
+        "couponUsed": "사용된 예약",
+        "adSpend": "광고비",
+        "spendFrom": "시작일",
+        "spendTo": "종료일",
+        "spendNote": "메모",
+        "spendEntry": "비용 기록",
+        "linkName": "링크 이름",
+        "shortLink": "짧은 링크",
+        "linkOpens": "여는 곳",
+        "villaPage": "어느 빌라",
+        "linkCoupon": "추천 쿠폰",
+        "linkStatus": "링크 상태",
+        "whyDraft": "초안인 이유",
+        "campaignStatus": "캠페인 상태",
         "reason": "사유",
         "skuKeptBy": "SKU 유지",
         "variant": "옵션",
         "sku": "SKU 코드",
         "skusCleared": "지운 SKU",
         "skusRestored": "되돌린 SKU",
-        "unknown": "세부 정보",
-        "inboundEmail": "수신 이메일",
-        "waitingEmails": "대기 중인 이메일",
-        "maintenance": "점검",
-        "resumedEmails": "재개된 이메일",
         "costMethod": "원가 방법",
         "startsOn": "시작일",
         "approvalRef": "승인 번호",
@@ -2331,6 +2418,25 @@
             "on": "시작 대기 중",
             "off": "취소됨"
           }
+        },
+        "choice": {
+          "stays": "빌라 숙박",
+          "spa": "스파 트리트먼트",
+          "both": "숙박과 스파",
+          "noEnd": "종료일 없음",
+          "none": "없음",
+          "draft": "초안",
+          "active": "게시 중",
+          "paused": "일시 중지됨",
+          "archived": "보관됨",
+          "recorded": "기록됨",
+          "deleted": "삭제됨",
+          "bookingPage": "예약 페이지",
+          "villaPage": "빌라 페이지",
+          "spaMenu": "스파 메뉴",
+          "noPublishRight": "내 마케팅 권한으로는 초안만 저장할 수 있습니다",
+          "villaHidden": "이 빌라는 아직 웹사이트에 없습니다",
+          "ended": "종료됨"
         }
       },
       "badges": {
@@ -2350,7 +2456,10 @@
       "card": {
         "rows": {
           "from": "변경 전",
-          "to": "변경 후"
+          "to": "변경 후",
+          "copy": "{value} 복사",
+          "copied": "링크를 복사했습니다",
+          "copyFailed": "복사하지 못했습니다. 링크를 선택해 직접 복사하세요."
         },
         "runsAsYou": "내 이름(소유자)으로 실행",
         "runsAsOther": "{name}(소유자) 이름으로 실행",
@@ -2406,17 +2515,18 @@
         "redo": "그 뒤로 바뀐 것이 없는 동안 변경을 다시 적용합니다",
         "redoRecorded": "다시 실행도 기록되며 되돌릴 수 있습니다",
         "putBackByRedo": "되돌렸다가 다시 실행으로 다시 적용됨",
-        "putBackByUndo": "되돌렸다가 되돌리기로 다시 적용됨"
+        "putBackByUndo": "되돌렸다가 되돌리기로 다시 적용됨",
+        "byTask": {
+          "create_coupon": "되돌리면 보관합니다(코드는 계속 예약됨). 이미 사용됐다면 일시 중지합니다",
+          "change_coupon": "그 뒤 아무도 바꾸지 않았다면 원래대로 되돌립니다",
+          "record_ad_spend": "되돌리면 이 비용 기록을 삭제합니다",
+          "make_tracking_link": "10분 동안, 누군가 링크를 열기 전까지 되돌릴 수 있습니다"
+        }
       },
       "irreversible": {
         "resume_waiting_email": "되돌릴 필요 없음: 대기 중인 이메일을 다시 시작할 뿐입니다."
       },
       "reasons": {
-        "sku_conflict_changed": "이 옵션들은 더 이상 이 SKU를 함께 쓰지 않습니다. 다시 검색하세요.",
-        "sku_taken": "다른 옵션이 지금 이 SKU를 쓰고 있어 되돌릴 수 없습니다. 둘 중 하나를 직접 바꾸세요.",
-        "sku_keeper_archived": "SKU를 유지할 옵션이 보관되었습니다. 활성 옵션을 선택하세요.",
-        "sku_too_many_holders": "이 SKU를 공유하는 옵션이 너무 많아 안전하게 확인할 수 없습니다. 상품 화면에서 변경하세요.",
-        "PRODUCT_SEARCH_NOT_READY": "상품 검색을 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
         "default": "아무것도 바뀌지 않았습니다. 다시 시도하세요.",
         "not_authorized": "소유자만 할 수 있습니다.",
         "inbound_off": "수신 이메일이 꺼져 있습니다.",
@@ -2440,6 +2550,39 @@
         "not_offered_to_ai": "AI는 이 작업을 준비할 수 없습니다.",
         "invalid_reason": "사유는 500자 이내로 입력하세요.",
         "not_authenticated": "세션이 끝났습니다. 다시 로그인하세요.",
+        "coupon_code_taken": "이미 사용 중인 쿠폰 코드입니다. 다른 코드를 선택하세요.",
+        "invalid_coupon_code": "코드는 영문자, 숫자, 하이픈으로 3~32자로 입력하세요.",
+        "invalid_coupon_benefit": "할인을 입력하세요: 1~100 사이의 퍼센트 또는 바트 금액.",
+        "coupon_end_past": "마지막 예약일은 오늘 이후로 선택하세요.",
+        "invalid_coupon_targets": "쿠폰 적용 대상을 선택하세요.",
+        "invalid_date_range": "날짜를 확인하세요: 종료일은 시작일과 같거나 그 이후여야 합니다.",
+        "campaign_not_found": "이 캠페인은 더 이상 없습니다. 다른 캠페인을 선택하세요.",
+        "coupon_not_found": "이 쿠폰은 더 이상 없습니다. 다른 쿠폰을 선택하세요.",
+        "link_not_found": "이 링크는 더 이상 없습니다.",
+        "coupon_archived": "보관된 쿠폰은 변경할 수 없습니다. 대신 새 쿠폰을 만드세요.",
+        "coupon_not_live": "이 쿠폰은 게시 중이 아니어서 일시 중지할 것이 없습니다.",
+        "coupon_not_paused": "이 쿠폰은 일시 중지 상태가 아니어서 재개할 것이 없습니다.",
+        "coupon_changed": "방금 누군가 이 쿠폰을 변경했습니다. 확인한 뒤 다시 시도하세요.",
+        "coupon_no_end": "이 쿠폰에는 연장할 마지막 예약일이 없습니다.",
+        "coupon_stay_ended": "숙박 기간이 끝나서 예약일을 늘려도 판매되지 않습니다. 대신 새 쿠폰을 만드세요.",
+        "coupon_not_started": "이 쿠폰은 아직 시작되지 않아 오늘 종료할 수 없습니다.",
+        "coupon_already_ended": "이 쿠폰은 이미 종료되었습니다.",
+        "invalid_spend": "금액과 날짜를 확인하세요: 0보다 큰 금액, 첫날부터 마지막 날까지.",
+        "link_opened": "누군가 이미 이 링크를 열어서 계속 게시됩니다. 대신 일시 중지하거나 보관하세요.",
+        "link_stays_live": "이 링크는 초안으로 되돌릴 수 없습니다. 대신 일시 중지하거나 보관하세요.",
+        "slug_taken": "이 이름으로 만들 수 있는 짧은 링크가 모두 사용 중입니다. 다른 이름을 쓰세요.",
+        "villa_not_public": "이 빌라는 아직 웹사이트에 없어서 링크는 초안으로만 만들 수 있습니다.",
+        "property_not_found": "이 빌라를 찾을 수 없습니다. 목록에서 빌라를 선택하세요.",
+        "invalid_transition": "현재 상태에서는 이 변경을 할 수 없습니다.",
+        "stale_link": "방금 누군가 이 링크를 변경했습니다. 확인한 뒤 다시 시도하세요.",
+        "window_closed": "되돌릴 수 있는 시간이 지났습니다.",
+        "campaign_archived": "이 캠페인은 보관되었습니다. 보관되지 않은 캠페인을 선택하세요.",
+        "link_archived": "보관된 링크는 변경할 수 없습니다. 대신 새 링크를 만드세요.",
+        "sku_conflict_changed": "이 옵션들은 더 이상 이 SKU를 함께 쓰지 않습니다. 다시 검색하세요.",
+        "sku_taken": "다른 옵션이 지금 이 SKU를 쓰고 있어 되돌릴 수 없습니다. 둘 중 하나를 직접 바꾸세요.",
+        "sku_keeper_archived": "SKU를 유지할 옵션이 보관되었습니다. 활성 옵션을 선택하세요.",
+        "sku_too_many_holders": "이 SKU를 공유하는 옵션이 너무 많아 안전하게 확인할 수 없습니다. 상품 화면에서 변경하세요.",
+        "PRODUCT_SEARCH_NOT_READY": "상품 검색을 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
         "valuation_not_started": "재고 평가가 아직 시작되지 않아 바꿀 원가 방법이 없습니다.",
         "cost_start_passed": "그 달은 이미 시작되었습니다. 더 나중의 달을 고르세요.",
         "cost_start_not_month_start": "새 원가 방법은 매월 1일에 시작합니다.",

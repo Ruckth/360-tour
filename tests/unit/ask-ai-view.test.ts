@@ -263,9 +263,12 @@ describe("the server's change view", () => {
     // A value only the owner should know: the server's hideHint reaches the card, so its field shows no placeholder.
     const secret = change({ typed: { fieldKey: "approvalRef", expected: "RD-1182", hideHint: true } });
     expect(toAskAiChange(serverView(secret), OWNER, NOW).typed).toEqual({ fieldKey: "approvalRef", expected: "RD-1182", hideHint: true });
-    const refused = toAskAiChange(serverView(change({ status: "confirmed", resolvedAt: NOW, undoRefusal: { reasonKey: "window_passed" } })), OWNER, NOW);
-    expect(refused.undoable).toBe(false);
-    expect(refused.undoRefusal).toEqual({ reasonKey: "window_passed" });
+    // A page model refused for its 30 days, or for its own shorter time limit, reads the same way through the shared rule.
+    for (const reasonKey of ["window_passed", "window_closed"]) {
+      const refused = toAskAiChange(serverView(change({ status: "confirmed", resolvedAt: NOW, undoRefusal: { reasonKey } })), OWNER, NOW);
+      expect(refused.undoable).toBe(false);
+      expect(refused.undoRefusal).toEqual({ reasonKey });
+    }
   });
 
   it("runs Undo's rule in the browser: the clock closes a time limit, and a non-owner may undo only their own", () => {
@@ -273,7 +276,13 @@ describe("the server's change view", () => {
     expect(toAskAiChange(serverView(done), OWNER, NOW).undoable).toBe(true);
     const later = toAskAiChange(serverView(done), OWNER, NOW + 61_000);
     expect(later.undoable).toBe(false);
-    expect(later.undoRefusal).toEqual({ reasonKey: "window_passed" });
+    expect(later.undoRefusal).toEqual({ reasonKey: "window_closed" });
+    // Past the 30 days with no shorter limit of its own: the 30-day window's words.
+    const old = change({ status: "confirmed", resolvedAt: NOW - 31 * 86_400_000, undoable: true });
+    expect(toAskAiChange(serverView(old), OWNER, NOW).undoRefusal).toEqual({ reasonKey: "window_passed" });
+    // A payload closed from the moment it ran (the redo of an Undo that archived): no undo at all.
+    const final = toAskAiChange({ ...serverView(done), undo: { until: NOW } }, OWNER, NOW + 1);
+    expect(final.undoRefusal).toEqual({ reasonKey: "irreversible" });
     const theirs = change({ status: "confirmed", resolvedAt: NOW, undoable: true, mine: false, requesterName: null });
     expect(toAskAiChange(serverView(theirs), OWNER, NOW).undoable).toBe(true);
     expect(toAskAiChange(serverView(theirs), { isOwner: false }, NOW).undoRefusal).toEqual({ reasonKey: "not_allowed" });

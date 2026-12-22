@@ -307,14 +307,15 @@ const staffInviter = v.object({
 /**
  * A customer's invites for the staff profile, masked as on the guest's own page (staff also see what
  * was booked and any credit the guest owes). `canManage`: the viewer may pause or block the code
- * (marketing `partners`).
+ * (marketing `partners`). `linkLive`: the guest's `/i/<code>` page opens now (as `resolve` reads it:
+ * invites live and switched on, the code active, the profile not archived), so staff may hand it out.
  */
 export const forCustomer = staffQuery({
 	capability: 'operations',
 	args: { customerId: v.id('customers') },
 	returns: v.union(v.null(), v.object({
 		friends: friendsView, inviter: v.union(staffInviter, v.null()), invitedBy: v.union(v.string(), v.null()),
-		releaseDays: v.number(), canManage: v.boolean(),
+		releaseDays: v.number(), canManage: v.boolean(), linkLive: v.boolean(),
 	})),
 	handler: async (ctx, args) => {
 		if (!flags.guestInvites()) return null;
@@ -323,6 +324,7 @@ export const forCustomer = staffQuery({
 		const { settings } = await inviteProgramme(ctx);
 		const ids = (await guestOwnerIds(ctx, customer)).ids;
 		const inviter = await inviterFor(ctx, customer._id);
+		const linkLive = inviter !== null && invitesLive() && settings.invites.on && (await activeInviter(ctx, inviter.code))?.inviter._id === inviter._id;
 		return {
 			friends: await inviteFriends(ctx, ids, settings, { staff: true }),
 			inviter: inviter ? {
@@ -332,6 +334,7 @@ export const forCustomer = staffQuery({
 			invitedBy: await invitedBy(ctx, ids),
 			releaseDays: settings.invites.releaseDays,
 			canManage: (await marketingAccess(ctx)).capabilities.partners,
+			linkLive,
 		};
 	},
 });

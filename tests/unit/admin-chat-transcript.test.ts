@@ -1,12 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { getFunctionName } from "convex/server";
 import { describe, expect, it, vi } from "vitest";
 import { AdminSessionDetail, chronologicalTranscriptMessages } from "@/components/admin/AdminSessionDetail";
 
-// Non-SMS transcripts skip the optional SMS pilot subscription.
+// Non-SMS transcripts skip the optional SMS pilot subscription. The reply box's Insert menu reads
+// only the saved Google review link until it opens (none saved here).
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),
-  useQuery: (_query: unknown, args: unknown) => {
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args !== "skip" && getFunctionName(query) === "settings/googleReviews:reviewRequestLink") return null;
     if (args !== "skip") throw new Error("Unexpected subscription in the transcript fixture");
     return undefined;
   },

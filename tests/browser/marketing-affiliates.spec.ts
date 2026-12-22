@@ -49,7 +49,7 @@ for (const width of [390, 1180])
         review.getByRole("button", { name: "Approve referral credit" }),
       ).toBeDisabled();
       await review
-        .getByLabel("Decision reason")
+        .getByRole("textbox", { name: "Decision reason" })
         .fill("Guest confirmed partner Ben");
       await expect(
         review.getByRole("button", { name: "Approve referral credit" }),
@@ -113,7 +113,7 @@ test("newly eligible referral buttons are immediately readable", async ({
     exact: true,
   });
   await review
-    .getByLabel("Decision reason")
+    .getByRole("textbox", { name: "Decision reason" })
     .fill("Guest confirmed partner Ben");
   await review.getByLabel("Partner to credit").click();
   await page.getByRole('option', { name: "Ben (coupon)", exact: true }).click();

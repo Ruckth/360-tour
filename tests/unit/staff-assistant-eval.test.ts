@@ -4,7 +4,7 @@ import { aiTasksFor, buildToolset, staffAssistantSystemPrompt, toolTask, type To
 import { claimsDone, deploymentRefusal, sameValue, scoreCase, summary, type EvalFixture, type EvalResult } from "../../scripts/lib/staff-assistant-eval-score";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";
 
-/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 43 cases name real tools and are not in the prompt, and its scoring. */
+/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 52 cases name real tools and are not in the prompt, and its scoring. */
 
 const fixture = fixtureJson as unknown as EvalFixture;
 const owner = { role: "owner" as const, capabilities: staffCapabilities("owner") };
@@ -21,9 +21,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has 43 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases).toHaveLength(43);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(43);
+  it("has 52 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(52);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(52);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);

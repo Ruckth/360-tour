@@ -11,6 +11,7 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { AddFollowUpForm, ChaseItemActions } from "./ChaseActions";
+import { ChaseShareAction } from "./ChaseShare";
 import { dueText, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseCardData } from "./customer-chase";
 import { TOUCH } from "./customer-ui";
 
@@ -70,6 +71,7 @@ function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: Ch
               <div className="flex flex-wrap items-center gap-2">
                 {action.label === "View ledger" && onViewLedger ? <Button variant="link" className={cn("h-auto p-0 font-medium", TOUCH)} onClick={onViewLedger}>{action.label}</Button>
                   : action.href ? <Link href={action.href} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{action.label}</Link> : null}
+                <ChaseShareAction item={item} name={name} onCopied={onSaved} />
                 <ChaseItemActions customerId={customerId} item={item} name={name} onSaved={onSaved} outcomeButton={!action.href} />
               </div>
             </li>

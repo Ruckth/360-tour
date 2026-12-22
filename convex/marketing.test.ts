@@ -65,11 +65,16 @@ describe('campaigns, links and resolution', () => {
     await t.mutation(api.marketing.public.recordOpen, { slug: 'f1', bot: false });
     expect(await admin.query(api.marketing.queries.listCampaigns, { status: 'active' })).toMatchObject([{ linkCount: 1, couponCount: 1, opens: 1 }]);
     expect(await admin.query(api.marketing.queries.listLinks, { campaignId, status: 'active' })).toMatchObject([{ campaignName: 'November escape', couponCode: 'DCNT-F1-20', shortUrlPath: '/f1', opens: 1 }]);
+    expect(await admin.query(api.marketing.queries.listLinks, { withCoupon: true })).toMatchObject([{ campaignName: 'November escape', couponCode: 'DCNT-F1-20', shortUrlPath: '/f1' }]);
+    expect(await admin.query(api.marketing.queries.listLinks, { withCoupon: true, status: 'paused' })).toEqual([]);
+    await admin.mutation(api.marketing.commands.saveLink.saveLink, { ...link, slug: 'plain', name: 'Plain link', couponId: undefined });
+    expect(await admin.query(api.marketing.queries.listLinks, { campaignId, withCoupon: true })).toMatchObject([{ shortUrlPath: '/f1' }]);
     expect(await admin.query(api.marketing.queries.listLinks, { status: 'paused' })).toEqual([]);
     expect(await admin.query(api.marketing.queries.listCoupons, { status: 'draft' })).toMatchObject([{ campaignName: 'November escape', rules: { version: 1 } }]);
     expect(await admin.query(api.marketing.queries.getCoupon, { couponId })).toMatchObject({ versions: [{ version: 1 }], links: [{ shortUrlPath: '/f1' }] });
     const withoutCoupon = { ...link, couponId: undefined };
     await admin.mutation(api.marketing.commands.saveLink.saveLink, { ...withoutCoupon, linkId });
+    expect(await admin.query(api.marketing.queries.listLinks, { withCoupon: true })).toEqual([]);
     const saved = await t.run(ctx => ctx.db.get(linkId));
     expect(saved).toMatchObject({ status: 'active', opens: 1, updatedByEmail: 'Admin@example.com', updatedAt: Date.now() });
     expect(saved?.couponId).toBeUndefined();

@@ -1,7 +1,8 @@
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { listResultsRange, type ListResults } from "convex/shared/marketingResults";
 import { useNow } from "@/lib/staff-bookings";
 import { adminCouponPath as couponPath, adminMarketingPath } from "../admin-routes";
 import { HistoryDisclosure, RecordHistoryPanel } from "../RecordHistoryPanel";
@@ -9,10 +10,15 @@ import { CampaignSpendSection } from "./CampaignSpendSection";
 import { CampaignEditor, CampaignsView } from "./CampaignsView";
 import { CouponEditor } from "./CouponEditor";
 import { CouponRefusalsCard } from "./CouponRefusalsCard";
-import { CouponsView } from "./CouponsView";
+import { CouponsView, type CouponNet } from "./CouponsView";
+import type { CouponQuickApi } from "./CouponQuickActions";
+import { readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
+import type { ListResultsState } from "./ListResults";
+import { cachedListResults, sharedListResults } from "./list-results-cache";
+import { useMarketingAccess } from "./MarketingAccess";
 import { campaignPage } from "./marketing-format";
 import { resortTodayIso } from "convex/shared/time";
 import type { CampaignRow, CampaignTab, MarketingActions } from "./types";
@@ -82,9 +88,71 @@ function useMarketingActions(): MarketingActions {
   );
 }
 
+/** Pause / Resume and the close-date changes from the coupon list and the coupon page. */
+function useCouponQuickApi(): Required<CouponQuickApi> {
+  const setCouponStatus = useMutation(api.marketing.commands.setCouponStatus.setCouponStatus);
+  const changeCouponEnd = useMutation(api.marketing.commands.changeCouponEnd.changeCouponEnd);
+  return useMemo(() => ({ setCouponStatus, changeCouponEnd }), [setCouponStatus, changeCouponEnd]);
+}
+
+/**
+ * Net · 30 d for the listed coupons, adapted from the shared `listResults` cache used by Links and
+ * Campaigns (no second report read, and adding/removing a coupon doesn't trigger a re-read).
+ */
+function useCouponNet(hasCoupons: boolean | undefined, today: string): CouponNet {
+  const results = useListResults(hasCoupons === true);
+  return useMemo<CouponNet>(() => {
+    if (hasCoupons === undefined) return { status: "loading" };
+    if (!hasCoupons) return { status: "ready", ...listResultsRange(today), truncated: false, rows: [] };
+    if (results === undefined) return { status: "loading" };
+    if (results === null) return { status: "error" };
+    return {
+      status: "ready",
+      from: results.from,
+      to: results.to,
+      truncated: results.truncated,
+      rows: results.coupons.map(({ id, bookings, net }) => ({ couponId: id, paidStays: bookings, net })),
+    };
+  }, [hasCoupons, results, today]);
+}
+
+const linkOnLinksPage = (shortUrlPath: string) => withSearch(adminMarketingPath("links"), new URLSearchParams({ q: shortUrlPath }));
+const duplicateCouponHref = (couponId: Id<"coupons">) => withSearch(couponPath("new"), new URLSearchParams({ from: couponId }));
+
 /** Today in Asia/Bangkok, refreshed every minute. */
 function useToday() {
   return resortTodayIso(useNow());
+}
+
+/**
+ * Bookings and net per campaign, link and coupon for the lists: a report read is too large to keep
+ * subscribed, so it is read once and shared by Links, Campaigns and Coupons for five minutes.
+ * Nothing is read while the list is empty (`enabled` false). `undefined` while loading, `null` when
+ * it failed.
+ */
+function useListResults(enabled: boolean): ListResultsState {
+  const convex = useConvex();
+  const { email, role } = useMarketingAccess();
+  const { from, to } = listResultsRange(useToday());
+  const key = `${email}|${role}|${from}|${to}`;
+  const [loaded, setLoaded] = useState<{ key: string; value: ListResults | null } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    sharedListResults(key, () => convex.query(api.marketing.listResults.listResults, { from, to })).then(
+      (value) => {
+        if (active) setLoaded({ key, value });
+      },
+      () => {
+        if (active) setLoaded({ key, value: null });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [convex, enabled, key, from, to]);
+  if (!enabled) return undefined;
+  return loaded?.key === key ? loaded.value : cachedListResults(key);
 }
 
 const noSubscribe = () => () => {};
@@ -100,7 +168,13 @@ function useOrigin() {
 
 export function MarketingLinksScreen() {
   const router = useRouter();
-  const filters = readLinkFilters(useSearchParams());
+  const params = useSearchParams();
+  const filters = readLinkFilters(params);
+  const filterQuery = writeLinkFilters(filters).toString();
+  // `?new=1` opens the New link sheet once; the address then drops it, so Back or a reload doesn't reopen it.
+  const startedNew = useCallback(() => {
+    router.replace(withSearch("/admin/marketing/links", filterQuery), { scroll: false });
+  }, [router, filterQuery]);
   const links = useQuery(api.marketing.queries.listLinks, {});
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, { projection: "attribution" });
   const coupons = useQuery(api.marketing.queries.listCoupons, {});
@@ -122,6 +196,9 @@ export function MarketingLinksScreen() {
       campaignsHref={adminMarketingPath("campaigns")}
       actions={useMarketingActions()}
       history={linkHistory}
+      results={useListResults(links !== undefined && links.length > 0)}
+      startNew={params.get("new") === "1"}
+      onStartedNew={startedNew}
     />
   );
 }
@@ -136,6 +213,7 @@ function LiveCampaignEditor({ refreshCampaign, ...props }: ComponentProps<typeof
 }
 
 export function MarketingCampaignsScreen() {
+  const saveSpend = useMutation(api.marketing.report.saveSpend);
   const [tab, setTab] = useState<CampaignTab>("all");
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(0);
@@ -162,22 +240,45 @@ export function MarketingCampaignsScreen() {
       actions={useMarketingActions()}
       history={campaignHistory}
       spend={campaignSpend}
+      results={useListResults(options !== undefined && options.length > 0)}
+      onSaveSpend={async (draft) => {
+        await saveSpend(draft);
+      }}
     />
   );
 }
 
 export function MarketingCouponsScreen() {
+  const router = useRouter();
+  const filters = readCouponFilters(useSearchParams());
   const coupons = useQuery(api.marketing.queries.listCoupons, {});
+  const links = useQuery(api.marketing.queries.listLinks, { withCoupon: true });
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
   const properties = useQuery(api.marketing.queries.catalog, {});
+  const profile = useQuery(api.settings.settings.publicProfile, {});
+  const marketing = useMarketingActions();
+  const quick = useCouponQuickApi();
+  const actions = useMemo(() => ({ ...marketing, ...quick }), [marketing, quick]);
+  const today = useToday();
+  const net = useCouponNet(coupons === undefined ? undefined : coupons.length > 0, today);
   return (
     <CouponsView
       coupons={coupons}
+      links={links}
       campaigns={campaigns}
       properties={properties}
-      today={useToday()}
+      today={today}
+      origin={useOrigin()}
+      brand={profile?.businessName ?? ""}
       couponHref={couponPath}
       newCouponHref={couponPath("new")}
+      duplicateHref={duplicateCouponHref}
+      filters={filters}
+      onFiltersChange={(next) => {
+        router.replace(withSearch(adminMarketingPath("coupons"), writeCouponFilters(next)), { scroll: false });
+      }}
+      net={net}
+      actions={actions}
     />
   );
 }
@@ -186,8 +287,10 @@ export function MarketingCouponsScreen() {
 export function MarketingCouponScreen({ couponId }: { couponId: string }) {
   const router = useRouter();
   const isNew = couponId === "new";
+  const fromCouponId = useSearchParams().get("from") ?? undefined;
   const [quoteOpened, setQuoteOpened] = useState(false);
-  const services = usePaginatedQuery(api.marketing.queries.listQuoteServices, isNew && !quoteOpened ? "skip" : {}, { initialNumItems: 20 });
+  // Read when the quote test opens (the Test tab, or "Test a quote" on a new coupon).
+  const services = usePaginatedQuery(api.marketing.queries.listQuoteServices, quoteOpened ? {} : "skip", { initialNumItems: 20 });
   // getCoupon takes the raw route param and returns null for ids that don't resolve, so typos show "Coupon not found".
   const detail = useQuery(api.marketing.queries.getCoupon, isNew ? "skip" : { couponId });
   const coupons = useQuery(api.marketing.queries.listCoupons, {});
@@ -195,8 +298,14 @@ export function MarketingCouponScreen({ couponId }: { couponId: string }) {
   const properties = useQuery(api.marketing.queries.catalog, {});
   const profile = useQuery(api.settings.settings.publicProfile, {});
   const scopeOptions = useQuery(api.marketing.queries.couponScopeOptions, {});
+  const marketing = useMarketingActions();
+  const quick = useCouponQuickApi();
+  const actions = useMemo(() => ({ ...marketing, ...quick }), [marketing, quick]);
   return (
     <CouponEditor
+      fromCouponId={isNew ? fromCouponId : undefined}
+      duplicateHref={duplicateCouponHref}
+      linkHref={linkOnLinksPage}
       detail={detail}
       scopeOptions={scopeOptions}
       onQuoteOpen={() => setQuoteOpened(true)}
@@ -213,7 +322,7 @@ export function MarketingCouponScreen({ couponId }: { couponId: string }) {
       listHref={adminMarketingPath("coupons")}
       origin={useOrigin()}
       brand={profile?.businessName ?? ""}
-      actions={useMarketingActions()}
+      actions={actions}
       // Saved: the new coupon's own page shows the same form. The builder is this page's only editor,
       // and a save that finishes after staff left doesn't move them.
       onCreated={(id) => router.replace(couponPath(id), { ignoreBlocker: true, onlyWhileOn: couponPath("new") })}

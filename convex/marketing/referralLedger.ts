@@ -16,6 +16,7 @@ import { syncProgrammeInvites } from './inviteCoupons';
 import { issueGuestCredit, referralCommerce } from './private/guestCredit';
 import { settleTo } from './private/ledgerLines';
 import { paidInYearByPartner, partnerOwed } from './private/partnerOwed';
+import { moneyMoved } from './private/reviewFacts';
 
 /**
  * The referral money sweep and reads. Hourly: a scheduled programme version that has started
@@ -149,18 +150,23 @@ export const stages = marketingQuery({
   },
 });
 
-/** Credits in one stage, newest release date first, with the same privacy as the credit review list. */
+/**
+ * Credits in one stage, newest release date first, with the same privacy as the credit review list. A
+ * credit waiting in Review says whether money already moved on it (decided on its own, never in a batch).
+ */
 export const list = marketingQuery({
   permission: 'view',
-  args: { stage: stageValidator },
+  args: { stage: stageValidator, prepicked: v.optional(v.literal(true)) },
   handler: async (ctx, args) => {
     const full = canReadMarketingPersonalData(ctx.marketing);
     const rows = await ctx.db.query('affiliateCredits')
       .withIndex('by_stage_and_releaseAt', q => q.eq('stage', args.stage))
       .order('desc')
       .take(LIMIT + 1);
+    const within = rows.slice(0, LIMIT);
+    const visible = args.prepicked ? within.filter(row => row.prepicked === true) : within;
     return {
-      rows: await Promise.all(rows.slice(0, LIMIT).map(async row => ({
+      rows: await Promise.all(visible.map(async row => ({
         ...(await creditRow(ctx, row, full)),
         stage: row.stage!,
         payeeKind: row.payee?.kind ?? null,
@@ -171,6 +177,7 @@ export const list = marketingQuery({
         prepicked: row.prepicked ?? false,
         autoApproved: row.autoApproved ?? false,
         programVersion: row.programVersion ?? null,
+        moneyMoved: row.stage === 'review' ? await moneyMoved(ctx, row) : false,
       }))),
       partial: rows.length > LIMIT,
     };

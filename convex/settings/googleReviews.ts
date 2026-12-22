@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
-import { adminQuery, publicQuery, staffMutation } from '../auth/model';
-import { cleanGoogleReviewSettings, GOOGLE_REVIEW_DEFAULTS, googleReviewLinks, googleReviewSettings } from '../shared/googleReviews';
+import { adminQuery, publicQuery, staffMutation, staffQuery } from '../auth/model';
+import { cleanGoogleReviewSettings, GOOGLE_REVIEW_DEFAULTS, googleReviewLinks, googleReviewSettings, googleReviewWriteLink } from '../shared/googleReviews';
 import { getSiteSettingsRow } from './model';
 import { googleReviewLinksResult } from './validators';
 import { refuse } from '../shared/refuse';
@@ -14,6 +14,17 @@ export const publicLinks = publicQuery({
 	reason: 'Anonymous read of the owner-entered Google review links; null while the googleReviewLink switch is off.',
 	args: {},
 	handler: async (ctx) => googleReviewLinks((await getSiteSettingsRow(ctx))?.googleReviews)
+});
+
+/**
+ * The "Review us on Google" form link for staff to send a guest from Chats or To chase; null until
+ * the owner saves one in Settings › Website. Desk staff read it; it never includes the place ID.
+ */
+export const reviewRequestLink = staffQuery({
+	capability: 'operations',
+	args: {},
+	returns: v.union(v.string(), v.null()),
+	handler: async (ctx) => googleReviewWriteLink((await getSiteSettingsRow(ctx))?.googleReviews)
 });
 
 /** The saved values for the settings form (read like Settings; only owners save), with the Settings revision. */
