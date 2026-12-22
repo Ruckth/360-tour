@@ -28,8 +28,10 @@ const POLITE = [
 ].join('|');
 const THANKS = [latin(String.raw`thanks|thank\s+you(?:\s+(?:so|very)\s+much)?|merci|gracias|danke|grazie|спасибо`), 'ขอบคุณ(?:มาก)?', '감사(?:합니다|해요)', 'ありがとう(?:ございます)?', '谢谢', '謝謝', 'धन्यवाद'].join('|');
 const CANCEL_IT = [latin(String.raw`cancel(?:\s+(?:it|this|that|(?:the|my)\s+booking))?`), 'ยกเลิก(?:ได้)?เลย', String.raw`취소해\s*주세요`].join('|');
-/** Spaces, light punctuation and emoji may separate the parts; a question mark never does. */
-const SEPARATOR = String.raw`[\s,.!~、。！，ㅎㅋ\u200d\ufe0f\p{Extended_Pictographic}\p{Emoji_Modifier}]+`;
+/** Emoji that go with a yes. Any other one ("ok ❌", "sure 🤔") makes the message unclear. */
+const HAPPY_EMOJI = '👍👌👏🙌🙏🤝💪🤙🙋🙆🙇♀♂😊🙂😀😃😄😁😆😍🥰😘🤗😉😎🤩🥳😇☺😋✅✔☑💯❤🧡💛💚💙💜🤍🤎🖤💕💖💗💓💞♥🎉🎊✨⭐🌟🌸🌺🌹🌻🌴🏖🏝☀🌞🌊';
+/** Spaces, light punctuation and happy emoji may separate the parts; a question mark never does. */
+const SEPARATOR = String.raw`[\s,.!~、。！，ㅎㅋ\u200d\ufe0f\p{Emoji_Modifier}${HAPPY_EMOJI}]+`;
 
 const scanner = (source: string) => new RegExp(source, 'iuy');
 const SCAN = { strong: scanner(STRONG_YES), weak: scanner(WEAK_YES), polite: scanner(POLITE), thanks: scanner(THANKS), cancel: scanner(CANCEL_IT), separator: scanner(SEPARATOR) };
@@ -75,11 +77,17 @@ export function confirmsCancellation(message: string) {
 const CANNOT_COME = /\b(?:can(?:['’]?t|not| not)|won['’]?t|(?:are|is|am|['’]re|['’]m)?\s*(?:not|no longer|unable to)|aren['’]?t|isn['’]?t|no longer)\s+(?:be\s+able\s+to\s+)?(?:make\s+it|come|coming|travel(?:l?ing)?|go|going|attend(?:ing)?|be\s+there)\b(?!\s+to\b)(?:\s+any\s*more)?/giu;
 const NEGATION = String.raw`\b(?:no|not|don['’]?t|do\s+not|doesn['’]?t|didn['’]?t|never|without|nobody|won['’]?t|cannot|can['’]?t|shouldn['’]?t|isn['’]?t|wasn['’]?t|non)\b`;
 
+/** "Don't go ahead and cancel": the "and" does not start a new request. */
+const DONT_PROCEED = /\b(?:don['’]?t|do\s+not|never)\s+(?:(?:please|just|actually)\s+)?(?:go(?:\s+ahead)?|proceed|continue|try)\s+(?:and|with|to)\b[^.!?;\n]{0,30}cancel/iu;
+/** The guest's own answer after the word: "Cancel it? No.", "ยกเลิกไหม ไม่ครับ". A no before it ("No, cancel it") is the opposite. */
+const NO_AFTER = /(?:cancel|ยกเลิก|취소)[^\n]*[\s.!?,;:…-](?:(?:no+|nope|nah|never|don['’]?t|do\s+not|not\s+(?:now|yet|really))(?:\s+(?:thanks?|thank\s+you|way|please))?|(?:no,?\s+)?(?:keep|leave)\s+it|ไม่(?:ใช่|ต้อง)?(?:นะ)?(?:ครับ|คับ|ค่ะ|คะ)?|아니(?:요|오)?|아뇨)[\s.!]*$/iu;
+
 /** "Don't cancel" in any order; only this stops a cancellation request, not a "not" elsewhere in the message. */
 function refusesCancellation(message: string) {
+	if (DONT_PROCEED.test(message) || NO_AFTER.test(message)) return true;
 	const clauses = message.replace(CANNOT_COME, ' . ').split(/[.!?,;\n]+|\b(?:please|so|but|then|just|and|because|since|as)\b/iu);
 	if (clauses.some(clause => new RegExp(String.raw`${NEGATION}[^\n]*cancel`, 'iu').test(clause) || /^\s*(?:no\s+)?(?:don['’]?t|do\s+not)(?:\s+(?:do\s+(?:it|that)|please))?\s*$/iu.test(clause))) return true;
-	return /(?:ไม่|อย่า|ห้าม)(?:เพิ่ง|ต้องการ|ต้อง|อยาก|ได้|ขอ|ให้|คิด|จะ)*ยกเลิก|취소(?:는|를|은)?\s*(?:하지|안(?=\s|하|할|해)|말고|못)|안\s*취소|취소[^.!?,\n]{0,10}아(?:니에|닙)/iu.test(message);
+	return /(?:ไม่|อย่า|ห้าม)(?:เพิ่ง|ต้องการ|ต้อง|อยาก|ได้|ขอ|ให้|คิด|จะ|ทำการ|ทำ|กด|รีบ|สั่ง)*ยกเลิก|취소(?:는|를|은)?\s*(?:(?:진행|처리|신청)(?:은|을)?\s*)?(?:하지|안(?=\s|하|할|해)|말고|못)|안\s*취소|취소[^.!?,\n]{0,10}아(?:니에|닙)/iu.test(message);
 }
 
 export function isCancellationRequest(message: string) {

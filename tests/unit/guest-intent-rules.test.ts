@@ -9,7 +9,7 @@ describe('a yes', () => {
 	it.each([
 		'yes', 'Yes!', 'yes please', 'ok', 'OK.', 'okay', 'sure', 'go ahead', 'Please go ahead', 'Go ahead and book it', 'yes, go ahead', 'book it', 'Yes, book it please', 'confirm', 'confirm the booking',
 		'please confirm', 'I confirm', 'yes, thank you', 'yes 👍', 'ok ค่ะ', 'okค่ะ', 'ใช่', 'ใช่ค่ะ', 'ใช่ค่ะ ยืนยัน', 'ใช่ค่ะ ยืนยันค่ะ ขอบคุณค่ะ', 'ยืนยันการจองค่ะ', 'ตกลงครับ', 'ได้เลยค่ะ', 'จองเลยครับ', 'โอเคค่ะ', 'ได้ครับ',
-		'네', '네.', '네, 확인합니다', '네 예약해 주세요', '네, 예약해주세요!', '예', '확인해 주세요', '네 좋아요', '네 진행해 주세요 감사합니다', 'oui', 'oui, merci', 'ja bitte', 'sí', 'да', 'はい', 'はい、お願いします', '是的', '好的', 'हाँ',
+		'네', '네.', '네, 확인합니다', '네 예약해 주세요', '네, 예약해주세요!', '예', '확인해 주세요', '네 좋아요', '네 진행해 주세요 감사합니다', 'oui', 'oui, merci', 'ja bitte', 'sí', 'да', 'はい', 'はい、お願いします', '是的', '好的', 'हाँ', 'ok 🙏🏻', 'yes ❤️', 'yes 🙆‍♀️', '네 👍',
 	])('accepts %s', message => {
 		expect(isGuestConfirmation(message)).toBe(true);
 		expect(confirmsBooking(message)).toBe(true);
@@ -18,7 +18,7 @@ describe('a yes', () => {
 	it.each([
 		'', 'yes, but change the time', 'Yes, for 3 guests.', 'yes but not today', 'ok?', 'yes?', 'ok thanks', 'ok, thank you', 'thanks', 'please', 'no', 'not yet', 'yes no', 'ok how much is it?', 'go ahead with 3 guests', 'book it for Friday', 'yesterday',
 		'ใช่ไหม', 'ใช่ค่ะ แต่ขอเปลี่ยนวัน', 'ใช่ค่ะ 3 คน', 'ได้ไหม', 'ได้ไหมคะ', 'ไม่ใช่', 'ไม่ยืนยัน', 'ตกลงราคาเท่าไหร่', 'ขอบคุณค่ะ', '네일 예약해 주세요', '네, 3명이에요', '네 그런데 시간을 바꿔 주세요', '아니요', '예약해 주실 수 있나요?', '확인 부탁드려도 될까요?',
-		'non', '是不是', '好吗', '可以吗', 'Ja, aber später', '👍',
+		'non', '是不是', '好吗', '可以吗', 'Ja, aber später', '👍', 'ok ❌', 'okay 👎', 'yes 🙅', 'confirm 🚫', 'sure 🤔', 'ok 😂', 'ใช่ค่ะ ❌', '네 👎',
 	])('asks again for %s', message => expect(isGuestConfirmation(message)).toBe(false));
 
 	it('keeps a yes to book and a yes to cancel apart', () => {
@@ -31,12 +31,12 @@ describe('a yes', () => {
 describe('a cancellation request', () => {
 	it.each([
 		'Cancel my booking', 'Please cancel, we are not going anymore', "We can't make it, please cancel", "I don't need it anymore, please cancel", 'We are not coming anymore so cancel it', 'No, cancel it', "I can't make it need to cancel", 'I need to cancel my booking',
-		'ยกเลิกการจองค่ะ', 'ไปไม่ได้แล้ว ยกเลิกให้หน่อยค่ะ', 'ไม่ได้ไปแล้ว ขอยกเลิกค่ะ', 'ไม่เอาแล้วค่ะ ยกเลิกเลย', '예약 취소해 주세요', '못 가게 됐어요. 취소해 주세요', '아니요, 취소해 주세요',
+		'ยกเลิกการจองค่ะ', 'ไปไม่ได้แล้ว ยกเลิกให้หน่อยค่ะ', 'ไม่ได้ไปแล้ว ขอยกเลิกค่ะ', 'ไม่เอาแล้วค่ะ ยกเลิกเลย', '예약 취소해 주세요', '못 가게 됐어요. 취소해 주세요', '아니요, 취소해 주세요', "Don't go ahead, cancel it", 'cancel my booking, no need anymore', 'Cancel the massage but keep the villa booking', 'ยกเลิก ไม่เอาแล้ว',
 	])('sees %s', message => expect(isCancellationRequest(message)).toBe(true));
 
 	it.each([
 		"Don't cancel my booking.", 'do not cancel', "Please don't cancel it", "I don't want to cancel", 'I never asked to cancel', "We're not going to cancel", 'No need to cancel', "I didn't cancel anything", 'cancel? No, don’t', "I don't want my booking cancelled", 'What time is check-in?',
-		'ไม่ยกเลิกค่ะ', 'อย่าเพิ่งยกเลิกนะคะ', 'ไม่ต้องยกเลิก', 'ไม่ได้ต้องการยกเลิก', 'ยังไม่ได้ยกเลิก', '취소하지 마세요', '취소 안 할게요', '취소하는 거 아니에요', '안 취소할게요',
+		'ไม่ยกเลิกค่ะ', 'อย่าเพิ่งยกเลิกนะคะ', 'ไม่ต้องยกเลิก', 'ไม่ได้ต้องการยกเลิก', 'ยังไม่ได้ยกเลิก', '취소하지 마세요', '취소 안 할게요', '취소하는 거 아니에요', '안 취소할게요', "No, don't go ahead and cancel", 'Cancel it? No.', 'Cancel this booking? no thanks', 'Cancel? No, keep it', 'ไม่ต้องทำการยกเลิกครับ', 'ยกเลิกไหม ไม่ครับ', '취소할까요? 아니요', '취소 진행하지 마세요',
 	])('does not take %s as one', message => expect(isCancellationRequest(message)).toBe(false));
 });
 
@@ -61,11 +61,15 @@ describe('completion claims', () => {
 		'Pool Villa is already booked for Oct 10–12, but Garden Suite is available. [[ANSWERED]]', 'Unfortunately, Pool Villa is booked on those dates. Garden Suite is free.', 'Those dates are fully booked.', 'That time was booked by another guest, would 14:00 work for you?', 'Another guest has already booked 10:00. Would 11:00 suit?', 'Pool Villa and Garden Suite are already booked for that weekend.',
 		'Pool Villa ถูกจองแล้วในวันที่ 10–12 ต.ค. แต่ Garden Suite ยังว่างครับ', 'วันนั้นมีคนจองแล้วครับ', '10월 10~12일은 다른 고객이 이미 예약을 완료해 이용하실 수 없습니다.', 'Pool Villa는 해당 날짜에 이미 예약이 완료되어 있습니다. Garden Suite는 가능합니다.',
 		'Your booking is confirmed once the deposit is paid.', 'Your dates are only reserved as soon as payment is received.',
+		'Sorry, Pool Villa is booked for those dates.', 'Pool Villa is already booked, would you like Garden Suite instead?', 'Pool Villa is booked, so it is not available that night.', 'Pool Villa ถูกจองไปแล้วครับ', 'วันนั้นมีลูกค้าท่านอื่นจองแล้วครับ', '요청하신 날짜는 이미 예약이 완료되었습니다. 다른 날짜는 어떠세요?',
 	])('allows %s', text => expect(hasTransactionCompletionClaim(text)).toBe(false));
 
 	it.each([
 		'Your booking is confirmed!', 'Pool Villa is already booked for you.', 'You are booked for Oct 10–12.', 'Your stay is already booked.', 'I have booked Pool Villa.', 'We already booked it for you by phone.', 'Pool Villa is now booked for Oct 10–12.', 'Pool Villa is booked for Oct 10–12. Enjoy!', 'Your booking is confirmed once again!', 'Unfortunately the other villa was full, but your booking is confirmed.',
 		'จอง Pool Villa ให้แล้วครับ', 'จองให้คุณเรียบร้อยแล้วครับ', 'ยืนยันการจองแล้วครับ', '고객님의 예약이 이미 완료되었습니다.', '예약이 완료되었습니다.', '예약이 확정되었습니다. 해당 날짜에 뵙겠습니다.', 'Your booking has been cancelled.', 'Your refund is refunded.',
+		// A "taken" word elsewhere in the reply never excuses a claim that nothing backs.
+		'The villa has been booked instead.', 'Pool Villa is booked. Enjoy your stay — sorry for the delay!', 'Pool Villa is booked for Oct 10-12. The other dates stay open.', 'Garden Suite is unavailable, so Pool Villa is booked for Oct 10.', 'Unfortunately Garden Suite was full so Pool Villa is booked.', 'Good news, Pool Villa is already booked for Oct 10.',
+		'พูลวิลล่าถูกจองแล้วตามที่ขอครับ', 'ชำระเต็มจำนวน จองพูลวิลล่าแล้วครับ', '날짜 그대로 전부 예약 완료되었습니다', '요청하신 대로 이미 예약이 완료되었습니다.',
 	])('blocks %s', text => expect(hasTransactionCompletionClaim(text)).toBe(true));
 });
 
@@ -97,8 +101,8 @@ describe('coupons and offers', () => {
 		expect(mentionsCoupon('No coupon code is available.')).toBe(true);
 		expect(mentionsCoupon('The total without a coupon is ฿17,000.')).toBe(false);
 	});
-	it.each(['The total is ฿17,000 with the 15% direct discount; 7% VAT is included.', '15% off when you book direct. A 30% deposit is due.', '15% off, and the price includes VAT (7%).'])('accepts %s', text => expect(hasUnverifiedOfferClaim('How much?', text, evidence)).toBe(false));
-	it.each(['You get 20% off.', '7% discount on VAT for you!', '20% off, VAT included.', 'Save 25% today.', 'VAT 7% off when you book direct.'])('rejects %s', text => expect(hasUnverifiedOfferClaim('How much?', text, evidence)).toBe(true));
+	it.each(['The total is ฿17,000 with the 15% direct discount; 7% VAT is included.', '15% off when you book direct. A 30% deposit is due.', '15% off, and the price includes VAT (7%).', 'No discount today; a 30% non-refundable deposit is due.'])('accepts %s', text => expect(hasUnverifiedOfferClaim('How much?', text, evidence)).toBe(false));
+	it.each(['You get 20% off.', '7% discount on VAT for you!', '20% off, VAT included.', 'Save 25% today.', 'VAT 7% off when you book direct.', 'Book direct for 20% less including tax.', 'You get 20% cheaper with no service charge.', 'Including tax 20% less when you book direct.'])('rejects %s', text => expect(hasUnverifiedOfferClaim('How much?', text, evidence)).toBe(true));
 });
 
 describe('capability replies', () => {

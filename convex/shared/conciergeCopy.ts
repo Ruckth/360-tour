@@ -870,19 +870,22 @@ const NEGATED_COMPLETION = new RegExp([
 const COMPLETION_REVERSAL = /\b(?:except|besides|other\s+than|apart\s+from|aside\s+from|save\s+for|false|untrue|incorrect|wrong|not\s+true)\b/iu;
 
 /** The guest's own booking, or something "we" did: never read as "those dates are taken". */
-const OWN_TRANSACTION = /\b(?:your|yours|you['’](?:re|ve)|you\s+(?:are|have)|for\s+you|I|we|I['’]ve|we['’]ve)\b|คุณ|ท่าน|ลูกค้า(?=ของเรา)|ให้แล้ว|เรียบร้อย|สำเร็จ|ยืนยัน|고객님|회원님|귀하|확정|성공/iu;
+const OWN_TRANSACTION = /\b(?:your|yours|you['’](?:re|ve)|you\s+(?:are|have)|for\s+you|I|we|I['’]ve|we['’]ve|(?:booked|reserved)\s+instead|as\s+(?:you\s+)?(?:asked|requested|wanted|agreed|discussed)|all\s+set|congratulations|(?:good|great)\s+news)\b|คุณ|ท่าน(?!อื่น)|ลูกค้า(?=ของเรา)|ให้แล้ว|เรียบร้อย|สำเร็จ|ยืนยัน|ตามที่|ตามคำขอ|고객님|회원님|귀하|확정|성공|대로/iu;
 const TAKEN_EN = /\b(?:is|are|was|were|has|have|been|get|gets)\s+(?:(?:already|fully|completely|all|currently|unfortunately|been)\s+)*(?:booked|reserved)\b/iu;
-const TAKEN_CUE_EN = /\b(?:already|fully|completely)\s+(?:been\s+)?(?:booked|reserved)\b|\b(?:booked|reserved)\s+(?:up|out)\b|\b(?:unfortunately|sorry|unavailable|not\s+available|no\s+longer\s+available|isn['’]t\s+(?:free|available)|aren['’]t\s+(?:free|available)|taken|instead|other\s+dates|(?:another|other|different)\s+(?:guests?|villas?|dates?)|someone\s+else)\b/iu;
-const TAKEN_TH = /(?:ถูกจอง|มี(?:คน|ผู้|ลูกค้า|แขก)(?:อื่น)?(?:ท่านอื่น)?จอง|จองเต็ม|เต็ม)/u;
-const TAKEN_KO = /(?:이미|다른\s*(?:고객|손님)|모두|전부).{0,20}예약|예약\s*(?:이\s*)?(?:마감|꽉)/u;
+/** Next to "booked", so a "sorry" or "other dates" elsewhere in the reply cannot excuse a false "it's booked". */
+const TAKEN_CUE_EN = /\b(?:already|fully|completely)\s+(?:been\s+)?(?:booked|reserved)\b|\b(?:booked|reserved)\s+(?:up|out)\b|\b(?:unfortunately|sorry),?\s+(?!for\b|about\b|to\b)(?:(?!\b(?:so|as|since|because|therefore|now)\b)[^,:—–]){0,60}\b(?:booked|reserved)\b|\b(?:booked|reserved)(?:\s+(?:for|on|from)\s+[^,]{1,40})?,?\s+(?:so\s+)?(?:it\s+is|it['’]s|they\s+are|they['’]re)\s+(?:unavailable|not\s+available|no\s+longer\s+available)\b|\b(?:another|other)\s+guests?\s+(?:has|have)\b|\bsomeone\s+else\s+has\b/iu;
+const TAKEN_TH = /ถูกจอง(?:ไป|เต็ม|โดย)|มี(?:คน|ผู้|ลูกค้า|แขก)(?:อื่น)?(?:ท่านอื่น)?จอง|จองเต็ม/u;
+/** "ถูกจองแล้ว" alone could be meant as a confirmation; what follows ("แต่ Garden Suite ยังว่าง", "ไม่ว่าง") tells. */
+const TAKEN_TH_THEN_FREE = /ถูกจอง[^!?\n]{0,60}(?:แต่[^!?\n]{0,60}ว่าง|ไม่ว่าง)/u;
+const TAKEN_KO = /(?:이미|다른\s*(?:고객|손님)).{0,20}예약|예약\s*(?:이\s*)?(?:마감|꽉)/u;
 const TAKEN_CUE_KO = /다른\s*(?:고객|손님)|날짜|기간|시간대|불가|마감|꽉|어렵|없(?:습니다|어요|지만|으며)|빌라|스위트|villa|suite/iu;
 
 /** "Pool Villa is already booked for Oct 10–12" says a villa is taken; it claims nothing about the guest's booking. */
 function saysTaken(clause: string, content: string) {
-	const byOthers = /\bby\s+(?:another|other|someone)\b/iu.test(clause);
+	const byOthers = /\b(?:booked|reserved)\s+by\s+(?:another|other|someone)\b/iu.test(clause);
 	if (OWN_TRANSACTION.test(clause) && !byOthers) return false;
-	if (TAKEN_EN.test(clause)) return byOthers || TAKEN_CUE_EN.test(content);
-	return TAKEN_TH.test(clause) || (TAKEN_KO.test(clause) && TAKEN_CUE_KO.test(clause));
+	if (TAKEN_EN.test(clause)) return byOthers || TAKEN_CUE_EN.test(clause);
+	return TAKEN_TH.test(clause) || (/ถูกจอง/u.test(clause) && TAKEN_TH_THEN_FREE.test(content)) || (TAKEN_KO.test(clause) && TAKEN_CUE_KO.test(clause));
 }
 
 /** What will happen after a payment or a yes ("Your booking is confirmed once the deposit is paid"). */

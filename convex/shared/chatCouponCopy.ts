@@ -20,7 +20,9 @@ export function asksAboutCoupon(message: string) {
 
 const TAX_OR_DEPOSIT = String.raw`(?:VAT|tax(?:es)?|service\s+charge|deposit|refund(?:able|ed)?|ภาษี|ค่าบริการ|มัดจำ|부가세|세금|봉사료|보증금|예약금)`;
 const BEFORE_PERCENT = new RegExp(String.raw`${TAX_OR_DEPOSIT}[\s(:]*(?:(?:of|is|at)\s*)?$`, 'iu');
-const AFTER_PERCENT = new RegExp(String.raw`^\s*\)?\s*(?:(?!off\b|discount|sav(?:e|ing)|ส่วนลด|ลด|할인)[\p{L}\p{M}-]+\s*){0,2}?${TAX_OR_DEPOSIT}`, 'iu');
+/** The tax word comes straight after ("7% VAT", "30% non-refundable deposit"), so "20% less including tax" stays an offer. */
+const AFTER_PERCENT = new RegExp(String.raw`^\s*\)?\s*(?:(?:non-?\s?refundable|government|local|hotel|Thai|advance|upfront|booking)\s+){0,2}${TAX_OR_DEPOSIT}`, 'iu');
+const CHEAPER = String.raw`\s*(?:off|discount|less|cheaper|lower|below|savings?)\b`;
 
 export type DirectOfferEvidence = { percents: Set<number>; savings: Set<number> };
 
@@ -56,14 +58,14 @@ export function hasUnverifiedOfferClaim(message: string, content: string, eviden
     if (!ordinary.has(raw.toUpperCase()) && (promotionContext || redemptionContext)
       && (raw === raw.toUpperCase() || /\d/u.test(raw) || /\bcheckout\b/iu.test(content))) return true;
   }
-  const discountContext = /\b(?:off|discounts?|save|saves|saving|savings|deal|offer|promotion)\b|ส่วนลด|ประหยัด|ลดราคา|할인/iu.test(content);
+  const discountContext = /\b(?:off|discounts?|save|saves|saving|savings|deal|offer|promotion)\b|ส่วนลด|ประหยัด|ลดราคา|할인/iu.test(content) || new RegExp(String.raw`(?:%|percent)${CHEAPER}`, 'iu').test(content);
   if (!discountContext) return false;
   if (!evidence.percents.size && !evidence.savings.size
     && /\b(?:we\s+(?:have|offer)|you\s+(?:get|receive)|enjoy|exclusive|special)\b[^.!?]{0,60}\b(?:deals?|discounts?|offers?|promotions?)\b|\b(?:deals?|discounts?|offers?)\s+(?:(?:are|is)\s+)?available\b/iu.test(content)) return true;
   for (const match of content.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent\b)/giu)) {
     const before = content.slice(Math.max(0, match.index - 30), match.index), after = content.slice(match.index + match[0].length, match.index + match[0].length + 60);
     // "7% VAT" and "a 30% deposit" are not offers.
-    if (AFTER_PERCENT.test(after) || (BEFORE_PERCENT.test(before) && !/^\s*(?:off|discount)/iu.test(after))) continue;
+    if (AFTER_PERCENT.test(after) || (BEFORE_PERCENT.test(before) && !new RegExp(`^${CHEAPER}`, 'iu').test(after))) continue;
     if (!evidence.percents.has(Number(match[1]))) return true;
   }
   for (const match of content.matchAll(/\b(?:save|saves|saving|savings|discount)\s*(?:(?:up to|of|is|about|at least)\s*)?(?:฿\s*|THB\s*|USD\s*|\$\s*)?(\d[\d,]*(?:\.\d+)?)/giu)) {
