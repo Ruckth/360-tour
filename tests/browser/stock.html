@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script>
+      // The page starts at the database's "now" (STOCK_NOW in tests/support/stock-clock.ts): Saturday 7 November 2026,
+      // 10:00 in Bangkok, and runs on from there. A page whose clock a spec already set there stays as it is.
+      (() => {
+        const RealDate = Date;
+        const ahead = RealDate.parse("2026-11-07T10:00:00+07:00") - RealDate.now();
+        if (Math.abs(ahead) < 60_000) return;
+        const now = () => RealDate.now() + ahead;
+        window.Date = new Proxy(RealDate, {
+          construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [now()], newTarget),
+          apply: () => new RealDate(now()).toString(),
+          get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/tests/browser/stock-fixture.tsx"></script>
+  </body>
+</html>
