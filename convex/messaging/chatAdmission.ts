@@ -42,6 +42,18 @@ export async function consumeChatAdmission(ctx: MutationCtx, sessionId: Id<'conv
   for (const budget of await admissionBudgets(ctx, sessionId)) await chatLimiter.limit(ctx, budget.name, { key: budget.key, config: budget.config, throws: true });
 }
 
+/**
+ * An early draft is an AI call the guest's turn may never use, so drafts have their own allowance, as large as
+ * the replies': a chat that keeps typing can at most double the AI calls its limits allow. No room means no draft.
+ */
+export async function takeDraftBudget(ctx: MutationCtx, sessionId: Id<'conversations'>) {
+  if (!await chatAdmissionOpen(ctx, sessionId)) return false;
+  for (const budget of await admissionBudgets(ctx, sessionId)) {
+    if (!(await chatLimiter.limit(ctx, `draft-${budget.name}`, { key: budget.key, config: budget.config })).ok) return false;
+  }
+  return true;
+}
+
 /** Whether a reply would be admitted now, without spending anything. */
 export async function chatAdmissionOpen(ctx: QueryCtx, sessionId: Id<'conversations'>) {
   for (const budget of await admissionBudgets(ctx, sessionId)) {

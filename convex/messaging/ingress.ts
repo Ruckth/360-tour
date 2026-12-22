@@ -15,6 +15,7 @@ import { buildAdminSearchText, patchSessionAfterMessages } from './adminChatMeta
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { quietDelay, signalTypingNow } from './burst';
+import { draftWhileWaiting } from './earlyDraft';
 import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
@@ -219,7 +220,10 @@ export const accept = internalMutation({
       if (usable) {
         // Social ingress must remain durable even when admission is exhausted. The worker records that failure for staff.
         await ctx.scheduler.runAfter(quiet, internal.messaging.worker.run, { eventId });
-        if (quiet) await signalTypingNow(ctx, eventId);
+        if (quiet) {
+          await signalTypingNow(ctx, eventId);
+          await draftWhileWaiting(ctx, eventId);
+        }
       }
       accepted++;
     }

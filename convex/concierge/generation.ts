@@ -44,7 +44,12 @@ export type GenerateConciergeReplyArgs = {
    * the newest line, and single-question canned replies never cut such a turn short.
    */
   burstText?: string;
+  /** Worked out while the guest was still inside the quiet window; the AI is then not asked again. */
+  thought?: ConciergeThought;
 };
+
+/** An early draft gives up sooner than a turn: past this, answering normally is no slower. */
+export const DRAFT_DEADLINE_MS = 10_000;
 
 async function recordUnknownFallback(
   ctx: ActionCtx,
@@ -139,6 +144,141 @@ export function withReplyOutcome(reply: ConciergeReply): ConciergeReply {
   return { ...reply, ...conciergeReplyOutcome(reply.response, reply.model), ...(reply.outcome ? { outcome: reply.outcome } : {}) };
 }
 
+/**
+ * What the AI worked out for one turn, before anything about it is saved or sent. Plain JSON: an early
+ * draft waits with its event until the guest has stopped typing (messaging/earlyDraft).
+ */
+export type ConciergeThought = {
+  content: string | null; failed: boolean; model: string;
+  outcome?: 'answered' | 'awaiting_guest';
+  committedTool?: string;
+  card?: ReplyCard;
+  evidence: FactEvidence[];
+  answerPropertySlug?: string;
+  staffReplyHours: number;
+};
+
+type TurnTiming = { metrics: TurnMetrics; startedAt: number };
+
+/** Loads the turn's context, looks up the clear facts and runs the AI. `draft`: reads only; null when it needs more than that. */
+async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: Doc<'conversations'>, { metrics, startedAt }: TurnTiming, draft: boolean): Promise<ConciergeThought | null> {
+  const guestText = args.burstText ?? args.userMessage;
+  const deadlineAt = startedAt + (draft ? DRAFT_DEADLINE_MS : 20_000);
+  const channel = args.channel ?? session.channel;
+  const isMessaging = channel !== 'web';
+  // Independent of each other; no write depends on the reads.
+  const contextStartedAt = Date.now();
+  const [{ properties, settings, recentHistory }] = await Promise.all([loadTurnContext(ctx, args), draft ? null : touchBookingFlow(ctx, args, isMessaging)]);
+  recordStage(metrics, 'context', Date.now() - contextStartedAt);
+  const tools = [...TOOLS, ...(isMessaging ? BOOKING_TOOLS : SERVICE_BOOKING_TOOLS)];
+
+  const apiMessages = buildPrompt(args, session, properties, settings, recentHistory, startedAt);
+  const systemPrompt = String(apiMessages[0].content);
+
+  // A size only — never the prompt text; keeps the turn log leak-free.
+  addPromptChars(metrics, apiMessages.reduce((sum, m) => sum + (typeof m.content === 'string' ? m.content.length : 0), 0));
+
+  const complexity = classifyComplexity(guestText);
+
+  const apiKey = readEnv('AI_API_KEY');
+  const apiBase = readEnv('AI_API_BASE_URL') || DEFAULT_AI_API_BASE_URL;
+  const simpleModel = readEnv('AI_SIMPLE_MODEL')?.trim() || DEFAULT_AI_MODEL;
+  const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
+  const staffReplyHours = staffReplyHoursFor(properties, session.propertySlug);
+
+  if (!apiKey) return draft ? null : { content: null, failed: false, model: 'unconfigured', evidence: [], staffReplyHours };
+
+  const selectedModel = complexity === 'simple' ? simpleModel : complexModel;
+  let answerPropertySlug = args.propertySlug ?? session.propertySlug;
+  const calls: LlmCallTrace[] = [];
+  const toolsUsed: string[] = [];
+  let card: ReplyCard | undefined;
+  const factRevisions: Array<{ factId: string; revision: number }> = [];
+  const frozen: FactEvidence[] = [];
+  const response = await runConciergeTurn({
+    message: guestText,
+    messages: apiMessages,
+    tools,
+    deadlineAt,
+    readsOnly: draft,
+    lookups: planLookups({ message: guestText, history: recentHistory, properties, pageSlug: args.propertySlug ?? session.propertySlug, isMessaging }),
+    request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
+    ...(draft ? {} : { invalidateProposal: async (name: string, key: string) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); } }),
+    execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt: startedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: serviceProposalIdentity(session) }),
+    metrics: {
+      recordModelRequest: ms => recordModelRequest(metrics, ms),
+      recordTool: (name, ms, ok) => recordTool(metrics, name, ms, ok)
+    },
+    onTool: async trace => {
+      args.toolTrace?.push(trace);
+      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale, mediaHost: propertyMediaHost(readEnv('R2_PUBLIC_BASE_URL')) });
+      toolsUsed.push(trace.name);
+      if (trace.name === 'search_business_facts') {
+        const evidence = JSON.parse(trace.result) as { error?: string; facts?: Array<{ factId: string; revision: number }> };
+        if (!evidence.error && typeof trace.args.propertySlug === 'string') answerPropertySlug = trace.args.propertySlug;
+        factRevisions.push(...(evidence.facts ?? []).map(({ factId, revision }) => ({ factId, revision })));
+        addFactEvidence(frozen, factEvidenceFromResult(trace.result));
+      }
+      // Only a refused cancellation says this, and a draft never cancels.
+      if (!draft && trace.result.includes('Offer to connect the guest with the host.')) {
+        await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}), lastMessage: guestText, replyToMessageId: args.replyToMessageId })
+          .catch(error => console.error('Could not queue staff handoff alert:', error));
+      }
+    }
+  });
+  console.info(
+    JSON.stringify({
+      event: "concierge_context",
+      promptVersion: 3,
+      channel,
+      ...(draft ? { draft } : {}),
+      model: selectedModel,
+      promptChars: systemPrompt.length,
+      latencyMs: Date.now() - startedAt,
+      tools: toolsUsed,
+      facts: factRevisions,
+      status: response.failed
+        ? "failed"
+        : response.content?.includes("[[UNKNOWN]]") || !response.content?.trim()
+          ? "missing_context"
+          : "answered",
+      calls: calls.map((call) => ({
+        model: call.model,
+        serviceTier: call.serviceTier,
+        latencyMs: call.latencyMs,
+        promptTokens: call.usage?.prompt_tokens,
+        cachedTokens: call.usage?.prompt_tokens_details?.cached_tokens,
+        completionTokens: call.usage?.completion_tokens,
+        cost: call.usage?.cost,
+      })),
+    }),
+  );
+  // A failed draft is worth one real attempt.
+  if (draft && response.failed) return null;
+  return {
+    content: response.content, failed: response.failed, model: response.failed ? 'tool_fallback' : selectedModel,
+    ...(response.outcome ? { outcome: response.outcome } : {}), ...(response.committedTool ? { committedTool: response.committedTool } : {}),
+    ...(card ? { card } : {}), evidence: frozen, ...(answerPropertySlug ? { answerPropertySlug } : {}), staffReplyHours,
+  };
+}
+
+async function touchBookingFlow(ctx: ActionCtx, args: GenerateConciergeReplyArgs, isMessaging: boolean) {
+  if (isMessaging && args.bookingFlow) {
+    await ctx.runMutation(internal.bookings.bookings.touchChatBookingFlow, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}) });
+  }
+}
+
+/** Thinks ahead while the guest may still be typing. Writes nothing and promises nothing; null means "answer it the normal way". */
+export async function thinkAhead(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: Doc<'conversations'>): Promise<ConciergeThought | null> {
+  const timing: TurnTiming = { metrics: startTurnMetrics(args.turnId ?? createTurnId(), args.channel ?? session.channel), startedAt: Date.now() };
+  // Fixed replies need no AI, so there is nothing to prepare.
+  if (!args.burstText && await policyReply(ctx, args.userMessage, args.siteUrl, args.locale)) return null;
+  const thought = await think(ctx, args, session, timing, true);
+  recordStage(timing.metrics, 'total', Date.now() - timing.startedAt);
+  emitConciergeTurnLog({ metrics: timing.metrics, outcome: thought ? 'draft' : 'draft_dropped', model: thought?.model });
+  return thought;
+}
+
 export async function generateConciergeReply(
   ctx: ActionCtx,
   args: GenerateConciergeReplyArgs,
@@ -160,111 +300,23 @@ export async function generateConciergeReply(
     emit('guardrail', 'guardrail');
     return { response: guardrail, model: 'guardrail' };
   }
-  const deadlineAt = turnStartedAt + 20_000;
-  // Independent reads, fetched together; no writes happen between them.
-  const contextStartedAt = Date.now();
-  const { properties, settings, recentHistory } = await loadTurnContext(ctx, args);
-  recordStage(metrics, 'context', Date.now() - contextStartedAt);
-  const channel = args.channel ?? session.channel;
-  const isMessaging = channel !== 'web';
-  const tools = [...TOOLS, ...(isMessaging ? BOOKING_TOOLS : SERVICE_BOOKING_TOOLS)];
-  if (isMessaging && args.bookingFlow) {
-    await ctx.runMutation(internal.bookings.bookings.touchChatBookingFlow, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}) });
-  }
-  const realityDisclosure = args.burstText ? null : getResortRealityDisclosure(args.userMessage, args.siteUrl, settings.siteMode === 'live' ? settings.businessName : undefined);
-  if (realityDisclosure) {
-    emit('guardrail', 'guardrail');
-    return { response: realityDisclosure, model: 'guardrail' };
-  }
+  if (args.thought) await touchBookingFlow(ctx, args, (args.channel ?? session.channel) !== 'web');
+  const thought = args.thought ?? (await think(ctx, args, session, { metrics, startedAt: turnStartedAt }, false))!;
+  const { model: finalModel, evidence, card } = thought;
 
-  const apiMessages = buildPrompt(args, session, properties, settings, recentHistory, turnStartedAt);
-  const systemPrompt = String(apiMessages[0].content);
-
-  // A size only — never the prompt text; keeps the turn log leak-free.
-  addPromptChars(metrics, apiMessages.reduce((sum, m) => sum + (typeof m.content === 'string' ? m.content.length : 0), 0));
-
-  const complexity = classifyComplexity(guestText);
-
-  const apiKey = readEnv('AI_API_KEY');
-  const apiBase = readEnv('AI_API_BASE_URL') || DEFAULT_AI_API_BASE_URL;
-  const simpleModel = readEnv('AI_SIMPLE_MODEL')?.trim() || DEFAULT_AI_MODEL;
-  const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
-
-  if (!apiKey) {
+  if (finalModel === 'unconfigured') {
     if (asksAboutCoupon(guestText)) {
       emit('fallback', 'fallback');
       return { response: unverifiedCouponReply(args.locale ?? replyLocale(guestText)), model: 'fallback', outcome: 'awaiting_guest' };
     }
     emit('unknown_fallback', 'unknown_fallback');
-    return await recordUnknownFallback(ctx, args, session, staffReplyHoursFor(properties, session.propertySlug));
+    return await recordUnknownFallback(ctx, args, session, thought.staffReplyHours);
   }
 
-  const selectedModel = complexity === 'simple' ? simpleModel : complexModel;
-  let answerPropertySlug = args.propertySlug ?? session.propertySlug;
-  const calls: LlmCallTrace[] = [];
-  const toolsUsed: string[] = [];
-  let card: ReplyCard | undefined;
-  const factRevisions: Array<{ factId: string; revision: number }> = [];
-  const frozen: FactEvidence[] = [];
-  const response = await runConciergeTurn({
-    message: guestText,
-    messages: apiMessages,
-    tools,
-    deadlineAt,
-    lookups: planLookups({ message: guestText, history: recentHistory, properties, pageSlug: args.propertySlug ?? session.propertySlug, isMessaging }),
-    request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
-    invalidateProposal: async (name, key) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); },
-    execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: serviceProposalIdentity(session) }),
-    metrics: {
-      recordModelRequest: ms => recordModelRequest(metrics, ms),
-      recordTool: (name, ms, ok) => recordTool(metrics, name, ms, ok)
-    },
-    onTool: async trace => {
-      args.toolTrace?.push(trace);
-      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale, mediaHost: propertyMediaHost(readEnv('R2_PUBLIC_BASE_URL')) });
-      toolsUsed.push(trace.name);
-      if (trace.name === 'search_business_facts') {
-        const evidence = JSON.parse(trace.result) as { error?: string; facts?: Array<{ factId: string; revision: number }> };
-        if (!evidence.error && typeof trace.args.propertySlug === 'string') answerPropertySlug = trace.args.propertySlug;
-        factRevisions.push(...(evidence.facts ?? []).map(({ factId, revision }) => ({ factId, revision })));
-        addFactEvidence(frozen, factEvidenceFromResult(trace.result));
-      }
-      if (trace.result.includes('Offer to connect the guest with the host.')) {
-        await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}), lastMessage: guestText, replyToMessageId: args.replyToMessageId })
-          .catch(error => console.error('Could not queue staff handoff alert:', error));
-      }
-    }
-  });
-  console.info(
-    JSON.stringify({
-      event: "concierge_context",
-      promptVersion: 2,
-      channel,
-      model: selectedModel,
-      promptChars: systemPrompt.length,
-      latencyMs: Date.now() - turnStartedAt,
-      tools: toolsUsed,
-      facts: factRevisions,
-      status: response.failed
-        ? "failed"
-        : response.content?.includes("[[UNKNOWN]]") || !response.content?.trim()
-          ? "missing_context"
-          : "answered",
-      calls: calls.map((call) => ({
-        model: call.model,
-        serviceTier: call.serviceTier,
-        latencyMs: call.latencyMs,
-        promptTokens: call.usage?.prompt_tokens,
-        completionTokens: call.usage?.completion_tokens,
-        cost: call.usage?.cost,
-      })),
-    }),
-  );
-  const finalModel = response.failed ? 'tool_fallback' : selectedModel;
-  const outcome = response.outcome ?? conciergeReplyOutcome(response.content ?? '', finalModel).outcome;
-  if (!response.content?.trim() || response.content.includes('[[UNKNOWN]]')) {
+  const outcome = thought.outcome ?? conciergeReplyOutcome(thought.content ?? '', finalModel).outcome;
+  if (!thought.content?.trim() || thought.content.includes('[[UNKNOWN]]')) {
     emit('unknown_fallback', 'unknown_fallback');
-    return { ...await recordUnknownFallback(ctx, { ...args, propertySlug: answerPropertySlug }, session, staffReplyHoursFor(properties, session.propertySlug)), evidence: frozen };
+    return { ...await recordUnknownFallback(ctx, { ...args, propertySlug: thought.answerPropertySlug }, session, thought.staffReplyHours), evidence };
   }
 
   if (outcome === 'needs_staff') {
@@ -278,19 +330,19 @@ export async function generateConciergeReply(
     const recorded = current && handoffAccepted(current) && (!args.replyToMessageId || current.handoffAcceptedMessageId === args.replyToMessageId);
     emit('handoff', finalModel);
     return {response: recorded ? handoffAcceptedReply(args.locale ?? detectReplyLocale(guestText), current.handoffPromisedHours)
-      : getUnknownFallbackResponse(guestText, args.locale), model: finalModel, outcome, evidence: frozen,
-      staffDraft: staffDraftFor(response.failed ? undefined : response.content, guestText, args.locale ?? replyLocale(guestText))};
+      : getUnknownFallbackResponse(guestText, args.locale), model: finalModel, outcome, evidence,
+      staffDraft: staffDraftFor(thought.failed ? undefined : thought.content, guestText, args.locale ?? replyLocale(guestText))};
   }
 
-  emit(response.failed ? 'tool_fallback' : 'ai', finalModel);
+  emit(thought.failed ? 'tool_fallback' : args.thought ? 'ai_drafted' : 'ai', finalModel);
   return {
-    response: response.content,
+    response: thought.content,
     model: finalModel,
     outcome,
-    evidence: frozen,
-    ...(!response.failed && card ? { card } : {}),
+    evidence,
+    ...(!thought.failed && card ? { card } : {}),
     // Lets a messaging adapter that already timed out see that a write committed.
-    ...(response.committedTool ? { committed: { tool: response.committedTool } } : {})
+    ...(thought.committedTool ? { committed: { tool: thought.committedTool } } : {})
   };
 }
 

@@ -19,6 +19,8 @@ type TurnOptions = {
   onTool?: (trace: { name: string; args: Record<string, unknown>; result: string }) => void | Promise<void>;
   invalidateProposal?: (name: string, invocationKey: string) => Promise<void>;
   deadlineAt: number;
+  /** An early draft: the turn stops at the first call that is not a plain read, so nothing is ever written. */
+  readsOnly?: boolean;
   /** Read calls made before the first model request (see ./lookups). A failed one is dropped: the model then looks for itself. */
   lookups?: Lookup[];
   /** Optional metrics sink. Records each model request (ms) and each tool (name, ms, ok). */
@@ -38,7 +40,7 @@ function preparationTarget(name: string, args: unknown): string {
 }
 
 /** Bounded model/tool orchestration; writes stay sequential and are never retried here, neighbouring reads run together. */
-export async function runConciergeTurn(options: TurnOptions): Promise<{ content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string }> {
+export async function runConciergeTurn(options: TurnOptions): Promise<{ content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string; stopped?: true }> {
   const { messages, tools, message } = options;
   const allowed = new Set(tools.map(tool => tool.function.name));
   const prepared = new Set<string>();
@@ -88,6 +90,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
     for (let round = 0;response.tool_calls?.length && round < 3;round++) {
       if (response.finishReason === 'length') return { content: toolFailureReply(message), failed: true };
       if (response.tool_calls.length > 12) return { content: toolFailureReply(message), failed: true };
+      if (options.readsOnly && response.tool_calls.some(call => !PARALLEL_READS.has(call.function.name))) return { content: null, failed: true, stopped: true };
       messages.push({ role: 'assistant', content: response.content, tool_calls: response.tool_calls, ...(response.responsesOutput ? { responsesOutput: response.responsesOutput } : {}) });
       // Preparations that failed in this round and were not corrected by a later call for the same target.
       // The model explains them; a later summary (e.g. a family list without one service) must not hide them.

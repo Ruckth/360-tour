@@ -10,6 +10,7 @@ import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, reconcile, scheduleNext } from './pipeline';
 import { awaitingGuestYes, burstLocale, handOverToLateLines, lateRegenerateOn, turnOwnership } from './burst';
+import { draftFits } from './earlyDraft';
 import { runTurnHandler } from '../concierge/model';
 import { fetchChannelProfile } from './channels/profile';
 import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
@@ -98,16 +99,16 @@ export const claim = internalMutation({
     }
     if (!session || session.aiPaused) {
       // The whole burst is dropped together, so a resume can never answer older lines without the newest.
-      for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
+      for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { draft: undefined, status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
     // P1-4: older lines of the burst are answered by this turn, whose history includes them.
-    for (const line of folded) await patchChannelEvent(ctx, line._id, { status: 'coalesced', processedAt: Date.now(), updatedAt: Date.now() });
+    for (const line of folded) await patchChannelEvent(ctx, line._id, { draft: undefined, status: 'coalesced', processedAt: Date.now(), updatedAt: Date.now() });
     const locale = folded.length && !event.locale ? burstLocale(folded, event) : undefined;
     const patch = { status: 'processing' as const, claimToken: token, leaseExpiresAt: Date.now() + LEASE_MS, attempts: (event.attempts ?? 0) + 1, updatedAt: Date.now(),
       ...(folded.length ? { coalescedCount: folded.length } : {}), ...(locale ? { locale } : {}),
-      awaitingYesAtClaim: awaitingGuestYes(session) || undefined };
+      awaitingYesAtClaim: awaitingGuestYes(session) || undefined, draft: await draftFits(ctx, event, session, folded.length) ? event.draft : undefined };
     await patchChannelEvent(ctx, event._id, patch);
     // Independent recovery path if the scheduled action crashes and never executes catch/finally.
     await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId });
@@ -203,7 +204,7 @@ export const prepareDispatch = internalMutation({
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     if (event.deliveryStartedAt !== undefined) return false;
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
-    const prepared = { responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
+    const prepared = { draft: undefined, responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
       responseEvidence: args.evidence, staffDraft: args.staffDraft };
     if (session?.aiPaused) {
       await withhold(ctx, event, prepared);

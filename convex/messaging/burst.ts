@@ -18,7 +18,8 @@ import { patchChannelEvent } from './inboxProjection';
 import { burstText } from './burstText';
 import { dropDraftUnknownQuestion } from '../concierge/model';
 
-const DEFAULT_QUIET_MS = 2_500;
+/** Shorter than one AI reply takes, so with an early draft (./earlyDraft) the wait costs the guest nothing. */
+const DEFAULT_QUIET_MS = 2_000;
 /** LINE reply tokens are short-lived, so the window stays well inside them. */
 const MAX_QUIET_MS = 10_000;
 /** Lines one turn answers at most, so all of them fit the turn's 10-message history. */
@@ -28,7 +29,7 @@ const MIN_RESCHEDULE_MS = 50;
 
 let warnedInvalidQuiet = false;
 
-/** The Convex env var `QUIET_MS`: unset means 2500, `0` turns coalescing off, anything else invalid also means off. */
+/** The Convex env var `QUIET_MS`: unset means 2000, `0` turns coalescing off, anything else invalid also means off. */
 function quietMs() {
   const raw = readEnv('QUIET_MS')?.trim();
   if (!raw) return DEFAULT_QUIET_MS;
@@ -67,6 +68,17 @@ function coalescable(event: Doc<'channelEvents'>, session: Doc<'conversations'>)
     && event.dispatchState === undefined && event.deliveryStartedAt === undefined;
 }
 
+/** The unanswered text lines from the session's head on that one turn would answer, oldest first. */
+export async function waitingBurst(ctx: MutationCtx, head: Doc<'channelEvents'>, session: Doc<'conversations'>) {
+  // Every event of the chat from the head on, whatever its status: a photo, sticker or standby line is
+  // stored `ignored` and must still end the burst, so the texts on either side stay in order.
+  const queued = await ctx.db.query('channelEvents')
+    .withIndex('by_channel_and_sessionId', q => q.eq('channel', head.channel).eq('sessionId', session._id).gte('_creationTime', head._creationTime))
+    .take(MAX_BURST);
+  const end = queued.findIndex(row => !coalescable(row, session));
+  return end < 0 ? queued : queued.slice(0, end);
+}
+
 /**
  * Whether this run owns the session's next turn, and which older lines that turn answers too.
  * Returns null when it does not. With `QUIET_MS=0`, outside a text burst, or while the guest owes a yes,
@@ -76,13 +88,7 @@ function coalescable(event: Doc<'channelEvents'>, session: Doc<'conversations'>)
 export async function turnOwnership(ctx: MutationCtx, event: Doc<'channelEvents'>, session: Doc<'conversations'> | null): Promise<Doc<'channelEvents'>[] | null> {
   const head = event.sessionId ? await nextEvent(ctx, event.sessionId) : null;
   if (session && quietMs() > 0 && head?.status === 'received' && !awaitingGuestYes(session) && coalescable(event, session)) {
-    // Every event of the chat from the head on, whatever its status: a photo, sticker or standby line is
-    // stored `ignored` and must still end the burst, so the texts on either side stay in order.
-    const queued = await ctx.db.query('channelEvents')
-      .withIndex('by_channel_and_sessionId', q => q.eq('channel', head.channel).eq('sessionId', session._id).gte('_creationTime', head._creationTime))
-      .take(MAX_BURST);
-    const end = queued.findIndex(row => !coalescable(row, session));
-    const burst = end < 0 ? queued : queued.slice(0, end);
+    const burst = await waitingBurst(ctx, head, session);
     const newest = burst[burst.length - 1];
     if (newest && burst.some(row => row._id === event._id)) {
       const wait = (newest.nextAttemptAt ?? 0) - Date.now();
@@ -165,7 +171,7 @@ export async function handOverToLateLines(ctx: MutationCtx, event: Doc<'channelE
   }
   const locale = /\p{L}/u.test(owner.messageText ?? '') || !event.locale ? burstLocale(folded, owner) : event.locale;
   const patch = { status: 'processing' as const, claimToken: event.claimToken, leaseExpiresAt: now + LEASE_MS, attempts: event.attempts,
-    admittedAt: event.admittedAt, coalescedCount: (event.coalescedCount ?? 0) + late.length, lateRegeneratedAt: now, updatedAt: now,
+    draft: undefined, admittedAt: event.admittedAt, coalescedCount: (event.coalescedCount ?? 0) + late.length, lateRegeneratedAt: now, updatedAt: now,
     ...(locale ? { locale } : {}), ...(event.holdingReplyReservedAt !== undefined ? { holdingReplyReservedAt: event.holdingReplyReservedAt } : {}) };
   await patchChannelEvent(ctx, owner._id, patch);
   // The discarded draft may have recorded its question for staff; only the regenerated turn's record stays. Rows

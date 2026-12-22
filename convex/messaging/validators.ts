@@ -57,6 +57,8 @@ export const channelEventsFields = {
     lateRegeneratedAt: v.optional(v.number()),
     /** P2-6: the guest owed a yes when this attempt was claimed, so it never hands over to late lines. */
     awaitingYesAtClaim: v.optional(v.literal(true)),
+    /** ./earlyDraft: the reply worked on while this line waited. `lines` earlier ones are answered too; `json` is its ConciergeThought. */
+    draft: v.optional(v.object({ startedAt: v.number(), lines: v.number(), state: v.union(v.literal('thinking'), v.literal('ready'), v.literal('dropped')), json: v.optional(v.string()) })),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
 		eventKey: v.string(),
     recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),
