@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { StatStrip } from "@/components/ui/stat";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { formatStockCost } from "./purchase-pack";
 import type { ValuationScope } from "./ValuationNeedsCost";
 
@@ -23,11 +24,13 @@ export function ValuationFigures({ scope, valued }: { scope: ValuationScope; val
   const locale = useLocale();
   const month = useResortBusinessDate().slice(0, 7);
   const totals = useQuery(api.commerce.stockValuation.totals, scope);
-  const margin = useQuery(api.commerce.stockMargins.margins, { ...scope, from: month, to: month });
-  const loss = useQuery(api.commerce.stockMargins.losses, { ...scope, month });
+  // Handed back, not thrown: a report that fails leaves its figure empty, and its tab says why.
+  const { data: margin, error: marginError } = useQueryStatus(api.commerce.stockMargins.margins, { ...scope, from: month, to: month });
+  const { data: loss, error: lossError } = useQueryStatus(api.commerce.stockMargins.losses, { ...scope, month });
   const monthName = formatMonthSpan(month, month, locale);
 
-  function figure(label: string, data: unknown, whole: boolean, final: boolean, value: () => ReactNode, when?: string) {
+  function figure(label: string, data: unknown, whole: boolean, final: boolean, value: () => ReactNode, when?: string, failed?: Error) {
+    if (failed) return { label, value: "—", hint: [when, t("figures.loadFailed")].filter(Boolean).join(" · ") };
     if (data === undefined) return { label, value: "…", hint: when };
     if (!whole) return { label, value: "—", hint: [when, t("figures.incomplete")].filter(Boolean).join(" · ") };
     return { label, value: value(), hint: [when, final ? null : t("figures.notFinal")].filter(Boolean).join(" · ") || undefined };
@@ -44,11 +47,11 @@ export function ValuationFigures({ scope, valued }: { scope: ValuationScope; val
           info: t("stats.valueInfo"), infoLabel: t("stats.aboutValue"),
         },
         figure(margins("margin"), margin, Boolean(margin?.started && !margin.valuing && !margin.filling && !margin.stalled && !margin.partial),
-          !(margin?.started && margin.totals.incomplete), () => money(margin?.started ? margin.totals.margin : 0, margin?.started && margin.totals.margin < 0 ? red : undefined), monthName),
+          !(margin?.started && margin.totals.incomplete), () => money(margin?.started ? margin.totals.margin : 0, margin?.started && margin.totals.margin < 0 ? red : undefined), monthName, marginError),
         // More found than lost is a gain, not a negative loss, as on the Losses tab.
         figure(losses(net < 0 ? "netGain" : "net"), loss, Boolean(loss?.started && !loss.valuing && !loss.partial),
           !(loss?.started && loss.totals.estimated + loss.totals.missing > 0),
-          () => money(Math.abs(net), net > 0 ? red : net < 0 ? "text-emerald-700 dark:text-emerald-300" : undefined), monthName),
+          () => money(Math.abs(net), net > 0 ? red : net < 0 ? "text-emerald-700 dark:text-emerald-300" : undefined), monthName, lossError),
       ]}
     />
   );

@@ -68,12 +68,15 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
   }, [extended, results]);
 
   const ahead = active ? extended.length - extended.indexOf(active.layerId) - 1 : 0;
+  // Nothing after this row has arrived, but the list hasn't ended: it isn't known to be the last.
+  const waiting = Boolean(active) && !upNext?.next && status !== "Exhausted";
   const emptyPages = useRef({ rows: 0, pages: 0 });
   useEffect(() => {
-    if (!active || status !== "CanLoadMore" || ahead >= LOAD_AHEAD) return;
+    if (!active || status !== "CanLoadMore" || (!waiting && ahead >= LOAD_AHEAD)) return;
     if (emptyPages.current.rows !== extended.length) emptyPages.current = { rows: extended.length, pages: 0 };
-    if (++emptyPages.current.pages <= LOAD_AHEAD_PAGES) loadMore(STOCK_PAGE_SIZE);
-  }, [active, status, ahead, extended.length, loadMore]);
+    // Loading ahead gives up after some empty pages; finding out what comes next goes on to the end of the list.
+    if (++emptyPages.current.pages <= LOAD_AHEAD_PAGES || waiting) loadMore(STOCK_PAGE_SIZE);
+  }, [active, status, ahead, waiting, extended.length, loadMore]);
 
   /** Moves the sheet to the next row that still needs a cost, saying how many it passed; null when none is left. */
   function advance(after: NeedsCostRow) {
@@ -132,7 +135,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
         </div>
       ) : null}
       {active ? (
-        <EnterCostSheet row={active} context={context(active)} hasNext={Boolean(upNext?.next)} onAdvance={() => advance(active)}
+        <EnterCostSheet row={active} context={context(active)} hasNext={Boolean(upNext?.next) || waiting} waiting={waiting} onAdvance={() => advance(active)}
           onClose={() => setActive(null)} onSaved={onSaved} />
       ) : null}
     </div>
@@ -143,8 +146,10 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
  * One row's cost. A cost can't be entered twice or taken back, so the button names it. With another row after this one
  * it saves and opens that one, keeping the reason but never the price.
  */
-function EnterCostSheet({ row, context, hasNext, onAdvance, onClose, onSaved }: {
-  row: NeedsCostRow; context: string; hasNext: boolean; onAdvance: () => { next: NeedsCostRow | null; skipped: number };
+function EnterCostSheet({ row, context, hasNext, waiting, onAdvance, onClose, onSaved }: {
+  row: NeedsCostRow; context: string; hasNext: boolean;
+  /** What comes next is still loading, so the save waits for it. */
+  waiting: boolean; onAdvance: () => { next: NeedsCostRow | null; skipped: number };
   onClose: () => void; onSaved: (message: string) => void;
 }) {
   const t = useTranslations("Commerce.stock.valuation.sheet");
@@ -183,6 +188,7 @@ function EnterCostSheet({ row, context, hasNext, onAdvance, onClose, onSaved }: 
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (waiting) return;
     if (!parsed.ok || parsed.value === undefined) {
       setError(!parsed.ok ? (parsed.code === "max" ? t("priceMax", { max: formatMoney(MAX_MONEY) }) : t("priceFormat")) : t("priceRequired"));
       return;
@@ -235,7 +241,8 @@ function EnterCostSheet({ row, context, hasNext, onAdvance, onClose, onSaved }: 
       }
     >
       <SheetForm onSubmit={submit} onCancel={requestClose} saving={saving} error={error} submitLabel={submitLabel} cancelLabel={t("cancel")} savingLabel={t("saving")}
-        footerSummary={preview !== null ? <span className="text-sm">{t("newValue", { value: formatStockCost(preview) })}</span> : undefined}>
+        submitDisabled={waiting} footerSummary={waiting ? <span role="status">{t("loadingNext")}</span>
+          : preview !== null ? <span className="text-sm">{t("newValue", { value: formatStockCost(preview) })}</span> : undefined}>
         {passed > 0 ? <p role="status" className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">{t("skipped", { count: passed })}</p> : null}
         <div className="grid gap-1 text-sm">
           <p className="text-muted-foreground wrap-anywhere">{context}</p>

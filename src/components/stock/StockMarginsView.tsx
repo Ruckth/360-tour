@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import { shiftMonth } from "convex/shared/calendar";
@@ -15,6 +15,7 @@ import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { WorstCostFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost } from "./purchase-pack";
 import { COUNT_COLUMN, MONEY_COLUMN, REPORT_LIST, REPORT_TABLE } from "./report-table";
@@ -53,7 +54,8 @@ export function StockMarginsView({ scope, period, onPeriodChange, onShowNeedsCos
   const locale = useLocale();
   const current = useResortBusinessDate().slice(0, 7);
   const months = periodMonths(period, current);
-  const data = useQuery(api.commerce.stockMargins.margins, { ...scope, ...months });
+  const { data, error } = useQueryStatus(api.commerce.stockMargins.margins, { ...scope, ...months });
+  const failure = useTranslations("Commerce.stock.valuation.figures");
   const span = formatMonthSpan(months.from, months.to, locale);
 
   return (
@@ -70,7 +72,9 @@ export function StockMarginsView({ scope, period, onPeriodChange, onShowNeedsCos
         </span>
         <InfoTip label={t("aboutReport")}>{scope.allBranches ? t("introAll") : t("intro")}</InfoTip>
       </div>
-      {data === undefined ? (
+      {error ? (
+        <Callout tone="warning" role="alert" title={failure("loadFailed")}>{parseStockError(error, "").payload?.message ?? failure("reload")}</Callout>
+      ) : data === undefined ? (
         <Card className="overflow-hidden"><SkeletonRows label={t("loading")} rows={4} /></Card>
       ) : !data.started ? (
         <Card><EmptyState>{t("notStarted")}</EmptyState></Card>

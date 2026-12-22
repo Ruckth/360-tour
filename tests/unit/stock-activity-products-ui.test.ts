@@ -3,6 +3,7 @@ import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
+import { stockMovementKind } from "convex/commerce/validators";
 import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,11 +22,18 @@ const mock = vi.hoisted(() => ({
   loadMore: vi.fn(),
   preview: undefined as unknown,
   asking: false,
+  waiting: { waiting: false, heldDelivery: false, requested: false },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
 vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: async (ref: FunctionReference<"query">) => mock.read(getFunctionName(ref)) }),
+  useConvex: () => ({
+    query: async (ref: FunctionReference<"query">) => {
+      const name = getFunctionName(ref);
+      // The archive question's second half: nothing waiting unless a test says so.
+      return name.endsWith(":productArchiveWaiting") ? mock.waiting : mock.read(name);
+    },
+  }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mock.queries.get(getFunctionName(ref))),
   useQueries: (queries: Record<string, unknown>) => {
     mock.asking = Object.keys(queries).length > 0;
@@ -76,6 +84,7 @@ beforeEach(() => {
   mock.loadMore.mockReset();
   mock.read.mockReset();
   mock.preview = undefined;
+  mock.waiting = { waiting: false, heldDelivery: false, requested: false };
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -133,9 +142,25 @@ describe("Activity", () => {
     await show([row({ reversibleQuantity: 0 })]);
     expect(document.querySelector<HTMLInputElement>("#corr-qty")!.value).toBe("3");
     expect(text()).toContain("Balance preview");
+    // The post then fails after all: the movement is unchanged.
+    mock.queries.set(nameOf(stock.getMovement), detail());
     await act(async () => fail(new Error("offline")));
     expect(mock.asking).toBe(true);
     expect(document.querySelector<HTMLInputElement>("#corr-reason")!.value).toBe("Posted against wrong SKU");
+  });
+
+  it("closes the form on the fresh movement when it is corrected in full from elsewhere", async () => {
+    mock.queries.set(nameOf(stock.getMovement), detail());
+    await show([row()]);
+    await click(document.querySelector<HTMLElement>('button[aria-label="Correct Tote bag"]')!);
+    await type(document.querySelector<HTMLInputElement>("#corr-qty")!, "2");
+    mock.queries.set(nameOf(stock.getMovement), detail({ canCorrect: false, reversibleQuantity: 0 }));
+    await show([row({ reversibleQuantity: undefined })]);
+    expect(document.querySelector("#corr-qty")).toBeNull();
+    expect(text()).toContain("This movement was corrected in full while the form was open. Nothing typed here was posted.");
+    expect(text()).toContain("Already corrected in full.");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(mutation(stock.postCorrection)).not.toHaveBeenCalled();
   });
 
   it("asks before Cancel drops what was typed", async () => {
@@ -158,18 +183,32 @@ describe("Activity", () => {
     expect(document.querySelector(".lg\\:hidden")?.textContent).toContain("desk@example.com · Lost");
   });
 
+  const sent = "A sent transfer can’t be corrected. Count or adjust the item here, or send the units back with a new transfer.";
+  const onReceipt = "Correct this on its supplier receipt.";
+  const onSale = "Correct this with a return on its sales receipt.";
+  const counted = "Already corrected in full.";
+  // Every movement kind, what a lead is told about it, and the link beside the words.
   const elsewhere: [string, Record<string, unknown>, string, string | null][] = [
-    ["a count", { kind: "count" }, "To fix a count, recount the item.", "countVariantId=tote"],
-    ["a delivery", { kind: "purchase_receipt", receiptId: "gr_1" }, "Correct this on its supplier receipt.", "/admin/stock/purchasing/receipts/gr_1?"],
-    ["a transfer", { kind: "transfer_out", sourceId: "tr_1" }, "Correct this on its transfer.", "transferId=tr_1"],
-    ["a sale", { kind: "sale", orderId: "order_1" }, "Correct this with a return on its sales receipt.", "/admin/receipt/order_1"],
-    ["a service", { kind: "service_use", sourceId: "visit_1" }, "Correct this on its appointment.", "appointment=visit_1"],
-    ["a lot change", { kind: "lot_adjustment" }, "Correct this from the item’s lots.", "tote"],
-    ["a correction", { kind: "correction" }, "This is a correction. To change stock again, adjust or count the item in Balances.", null],
-    ["one already corrected", { correctableKind: true }, "Already corrected in full.", null],
+    ...(["opening", "adjust", "write_off", "return"] as const).map((kind): [string, Record<string, unknown>, string, null] => [kind, { correctableKind: true }, counted, null]),
+    ["count", {}, "To fix a count, recount the item.", "countVariantId=tote"],
+    ["purchase_receipt", { receiptId: "gr_1" }, onReceipt, "/admin/stock/purchasing/receipts/gr_1?"],
+    ["direct_receipt", { receiptId: "gr_1" }, onReceipt, "/admin/stock/purchasing/receipts/gr_1?"],
+    ["supplier_return", { receiptId: "gr_1" }, onReceipt, "/admin/stock/purchasing/receipts/gr_1?"],
+    ["transfer_out", { sourceId: "tr_1" }, sent, "transferId=tr_1"],
+    ["transfer_in", { sourceId: "tr_1" }, sent, "direction=destination&transferId=tr_1"],
+    ["transfer_short", { sourceId: "tr_1" }, "A transfer shortage can’t be reversed. If the units turn up, count or adjust the item here.", "transferId=tr_1"],
+    ["taken_back", {}, "This was taken back from a handover. If the stock is wrong, count or adjust the item here.", null],
+    ["sale", { orderId: "order_1" }, onSale, "/admin/receipt/order_1"],
+    ["room_bill", { orderId: "order_1" }, onSale, "/admin/receipt/order_1"],
+    ["service_use", { sourceId: "visit_1" }, "Correct this on its appointment.", "appointment=visit_1"],
+    ["lot_adjustment", {}, "Correct this from the item’s lots.", "tote"],
+    ["correction", {}, "This is a correction. To change stock again, adjust or count the item in Balances.", null],
   ];
-  it.each(elsewhere)("says where to correct %s", async (_name, over, line, href) => {
-    mock.queries.set(nameOf(stock.getMovement), detail({ canCorrect: false, correctableKind: false, reversibleQuantity: 0, ...over }));
+  it("has words for every movement kind", () => {
+    expect(elsewhere.map(([kind]) => kind).sort()).toEqual(stockMovementKind.members.map((member) => member.value).sort());
+  });
+  it.each(elsewhere)("says what to do about a %s movement it can't correct", async (kind, over, line, href) => {
+    mock.queries.set(nameOf(stock.getMovement), detail({ kind, canCorrect: false, correctableKind: false, reversibleQuantity: 0, sourceId: undefined, ...over }));
     const sheet = (lead: boolean) => render(createElement(MovementInspectSheet, {
       branchId, movementId: "move_1" as Id<"stockMovements">, access: { read: true, lead } as Parameters<typeof MovementInspectSheet>[0]["access"],
       reportContext: null, returnTo: "/admin/stock/activity", onClose: vi.fn(), onSuccess: vi.fn(),
@@ -268,6 +307,16 @@ describe("Products", () => {
     expect(text()).toContain("Some units are held for customers.");
     expect(text()).not.toContain("at another branch");
     expect(mutation(stock.archiveProduct)).not.toHaveBeenCalled();
+  });
+
+  it("says when a delivery is held or a request is waiting, also here", async () => {
+    mock.read.mockReturnValue(unused);
+    mock.waiting = { waiting: true, heldDelivery: true, requested: true };
+    await show();
+    await menu("Archive");
+    expect(text()).toContain("A delivery of it is held for a decision at a branch.");
+    expect(text()).toContain("A purchase request for it is waiting for approval or an order.");
+    expect(text()).not.toContain("at another branch");
   });
 
   it("says in the history which of unit, pack or price range changed", async () => {

@@ -37,20 +37,32 @@ type StockAccessResult = FunctionReturnType<typeof api.commerce.stock.access>;
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
 const TRANSFER_KINDS: ReadonlySet<StockMovementKind> = new Set(["transfer_out", "transfer_in", "transfer_short"]);
-const SALE_KINDS: ReadonlySet<StockMovementKind> = new Set(["sale", "room_bill", "taken_back"]);
 
 type MovementDetail = FunctionReturnType<typeof api.commerce.stock.getMovement>;
 
-/** Where a lead corrects a movement this sheet can't: a key of `Commerce.stock.activity.elsewhere`. */
+/**
+ * What a lead does about a movement of each kind that this sheet can't correct: a key of
+ * `Commerce.stock.activity.elsewhere`. The kinds it does correct are here once nothing is left to put back.
+ */
+const ELSEWHERE = {
+  opening: "corrected", adjust: "corrected", write_off: "corrected", return: "corrected",
+  count: "count",
+  purchase_receipt: "receipt", direct_receipt: "receipt", supplier_return: "receipt",
+  // A sent transfer has no correction, and a take-back has no reversal.
+  transfer_out: "transfer", transfer_in: "transfer", transfer_short: "transferShort", taken_back: "takenBack",
+  sale: "sale", room_bill: "sale",
+  service_use: "appointment",
+  lot_adjustment: "lots",
+  correction: "correction",
+} as const satisfies Record<StockMovementKind, string>;
+
 function correctElsewhere(detail: MovementDetail) {
+  // A damaged return moves no units, so there is nothing to say about it.
   if (detail.correctableKind) return detail.delta === 0 ? null : "corrected";
+  // Corrections carry the receipt or appointment they were posted from.
   if (detail.receiptId) return "receipt";
-  if (detail.kind === "count") return "count";
-  if (TRANSFER_KINDS.has(detail.kind)) return "transfer";
   if (serviceUseAppointment(detail)) return "appointment";
-  if (SALE_KINDS.has(detail.kind)) return "sale";
-  if (detail.kind === "lot_adjustment") return "lots";
-  return "correction";
+  return ELSEWHERE[detail.kind];
 }
 
 export function MovementInspectSheet({
@@ -112,6 +124,16 @@ export function MovementInspectSheet({
     if (access.lead && detail.canCorrect) setMode("correct");
   }
 
+  // Put back in full from elsewhere while the form was open: nothing is left to post, so it closes on the fresh movement.
+  const [overtaken, setOvertaken] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  if (mode === "correct" && !saving && detail?.reversibleQuantity === 0) {
+    setMode("view");
+    setOvertaken(true);
+    setError("");
+  }
+
   // Correction state (preserved on error / reconciliation)
   const [typedQty, setTypedQty] = useState<string | null>(null);
   const allUnits = String(reportContext?.requestedQuantity ?? detail?.reversibleQuantity ?? "");
@@ -129,8 +151,6 @@ export function MovementInspectSheet({
   const [problemReason, setProblemReason] = useState("");
   const [resolveReason, setResolveReason] = useState("");
 
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
   const correctionAttempt = useRef<FunctionArgs<typeof api.commerce.stock.postCorrection> | null>(null);
   const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-act"));
 
@@ -558,6 +578,7 @@ export function MovementInspectSheet({
               </div>
             </dl>
 
+            {overtaken ? <Callout tone="info" role="status">{t("correctedMeanwhile")}</Callout> : null}
             {elsewhere ? <p className="text-sm text-muted-foreground">{t(`elsewhere.${elsewhere}`)}</p> : null}
             <div className="flex flex-wrap gap-2">
               {detail.orderId ? (

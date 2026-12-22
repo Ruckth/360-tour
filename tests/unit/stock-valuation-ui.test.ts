@@ -22,6 +22,9 @@ const mock = vi.hoisted(() => ({
   queries: new Map<string, unknown>(),
   queryArgs: [] as [string, unknown][],
   paginated: new Map<string, unknown[]>(),
+  statuses: new Map<string, string>(),
+  failed: new Map<string, Error>(),
+  loadMore: vi.fn(),
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
@@ -31,10 +34,15 @@ vi.mock("convex/react", () => ({
     mock.queryArgs.push([getFunctionName(ref), args]);
     return mock.queries.get(getFunctionName(ref));
   },
-  useQueries: () => ({}),
+  // useQueryStatus: the same reads, with a failure handed back instead of thrown.
+  useQueries: (queries: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => {
+    const name = getFunctionName(query);
+    mock.queryArgs.push([name, args]);
+    return [key, mock.failed.get(name) ?? mock.queries.get(name)];
+  })),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) => {
     if (args !== "skip") mock.queryArgs.push([getFunctionName(ref), args]);
-    return { results: args === "skip" ? [] : mock.paginated.get(getFunctionName(ref)) ?? [], status: "Exhausted", loadMore: vi.fn() };
+    return { results: args === "skip" ? [] : mock.paginated.get(getFunctionName(ref)) ?? [], status: mock.statuses.get(getFunctionName(ref)) ?? "Exhausted", loadMore: mock.loadMore };
   },
   useMutation: (ref: FunctionReference<"mutation">) => {
     const name = getFunctionName(ref);
@@ -109,6 +117,9 @@ beforeEach(() => {
   url.search = "";
   mock.queries.clear();
   mock.queryArgs = [];
+  mock.statuses.clear();
+  mock.failed.clear();
+  mock.loadMore.mockReset();
   mock.paginated.clear();
   mock.mutations.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -590,6 +601,45 @@ describe("stock valuation view", () => {
       ["soap", 45_000, "Supplier invoice arrived"], ["balm", 2_050, "Supplier invoice arrived"], ["candle", 700, "Supplier invoice arrived"],
     ]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("never calls the last loaded row the last while more may follow", async () => {
+    const [soap, balm] = [plainRow("soap", "Soap"), plainRow("balm", "Balm")];
+    mock.statuses.set(name(sv.listNeedsCost), "LoadingMore");
+    await openCosts([soap]);
+    await type(price(), "450");
+    await click(button("Supplier invoice arrived")!);
+    const save = () => button("Save ฿450 and next")!;
+    expect(save().disabled).toBe(true);
+    expect(text()).toContain("Loading the next item…");
+    await submit();
+    expect(mutation(sv.enterCost)).not.toHaveBeenCalled();
+    // Pages with nothing to enter are followed to the end of the list, however many there are.
+    for (let page = 0; page < 8; page++) {
+      for (const status of ["CanLoadMore", "LoadingMore"]) {
+        mock.statuses.set(name(sv.listNeedsCost), status);
+        await act(async () => { url.search += "&live=1"; for (const listener of url.listeners) listener(); });
+      }
+    }
+    expect(mock.loadMore.mock.calls.length).toBeGreaterThanOrEqual(8);
+    mock.statuses.set(name(sv.listNeedsCost), "CanLoadMore");
+    mock.paginated.set(name(sv.listNeedsCost), [soap, balm]);
+    await act(async () => { url.search += "&live=1"; for (const listener of url.listeners) listener(); });
+    expect(save().disabled).toBe(false);
+  });
+
+  it("keeps the page when a report fails: its figure is empty and its tab says why", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
+    mock.queries.set(name(sm.losses), lossReport());
+    mock.failed.set(name(sm.margins), new Error("boom"));
+    await render(createElement(StockValuationView));
+    expect(text()).toContain("Couldn’t load");
+    expect(text()).toContain("Net loss");
+    await click(tab("Margins"));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Reload the page to try again.");
+    mock.failed.set(name(sm.losses), new Error("boom"));
+    await click(tab("Losses"));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t load");
   });
 
   it("skips an item someone else priced meanwhile and says so", async () => {
