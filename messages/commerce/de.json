@@ -2203,7 +2203,14 @@
           "reason": "Warum weicht es ab?",
           "reasonChips": "Schnellauswahl",
           "reasonPlaceholder": "Auswählen oder eingeben",
-          "reasonNeeded": "Gib an, warum die Zählung abweicht."
+          "reasonNeeded": "Gib an, warum die Zählung abweicht.",
+          "postCounts": "{count, plural, one {# Zählung buchen} other {# Zählungen buchen}}",
+          "progressHidden": "{entered} von {total} gezählt",
+          "blank": "{count} nicht gezählt",
+          "blankFlagged": "{count} nicht gezählt, Markierung bleibt",
+          "moreWaiting": "{count, plural, one {Nach diesem Artikel warten noch weitere.} other {Nach diesen # warten noch weitere Artikel.}}",
+          "checkFirst": "Erst die Abweichung prüfen, dann buchen.",
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht."
         },
         "adjust": {
           "writeOffTitle": "Abschreiben · {branch}",
@@ -2232,7 +2239,8 @@
           "staleReview": "Neuen Bestand verwenden",
           "staleFirst": "Der Bestand hat sich geändert. Übernimm zuerst oben den neuen Bestand.",
           "lots": "Dieser Artikel wird nach Charge geführt. Ändere stattdessen die Charge:",
-          "failed": "Speichern nicht bestätigt. Bitte erneut versuchen."
+          "failed": "Speichern nicht bestätigt. Bitte erneut versuchen.",
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht."
         },
         "opening": {
           "record": "Anfangsbestand erfassen",
@@ -2270,7 +2278,9 @@
           "keepLooking": "Weitersuchen",
           "noneYet": "Unter den bisher geprüften Artikeln ist nichts knapp.",
           "reorderSet": "Meldebestand für {item} auf {quantity} gesetzt",
-          "reorderCleared": "Meldebestand für {item} entfernt"
+          "reorderCleared": "Meldebestand für {item} entfernt",
+          "requestNext": "{count} weitere anfordern",
+          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
         }
       }
     },

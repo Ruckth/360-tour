@@ -2203,7 +2203,14 @@
           "reason": "¿Por qué hay diferencia?",
           "reasonChips": "Motivos rápidos",
           "reasonPlaceholder": "Elige uno o escribe",
-          "reasonNeeded": "Indica por qué hay diferencia."
+          "reasonNeeded": "Indica por qué hay diferencia.",
+          "postCounts": "{count, plural, one {Registrar # recuento} other {Registrar # recuentos}}",
+          "progressHidden": "{entered} de {total} contados",
+          "blank": "{count} sin contar",
+          "blankFlagged": "{count} sin contar siguen marcados",
+          "moreWaiting": "{count, plural, one {Hay más artículos esperando después de este.} other {Hay más artículos esperando después de estos #.}}",
+          "checkFirst": "Revisa la diferencia y luego registra.",
+          "unanswered": "No llegó respuesta, puede que ya se haya registrado. Toca otra vez: no se registrará dos veces."
         },
         "adjust": {
           "writeOffTitle": "Dar de baja · {branch}",
@@ -2232,7 +2239,8 @@
           "staleReview": "Usar el nuevo saldo",
           "staleFirst": "El stock cambió. Usa primero el nuevo saldo de arriba.",
           "lots": "Este artículo se lleva por lote. Cambia el lote:",
-          "failed": "No se pudo confirmar. Inténtalo de nuevo."
+          "failed": "No se pudo confirmar. Inténtalo de nuevo.",
+          "unanswered": "No llegó respuesta, puede que ya se haya registrado. Toca otra vez: no se registrará dos veces."
         },
         "opening": {
           "record": "Registrar stock inicial",
@@ -2270,7 +2278,9 @@
           "keepLooking": "Seguir buscando",
           "noneYet": "Nada con stock bajo entre los artículos revisados hasta ahora.",
           "reorderSet": "Punto de pedido de {item} fijado en {quantity}",
-          "reorderCleared": "Punto de pedido de {item} quitado"
+          "reorderCleared": "Punto de pedido de {item} quitado",
+          "requestNext": "Solicitar {count} más",
+          "requestedAll": "{count, plural, one {# artículo solicitado. No queda nada que solicitar aquí.} other {# artículos solicitados. No queda nada que solicitar aquí.}}"
         }
       }
     },

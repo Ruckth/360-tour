@@ -2203,7 +2203,14 @@
           "reason": "差異の理由",
           "reasonChips": "理由の候補",
           "reasonPlaceholder": "選ぶか入力",
-          "reasonNeeded": "差異の理由を入力してください。"
+          "reasonNeeded": "差異の理由を入力してください。",
+          "postCounts": "{count}件のカウントを登録",
+          "progressHidden": "{total}件中{entered}件カウント済み",
+          "blank": "未カウント{count}件",
+          "blankFlagged": "未カウント{count}件は要再カウントのまま",
+          "moreWaiting": "この{count}件の後にも、まだ品目があります。",
+          "checkFirst": "差異を確認してから登録してください。",
+          "unanswered": "応答がありません。登録済みの可能性があります。もう一度タップしても二重登録はされません。"
         },
         "adjust": {
           "writeOffTitle": "廃棄 · {branch}",
@@ -2232,7 +2239,8 @@
           "staleReview": "新しい在庫数を使う",
           "staleFirst": "在庫が変わりました。先に上の新しい在庫数を使ってください。",
           "lots": "この商品はロットで管理しています。ロットを変更してください：",
-          "failed": "保存を確認できませんでした。もう一度お試しください。"
+          "failed": "保存を確認できませんでした。もう一度お試しください。",
+          "unanswered": "応答がありません。登録済みの可能性があります。もう一度タップしても二重登録はされません。"
         },
         "opening": {
           "record": "開始在庫を記録",
@@ -2270,7 +2278,9 @@
           "keepLooking": "続けて探す",
           "noneYet": "確認した範囲に在庫不足の商品はありません。",
           "reorderSet": "{item} の発注点を {quantity} にしました",
-          "reorderCleared": "{item} の発注点を消しました"
+          "reorderCleared": "{item} の発注点を消しました",
+          "requestNext": "残り{count}件を依頼",
+          "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。"
         }
       }
     },

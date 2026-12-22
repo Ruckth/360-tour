@@ -2203,7 +2203,14 @@
           "reason": "Perché è diverso?",
           "reasonChips": "Motivi rapidi",
           "reasonPlaceholder": "Scegline uno o scrivi",
-          "reasonNeeded": "Indica perché il conteggio è diverso."
+          "reasonNeeded": "Indica perché il conteggio è diverso.",
+          "postCounts": "{count, plural, one {Registra # conteggio} other {Registra # conteggi}}",
+          "progressHidden": "{entered} di {total} contati",
+          "blank": "{count} non contati",
+          "blankFlagged": "{count} non contati restano segnalati",
+          "moreWaiting": "{count, plural, one {Altri articoli aspettano dopo questo.} other {Altri articoli aspettano dopo questi #.}}",
+          "checkFirst": "Controlla la differenza, poi registra.",
+          "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte."
         },
         "adjust": {
           "writeOffTitle": "Elimina dallo stock · {branch}",
@@ -2232,7 +2239,8 @@
           "staleReview": "Usa il nuovo saldo",
           "staleFirst": "Lo stock è cambiato. Usa prima il nuovo saldo qui sopra.",
           "lots": "Questo articolo è gestito per lotto. Modifica il lotto:",
-          "failed": "Impossibile confermare. Riprova."
+          "failed": "Impossibile confermare. Riprova.",
+          "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte."
         },
         "opening": {
           "record": "Registra stock iniziale",
@@ -2270,7 +2278,9 @@
           "keepLooking": "Continua a cercare",
           "noneYet": "Niente in esaurimento tra gli articoli controllati finora.",
           "reorderSet": "Punto di riordino di {item} impostato a {quantity}",
-          "reorderCleared": "Punto di riordino di {item} tolto"
+          "reorderCleared": "Punto di riordino di {item} tolto",
+          "requestNext": "Richiedi altri {count}",
+          "requestedAll": "{count, plural, one {# articolo richiesto. Qui non resta nulla da richiedere.} other {# articoli richiesti. Qui non resta nulla da richiedere.}}"
         }
       }
     },

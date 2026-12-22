@@ -2203,7 +2203,14 @@
           "reason": "Why is it different?",
           "reasonChips": "Quick reasons",
           "reasonPlaceholder": "Pick one or type",
-          "reasonNeeded": "Say why the count is different."
+          "reasonNeeded": "Say why the count is different.",
+          "postCounts": "{count, plural, one {Post # count} other {Post # counts}}",
+          "progressHidden": "{entered} of {total} counted",
+          "blank": "{count} not counted",
+          "blankFlagged": "{count} not counted stay flagged",
+          "moreWaiting": "{count, plural, one {More items are waiting after this one.} other {More items are waiting after these #.}}",
+          "checkFirst": "Check the difference, then post.",
+          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice."
         },
         "adjust": {
           "writeOffTitle": "Write off · {branch}",
@@ -2232,7 +2239,8 @@
           "staleReview": "Use the new balance",
           "staleFirst": "Stock changed. Use the new balance above first.",
           "lots": "This item is kept by lot. Change the lot instead:",
-          "failed": "Couldn't confirm it saved. Try again."
+          "failed": "Couldn't confirm it saved. Try again.",
+          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice."
         },
         "opening": {
           "record": "Record opening stock",
@@ -2270,7 +2278,9 @@
           "keepLooking": "Keep looking",
           "noneYet": "Nothing low among the items checked so far.",
           "reorderSet": "Reorder point for {item} set to {quantity}",
-          "reorderCleared": "Reorder point for {item} cleared"
+          "reorderCleared": "Reorder point for {item} cleared",
+          "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
+          "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}"
         }
       }
     },

@@ -2203,7 +2203,14 @@
           "reason": "为什么有差异？",
           "reasonChips": "常用原因",
           "reasonPlaceholder": "选择或输入",
-          "reasonNeeded": "请说明差异原因。"
+          "reasonNeeded": "请说明差异原因。",
+          "postCounts": "提交 {count} 项盘点",
+          "progressHidden": "已盘 {entered}/{total}",
+          "blank": "{count} 项未盘",
+          "blankFlagged": "{count} 项未盘，保留复盘标记",
+          "moreWaiting": "这 {count} 项之后还有待盘物品。",
+          "checkFirst": "请先核对差异，再提交。",
+          "unanswered": "未收到回复，可能已经提交。再点一次，不会重复提交。"
         },
         "adjust": {
           "writeOffTitle": "报废 · {branch}",
@@ -2232,7 +2239,8 @@
           "staleReview": "使用新库存",
           "staleFirst": "库存已变动。请先使用上方的新库存。",
           "lots": "该商品按批次管理，请改批次：",
-          "failed": "无法确认是否保存，请重试。"
+          "failed": "无法确认是否保存，请重试。",
+          "unanswered": "未收到回复，可能已经提交。再点一次，不会重复提交。"
         },
         "opening": {
           "record": "记录期初库存",
@@ -2270,7 +2278,9 @@
           "keepLooking": "继续查找",
           "noneYet": "目前检查过的商品中没有低库存。",
           "reorderSet": "{item} 的再订货点已设为 {quantity}",
-          "reorderCleared": "{item} 的再订货点已清除"
+          "reorderCleared": "{item} 的再订货点已清除",
+          "requestNext": "再申请 {count} 项",
+          "requestedAll": "已申请 {count} 项，这里没有可申请的了。"
         }
       }
     },

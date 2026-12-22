@@ -66,28 +66,34 @@ export function StockCountMode({
   staffKey,
   scopeLabel,
   batchInfo,
+  hasMore = false,
   onClose,
   onSuccess,
 }: {
   branchId: Id<"branches">;
   branchName: string;
+  /** Every item to count, however many: the first 50 that can be posted are counted here. */
   items: BalanceRow[];
   liveItems: readonly BalanceRow[];
   staffKey?: string | null;
   scopeLabel?: string;
   batchInfo?: { batchNumber: number; totalBatches: number; remainingCount: number };
+  /** The list these came from has more that isn't loaded. */
+  hasMore?: boolean;
   onClose: () => void;
-  onSuccess: (posted: CountPosted) => void;
+  /** `rest` is what didn't fit in this count. */
+  onSuccess: (posted: CountPosted, rest: BalanceRow[]) => void;
 }) {
   const t = useTranslations("Commerce.stock.balances.count");
   const { renew, send, unanswered, preview: readPreview } = useStockPost<CountPosted>("stock-count-mode");
-  // Freeze ordered non-lot target snapshot at launch (capped at STOCK_MAX_LINES) so live query updates never shift item index
-  const [openedItems] = useState<BalanceRow[]>(() =>
-    items.filter((item) => !item.lotTracked).slice(0, STOCK_MAX_LINES),
-  );
+  // Freeze ordered non-lot target snapshot at launch so live query updates never shift item index
+  const [openedItems] = useState<BalanceRow[]>(() => items.filter((item) => !item.lotTracked));
   const { round, held } = useItemsInOpenCount(branchId, openedItems);
-  const countableItems = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
-  const defaultBlind = useMemo(() => openedItems.some((item) => item.needsRecount), [openedItems]);
+  // Items an open round holds are left out before the count is cut to the lines one post takes.
+  const open = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
+  const countableItems = useMemo(() => open.slice(0, STOCK_MAX_LINES), [open]);
+  const rest = useMemo(() => open.slice(STOCK_MAX_LINES), [open]);
+  const defaultBlind = useMemo(() => openedItems.slice(0, STOCK_MAX_LINES).some((item) => item.needsRecount), [openedItems]);
 
   const [step, setStep] = useState<"counting" | "summary">("counting");
   const [openedIndex, setIndex] = useState(0);
@@ -99,6 +105,8 @@ export function StockCountMode({
   // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
   const [counts, setCounts] = useState<Record<string, string | null>>({});
   const [reason, setReason] = useState("");
+  // Items left (Next, Skip or leaving the field) since their last keystroke: a blind count shows the expected number for these only.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -190,6 +198,10 @@ export function StockCountMode({
     });
   }
 
+  function revealCurrent() {
+    if (currentItem) setSeen((current) => new Set(current).add(currentItem.variantId));
+  }
+
   function validateCurrentDraft(): boolean {
     if (!currentItem) return true;
     const raw = counts[currentItem.variantId] ?? "";
@@ -206,6 +218,7 @@ export function StockCountMode({
   function openSummary() {
     setError("");
     if (!validateCurrentDraft()) return;
+    revealCurrent();
     setStep("summary");
   }
 
@@ -213,6 +226,7 @@ export function StockCountMode({
     setError("");
     if (!currentItem) return;
     if (!validateCurrentDraft()) return;
+    revealCurrent();
     if (index + 1 < countableItems.length) {
       setIndex(index + 1);
     } else {
@@ -259,6 +273,18 @@ export function StockCountMode({
     event.preventDefault();
     if (saving) return;
     setError("");
+    // A post that got no answer goes again exactly as it was, whatever the screen says now: it may have gone through,
+    // and the same key can't post it twice.
+    if (unanswered) {
+      setSaving(true);
+      try {
+        onSuccess((await send(unanswered.args, unanswered.result)).result, rest);
+      } catch (cause) {
+        setError(parseStockError(cause, t("failed")).message);
+        setSaving(false);
+      }
+      return;
+    }
     if (invalidEntries.length > 0) {
       setError("Fix or clear the invalid entries listed above before posting.");
       return;
@@ -282,10 +308,6 @@ export function StockCountMode({
 
     setSaving(true);
     try {
-      if (unanswered) {
-        onSuccess((await send(unanswered.args, unanswered.result)).result);
-        return;
-      }
       // A quick tap posts before the live preview lands: read it once and carry on.
       const current = preview ?? await readPreview(previewArgs);
       if (current.lines.some((line) => line.revision !== reviewedByVariant[line.variantId].revision)) {
@@ -309,7 +331,7 @@ export function StockCountMode({
           expectedRevision: reviewedByVariant[line.variantId].revision,
         })),
       }, { lines: current.lines });
-      onSuccess(result);
+      onSuccess(result, rest);
     } catch (cause) {
       setError(parseStockError(cause, t("failed")).message);
       setSaving(false);
@@ -323,7 +345,12 @@ export function StockCountMode({
   const currentVal = currentItem ? (counts[currentItem.variantId] ?? "") : "";
   const currentParsed = currentVal.trim() ? parseWholeQuantity(currentVal, { allowZero: true }) : null;
   const currentReviewed = currentItem ? (reviewedByVariant[currentItem.variantId] ?? { revision: currentItem.revision, onHand: currentItem.onHand }) : null;
-  const showExpectedForCurrent = !blindCount || (currentParsed?.ok && currentParsed.value !== undefined);
+  const showExpectedForCurrent = !blindCount
+    || (currentItem !== undefined && seen.has(currentItem.variantId) && currentParsed?.ok && currentParsed.value !== undefined);
+  const blank = countableItems.filter((item) => !enteredLines.some((entry) => entry.variantId === item.variantId));
+  const moreWaiting = rest.length > 0 || hasMore ? (
+    <p role="status" className="text-center text-xs text-muted-foreground">{t("moreWaiting", { count: countableItems.length })}</p>
+  ) : null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
@@ -401,6 +428,7 @@ export function StockCountMode({
           <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6">
             <div className="mx-auto grid w-full max-w-md gap-5">
               {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
+              {moreWaiting}
               <div className="grid gap-1 text-center">
                 <p className="wrap-anywhere text-xl font-semibold text-foreground">{currentItem.productName}</p>
                 <p className="wrap-anywhere text-sm text-muted-foreground">
@@ -442,9 +470,15 @@ export function StockCountMode({
                   value={currentVal}
                   aria-invalid={error ? true : undefined}
                   onKeyDown={handleKeyDown}
+                  onBlur={revealCurrent}
                   onChange={(event) => {
                     const val = event.target.value;
                     setCounts((prev) => ({ ...prev, [currentItem.variantId]: val }));
+                    setSeen((current) => {
+                      const next = new Set(current);
+                      next.delete(currentItem.variantId);
+                      return next;
+                    });
                     setError("");
                     renew();
                   }}
@@ -490,11 +524,12 @@ export function StockCountMode({
                 <ArrowLeft aria-hidden className="size-4" />
                 Back
               </Button>
-              <Button type="button" variant="ghost" className="min-h-12" onClick={skipCurrent}>
+              {/* Skip and Next keep the field focused: the phone keyboard stays up, and the expected number doesn't flash by. */}
+              <Button type="button" variant="ghost" className="min-h-12" onMouseDown={(event) => event.preventDefault()} onClick={skipCurrent}>
                 <SkipForward aria-hidden className="size-4" />
                 Skip
               </Button>
-              <Button type="button" className="min-h-12" onClick={advanceNext}>
+              <Button type="button" className="min-h-12" onMouseDown={(event) => event.preventDefault()} onClick={advanceNext}>
                 {index + 1 < countableItems.length ? (
                   <>
                     Next
@@ -514,6 +549,7 @@ export function StockCountMode({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="mx-auto grid w-full max-w-lg gap-4">
                 {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
+                {moreWaiting}
                 <p className="text-xs text-muted-foreground">
                   {enteredLines.length} counted · {skippedCount} skipped
                   {unvisitedCount > 0 ? ` · ${unvisitedCount} not visited` : ""}
@@ -558,7 +594,7 @@ export function StockCountMode({
                   />
                 ) : null}
 
-                {previewError ? (
+                {previewError && !unanswered ? (
                   <Callout tone="warning" role="alert" title="Cannot preview stock count">
                     {parseStockError(previewError, "Check the entered quantities and try again.").message}
                   </Callout>
@@ -626,9 +662,14 @@ export function StockCountMode({
             </div>
 
             <div className="grid gap-2 border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              {error ? (
+              {(unanswered && !saving) || error ? (
                 <p role="alert" className="text-sm font-medium text-destructive">
-                  {error}
+                  {unanswered && !saving ? t("unanswered") : error}
+                </p>
+              ) : null}
+              {enteredLines.length > 0 && blank.length > 0 ? (
+                <p className="mx-auto w-full max-w-lg text-xs tabular-nums text-muted-foreground">
+                  {t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length })}
                 </p>
               ) : null}
               <div className="mx-auto flex w-full max-w-lg items-center gap-2">
@@ -647,7 +688,7 @@ export function StockCountMode({
                 <Button
                   type="submit"
                   className="h-auto min-h-11 flex-1 whitespace-normal"
-                  disabled={saving || enteredLines.length === 0 || invalidEntries.length > 0}
+                  disabled={saving || (!unanswered && (enteredLines.length === 0 || invalidEntries.length > 0))}
                 >
                   {saving ? <Spinner label="Posting" className="text-current" /> : null}
                   {submitLabel}

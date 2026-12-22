@@ -2,7 +2,8 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Check, Eye, EyeOff } from "lucide-react";
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { useTranslations } from "use-intl";
 import {
   Callout,
@@ -74,11 +75,13 @@ export function StockCountSheet({
   scopeLabel,
   lead = false,
   returnTo,
+  hasMore = false,
   onClose,
   onSuccess,
 }: {
   branchId: Id<"branches">;
   branchName: string;
+  /** Every item to count, however many: the sheet takes the first 50 it can post. */
   items: BalanceRow[];
   liveItems: readonly BalanceRow[];
   staffKey?: string | null;
@@ -86,19 +89,23 @@ export function StockCountSheet({
   /** Stock leads count lots; everyone else only looks at them. */
   lead?: boolean;
   returnTo?: string;
+  /** The list these came from has more that isn't loaded. */
+  hasMore?: boolean;
   onClose: () => void;
-  onSuccess: (posted: CountPosted) => void;
+  /** `rest` is what didn't fit in this sheet. */
+  onSuccess: (posted: CountPosted, rest: BalanceRow[]) => void;
 }) {
   const t = useTranslations("Commerce.stock.balances.count");
   const { renew, send, unanswered, preview: readPreview } = useStockPost<CountPosted>("stock-count");
-  // Freeze ordered targets at launch (capped at STOCK_MAX_LINES) so live list updates cannot reorder rows
+  // Freeze ordered targets at launch so live list updates cannot reorder rows
   const [trackedItems] = useState<BalanceRow[]>(() => items.filter((item) => item.lotTracked));
-  const [openedItems] = useState<BalanceRow[]>(() =>
-    items.filter((item) => !item.lotTracked).slice(0, STOCK_MAX_LINES),
-  );
+  const [openedItems] = useState<BalanceRow[]>(() => items.filter((item) => !item.lotTracked));
   const { round, held } = useItemsInOpenCount(branchId, openedItems);
-  const countableItems = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
-  const defaultBlind = useMemo(() => openedItems.some((item) => item.needsRecount), [openedItems]);
+  // Items an open round holds are left out before the sheet is cut to the lines one post takes.
+  const open = useMemo(() => openedItems.filter((item) => !held.has(item.variantId)), [openedItems, held]);
+  const countableItems = useMemo(() => open.slice(0, STOCK_MAX_LINES), [open]);
+  const rest = useMemo(() => open.slice(STOCK_MAX_LINES), [open]);
+  const defaultBlind = useMemo(() => openedItems.slice(0, STOCK_MAX_LINES).some((item) => item.needsRecount), [openedItems]);
 
   // Pin stock revisions when the sheet opens so live changes require explicit review
   const [reviewedByVariant, setReviewedByVariant] = useState<Record<string, { revision: number; onHand: number }>>(() =>
@@ -110,22 +117,24 @@ export function StockCountSheet({
   );
   const [reason, setReason] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
+  // Fields left since their last keystroke: a blind count shows the expected number for these only.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const dirty = Object.values(counts).some((val) => val.trim() !== "") || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
-  const validLines = useMemo(() => {
-    if (countableItems.length === 0) return null;
-    const parsed: { variantId: Id<"productVariants">; quantity: number }[] = [];
-    for (const item of countableItems) {
-      const result = parseWholeQuantity(counts[item.variantId] ?? "", { allowZero: true });
-      if (!result.ok || result.value === undefined) return null;
-      parsed.push({ variantId: item.variantId, quantity: result.value });
-    }
-    return parsed;
-  }, [countableItems, counts]);
+  function quantityOf(variantId: string) {
+    const parsed = parseWholeQuantity(counts[variantId] ?? "", { allowZero: true });
+    return parsed.ok ? parsed.value : undefined;
+  }
+
+  // Only the lines with something typed are posted: a blank one is left as it is, never taken as 0.
+  const filledItems = countableItems.filter((item) => (counts[item.variantId] ?? "").trim() !== "");
+  const validLines = filledItems.length > 0 && filledItems.every((item) => quantityOf(item.variantId) !== undefined)
+    ? filledItems.map((item) => ({ variantId: item.variantId, quantity: quantityOf(item.variantId)! }))
+    : null;
 
   const previewArgs = validLines?.length ? { branchId, kind: "count" as const, lines: validLines } : null;
   const previewResult = useQueryStatus(api.commerce.stock.previewOperation, previewArgs ?? "skip");
@@ -158,30 +167,38 @@ export function StockCountSheet({
     }
     return changed;
   }, [countableItems, reviewedByVariant, liveByVariant, unanswered]);
+  // The banner tells of every line that moved; only one that is being posted holds the post back.
+  const staleFilled = staleEntries.some((entry) => filledItems.includes(entry.item));
 
-  const { enteredCount, varianceCount } = useMemo(() => {
-    let entered = 0;
-    let variances = 0;
-    for (const item of countableItems) {
-      const raw = counts[item.variantId] ?? "";
-      if (!raw.trim()) continue;
-      const parsed = parseWholeQuantity(raw, { allowZero: true });
-      if (parsed.ok && parsed.value !== undefined) {
-        entered += 1;
-        const baseline = reviewedByVariant[item.variantId]?.onHand ?? item.onHand;
-        if (parsed.value !== baseline) variances += 1;
-      }
-    }
-    return { enteredCount: entered, varianceCount: variances };
-  }, [countableItems, counts, reviewedByVariant]);
+  function differs(item: BalanceRow) {
+    const value = quantityOf(item.variantId);
+    return value !== undefined && value !== (reviewedByVariant[item.variantId]?.onHand ?? item.onHand);
+  }
 
-  const requiresReason = varianceCount > 0 || (staleEntries.length === 0 && Boolean(preview?.requiresReason));
+  function isLineRevealed(variantId: string) {
+    return !blindCount || (seen.has(variantId) && quantityOf(variantId) !== undefined);
+  }
+
+  const enteredCount = filledItems.filter((item) => quantityOf(item.variantId) !== undefined).length;
+  const varianceCount = filledItems.filter(differs).length;
+  // What the screen may say: a blind count speaks only of the lines whose fields have been left.
+  const allShown = filledItems.every((item) => isLineRevealed(item.variantId));
+  const shownVariance = filledItems.filter((item) => isLineRevealed(item.variantId) && differs(item)).length;
+  const serverNeedsReason = !staleFilled && Boolean(preview?.requiresReason);
+  const showReason = shownVariance > 0 || (allShown && serverNeedsReason);
   const useCompactGrid = openedItems.length > 3;
-  // Before every line is typed the button says nothing about the expected numbers, so a blind count stays blind.
-  const only = countableItems.length === 1 && validLines ? { before: reviewedByVariant[countableItems[0].variantId].onHand, after: validLines[0].quantity } : null;
-  const submitLabel = !validLines?.length ? t("post")
+  const blank = countableItems.filter((item) => !filledItems.includes(item));
+  const only = validLines?.length === 1 ? { before: reviewedByVariant[validLines[0].variantId].onHand, after: validLines[0].quantity } : null;
+  const submitLabel = !validLines ? t("post")
+    : !allShown ? (only ? t("post") : t("postCounts", { count: validLines.length }))
     : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
     : varianceCount ? t("postMany", { count: validLines.length, changed: varianceCount }) : t("confirmMany", { count: validLines.length });
+  const summary = filledItems.length > 0 && blank.length > 0
+    ? t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length })
+    : countableItems.length > 1
+      ? allShown ? t("progress", { entered: enteredCount, total: countableItems.length, changed: varianceCount })
+        : t("progressHidden", { entered: enteredCount, total: countableItems.length })
+      : null;
 
   function toggleBlindCount() {
     setBlindCount((current) => {
@@ -191,12 +208,8 @@ export function StockCountSheet({
     });
   }
 
-  function isLineRevealed(variantId: string) {
-    if (!blindCount) return true;
-    const raw = counts[variantId] ?? "";
-    if (!raw.trim()) return false;
-    const parsed = parseWholeQuantity(raw, { allowZero: true });
-    return parsed.ok && parsed.value !== undefined;
+  function reveal(variantIds: string[]) {
+    setSeen((current) => new Set([...current, ...variantIds]));
   }
 
   function acceptUpdatedBalances() {
@@ -213,6 +226,12 @@ export function StockCountSheet({
 
   function handleQtyChange(variantId: string, val: string) {
     setCounts((current) => ({ ...current, [variantId]: val }));
+    setSeen((current) => {
+      if (!current.has(variantId)) return current;
+      const next = new Set(current);
+      next.delete(variantId);
+      return next;
+    });
     setLineErrors((current) => {
       if (!current[variantId]) return current;
       const next = { ...current };
@@ -232,14 +251,26 @@ export function StockCountSheet({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (saving || countableItems.length === 0) return;
+    if (saving) return;
     setError("");
+    // A post that got no answer goes again exactly as it was, whatever the screen says now: it may have gone through,
+    // and the same key can't post it twice.
+    if (unanswered) {
+      setSaving(true);
+      try {
+        onSuccess((await send(unanswered.args, unanswered.result)).result, rest);
+      } catch (cause) {
+        setError(parseStockError(cause, t("failed")).message);
+        setSaving(false);
+      }
+      return;
+    }
     const nextErrors: Record<string, string> = {};
     let firstInvalidId: string | undefined;
-    for (const item of countableItems) {
+    for (const item of filledItems) {
       const check = parseWholeQuantity(counts[item.variantId] ?? "", { allowZero: true, label: "Counted quantity" });
-      if (!check.ok || check.value === undefined) {
-        nextErrors[item.variantId] = check.ok ? "Enter the counted quantity." : check.error;
+      if (!check.ok) {
+        nextErrors[item.variantId] = check.error;
         firstInvalidId ??= `count-qty-${item.variantId}`;
       }
     }
@@ -248,25 +279,29 @@ export function StockCountSheet({
       document.getElementById(firstInvalidId)?.focus();
       return;
     }
+    if (!validLines) return;
     if (previewError) {
       setError(parseStockError(previewError, t("failed")).message);
       return;
     }
-    if (staleEntries.length > 0) {
+    if (staleFilled) {
       setError(t("stale"));
       return;
     }
-    if (requiresReason && !reason.trim()) {
+    // A number that differs and hasn't been shown yet is shown first: it isn't posted on the tap that reveals it.
+    const unseen = filledItems.some((item) => differs(item) && !isLineRevealed(item.variantId));
+    flushSync(() => reveal(filledItems.map((item) => item.variantId)));
+    if ((varianceCount > 0 || serverNeedsReason) && !reason.trim()) {
       askForReason();
+      return;
+    }
+    if (unseen) {
+      setError(t("checkFirst"));
       return;
     }
 
     setSaving(true);
     try {
-      if (unanswered) {
-        onSuccess((await send(unanswered.args, unanswered.result)).result);
-        return;
-      }
       // A quick typist posts before the live preview lands: read it once and carry on.
       const current = preview ?? await readPreview(previewArgs!);
       if (current.lines.some((line) => line.revision !== reviewedByVariant[line.variantId].revision)) {
@@ -290,7 +325,7 @@ export function StockCountSheet({
           expectedRevision: reviewedByVariant[line.variantId].revision,
         })),
       }, { lines: current.lines });
-      onSuccess(result);
+      onSuccess(result, rest);
     } catch (cause) {
       setError(parseStockError(cause, t("failed")).message);
       setSaving(false);
@@ -301,6 +336,10 @@ export function StockCountSheet({
     setError(t("reasonNeeded"));
     document.getElementById("count-reason")?.focus();
   }
+
+  const lotItems = trackedItems.length > 0 ? (
+    <LotItemsCallout title={lead ? t("lots") : t("lotsLead")} lead={lead} items={trackedItems} returnTo={returnTo} />
+  ) : null;
 
   return (
     <EditorSheet
@@ -338,240 +377,247 @@ export function StockCountSheet({
         </div>
       }
     >
-      <SheetForm
-        onSubmit={handleSubmit}
-        onCancel={requestClose}
-        saving={saving}
-        error={error}
-        compact={useCompactGrid}
-        submitLabel={submitLabel}
-        readOnly={countableItems.length === 0}
-        footerSummary={
-          countableItems.length > 1 ? (
-            <span className="tabular-nums">
-              {t("progress", { entered: enteredCount, total: countableItems.length, changed: varianceCount })}
-            </span>
-          ) : undefined
-        }
-      >
-        {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
-        {trackedItems.length > 0 ? (
-          <LotItemsCallout title={lead ? t("lots") : t("lotsLead")} lead={lead} items={trackedItems} returnTo={returnTo} />
-        ) : null}
+      {/* Keeps the field focused through a tap on the post button, so nothing moves or changes under the finger. */}
+      <div className="contents" onMouseDown={keepFocusOnSubmit}>
+        <SheetForm
+          onSubmit={handleSubmit}
+          onCancel={requestClose}
+          saving={saving}
+          error={unanswered && !saving ? t("unanswered") : error}
+          compact={useCompactGrid}
+          submitLabel={submitLabel}
+          submitDisabled={!unanswered && filledItems.length === 0}
+          readOnly={countableItems.length === 0}
+          footerSummary={summary ? <span className="tabular-nums">{summary}</span> : undefined}
+        >
+          {round ? <OpenCountCallout round={round} items={openedItems.filter((item) => held.has(item.variantId))} /> : null}
+          {rest.length > 0 || hasMore ? (
+            <p role="status" className="text-xs text-muted-foreground">{t("moreWaiting", { count: countableItems.length })}</p>
+          ) : null}
+          {/* With nothing to type here, the lot items are the whole sheet; otherwise they follow the fields. */}
+          {countableItems.length === 0 ? lotItems : null}
 
-        {staleEntries.length > 0 ? (
-          <StockStaleBanner
-            title="Stock balance changed while counting"
-            description={`${staleEntries
-              .map((entry) =>
-                isLineRevealed(entry.item.variantId)
-                  ? `${entry.item.productName} (${entry.reviewed.onHand} → ${entry.live.onHand})`
-                  : `${entry.item.productName} (balance updated)`,
-              )
-              .join(", ")}. Your typed counts are preserved — update Expected to reconcile against the live balance.`}
-            actionLabel={
-              staleEntries.length === 1
-                ? isLineRevealed(staleEntries[0].item.variantId)
-                  ? `Use new balance (${staleEntries[0].live.onHand})`
-                  : "Use updated balance"
-                : `Use updated balances (${staleEntries.length})`
-            }
-            onReview={acceptUpdatedBalances}
-          />
-        ) : null}
+          {staleEntries.length > 0 ? (
+            <StockStaleBanner
+              title="Stock balance changed while counting"
+              description={`${staleEntries
+                .map((entry) =>
+                  isLineRevealed(entry.item.variantId)
+                    ? `${entry.item.productName} (${entry.reviewed.onHand} → ${entry.live.onHand})`
+                    : `${entry.item.productName} (balance updated)`,
+                )
+                .join(", ")}. Your typed counts are preserved — update Expected to reconcile against the live balance.`}
+              actionLabel={
+                staleEntries.length === 1
+                  ? isLineRevealed(staleEntries[0].item.variantId)
+                    ? `Use new balance (${staleEntries[0].live.onHand})`
+                    : "Use updated balance"
+                  : `Use updated balances (${staleEntries.length})`
+              }
+              onReview={acceptUpdatedBalances}
+            />
+          ) : null}
 
-        {previewError ? (
-          <Callout tone="warning" role="alert" title="Cannot preview stock count">
-            {parseStockError(previewError, "Check the entered quantities and try again.").message}
-          </Callout>
-        ) : null}
+          {previewError && !unanswered ? (
+            <Callout tone="warning" role="alert" title="Cannot preview stock count">
+              {parseStockError(previewError, "Check the entered quantities and try again.").message}
+            </Callout>
+          ) : null}
 
-        {countableItems.length > 0 ? (
-          <>
-            {useCompactGrid ? (
-              <div className="overflow-hidden rounded-lg border border-border">
-                <table role="table" className="block w-full text-left text-sm sm:table">
-                  <thead className="hidden border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground sm:table-header-group">
-                    <tr>
-                      <th scope="col" className="px-3 py-2">Item</th>
-                      <th scope="col" className="w-24 px-2 py-2 text-right">Expected</th>
-                      <th scope="col" className="w-28 px-2 py-2">Counted</th>
-                      <th scope="col" className="w-32 px-3 py-2 text-right">Variance</th>
-                    </tr>
-                  </thead>
-                  <tbody role="rowgroup" className="block divide-y divide-border sm:table-row-group">
-                    {countableItems.map((item, idx) => {
-                      const reviewed = reviewedByVariant[item.variantId] ?? { revision: item.revision, onHand: item.onHand };
-                      const live = liveByVariant.get(item.variantId);
-                      const isLineStale = Boolean(live && live.revision !== reviewed.revision);
-                      const rawVal = counts[item.variantId] ?? "";
-                      const inlineParse = rawVal.trim()
-                        ? parseWholeQuantity(rawVal, { allowZero: true, label: "Counted quantity" })
-                        : null;
-                      const parsedValue = inlineParse?.ok ? inlineParse.value : undefined;
-                      const fieldError = lineErrors[item.variantId] ?? (inlineParse && !inlineParse.ok ? inlineParse.error : undefined);
-                      const showExpected = !blindCount || parsedValue !== undefined;
-                      const delta = parsedValue !== undefined ? parsedValue - reviewed.onHand : null;
-                      const inputId = `count-qty-${item.variantId}`;
-                      const errorId = `${inputId}-error`;
-                      return (
-                        <tr key={item.variantId} role="row" className={cn("grid grid-cols-3 items-end gap-x-2 gap-y-2 p-3 sm:table-row sm:p-0", fieldError && "bg-destructive/5")}>
-                          <td role="cell" className="col-span-full min-w-0 align-middle sm:px-3 sm:py-1.5">
-                            <span className="block wrap-anywhere text-sm font-medium leading-tight text-foreground">
-                              {item.productName}
-                            </span>
-                            <span className="block wrap-anywhere text-xs leading-tight text-muted-foreground">
+          {countableItems.length > 0 ? (
+            <>
+              {useCompactGrid ? (
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <table role="table" className="block w-full text-left text-sm sm:table">
+                    <thead className="hidden border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground sm:table-header-group">
+                      <tr>
+                        <th scope="col" className="px-3 py-2">Item</th>
+                        <th scope="col" className="w-24 px-2 py-2 text-right">Expected</th>
+                        <th scope="col" className="w-28 px-2 py-2">Counted</th>
+                        <th scope="col" className="w-32 px-3 py-2 text-right">Variance</th>
+                      </tr>
+                    </thead>
+                    <tbody role="rowgroup" className="block divide-y divide-border sm:table-row-group">
+                      {countableItems.map((item, idx) => {
+                        const reviewed = reviewedByVariant[item.variantId] ?? { revision: item.revision, onHand: item.onHand };
+                        const live = liveByVariant.get(item.variantId);
+                        const isLineStale = Boolean(live && live.revision !== reviewed.revision);
+                        const rawVal = counts[item.variantId] ?? "";
+                        const inlineParse = rawVal.trim()
+                          ? parseWholeQuantity(rawVal, { allowZero: true, label: "Counted quantity" })
+                          : null;
+                        const parsedValue = inlineParse?.ok ? inlineParse.value : undefined;
+                        const fieldError = lineErrors[item.variantId] ?? (inlineParse && !inlineParse.ok ? inlineParse.error : undefined);
+                        const showExpected = isLineRevealed(item.variantId);
+                        const delta = parsedValue !== undefined ? parsedValue - reviewed.onHand : null;
+                        const inputId = `count-qty-${item.variantId}`;
+                        const errorId = `${inputId}-error`;
+                        return (
+                          <tr key={item.variantId} role="row" className={cn("grid grid-cols-3 items-end gap-x-2 gap-y-2 p-3 sm:table-row sm:p-0", fieldError && "bg-destructive/5")}>
+                            <td role="cell" className="col-span-full min-w-0 align-middle sm:px-3 sm:py-1.5">
+                              <span className="block wrap-anywhere text-sm font-medium leading-tight text-foreground">
+                                {item.productName}
+                              </span>
+                              <span className="block wrap-anywhere text-xs leading-tight text-muted-foreground">
+                                {item.label}
+                                {item.sku ? ` · ${item.sku}` : ""}
+                              </span>
+                              <FieldError id={errorId}>{fieldError}</FieldError>
+                            </td>
+                            <td role="cell" className="min-w-0 self-center align-middle font-mono text-xs tabular-nums text-muted-foreground sm:px-2 sm:py-1.5 sm:text-right">
+                              <span className="mb-1 block font-sans sm:hidden">Expected</span>
+                              {showExpected ? (
+                                <>
+                                  <strong className="text-foreground">{reviewed.onHand}</strong>
+                                  {isLineStale && live ? (
+                                    <span className="block text-[11px] text-amber-700 dark:text-amber-300">
+                                      live: {live.onHand}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span aria-label="Hidden in blind count">—</span>
+                              )}
+                            </td>
+                            <td role="cell" className="min-w-0 align-middle sm:px-2 sm:py-1.5">
+                              <Label htmlFor={inputId} className="mb-1 block text-xs sm:hidden">Counted</Label>
+                              <NumberField
+                                id={inputId}
+                                aria-label={`Counted quantity for ${item.productName} ${item.label}`}
+                                value={rawVal}
+                                placeholder="0"
+                                enterKeyHint={idx < countableItems.length - 1 ? "next" : "done"}
+                                className="h-11 text-base sm:h-8 sm:text-sm"
+                                aria-invalid={fieldError ? true : undefined}
+                                aria-describedby={fieldError ? errorId : undefined}
+                                onKeyDown={(event) => handleGridKeyDown(idx, event)}
+                                onBlur={() => reveal([item.variantId])}
+                                onChange={(event) => handleQtyChange(item.variantId, event.target.value)}
+                              />
+                            </td>
+                            <td role="cell" className="min-w-0 self-center text-right align-middle sm:px-3 sm:py-1.5">
+                              <span className="mb-1 block text-xs text-muted-foreground sm:hidden">Variance</span>
+                              {showExpected && delta !== null && parsedValue !== undefined ? (
+                                <div className="inline-flex flex-col items-end gap-0.5">
+                                  <VarianceBadge delta={delta} />
+                                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                    {reviewed.onHand} → {parsedValue}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <ul className="grid gap-3">
+                  {countableItems.map((item) => {
+                    const reviewed = reviewedByVariant[item.variantId] ?? { revision: item.revision, onHand: item.onHand };
+                    const live = liveByVariant.get(item.variantId);
+                    const isLineStale = Boolean(live && live.revision !== reviewed.revision);
+                    const rawVal = counts[item.variantId] ?? "";
+                    const inlineParse = rawVal.trim()
+                      ? parseWholeQuantity(rawVal, { allowZero: true, label: "Counted quantity" })
+                      : null;
+                    const parsedValue = inlineParse?.ok ? inlineParse.value : undefined;
+                    const fieldError = lineErrors[item.variantId] ?? (inlineParse && !inlineParse.ok ? inlineParse.error : undefined);
+                    const showExpected = isLineRevealed(item.variantId);
+                    const delta = parsedValue !== undefined ? parsedValue - reviewed.onHand : null;
+                    const inputId = `count-qty-${item.variantId}`;
+                    const errorId = `${inputId}-error`;
+                    return (
+                      <li
+                        key={item.variantId}
+                        className={cn(
+                          "grid gap-2.5 rounded-lg border border-border bg-card p-3.5",
+                          fieldError && "border-destructive/60",
+                        )}
+                      >
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-medium text-foreground">{item.productName}</p>
+                            <p className="text-xs text-muted-foreground">
                               {item.label}
                               {item.sku ? ` · ${item.sku}` : ""}
+                            </p>
+                          </div>
+                          {showExpected ? (
+                            <span className="font-mono text-xs text-muted-foreground">
+                              Expected: <strong className="text-foreground">{reviewed.onHand}</strong>
+                              {isLineStale && live ? (
+                                <span className="ml-1.5 text-amber-700 dark:text-amber-300">
+                                  (live: {live.onHand})
+                                </span>
+                              ) : null}
                             </span>
-                            <FieldError id={errorId}>{fieldError}</FieldError>
-                          </td>
-                          <td role="cell" className="min-w-0 self-center align-middle font-mono text-xs tabular-nums text-muted-foreground sm:px-2 sm:py-1.5 sm:text-right">
-                            <span className="mb-1 block font-sans sm:hidden">Expected</span>
-                            {showExpected ? (
-                              <>
-                                <strong className="text-foreground">{reviewed.onHand}</strong>
-                                {isLineStale && live ? (
-                                  <span className="block text-[11px] text-amber-700 dark:text-amber-300">
-                                    live: {live.onHand}
-                                  </span>
-                                ) : null}
-                              </>
-                            ) : (
-                              <span aria-label="Hidden in blind count">—</span>
-                            )}
-                          </td>
-                          <td role="cell" className="min-w-0 align-middle sm:px-2 sm:py-1.5">
-                            <Label htmlFor={inputId} className="mb-1 block text-xs sm:hidden">Counted</Label>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">{t("blind")}</span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                          <div className="grid min-w-44 flex-1 gap-1.5 sm:max-w-xs">
+                            <Label htmlFor={inputId}>Shelf count</Label>
                             <NumberField
                               id={inputId}
-                              aria-label={`Counted quantity for ${item.productName} ${item.label}`}
                               value={rawVal}
-                              placeholder="0"
-                              enterKeyHint={idx < countableItems.length - 1 ? "next" : "done"}
-                              className="h-11 text-base sm:h-8 sm:text-sm"
+                              placeholder="Enter counted units"
                               aria-invalid={fieldError ? true : undefined}
                               aria-describedby={fieldError ? errorId : undefined}
-                              onKeyDown={(event) => handleGridKeyDown(idx, event)}
+                              onBlur={() => reveal([item.variantId])}
                               onChange={(event) => handleQtyChange(item.variantId, event.target.value)}
                             />
-                          </td>
-                          <td role="cell" className="min-w-0 self-center text-right align-middle sm:px-3 sm:py-1.5">
-                            <span className="mb-1 block text-xs text-muted-foreground sm:hidden">Variance</span>
-                            {showExpected && delta !== null && parsedValue !== undefined ? (
-                              <div className="inline-flex flex-col items-end gap-0.5">
-                                <VarianceBadge delta={delta} />
-                                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                                  {reviewed.onHand} → {parsedValue}
-                                </span>
-                              </div>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <ul className="grid gap-3">
-                {countableItems.map((item) => {
-                  const reviewed = reviewedByVariant[item.variantId] ?? { revision: item.revision, onHand: item.onHand };
-                  const live = liveByVariant.get(item.variantId);
-                  const isLineStale = Boolean(live && live.revision !== reviewed.revision);
-                  const rawVal = counts[item.variantId] ?? "";
-                  const inlineParse = rawVal.trim()
-                    ? parseWholeQuantity(rawVal, { allowZero: true, label: "Counted quantity" })
-                    : null;
-                  const parsedValue = inlineParse?.ok ? inlineParse.value : undefined;
-                  const fieldError = lineErrors[item.variantId] ?? (inlineParse && !inlineParse.ok ? inlineParse.error : undefined);
-                  const showExpected = !blindCount || parsedValue !== undefined;
-                  const delta = parsedValue !== undefined ? parsedValue - reviewed.onHand : null;
-                  const inputId = `count-qty-${item.variantId}`;
-                  const errorId = `${inputId}-error`;
-                  return (
-                    <li
-                      key={item.variantId}
-                      className={cn(
-                        "grid gap-2.5 rounded-lg border border-border bg-card p-3.5",
-                        fieldError && "border-destructive/60",
-                      )}
-                    >
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-medium text-foreground">{item.productName}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {item.label}
-                            {item.sku ? ` · ${item.sku}` : ""}
-                          </p>
-                        </div>
-                        {showExpected ? (
-                          <span className="font-mono text-xs text-muted-foreground">
-                            Expected: <strong className="text-foreground">{reviewed.onHand}</strong>
-                            {isLineStale && live ? (
-                              <span className="ml-1.5 text-amber-700 dark:text-amber-300">
-                                (live: {live.onHand})
-                              </span>
-                            ) : null}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">{t("blind")}</span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-end justify-between gap-3">
-                        <div className="grid min-w-44 flex-1 gap-1.5 sm:max-w-xs">
-                          <Label htmlFor={inputId}>Shelf count</Label>
-                          <NumberField
-                            id={inputId}
-                            value={rawVal}
-                            placeholder="Enter counted units"
-                            aria-invalid={fieldError ? true : undefined}
-                            aria-describedby={fieldError ? errorId : undefined}
-                            onChange={(event) => handleQtyChange(item.variantId, event.target.value)}
-                          />
-                          <FieldError id={errorId}>{fieldError}</FieldError>
-                        </div>
-
-                        {showExpected && delta !== null && parsedValue !== undefined ? (
-                          <div className="flex flex-col items-end gap-1 pb-1">
-                            <VarianceBadge delta={delta} />
-                            <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                              {reviewed.onHand} → {parsedValue}
-                              {item.needsRecount ? " · Clears Needs recount" : ""}
-                            </span>
+                            <FieldError id={errorId}>{fieldError}</FieldError>
                           </div>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
 
-            {requiresReason ? (
-              <ReasonField
-                id="count-reason"
-                label={t("reason")}
-                chipsLabel={t("reasonChips")}
-                value={reason}
-                onChange={(value) => {
-                  setReason(value);
-                  setError("");
-                  renew();
-                }}
-                chips={COUNT_VARIANCE_CHIPS}
-                placeholder={t("reasonPlaceholder")}
-                className="motion-safe:animate-[toast-in_180ms_ease-out]"
-              />
-            ) : null}
-          </>
-        ) : null}
-      </SheetForm>
+                          {showExpected && delta !== null && parsedValue !== undefined ? (
+                            <div className="flex flex-col items-end gap-1 pb-1">
+                              <VarianceBadge delta={delta} />
+                              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                                {reviewed.onHand} → {parsedValue}
+                                {item.needsRecount ? " · Clears Needs recount" : ""}
+                              </span>
+                            </div>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {showReason ? (
+                <ReasonField
+                  id="count-reason"
+                  label={t("reason")}
+                  chipsLabel={t("reasonChips")}
+                  value={reason}
+                  onChange={(value) => {
+                    setReason(value);
+                    setError("");
+                    renew();
+                  }}
+                  chips={COUNT_VARIANCE_CHIPS}
+                  placeholder={t("reasonPlaceholder")}
+                  className="motion-safe:animate-[toast-in_180ms_ease-out]"
+                />
+              ) : null}
+            </>
+          ) : null}
+          {countableItems.length > 0 ? lotItems : null}
+        </SheetForm>
+      </div>
     </EditorSheet>
   );
+}
+
+function keepFocusOnSubmit(event: MouseEvent) {
+  if ((event.target as Element).closest('button[type="submit"]')) event.preventDefault();
 }
 
 const WRITE_OFF_CODES = new Set(["damaged", "expired", "lost"]);
@@ -660,6 +706,18 @@ export function StockAdjustSheet({
     event.preventDefault();
     if (saving) return;
     setError("");
+    // A post that got no answer goes again exactly as it was, before any check: it may already have taken the units.
+    if (unanswered) {
+      setSaving(true);
+      try {
+        const again = await send(unanswered.args, unanswered.result);
+        onSuccess({ operationId: again.operationId, ...again.result });
+      } catch (cause) {
+        setError(parseStockError(cause, t("failed")).message);
+        setSaving(false);
+      }
+      return;
+    }
     const refuse = (message: string, field: string) => {
       setError(message);
       document.querySelector<HTMLElement>(field)?.focus();
@@ -674,11 +732,6 @@ export function StockAdjustSheet({
 
     setSaving(true);
     try {
-      if (unanswered) {
-        const again = await send(unanswered.args, unanswered.result);
-        onSuccess({ operationId: again.operationId, ...again.result });
-        return;
-      }
       // A quick tap posts before the live preview lands: read it once and carry on.
       const [line] = (preview ?? await readPreview(previewArgs)).lines;
       if (line.revision !== reviewedBalance.revision) {
@@ -722,7 +775,7 @@ export function StockAdjustSheet({
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
-        error={error}
+        error={unanswered && !saving ? t("unanswered") : error}
         compact
         submitLabel={signedDelta === null ? t(removing ? "writeOff" : "add") : t(removing ? "writeOffUnits" : "addUnits", { quantity })}
         readOnly={isLotTracked}
@@ -799,7 +852,7 @@ export function StockAdjustSheet({
               </div>
             </fieldset>
 
-            {previewError && !exceeds ? (
+            {previewError && !exceeds && !unanswered ? (
               <Callout tone="warning" role="alert">{parseStockError(previewError, t("failed")).message}</Callout>
             ) : null}
 
