@@ -249,11 +249,9 @@ export async function expectServerReplies(page: Page, count: number) {
   const replies = (await serverTranscript(page)).filter(
     (row) => row.role === "assistant",
   );
-  for (const reply of replies)
+  // The chat renders each line of a reply on its own.
+  for (const line of replies.flatMap((reply) => reply.content.split("\n")).filter(Boolean))
     await expect(
-      page
-        .getByTestId("chat-messages")
-        .getByText(reply.content, { exact: true })
-        .first(),
+      page.getByTestId("chat-messages").getByText(line, { exact: true }).first(),
     ).toBeVisible();
 }

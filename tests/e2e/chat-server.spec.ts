@@ -25,6 +25,24 @@ test.describe('durable web chat on an isolated local backend', () => {
     await page.locator('[data-testid="chat-messages"]').evaluateAll(nodes => { for (const node of nodes) node.scrollTop = 0; });
     expect(before).toContain('What time is check-in?');
   });
+  test('shows a tapped answer from its start on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/en/chat');
+    const messages = page.getByTestId('chat-messages');
+    // The answer brings the booking card, which is taller than the space left on a phone.
+    const chip = messages.getByRole('button', { name: 'What will my stay cost?', exact: true });
+    await expect(chip).toBeEnabled();
+    await chip.click();
+    await expect(messages.getByText('Our direct rates per night:')).toBeInViewport();
+    await expect(messages.getByRole('button', { name: 'Book', exact: true })).toBeVisible();
+    await expect(messages.getByText('Our direct rates per night:')).toBeInViewport();
+    // The next question comes into view too, though the transcript was not at its end.
+    const input = page.getByRole('textbox', { name: 'Ask a question', exact: true });
+    await input.fill('What time is check-in?');
+    await input.press('Enter');
+    await expect(messages.getByText('What time is check-in?', { exact: true })).toBeInViewport();
+    await expect(messages.getByText(/Check-in is from/)).toBeInViewport();
+  });
   test('keeps IME composition and multiline drafts from submitting early', async ({ page }) => {
     await page.goto('/en/chat');
     const notice = page.getByRole('button', { name: 'I understand', exact: true });
