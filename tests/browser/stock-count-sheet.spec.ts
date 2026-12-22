@@ -261,22 +261,29 @@ test.describe("on a wide screen", () => {
   });
 });
 
-/* The second page of 100 items is held back, as on a slow or lost connection (stock-fixture.tsx answers over HTTP). */
-test("Next and Enter past the last loaded item never put a digit on the item left behind", async ({ page }) => {
-  test.setTimeout(150_000);
-  await page.addInitScript(() => {
-    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1, width: 380, height: 480 });
-    Object.defineProperty(window, "visualViewport", { value: viewport });
-  });
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
+/** A phone's keyboard over the lowest 300 px, which Chromium doesn't have. */
+const withKeyboard = (page: Page) => page.addInitScript(() => {
+  const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1, width: 380, height: 480 });
+  Object.defineProperty(window, "visualViewport", { value: viewport });
+});
+
+/*
+ * A count of 100 items, with 12 typed in the last box on screen and Next tapped while the second page is held back, as
+ * on a slow or lost connection (stock-fixture.tsx answers over HTTP). `release` lets the page through, or fails it.
+ */
+async function nextOnHeldPage(page: Page) {
+  await withKeyboard(page);
+  let resolve: (how: "pass" | "fail") => void = () => {};
+  let held: Promise<"pass" | "fail"> | null = new Promise((done) => { resolve = done; });
   const quantities: number[] = [];
   await page.route("**/__checkout-fixture", async (route) => {
     const body = route.request().postData() ?? "";
     if (body.includes("stockCount:saveCounts")) {
       for (const match of body.matchAll(/"quantity":(\d+)/g)) quantities.push(Number(match[1]));
     }
-    if (body.includes("stockCount:countLines") && /"cursor":"/.test(body)) await held;
+    if (held && body.includes("stockCount:countLines") && /"cursor":"/.test(body) && await held === "fail") {
+      return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Server Error" }) });
+    }
     await route.continue();
   });
   await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=stocktake");
@@ -290,17 +297,101 @@ test("Next and Enter past the last loaded item never put a digit on the item lef
   await last.tap();
   await page.keyboard.type("12");
   await page.getByTestId("count-next-bar").getByRole("button", { name: "Next" }).tap();
+  await expect(last).toHaveJSProperty("readOnly", true);
+  return {
+    last, next: boxes.nth(loaded), quantities,
+    release(how: "pass" | "fail") {
+      resolve(how);
+      held = null;
+    },
+  };
+}
+
+test("Next and Enter past the last loaded item never put a digit on the item left behind", async ({ page }) => {
+  test.setTimeout(150_000);
+  const { last, next, quantities, release } = await nextOnHeldPage(page);
   await page.keyboard.type("7");
   await page.keyboard.press("Enter");
   await page.keyboard.type("7");
   await expect(last).toHaveValue("12");
+  await expect(last).toBeFocused();
+  await expect(page.getByTestId("count-next-wait")).toHaveText("Next items not loaded yet.", { timeout: 15_000 });
+  release("pass");
+  await expect(next).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("count-next-wait")).toHaveCount(0);
+  // Keys were pressed meanwhile: the next move is the person's, so no half of a number goes on to the next item.
+  await expect(last).toBeFocused();
+  await page.keyboard.type("7");
+  await expect(last).toHaveValue("12");
+  await expect(next).toHaveValue("");
+  await page.getByTestId("count-next-bar").getByRole("button", { name: "Next" }).tap();
+  await expect(next).toBeFocused();
+  await expect(last).toHaveJSProperty("readOnly", true);
+  await expect.poll(() => quantities).toEqual([12]);
+});
+
+test("a finger that scrolls from the box left behind doesn't give it back", async ({ page }) => {
+  test.setTimeout(150_000);
+  const { last, next, quantities, release } = await nextOnHeldPage(page);
+  const before = (await last.boundingBox())!;
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.synthesizeScrollGesture", {
+    x: Math.round(before.x + before.width / 2), y: Math.round(before.y + before.height / 2), yDistance: 200, gestureSourceType: "touch",
+  });
+  await expect.poll(async () => (await last.boundingBox())!.y).toBeGreaterThan(before.y + 50);
   await expect(last).toHaveJSProperty("readOnly", true);
   await expect(last).toBeFocused();
-  await expect(page.getByTestId("count-next-wait")).toContainText("Next items not loaded yet.", { timeout: 15_000 });
-  await expect(page.getByTestId("count-next-bar").getByRole("button", { name: "Retry" })).toBeVisible();
-  release();
-  await expect(boxes.nth(loaded)).toBeFocused({ timeout: 20_000 });
+  release("pass");
+  await expect(next).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.type("7");
   await expect(last).toHaveValue("12");
-  await expect(boxes.nth(loaded)).toHaveValue("");
-  await expect.poll(() => quantities).toEqual([12]);
+  await expect(next).toHaveValue("7");
+  await expect.poll(() => quantities).toEqual([12, 7]);
+});
+
+for (const by of ["a tap", "the keyboard"] as const) {
+  test(`after a failed page the list's Retry works on the first try, by ${by}`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const { last, next, quantities, release } = await nextOnHeldPage(page);
+    release("fail");
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(retry).toHaveCount(1);
+    await expect(last).toBeFocused();
+    await page.evaluate(() => (window as unknown as { stockFixture: { refresh(): Promise<void> } }).stockFixture.refresh());
+    if (by === "a tap") {
+      await retry.tap();
+      await expect(next).toBeFocused({ timeout: 20_000 });
+    } else {
+      for (let tabs = 0; tabs < 6 && !await retry.evaluate((button) => button === document.activeElement); tabs += 1) await page.keyboard.press("Tab");
+      await expect(retry).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(next).toBeVisible({ timeout: 20_000 });
+    }
+    await expect(retry).toHaveCount(0);
+    await expect(last).toHaveValue("12");
+    await expect(next).toHaveValue("");
+    await expect.poll(() => quantities).toEqual([12]);
+  });
+}
+
+test("at the end of the list the first tap on +, − or Review and send lands", async ({ page }) => {
+  await withKeyboard(page);
+  await open(page);
+  const boxes = page.locator("input[data-count-entry]");
+  const last = boxes.last();
+  const toEnd = async () => {
+    await last.tap();
+    await expect(page.getByTestId("count-next-bar")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  };
+  await toEnd();
+  await page.keyboard.type("5");
+  await page.getByRole("button", { name: /^One more/ }).last().tap();
+  await expect(last).toHaveValue("6");
+  await toEnd();
+  await page.getByRole("button", { name: /^One less/ }).last().tap();
+  await expect(last).toHaveValue("5");
+  await toEnd();
+  await page.getByRole("button", { name: "Review and send" }).tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });

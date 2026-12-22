@@ -103,7 +103,18 @@ function LoadFailed({ t, listKey, reach, onPages, onRetry }: { t: CountCopy; lis
   useEffect(() => { retry.current = onRetry; });
   useEffect(() => onPages({ key: listKey, results: NOTHING, status: "Failed", loadMore: () => retry.current() }), [onPages, listKey]);
   return (
-    <Callout tone="danger" role="alert" action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onRetry}>{t("save.retry")}</Button>}>
+    <Callout
+      tone="danger" role="alert"
+      action={(
+        // A count box in use keeps the focus: Next's wait goes on, the keyboard stays and nothing moves under the tap.
+        <Button
+          type="button" size="sm" variant="outline" className="min-h-11" onClick={onRetry}
+          onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
+        >
+          {t("save.retry")}
+        </Button>
+      )}
+    >
       {t("sheet.loadFailed")}
     </Callout>
   );

@@ -113,6 +113,7 @@ async function main() {
       void fixtureRouter.replace(href, { ignoreBlocker: true });
       show(person);
     },
+    refresh: () => database.refresh(),
     async locale(locale: "ru") {
       const other = await import("../../messages/commerce/ru.json");
       texts = { locale, messages: { ...en, ...other.default } };

@@ -1029,12 +1029,17 @@ describe("on to the next box", () => {
     expect(document.activeElement).toBe(box("Towel"));
   });
 
-  /** A digit as a keyboard would put it in: a read-only box takes none. */
-  const key = (input: HTMLInputElement, digit: string) => act(async () => { if (!input.readOnly) type(input, input.value + digit); });
+  /** A digit as a keyboard would put it in: the key goes down, and a read-only box takes nothing. */
+  const key = (input: HTMLInputElement, digit: string) => act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: digit, bubbles: true }));
+    if (input instanceof HTMLInputElement && !input.readOnly) type(input, input.value + digit);
+  });
   const saved = () => saveCounts().mock.calls.flatMap((_, call) => entriesOf(call)).map((entry) => entry.quantity);
   const notice = () => document.querySelector('[data-testid="count-next-wait"]')?.textContent ?? "";
+  /** Retry buttons other than the one for a failed save. */
+  const listRetries = () => [...document.querySelectorAll("button")].filter((item) => item.textContent === "Retry" && !item.closest('[data-testid="count-save-status"]'));
 
-  /** 12 typed in the last box on screen, Next or Enter, then 7 while the next page is still not here. */
+  /** 12 typed in the last box on screen, then Next or Enter while the next page is still not here. */
   async function typeThenNext(status: string, how: "next" | "enter" = "next") {
     mock.status = status;
     const lines = [line("Shampoo"), line("Conditioner")];
@@ -1043,7 +1048,6 @@ describe("on to the next box", () => {
     await act(async () => { last.focus(); type(last, "12"); });
     if (how === "next") await click(button("Next")!);
     else await enter(last);
-    await key(last, "7");
     return { lines, last };
   }
 
@@ -1051,6 +1055,7 @@ describe("on to the next box", () => {
     "takes no key in the box left behind while the next page is held back (%s, %s)", async (how, status) => {
       if (how === "next") keyboard();
       const { lines, last } = await typeThenNext(status, how);
+      // Nothing is typed meanwhile: a key in the locked box would leave the next move to the person.
       expect(last.value).toBe("12");
       expect(last.readOnly).toBe(true);
       expect(document.activeElement).toBe(last);
@@ -1058,47 +1063,117 @@ describe("on to the next box", () => {
       if (how === "next") expect(button("Loading…")!.getAttribute("aria-disabled")).toBe("true");
       await showSheet(header(), [...lines, line("Towel")]);
       expect(document.activeElement).toBe(box("Towel"));
+      // The box left behind takes a digit again only once it is tapped.
+      expect(last.readOnly).toBe(true);
+      await click(last);
       expect(last.readOnly).toBe(false);
       expect(last.value).toBe("12");
       expect(notice()).toBe("");
       expect(saved()).toEqual([12]);
     });
 
-  it("says when the next page takes long, offers Retry, and gives the box back on a tap", async () => {
+  it("says when the next page takes long, and gives the box back on a tap but not on a scroll", async () => {
     vi.useFakeTimers();
     keyboard();
     const { last } = await typeThenNext("LoadingMore");
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(notice()).toContain("Next items not loaded yet.");
-    expect(bar()!.textContent).toContain("Retry");
-    await click(document.querySelector<HTMLButtonElement>('[data-testid="count-next-wait"] button')!);
-    expect(notice()).toContain("Loading the next items…");
+    expect(bar()!.textContent).toBe("Next items not loaded yet.");
+    // Asking again does nothing while a page is on its way, so there is nothing to press.
+    expect(listRetries()).toHaveLength(0);
+    // A finger that scrolls from the box.
+    await act(async () => {
+      for (const type of ["pointerdown", "touchstart", "pointercancel", "touchend"]) last.dispatchEvent(new Event(type, { bubbles: true }));
+    });
     expect(last.readOnly).toBe(true);
-    await act(async () => { last.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    await click(last);
     expect(last.readOnly).toBe(false);
-    expect(notice()).toBe("");
+    expect(button("Next")).toBeDefined();
     expect(saved()).toEqual([12]);
   });
 
-  it("holds the box after a page that failed, and Retry asks for it again", async () => {
+  it("holds the box after a page that failed, and the list's Retry goes on without taking the focus", async () => {
     keyboard();
     const { lines, last } = await typeThenNext("CanLoadMore");
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => { throw new Error("offline"); });
     await render(createElement(CountSheet, { sessionId }));
-    await key(last, "7");
     expect(last.value).toBe("12");
     expect(last.readOnly).toBe(true);
     expect(notice()).toContain("Next items not loaded yet.");
     // Enter and Next again don't move the hold off the box, either.
     await enter(last);
     expect(last.readOnly).toBe(true);
+    expect(listRetries()).toHaveLength(1);
+    // A press that doesn't take the focus: the box, the keyboard and the wait stay as they are.
+    for (const press of [new MouseEvent("pointerdown", { bubbles: true, cancelable: true }), new MouseEvent("mousedown", { bubbles: true, cancelable: true })]) {
+      listRetries()[0].dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+    }
     mock.status = "CanLoadMore";
     const more = [...lines, line("Towel")];
     mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => more);
-    await click(document.querySelector<HTMLButtonElement>('[data-testid="count-next-wait"] button')!);
+    await click(listRetries()[0]);
     expect(document.activeElement).toBe(box("Towel"));
     expect(saved()).toEqual([12]);
+    spy.mockRestore();
+  });
+
+  /*
+   * After 12 and Next with the page held: what happens, in order. Then what each box shows, where the focus is, and
+   * every count that was sent. "7" is a key on whatever has the focus.
+   */
+  type Step = "page" | "7" | "tap" | "scroll" | "other" | "focusBack" | "fail" | "retry" | "removed" | "recounted";
+  it.each<[string, Step[], { left: string | null; first: string; next: string; focus: "left" | "first" | "next" | "none"; sent: number[] }]>([
+    ["the page, then a digit", ["page", "7"], { left: "12", first: "", next: "7", focus: "next", sent: [12, 7] }],
+    ["a key while locked, the page, a key", ["7", "page", "7"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
+    ["a scroll from the box, the page, a digit", ["scroll", "page", "7"], { left: "12", first: "", next: "7", focus: "next", sent: [12, 7] }],
+    ["a tap back, the page, a digit", ["tap", "page", "7"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["another box, the page, a digit", ["other", "page", "7"], { left: "12", first: "7", next: "", focus: "first", sent: [12, 7] }],
+    ["another box, the focus back without a tap, the page", ["other", "focusBack", "7", "page", "7"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
+    ["another box, back with a tap, a digit, the page", ["other", "tap", "7", "page"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["the page fails, Retry, then the page", ["fail", "retry", "page"], { left: "12", first: "", next: "", focus: "next", sent: [12] }],
+    ["the page fails, a key, Retry, the page", ["fail", "7", "retry", "page", "7"], { left: "12", first: "", next: "", focus: "left", sent: [12] }],
+    ["the page fails, a tap back, Retry, the page", ["fail", "tap", "retry", "page", "7"], { left: "127", first: "", next: "", focus: "left", sent: [12, 127] }],
+    ["the line goes to another counter, then the page", ["removed", "page", "7"], { left: null, first: "", next: "", focus: "none", sent: [12] }],
+    ["someone else recounts the line, then the page", ["recounted", "page", "7"], { left: "9", first: "", next: "7", focus: "next", sent: [12, 7] }],
+  ])("%s", async (_, steps, expected) => {
+    vi.useFakeTimers();
+    keyboard();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    saveCounts().mockImplementation(({ entries }: { entries: Entry[] }) => Promise.resolve({
+      revision: 1, results: entries.map((entry) => ({ kind: "saved", lineId: entry.lineId, clientKey: entry.clientKey, countedQty: entry.quantity, revision: entry.expectedRevision + 1 })),
+    }));
+    const { lines, last } = await typeThenNext("LoadingMore");
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    let current = lines;
+    const towel = line("Towel");
+    const update = async (rows: CountLine[]) => { current = rows; await showSheet(header(), rows); };
+    for (const step of steps) {
+      if (step === "page") { mock.status = "CanLoadMore"; await update([...current, towel]); }
+      else if (step === "7") await key(document.activeElement as HTMLInputElement, "7");
+      else if (step === "tap") await act(async () => { last.focus(); last.click(); });
+      else if (step === "scroll") await act(async () => { for (const type of ["pointerdown", "pointercancel"]) last.dispatchEvent(new Event(type, { bubbles: true })); });
+      else if (step === "other") await act(async () => box("Shampoo").focus());
+      else if (step === "focusBack") await act(async () => last.focus());
+      else if (step === "fail") {
+        mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => { throw new Error("Server Error"); });
+        await render(createElement(CountSheet, { sessionId }));
+      } else if (step === "retry") {
+        const rows = current;
+        mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => rows);
+        await click(listRetries()[0]);
+      } else if (step === "removed") await update([current[0], { ...current[1], canCount: false }]);
+      else await update([current[0], { ...current[1], countedQty: 9, status: "counted", revision: 5 }]);
+      await act(async () => { vi.advanceTimersByTime(1000); });
+    }
+    const left = document.querySelector<HTMLInputElement>('input[aria-label="Count of Conditioner"]');
+    expect(left?.value ?? null).toBe(expected.left);
+    expect(box("Shampoo").value).toBe(expected.first);
+    expect(box("Towel").value).toBe(expected.next);
+    const focused = document.activeElement;
+    expect(focused === left ? "left" : focused === box("Shampoo") ? "first" : focused === box("Towel") ? "next" : "none").toBe(expected.focus);
+    expect(saved()).toEqual(expected.sent);
     spy.mockRestore();
   });
 
@@ -1112,7 +1187,7 @@ describe("on to the next box", () => {
     expect(loadOutbox(sessionId, null)?.map((entry) => entry.text)).toEqual(["12"]);
   });
 
-  it("keeps the box locked where the phone won't move the focus by itself, until another box is tapped", async () => {
+  it("keeps the box locked where the phone won't move the focus by itself", async () => {
     const { lines, last } = await typeThenNext("LoadingMore", "enter");
     mock.status = "Exhausted";
     const all = [...lines, line("Towel")];
@@ -1126,6 +1201,8 @@ describe("on to the next box", () => {
     expect(last.value).toBe("12");
     expect(document.activeElement).toBe(last);
     await act(async () => box("Towel").focus());
+    expect(last.readOnly).toBe(true);
+    await click(last);
     expect(last.readOnly).toBe(false);
   });
 
@@ -1135,8 +1212,21 @@ describe("on to the next box", () => {
     mock.status = "Exhausted";
     await showSheet(header(), lines);
     expect(document.activeElement).not.toBe(last);
-    expect(last.readOnly).toBe(false);
     expect(last.value).toBe("12");
+    await click(last);
+    expect(last.readOnly).toBe(false);
+  });
+
+  it("keeps the bar and its room until after a tap on something else has landed", async () => {
+    vi.useFakeTimers();
+    keyboard();
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => box("Shampoo").focus());
+    // As a tap does in most browsers: the focus moves to the button before the click.
+    await act(async () => button("Review and send")!.focus());
+    expect(bar()).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(bar()).toBeNull();
   });
 
   it("puts Next above an on-screen keyboard, and Done on the last box", async () => {

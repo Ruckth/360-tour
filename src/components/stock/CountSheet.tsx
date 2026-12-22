@@ -357,7 +357,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           )}
         </Card>
       )}
-      {nextWait.wait ? <NextWaitNotice t={t} wait={nextWait.wait} /> : null}
+      {nextWait.loading ? <NextWaitNotice t={t} wait={nextWait.loading} /> : null}
       <CountLinePager
         t={t} branchId={branchId} sessionId={sessionId} status={status} listKey={listKey} rows={shown.length} ahead={!query} onPages={setLines}
       />

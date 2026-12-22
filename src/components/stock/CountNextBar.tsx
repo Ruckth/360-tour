@@ -62,10 +62,13 @@ export function CountNextBar({ t, more = false, wait = null, onNext }: {
 
   useEffect(() => {
     let leaving = 0;
+    // Only another box takes the bar over at once. For anything else focusout's delay stands: the bar and the room
+    // under the list go after the tap, so nothing moves from under the finger.
     function onFocusIn(event: FocusEvent) {
-      if (event.target instanceof Node && bar.current?.contains(event.target)) return;
+      const entry = entryOf(event.target);
+      if (!entry) return;
       window.clearTimeout(leaving);
-      setBox(entryOf(event.target));
+      setBox(entry);
     }
     function onFocusOut() {
       window.clearTimeout(leaving);
@@ -101,10 +104,7 @@ export function CountNextBar({ t, more = false, wait = null, onNext }: {
           onMouseDown={(event) => event.preventDefault()}
         >
           {wait?.slow ? (
-            <>
-              <span className="mr-auto self-center text-sm text-muted-foreground">{t("entry.notLoaded")}</span>
-              <Button type="button" variant="outline" className="min-h-11 min-w-28" onClick={wait.retry}>{t("save.retry")}</Button>
-            </>
+            <span className="flex min-h-11 items-center text-sm text-muted-foreground">{t("entry.notLoaded")}</span>
           ) : (
             // Not `disabled`: a tap on a disabled button could take the focus, and the keyboard, away.
             <Button type="button" className="min-h-11 min-w-28" aria-disabled={wait ? true : undefined} onClick={() => {
@@ -124,12 +124,14 @@ export function CountNextBar({ t, more = false, wait = null, onNext }: {
   );
 }
 
-/** Under the list while Next waits, for a hardware keyboard too: what is happening, and Retry when it takes long. */
+/**
+ * Under the list while the lines Next asked for are to come, for a hardware keyboard too. It has no button and stays
+ * until they are here, so a tap elsewhere never shifts what is under it.
+ */
 export function NextWaitNotice({ t, wait }: { t: CountCopy; wait: NextWait }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-2" data-testid="count-next-wait">
-      <p role="status" className="text-sm text-muted-foreground">{wait.slow ? t("entry.notLoaded") : t("entry.waiting")}</p>
-      {wait.slow ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={wait.retry}>{t("save.retry")}</Button> : null}
-    </div>
+    <p role="status" className="text-center text-sm text-muted-foreground" data-testid="count-next-wait">
+      {wait.slow ? t("entry.notLoaded") : t("entry.waiting")}
+    </p>
   );
 }
