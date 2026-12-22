@@ -1152,6 +1152,20 @@
         "receiving": {
           "expiresSoon": "Ce lot périme dans {count, plural, one {# jour} other {# jours}}. Vérifiez la date sur la boîte. Si elle est juste, vous pouvez quand même le réceptionner.",
           "alreadyExpired": "Ce lot est déjà périmé. Vérifiez la date sur la boîte."
+        },
+        "off": {
+          "action": "Passer en perte",
+          "title": "Passer en perte le lot {code}",
+          "free": "{count, plural, one {# unité libre} other {# unités libres}}",
+          "quantity": "Unités à passer en perte",
+          "range": "Saisissez une quantité entière entre 1 et {max}.",
+          "heldStay": "Les unités réservées et celles en casier restent en stock.",
+          "pickReason": "Choisissez un motif.",
+          "changed": "Ce lot a changé pendant que vous le consultiez.",
+          "failed": "Impossible de confirmer la mise en perte. Réessayez.",
+          "done": "{units, plural, one {# unité de {code} passée en perte} other {# unités de {code} passées en perte}}",
+          "leadCounts": "Un responsable du stock compte et ajuste les lots. Si un chiffre semble faux, prévenez-le.",
+          "dateFixed": "Date corrigée · {code}"
         }
       },
       "mode": {
@@ -2145,6 +2159,42 @@
       "words": {
         "unit": "{count, plural, one {unité} other {unités}}",
         "per": "{price} par {unit}"
+      },
+      "transfers": {
+        "receive": "Recevoir",
+        "receiveAll": "Tout recevoir ({units})",
+        "receiveSome": "Recevoir {units}",
+        "receiveLeave": "Recevoir {units}, laisser {count} en attente",
+        "receiveClose": "Recevoir {units}, clôturer avec {count} en moins",
+        "range": "Saisissez une quantité entière entre 0 et {max}.",
+        "missing": "{count, plural, one {Qu'est-il arrivé à l'unité manquante (#) ?} other {Qu'est-il arrivé aux # unités manquantes ?}}",
+        "staysOpen": "{count, plural, one {# unité reste en attente. Un responsable du stock peut la clôturer.} other {# unités restent en attente. Un responsable du stock peut les clôturer.}}",
+        "pickCause": "Indiquez ce qui est arrivé aux unités manquantes.",
+        "cause": {
+          "open": "Encore en route",
+          "lost": "Perdu",
+          "damaged": "Abîmé",
+          "sentShort": "Envoyé en moins"
+        },
+        "shortage": {
+          "lost": "Perdu pendant le transport",
+          "damaged": "Abîmé pendant le transport",
+          "sentShort": "Envoyé en moins"
+        },
+        "confirmReceive": "{units, plural, one {Recevoir # unité ?} other {Recevoir # unités ?}}",
+        "confirmShort": "Recevoir {units} et clôturer avec {count} en moins ?",
+        "closesNote": "Les unités manquantes sont enregistrées en perte et le transfert est clôturé.",
+        "received": "{units, plural, one {# unité reçue} other {# unités reçues}}",
+        "receivedShort": "{units} reçues, clôturé avec {count} en moins",
+        "createSend": "Créer et envoyer",
+        "saveDraft": "Enregistrer le brouillon",
+        "buyerSends": "Un acheteur l'envoie. D'ici là, rien ne quitte le stock.",
+        "confirmSend": "{units, plural, one {Envoyer # unité à {branch} ?} other {Envoyer # unités à {branch} ?}}",
+        "sendUnits": "{units, plural, one {Envoyer # unité} other {Envoyer # unités}}",
+        "sent": "{units, plural, one {# unité envoyée à {branch}} other {# unités envoyées à {branch}}}",
+        "notSent": "Brouillon enregistré, non envoyé. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# article} other {# articles}} · {units, plural, one {# unité} other {# unités}}. Le stock quitte {origin} maintenant."
       }
     },
     "calendar": {

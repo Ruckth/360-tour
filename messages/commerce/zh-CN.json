@@ -1152,6 +1152,20 @@
         "receiving": {
           "expiresSoon": "此批次将在 {count, plural, other {# 天}}后过期。请核对包装盒上的日期。如果无误，仍可收货。",
           "alreadyExpired": "此批次已经过期。请核对包装盒上的日期。"
+        },
+        "off": {
+          "action": "报损",
+          "title": "报损批次 {code}",
+          "free": "{count, plural, other {可报损 # 件}}",
+          "quantity": "报损数量",
+          "range": "请输入 1 到 {max} 之间的整数。",
+          "heldStay": "已预留和已入库位的商品仍留在库存中。",
+          "pickReason": "请选择原因。",
+          "changed": "您查看期间该批次已发生变化。",
+          "failed": "无法确认报损。请重试。",
+          "done": "{units, plural, other {{code} 已报损 # 件}}",
+          "leadCounts": "批次由库存主管盘点和调整。如果数字不对，请告诉主管。",
+          "dateFixed": "日期已修正 · {code}"
         }
       },
       "mode": {
@@ -2145,6 +2159,42 @@
       "words": {
         "unit": "{count, plural, other {件}}",
         "per": "每{unit} {price}"
+      },
+      "transfers": {
+        "receive": "收货",
+        "receiveAll": "全部收货 {units} 件",
+        "receiveSome": "收货 {units} 件",
+        "receiveLeave": "收货 {units} 件，{count} 件继续待收",
+        "receiveClose": "收货 {units} 件，按短缺 {count} 件关闭",
+        "range": "请输入 0 到 {max} 之间的整数。",
+        "missing": "{count, plural, other {缺少的 # 件怎么了？}}",
+        "staysOpen": "{count, plural, other {# 件继续待收。库存主管可以关闭。}}",
+        "pickCause": "请选择缺少的商品怎么了。",
+        "cause": {
+          "open": "仍在途中",
+          "lost": "丢失",
+          "damaged": "损坏",
+          "sentShort": "少发"
+        },
+        "shortage": {
+          "lost": "途中丢失",
+          "damaged": "途中损坏",
+          "sentShort": "少发"
+        },
+        "confirmReceive": "{units, plural, other {收货 # 件？}}",
+        "confirmShort": "收货 {units} 件，并按短缺 {count} 件关闭？",
+        "closesNote": "缺少的商品将记为损失，调拨随即关闭。",
+        "received": "{units, plural, other {已收货 # 件}}",
+        "receivedShort": "已收货 {units} 件，按短缺 {count} 件关闭",
+        "createSend": "创建并发出",
+        "saveDraft": "保存草稿",
+        "buyerSends": "由采购员发出。在此之前库存不会减少。",
+        "confirmSend": "{units, plural, other {向 {branch} 发出 # 件？}}",
+        "sendUnits": "{units, plural, other {发出 # 件}}",
+        "sent": "{units, plural, other {已向 {branch} 发出 # 件}}",
+        "notSent": "草稿已保存，但未发出。{reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# 种商品}} · {units, plural, other {# 件}}。库存将立即从 {origin} 扣减。"
       }
     },
     "calendar": {

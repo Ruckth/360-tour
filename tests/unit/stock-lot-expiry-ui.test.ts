@@ -20,6 +20,7 @@ const mockConvex = vi.hoisted(() => ({
   })),
 }));
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: vi.fn() }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args)),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
@@ -40,7 +41,7 @@ const DAY = 86_400_000;
 /** The list on a page: the window lives with the page (its `expiry` param), here in state. */
 function Expiry({ initial = "month", onSelect = vi.fn() }: { initial?: StockExpiryWindow; onSelect?: (id: Id<"productVariants">) => void }) {
   const [window, setWindow] = useState<StockExpiryWindow>(initial);
-  return createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, window, onWindowChange: setWindow, onSelect });
+  return createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, window, onWindowChange: setWindow, onSelect, onSaved: vi.fn() });
 }
 const intl = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok", children: null } as const;
 let root: Root;
@@ -127,6 +128,27 @@ describe("lot expiry list", () => {
     // Next 30 days is the list's own default: the param goes.
     await act(async () => tab("Next 30 days").click());
     expect(page.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?view=lots", { scroll: false });
+  });
+
+  it("offers Fix date on a real lot to those who may correct it", async () => {
+    let canCorrect = true;
+    mockConvex.query.mockImplementation((name) => (name === "commerce/stockExpansion:branchExpiryCounts" ? { expired: 0, week: 0, month: 2, canCorrect } : undefined));
+    mockConvex.paginated.mockImplementation(() => ({
+      status: "Exhausted", loadMore: vi.fn(), results: [
+        { _id: "row_1", lotId: "lot_1", variantId: "variant_1", name: "Sunscreen SPF50", label: "50 ml", code: "L-0390", expiresAt: Date.now() + 15 * DAY, onHand: 9, expired: false, sellsFirst: true, unidentified: false },
+        { _id: "row_2", lotId: "lot_2", variantId: "variant_1", name: "Sunscreen SPF50", label: "50 ml", code: "Pre-tracking stock (verify lot)", expiresAt: 1, onHand: 5, expired: true, sellsFirst: false, unidentified: true },
+      ],
+    }));
+    await render(createElement(Expiry));
+    const fix = [...document.querySelectorAll<HTMLButtonElement>('[aria-label^="Fix date"]')];
+    expect(fix.map((item) => item.getAttribute("aria-label"))).toEqual(["Fix date · L-0390"]);
+    await act(async () => fix[0]!.click());
+    expect(document.querySelector('[data-testid="fix-expiry"]')).not.toBeNull();
+    expect(mockConvex.query).toHaveBeenCalledWith("commerce/stockLots:previewLotCorrection", { branchId: "branch_1", lotId: "lot_1" });
+    canCorrect = false;
+    await act(async () => root.render(null));
+    await render(createElement(Expiry));
+    expect(document.querySelector('[aria-label^="Fix date"]')).toBeNull();
   });
 
   it("names the placeholder lot instead of its code and placeholder date", async () => {

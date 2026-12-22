@@ -1152,6 +1152,20 @@
         "receiving": {
           "expiresSoon": "Diese Charge läuft in {count, plural, one {# Tag} other {# Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
           "alreadyExpired": "Diese Charge ist bereits abgelaufen. Prüfen Sie das Datum auf der Packung."
+        },
+        "off": {
+          "action": "Ausbuchen",
+          "title": "Charge {code} ausbuchen",
+          "free": "{count, plural, one {# freie Einheit} other {# freie Einheiten}}",
+          "quantity": "Auszubuchende Einheiten",
+          "range": "Geben Sie eine ganze Menge zwischen 1 und {max} ein.",
+          "heldStay": "Reservierte Einheiten und Einheiten in Fächern bleiben im Bestand.",
+          "pickReason": "Wählen Sie einen Grund.",
+          "changed": "Diese Charge hat sich gerade geändert.",
+          "failed": "Die Ausbuchung konnte nicht bestätigt werden. Versuchen Sie es erneut.",
+          "done": "{units, plural, one {# Einheit von {code} ausgebucht} other {# Einheiten von {code} ausgebucht}}",
+          "leadCounts": "Die Lagerleitung zählt und korrigiert Chargen. Sagen Sie Bescheid, wenn eine Zahl nicht stimmt.",
+          "dateFixed": "Datum korrigiert · {code}"
         }
       },
       "mode": {
@@ -2145,6 +2159,42 @@
       "words": {
         "unit": "{count, plural, one {Einheit} other {Einheiten}}",
         "per": "{price} pro {unit}"
+      },
+      "transfers": {
+        "receive": "Annehmen",
+        "receiveAll": "Alle {units} annehmen",
+        "receiveSome": "{units} annehmen",
+        "receiveLeave": "{units} annehmen, {count} offen lassen",
+        "receiveClose": "{units} annehmen, {count} als Fehlmenge schließen",
+        "range": "Geben Sie eine ganze Menge zwischen 0 und {max} ein.",
+        "missing": "{count, plural, one {Was ist mit der # fehlenden Einheit passiert?} other {Was ist mit den # fehlenden Einheiten passiert?}}",
+        "staysOpen": "{count, plural, one {# Einheit bleibt offen. Die Lagerleitung kann sie schließen.} other {# Einheiten bleiben offen. Die Lagerleitung kann sie schließen.}}",
+        "pickCause": "Wählen Sie, was mit den fehlenden Einheiten passiert ist.",
+        "cause": {
+          "open": "Noch unterwegs",
+          "lost": "Verloren",
+          "damaged": "Beschädigt",
+          "sentShort": "Zu wenig gesendet"
+        },
+        "shortage": {
+          "lost": "Unterwegs verloren",
+          "damaged": "Unterwegs beschädigt",
+          "sentShort": "Zu wenig gesendet"
+        },
+        "confirmReceive": "{units, plural, one {# Einheit annehmen?} other {# Einheiten annehmen?}}",
+        "confirmShort": "{units} annehmen und {count} als Fehlmenge schließen?",
+        "closesNote": "Die fehlenden Einheiten werden als Verlust erfasst und der Transfer wird geschlossen.",
+        "received": "{units, plural, one {# Einheit angenommen} other {# Einheiten angenommen}}",
+        "receivedShort": "{units} angenommen, {count} als Fehlmenge geschlossen",
+        "createSend": "Erstellen und senden",
+        "saveDraft": "Entwurf speichern",
+        "buyerSends": "Der Einkauf sendet ihn. Bis dahin verlässt nichts das Lager.",
+        "confirmSend": "{units, plural, one {# Einheit an {branch} senden?} other {# Einheiten an {branch} senden?}}",
+        "sendUnits": "{units, plural, one {# Einheit senden} other {# Einheiten senden}}",
+        "sent": "{units, plural, one {# Einheit an {branch} gesendet} other {# Einheiten an {branch} gesendet}}",
+        "notSent": "Entwurf gespeichert, nicht gesendet. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# Artikel} other {# Artikel}} · {units, plural, one {# Einheit} other {# Einheiten}}. Der Bestand verlässt {origin} jetzt."
       }
     },
     "calendar": {

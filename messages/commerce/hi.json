@@ -1152,6 +1152,20 @@
         "receiving": {
           "expiresSoon": "यह लॉट {count, plural, one {# दिन} other {# दिनों}} में समाप्त होगा। डिब्बे पर तारीख जाँचें। अगर सही है, तो आप इसे फिर भी प्राप्त कर सकते हैं।",
           "alreadyExpired": "यह लॉट पहले ही समाप्त हो चुका है। डिब्बे पर तारीख जाँचें।"
+        },
+        "off": {
+          "action": "स्टॉक से हटाएँ",
+          "title": "लॉट {code} को स्टॉक से हटाएँ",
+          "free": "{count, plural, one {# खाली यूनिट} other {# खाली यूनिट}}",
+          "quantity": "हटाने वाली यूनिट",
+          "range": "1 और {max} के बीच पूरी संख्या डालें।",
+          "heldStay": "रोकी गई और बिन में रखी यूनिट स्टॉक में रहेंगी।",
+          "pickReason": "कारण चुनें।",
+          "changed": "आपके देखते समय यह लॉट बदल गया।",
+          "failed": "हटाने की पुष्टि नहीं हो सकी। फिर कोशिश करें।",
+          "done": "{units, plural, one {{code} की # यूनिट स्टॉक से हटाई गई} other {{code} की # यूनिट स्टॉक से हटाई गईं}}",
+          "leadCounts": "लॉट की गिनती और बदलाव स्टॉक लीड करता है। कोई संख्या गलत लगे तो उन्हें बताएँ।",
+          "dateFixed": "तारीख ठीक की गई · {code}"
         }
       },
       "mode": {
@@ -2145,6 +2159,42 @@
       "words": {
         "unit": "{count, plural, one {इकाई} other {इकाइयाँ}}",
         "per": "{price} प्रति {unit}"
+      },
+      "transfers": {
+        "receive": "प्राप्त करें",
+        "receiveAll": "सभी {units} प्राप्त करें",
+        "receiveSome": "{units} प्राप्त करें",
+        "receiveLeave": "{units} प्राप्त करें, {count} खुली रखें",
+        "receiveClose": "{units} प्राप्त करें, {count} कम पर बंद करें",
+        "range": "0 और {max} के बीच पूरी संख्या डालें।",
+        "missing": "{count, plural, one {गायब # यूनिट का क्या हुआ?} other {गायब # यूनिट का क्या हुआ?}}",
+        "staysOpen": "{count, plural, one {# यूनिट खुली रहेगी। स्टॉक लीड इसे बंद कर सकता है।} other {# यूनिट खुली रहेंगी। स्टॉक लीड इन्हें बंद कर सकता है।}}",
+        "pickCause": "चुनें कि गायब यूनिट का क्या हुआ।",
+        "cause": {
+          "open": "अभी रास्ते में",
+          "lost": "खो गई",
+          "damaged": "क्षतिग्रस्त",
+          "sentShort": "कम भेजी गई"
+        },
+        "shortage": {
+          "lost": "रास्ते में खो गई",
+          "damaged": "रास्ते में क्षतिग्रस्त",
+          "sentShort": "कम भेजी गई"
+        },
+        "confirmReceive": "{units, plural, one {# यूनिट प्राप्त करें?} other {# यूनिट प्राप्त करें?}}",
+        "confirmShort": "{units} प्राप्त करें और {count} कम पर बंद करें?",
+        "closesNote": "गायब यूनिट नुकसान में दर्ज होंगी और ट्रांसफ़र बंद हो जाएगा।",
+        "received": "{units, plural, one {# यूनिट प्राप्त हुई} other {# यूनिट प्राप्त हुईं}}",
+        "receivedShort": "{units} प्राप्त हुईं, {count} कम पर बंद किया गया",
+        "createSend": "बनाएँ और भेजें",
+        "saveDraft": "ड्राफ़्ट सहेजें",
+        "buyerSends": "इसे खरीदार भेजेगा। तब तक स्टॉक से कुछ नहीं निकलेगा।",
+        "confirmSend": "{units, plural, one {# यूनिट {branch} को भेजें?} other {# यूनिट {branch} को भेजें?}}",
+        "sendUnits": "{units, plural, one {# यूनिट भेजें} other {# यूनिट भेजें}}",
+        "sent": "{units, plural, one {# यूनिट {branch} को भेजी गई} other {# यूनिट {branch} को भेजी गईं}}",
+        "notSent": "ड्राफ़्ट सहेजा गया, भेजा नहीं गया। {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# आइटम} other {# आइटम}} · {units, plural, one {# यूनिट} other {# यूनिट}}। स्टॉक अभी {origin} से निकल जाएगा।"
       }
     },
     "calendar": {

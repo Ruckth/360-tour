@@ -21,6 +21,7 @@ import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { lotCodeText } from "./ExpiredLotsCard";
 import { CorrectLotSheet, type LotLabel } from "./StockLotCorrection";
+import { freeLotUnits, LotWriteOffSheet, type LotToWriteOff, type WrittenOffLot } from "./LotWriteOffSheet";
 import { LotHistory } from "./StockLotHistory";
 import type { BalancePickerRow } from "./StockVariantPicker";
 
@@ -35,7 +36,8 @@ export function LotDetailPanel({
   branchName?: string;
   variant: BalancePickerRow;
   requestedLotId?: string | null;
-  onSuccess: (msg: string) => void;
+  /** `writtenOff`: units just left one lot, which the page can offer to undo. */
+  onSuccess: (msg: string, writtenOff?: WrittenOffLot) => void;
 }) {
   const balances = useQuery(api.commerce.stockExpansion.lotBalances, { branchId, variantId: variant.variantId });
   const enableTracking = useMutation(api.commerce.stockExpansion.enableLotTracking);
@@ -47,7 +49,7 @@ export function LotDetailPanel({
   const session = useQuery(api.commerce.stockExpansion.readLotCountSession, balances?.canAdjust && balances.tracking ? scope : "skip");
 
   const [conversionOpen, setConversionOpen] = useState(false);
-  const [mode, setMode] = useState<"add" | "remove" | "count">(requestedLotId ? "count" : "add");
+  const [mode, setMode] = useState<"add" | "count">(requestedLotId ? "count" : "add");
   const [lotCode, setLotCode] = useState("");
   const [lotExpiry, setLotExpiry] = useState("");
   const [selectedLotId, setSelectedLotId] = useState<string>("");
@@ -65,6 +67,7 @@ export function LotDetailPanel({
   const [linkedLotSettled, setLinkedLotSettled] = useState(false);
   const lotCopy = useTranslations("Commerce.stock.lots");
   const [correcting, setCorrecting] = useState<LotLabel | null>(null);
+  const [writingOff, setWritingOff] = useState<(LotToWriteOff & { code: string }) | null>(null);
   const [historyLot, setHistoryLot] = useState<{ lotId: Id<"stockLots">; code: string } | null>(null);
 
   const isLotDirty = qtyText.trim() !== "" || reason.trim() !== "" || lotCode.trim() !== "" || lotExpiry !== "";
@@ -137,7 +140,7 @@ export function LotDetailPanel({
       document.getElementById(lotCode.trim() ? "lot-exp" : "lot-code")?.focus();
       return;
     }
-    if ((mode === "remove" || mode === "count") && !selectedLotId) {
+    if (mode === "count" && !selectedLotId) {
       setError("Choose the lot first.");
       document.getElementById("lot-select")?.focus();
       return;
@@ -180,10 +183,7 @@ export function LotDetailPanel({
         requestId,
         reason: reason.trim(),
         quantity: parsedQty.value,
-        change:
-          mode === "add"
-            ? { kind: "add", lot: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } }
-            : { kind: "remove", lotId: selectedLotId as Id<"stockLots"> },
+        change: { kind: "add", lot: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } },
       });
       setQtyText("");
       setReason("");
@@ -317,6 +317,12 @@ export function LotDetailPanel({
                       <td data-label={lotCopy("actions")} className="text-right">
                         {code ? (
                           <span className="inline-flex flex-wrap justify-end gap-1">
+                            {balances.canAdjust && freeLotUnits(lot) > 0 ? (
+                              <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" aria-label={lotCopy("off.title", { code })}
+                                onClick={() => setWritingOff({ lotId: lot.lotId, onHand: lot.onHand, reserved: lot.reserved, assigned: lot.assigned, revision: lot.revision, code })}>
+                                {lotCopy("off.action")}
+                              </Button>
+                            ) : null}
                             {lot.unidentified ? null : (
                               <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8"
                                 aria-label={lotCopy(balances.canCorrect ? "correct.actionFor" : "correct.viewFor", { code })}
@@ -398,11 +404,9 @@ export function LotDetailPanel({
                         setError("");
                         setRequestId(createOperationKey("lot-op"));
                       }}
-                      columns="sm:grid-cols-3"
                       options={[
                         { value: "count", label: "Verify lot count", hint: "Reconcile shelf qty for one lot" },
                         { value: "add", label: "Add to lot", hint: "Record lot code & expiry" },
-                        { value: "remove", label: "Remove from lot", hint: "Deduct expired or damaged units" },
                       ]}
                     />
                     {mode === "add" ? (
@@ -504,12 +508,19 @@ export function LotDetailPanel({
               </details>
             </Card>
           ) : (
-            <Callout tone="info" title="View-only lot balances">
-              Stock lead access is required to post lot counts or adjustments for {branchName ?? "this branch"}.
-            </Callout>
+            <p className="px-1 text-sm text-muted-foreground">{lotCopy("off.leadCounts")}</p>
           )}
         </>
       )}
+      {writingOff ? (
+        <LotWriteOffSheet branchId={branchId} lot={writingOff} live={balances.lots.find((row) => row.lotId === writingOff.lotId)} code={writingOff.code}
+          itemName={[variant.productName, variant.label].filter(Boolean).join(" · ")}
+          onClose={() => setWritingOff(null)}
+          onPosted={(posted) => {
+            setWritingOff(null);
+            onSuccess(lotCopy("off.done", { units: posted.units, code: posted.code }), posted);
+          }} />
+      ) : null}
       {correcting ? (
         <CorrectLotSheet branchId={branchId} branchName={branchName ?? ""} lot={correcting} editable={balances?.canCorrect}
           onClose={() => setCorrecting(null)}

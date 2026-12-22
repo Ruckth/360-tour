@@ -614,7 +614,7 @@ it('separates binned, reserved, expired and sellable lot quantities without over
 
 it('counts the expiry tabs within a bound and marks the lot the till sells next', async () => {
   vi.useFakeTimers();
-  const { t, owner, originId: branchId, destinationId, variantId } = await setup();
+  const { t, owner, receiver, originId: branchId, destinationId, variantId } = await setup();
   const scope = { branchId, variantId };
   const day = 24 * 60 * minute;
   const now = Date.now();
@@ -637,7 +637,7 @@ it('counts the expiry tabs within a bound and marks the lot the till sells next'
   const paginationOpts = { cursor: null, numItems: 10 };
 
   // 'edge' sits 1 ms after now: the lower bound of the 7- and 30-day counts.
-  expect(await owner.query(endpoints.branchExpiryCounts, { branchId })).toEqual({ expired: 2, week: 4, month: 5 });
+  expect(await owner.query(endpoints.branchExpiryCounts, { branchId })).toEqual({ expired: 2, week: 4, month: 5, canCorrect: true });
   const month = await owner.query(endpoints.branchExpiry, { branchId, window: 'month', paginationOpts });
   expect(month.page.map(row => [row.code, row.sellsFirst])).toEqual([
     ['edge', false], ['minutes', false], ['held', false], ['next', true], ['later', false],
@@ -662,7 +662,8 @@ it('counts the expiry tabs within a bound and marks the lot the till sells next'
       await ctx.db.insert('stockLotBalances', { branchId: destinationId, variantId, lotId, expiresAt: now - day, onHand: 1, inStock: true });
     }
   });
-  expect(await owner.query(endpoints.branchExpiryCounts, { branchId: destinationId })).toEqual({ expired: 101, week: 0, month: 0 });
+  expect(await owner.query(endpoints.branchExpiryCounts, { branchId: destinationId })).toEqual({ expired: 101, week: 0, month: 0, canCorrect: true });
+  expect(await receiver.query(endpoints.branchExpiryCounts, { branchId: destinationId })).toMatchObject({ canCorrect: false });
   // An item whose lots can't be reconciled still lists, without a hint.
   const bulk = await owner.query(endpoints.branchExpiry, { branchId: destinationId, window: 'expired', paginationOpts });
   expect(bulk.page).toHaveLength(10);

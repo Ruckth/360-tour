@@ -4,11 +4,15 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { MAX_TRANSFER_LINES } from "convex/shared/commerce/caps";
 import { useRef, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useStoredState } from "@/lib/use-stored-state";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 import { useStockDirtyGuard } from "./StockFormGuard";
@@ -33,11 +37,23 @@ export function CreateTransferSheet({
   originName: string;
   destinations: readonly { id: Id<"branches">; name: string }[];
   onClose: () => void;
-  onCreated: (transferId: Id<"stockTransfers">) => void;
+  /** `sent`: it left at once, with this many units to that branch. Otherwise it is a draft. */
+  onCreated: (transferId: Id<"stockTransfers">, sent?: { units: number; branch: string }) => void;
 }) {
   const createTransfer = useMutation(api.commerce.stockExpansion.createTransfer);
   const editTransfer = useMutation(api.commerce.stockExpansion.editTransfer);
-  const [destinationId, setDestinationId] = useState<string>(draft?.transfer.destinationId ?? destinations[0]?.id ?? "");
+  const sendTransfer = useMutation(api.commerce.stockExpansion.sendTransfer);
+  const t = useTranslations("Commerce.stock.transfers");
+  const confirm = useConfirm();
+  const access = useQuery(api.commerce.stock.access, draft ? "skip" : { branchId: originId });
+  // Creating needs the requester role and sending the buyer role: without the second, the sheet makes the draft.
+  const canSend = !draft && access?.buyer === true;
+  // The branch this one sent to last, while it is still a choice.
+  const [lastDestination, rememberDestination] = useStoredState(`stock-transfer-to:${originId}`, "");
+  const originalDestination = draft?.transfer.destinationId ??
+    (destinations.some((branch) => branch.id === lastDestination) ? lastDestination : destinations[0]?.id ?? "");
+  const [chosenDestination, setDestinationId] = useState<string | null>(null);
+  const destinationId = chosenDestination ?? originalDestination;
   const [note, setNote] = useState(draft?.transfer.note ?? "");
   const [lines, setLines] = useState<StockLineDraft[]>(() => draft?.lines.map((line) => ({
     variantId: line.variantId, productName: line.productName ?? "Item", variantLabel: line.label ?? "",
@@ -51,16 +67,17 @@ export function CreateTransferSheet({
   const availability = useQuery(api.commerce.stockExpansion.transferAvailability,
     lines.length ? { branchId: originId, variantIds: lines.map((line) => line.variantId) } : "skip");
 
-  const originalDestination = draft?.transfer.destinationId ?? destinations[0]?.id ?? "";
   const originalLines = draft
     ? draft.lines.map((line) => [line.variantId, String(line.quantity)])
     : (initialLines ?? []).map((line) => [line.variantId, line.quantityText]);
-  const isDirty = destinationId !== originalDestination || note.trim() !== (draft?.transfer.note ?? "") ||
+  /** The draft this sheet already saved because the send was refused: the next try sends or edits it, never a second one. */
+  const [saved, setSaved] = useState<{ id: Id<"stockTransfers">; revision: number; payload: string; form: string } | null>(null);
+  const form = JSON.stringify([destinationId, note.trim(), lines.map((line) => [line.variantId, line.quantityText])]);
+  const isDirty = saved ? saved.form !== form : destinationId !== originalDestination || note.trim() !== (draft?.transfer.note ?? "") ||
     JSON.stringify(lines.map((line) => [line.variantId, line.quantityText])) !== JSON.stringify(originalLines);
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(send: boolean) {
     setError("");
     const errs: StockLineFieldErrors = {};
     let firstInvalidId: string | undefined;
@@ -88,19 +105,44 @@ export function CreateTransferSheet({
       return;
     }
 
+    const units = payloadLines.reduce((sum, line) => sum + line.quantity, 0);
+    const destination = destinations.find((branch) => branch.id === destinationId)?.name ?? "";
+    if (send && !await confirm({
+      title: t("confirmSend", { units, branch: destination }),
+      description: t("confirmSendBody", { origin: originName, branch: destination, count: payloadLines.length, units }),
+      confirmLabel: t("sendUnits", { units }),
+      destructive: true,
+    })) return;
+
     setSaving(true);
+    let draftSaved = false;
     try {
       const content = { destinationId: destinationId as Id<"branches">, note: note.trim() || undefined, lines: payloadLines };
       const payload = JSON.stringify([content.destinationId, content.note, payloadLines.map((line) => [line.variantId, line.quantity]).sort()]);
       if (pendingCreate.current?.payload !== payload) {
         pendingCreate.current = { payload, requestId: createOperationKey("transfer-create") };
       }
-      const id = draft
-        ? await editTransfer({ ...content, transferId: draft.transfer._id, revision: draft.transfer.revision })
-        : await createTransfer({ ...content, originId, requestId: pendingCreate.current.requestId });
-      onCreated(id);
+      if (draft) {
+        onCreated(await editTransfer({ ...content, transferId: draft.transfer._id, revision: draft.transfer.revision }));
+        return;
+      }
+      let transfer = saved;
+      if (!transfer) {
+        transfer = { id: await createTransfer({ ...content, originId, requestId: pendingCreate.current.requestId }), revision: 0, payload, form };
+      } else if (transfer.payload !== payload) {
+        await editTransfer({ ...content, transferId: transfer.id, revision: transfer.revision });
+        transfer = { id: transfer.id, revision: transfer.revision + 1, payload, form };
+      }
+      setSaved(transfer);
+      rememberDestination(destinationId);
+      if (send) {
+        draftSaved = true;
+        await sendTransfer({ transferId: transfer.id, revision: transfer.revision });
+      }
+      onCreated(transfer.id, send ? { units, branch: destination } : undefined);
     } catch (cause) {
-      setError(parseStockError(cause, "Could not create transfer draft.").message);
+      const { message } = parseStockError(cause, draftSaved ? "Could not send transfer." : "Could not create transfer draft.");
+      setError(draftSaved ? t("notSent", { reason: message }) : message);
       setSaving(false);
     }
   }
@@ -119,11 +161,15 @@ export function CreateTransferSheet({
         }
       >
         <SheetForm
-          onSubmit={handleSubmit}
+          onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(canSend); }}
           onCancel={requestClose}
           saving={saving}
           error={error}
-          submitLabel={draft ? "Save draft changes" : "Create transfer draft"}
+          submitDisabled={!draft && access === undefined}
+          submitLabel={draft ? "Save draft changes" : canSend ? t("createSend") : "Create transfer draft"}
+          footerSummary={canSend ? (
+            <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-8" disabled={saving} onClick={() => void submit(false)}>{t("saveDraft")}</Button>
+          ) : !draft && access ? t("buyerSends") : undefined}
         >
           <div className="grid gap-1.5">
             <Label htmlFor="transfer-dest">Destination branch</Label>

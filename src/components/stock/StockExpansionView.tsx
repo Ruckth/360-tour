@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { STOCK_EXPIRY_WINDOWS, stockExpiryWindow, type StockExpiryWindow } from "convex/shared/commerce/stock";
 import { flushSync } from "react-dom";
 import { ArrowRightLeft, ArrowLeft, Filter, Layers, Plus, Send } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
@@ -13,20 +13,20 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import {
   Callout,
+  ChoiceGroup,
   EditorSheet,
-  NoticeBar,
   NumberField,
-  useNotice,
 } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { ReasonField } from "@/components/ui/reason-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Toast, useToast } from "@/components/ui/toast";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useRouter, useSearchParams } from "@/platform/navigation";
@@ -43,18 +43,15 @@ import { lotCodeText } from "./ExpiredLotsCard";
 import { LotDetailPanel } from "./StockLotDetailPanel";
 import { MovementInspectSheet } from "./MovementInspectSheet";
 import { CreateTransferSheet } from "./CreateTransferSheet";
+import { readStockJobParams } from "./job-links";
+import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
+import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
+import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
 
-type TransferDetail = NonNullable<FunctionReturnType<typeof api.commerce.stockExpansion.transferDetail>>;
 type TransferLine = TransferDetail["lines"][number];
-
-function receiptFields(line: TransferLine): { id: string; lotId?: Id<"stockLots">; label: string; remaining: number }[] {
-  return line.lots.length
-    ? line.lots.map((lot) => ({ id: lot.lotId, lotId: lot.lotId, label: `${lot.code ?? lot.lotId}${lot.expiresAt ? ` · expires ${staffDate(lot.expiresAt)}` : ""}`, remaining: lot.quantity - lot.received }))
-    : [{ id: line._id, lotId: undefined, label: "Receive now", remaining: line.quantity - line.received }];
-}
 
 function transferItem(line: TransferLine | undefined) {
   return line ? [line.productName, line.label, line.sku].filter(Boolean).join(" · ") || "Item" : "Item";
@@ -85,7 +82,8 @@ function TransferStatusFilter({ state, onChange }: { state: TransferFilter; onCh
 
 export function StockExpansionView() {
   const { current: branch, branches } = useAdminBranch();
-  const { notice, show, clear } = useNotice();
+  const toast = useToast();
+  const transferCopy = useTranslations("Commerce.stock.transfers");
   const router = useRouter();
   const searchParams = useSearchParams();
   const variantIdParam = searchParams.get("variantId") as Id<"productVariants"> | null;
@@ -97,10 +95,27 @@ export function StockExpansionView() {
   const expiryWindow = stockExpiryWindow(searchParams.get("expiry")) ?? "month";
   const tab = viewParam === "transfers" || viewParam === "lots" || viewParam === "holds"
     ? viewParam : !activeTransferId && variantIdParam ? "lots" : "transfers";
-  const direction: TransferDirection = searchParams.get("direction") === "destination" ? "destination" : "origin";
-  const state = (Object.keys(TRANSFER_STATE_META) as TransferState[]).find(value => value === searchParams.get("status")) ?? "all";
+  const { newTransferVariantId } = readStockJobParams(searchParams);
+  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  // The list opens on Incoming when something is on its way here and the person can receive or close it. Decided once
+  // per branch, so receiving the last one doesn't switch the list; a direction in the URL always wins.
+  const [arriving, setArriving] = useState<{ branchId: Id<"branches">; incoming: boolean } | null>(null);
+  const listNamed = searchParams.has("direction") || searchParams.has("status");
+  const askArriving = Boolean(branch && (access?.receiver || access?.lead) && tab === "transfers" && !listNamed && !activeTransferId &&
+    !newTransferVariantId && arriving?.branchId !== branch.id);
+  const { results: arrivingTransfers, status: arrivingStatus } = usePaginatedQuery(api.commerce.stockExpansion.listTransfers,
+    branch && askArriving ? { branchId: branch.id, direction: "destination", state: "inTransit" } : "skip", { initialNumItems: 1 });
+  if (branch && askArriving && arrivingStatus !== "LoadingFirstPage") setArriving({ branchId: branch.id, incoming: arrivingTransfers.length > 0 });
+  const incomingFirst = arriving !== null && arriving.branchId === branch?.id && arriving.incoming;
+  const direction: TransferDirection = searchParams.get("direction") === "destination" || (!listNamed && incomingFirst) ? "destination" : "origin";
+  const state = !listNamed && incomingFirst ? "inTransit"
+    : (Object.keys(TRANSFER_STATE_META) as TransferState[]).find(value => value === searchParams.get("status")) ?? "all";
   const [createOriginId, setCreateOriginId] = useState<Id<"branches"> | null>(null);
   const [lotPickerOpen, setLotPickerOpen] = useState(false);
+  /** The item a link starts a new transfer with. */
+  const [startItem, setStartItem] = useState<{ branchId: Id<"branches">; variantId: Id<"productVariants"> } | null>(null);
+  const [correctingMovementId, setCorrectingMovementId] = useState<Id<"stockMovements"> | null>(null);
+  const undoStock = useStockUndo({ lead: access?.lead === true, onNeedsCorrection: setCorrectingMovementId });
 
   function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean; onlyWhileOn?: string } = {}) {
     const params = new URLSearchParams(searchParams);
@@ -113,17 +128,31 @@ export function StockExpansionView() {
   function setActiveTransferId(id: Id<"stockTransfers"> | null) {
     updateSearch({ transferId: id });
   }
+  /** Outgoing is the plain URL, unless this list would open on Incoming. */
+  const directionParam = (value: TransferDirection) => (value === "destination" || incomingFirst ? value : null);
   function setDirection(value: TransferDirection) {
-    updateSearch({ direction: value === "destination" ? value : null, status: value === "destination" ? "inTransit" : null });
+    updateSearch({ direction: directionParam(value), status: value === "destination" ? "inTransit" : null });
   }
   function setState(value: TransferFilter) {
-    updateSearch({ status: value === "all" ? null : value });
+    updateSearch({ direction: directionParam(direction), status: value === "all" ? null : value });
   }
   function openLots(id: Id<"productVariants">) {
     updateSearch({ variantId: id, lotId: null, view: "lots" });
   }
 
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  // A link to a new transfer opens it once: the item moves into state and leaves the URL.
+  const canStartTransfer = access?.requester === true && branches.some((b) => b.id !== branch?.id && b.state === "active");
+  if (newTransferVariantId && branch && canStartTransfer && startItem?.variantId !== newTransferVariantId) {
+    setStartItem({ branchId: branch.id, variantId: newTransferVariantId });
+    setCreateOriginId(branch.id);
+  }
+  const jobRead = Boolean(newTransferVariantId && access);
+  useEffect(() => {
+    if (jobRead) updateSearch({ newTransferVariantId: null }, { onlyWhileOn: "/admin/stock/expansion" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per link
+  }, [jobRead]);
+  const startIds = useMemo(() => (startItem ? [startItem.variantId] : []), [startItem]);
+  const { items: startItems, loading: startLoading } = useResolvedStockVariants(startItem?.branchId ?? null, startIds, { enabled: startItem !== null });
 
   const urlVariantIds = useMemo(
     () => (variantIdParam ? [variantIdParam] : []),
@@ -142,11 +171,12 @@ export function StockExpansionView() {
 
   const { results: transfers, status: transferStatus, loadMore } = usePaginatedQuery(
     api.commerce.stockExpansion.listTransfers,
-    branch && access?.read && tab === "transfers" ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
+    branch && access?.read && tab === "transfers" && !askArriving ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
   if (createOriginId && createOriginId !== branch?.id) setCreateOriginId(null);
+  if (startItem && startItem.branchId !== branch?.id) setStartItem(null);
 
   if (!branch) return null;
   if (access === undefined) return <SkeletonRows label="Loading transfers and lots" rows={4} />;
@@ -162,7 +192,7 @@ export function StockExpansionView() {
 
   return (
     <div className="grid gap-5">
-      <NoticeBar notice={notice} onClose={clear} />
+      <Toast {...toast} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -232,7 +262,7 @@ export function StockExpansionView() {
           </div>
 
           <Card className={cn("overflow-hidden", list.frame)}>
-            {transferStatus === "LoadingFirstPage" ? (
+            {askArriving || transferStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading branch transfers" rows={4} />
             ) : transfers.length === 0 ? (
               <EmptyState compact
@@ -288,9 +318,10 @@ export function StockExpansionView() {
                           type="button"
                           variant="outline"
                           size="sm"
+                          className="min-h-11 sm:min-h-8"
                           onClick={() => setActiveTransferId(transfer._id)}
                         >
-                          Open
+                          {direction === "destination" && transfer.state === "inTransit" && access.receiver ? transferCopy("receive") : "Open"}
                         </Button>
                       </td>
                     </tr>
@@ -341,7 +372,8 @@ export function StockExpansionView() {
               branchName={branch.name}
               variant={selectedLotVariant}
               requestedLotId={lotIdParam}
-              onSuccess={(msg) => show(msg, "success")}
+              onSuccess={(msg, writtenOff) => toast.show(msg, writtenOff
+                ? undoStock({ branchId: branch.id, kind: "write_off", operationId: writtenOff.operationId, lineCount: 1 }) : undefined)}
             />
             </>
           ) : null}
@@ -352,6 +384,7 @@ export function StockExpansionView() {
             window={expiryWindow}
             onWindowChange={(next) => updateSearch({ expiry: next === "month" ? null : next })}
             onSelect={openLots}
+            onSaved={toast.show}
           />
         </div>
       ) : (
@@ -381,18 +414,23 @@ export function StockExpansionView() {
         }}
       />
 
-      {createOriginId === branch.id ? (
+      {createOriginId === branch.id && !(startItem && startLoading) ? (
         <CreateTransferSheet
+          key={startItem?.variantId ?? "new"}
+          initialLines={startItems.slice(0, 1).map((item) => ({
+            variantId: item.variantId, productName: item.productName, variantLabel: item.label, sku: item.sku, onHand: item.onHand, quantityText: "1",
+          }))}
           originId={branch.id}
           originName={branch.name}
           destinations={otherBranches}
-          onClose={() => setCreateOriginId(null)}
-          onCreated={(transferId) => {
+          onClose={() => { setCreateOriginId(null); setStartItem(null); }}
+          onCreated={(transferId, sent) => {
             // Created: the sheet closes first, so only other unsaved work asks, and a transfer that
             // finishes after staff left this page doesn't move them.
-            flushSync(() => setCreateOriginId(null));
-            updateSearch({ transferId }, { onlyWhileOn: "/admin/stock/expansion" });
-            show("Transfer draft created.", "success");
+            flushSync(() => { setCreateOriginId(null); setStartItem(null); });
+            // Sent: back to the outgoing list, where it is in transit. A draft opens, as there is more to do.
+            updateSearch(sent ? { direction: directionParam("origin"), status: null } : { transferId }, { onlyWhileOn: "/admin/stock/expansion" });
+            toast.show(sent ? transferCopy("sent", sent) : "Transfer draft created.");
           }}
         />
       ) : null}
@@ -406,9 +444,17 @@ export function StockExpansionView() {
           access={access}
           // The transfer sheet asks before it closes.
           onClose={() => updateSearch({ transferId: null }, { ignoreBlocker: true })}
-          onSuccess={(msg) => show(msg, "success")}
+          onSuccess={(msg) => toast.show(msg)}
         />
       ) : null}
+      {correctingMovementId ? <MovementInspectSheet
+        branchId={branch.id}
+        movementId={correctingMovementId}
+        access={access}
+        reportContext={null}
+        onClose={() => setCorrectingMovementId(null)}
+        onSuccess={(msg) => { setCorrectingMovementId(null); toast.show(msg); }}
+      /> : null}
     </div>
   );
 }
@@ -424,16 +470,19 @@ function SellsFirstHint({ branchId, variantId }: { branchId: Id<"branches">; var
 
 const expiryCount = (count: number | undefined) => (count === undefined ? "" : count > 100 ? "100+" : String(count));
 
-export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, onWindowChange, onSelect }: {
+export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, onWindowChange, onSelect, onSaved }: {
   branchId: Id<"branches">;
   initiallyOpen: boolean;
   /** The window shown, from the page's `expiry` param. */
   window: StockExpiryWindow;
   onWindowChange: (window: StockExpiryWindow) => void;
   onSelect: (id: Id<"productVariants">) => void;
+  /** Says what a corrected date did. */
+  onSaved: (message: string) => void;
 }) {
   const t = useTranslations("Commerce.stock.lots.expiry");
   const lots = useTranslations("Commerce.stock.lots");
+  const [fixing, setFixing] = useState<LotLabel | null>(null);
   const [open, setOpen] = useState(initiallyOpen);
   const counts = useQuery(api.commerce.stockExpansion.branchExpiryCounts, open ? { branchId } : "skip");
   const { results, status, loadMore } = usePaginatedQuery(api.commerce.stockExpansion.branchExpiry,
@@ -470,7 +519,13 @@ export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, on
                           {lot.sellsFirst ? <StatusBadge tone="success" label={t("sellsFirst")} /> : null}
                         </p>
                       </div>
-                      <Button type="button" variant="outline" size="sm" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
+                      <div className="flex flex-wrap gap-2">
+                        {counts?.canCorrect && lot.code && !lot.unidentified ? (
+                          <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" aria-label={lots("fixDateFor", { code: lot.code })}
+                            onClick={() => setFixing({ lotId: lot.lotId, code: lot.code ?? "", productName: lot.name, label: lot.label })}>{lots("fixDate")}</Button>
+                        ) : null}
+                        <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
+                      </div>
                     </li>
                   ))}
                 </ul>}
@@ -478,6 +533,13 @@ export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, on
           {status === "CanLoadMore" ? <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button> : null}
         </div>
       </details>
+      {fixing ? (
+        <FixExpirySheet branchId={branchId} lot={fixing} likelyTypedWrong={false} onClose={() => setFixing(null)}
+          onSaved={({ sellsAgain }) => {
+            setFixing(null);
+            onSaved(lots(sellsAgain ? "fix.doneSells" : "off.dateFixed", { code: fixing.code }));
+          }} />
+      ) : null}
     </Card>
   );
 }
@@ -528,14 +590,11 @@ function TransferDetailSheet({
   } = usePaginatedQuery(api.commerce.stockExpansion.transferEvents, detail ? { branchId, transferId: detail.transfer._id } : "skip", { initialNumItems: 10 });
   const confirm = useConfirm();
   const sendTransfer = useMutation(api.commerce.stockExpansion.sendTransfer);
-  const receiveTransfer = useMutation(api.commerce.stockExpansion.receiveTransfer);
   const closeShort = useMutation(api.commerce.stockExpansion.closeTransferShort);
   const cancelTransfer = useMutation(api.commerce.stockExpansion.cancelTransfer);
 
-  const [receiveInputs, setReceiveInputs] = useState<Record<string, string>>({});
-  const [pendingReceipt, setPendingReceipt] = useState<{ payload: string; requestId: string } | null>(null);
-  const canRetryCompletedReceipt = detail?.transfer.state === "received" && detail.permissions.receive && pendingReceipt !== null;
-  const [showLineErrors, setShowLineErrors] = useState(false);
+  const t = useTranslations("Commerce.stock.transfers");
+  const shortageText = useShortageReasonText();
   const [shortReason, setShortReason] = useState("");
   const [pendingShort, setPendingShort] = useState<{ payload: string; requestId: string } | null>(null);
   const retryClosedShort = detail?.transfer.state === "short" && detail.permissions.closeShort && pendingShort !== null;
@@ -547,11 +606,18 @@ function TransferDetailSheet({
   const reviewChanged = shortReview && JSON.stringify(shortReview) !== JSON.stringify(remainingLines);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const receipt = useTransferReceipt({
+    branchId, detail, onError: setError,
+    onPosted: (message, done) => {
+      onSuccess(message);
+      if (done) onClose();
+    },
+  });
 
   const isDirty =
-    Object.values(receiveInputs).some((val) => val.trim() !== "") ||
+    receipt.dirty ||
     (shortReview !== null && shortReason.trim() !== "");
-  const { requestClose } = useStockDirtyGuard(isDirty, onClose, busy);
+  const { requestClose } = useStockDirtyGuard(isDirty, onClose, busy || receipt.busy);
 
   async function copyTransferLink() {
     setError("");
@@ -606,66 +672,12 @@ function TransferDetailSheet({
     }
   }
 
-  async function handleReceive(event: FormEvent) {
-    event.preventDefault();
-    if (!detail || busy) return;
-    setError("");
-    const lines: { lineId: Id<"stockTransferLines">; quantity: number; allocations?: { lotId: Id<"stockLots">; quantity: number }[] }[] = [];
-    for (const line of detail.lines) {
-      let quantity = 0;
-      const allocations: { lotId: Id<"stockLots">; quantity: number }[] = [];
-      for (const field of receiptFields(line)) {
-        const raw = (receiveInputs[field.id] ?? "").trim();
-        if (!raw) continue;
-        const parsed = parseWholeQuantity(raw, { allowZero: false });
-        if (!parsed.ok || !parsed.value) {
-          flushSync(() => setShowLineErrors(true));
-          document.getElementById(`tr-recv-${field.id}`)?.focus();
-          return;
-        }
-        quantity += parsed.value;
-        if (field.lotId) allocations.push({ lotId: field.lotId, quantity: parsed.value });
-      }
-      if (quantity) lines.push({ lineId: line._id, quantity, allocations: allocations.length ? allocations : undefined });
-    }
-    const payload = JSON.stringify([transferId, lines]);
-    if (pendingReceipt?.payload !== payload) {
-      if (detail.transfer.state !== "inTransit") return;
-      for (const line of detail.lines) {
-        const invalid = receiptFields(line).find((field) => receiveInputs[field.id]?.trim() &&
-          !parseWholeQuantity(receiveInputs[field.id], { allowZero: false, max: field.remaining }).ok);
-        if (invalid) {
-          flushSync(() => setShowLineErrors(true));
-          document.getElementById(`tr-recv-${invalid.id}`)?.focus();
-          return;
-        }
-      }
-    }
-    if (lines.length === 0) {
-      setError("Enter at least one received quantity.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const operation = pendingReceipt?.payload === payload
-        ? pendingReceipt : { payload, requestId: createOperationKey("transfer-recv") };
-      setPendingReceipt(operation);
-      await receiveTransfer({ transferId: detail.transfer._id, requestId: operation.requestId, lines });
-      setPendingReceipt(null);
-      setReceiveInputs({});
-      setShowLineErrors(false);
-      onSuccess("Transfer receipt posted.");
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not receive transfer.").message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleCloseShort(event: FormEvent) {
     event.preventDefault();
     if (!detail || !shortReview || busy) return;
-    const reason = shortReason.trim();
+    const typed = shortReason.trim();
+    const quick = SHORTAGES.find((key) => t(`shortage.${key}`) === typed);
+    const reason = quick ? SHORTAGE_REASONS[quick] : typed;
     if (!reason) {
       setError("Enter a shortage reason before closing short.");
       return;
@@ -732,12 +744,6 @@ function TransferDetailSheet({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 py-5 sm:px-6">
-            {error ? (
-              <Callout tone="danger" role="alert">
-                {error}
-              </Callout>
-            ) : null}
-
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge {...TRANSFER_STATE_META[detail.transfer.state]} />
               <div className="flex flex-wrap gap-2">
@@ -779,7 +785,7 @@ function TransferDetailSheet({
             ) : null}
             {detail.transfer.shortageReason ? (
               <Callout tone="warning" title="Shortage recorded">
-                {detail.transfer.shortageReason}
+                {shortageText(detail.transfer.shortageReason)}
               </Callout>
             ) : null}
 
@@ -793,12 +799,13 @@ function TransferDetailSheet({
                   action={<Button type="button" variant="outline" onClick={() => setShortReview(remainingLines)}>Review latest quantities</Button>}>
                   Review the quantities after the latest receipt.
                 </Callout> : null}
-                <Label htmlFor="short-reason">Shortage reason</Label>
-                <Input
+                <ReasonField
                   id="short-reason"
+                  label="Shortage reason"
                   value={shortReason}
-                  readOnly={retryClosedShort || busy}
-                  onChange={(event) => setShortReason(event.target.value)}
+                  disabled={retryClosedShort || busy}
+                  onChange={setShortReason}
+                  chips={SHORTAGES.map((key) => t(`shortage.${key}`))}
                   placeholder="Describe missing or damaged units in transit"
                 />
                 <div className="flex justify-end gap-2">
@@ -812,18 +819,8 @@ function TransferDetailSheet({
               </form>
             ) : null}
 
-            <form onSubmit={handleReceive} className="grid gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-foreground">Transfer lines</h3>
-                {detail.transfer.state === "inTransit" && detail.permissions.receive && (
-                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
-                    const remaining = detail.lines.flatMap(receiptFields).filter((field) => field.remaining > 0);
-                    setReceiveInputs(Object.fromEntries(remaining.map((field) => [field.id, String(field.remaining)])));
-                    setError("");
-                    setShowLineErrors(false);
-                  }}>Fill all remaining</Button>
-                )}
-              </div>
+            <form id="transfer-receipt" noValidate onSubmit={(event) => void receipt.submit(event)} className="grid gap-3">
+              <h3 className="text-sm font-semibold text-foreground">Transfer lines</h3>
               <ul className="grid gap-2.5">
                 {detail.lines.map((line) => {
                   const remaining = line.quantity - line.received;
@@ -847,12 +844,10 @@ function TransferDetailSheet({
                         {line.sellable !== undefined && line.quantity > line.sellable ? " · Requested quantity exceeds stock available after holds and expiry." : ""}
                       </p> : null}
                       {receiptFields(line).map((field) => {
-                        const raw = receiveInputs[field.id] ?? "";
-                        const invalid = showLineErrors && Boolean(raw.trim()) &&
-                          !parseWholeQuantity(raw, { allowZero: false, max: field.remaining }).ok;
-                        const canReceive = detail.permissions.receive && (
-                          (detail.transfer.state === "inTransit" && (field.remaining > 0 || raw)) || (canRetryCompletedReceipt && raw)
-                        );
+                        const raw = receipt.value(field.id, field.remaining);
+                        const checked = parseWholeQuantity(raw, { allowZero: true, max: Math.max(0, field.remaining) });
+                        const invalid = receipt.showErrors && !receipt.verifying && (!checked.ok || checked.value === undefined || field.remaining <= 0);
+                        const canReceive = receipt.shown && (field.remaining > 0 || raw !== "");
                         return canReceive ? (
                           <div key={field.id} className="grid gap-1.5 sm:max-w-xs">
                             <Label htmlFor={`tr-recv-${field.id}`}>{field.label} (max {field.remaining})</Label>
@@ -860,13 +855,13 @@ function TransferDetailSheet({
                               id={`tr-recv-${field.id}`}
                               value={raw}
                               placeholder={String(field.remaining)}
-                              readOnly={canRetryCompletedReceipt}
+                              readOnly={receipt.verifying}
                               aria-invalid={invalid || undefined}
                               aria-describedby={invalid ? `tr-error-${field.id}` : undefined}
-                              onChange={(event) => setReceiveInputs((current) => ({ ...current, [field.id]: event.target.value }))}
+                              onChange={(event) => receipt.setValue(field.id, event.target.value)}
                             />
                             {invalid ? <p role="alert" id={`tr-error-${field.id}`} className="text-xs text-destructive">
-                              {line.productName} {line.label} · {field.remaining > 0 ? `Enter a whole quantity between 1 and ${field.remaining}.` : "Already fully received. Clear this quantity."}
+                              {line.productName} {line.label} · {field.remaining > 0 ? t("range", { max: field.remaining }) : "Already fully received. Clear this quantity."}
                             </p> : null}
                           </div>
                         ) : field.lotId ? <p key={field.id} className="text-xs text-muted-foreground">{field.label} · {field.remaining} remaining</p> : null;
@@ -875,13 +870,16 @@ function TransferDetailSheet({
                   );
                 })}
               </ul>
-              {detail.permissions.receive && (detail.transfer.state === "inTransit" || canRetryCompletedReceipt) ? (
-                <div className="flex justify-end">
-                  <Button type="submit" disabled={busy}>
-                    {canRetryCompletedReceipt ? "Verify posted receipt" : "Post transfer receipt"}
-                  </Button>
-                </div>
-              ) : null}
+              {receipt.missingUnits > 0 ? receipt.canClose ? (
+                <ChoiceGroup<MissingCause | "">
+                  name="transfer-missing"
+                  label={t("missing", { count: receipt.missingUnits })}
+                  value={receipt.cause}
+                  onChange={(cause) => { receipt.setCause(cause); setError(""); }}
+                  columns="grid-cols-2"
+                  options={(["open", ...SHORTAGES] as const).map((value) => ({ value, label: t(`cause.${value}`) }))}
+                />
+              ) : <p role="status" className="text-sm text-muted-foreground">{t("staysOpen", { count: receipt.missingUnits })}</p> : null}
             </form>
 
             {pagedEvents.length > 0 ? (
@@ -897,7 +895,7 @@ function TransferDetailSheet({
                       <p className="text-muted-foreground">
                         {ev.actor}{ev.actingBranchId === detail.transfer.originId ? ` · ${detail.origin ?? "Origin"}` : ev.actingBranchId === detail.transfer.destinationId ? ` · ${detail.destination ?? "Destination"}` : ""}
                       </p>
-                      {ev.reason ? <p className="text-muted-foreground">{ev.reason}</p> : null}
+                      {ev.reason ? <p className="text-muted-foreground">{shortageText(ev.reason)}</p> : null}
                       {(ev.kind === "short" ? ev.shortages ?? [] : ev.receipts).map((evidence) => {
                         const item = detail.lines.find((line) => line._id === evidence.lineId);
                         return <div key={evidence.lineId} className="mt-1 grid gap-1">
@@ -921,10 +919,18 @@ function TransferDetailSheet({
               </section>
             ) : null}
           </div>
-          <div className="flex justify-end border-t border-border px-5 py-4 sm:px-6">
-            <Button type="button" variant="outline" onClick={requestClose}>
-              Close
-            </Button>
+          <div className="grid gap-2 border-t border-border px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+            {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={requestClose}>
+                Close
+              </Button>
+              {receipt.shown && !shortReview ? (
+                <Button type="submit" form="transfer-receipt" className="min-h-11 flex-1 sm:min-h-9 sm:flex-none" disabled={busy || receipt.busy}>
+                  {receipt.submitLabel}
+                </Button>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

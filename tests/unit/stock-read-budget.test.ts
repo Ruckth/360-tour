@@ -752,7 +752,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(expired.db.ranges, 'expired page ranges').toBeLessThanOrEqual(80);
 
     const counts = await measure(t, expansionEndpoints.branchExpiryCounts, { branchId }, identity);
-    expect(counts.result).toEqual({ expired: 25, week: 101, month: 101 });
+    expect(counts.result).toEqual({ expired: 25, week: 101, month: 101, canCorrect: true });
     expect(counts.db.documents, 'tab count docs read').toBeLessThanOrEqual(3 * 101 + 5);
     expect(counts.db.ranges, 'tab count ranges').toBeLessThanOrEqual(10);
   });
@@ -826,11 +826,19 @@ describe('expired lot review budgets', () => {
     expect(sheet.db.ranges).toBeLessThanOrEqual(400);
     expect(sheet.db.bytes).toBeLessThanOrEqual(512 * 1024);
 
-    // 9 found and 1 lost per lot: 100 write-off movements in one transaction.
+    // One lot by itself reads its own item only, however much the branch holds.
+    const one = await measure(t, stockLotEndpoints.writeOffLotUnits, {
+      branchId, lotId: expired.pop()!, operationKey: 'budget-one', expectedRevision: 1, quantity: 1, reasonCode: 'expired',
+    }, lead);
+    expect(one.db.documents).toBeLessThanOrEqual(100);
+    expect(one.db.ranges).toBeLessThanOrEqual(60);
+    expect(one.db.writes).toBeLessThanOrEqual(15);
+
+    // 9 found and 1 lost per lot: 98 write-off movements in one transaction.
     const writeOff = await measure(t, stockLotEndpoints.writeOffExpiredLots, {
       branchId, operationKey: 'budget-50', lots: expired.map((lotId) => ({ lotId, expectedRevision: 1, free: 10, found: 9 })),
     }, lead);
-    expect(writeOff.result).toMatchObject({ units: 500, skipped: [] });
+    expect(writeOff.result).toMatchObject({ units: 490, skipped: [] });
     // Measured 3,153 documents, 1,005 ranges, 888 KB, 403 writes.
     expect(writeOff.db.documents).toBeLessThanOrEqual(3_500);
     expect(writeOff.db.ranges).toBeLessThanOrEqual(1_100);

@@ -1152,6 +1152,20 @@
         "receiving": {
           "expiresSoon": "このロットはあと{count, plural, other {#日}}で期限切れになります。箱の日付を確認してください。正しければ、そのまま入荷できます。",
           "alreadyExpired": "このロットはすでに期限切れです。箱の日付を確認してください。"
+        },
+        "off": {
+          "action": "廃棄処理",
+          "title": "ロット {code} を廃棄処理",
+          "free": "{count, plural, other {処理できる在庫 #点}}",
+          "quantity": "廃棄処理する数",
+          "range": "1〜{max}の整数を入力してください。",
+          "heldStay": "取り置き分と棚割り済みの分は在庫に残ります。",
+          "pickReason": "理由を選んでください。",
+          "changed": "確認中にこのロットが変わりました。",
+          "failed": "廃棄処理を確認できませんでした。もう一度お試しください。",
+          "done": "{units, plural, other {{code} を#点廃棄処理しました}}",
+          "leadCounts": "ロットの棚卸と調整は在庫責任者が行います。数字がおかしいときは知らせてください。",
+          "dateFixed": "日付を修正しました · {code}"
         }
       },
       "mode": {
@@ -2145,6 +2159,42 @@
       "words": {
         "unit": "{count, plural, other {個}}",
         "per": "{unit}あたり{price}"
+      },
+      "transfers": {
+        "receive": "受け取る",
+        "receiveAll": "{units}点すべて受け取る",
+        "receiveSome": "{units}点受け取る",
+        "receiveLeave": "{units}点受け取り、{count}点は未着のまま",
+        "receiveClose": "{units}点受け取り、{count}点不足で締める",
+        "range": "0〜{max}の整数を入力してください。",
+        "missing": "{count, plural, other {届いていない#点はどうなりましたか？}}",
+        "staysOpen": "{count, plural, other {#点は未着のままです。在庫責任者が締められます。}}",
+        "pickCause": "届いていない分がどうなったか選んでください。",
+        "cause": {
+          "open": "まだ輸送中",
+          "lost": "紛失",
+          "damaged": "破損",
+          "sentShort": "発送数が不足"
+        },
+        "shortage": {
+          "lost": "輸送中に紛失",
+          "damaged": "輸送中に破損",
+          "sentShort": "発送数が不足"
+        },
+        "confirmReceive": "{units, plural, other {#点を受け取りますか？}}",
+        "confirmShort": "{units}点を受け取り、{count}点不足で締めますか？",
+        "closesNote": "届いていない分は損失として記録され、この移動は完了します。",
+        "received": "{units, plural, other {#点を受け取りました}}",
+        "receivedShort": "{units}点を受け取り、{count}点不足で締めました",
+        "createSend": "作成して発送",
+        "saveDraft": "下書きを保存",
+        "buyerSends": "発送は購買担当が行います。それまで在庫は減りません。",
+        "confirmSend": "{units, plural, other {{branch}へ#点を発送しますか？}}",
+        "sendUnits": "{units, plural, other {#点を発送}}",
+        "sent": "{units, plural, other {{branch}へ#点を発送しました}}",
+        "notSent": "下書きは保存しましたが、発送していません。{reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#品目}} · {units, plural, other {#点}}。在庫は今すぐ{origin}から出ます。"
       }
     },
     "calendar": {

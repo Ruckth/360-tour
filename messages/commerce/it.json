@@ -1152,6 +1152,20 @@
         "receiving": {
           "expiresSoon": "Questo lotto scade tra {count, plural, one {# giorno} other {# giorni}}. Controlla la data sulla confezione. Se è corretta, puoi riceverlo comunque.",
           "alreadyExpired": "Questo lotto è già scaduto. Controlla la data sulla confezione."
+        },
+        "off": {
+          "action": "Scarica",
+          "title": "Scarica il lotto {code}",
+          "free": "{count, plural, one {# unità libera} other {# unità libere}}",
+          "quantity": "Unità da scaricare",
+          "range": "Inserisci una quantità intera tra 1 e {max}.",
+          "heldStay": "Le unità riservate e quelle nei contenitori restano in giacenza.",
+          "pickReason": "Scegli un motivo.",
+          "changed": "Questo lotto è cambiato mentre lo guardavi.",
+          "failed": "Impossibile confermare lo scarico. Riprova.",
+          "done": "{units, plural, one {# unità di {code} scaricata} other {# unità di {code} scaricate}}",
+          "leadCounts": "Un responsabile di magazzino conta e rettifica i lotti. Se un numero non torna, avvisalo.",
+          "dateFixed": "Data corretta · {code}"
         }
       },
       "mode": {
@@ -2145,6 +2159,42 @@
       "words": {
         "unit": "{count, plural, one {unità} other {unità}}",
         "per": "{price} ogni {unit}"
+      },
+      "transfers": {
+        "receive": "Ricevi",
+        "receiveAll": "Ricevi tutte le {units}",
+        "receiveSome": "Ricevi {units}",
+        "receiveLeave": "Ricevi {units}, lascia {count} in sospeso",
+        "receiveClose": "Ricevi {units}, chiudi con {count} in meno",
+        "range": "Inserisci una quantità intera tra 0 e {max}.",
+        "missing": "{count, plural, one {Cosa è successo all'unità mancante (#)?} other {Cosa è successo alle # unità mancanti?}}",
+        "staysOpen": "{count, plural, one {# unità resta in sospeso. Un responsabile di magazzino può chiuderla.} other {# unità restano in sospeso. Un responsabile di magazzino può chiuderle.}}",
+        "pickCause": "Scegli cosa è successo alle unità mancanti.",
+        "cause": {
+          "open": "Ancora in viaggio",
+          "lost": "Perse",
+          "damaged": "Danneggiate",
+          "sentShort": "Inviate in meno"
+        },
+        "shortage": {
+          "lost": "Perse durante il trasporto",
+          "damaged": "Danneggiate durante il trasporto",
+          "sentShort": "Inviate in meno"
+        },
+        "confirmReceive": "{units, plural, one {Ricevere # unità?} other {Ricevere # unità?}}",
+        "confirmShort": "Ricevere {units} e chiudere con {count} in meno?",
+        "closesNote": "Le unità mancanti vengono registrate come perdita e il trasferimento si chiude.",
+        "received": "{units, plural, one {# unità ricevuta} other {# unità ricevute}}",
+        "receivedShort": "Ricevute {units}, chiuso con {count} in meno",
+        "createSend": "Crea e invia",
+        "saveDraft": "Salva bozza",
+        "buyerSends": "Lo invia un addetto acquisti. Fino ad allora nulla lascia il magazzino.",
+        "confirmSend": "{units, plural, one {Inviare # unità a {branch}?} other {Inviare # unità a {branch}?}}",
+        "sendUnits": "{units, plural, one {Invia # unità} other {Invia # unità}}",
+        "sent": "{units, plural, one {# unità inviata a {branch}} other {# unità inviate a {branch}}}",
+        "notSent": "Bozza salvata, non inviata. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# articolo} other {# articoli}} · {units, plural, one {# unità} other {# unità}}. La merce lascia {origin} adesso."
       }
     },
     "calendar": {

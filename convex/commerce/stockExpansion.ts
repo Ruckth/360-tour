@@ -494,14 +494,18 @@ export const branchExpiryCounts = staffQuery({
   capability: 'checkout',
   scope: 'selectedBranch',
   args: { branchId: scope.branchId },
-  returns: v.object({ expired: v.number(), week: v.number(), month: v.number() }),
+  returns: v.object({
+    expired: v.number(), week: v.number(), month: v.number(),
+    /** The person may correct lot dates here, as on the item's own lots. */
+    canCorrect: v.boolean(),
+  }),
   handler: async (ctx, { branchId }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const now = Date.now();
     // Index ranges only: each count reads at most EXPIRY_COUNT_CAP + 1 rows.
     const count = async (window: StockExpiryWindow) => (await lotsInExpiryWindow(ctx, branchId, window, now).take(EXPIRY_COUNT_CAP + 1)).length;
     const [expired, week, month] = await Promise.all([count('expired'), count('week'), count('month')]);
-    return { expired, week, month };
+    return { expired, week, month, canCorrect: access.lead || ctx.staff.role === 'owner' };
   },
 });
 
