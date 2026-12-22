@@ -125,6 +125,11 @@ const BOXES = [
   ["direct", "#direct-line-qty-oil"], ["direct", "#direct-line-cost-oil"], ["direct", "#recv-invoice-total"], ["direct", '[id^="held-qty-"]'],
 ] as const;
 
+it("names a direct receipt's quantity box after its item", async () => {
+  await open("direct");
+  expect(box("#direct-line-qty-oil").labels![0]!.textContent).toContain("Massage Oil · Standard");
+});
+
 describe("a code that stops for a second inside", () => {
   it.each(BOXES)("leaves the %s receipt's %s as it was when the item is known", async (mode, selector) => {
     await open(mode);

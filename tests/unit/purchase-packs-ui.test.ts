@@ -109,7 +109,7 @@ describe("purchase pack screens", () => {
 
   it("names a box after its item when it is given one", async () => {
     const field = (line: PackLine) => createElement(PackQuantityField, {
-      id: "qty", label: "Accepted quantity", name: "Massage Oil · Standard", line, value: { quantityText: "" }, onChange: () => {},
+      id: "qty", label: "Accepted quantity", name: "Massage Oil · Standard", sayName: true, line, value: { quantityText: "" }, onChange: () => {},
     });
     await render(field({}));
     expect(input("#qty")?.labels?.[0]?.textContent).toBe("Accepted quantity: Massage Oil · Standard");

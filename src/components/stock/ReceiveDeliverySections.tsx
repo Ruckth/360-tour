@@ -556,6 +556,7 @@ export function ReceiveDirectSection({
         onAddClick={onOpenDirectPicker}
         addLabel="Add delivered item"
         idPrefix="direct-line"
+        nameBoxes
         renderLineBadge={(line) =>
           trackedVariantIds.has(line.variantId) ? <StatusBadge tone="info" label="Lot-tracked" /> : null
         }

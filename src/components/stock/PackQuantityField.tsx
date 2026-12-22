@@ -10,7 +10,7 @@ import { describePack, formatUnits, packOf, parsePackQuantity, unitName, type Pa
  * Ids: `${id}` packs or quantity, `${id}-loose`, `${id}-hint`, `${id}-total`, `${id}-err`.
  */
 export function PackQuantityField({
-  id, label, line, value, onChange, error, hint, max, disabled, placeholder, className, name,
+  id, label, line, value, onChange, error, hint, max, disabled, placeholder, className, name, sayName = false,
 }: {
   id: string;
   label: ReactNode;
@@ -27,6 +27,8 @@ export function PackQuantityField({
   className?: string;
   /** The item the box counts: what a scan message calls it. */
   name?: string;
+  /** Say `name` in the box's accessible name too, where nothing else around the box does. */
+  sayName?: boolean;
 }) {
   const pack = packOf(line);
   const parsed = pack ? parsePackQuantity(value, line, { allowZero: true }) : undefined;
@@ -34,9 +36,9 @@ export function PackQuantityField({
   const over = max !== undefined && total > max;
   const describedBy = [error && `${id}-err`, hint && `${id}-hint`, pack && `${id}-total`].filter(Boolean).join(" ") || undefined;
   const input = { disabled, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy, "data-scan-name": name } as const;
-  // The words on screen stay as they are; the box's name also says which item it is.
-  const item = name ? <span className="sr-only">: {name}</span> : null;
-  const named = (words: string) => (name ? `${name}: ${words}` : words);
+  // The words on screen stay as they are; the box's own name also says which item it is.
+  const item = sayName && name ? <span className="sr-only">: {name}</span> : null;
+  const named = (words: string) => (sayName && name ? `${name}: ${words}` : words);
   const hintText = hint ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p> : null;
 
   if (!pack) {
