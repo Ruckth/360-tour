@@ -86,7 +86,11 @@ function AdminPage() {
 async function main() {
   const database = await openStockDatabase({ scenario }, start);
   const root = createRoot(document.getElementById("root")!);
+  // For layout checks in the longer languages; only the Stock texts follow it.
+  let texts = { locale: "en", messages: { ...en, ...commerce } };
+  let shown = start;
   function show(person: StockPerson) {
+    shown = person;
     const email = STOCK_PEOPLE[person];
     signInAs(email);
     // Everyone has two branches; this device already works at the main one.
@@ -94,7 +98,7 @@ async function main() {
     sessionStorage.setItem(keys.session, database.branchId);
     localStorage.setItem(keys.device, database.branchId);
     root.render(
-      <IntlProvider key={person} locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerce }}>
+      <IntlProvider key={`${person}:${texts.locale}`} locale={texts.locale} timeZone="Asia/Bangkok" messages={texts.messages}>
         <div data-fixture-ready="" data-signed-in={person} className="contents">
           <AdminShell><AdminPage /></AdminShell>
         </div>
@@ -108,6 +112,11 @@ async function main() {
       database.signIn(person);
       void fixtureRouter.replace(href, { ignoreBlocker: true });
       show(person);
+    },
+    async locale(locale: "ru") {
+      const other = await import("../../messages/commerce/ru.json");
+      texts = { locale, messages: { ...en, ...other.default } };
+      show(shown);
     },
   };
   Object.assign(window, { stockFixture });

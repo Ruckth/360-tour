@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import ru from "../../messages/commerce/ru.json" with { type: "json" };
+import { STOCKTAKE_ITEMS } from "../support/stock-catalogue";
 
 /*
  * Stock › Counts › a sent round. The lead's review is built for a wide screen and still fits a phone; the
@@ -38,7 +40,7 @@ test.describe("the lead's review on a wide screen", () => {
 
     const approve = page.getByTestId("count-review-bar").getByRole("button", { name: "Approve and adjust stock" });
     await expect(approve).toBeDisabled();
-    await expect(page.getByText("Choose a reason for 2 lines before approving.")).toBeVisible();
+    await expect(page.getByTestId("count-review-bar").getByRole("button", { name: "2 without a reason" })).toBeVisible();
 
     const singha = page.locator('[data-line-label="Singha 330 ml"]');
     await singha.getByRole("button", { name: "Damaged / lost" }).click();
@@ -164,5 +166,86 @@ test.describe("a sent count on the real functions", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }).tap();
     await expect(page.locator("main")).toContainText("Count posted", { timeout: 20_000 });
     await expect(page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
+  });
+});
+
+/* 100 changed lines on the app's own server functions, paged 25 at a time (stock-fixture.tsx), on a 390 px phone. */
+test.describe("a long review on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  /** The button can be tapped where it is now: on screen, and nothing lies over it. */
+  const tappable = (button: Locator) => button.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return box.bottom <= innerHeight && element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  });
+  const rows = (page: Page) => page.locator("[data-line-label]");
+  const labels = (page: Page) => rows(page).evaluateAll((list) => list.map((row) => row.getAttribute("data-line-label")));
+  type Fixture = { stockFixture: { as: (person: string, href: string) => void; locale: (locale: string) => Promise<void> } };
+
+  test("a line stays put once it has a reason, the next one is a tap away, and the bars clear the tab bar", async ({ page }) => {
+    test.setTimeout(180_000);
+    const shelf = new Map(STOCKTAKE_ITEMS.map((item) => [`Count of ${item.product} · ${item.label}`, item.open!]));
+    await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=stocktake");
+    await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Start a count" }).first().tap();
+    await page.getByRole("button", { name: "Start count", exact: true }).tap();
+    const boxes = page.locator("input[data-count-entry]");
+    await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
+    await boxes.first().tap();
+    const counted = new Set<string>();
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    for (let index = 0; index < 100; index += 1) {
+      await expect.poll(async () => counted.has(await focused())).toBe(false);
+      const label = await focused();
+      await page.keyboard.type(String(shelf.get(label)! - 1));
+      counted.add(label);
+      await page.keyboard.press("Enter");
+    }
+    await expect(page.getByTestId("count-progress")).toHaveText("100 of 100 counted · 100%", { timeout: 30_000 });
+
+    await page.evaluate(() => (window as unknown as Fixture).stockFixture.locale("ru"));
+    const send = page.getByTestId("count-send-bar").getByRole("button");
+    await expect(send).toHaveText(ru.Commerce.stock.count.send.review, { timeout: 30_000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => tappable(send)).toBe(true);
+    await send.tap();
+    await page.getByRole("dialog").getByRole("button", { name: ru.Commerce.stock.count.send.send }).tap();
+    await expect(page.getByText(ru.Commerce.stock.count.review.table, { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => (window as unknown as Fixture).stockFixture.as("owner", "/admin/stock/counts"));
+    await page.getByTestId("count-card-approve").getByRole("link").tap();
+    await expect(rows(page).first()).toBeVisible({ timeout: 30_000 });
+    const bar = page.getByTestId("count-review-bar");
+    const approve = bar.getByRole("button").last();
+    // Stuck to the foot of a long page, the bar is above the phone's tab bar.
+    const jump = bar.getByRole("button").first();
+    await expect.poll(() => tappable(jump), { message: "the bar is above the tab bar" }).toBe(true);
+
+    const first = rows(page).first();
+    const before = (await labels(page)).slice(0, 25);
+    await first.locator('[data-reason="entry_error"]').tap();
+    await expect(first.locator('[data-reason="entry_error"]')).toHaveAttribute("aria-pressed", "true");
+    expect((await labels(page)).slice(0, 25), "no line moves").toEqual(before);
+    const ticked = rows(page).nth(2).getByRole("checkbox");
+    await ticked.check();
+    const sendBack = bar.getByRole("button").nth(1);
+    await expect.poll(() => tappable(sendBack), { message: "Send back is above the tab bar" }).toBe(true);
+    await rows(page).last().scrollIntoViewIfNeeded();
+    await expect.poll(() => rows(page).count()).toBeGreaterThan(25);
+    expect((await labels(page)).slice(0, 25)).toEqual(before);
+    await expect(first.locator('[data-reason="entry_error"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(ticked).toBeChecked();
+    await ticked.uncheck();
+
+    await jump.tap();
+    await expect(rows(page).nth(1)).toBeFocused();
+    await expect(rows(page).nth(1)).toBeInViewport();
+
+    // One reason for every line left, loaded or not; then Approve is there to tap.
+    await page.getByTestId("count-bulk-reasons").locator('[data-reason="entry_error"]').tap();
+    await expect(approve).toBeEnabled({ timeout: 60_000 });
+    await expect.poll(() => tappable(approve), { message: "Approve is above the tab bar" }).toBe(true);
+    await approve.tap();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
   });
 });

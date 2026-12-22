@@ -142,7 +142,7 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
       </section>
 
       {data.state === "review" || data.state === "recount" ? (
-        <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-review-bar">
+        <div className="sticky bottom-[var(--admin-tab-bar,0px)] z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-review-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <BlockText t={t} block={block} onJump={data.permissions.canSetReasons ? missingJump : undefined} />
             {data.permissions.canSendBack && tickedRows.length ? (

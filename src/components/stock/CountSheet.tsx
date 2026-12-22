@@ -364,7 +364,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
       {/* Sticky inside the page, so it never covers the admin sidebar on a wide screen. */}
       {header.permissions.canSend && !nothingForYou ? (
-        <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
+        <div className="sticky bottom-[var(--admin-tab-bar,0px)] z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span>
               : offline ? <span className="text-sm text-muted-foreground">{t("offline.sendBlocked")}</span> : null}
