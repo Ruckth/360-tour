@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, other {오는 중인 이동 {total}건}}",
         "requestsToApprove": "{count, plural, other {승인할 요청 {total}건}}",
         "requestsToOrder": "{count, plural, other {발주할 승인된 요청 {total}건}}",
-        "heldDeliveries": "{count, plural, other {처리할 보류 납품 {total}건}}",
+        "heldDeliveries": "처리할 보류 물품 {total}건",
         "countsToReview": "{count, plural, other {검토할 실사 {total}건}}",
         "label": "재고 할 일",
         "lowStockUnknown": "재고 부족 확인",
@@ -2494,7 +2494,7 @@
           "once": "초기 재고는 한 번만 기록할 수 있습니다. 대신 세기를 사용하세요."
         },
         "view": {
-          "receiverOnly": "여기서는 입고·실사 담당자만 할 수 있습니다.",
+          "receiverOnly": "여기서는 입고 담당자만 할 수 있습니다.",
           "leadOnly": "여기서는 재고 책임자만 폐기할 수 있습니다.",
           "expiredLead": "여기서는 재고 책임자만 만료된 로트를 검토할 수 있습니다.",
           "lotLead": "{item}은(는) 로트로 관리합니다. 재고 책임자가 로트별로 처리합니다.",
@@ -2506,7 +2506,7 @@
           "counted": "{count, plural, other {#개 품목을 셌습니다}}",
           "countAll": "{count, plural, other {전체 #개 세기}}",
           "countThese": "{count, plural, other {이 #개 세기}}",
-          "whoCounts": "이 수량은 입고·실사 담당자가 기록합니다",
+          "whoCounts": "이 수량은 입고 담당자가 기록합니다",
           "whoCountsLead": "대신 이 품목들의 재고 실사를 시작할 수 있습니다.",
           "whoCountsAsk": "이 지점의 입고 담당자에게 세어 달라고 요청하세요.",
           "openCounts": "실사 열기",

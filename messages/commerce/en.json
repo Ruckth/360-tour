@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, one {{total} transfer arriving} other {{total} transfers arriving}}",
         "requestsToApprove": "{count, plural, one {{total} request to approve} other {{total} requests to approve}}",
         "requestsToOrder": "{count, plural, one {{total} approved request to order} other {{total} approved requests to order}}",
-        "heldDeliveries": "{count, plural, one {{total} held delivery to settle} other {{total} held deliveries to settle}}",
+        "heldDeliveries": "Held goods: {total} to settle",
         "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}",
         "label": "Stock to do",
         "lowStockUnknown": "Check low stock",
@@ -2494,7 +2494,7 @@
           "once": "Opening stock is recorded only once. Use Count instead."
         },
         "view": {
-          "receiverOnly": "Only receivers and counters can do that here.",
+          "receiverOnly": "Only receivers can do that here.",
           "leadOnly": "Only a stock lead can write off here.",
           "expiredLead": "Only a stock lead can review expired lots here.",
           "lotLead": "{item} is kept by lot. A stock lead does this lot by lot.",
@@ -2506,7 +2506,7 @@
           "counted": "{count, plural, one {# item counted} other {# items counted}}",
           "countAll": "{count, plural, one {Count # item} other {Count all #}}",
           "countThese": "{count, plural, one {Count this item} other {Count these #}}",
-          "whoCounts": "Receivers and counters post these counts",
+          "whoCounts": "Receivers post these counts",
           "whoCountsLead": "You can start a stock count for these items instead.",
           "whoCountsAsk": "Ask a receiver at this branch to count them.",
           "openCounts": "Open Counts",

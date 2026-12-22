@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, other {こちらへ移動中の在庫 {total}件}}",
         "requestsToApprove": "{count, plural, other {承認待ちの依頼 {total}件}}",
         "requestsToOrder": "{count, plural, other {発注が必要な承認済み依頼 {total}件}}",
-        "heldDeliveries": "{count, plural, other {対応が必要な保留中の納品 {total}件}}",
+        "heldDeliveries": "対応が必要な保留品 {total}件",
         "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}",
         "label": "在庫の作業",
         "lowStockUnknown": "在庫少の品を確認",
@@ -2494,7 +2494,7 @@
           "once": "開始在庫の記録は一度だけです。代わりに「数える」を使ってください。"
         },
         "view": {
-          "receiverOnly": "ここでは入荷・棚卸し担当だけが行えます。",
+          "receiverOnly": "ここでは入荷担当だけが行えます。",
           "leadOnly": "ここで廃棄できるのは在庫責任者だけです。",
           "expiredLead": "ここで期限切れロットを確認できるのは在庫責任者だけです。",
           "lotLead": "{item} はロットで管理しています。在庫責任者がロットごとに行います。",
@@ -2506,7 +2506,7 @@
           "counted": "{count, plural, other {# 件を数えました}}",
           "countAll": "{count, plural, other {全 # 件を数える}}",
           "countThese": "{count, plural, other {この # 件を数える}}",
-          "whoCounts": "この数は入荷・棚卸し担当が記録します",
+          "whoCounts": "この数は入荷担当が記録します",
           "whoCountsLead": "代わりに、これらの商品の棚卸しを始められます。",
           "whoCountsAsk": "この店舗の入荷担当に数えてもらってください。",
           "openCounts": "棚卸しを開く",

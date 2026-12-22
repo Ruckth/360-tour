@@ -124,7 +124,7 @@ test("the recount link opens the count for a receiver and says who counts to a l
   await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
 
   await open(page, "/admin/stock/balances?view=recount&job=count", "lead");
-  await expect(page.getByText("Receivers and counters post these counts")).toBeVisible();
+  await expect(page.getByText("Receivers post these counts")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).not.toHaveURL(/job/);
 });

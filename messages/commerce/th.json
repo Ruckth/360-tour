@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, other {{total} การโอนกำลังมาถึง}}",
         "requestsToApprove": "{count, plural, other {{total} คำขอรออนุมัติ}}",
         "requestsToOrder": "{count, plural, other {{total} คำขอที่อนุมัติแล้วรอสั่งซื้อ}}",
-        "heldDeliveries": "{count, plural, other {{total} การส่งของที่พักไว้รอจัดการ}}",
+        "heldDeliveries": "ของที่พักไว้ {total} รายการ รอจัดการ",
         "countsToReview": "{count, plural, other {{total} การนับรอตรวจ}}",
         "label": "งานสต็อก",
         "lowStockUnknown": "ตรวจสต็อกใกล้หมด",
@@ -2494,7 +2494,7 @@
           "once": "สต็อกเริ่มต้นบันทึกได้ครั้งเดียว ให้ใช้การนับแทน"
         },
         "view": {
-          "receiverOnly": "ที่นี่ทำได้เฉพาะผู้รับและนับสินค้า",
+          "receiverOnly": "ที่นี่ทำได้เฉพาะผู้รับสินค้า",
           "leadOnly": "ที่นี่ตัดทิ้งได้เฉพาะหัวหน้าสต็อก",
           "expiredLead": "ที่นี่ตรวจล็อตหมดอายุได้เฉพาะหัวหน้าสต็อก",
           "lotLead": "{item} เก็บตามล็อต หัวหน้าสต็อกเป็นผู้ทำทีละล็อต",
@@ -2506,7 +2506,7 @@
           "counted": "{count, plural, other {นับแล้ว # รายการ}}",
           "countAll": "{count, plural, other {นับทั้งหมด # รายการ}}",
           "countThese": "{count, plural, other {นับ # รายการนี้}}",
-          "whoCounts": "ผู้รับและนับสินค้าเป็นผู้บันทึกผลนับเหล่านี้",
+          "whoCounts": "ผู้รับสินค้าเป็นผู้บันทึกผลนับเหล่านี้",
           "whoCountsLead": "คุณเริ่มรอบนับสต็อกสำหรับรายการเหล่านี้แทนได้",
           "whoCountsAsk": "ขอให้ผู้รับสินค้าของสาขานี้ช่วยนับ",
           "openCounts": "เปิดหน้าการนับ",

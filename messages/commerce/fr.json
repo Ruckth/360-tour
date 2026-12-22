@@ -963,7 +963,7 @@
         "transfersArriving": "{count, plural, one {{total} transfert en route} other {{total} transferts en route}}",
         "requestsToApprove": "{count, plural, one {{total} demande à approuver} other {{total} demandes à approuver}}",
         "requestsToOrder": "{count, plural, one {{total} demande approuvée à commander} other {{total} demandes approuvées à commander}}",
-        "heldDeliveries": "{count, plural, one {{total} livraison retenue à traiter} other {{total} livraisons retenues à traiter}}",
+        "heldDeliveries": "Marchandise retenue : {total} à traiter",
         "countsToReview": "{count, plural, one {{total} inventaire à vérifier} other {{total} inventaires à vérifier}}",
         "label": "Stock à traiter",
         "lowStockUnknown": "Vérifier le stock bas",
@@ -2494,7 +2494,7 @@
           "once": "Le stock initial ne s’enregistre qu’une fois. Utilisez Compter."
         },
         "view": {
-          "receiverOnly": "Ici, seules les personnes qui reçoivent et comptent peuvent le faire.",
+          "receiverOnly": "Ici, seules les personnes qui reçoivent peuvent le faire.",
           "leadOnly": "Ici, seul un responsable du stock peut sortir du stock.",
           "expiredLead": "Ici, seul un responsable du stock peut vérifier les lots expirés.",
           "lotLead": "{item} est suivi par lot. Un responsable du stock le fait lot par lot.",
@@ -2506,7 +2506,7 @@
           "counted": "{count, plural, one {# article compté} other {# articles comptés}}",
           "countAll": "{count, plural, one {Compter # article} other {Compter les #}}",
           "countThese": "{count, plural, one {Compter cet article} other {Compter ces #}}",
-          "whoCounts": "Les personnes qui reçoivent et comptent valident ces comptages",
+          "whoCounts": "Les personnes qui reçoivent valident ces comptages",
           "whoCountsLead": "Vous pouvez plutôt lancer un inventaire pour ces articles.",
           "whoCountsAsk": "Demandez à une personne chargée de la réception dans cette succursale de les compter.",
           "openCounts": "Ouvrir les comptages",
