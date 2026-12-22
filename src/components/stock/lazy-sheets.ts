@@ -27,8 +27,6 @@ export const CreateTransferSheet = lazySheet(() => import("./CreateTransferSheet
 export const ProductEditorSheet = lazySheet(() => import("./ProductEditorSheet").then((m) => m.ProductEditorSheet));
 export const StartCountSheet = lazySheet(() => import("./StartCountSheet").then((m) => m.StartCountSheet));
 export const StockSettingsSheet = lazySheet(() => import("./StockSettingsSheet").then((m) => m.StockSettingsSheet));
-// Opened from the "no item has this code" line; it brings the item picker with it.
-export const AddBarcodeDialog = lazySheet(() => import("./scan/AddBarcodeDialog").then((m) => m.AddBarcodeDialog));
 
 type Warmable = { preload: () => Promise<void> };
 

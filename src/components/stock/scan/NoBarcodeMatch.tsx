@@ -2,12 +2,16 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { looksLikeBarcode } from "convex/shared/commerce/barcode";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { AddBarcodeDialog } from "../lazy-sheets";
+import { lazySheet } from "../lazy-sheet";
 import { ScanDoubtNote } from "./ScanDoubtNote";
 import type { ScanDoubt } from "./scan-past";
+
+// It brings the item picker with it, which no page needs for its first load. Here and not in lazy-sheets, whose sheets
+// scan and so show this line.
+const AddBarcodeDialog = lazySheet(() => import("./AddBarcodeDialog").then((m) => m.AddBarcodeDialog));
 
 /**
  * A code no item has: one line, and for people who may edit products a way to give it to one. A typed name is not
@@ -26,11 +30,14 @@ export function NoBarcodeMatch({ branchId, code, text, doubt, onAdded }: {
   const t = useTranslations("Commerce.stock.scan");
   const access = useQuery(api.commerce.stock.access, { branchId });
   const [adding, setAdding] = useState(false);
+  const mayAdd = !doubt && Boolean(access?.canManageProducts) && looksLikeBarcode(code);
+  // Fetched as the button appears, so the tap opens the dialog itself.
+  useEffect(() => { if (mayAdd) void AddBarcodeDialog.preload(); }, [mayAdd]);
   if (doubt) return <ScanDoubtNote doubt={doubt} />;
   return (
     <div className="grid gap-2">
       <p className="[overflow-wrap:anywhere]">{text ?? t("noMatch", { code })}</p>
-      {access?.canManageProducts && looksLikeBarcode(code) ? (
+      {mayAdd ? (
         <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => setAdding(true)}>
           {t("addAction")}
         </Button>
