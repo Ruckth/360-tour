@@ -113,7 +113,8 @@ export const search = internalQuery({
 /** Read-only search of approved facts; a villa fact overrides the general fact on the same title. */
 export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; propertySlug?: string }) {
     const queryText = text(args.query, 'Search query', 500);
-    const terms = queryText.match(/[\p{L}\p{N}]+/gu)?.filter(term => term.length <= 32).slice(0, 16).join(' ') ?? '';
+    // Marks belong to the letters: Thai vowels and tones, Hindi signs.
+    const terms = queryText.match(/[\p{L}\p{M}\p{N}]+/gu)?.filter(term => term.length <= 32).slice(0, 16).join(' ') ?? '';
     if (!terms) return { facts: [], noMatch: true };
     const slug = args.propertySlug;
     const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
