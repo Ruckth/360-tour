@@ -116,6 +116,15 @@ test("count, receive and write off one item", async ({ page }) => {
 
 test("the expired lots review", async ({ page }) => {
   await open(page, `${BALANCES}?job=expired`, "lead");
-  await expect(page.getByTestId("expired-lots-review")).toBeVisible();
+  await expect(page.getByTestId("expired-lots-review").getByRole("button", { name: /^Write off 3 lots/ })).toBeVisible();
   await expect.poll(() => address(page).searchParams.get("job")).toBeNull();
+});
+
+test("counts to review: the list, and the one count waiting", async ({ page }) => {
+  await open(page, "/admin/stock/counts", "lead");
+  const card = page.getByTestId("count-card-approve");
+  const href = (await card.getByRole("link").first().getAttribute("href"))!;
+  expect(href).toMatch(/^\/admin\/stock\/counts\/\w+/);
+  await follow(page, href, "lead");
+  await expect(page.getByRole("heading", { name: "Review count · Koh Samui" })).toBeVisible();
 });

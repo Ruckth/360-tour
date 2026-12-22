@@ -14,6 +14,7 @@ import { staffDate } from "@/shared/format/dates";
 import { ExpiredLotCode, itemName, lotCodeText, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { FixExpirySheet } from "./StockLotCorrection";
+import { useOpeningGuard } from "./use-opening-guard";
 
 export type ExpiredLot = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsToWriteOff>["lots"][number];
 
@@ -42,10 +43,12 @@ const reviewOrder = (a: ExpiredLot, b: ExpiredLot) => Number(b.likelyTypedWrong)
  * that are missing (they leave as Lost), confirm. The lots are pinned when the sheet opens; each is sent
  * with the revision and free units it showed, so a lot that changed meanwhile refuses the whole write-off.
  */
-export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
+export function ExpiredLotsReviewSheet({ branchId, branchName, onClose, onPosted }: {
   branchId: Id<"branches">;
   branchName: string;
   onClose: () => void;
+  /** Stock was written off, so a page's Undo for something posted before it is out of date. */
+  onPosted?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const [busy, setBusy] = useState(false);
@@ -61,7 +64,7 @@ export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
         <LotsBoundary resetKey={branchId}>
           <LeadOnly branchId={branchId} onClose={onClose}>
             <LotsBoundary resetKey={branchId}>
-              <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} />
+              <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} onPosted={onPosted} />
             </LotsBoundary>
           </LeadOnly>
         </LotsBoundary>
@@ -83,11 +86,12 @@ function LeadOnly({ branchId, onClose, children }: { branchId: Id<"branches">; o
   );
 }
 
-function ReviewBody({ branchId, branchName, onClose, onBusy }: {
+function ReviewBody({ branchId, branchName, onClose, onBusy, onPosted }: {
   branchId: Id<"branches">;
   branchName: string;
   onClose: () => void;
   onBusy: (busy: boolean) => void;
+  onPosted?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const live = useQuery(api.commerce.stockLots.expiredLotsToWriteOff, { branchId });
@@ -117,6 +121,8 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   const ticked = lots.filter((lot) => picks[lot.lotId] !== undefined && lot.writable > 0);
   const units = ticked.reduce((sum, lot) => sum + lot.writable, 0);
   const flagged = ticked.filter((lot) => lot.likelyTypedWrong);
+  // The lots come ticked: the second half of a double tap on the button that opened this doesn't move on to confirm.
+  const justOpened = useOpeningGuard(ticked.length > 0);
 
   function reload() {
     if (!live) return;
@@ -155,6 +161,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
         return lot ? [{ lot, held, inBins }] : [];
       });
       setPhase({ kind: "done", lots: ticked.length, units: result.units, kept });
+      onPosted?.();
     } catch (cause) {
       const { payload, message } = parseStockError(cause, t("failed"));
       if (payload?.code && STALE_CODES.has(payload.code)) {
@@ -266,7 +273,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
       </ul>
     );
     footer = (
-      <Button type="button" className="flex-1 sm:flex-none" disabled={ticked.length === 0} onClick={() => setPhase({ kind: "confirm" })}>
+      <Button type="button" className="flex-1 sm:flex-none" disabled={ticked.length === 0} onClick={() => { if (!justOpened()) setPhase({ kind: "confirm" }); }}>
         {ticked.length ? t("writeOff", { count: ticked.length, units }) : lots.some((lot) => lot.writable > 0) ? t("tickLots") : t("nothingWritable")}
       </Button>
     );
