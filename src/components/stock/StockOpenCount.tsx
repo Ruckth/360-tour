@@ -1,4 +1,4 @@
-import { useQueries } from "convex/react";
+import { useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
@@ -15,7 +15,7 @@ export type CountPosted = { lines: readonly { variantId: Id<"productVariants">; 
 
 type OpenRound = NonNullable<FunctionReturnType<typeof api.commerce.stockCount.itemsInOpenCount>>;
 
-/** How many items the lookup asks about: two live reads of 50 at most, however long the list behind a count is. */
+/** How many items the lookup asks about, in one live read, however long the list behind a count is. The server's cap. */
 const CHECKED_ITEMS = 2 * STOCK_MAX_LINES;
 
 /**
@@ -25,29 +25,14 @@ const CHECKED_ITEMS = 2 * STOCK_MAX_LINES;
  */
 export function useItemsInOpenCount(branchId: Id<"branches"> | null, items: readonly BalanceRow[]) {
   const ids = items.slice(0, CHECKED_ITEMS).map((item) => item.variantId).join(",");
-  const requests = useMemo(() => {
-    const variantIds = ids ? (ids.split(",") as Id<"productVariants">[]) : [];
-    return Object.fromEntries(Array.from({ length: branchId ? Math.ceil(variantIds.length / STOCK_MAX_LINES) : 0 }, (_, chunk) => [
-      `held${chunk}`,
-      {
-        query: api.commerce.stockCount.itemsInOpenCount,
-        args: { branchId: branchId!, variantIds: variantIds.slice(chunk * STOCK_MAX_LINES, (chunk + 1) * STOCK_MAX_LINES) },
-      },
-    ]));
-  }, [branchId, ids]);
+  const requests = useMemo((): RequestForQueries => (branchId && ids ? {
+    held: { query: api.commerce.stockCount.itemsInOpenCount, args: { branchId, variantIds: ids.split(",") as Id<"productVariants">[] } },
+  } : {}), [branchId, ids]);
   const answers = useQueries(requests);
-  let round: OpenRound | null = null;
-  let loading = false;
-  const found: string[] = [];
-  for (const key of Object.keys(requests)) {
-    const answer = answers[key] as OpenRound | null | Error | undefined;
-    if (answer === undefined) loading = true;
-    else if (answer && !(answer instanceof Error)) {
-      round ??= answer;
-      found.push(...answer.variantIds);
-    }
-  }
-  const heldIds = found.join(",");
+  const answer = answers.held as OpenRound | null | Error | undefined;
+  const round = answer && !(answer instanceof Error) ? answer : null;
+  const loading = "held" in requests && answer === undefined;
+  const heldIds = round?.variantIds.join(",") ?? "";
   const held = useMemo(() => new Set(heldIds ? heldIds.split(",") : []), [heldIds]);
   return { round, held, loading };
 }

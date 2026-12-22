@@ -1119,13 +1119,13 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(submitButton().disabled).toBe(false);
   });
 
-  it("asks about the open count with two live reads at most, however many items it is given", async () => {
+  it("asks about the open count in one live read, however many items it is given", async () => {
     await countSheet(flagged(260));
     const asked = mockConvex.queries.mock.calls.flatMap(([requests]) => Object.values(requests))
       .filter((request) => getFunctionName(request.query) === getFunctionName(api.commerce.stockCount.itemsInOpenCount))
       .map((request) => (request.args as { variantIds: string[] }).variantIds);
-    expect(new Set(asked.map((ids) => ids.join())).size).toBe(2);
-    expect(Math.max(...asked.map((ids) => ids.length))).toBe(50);
+    expect(new Set(asked.map((ids) => ids.join())).size).toBe(1);
+    expect(Math.max(...asked.map((ids) => ids.length))).toBe(100);
   });
 
   it("keeps saying a lost post may have gone through after the entry changes, without the old error", async () => {

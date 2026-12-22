@@ -1392,8 +1392,8 @@ describe('Last supplier and price budget', () => {
 
 describe('the quick count’s open-count lookup, at its worst', () => {
   // A round still preparing has no line for an item yet, so a category round reads the item and its product, and a bin
-  // round reads its bin positions: the most one item may have (128). The sheet asks about 50 items at a time.
-  it.each(['category', 'bin'] as const)('keeps 50 items inside the invocation budget for a %s round', { timeout: 60_000 }, async (kind) => {
+  // round looks for one position in its bin, however many bins the item is in (128 at most). The sheet asks about 100 items at once.
+  it.each(['category', 'bin'] as const)('keeps 100 items inside the invocation budget for a %s round', { timeout: 60_000 }, async (kind) => {
     const t = convexTest(schema, modules);
     const now = Date.now();
     const identity = { issuer: 'test', subject: 'counter', tokenIdentifier: 'test|counter', email: 'counter@example.com', emailVerified: true };
@@ -1412,7 +1412,7 @@ describe('the quick count’s open-count lookup, at its worst', () => {
       return { branchId, categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }), bins };
     });
     const variantIds: Id<'productVariants'>[] = [];
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 100; i++) {
       variantIds.push(await t.run(async (ctx) => {
         const name = `Item ${i}`;
         const productId = await ctx.db.insert('products', {
@@ -1434,10 +1434,10 @@ describe('the quick count’s open-count lookup, at its worst', () => {
 
     const { result, db } = await measure(t, countEndpoints.itemsInOpenCount, { branchId, variantIds }, identity);
     expect(result).toMatchObject({ sessionId, variantIds });
-    // Inside the invocation budget (2,000 ranges, 16,000 docs, 8 MiB). Measured: category 156 ranges, 105 docs;
-    // bin 106 ranges, 6,405 docs (1.4 MB).
-    expect(db.ranges).toBeLessThanOrEqual(200);
-    expect(db.documents).toBeLessThanOrEqual(kind === 'bin' ? 6600 : 150);
-    expect(db.bytes).toBeLessThanOrEqual(2 * 1024 * 1024);
+    // Inside the invocation budget (2,000 ranges, 16,000 docs, 8 MiB). Measured: category 306 ranges, 205 docs;
+    // bin 206 ranges, 105 docs (24 KB).
+    expect(db.ranges).toBeLessThanOrEqual(330);
+    expect(db.documents).toBeLessThanOrEqual(kind === 'bin' ? 120 : 230);
+    expect(db.bytes).toBeLessThanOrEqual(128 * 1024);
   });
 });
