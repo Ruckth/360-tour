@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
 
 /* The Stock sheets' code arrives when it is wanted: on a slow or broken connection, on a phone. */
@@ -70,4 +70,66 @@ test("a failed load says so, and the sheet opens once the connection is back", a
     await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
   }
   await expect(sheet).toContainText("RET-DIF-100");
+});
+
+const BATH_TOWEL = "8850000000024";
+
+/** A handheld scanner: fast key presses, then Enter, after a pause that sets them apart from anything before. */
+async function scan(page: Page, code: string) {
+  await page.waitForTimeout(400);
+  await page.keyboard.type(code, { delay: 5 });
+  await page.keyboard.press("Enter");
+}
+/** Every number box in the dialog, by what it holds. */
+const numbers = (sheet: Locator) => sheet.locator("input[inputmode=numeric], input[inputmode=decimal], input[type=number]")
+  .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+
+test("a scan while the code is on its way presses nothing, and the sheet checks for scans once it is up", async ({ page }) => {
+  const arrive = await hold(page);
+  await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
+  await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+  const frame = page.getByRole("dialog", { name: "Opening…" });
+  // The frame's one button, which a scanner's Enter would press.
+  await frame.getByRole("button", { name: "Close" }).focus();
+  await scan(page, BATH_TOWEL);
+  await page.waitForTimeout(500);
+  await expect(frame).toBeVisible();
+
+  arrive();
+  const sheet = page.getByRole("dialog", { name: /^Write off/ });
+  await expect(sheet).toBeVisible();
+  // As the write-off sheet starts: one unit, nothing from the scan.
+  const before = await numbers(sheet);
+  expect(before).toEqual(["1"]);
+  await scan(page, BATH_TOWEL);
+  await expect(sheet.getByTestId("sheet-scan-note")).toBeVisible();
+  expect(await numbers(sheet)).toEqual(before);
+  await expect(sheet).toBeVisible();
+});
+
+test("a scan still coming in as the sheet arrives stays out of its boxes", async ({ page }) => {
+  const arrive = await hold(page);
+  await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
+  await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+  await expect(page.getByRole("dialog", { name: "Opening…" })).toBeVisible();
+  // What was up at each key, to show the scan began on the frame and ended in the sheet.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    window.addEventListener("keydown", () => seen.push(document.querySelector("[role=dialog] input") ? "sheet" : "frame"), true);
+  });
+  await page.waitForTimeout(400);
+  await page.keyboard.type(BATH_TOWEL.slice(0, 4), { delay: 5 });
+  arrive();
+  await page.keyboard.type(BATH_TOWEL.slice(4), { delay: 60 });
+  await page.keyboard.press("Enter");
+
+  const sheet = page.getByRole("dialog", { name: /^Write off/ });
+  await expect(sheet).toBeVisible();
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect([seen[0], seen.at(-1)]).toEqual(["frame", "sheet"]);
+  // Judged once the keys have stopped.
+  await page.waitForTimeout(1200);
+  expect(await numbers(sheet)).toEqual(["1"]);
+  await expect(sheet).toBeVisible();
 });

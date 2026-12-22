@@ -26,6 +26,7 @@ import { useRouter, useSearchParams } from "@/platform/navigation";
 import { HeldGoodsPanel } from "./HeldGoodsPanel";
 import { newRequestLine } from "./purchase-request-lines";
 import { RequestReorderPoint } from "./RequestReorderPoint";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { awaitsDelivery, ReceiveRowAction, RequestJobSheet, RequestRowAction, requestRowAction, type RequestJob } from "./PurchasingRowActions";
 import { PURCHASING_HUB_PATH, purchasingDetailHref, validatePurchasingSearch } from "./purchasing-location";
 import { opensPlain, rememberedTab, rememberTab, startingTab } from "./purchasing-start";
@@ -618,8 +619,12 @@ export function StockPurchasingHubView() {
             <div className="grid gap-4">
 
             {reqFilterMode === "item" && access.lead && filterVariant ? (
-              <RequestReorderPoint key={`${branch.id}:${filterVariant.variantId}`} branchId={branch.id} row={filterVariant}
-                onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
+              <>
+                <RequestReorderPoint key={`${branch.id}:${filterVariant.variantId}`} branchId={branch.id} row={filterVariant}
+                  onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
+                {/* On the page here, with no sheet to check its box for it. */}
+                <SheetScanCheck branchId={branch.id} page />
+              </>
             ) : null}
 
             <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame, requestActions && list.withActions)}>
