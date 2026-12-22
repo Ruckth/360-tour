@@ -159,7 +159,7 @@ async function countThree(page: Page) {
 function database(page: Page) {
   let session = "";
   page.on("request", (request) => {
-    if (request.url().endsWith("/__checkout-fixture")) session ||= (request.postDataJSON() as { session?: string }).session ?? "";
+    if (request.url().endsWith("/__checkout-fixture")) session = (request.postDataJSON() as { session?: string }).session ?? session;
   });
   const call = async (method: string, ...args: unknown[]) => {
     const response = await page.request.post(new URL("/__checkout-fixture", page.url()).href, { data: { kind: "call", session, method, args } });
@@ -168,7 +168,7 @@ function database(page: Page) {
   };
   return {
     /** A lead cancels the branch's open round and starts one for the items of these count fields. */
-    async holdInRound(...fieldIds: string[]) {
+    async holdInRound(fieldIds: string[], { blind = false } = {}) {
       const { branchId } = await call("branches") as { branchId: string };
       const { page: rounds } = await call("readFixtureQuery", "lead", "commerce/stockCount:listCounts", {
         branchId, paginationOpts: { numItems: 10, cursor: null },
@@ -177,7 +177,7 @@ function database(page: Page) {
       await call("runFixtureMutation", "lead", "commerce/stockCount:cancelCount", { branchId, sessionId, reason: "Counting these instead" });
       await call("settle");
       await call("runFixtureMutation", "lead", "commerce/stockCount:startCount", {
-        branchId, operationKey: "count-focus-round", scope: { kind: "items", variantIds: fieldIds.map((id) => id.slice("count-qty-".length)) },
+        branchId, operationKey: "count-focus-round", blind, scope: { kind: "items", variantIds: fieldIds.map((id) => id.slice("count-qty-".length)) },
       });
       await call("settle");
     },
@@ -186,24 +186,18 @@ function database(page: Page) {
 
 const fieldIds = (fields: Locator) => fields.evaluateAll((nodes) => nodes.map((node) => node.id));
 
-/** The fixture answers a refusal with a 500, which the browser logs. */
-function refusalExpected() {
-  const logged = errors.filter((message) => message.includes("status of 500"));
-  expect(logged).toHaveLength(1);
-  errors.splice(errors.indexOf(logged[0]), 1);
-}
-
 /** The post is refused by name for the held line; with that line emptied, the rest goes. */
 async function postPastTheHeldLine(page: Page, sheet: Locator, held: Locator, name: string) {
-  await sheet.getByRole("button", { name: "Shelf recount" }).tap();
   await page.waitForTimeout(600);
   await sheet.locator('button[type="submit"]').tap();
-  await expect(sheet.getByRole("alert").filter({ hasText: "is in the open count" })).toContainText(name);
-  refusalExpected();
+  await expect(sheet.getByRole("alert").filter({ hasText: "count them there" })).toContainText(name);
   await held.tap();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   await expect(held).toBeFocused();
+  // The line that can be counted has been left now, so its difference and the reason show.
+  await page.waitForTimeout(400);
+  await sheet.getByRole("button", { name: "Shelf recount" }).tap();
   await page.waitForTimeout(600);
   await sheet.locator('button[type="submit"]').tap();
   await expect(sheet).toHaveCount(0);
@@ -220,7 +214,7 @@ test("typing through the lookup's answer in the count sheet keeps every digit on
   await expect(fields.first()).toBeFocused();
   const [first, second, third] = await fieldIds(fields);
   const name = (await sheet.locator("ul > li p").first().textContent())!;
-  await server.holdInRound(first, second);
+  await server.holdInRound([first, second]);
   await page.keyboard.type("12");
   const typing = page.keyboard.type("3456", { delay: 120 });
   await page.waitForTimeout(150);
@@ -244,7 +238,7 @@ test("a focused, untouched held line stays in the count sheet when the lookup an
   const fields = sheet.locator("[id^=count-qty-]");
   await expect(fields.first()).toBeFocused();
   const [first, second, third] = await fieldIds(fields);
-  await server.holdInRound(first, second);
+  await server.holdInRound([first, second]);
   await fields.nth(1).tap();
   lookup.answer();
   await expect.poll(() => fieldIds(fields)).toEqual([second, third]);
@@ -271,7 +265,7 @@ test("typing through the lookup's answer in Count mode keeps every digit on its 
   const item = mode.locator("p.text-xl");
   const name = (await item.textContent())!;
   const total = Number((await mode.getByRole("heading").textContent())!.split(" of ")[1]);
-  await server.holdInRound(first, second);
+  await server.holdInRound([first, second]);
   await page.keyboard.type("12");
   const typing = page.keyboard.type("3456", { delay: 120 });
   await page.waitForTimeout(150);
@@ -286,12 +280,12 @@ test("typing through the lookup's answer in Count mode keeps every digit on its 
   await page.keyboard.type("7");
   await mode.getByRole("button", { name: "Back" }).tap();
   await expect(field).toHaveValue("123456");
-  await mode.getByRole("button", { name: "Review (2)" }).tap();
+  // The held item is not one of those to review.
+  await mode.getByRole("button", { name: "Review (1)" }).tap();
   await mode.getByRole("button", { name: "Shelf recount" }).tap();
   await page.waitForTimeout(600);
   await mode.locator('button[type="submit"]').tap();
-  await expect(mode.getByRole("alert").filter({ hasText: "is in the open count" })).toContainText(name);
-  refusalExpected();
+  await expect(mode.getByRole("alert").filter({ hasText: "count them there" })).toContainText(name);
 });
 
 test("a held item on screen in Count mode stays until it is left", async ({ page }) => {
@@ -308,7 +302,7 @@ test("a held item on screen in Count mode stays until it is left", async ({ page
   const item = mode.locator("p.text-xl");
   const name = (await item.textContent())!;
   const total = Number((await mode.getByRole("heading").textContent())!.split(" of ")[1]);
-  await server.holdInRound(first);
+  await server.holdInRound([first]);
   lookup.answer();
   await expect(mode.getByRole("status").filter({ hasText: "In the open count" })).toContainText(name);
   await expect(item).toHaveText(name);
@@ -388,4 +382,55 @@ test("the count sheet's post button reads in full at 390 px in every language", 
     await check("all differ");
   }
   expect(clipped).toEqual([]);
+});
+
+/** Everything the sheet says, seen or read aloud. */
+const said = (sheet: Locator) => sheet.evaluate((node) =>
+  [node.textContent, ...[...node.querySelectorAll("[aria-label]")].map((part) => part.getAttribute("aria-label"))].join(" "));
+/** The 22 on hand, or anything that says whether a count differs from it. */
+const SYSTEM_NUMBER = /22|→|Matches|differ|[−+]\d|Set |Confirm/;
+
+test("a line held by a blind round never shows its number, whenever the lookup answers", async ({ page }) => {
+  test.setTimeout(60_000);
+  const server = database(page);
+  for (const arrival of ["before typing", "while in the box", "after typing"] as const) {
+    await page.unroute("**/__checkout-fixture");
+    const lookup = await holdLookup(page);
+    await open(page, "/admin/stock/balances");
+    await page.locator("tbody tr").filter({ hasText: "Coconut water" }).getByRole("button", { name: "Count", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: /^Count stock/ });
+    const field = sheet.locator("[id^=count-qty-]");
+    const post = sheet.locator('button[type="submit"]');
+    const hidden = async () => expect(await said(sheet), arrival).not.toMatch(SYSTEM_NUMBER);
+    await expect(field).toBeFocused();
+    await server.holdInRound(await fieldIds(field), { blind: true });
+    const answer = async () => {
+      lookup.answer();
+      await expect(sheet.getByRole("status").filter({ hasText: "count them there" })).toBeVisible();
+    };
+    if (arrival === "before typing") await answer();
+    await page.keyboard.type("5");
+    if (arrival === "while in the box") {
+      await hidden();
+      await expect(post).toBeDisabled();
+      await answer();
+    }
+    if (arrival === "after typing") {
+      // With the hiding switched off and the box left, there is still nothing until it is known.
+      await sheet.getByRole("button", { name: "Blind count" }).tap();
+      await hidden();
+      await answer();
+    }
+    // Leaving the box is what shows a blind count its number.
+    await field.focus();
+    await page.keyboard.press("Tab");
+    await expect(field).not.toBeFocused();
+    await hidden();
+    await expect(field).toHaveValue("5");
+    await expect(post).toHaveText("Post count");
+    await page.waitForTimeout(600);
+    await post.tap();
+    await expect(sheet.getByRole("alert").filter({ hasText: "Coconut water" })).toContainText("count them there");
+    await hidden();
+  }
 });

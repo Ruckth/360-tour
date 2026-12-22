@@ -32,7 +32,7 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { useOpeningGuard } from "./use-opening-guard";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
@@ -115,7 +115,7 @@ export function StockCountSheet({
     Object.fromEntries(openedItems.map((item) => [item.variantId, ""])),
   );
   // Items an open round holds are left out before the sheet is cut to the lines one post takes.
-  const { round, held, lines, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  const { round, held, lines, pending, mayShow, inRound, rest } = useQuickCountLines(branchId, openedItems);
   // The line whose field has the focus.
   const [onLine, setOnLine] = useState<string | null>(null);
   // The lookup's answer takes a held line off the sheet only while it is blank and nobody is on it. Nothing else takes
@@ -148,7 +148,9 @@ export function StockCountSheet({
     ? filledItems.map((item) => ({ variantId: item.variantId, quantity: quantityOf(item.variantId)! }))
     : null;
 
-  const previewArgs = validLines?.length ? { branchId, kind: "count" as const, lines: validLines } : null;
+  // Only lines that may show their number are previewed: a preview reads the number on hand.
+  const previewLines = validLines?.filter((line) => mayShow(line.variantId));
+  const previewArgs = previewLines?.length ? { branchId, kind: "count" as const, lines: previewLines } : null;
   const previewResult = useQueryStatus(api.commerce.stock.previewOperation, previewArgs ?? "skip");
   const previewError = previewResult.error ?? null;
   const preview = previewResult.data ?? undefined;
@@ -171,6 +173,7 @@ export function StockCountSheet({
     // An unanswered post may be what moved the balance: it is sent again first.
     if (unanswered) return changed;
     for (const item of countableItems) {
+      if (held.has(item.variantId)) continue;
       const reviewed = reviewedByVariant[item.variantId];
       const live = liveByVariant.get(item.variantId);
       if (reviewed && live && live.revision !== reviewed.revision) {
@@ -178,41 +181,47 @@ export function StockCountSheet({
       }
     }
     return changed;
-  }, [countableItems, reviewedByVariant, liveByVariant, unanswered]);
+  }, [countableItems, held, reviewedByVariant, liveByVariant, unanswered]);
   // The banner tells of every line that moved; only one that is being posted holds the post back.
   const staleFilled = staleEntries.some((entry) => filledItems.includes(entry.item));
 
   function differs(item: BalanceRow) {
+    if (held.has(item.variantId)) return false;
     const value = quantityOf(item.variantId);
     return value !== undefined && value !== (reviewedByVariant[item.variantId]?.onHand ?? item.onHand);
   }
 
   function isLineRevealed(variantId: string) {
-    return !blindCount || (seen.has(variantId) && quantityOf(variantId) !== undefined);
+    return mayShow(variantId) && (!blindCount || (seen.has(variantId) && quantityOf(variantId) !== undefined));
   }
 
-  const enteredCount = filledItems.filter((item) => quantityOf(item.variantId) !== undefined).length;
-  const varianceCount = filledItems.filter(differs).length;
+  // Every tally is of what can be counted here: a line an open round holds is in none of them.
+  const openItems = countableItems.filter((item) => !held.has(item.variantId));
+  const openFilled = filledItems.filter((item) => !held.has(item.variantId));
+  const enteredCount = openFilled.filter((item) => quantityOf(item.variantId) !== undefined).length;
+  const varianceCount = openFilled.filter(differs).length;
   // What the screen may say: a blind count speaks only of the lines whose fields have been left.
-  const allShown = filledItems.every((item) => isLineRevealed(item.variantId));
-  const shownVariance = filledItems.filter((item) => isLineRevealed(item.variantId) && differs(item)).length;
+  const allShown = openFilled.every((item) => isLineRevealed(item.variantId));
+  const shownVariance = openFilled.filter((item) => isLineRevealed(item.variantId) && differs(item)).length;
   const serverNeedsReason = !staleFilled && Boolean(preview?.requiresReason);
   const showReason = shownVariance > 0 || (allShown && serverNeedsReason);
   const useCompactGrid = openedItems.length > 3;
-  const blank = countableItems.filter((item) => !filledItems.includes(item));
-  const only = validLines?.length === 1 ? { before: reviewedByVariant[validLines[0].variantId].onHand, after: validLines[0].quantity } : null;
-  const submitLabel = !validLines ? t("post")
-    : !allShown ? (only ? t("post") : t("postCounts", { count: validLines.length }))
+  const blank = openItems.filter((item) => !filledItems.includes(item));
+  const openLines = validLines?.filter((line) => !held.has(line.variantId)) ?? [];
+  const only = openLines.length === 1 ? { before: reviewedByVariant[openLines[0].variantId].onHand, after: openLines[0].quantity } : null;
+  const submitLabel = !openLines.length ? t("post")
+    : !allShown ? (only ? t("post") : t("postCounts", { count: openLines.length }))
     : only ? (varianceCount ? t("set", { before: formatNumber(only.before), after: formatNumber(only.after) }) : t("confirm", { quantity: formatNumber(only.after) }))
-    : varianceCount ? t("postCounts", { count: validLines.length }) : t("confirmMany", { count: validLines.length });
-  const summary = filledItems.length > 0 && blank.length > 0
+    : varianceCount ? t("postCounts", { count: openLines.length }) : t("confirmMany", { count: openLines.length });
+  const summary = filledItems.length > 0 && pending ? t("checking")
+    : openFilled.length > 0 && blank.length > 0
     ? [
       t(blank.every((item) => item.needsRecount) ? "blankFlagged" : "blank", { count: blank.length }),
       allShown && varianceCount > 0 ? t("differ", { changed: varianceCount }) : "",
     ].filter(Boolean).join(" · ")
-    : countableItems.length > 1
-      ? allShown ? t("progress", { entered: enteredCount, total: countableItems.length, changed: varianceCount })
-        : t("progressHidden", { entered: enteredCount, total: countableItems.length })
+    : openItems.length > 1
+      ? allShown ? t("progress", { entered: enteredCount, total: openItems.length, changed: varianceCount })
+        : t("progressHidden", { entered: enteredCount, total: openItems.length })
       : null;
 
   function toggleBlindCount() {
@@ -297,7 +306,13 @@ export function StockCountSheet({
       document.getElementById(firstInvalidId)?.focus();
       return;
     }
-    if (!validLines) return;
+    if (!validLines || pending) return;
+    // A round holds a typed line: said here, before anything reads or asks about its number.
+    const inOpenCount = filledItems.filter((item) => held.has(item.variantId));
+    if (round && inOpenCount.length > 0) {
+      setError(heldLinesError(t("inRound", { scope: round.scopeLabel }), inOpenCount));
+      return;
+    }
     if (previewError) {
       setError(parseStockError(previewError, t("failed")).message);
       return;
@@ -407,7 +422,7 @@ export function StockCountSheet({
           error={error}
           compact={useCompactGrid}
           submitLabel={submitLabel}
-          submitDisabled={!unanswered && filledItems.length === 0}
+          submitDisabled={!unanswered && (filledItems.length === 0 || pending)}
           readOnly={countableItems.length === 0}
           footerSummary={summary || warning ? (
             <>
@@ -492,7 +507,7 @@ export function StockCountSheet({
                             </td>
                             <td role="cell" className="min-w-0 self-center align-middle font-mono text-xs tabular-nums text-muted-foreground sm:px-2 sm:py-1.5 sm:text-right">
                               <span className="mb-1 block font-sans sm:hidden">Expected</span>
-                              <strong className="text-foreground" aria-label={showExpected ? undefined : "Hidden in blind count"}>
+                              <strong className="text-foreground" aria-label={showExpected || !blindCount ? undefined : "Hidden in blind count"}>
                                 {showExpected ? reviewed.onHand : "—"}
                               </strong>
                               {showExpected && isLineStale && live ? (
@@ -566,7 +581,7 @@ export function StockCountSheet({
                             </p>
                           </div>
                           <span className="w-full text-right font-mono text-xs text-muted-foreground">
-                            <span>{showExpected ? "Expected: " : t("blind")}</span>
+                            <span>{showExpected ? "Expected: " : blindCount ? t("blind") : "\u00a0"}</span>
                             <strong className="text-foreground">{showExpected ? reviewed.onHand : "\u00a0"}</strong>
                             {showExpected && isLineStale && live ? (
                               <span className="ml-1.5 text-amber-700 dark:text-amber-300">

@@ -54,28 +54,42 @@ export function useItemsInOpenCount(branchId: Id<"branches"> | null, items: read
 
 /**
  * The lines of one quick count, fixed as it opens: up to 50 items, without those already known to be in an open round.
- * Nothing waits for the lookup. A round may turn out to hold a line that is already on screen: the count screen decides
+ * Typing never waits for the lookup. A round may turn out to hold a line that is already on screen: the count screen decides
  * whether it goes, and one that stays is named in the notice and refused at the post.
  */
 export function useQuickCountLines(branchId: Id<"branches">, items: readonly BalanceRow[]) {
-  const { round, held } = useItemsInOpenCount(branchId, items);
+  const { round, held, loading } = useItemsInOpenCount(branchId, items);
   const [lines] = useState(() => items.slice(0, CHECKED_ITEMS).filter((item) => !held.has(item.variantId)).slice(0, STOCK_MAX_LINES));
   return {
     round,
     held,
     lines,
+    /** The first answer isn't in: any line may be in a round, so nothing can be posted yet. */
+    pending: loading,
+    /**
+     * Whether a line's expected number, and anything that tells whether a count differs from it, may be on screen. A
+     * round may be counted blind, so never for a held line, nor before it is known which lines are held.
+     */
+    mayShow: (variantId: string) => !loading && !held.has(variantId),
     inRound: items.filter((item) => held.has(item.variantId)),
     /** What didn't fit, for the next count. */
     rest: items.filter((item) => !held.has(item.variantId) && !lines.includes(item)),
   };
 }
 
+/** Why a count with a typed line an open round holds can't be posted: the items by name, then where to count them. */
+export function heldLinesError(where: string, items: readonly BalanceRow[]) {
+  return `${names(items)} — ${where}`;
+}
+
+const names = (items: readonly BalanceRow[]) => items.map((item) => `${item.productName} · ${item.label}`).join(", ");
+
 export function OpenCountCallout({ round, items }: { round: OpenRound; items: readonly BalanceRow[] }) {
   const t = useTranslations("Commerce.stock.balances.count");
   return (
     <Callout tone="warning" role="status" title={t("inRound", { scope: round.scopeLabel })}
       action={<ButtonLink href={countsToReviewHref(round.sessionId)} size="sm" variant="outline" className="min-h-11 sm:min-h-9">{t("openRound")}</ButtonLink>}>
-      {items.map((item) => `${item.productName} · ${item.label}`).join(", ")}
+      {names(items)}
     </Callout>
   );
 }

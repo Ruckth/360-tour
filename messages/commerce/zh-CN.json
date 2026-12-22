@@ -2431,6 +2431,7 @@
           "progress": "已盘 {entered}/{total} · {changed} 项有差异",
           "lots": "请按批次盘点：",
           "lotsLead": "由库存主管按批次盘点：",
+          "checking": "正在检查未结束的盘点…",
           "inRound": "已在进行中的盘点“{scope}”里：请在那里盘点",
           "openRound": "打开该盘点",
           "stale": "盘点期间库存有变动。请先使用上方的新库存，再提交。",
