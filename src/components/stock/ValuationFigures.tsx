@@ -16,6 +16,9 @@ export const isWholeValue = (totals: { partial: boolean } | undefined, valued: b
  * Stock value now, and this month's margin and net loss: the same queries, with the same arguments, as the tabs below,
  * so they can't say anything else. A figure that is still filling in or covers only part of its items shows "—" until
  * it is whole; its tab says why. One that rests on an estimated or missing cost says it isn't final.
+ *
+ * The month's two reports are asked once the value is in. Queries asked together arrive together, and the value is
+ * asked with the open tab's own, so the reports the tab doesn't show wouldn't otherwise let its first rows through.
  */
 export function ValuationFigures({ scope, valued }: { scope: ValuationScope; valued: boolean }) {
   const t = useTranslations("Commerce.stock.valuation");
@@ -24,9 +27,10 @@ export function ValuationFigures({ scope, valued }: { scope: ValuationScope; val
   const locale = useLocale();
   const month = useResortBusinessDate().slice(0, 7);
   const totals = useQuery(api.commerce.stockValuation.totals, scope);
+  const reports = totals !== undefined;
   // Handed back, not thrown: a report that fails leaves its figure empty, and its tab says why.
-  const { data: margin, error: marginError } = useQueryStatus(api.commerce.stockMargins.margins, { ...scope, from: month, to: month });
-  const { data: loss, error: lossError } = useQueryStatus(api.commerce.stockMargins.losses, { ...scope, month });
+  const { data: margin, error: marginError } = useQueryStatus(api.commerce.stockMargins.margins, reports ? { ...scope, from: month, to: month } : "skip");
+  const { data: loss, error: lossError } = useQueryStatus(api.commerce.stockMargins.losses, reports ? { ...scope, month } : "skip");
   const monthName = formatMonthSpan(month, month, locale);
 
   function figure(label: string, data: unknown, whole: boolean, final: boolean, value: () => ReactNode, when?: string, failed?: Error) {
