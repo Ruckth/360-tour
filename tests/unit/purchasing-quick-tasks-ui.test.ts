@@ -163,6 +163,9 @@ describe("receive from the order row", () => {
     branchId, branchName: "Koh Samui", initialOrderId: "1" as Id<"purchaseOrders">, allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(), ...more,
   });
 
+  /** The sheet as it first appears on screen: the guard counts from this paint. */
+  const painted = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
   // The second tap of a double tap can land after the order loaded, long after the sheet appeared.
   it("ignores a post for a moment from when the quantities arrive, however late, then posts once", async () => {
     guard.on = true;
@@ -171,9 +174,11 @@ describe("receive from the order row", () => {
     signIn({ receiver: true });
     const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
     await render(sheet());
+    await painted();
     now = 5_000;
     query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24)]));
     await render(sheet());
+    await painted();
     expect(submitButton()?.textContent).toBe("Receive 24 units");
     expect(submitButton()?.disabled).toBe(false);
     now = 5_650;
@@ -181,6 +186,35 @@ describe("receive from the order row", () => {
     expect(receive).not.toHaveBeenCalled();
     now = 5_750;
     await click("Receive 24 units");
+    expect(receive).toHaveBeenCalledOnce();
+    clock.mockRestore();
+  });
+
+  it("counts from the paint, and by when a tap was made, not when a busy page got to it", async () => {
+    guard.on = true;
+    let now = 1_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    signIn({ receiver: true });
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24)]));
+    const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
+    await render(sheet());
+    // Ready but not on screen yet: nothing anyone tapped can have been meant for it.
+    now = 9_000;
+    await click("Receive 24 units");
+    await painted();
+    // Pressed 100 ms after the paint and handled three seconds later.
+    now = 12_000;
+    await act(async () => {
+      const press = new Event("pointerdown", { bubbles: true });
+      Object.defineProperty(press, "timeStamp", { value: 9_100 });
+      submitButton()!.dispatchEvent(press);
+      submitButton()!.click();
+    });
+    expect(receive).not.toHaveBeenCalled();
+    await act(async () => {
+      submitButton()!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      submitButton()!.click();
+    });
     expect(receive).toHaveBeenCalledOnce();
     clock.mockRestore();
   });

@@ -258,6 +258,37 @@ for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180]
   });
 }
 
+test("a tap the busy page gets to late is judged by when it was made", async ({ page }) => {
+  await open(page, `${HUB}?tab=orders&orderFilter=due`, "receiver");
+  await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important }" });
+  await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();
+  const button = page.getByRole("dialog").getByRole("button", { name: "Receive 48 units", exact: true });
+  const box = (await button.boundingBox())!;
+  await page.waitForTimeout(100);
+  // Both go straight to the browser: a Playwright action would wait for the stopped page. The page stops for longer than
+  // the guard, and the touch is made while it is stopped, stamped with its own time as a screen stamps a finger's.
+  const browser = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchEnd", at: number) => browser.send("Input.dispatchTouchEvent", {
+    type, timestamp: at / 1_000, touchPoints: type === "touchEnd" ? [] : [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  // On the page's own clock (the fixture sets Date): when the touch was made and when the page was free again.
+  type Stamps = { touchedAt: number; freeAt: number };
+  await page.evaluate(() => window.addEventListener("pointerdown", (event) => { (window as unknown as Stamps).touchedAt ??= event.timeStamp; }, true));
+  await browser.send("Runtime.evaluate", {
+    expression: "setTimeout(() => { const until = performance.now() + 1500; while (performance.now() < until); window.freeAt = performance.now(); }, 20)",
+  });
+  await new Promise((done) => setTimeout(done, 100));
+  const tappedAt = Date.now();
+  await Promise.all([touch("touchStart", tappedAt), touch("touchEnd", tappedAt + 30)]);
+  expect(await page.evaluate(() => (window as unknown as Stamps).freeAt - (window as unknown as Stamps).touchedAt)).toBeGreaterThan(1_000);
+  await readingTheSheet(page);
+  const said = page.getByTestId("toast").filter({ hasText: "48 units received on PO-" });
+  await expect(said).toHaveCount(0);
+  await button.tap();
+  await expect(said).toHaveCount(1);
+  await expectOnHand(page, "bath towel", "LIN-TWB-WHI", "108 piece");
+});
+
 for (const [size, width, height, touch] of [["desktop", 1280, 800, false], ["tablet", 820, 1180, true]] as const) {
   test.describe(`a double tap on a row's button at ${size} size`, () => {
     test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
