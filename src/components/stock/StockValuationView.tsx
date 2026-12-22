@@ -14,14 +14,18 @@ import { Card } from "@/components/ui/card";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatStrip } from "@/components/ui/stat";
+import { shiftMonth } from "convex/shared/calendar";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { formatNumber } from "@/shared/format";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { CostQualityFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useFullDate, useStockWords, type StockWords } from "./stock-words";
-import { StockLossesView } from "./StockLossesView";
-import { StockMarginsView, type Period } from "./StockMarginsView";
+import { LOSS_MONTHS_SHOWN, StockLossesView } from "./StockLossesView";
+import { PERIODS, StockMarginsView, type Period } from "./StockMarginsView";
+import { isWholeValue, ValuationFigures } from "./ValuationFigures";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
 import { ValuationNotStarted } from "./ValuationStart";
 
@@ -32,6 +36,40 @@ type View = "items" | "needsCost";
 type Section = "value" | "margins" | "losses";
 
 const SEARCH_MAX = 100;
+
+type Place = { section: Section; view: View; allBranches: boolean; period: Period; lossMonth: string | null };
+
+/**
+ * The tab, scope and period live in the URL, so a link or Back opens the same report. Defaults stay out of it, and a
+ * value that isn't one of the choices reads as the default.
+ */
+function useValuationPlace(): [Place, (next: Partial<Place>) => void] {
+  const router = useRouter();
+  const params = usePageSearchParams();
+  const thisMonth = useResortBusinessDate().slice(0, 7);
+  const section = params.get("section");
+  const month = params.get("month");
+  const place: Place = {
+    section: section === "margins" || section === "losses" ? section : "value",
+    view: params.get("view") === "needs-cost" ? "needsCost" : "items",
+    allBranches: params.get("scope") === "all",
+    period: PERIODS.find((value) => value === params.get("period")) ?? "thisMonth",
+    lossMonth: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month < thisMonth && month > shiftMonth(thisMonth, -LOSS_MONTHS_SHOWN) ? month : null,
+  };
+  return [place, (next) => {
+    const to = { ...place, ...next };
+    const written = new URLSearchParams(params);
+    const values = {
+      section: to.section === "value" ? null : to.section, view: to.view === "needsCost" ? "needs-cost" : null, scope: to.allBranches ? "all" : null,
+      period: to.period === "thisMonth" ? null : to.period, month: to.lossMonth === thisMonth ? null : to.lossMonth,
+    };
+    for (const [name, value] of Object.entries(values)) {
+      if (value === null) written.delete(name);
+      else written.set(name, value);
+    }
+    router.replace(written.size ? `/admin/stock/valuation?${written}` : "/admin/stock/valuation", { scroll: false });
+  }];
+}
 
 function CostFlags({ row, words }: { row: ItemRow; words: StockWords }) {
   const t = useTranslations("Commerce.stock.valuation.items");
@@ -92,17 +130,14 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
 }) {
   const t = useTranslations("Commerce.stock.valuation");
   const flags = useTranslations("Commerce.stock.costQuality");
-  const [allBranches, setAllBranches] = useState(false);
-  const [section, setSection] = useState<Section>("value");
-  const [view, setView] = useState<View>("items");
   // The reports' period and month stay put across tab and branch switches.
-  const [period, setPeriod] = useState<Period>("thisMonth");
-  const [lossMonth, setLossMonth] = useState<string | null>(null);
-  const showNeedsCost = () => { setSection("value"); setView("needsCost"); };
+  const [{ section, view, allBranches, period, lossMonth }, go] = useValuationPlace();
+  const showNeedsCost = () => go({ section: "value", view: "needsCost" });
   const scope: ValuationScope = { branchId, ...(allBranches && overview.isOwner ? { allBranches: true } : {}) };
   const everywhere = Boolean(scope.allBranches);
   const totals = useQuery(api.commerce.stockValuation.totals, section === "value" ? scope : "skip");
   const backfill = overview.backfill;
+  const valued = backfill?.state === "done";
 
   return (
     <div className="grid gap-4">
@@ -132,29 +167,31 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
           id="valuation-scope"
           label={t("scope.label")}
           value={everywhere ? "all" : "branch"}
-          onValueChange={(value) => setAllBranches(value === "all")}
+          onValueChange={(value) => go({ allBranches: value === "all" })}
           controls="valuation-scope-content"
           tabs={[{ value: "branch" as const, label: branchName }, { value: "all" as const, label: t("scope.all") }]}
         />
       ) : null}
 
       <div id="valuation-scope-content" className="grid gap-4">
+        <ValuationFigures scope={scope} valued={valued} />
         <SegmentedTabs
           id="valuation-section"
           label={t("sections.label")}
           value={section}
-          onValueChange={setSection}
+          onValueChange={(value) => go({ section: value })}
           tabs={[{ value: "value" as const, label: t("sections.value") }, { value: "margins" as const, label: t("sections.margins") }, { value: "losses" as const, label: t("sections.losses") }]}
         />
         {section === "margins" ? (
-          <StockMarginsView scope={scope} period={period} onPeriodChange={setPeriod} onShowNeedsCost={showNeedsCost} isOwner={overview.isOwner} notify={notify} />
+          <StockMarginsView scope={scope} period={period} onPeriodChange={(value) => go({ period: value })} onShowNeedsCost={showNeedsCost} isOwner={overview.isOwner} notify={notify} />
         ) : null}
-        {section === "losses" ? <StockLossesView scope={scope} month={lossMonth} onMonthChange={setLossMonth} onShowNeedsCost={showNeedsCost} /> : null}
+        {section === "losses" ? <StockLossesView scope={scope} month={lossMonth} onMonthChange={(value) => go({ lossMonth: value })} onShowNeedsCost={showNeedsCost} /> : null}
         {section === "value" ? (
           <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
             <StatStrip
               items={[
-                { label: t("stats.value"), value: totals ? formatStockCost(totals.value) : "…", info: t("stats.valueInfo"), infoLabel: t("stats.aboutValue") },
+                // The figures above show the value once it is whole; until then this one counts what is valued so far.
+                ...(totals && !isWholeValue(totals, valued) ? [{ label: t("stats.valueSoFar"), value: formatStockCost(totals.value) }] : []),
                 { label: t("stats.items"), value: totals ? formatNumber(totals.items) : "…" },
                 ...(everywhere ? [{ label: t("stats.inTransit"), value: totals ? formatStockCost(totals.inTransit?.value ?? 0) : "…" }] : []),
                 {
@@ -176,7 +213,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
               label={t("views.label")}
               variant="pill"
               value={view}
-              onValueChange={setView}
+              onValueChange={(value) => go({ view: value })}
               tabs={[{ value: "items" as const, label: t("views.items") }, { value: "needsCost" as const, label: t("views.needsCost") }]}
             />
             {view === "items"

@@ -1879,7 +1879,8 @@
           "belowZeroInfo": "Articles dont plus d'unités ont été vendues ou utilisées que le stock n'en enregistre. Ils prennent leur coût à la prochaine livraison.",
           "aboutValue": "À propos de la valeur du stock",
           "aboutNeedsCost": "À propos des articles à coûter",
-          "aboutBelowZero": "À propos des articles sous zéro"
+          "aboutBelowZero": "À propos des articles sous zéro",
+          "valueSoFar": "Valeur du stock à ce stade"
         },
         "partial": {
           "title": "Les totaux sont incomplets",
@@ -1916,7 +1917,7 @@
           }
         },
         "needsCost": {
-          "intro": "Unités au coût estimé ou manquant et, avec le coût moyen pondéré, estimations déjà épuisées ou retournées qui comptent encore dans la moyenne. Saisissez ce qu'elles ont coûté ; les unités déjà vendues gardent le coût avec lequel elles sont sorties.",
+          "intro": "Saisissez le coût de ces unités. Les unités vendues gardent leur ancien coût.",
           "loading": "Chargement des coûts à saisir",
           "moreOnPage": "Rien à saisir sur cette page. Chargez-en plus pour continuer la recherche.",
           "allDone": "Chaque unité en stock a un coût.",
@@ -1941,7 +1942,9 @@
             "supplier_return": "Retour fournisseur",
             "transfer_out": "Transfert sortant",
             "transfer_in": "Transfert entrant"
-          }
+          },
+          "aboutIntro": "À propos des coûts à saisir",
+          "introInfo": "Unités au coût estimé ou manquant. Avec le coût moyen pondéré, aussi les estimations déjà épuisées ou retournées qui comptent encore dans la moyenne."
         },
         "sheet": {
           "title": "Saisir le coût",
@@ -1976,7 +1979,18 @@
           "alreadyEntered": "Ce coût a déjà été saisi. La liste a été mise à jour.",
           "saved": "Coût saisi pour {quantity} de {item}.",
           "reasonChips": "Motifs rapides",
-          "close": "Fermer"
+          "close": "Fermer",
+          "submitCost": "Enregistrer {cost}",
+          "submitNext": "Enregistrer {cost} et suivant",
+          "submitNextEmpty": "Enregistrer et suivant",
+          "loadingNext": "Chargement de l’article suivant…",
+          "skipped": "{count, plural, one {# ligne ignorée : elle avait déjà un coût.} other {# lignes ignorées : elles avaient déjà un coût.}}"
+        },
+        "figures": {
+          "incomplete": "Pas encore complet",
+          "notFinal": "Non définitif, des coûts manquent ou sont estimés",
+          "loadFailed": "Chargement impossible",
+          "reload": "Rechargez la page pour réessayer."
         }
       },
       "costQuality": {
@@ -1994,8 +2008,8 @@
         },
         "aboutReport": "À propos des marges",
         "toDate": "{date}, jusqu'à aujourd'hui",
-        "intro": "Ventes au détail de cette succursale : produits vendus en caisse, hors prestations, forfaits et notes de chambre. Le chiffre d'affaires s'entend après remises et hors TVA. Les retours comptent dans le mois où ils ont été faits.",
-        "introAll": "Ventes au détail de toutes les succursales, chaque article additionné : produits vendus en caisse, hors prestations, forfaits et notes de chambre. Le chiffre d'affaires s'entend après remises et hors TVA. Les retours comptent dans le mois où ils ont été faits.",
+        "intro": "Ventes de produits en caisse, hors TVA, nettes de remises et de retours.",
+        "introAll": "Ventes de produits en caisse de toutes les succursales, hors TVA, nettes de remises et de retours.",
         "loading": "Chargement des marges",
         "notStarted": "Les marges apparaissent une fois la valorisation lancée.",
         "revenue": "Chiffre d'affaires",
@@ -2038,7 +2052,7 @@
       "losses": {
         "month": "Mois",
         "aboutReport": "À propos des pertes",
-        "intro": "Stock mis au rebut, ajusté à la baisse, manquant à l'inventaire ou perdu en transit, par motif. Le stock retrouvé (excédent d'inventaire ou remis en stock) est affiché à part, et la perte nette correspond aux pertes moins le retrouvé. Les ventes, l'utilisation en prestation et les retours fournisseur ne sont pas des pertes.",
+        "intro": "Mises au rebut, manquants et ajustements par motif. Perte nette = perdu − retrouvé.",
         "loading": "Chargement des pertes",
         "notStarted": "Les pertes apparaissent une fois la valorisation lancée.",
         "lost": "Perdu",
@@ -2240,6 +2254,52 @@
           "done": "{quantity} en stock avec {reference}.",
           "sentForApproval": "{reference} a été envoyée pour approbation. Les unités restent retenues d'ici là.",
           "openOrder": "Ouvrir {reference}"
+        }
+      },
+      "activity": {
+        "correct": "Corriger",
+        "correctRow": "Corriger {item}",
+        "putBack": "Remettre {count, number} en stock",
+        "takeOut": "Retirer {count, number} du stock",
+        "takeOutBelowZero": "Retirer {count, number}, passer sous zéro",
+        "belowZeroConfirm": "J’ai compté le rayon. Enregistrer sous zéro et recompter plus tard.",
+        "correctedMeanwhile": "Ce mouvement a été entièrement corrigé pendant que le formulaire était ouvert. Vérifiez ses corrections avant d’enregistrer autre chose.",
+        "staffPlaceholder": "Une partie du nom ou de l’e-mail",
+        "looking": "Recherche dans les mouvements plus anciens",
+        "notYet": "Aucun résultat pour l’instant dans les mouvements récents.",
+        "keepLooking": "Continuer la recherche",
+        "reportsIntro": "Mouvements signalés en attente de vérification par le responsable.",
+        "openTransfer": "Ouvrir le transfert",
+        "openLots": "Ouvrir les lots",
+        "elsewhere": {
+          "count": "Pour corriger un comptage, recomptez l’article.",
+          "receipt": "Corrigez ceci sur la réception fournisseur.",
+          "transfer": "Un transfert envoyé ne peut pas être corrigé. S’il est encore en route, réceptionnez-le ou clôturez-le avec un manquant d’abord. Comptez ou ajustez ensuite l’article ici, ou renvoyez les unités par un nouveau transfert.",
+          "transferShort": "Un manquant de transfert ne peut pas être annulé. Si les unités réapparaissent, comptez ou ajustez l’article ici.",
+          "takenBack": "Ceci a été repris lors d’une remise. Si le stock est faux, comptez ou ajustez l’article ici.",
+          "appointment": "Corrigez ceci sur le rendez-vous.",
+          "sale": "Corrigez ceci par un retour sur le ticket de vente.",
+          "lots": "Corrigez ceci dans les lots de l’article.",
+          "correction": "Ceci est une correction. Pour modifier encore le stock, ajustez ou comptez l’article dans les stocks.",
+          "corrected": "Déjà entièrement corrigé."
+        }
+      },
+      "products": {
+        "more": "Plus",
+        "moreHint": "catégorie, TVA, unités, fourchette de prix, variantes",
+        "variantsHint": "Archivez les anciennes variantes pour garder leur historique.",
+        "archiveBody": "Masqué dans les nouvelles commandes ; les commandes ouvertes restent réceptionnables.",
+        "archiveHeld": "Certaines unités sont réservées à des clients.",
+        "archiveElsewhere": "Il peut rester du stock ou des commandes ouvertes dans une autre succursale, ou être en cours de transfert.",
+        "archiveDeliveryHeld": "Une livraison de cet article attend une décision dans une succursale.",
+        "archiveRequested": "Une demande d’achat pour cet article attend une approbation ou une commande.",
+        "archiveUnissued": "Une commande pas encore émise ou un transfert pas encore envoyé le contient.",
+        "archiveUnchecked": "L’historique est trop long à vérifier, nous demandons donc confirmation.",
+        "history": {
+          "stockUnit": "Unité de stock",
+          "purchasePack": "Conditionnement d’achat",
+          "rangedPrice": "Fourchette de prix",
+          "termsChanged": "conditions modifiées"
         }
       }
     },

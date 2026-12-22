@@ -355,7 +355,10 @@ describe("Stock UI components and workflow regressions", () => {
     const section = document.querySelector('[aria-label="Movements from same source"]');
     expect(section?.previousElementSibling?.contains(button("Correct movement"))).toBe(true);
     await act(async () => button("Correct movement").click());
-    await act(async () => button("Use all reversible units").click());
+    // The full quantity is already filled in, and the last button says what posting does.
+    expect(document.querySelector<HTMLInputElement>("#corr-qty")!.value).toBe("24");
+    expect(document.querySelector('button[type="submit"]')?.textContent).toBe("Take out 24, go below zero");
+    expect(document.body.textContent).toContain("I counted the shelf. Post below zero and recount later.");
     await act(async () => {
       setInputValue(document.querySelector<HTMLInputElement>("#corr-physical-count")!, "0");
       setInputValue(document.querySelector<HTMLInputElement>("#corr-reason")!, "Wrong opening count");
@@ -441,7 +444,7 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => button("Massage Oil")?.click());
     expect(document.querySelector('[aria-label="Status for 250 ml · OIL-250, row 1"]')).not.toBeNull();
     expect(document.querySelectorAll('button[aria-expanded="false"]')).not.toHaveLength(0);
-    expect(document.body.textContent).toContain("Archive saved variants to preserve their stock and purchase history.");
+    expect(document.body.textContent).toContain("Archive old variants to keep their history.");
     const name = document.querySelector<HTMLInputElement>("#prod-name");
     expect(name).not.toBeNull();
     await act(async () => { if (name) setInputValue(name, "Organic Massage Oil"); });

@@ -72,6 +72,14 @@ function countDb<T extends object>(db: T) {
             return res;
           };
         }
+        // Streams (filtered lists) read row by row.
+        if (prop === Symbol.asyncIterator) {
+          return () => {
+            stats.ranges++;
+            const rows = (value.call(target) as AsyncIterator<unknown>);
+            return { next: async () => { const step = await rows.next(); if (!step.done) record(step.value); return step; } };
+          };
+        }
         return value.bind(target);
       },
     });
@@ -262,7 +270,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           sourceKey: `sale:review:${i}`, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', createdAt: now - 900 + i,
         });
       }
-      return { hotBranchId, coldBranchId, supplierId, variantIds, countSessionId, reviewSessionId };
+      return { hotBranchId, coldBranchId, supplierId, variantIds, unstockedProductId: (await ctx.db.get(variantIds[1]))!.productId, hotProductId: (await ctx.db.get(variantIds[0]))!.productId, countSessionId, reviewSessionId };
     });
 
     const hotVariantId = setup.variantIds[0];
@@ -313,6 +321,19 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
             });
           }
         }
+        for (let i = 0; i < 40; i++) {
+          const orderId = await ctx.db.insert('purchaseOrders', {
+            branchId: setup.hotBranchId, reference: `PO-D-${batchTag}-${i}`, referenceCode: `D${batchTag}${i}`,
+            status: i % 2 ? 'awaiting_approval' : 'draft', phase: 'draft', supplierId: setup.supplierId, supplier: { name: 'Coastal Supply' },
+            issuedRevision: 0, revision: 1, lineCount: 1, openLineCount: 0, orderedUnits: 10, acceptedUnits: 0, dueUnits: 0, totalCost: 50_000,
+            createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com', createdAt: now + i, updatedAt: now + i,
+          });
+          await ctx.db.insert('purchaseOrderLines', {
+            orderId, branchId: setup.hotBranchId, variantId: hotVariantId,
+            item: { productName: 'Apex Hot Sunscreen', variantLabel: '50ml', sku: 'HOT-SKU-0001' },
+            ordered: 10, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, unitCost: 5000, open: false, sort: 0,
+          });
+        }
         for (let i = 0; i < movements; i++) {
           await ctx.db.insert('stockMovements', {
             branchId: setup.hotBranchId,
@@ -332,28 +353,41 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       });
     };
 
+    const probe = (ctx: Parameters<Parameters<typeof t.run>[0]>[0]) => {
+      const identity = {
+        issuer: 'test',
+        subject: 'buyer20',
+        tokenIdentifier: 'test|buyer20',
+        email: 'buyer20@example.com',
+        emailVerified: true,
+      };
+      return async (handler: RawHandler, args: Record<string, unknown>) => {
+        const { db, stats } = countDb(ctx.db);
+        const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
+        await handler._handler(wrapped, args);
+        const budget = readBudget(wrapped);
+        return { db: stats, budget: { documents: budget.documents, ranges: budget.ranges, bytes: budget.bytes } };
+      };
+    };
+
     const measureLists = async () =>
       t.run(async (ctx) => {
-        const identity = {
-          issuer: 'test',
-          subject: 'buyer20',
-          tokenIdentifier: 'test|buyer20',
-          email: 'buyer20@example.com',
-          emailVerified: true,
-        };
-        const runProbe = async (handler: RawHandler, args: Record<string, unknown>) => {
-          const { db, stats } = countDb(ctx.db);
-          const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
-          await handler._handler(wrapped, args);
-          const budget = readBudget(wrapped);
-          return { db: stats, budget: { documents: budget.documents, ranges: budget.ranges, bytes: budget.bytes } };
-        };
+        const runProbe = probe(ctx);
         const page = { numItems: 25, cursor: null };
         return {
           balances_default: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
           balances_recount: await runProbe(stockEndpoints.listBalances as unknown as RawHandler, { branchId: setup.hotBranchId, recountOnly: true, paginationOpts: page }),
           activity_hot: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, paginationOpts: page }),
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
+          activity_staff: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, actor: 'nobody', paginationOpts: page }),
+          activity_item_reason: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, variantId: hotVariantId, kind: 'write_off', reasonCode: 'damaged', paginationOpts: page }),
+          archive_impact: await runProbe(stockEndpoints.productArchiveImpact as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          archive_waiting: await runProbe(stockEndpoints.productArchiveWaiting as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          archive_unissued: await runProbe(stockEndpoints.productArchiveUnissued as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId }),
+          // The same checks for a product with stock at the branch, hundreds of orders and a pile of unsent drafts.
+          archive_impact_heavy: await runProbe(stockEndpoints.productArchiveImpact as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.hotProductId }),
+          archive_waiting_heavy: await runProbe(stockEndpoints.productArchiveWaiting as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.hotProductId }),
+          archive_unissued_heavy: await runProbe(stockEndpoints.productArchiveUnissued as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.hotProductId }),
           orders_open: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'phase', phase: 'open' }, paginationOpts: page }),
           orders_on_order: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'item', variantId: hotVariantId, openOnly: true }, paginationOpts: page }),
           count_lines: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, paginationOpts: page }),
@@ -372,6 +406,25 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
       });
+
+    // The most reads the draft check makes: as many unsent drafts as it takes, none with the product, so it reads them all.
+    const atCap = await t.run(async (ctx) => {
+      const drafts: Id<'purchaseOrders'>[] = [];
+      for (let i = 0; i < 12; i++) {
+        drafts.push(await ctx.db.insert('purchaseOrders', {
+          branchId: setup.hotBranchId, reference: `PO-CAP-${i}`, referenceCode: `CAP${i}`, status: 'draft', phase: 'draft',
+          supplierId: setup.supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 0, revision: 1, lineCount: 0, openLineCount: 0,
+          orderedUnits: 0, acceptedUnits: 0, dueUnits: 0, totalCost: 0, createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com',
+          createdAt: now + i, updatedAt: now + i,
+        }));
+      }
+      const read = await probe(ctx)(stockEndpoints.productArchiveUnissued as unknown as RawHandler, { branchId: setup.hotBranchId, productId: setup.unstockedProductId });
+      for (const orderId of drafts) await ctx.db.delete(orderId);
+      return read;
+    });
+    expect(atCap.db.ranges, 'archive_unissued at cap ranges').toBeGreaterThan(50);
+    expect(atCap.db.ranges, 'archive_unissued at cap ranges').toBeLessThanOrEqual(60);
+    expect(atCap.db.documents, 'archive_unissued at cap docs').toBeLessThanOrEqual(150);
 
     await addHistory('1x', 100, 500);
     const m1x = await measureLists();

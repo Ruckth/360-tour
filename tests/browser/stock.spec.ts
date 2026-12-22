@@ -117,11 +117,9 @@ test.describe("one real write per page", () => {
 
   test("Activity: a lead corrects this morning's wrong adjustment", async ({ page }) => {
     await open(page, "/admin/stock/activity");
-    await page.getByRole("button", { name: /^Lemongrass soy candle/ }).first().click();
-    await page.getByRole("button", { name: "Correct movement" }).click();
-    await page.getByRole("button", { name: "Use all reversible units" }).click();
+    await page.getByRole("button", { name: /^Correct Lemongrass soy candle/ }).first().click();
     await page.getByRole("button", { name: "Posted against wrong SKU" }).click();
-    await page.getByRole("button", { name: "Post correction" }).click();
+    await page.getByRole("button", { name: "Put back 5" }).click();
     await expect(page.getByRole("row").filter({ hasText: "Posted against wrong SKU" }).filter({ hasText: "RET-CND-LEM" })).toContainText("+5");
   });
 

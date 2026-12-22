@@ -1879,7 +1879,8 @@
           "belowZeroInfo": "Artikel, von denen mehr Einheiten verkauft oder verbraucht wurden als im Bestand erfasst. Sie übernehmen ihre Kosten von der nächsten Lieferung.",
           "aboutValue": "Zum Bestandswert",
           "aboutNeedsCost": "Zu Artikeln mit fehlenden Kosten",
-          "aboutBelowZero": "Zu Artikeln unter null"
+          "aboutBelowZero": "Zu Artikeln unter null",
+          "valueSoFar": "Bestandswert bisher"
         },
         "partial": {
           "title": "Die Summen sind unvollständig",
@@ -1916,7 +1917,7 @@
           }
         },
         "needsCost": {
-          "intro": "Einheiten mit geschätzten oder fehlenden Kosten und, beim gewichteten Durchschnitt, geschätzte Kosten, die bereits verbraucht oder zurückgegeben wurden, aber noch im Durchschnitt zählen. Tragen Sie ein, was sie gekostet haben; bereits verkaufte Einheiten behalten die Kosten, mit denen sie gegangen sind.",
+          "intro": "Tragen Sie ein, was diese Einheiten gekostet haben. Verkaufte Einheiten behalten ihre alten Kosten.",
           "loading": "Einzutragende Kosten werden geladen",
           "moreOnPage": "Auf dieser Seite gibt es nichts einzutragen. Laden Sie mehr, um weiterzusuchen.",
           "allDone": "Jede Einheit im Bestand hat Kosten.",
@@ -1941,7 +1942,9 @@
             "supplier_return": "Rückgabe an Lieferanten",
             "transfer_out": "Abgang durch Transfer",
             "transfer_in": "Zugang durch Transfer"
-          }
+          },
+          "aboutIntro": "Über fehlende Kosten",
+          "introInfo": "Einheiten mit geschätzten oder fehlenden Kosten. Beim gewichteten Durchschnitt auch geschätzte Kosten, die bereits verbraucht oder zurückgegeben wurden, aber noch im Durchschnitt zählen."
         },
         "sheet": {
           "title": "Kosten eintragen",
@@ -1976,7 +1979,18 @@
           "alreadyEntered": "Diese Kosten wurden bereits eingetragen. Die Liste wurde aktualisiert.",
           "saved": "Kosten für {quantity} von {item} eingetragen.",
           "reasonChips": "Schnellauswahl für den Grund",
-          "close": "Schließen"
+          "close": "Schließen",
+          "submitCost": "{cost} speichern",
+          "submitNext": "{cost} speichern und weiter",
+          "submitNextEmpty": "Speichern und weiter",
+          "loadingNext": "Nächster Artikel wird geladen…",
+          "skipped": "{count, plural, one {# Zeile übersprungen: Kosten bereits eingetragen.} other {# Zeilen übersprungen: Kosten bereits eingetragen.}}"
+        },
+        "figures": {
+          "incomplete": "Noch nicht vollständig",
+          "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt",
+          "loadFailed": "Laden fehlgeschlagen",
+          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut."
         }
       },
       "costQuality": {
@@ -1994,8 +2008,8 @@
         },
         "aboutReport": "Über die Margen",
         "toDate": "{date}, bis heute",
-        "intro": "Einzelhandelsverkäufe dieser Filiale: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
-        "introAll": "Einzelhandelsverkäufe aller Filialen, je Artikel zusammengezählt: an der Kasse verkaufte Produkte, keine Leistungen, Pakete oder Zimmerrechnungen. Der Umsatz gilt nach Rabatten und ohne MwSt. Rückgaben zählen im Monat, in dem sie erfolgt sind.",
+        "intro": "An der Kasse verkaufte Produkte, ohne MwSt., nach Rabatten und Rückgaben.",
+        "introAll": "An der Kasse verkaufte Produkte aller Filialen, ohne MwSt., nach Rabatten und Rückgaben.",
         "loading": "Margen werden geladen",
         "notStarted": "Margen erscheinen, sobald die Bewertung gestartet ist.",
         "revenue": "Umsatz",
@@ -2038,7 +2052,7 @@
       "losses": {
         "month": "Monat",
         "aboutReport": "Über die Verluste",
-        "intro": "Abgeschriebener, nach unten korrigierter, bei der Inventur fehlender oder im Transit verlorener Bestand, nach Grund. Gefundener Bestand (bei der Inventur mehr gezählt oder wieder hinzugefügt) steht getrennt; der Nettoverlust ist Verlust minus Fund. Verkäufe, Verbrauch für Leistungen und Rücksendungen an Lieferanten sind keine Verluste.",
+        "intro": "Abschreibungen, Fehlmengen und Korrekturen nach Grund. Nettoverlust = verloren − gefunden.",
         "loading": "Verluste werden geladen",
         "notStarted": "Verluste erscheinen, sobald die Bewertung gestartet ist.",
         "lost": "Verloren",
@@ -2240,6 +2254,52 @@
           "done": "{quantity} auf {reference} in den Bestand aufgenommen.",
           "sentForApproval": "{reference} wurde zur Genehmigung gesendet. Die Einheiten bleiben bis dahin zurückgehalten.",
           "openOrder": "{reference} öffnen"
+        }
+      },
+      "activity": {
+        "correct": "Korrigieren",
+        "correctRow": "{item} korrigieren",
+        "putBack": "{count, number} zurückbuchen",
+        "takeOut": "{count, number} ausbuchen",
+        "takeOutBelowZero": "{count, number} ausbuchen, Bestand unter null",
+        "belowZeroConfirm": "Ich habe das Regal gezählt. Unter null buchen und später nachzählen.",
+        "correctedMeanwhile": "Diese Buchung wurde vollständig korrigiert, während das Formular offen war. Prüfen Sie die Korrekturen, bevor Sie etwas anderes buchen.",
+        "staffPlaceholder": "Teil eines Namens oder einer E-Mail",
+        "looking": "Ältere Bewegungen werden durchsucht",
+        "notYet": "Noch keine Treffer in den neuesten Bewegungen.",
+        "keepLooking": "Weitersuchen",
+        "reportsIntro": "Gemeldete Bewegungen, die auf die Prüfung der Bestandsleitung warten.",
+        "openTransfer": "Umlagerung öffnen",
+        "openLots": "Chargen öffnen",
+        "elsewhere": {
+          "count": "Eine Zählung korrigieren Sie, indem Sie den Artikel neu zählen.",
+          "receipt": "Korrigieren Sie dies im Wareneingang.",
+          "transfer": "Eine versendete Umlagerung lässt sich nicht korrigieren. Ist sie noch unterwegs, zuerst empfangen oder mit Fehlmenge abschließen. Danach den Artikel hier zählen oder korrigieren, oder die Einheiten mit einer neuen Umlagerung zurücksenden.",
+          "transferShort": "Eine Fehlmenge aus einer Umlagerung lässt sich nicht zurücknehmen. Wenn die Einheiten auftauchen, zählen oder korrigieren Sie den Artikel hier.",
+          "takenBack": "Das wurde bei einer Übergabe zurückgenommen. Wenn der Bestand nicht stimmt, zählen oder korrigieren Sie den Artikel hier.",
+          "appointment": "Korrigieren Sie dies im Termin.",
+          "sale": "Korrigieren Sie dies mit einer Rückgabe auf dem Verkaufsbeleg.",
+          "lots": "Korrigieren Sie dies in den Chargen des Artikels.",
+          "correction": "Dies ist eine Korrektur. Für eine weitere Änderung den Artikel in der Bestandsübersicht anpassen oder zählen.",
+          "corrected": "Bereits vollständig korrigiert."
+        }
+      },
+      "products": {
+        "more": "Mehr",
+        "moreHint": "Kategorie, MwSt., Einheiten, Preisspanne, Varianten",
+        "variantsHint": "Alte Varianten archivieren, damit ihr Verlauf erhalten bleibt.",
+        "archiveBody": "Erscheint nicht mehr in neuen Bestellungen; offene Bestellungen können weiter angenommen werden.",
+        "archiveHeld": "Einige Einheiten sind für Kunden reserviert.",
+        "archiveElsewhere": "In einer anderen Filiale kann es noch Bestand oder offene Bestellungen geben, oder es ist zwischen Filialen unterwegs.",
+        "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
+        "archiveRequested": "Eine Bedarfsanforderung dafür wartet auf Freigabe oder Bestellung.",
+        "archiveUnissued": "Eine noch nicht ausgegebene Bestellung oder noch nicht gesendete Umlagerung enthält es.",
+        "archiveUnchecked": "Der Verlauf ist zu umfangreich, um ihn zu prüfen, daher fragen wir nach.",
+        "history": {
+          "stockUnit": "Bestandseinheit",
+          "purchasePack": "Einkaufsgebinde",
+          "rangedPrice": "Preisspanne",
+          "termsChanged": "Bedingungen geändert"
         }
       }
     },
