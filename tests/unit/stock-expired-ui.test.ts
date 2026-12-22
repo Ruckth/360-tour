@@ -92,16 +92,44 @@ describe("expired lots card", () => {
     expect(text()).toContain("Expired · 2 lots waiting for a check");
     expect(text()).toContain("Write them off, or fix the date if it was typed wrong.");
     expect(text()).toContain("Likely typed wrong");
-    expect(labelled("Expired lots")?.querySelector("table")).toBeTruthy();
+    expect(labelled("Expired lots")?.tagName).toBe("TABLE");
     expect(text()).not.toContain("฿");
     await click(button("Review 2 lots"));
     expect(onReview).toHaveBeenCalledOnce();
   });
 
-  it("gives a receiver the list without buttons", async () => {
+  it("gives a receiver the list, folded on a phone, and nothing to write off", async () => {
     await render(createElement(ExpiredLotsCard, { review: review([typo], false), onReview: vi.fn() }));
     expect(text()).toContain("A stock lead will write them off or fix the date.");
-    expect(document.querySelectorAll("button")).toHaveLength(0);
+    expect(button("Review")).toBeUndefined();
+    const phoneList = () => document.querySelector<HTMLElement>('ul[aria-label="Expired lots"]')!;
+    expect(phoneList().hidden).toBe(true);
+    await click(button("Show 1 lot"));
+    expect(phoneList().hidden).toBe(false);
+    expect(phoneList().textContent).toContain("After-sun aloe gel · 200 ml");
+    expect(phoneList().textContent).toContain("L-0412");
+    await click(button("Show less"));
+    expect(phoneList().hidden).toBe(true);
+  });
+
+  it("is one line on a phone for a lead: the count and Review, the lots being in the review", async () => {
+    await render(createElement(ExpiredLotsCard, { review: review([typo, sunscreen]), onReview: vi.fn() }));
+    expect(document.querySelector('ul[aria-label="Expired lots"]')).toBeNull();
+    for (const part of ["table", "p.text-muted-foreground"]) expect(document.querySelector(part)!.className).toContain("max-sm:hidden");
+    expect([...document.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Review 2 lots"]);
+  });
+
+  it("shows five rows of a long list, and the rest on request", async () => {
+    const lots = Array.from({ length: 9 }, (_, index) => lot({ lotId: `lot_${index}` as Id<"stockLots">, code: `L-${index}` }));
+    await render(createElement(ExpiredLotsCard, { review: review(lots), onReview: vi.fn() }));
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(5);
+    await click(button("+4 more"));
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(9);
+    await click(button("Show less"));
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(5);
+    await render(createElement(ExpiredLotsCard, { review: review(lots.slice(0, 5)), onReview: vi.fn() }));
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(button("+")).toBeUndefined();
   });
 
   it("keeps a zero tile when nothing has expired", async () => {
@@ -138,10 +166,12 @@ describe("expired lots review sheet", () => {
     expect(labelled("Found on the shelf, L-0412: 5")).toBeDefined();
     expect(text()).toContain("1 unit not found. It goes out as Lost, not Expired.");
     await click(button("Write off 2 lots · 8 units"));
-    expect(text()).toContain("Write off 8 units?");
+    expect(text()).toContain("Write off 8 units from 2 lots?");
     expect(text()).toContain("L-0412 looks typed wrong. Check the box before you write it off.");
     expect(text()).toContain("Made a mistake? A lead can undo a write-off from Activity.");
-    await click(button("Write off 8 units"));
+    // Nothing is posted before the button that says exactly what it posts.
+    expect(mock.writeOff).not.toHaveBeenCalled();
+    await click(button("Write off 8 units from 2 lots"));
     expect(mock.writeOff).toHaveBeenCalledWith(expect.objectContaining({
       branchId, lots: [
         { lotId: typo.lotId, expectedRevision: 3, free: 6, found: 5 },
@@ -152,6 +182,7 @@ describe("expired lots review sheet", () => {
     await open();
     expect(text()).toContain("2 lots written off · 8 units");
     expect(text()).toContain("Nothing else has expired at Main resort.");
+    expect(button("Undo")).toBeUndefined();
   });
 
   it("says when the expiry was before the lot arrived", async () => {
@@ -172,10 +203,12 @@ describe("expired lots review sheet", () => {
     expect((labelled("One more of L-0377") as HTMLButtonElement).disabled).toBe(true);
     expect(text()).toContain("Count only the 2 free units. Held and binned units stay in stock and are counted separately.");
     await click(button("Write off 1 lot · 2 units"));
-    await click(button("Write off 2 units"));
+    expect(text()).toContain("Stays in stock: Held 1 · In bins 1");
+    await click(button("Write off 2 units from 1 lot"));
     expect(mock.writeOff).toHaveBeenCalledWith(expect.objectContaining({ lots: [{ lotId: sunscreen.lotId, expectedRevision: 7, free: 2, found: 2 }] }));
     expect(text()).toContain("1 lot written off · 2 units");
     expect(text()).toContain("2 held or binned units stayed in stock.");
+    expect([...document.querySelectorAll('[role="status"] li')].map((item) => item.textContent)).toEqual(["Sunscreen SPF50 · 50 ml · L-0377 · Held 1 · In bins 1"]);
   });
 
   it("asks to tick a lot when none is ticked, and says when nothing can be written off", async () => {
@@ -219,7 +252,7 @@ describe("expired lots review sheet", () => {
     await click(button("Write off 1 lot"));
     await click(button("Write off 2 units"));
     expect(document.querySelector('p[role="alert"]')?.textContent).toBe("These units are held for orders or in bins. Release or move them first.");
-    expect(text()).toContain("Write off 2 units?");
+    expect(text()).toContain("Write off 2 units from 1 lot?");
     expect(text()).not.toContain("changed while you were looking");
   });
 
@@ -228,6 +261,15 @@ describe("expired lots review sheet", () => {
     mock.sheet = new Error("Server Error");
     await open();
     expect(document.querySelector('[data-testid="expired-lots-review"] [role="alert"]')?.textContent).toContain("Could not load the lot details.");
+  });
+
+  it("tells someone who can't write lots off who can, when a link opened it", async () => {
+    mock.review = review([typo], false);
+    mock.sheet = new Error("STOCK_FORBIDDEN");
+    await open();
+    expect(text()).toContain("A stock lead will write them off or fix the date.");
+    expect(text()).not.toContain("Could not load");
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
   });
 
   it("says when nothing has expired", async () => {

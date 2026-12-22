@@ -47,7 +47,7 @@ test.describe("the lead's review on a wide screen", () => {
     })]);
 
     await singha.getByRole("checkbox").check();
-    await expect(page.getByText("Send the checked lines back first, or untick them.")).toBeVisible();
+    await expect(page.getByText("Choose a reason for the selected lines, send them back, or untick them.")).toBeVisible();
     await page.getByRole("button", { name: "Send 1 line back for recount" }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByText("Send back for recount?")).toBeVisible();
@@ -66,6 +66,35 @@ test.describe("on a phone", () => {
     expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
   });
 
+  test("one tap gives both lines without a reason the same one", async ({ page }) => {
+    await open(page);
+    const panel = page.getByTestId("count-bulk-reasons");
+    await expect(panel).toContainText("One reason for all 2 lines without one");
+    expect(await smallTargets(page, '[data-testid="count-bulk-reasons"]'), "targets under 44 × 44 px").toEqual([]);
+    await panel.getByRole("button", { name: "Damaged / lost" }).tap();
+    await expect.poll(() => calls(page, "setCountReasons")).toEqual([expect.objectContaining({
+      entries: [expect.objectContaining({ reasonCode: "damaged", expectedRevision: 3 }), expect.objectContaining({ reasonCode: "damaged", expectedRevision: 3 })],
+    })]);
+    await expect(page.getByTestId("count-bulk-result")).toHaveText("Reason saved for 2 lines.");
+  });
+
+  test("selected lines get a reason from the bar, which leaves the page readable", async ({ page }) => {
+    await open(page);
+    await page.getByRole("checkbox", { name: "Select Singha 330 ml" }).check();
+    const bar = page.getByTestId("count-review-bar");
+    await expect(bar.getByRole("button")).toHaveText(["Choose a reason", "Send 1 line back for recount"]);
+    expect(await smallTargets(page, '[data-testid="count-review-bar"]'), "targets under 44 × 44 px").toEqual([]);
+    expect((await bar.boundingBox())!.height).toBeLessThan(200);
+    expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
+    await bar.getByRole("button", { name: "Choose a reason" }).tap();
+    const sheet = page.getByRole("dialog", { name: "One reason for 1 selected line" });
+    await sheet.getByRole("button", { name: "Used, not recorded" }).tap();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("checkbox", { name: "Select Singha 330 ml" })).not.toBeChecked();
+    // The focus goes to what happened, not to the top of the page.
+    await expect(page.getByTestId("count-bulk-result")).toBeFocused();
+  });
+
   test("a counter's recount shows only their lines, with 44 px targets and no system number", async ({ page }) => {
     await open(page, "&as=counter");
     await expect(page.getByRole("heading", { name: "Recount · Koh Samui" })).toBeVisible();
@@ -81,5 +110,44 @@ test.describe("on a phone", () => {
     await page.keyboard.type("44");
     await page.keyboard.press("Enter");
     await expect.poll(() => calls(page, "saveCounts")).toEqual([[expect.objectContaining({ quantity: 44 })]]);
+  });
+});
+
+/* The same review on the app's own server functions (stock-fixture.tsx): the owner's day has a count with 4 short lines and 1 over. */
+test.describe("a sent count on the real functions", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the waiting count is on top with one Review button; one reason for all 5, then approve", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=day");
+    await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
+    const card = page.getByTestId("count-card-approve");
+    await expect(card).toContainText("1 count waiting for your approval");
+    await expect(page.locator("main").getByRole("link", { name: "Review" })).toHaveCount(1);
+    expect((await card.boundingBox())!.y, "near the top of the page").toBeLessThan(400);
+    await card.getByRole("link", { name: "Review" }).tap();
+
+    const panel = page.getByTestId("count-bulk-reasons");
+    await expect(panel).toContainText("One reason for all 5 lines without one");
+    await expect(panel.locator('[aria-pressed="true"]')).toHaveCount(0);
+    const bar = page.getByTestId("count-review-bar");
+    await expect(bar.getByRole("button", { name: "Approve and adjust stock" })).toBeDisabled();
+    const order = () => page.locator("[data-line-label]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-line-label")));
+    const before = await order();
+    await panel.getByRole("group", { name: "All 5" }).getByRole("button", { name: "Entry error" }).tap();
+    await expect(page.getByTestId("count-bulk-result")).toHaveText("Reason saved for 5 lines.");
+    await expect(panel).toHaveCount(0);
+    expect(await order(), "rows stay where they are").toEqual(before);
+    expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
+
+    // One line can still differ.
+    const last = page.locator("[data-line-label]").last();
+    await last.getByRole("button", { name: "Other" }).tap();
+    await expect(last.getByRole("textbox")).toBeVisible();
+
+    await bar.getByRole("button", { name: "Approve and adjust stock" }).tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }).tap();
+    await expect(page.locator("main")).toContainText("Count posted", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
   });
 });

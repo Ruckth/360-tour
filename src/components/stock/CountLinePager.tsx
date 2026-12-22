@@ -1,7 +1,7 @@
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
@@ -15,14 +15,14 @@ export type CountLinePages = {
   key: string;
   results: CountLine[];
   status: "LoadingFirstPage" | "CanLoadMore" | "LoadingMore" | "Exhausted" | "Failed";
-  loadMore: (count: number) => void;
+  loadMore: () => void;
 };
 type Publish = (next: CountLinePages) => void;
 
 const NOTHING: CountLine[] = [];
 const noMore = () => {};
 const same = (a: CountLinePages | null, b: CountLinePages) =>
-  a !== null && a.key === b.key && a.status === b.status && a.loadMore === b.loadMore
+  a !== null && a.key === b.key && a.status === b.status
   && a.results.length === b.results.length && a.results.every((line, index) => line === b.results[index]);
 
 /** What `CountLinePager` loaded for the list named `key`; loading until it says otherwise. */
@@ -67,9 +67,11 @@ function Pager({ t, branchId, sessionId, status, listKey, rows, ahead, onPages }
     { branchId, sessionId, ...(status ? { status } : {}) },
     { initialNumItems: STOCK_PAGE_SIZE },
   );
-  const { results, loadMore } = lines;
-  useEffect(() => onPages({ key: listKey, results, status: lines.status, loadMore }), [onPages, listKey, results, lines.status, loadMore]);
-  const load = () => loadMore(STOCK_PAGE_SIZE);
+  const { results } = lines;
+  const latest = useRef(lines.loadMore);
+  useEffect(() => { latest.current = lines.loadMore; });
+  const load = useCallback(() => latest.current(STOCK_PAGE_SIZE), []);
+  useEffect(() => onPages({ key: listKey, results, status: lines.status, loadMore: load }), [onPages, listKey, results, lines.status, load]);
   const strip = useLoadAhead({ ready: ahead && lines.status === "CanLoadMore", loaded: results.length, rows, load });
   if (lines.status !== "CanLoadMore" && lines.status !== "LoadingMore") return null;
   return (

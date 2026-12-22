@@ -34,7 +34,6 @@ import { CountReviewView } from "./CountReviewView";
 import { RoundHeading, roundKind } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
 import { SendForReviewSheet } from "./SendForReviewSheet";
-import { STOCK_PAGE_SIZE } from "./stock-format";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
 
 type Filter = "all" | "pending" | "counted" | "different" | "recount";
@@ -208,7 +207,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   function nextBox(from: HTMLInputElement) {
     if (focusNextEntry(from) || !moreToCome) return;
     atEnd.current = { box: from, text: from.value };
-    if (lines.status === "CanLoadMore") lines.loadMore(STOCK_PAGE_SIZE);
+    if (lines.status === "CanLoadMore") lines.loadMore();
   }
   const labelOf = (lineId: Id<"stockCountLines">) => [...sticky, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 

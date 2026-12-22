@@ -6,45 +6,46 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
-import { staffDate, staffTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { CancelCountSheet } from "./CountSheetParts";
 
 /**
- * In-page cards on the Counts list, in place of a notification inbox: "waiting for your approval" for a lead who
- * may approve the open round, and "Recount with you" for a counter with lines sent back to them. A branch has at
- * most one open round, so each card reads one round.
+ * What the open round waits for from this person: an approval they may give, or lines sent back to them. A branch has
+ * at most one open round, so it is about one round.
  */
-export function CountListCards({ t, branchId, rounds, lead }: { t: CountCopy; branchId: Id<"branches">; rounds: CountRoundRow[]; lead: boolean }) {
-  const open = rounds.find((round) => isOpenState(round.state));
-  const round = open ? { branchId, sessionId: open._id } : null;
+export function useWaitingCount({ branchId, rounds, lead }: { branchId: Id<"branches"> | undefined; rounds: CountRoundRow[]; lead: boolean }) {
+  const open = branchId ? rounds.find((round) => isOpenState(round.state)) : undefined;
+  const round = branchId && open ? { branchId, sessionId: open._id } : null;
   const review = useQueryStatus(api.commerce.stockCount.countReview, round && lead && open?.state === "review" ? round : "skip");
   // The round's header counts the recount lines this person may count, however many lines the recount holds.
   const recount = useQueryStatus(api.commerce.stockCount.countSession, round && !lead && open?.state === "recount" ? round : "skip");
   if (!open) return null;
-  const href = `/admin/stock/counts/${open._id}` as const;
-  const scope = countScopeText(t, open);
+  if (review.status === "success" && review.data.permissions.canApprove) return { kind: "approve" as const, round: open };
   const mine = recount.status === "success" ? recount.data.recountForYou?.lines ?? 0 : 0;
-  return (
-    <>
-      {review.status === "success" && review.data.permissions.canApprove ? (
-        <ListCard
-          testId="count-card-approve" icon={<ClipboardCheck aria-hidden className="size-5" />}
-          title={t("cards.approveTitle", { count: 1 })}
-          body={t("cards.approve", { kind: scope, time: open.submittedAt ? staffTime(open.submittedAt) : "" })}
-          action={<ButtonLink href={href} className="min-h-11">{t("cards.review")}</ButtonLink>}
-        />
-      ) : null}
-      {mine > 0 ? (
-        <ListCard
-          testId="count-card-recount" icon={<RotateCcw aria-hidden className="size-5" />}
-          title={t("cards.recountTitle")}
-          body={t("cards.recount", { kind: scope, count: mine })}
-          action={<ButtonLink href={href} className="min-h-11">{t("cards.recountOpen")}</ButtonLink>}
-        />
-      ) : null}
-    </>
+  return mine > 0 ? { kind: "recount" as const, round: open, mine } : null;
+}
+
+/** The card on top of the Counts list for a count that waits for this person, in place of a notification inbox. */
+export function CountWaitingCard({ t, waiting }: { t: CountCopy; waiting: NonNullable<ReturnType<typeof useWaitingCount>> }) {
+  const { round } = waiting;
+  const href = `/admin/stock/counts/${round._id}` as const;
+  const scope = countScopeText(t, round);
+  return waiting.kind === "approve" ? (
+    <ListCard
+      testId="count-card-approve" icon={<ClipboardCheck aria-hidden className="size-5" />}
+      title={t("cards.approveTitle", { count: 1 })}
+      body={t("cards.approve", { kind: scope, time: round.submittedAt ? staffDateTime(round.submittedAt) : "" })}
+      action={<ButtonLink href={href} className="min-h-11">{t("cards.review")}</ButtonLink>}
+    />
+  ) : (
+    <ListCard
+      testId="count-card-recount" icon={<RotateCcw aria-hidden className="size-5" />}
+      title={t("cards.recountTitle")}
+      body={t("cards.recount", { kind: scope, count: waiting.mine })}
+      action={<ButtonLink href={href} className="min-h-11">{t("cards.recountOpen")}</ButtonLink>}
+    />
   );
 }
 

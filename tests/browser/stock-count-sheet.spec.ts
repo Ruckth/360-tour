@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { STOCKTAKE_ITEMS } from "../support/stock-catalogue";
 
 /*
  * Stock › Counts: the phone count sheet at 380 px. Every target 44 × 44 px, no sideways scroll, a total
@@ -56,6 +57,101 @@ test("saves a total typed on the keyboard; Enter moves to the next box", async (
   expect((await saves(page))[1]).toMatchObject({ lineId: "fxline-oil", quantity: 0 });
   await expect(page.getByTestId("count-progress")).toHaveText("2 of 5 counted · 40%");
   await expect(robe).toHaveValue("12");
+});
+
+test("Next sits above the phone's keyboard and moves on with it open", async ({ page }) => {
+  // Chromium has no on-screen keyboard: the visual viewport says one covers the lowest 300 px, as a phone's does.
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1, width: 380, height: 480 });
+    Object.defineProperty(window, "visualViewport", { value: viewport });
+  });
+  await open(page);
+  const robe = page.getByRole("textbox", { name: "Count of Spa robe · White / M" });
+  const oil = page.getByRole("textbox", { name: "Count of Lemongrass massage oil 250 ml" });
+  const toner = page.getByRole("textbox", { name: "Count of Rose water toner 100 ml" });
+  const bar = page.getByTestId("count-next-bar");
+  await expect(bar).toHaveCount(0);
+  await robe.tap();
+  await page.keyboard.type("12");
+  await expect(bar).toBeVisible();
+  const place = (await bar.boundingBox())!;
+  expect(Math.round(place.y + place.height), "its foot is on the keyboard").toBe(480);
+  expect(await smallTargets(page, '[data-testid="count-next-bar"]')).toEqual([]);
+
+  await bar.getByRole("button", { name: "Next" }).tap();
+  await expect(oil).toBeFocused();
+  await expect.poll(() => saves(page)).toEqual([expect.objectContaining({ lineId: "fxline-robe", quantity: 12 })]);
+  await bar.getByRole("button", { name: "Next" }).tap();
+  // The serum is counted lot by lot on its own screen, so the next box is the toner's.
+  await expect(toner).toBeFocused();
+  const box = (await toner.boundingBox())!;
+  expect(box.y + box.height, "the box is clear of the bar").toBeLessThanOrEqual(place.y);
+  await bar.getByRole("button", { name: "Done" }).tap();
+  await expect(toner).not.toBeFocused();
+  await expect(bar).toHaveCount(0);
+
+  // The lot screen is a dialog with a bar of its own: a tap on it doesn't close the screen.
+  await page.getByRole("button", { name: /Vitamin C serum 30 ml/ }).tap();
+  await page.getByRole("textbox", { name: "Count of Vitamin C serum 30 ml · L-0412" }).tap();
+  await expect(bar).toHaveCount(1);
+  await bar.getByRole("button", { name: "Next" }).tap();
+  await expect(page.getByRole("textbox", { name: "Count of Vitamin C serum 30 ml · L-0440" })).toBeFocused();
+  await expect(page.getByTestId("count-lots")).toBeVisible();
+});
+
+/* 100 items on the app's own server functions, paged 25 at a time as Convex does (stock-fixture.tsx). */
+test("a whole stocktake: 100 counts typed with Enter, no Load more, one reason, approved by the owner", async ({ page }) => {
+  test.setTimeout(150_000);
+  const shelf = new Map(STOCKTAKE_ITEMS.map((item) => [`Count of ${item.product} · ${item.label}`, item.open!]));
+  await page.goto("/tests/browser/stock.html?path=/admin/stock/counts&as=lead&scenario=stocktake");
+  await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
+  let taps = 0;
+  const tap = async (target: ReturnType<Page["getByRole"]>) => { await target.tap(); taps += 1; };
+  await tap(page.getByRole("button", { name: "Start a count" }).first());
+  await tap(page.getByRole("button", { name: "Start count", exact: true }));
+  await expect(page.getByText("0 of 100 counted")).toBeVisible();
+
+  const boxes = page.locator("input[data-count-entry]");
+  await expect(boxes.first()).toBeVisible();
+  const active = () => page.evaluate(() => {
+    const box = document.activeElement as HTMLInputElement;
+    return { label: box.getAttribute("aria-label") ?? "", top: box.getBoundingClientRect().top + window.scrollY, loaded: document.querySelectorAll("input[data-count-entry]").length };
+  });
+  await tap(boxes.first());
+  const counted = new Set<string>();
+  let pagesArrived = 0;
+  for (let index = 0; index < 100; index += 1) {
+    // The next box takes the focus on Enter, or as soon as its page has arrived.
+    await expect.poll(async () => counted.has((await active()).label)).toBe(false);
+    const { label, loaded, top } = await active();
+    const onShelf = shelf.get(label);
+    expect(onShelf, label).toBeDefined();
+    await page.keyboard.type(String(index < 5 ? onShelf! - 1 : onShelf!));
+    const now = await active();
+    expect(now.label, "the box keeps the focus while items arrive").toBe(label);
+    if (now.loaded > loaded) {
+      pagesArrived += 1;
+      expect(now.top, "and stays where it is").toBeCloseTo(top, 0);
+    }
+    counted.add(label);
+    await page.keyboard.press("Enter");
+  }
+  expect(counted.size).toBe(100);
+  test.info().annotations.push({ type: "pages that arrived while typing", description: String(pagesArrived) });
+  await expect(page.getByTestId("count-progress")).toHaveText("100 of 100 counted · 100%", { timeout: 20_000 });
+  await tap(page.getByRole("button", { name: "Review and send" }));
+  await tap(page.getByRole("dialog").getByRole("button", { name: "Send for review" }));
+  await expect(page.getByText(/^Sent for review/).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.evaluate(() => (window as unknown as { stockFixture: { as: (person: string, href: string) => void } }).stockFixture.as("owner", "/admin/stock/counts"));
+  await page.locator("[data-signed-in=owner]").waitFor();
+  await tap(page.getByTestId("count-card-approve").getByRole("link", { name: "Review" }));
+  await expect(page.getByTestId("count-bulk-reasons")).toContainText("One reason for all 5 lines without one");
+  await tap(page.getByTestId("count-bulk-reasons").getByRole("button", { name: "Damaged / lost" }));
+  await tap(page.getByTestId("count-review-bar").getByRole("button", { name: "Approve and adjust stock" }));
+  await tap(page.getByRole("dialog").getByRole("button", { name: "Approve and adjust stock" }));
+  await expect(page.locator("main")).toContainText("5 lines adjusted · 95 matched.", { timeout: 20_000 });
+  expect(taps, "taps from the Counts page, the first box included").toBe(9);
 });
 
 test("a blind round shows no system number or All lots match", async ({ page }) => {

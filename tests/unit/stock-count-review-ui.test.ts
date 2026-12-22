@@ -829,7 +829,12 @@ describe("Counts list cards", () => {
     await render(createElement(StockCountsView));
     const card = document.querySelector('[data-testid="count-card-approve"]')!;
     expect(card.textContent).toContain("1 count waiting for your approval");
-    expect(card.querySelector(`a[href="/admin/stock/counts/${sessionId}"]`)).not.toBeNull();
+    // On top, once, with one button: no row or reminder about the same round under it.
+    expect([...document.querySelectorAll(`a[href="/admin/stock/counts/${sessionId}"]`)].map((item) => item.textContent)).toEqual(["Review"]);
+    expect(card.contains(document.querySelector(`a[href="/admin/stock/counts/${sessionId}"]`))).toBe(true);
+    expect(document.querySelector('[data-testid="stock-counts"]')!.children[1]).toBe(card);
+    expect(document.querySelector('[data-testid="count-card-stale"]')).toBeNull();
+    expect(text()).not.toContain("Open count");
   });
 
   it("says nothing to a lead who can't approve it", async () => {
@@ -837,6 +842,7 @@ describe("Counts list cards", () => {
     query(count.countReview, () => review({ approval: { status: "anotherLead", selfApproval: true, counted: { lines: 3, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: true, canSetReasons: true, canApprove: false, canRetryPosting: false } }));
     await render(createElement(StockCountsView));
     expect(document.querySelector('[data-testid="count-card-approve"]')).toBeNull();
+    expect(text()).toContain("Open count");
   });
 
   it("tells a counter a recount is with them, and not one sent to someone else", async () => {

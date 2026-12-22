@@ -138,6 +138,25 @@ it('needs a reason on every changed line, by direction, and a note for Other', a
   expect(movements.map(row => [row.delta, row.reasonCode, row.reason ?? null]).sort()).toEqual([[-3, 'unrecorded_use', null], [2, 'other', 'Box behind the shelf']]);
 });
 
+it('takes a call of reasons whole or not at all, up to 50, so a lead can halve one a changed line refused', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.candle] } });
+  await f.countAs(sessionId, { Robe: 7, Candle: 1 });
+  await f.send(sessionId);
+  const [first, second] = await f.reviewLines(sessionId);
+  const entry = (row: typeof first, reasonCode = 'entry_error') => ({ lineId: row._id, reasonCode, expectedRevision: row.revision });
+  const reasons = (entries: ReturnType<typeof entry>[]) => f.lead.mutation(count.setCountReasons, { branchId: f.branchId, sessionId, entries });
+  const stored = async () => (await f.reviewLines(sessionId)).map(row => row.reasonCode ?? null).sort();
+  // The owner answered the second line meanwhile: nothing of the call goes in, and their answer stays.
+  await f.owner.mutation(count.setCountReasons, { branchId: f.branchId, sessionId, entries: [{ ...entry(second, 'other'), note: 'Checked with Nok' }] });
+  await expect(reasons([entry(first), entry(second)])).rejects.toMatchObject(refusal('STALE_COUNT'));
+  expect(await stored()).toEqual(['other', null].sort());
+  await reasons([entry(first)]);
+  expect(await stored()).toEqual(['entry_error', 'other']);
+  await expect(f.review(sessionId)).resolves.toMatchObject({ totals: { changed: 2, missingReasons: 0 } });
+  await expect(reasons(Array.from({ length: 51 }, () => entry(first)))).rejects.toMatchObject(refusal('INVALID_COUNT_ENTRIES'));
+});
+
 it('flags the over-rule line by the rule copied when the round started', async () => {
   const f = await fixture();
   const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] }, blind: false });
