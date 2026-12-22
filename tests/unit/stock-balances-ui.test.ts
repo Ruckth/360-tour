@@ -1212,7 +1212,9 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(document.body.textContent).toContain("so it may have posted");
 
     await scanInto(id);
-    expect(onIgnored).toHaveBeenCalledTimes(1);
+    // The sheet says it itself, so the page behind is not asked to.
+    expect(document.querySelector('[data-testid="sheet-scan-note"]')!.textContent).toContain("Close this window before scanning.");
+    expect(onIgnored).not.toHaveBeenCalled();
     expect(field(id).value).toBe(typed);
     expect(document.body.textContent).toContain("so it may have posted");
     await submitForm();
@@ -1239,6 +1241,100 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     await submitForm();
     expect(postOp.mock.calls[1][0]).toEqual(postOp.mock.calls[0][0]);
     expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ operationId: "op_1", quantity: 1 }));
+  });
+
+  // A scanner that stops long enough inside a code leaves its first digits looking like typing.
+  describe("a long stop inside a code, on every sheet with a box", () => {
+    const whole = "8850000000017";
+    const items = flagged(3);
+    let known = true;
+    beforeEach(() => {
+      mockConvex.query.mockImplementation((name, args) => {
+        if (name === "commerce/stockScan:find") {
+          return known && (args as { code: string }).code === whole ? [{ variantId: "flag_1", productName: "Flag 1", label: "Each" }] : [];
+        }
+        if (name === "commerce/stock:access") return { canManageProducts: true };
+        return preview(args);
+      });
+      known = true;
+    });
+
+    const active = () => (document.activeElement instanceof HTMLInputElement ? document.activeElement : null);
+    async function press(key: string, gap: number) {
+      const target = active() ?? document.body;
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (scanClock += gap) });
+      await act(async () => {
+        target.dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1 && target instanceof HTMLInputElement) setInputValue(target, target.value + key);
+      });
+    }
+    /** `before` digits of the code into the box, a stop, then the rest and Enter. */
+    async function stalled(id: string, before: number, stall: number) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => field(id).focus());
+      for (const key of whole.slice(0, before)) await press(key, 10);
+      await act(async () => { vi.advanceTimersByTime(stall); });
+      scanClock += stall;
+      for (const key of [...whole.slice(before), "Enter"]) await press(key, 10);
+      for (let turn = 0; turn < 3; turn += 1) {
+        for (let i = 0; i < 6; i += 1) await act(async () => {});
+        await act(async () => { vi.advanceTimersByTime(2000); });
+      }
+      vi.useRealTimers();
+    }
+    const behind = (node: ReactNode) => act(async () => root.render(wrap(createElement(ScanPage, { onIgnored: () => {} }, node))));
+    const sheets = {
+      "the Balances count": { id: "count-qty-flag_0", name: "Flag 0 · 120 mL", open: () => behind(createElement(StockCountSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn() })) },
+      "Opening stock": { id: "opening-qty", name: "Flag 0 · 120 mL", open: () => behind(createElement(OpeningStockSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items: items.slice(0, 1), onClose: vi.fn(), onSuccess: vi.fn() })) },
+      "Add or remove": { id: "adjust-qty", name: "Flag 0 · 120 mL", open: () => behind(createElement(StockAdjustSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: items[0], direction: "add", onClose: vi.fn(), onSuccess: vi.fn() })) },
+    };
+
+    it.each(Object.entries(sheets))("leaves %s as it was, and says to close the window first", async (_, sheet) => {
+      await sheet.open();
+      const initial = field(sheet.id).value;
+      for (const [before, stall] of [[1, 500], [1, 1200], [5, 1200]]) {
+        await stalled(sheet.id, before, stall);
+        expect(field(sheet.id).value, `${before} digits, ${stall} ms`).toBe(initial);
+        expect(document.querySelector('[data-testid="sheet-scan-note"]')!.textContent).toContain("Close this window before scanning.");
+      }
+    });
+
+    it.each(Object.entries(sheets))("names the box in %s when no item matches, and clears it on a tap", async (_, sheet) => {
+      known = false;
+      await sheet.open();
+      const initial = field(sheet.id).value;
+      await stalled(sheet.id, 1, 1200);
+      expect(field(sheet.id).value).toBe(`${initial}8`);
+      expect(document.querySelector('[data-testid="sheet-scan-note"]')!.textContent).toContain(`No item has this code. Check ${sheet.name}: it now says ${initial}8.`);
+      await act(async () => button(initial ? `Put back ${initial}` : "Clear it")!.click());
+      expect(field(sheet.id).value).toBe(initial);
+    });
+
+    it("leaves Count mode's box as it was and goes to the item, showing no expected number", async () => {
+      const counted = items.map((item) => ({ ...item, onHand: 4731 }));
+      await act(async () => root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items: counted, liveItems: counted, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))));
+      await stalled("count-mode-input", 1, 1200);
+      expect(document.body.textContent).toContain("Flag 1");
+      expect(field("count-mode-input").value).toBe("");
+      await act(async () => button("Back")!.click());
+      expect(field("count-mode-input").value).toBe("");
+      expect(document.body.innerHTML).not.toContain("4731");
+    });
+
+    it("names the item in Count mode when no item matches, and offers no new barcode", async () => {
+      known = false;
+      await act(async () => root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))));
+      await stalled("count-mode-input", 1, 1200);
+      expect(document.body.textContent).toContain("Check Flag 0 · 120 mL: it now says 8.");
+      expect(button("Add this barcode to an item")).toBeUndefined();
+      await act(async () => button("Clear it")!.click());
+      expect(field("count-mode-input").value).toBe("");
+    });
   });
 
   it("keeps Count mode's expected number hidden until an item is left, and resends an unanswered post", async () => {

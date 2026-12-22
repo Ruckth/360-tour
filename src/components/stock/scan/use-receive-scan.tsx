@@ -11,12 +11,13 @@ import { NoBarcodeMatch } from "./NoBarcodeMatch";
 import { ScanFindField } from "./ScanFindField";
 import { useLatest } from "./use-latest";
 import { useScanParticipant } from "./scan-run";
-import { useScanTarget } from "./use-scan-target";
+import { useScanTarget, type ScanDoubt } from "./use-scan-target";
 
 type Match = FunctionReturnType<typeof api.commerce.stockScan.find>[number];
 type Order = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type Note = { code: string } & (
-  | { kind: "none" } | { kind: "failed" } | { kind: "full" }
+  | { kind: "none"; doubt?: ScanDoubt } | { kind: "failed" } | { kind: "full" }
+  | { kind: "text"; field: string; undo: () => void }
   | { kind: "choose"; matches: Match[] }
   | { kind: "notOnOrder" | "chooseOrder" | "noOpenOrder"; match: Match }
 );
@@ -48,7 +49,7 @@ export function useReceiveScan(sheet: {
   const convex = useConvex();
   const lookups = useLatest();
   // Codes still to look up. They go one at a time, so each sees the sheet the one before it left.
-  const [queue, setQueue] = useState<readonly { code: string }[]>([]);
+  const [queue, setQueue] = useState<readonly { code: string; doubt?: ScanDoubt }[]>([]);
   const working = useRef<{ code: string } | null>(null);
   // One for each code of a quick run of scans that needs the person.
   const [notes, setNotes] = useState<readonly Note[]>([]);
@@ -96,21 +97,21 @@ export function useReceiveScan(sheet: {
     setWanted({ ...want, in: "direct" });
   }
 
-  async function lookUp(code: string) {
+  async function lookUp(code: string, doubt?: ScanDoubt) {
     const answer = await lookups.run(() => convex.query(api.commerce.stockScan.find, { branchId, code }));
     if (!answer) return;
     if ("error" in answer) return addNote({ code, kind: "failed" });
-    if (!answer.value.length) return addNote({ code, kind: "none" });
+    if (!answer.value.length) return addNote({ code, kind: "none", doubt });
     if (answer.value.length > 1) return addNote({ code, kind: "choose", matches: answer.value });
     await take(answer.value[0], code);
   }
 
-  function enqueue(code: string) {
+  function enqueue(code: string, doubt?: ScanDoubt) {
     if (sheet.saving) return;
     // A code on its own starts clean; one that follows another keeps what the other has to say.
     if (!queue.length) setNotes([]);
     setSaid("");
-    setQueue((current) => [...current, { code }]);
+    setQueue((current) => [...current, { code, doubt }]);
   }
 
   // After the render, so the next code sees what the last one put on the sheet.
@@ -118,17 +119,24 @@ export function useReceiveScan(sheet: {
     const turn = queue[0];
     if (!turn || working.current === turn) return;
     working.current = turn;
-    void lookUp(turn.code).finally(() => setQueue((current) => current.filter((other) => other !== turn)));
+    void lookUp(turn.code, turn.doubt).finally(() => setQueue((current) => current.filter((other) => other !== turn)));
   });
 
   const scan = useScanTarget({
-    onScan: (code) => {
+    onScan: (code, { doubt }) => {
       // What is typed next must not go into the box the scan left.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      enqueue(code);
+      enqueue(code, doubt);
     },
+    known: async (code) => (await convex.query(api.commerce.stockScan.find, { branchId, code })).length > 0,
+    onTextScan: (code, { field, undo }) => addNote({ code, kind: "text", field, undo }),
   });
-  useScanParticipant((_, into) => (into === "text" ? undefined : sheet.mark()));
+  useScanParticipant((_, into) => {
+    if (into === "text") return;
+    const restore = sheet.mark();
+    // Late, other lines may have been typed since: only the box itself is put back then, by the listener.
+    return (late) => { if (!late) restore(); };
+  });
 
   useEffect(() => {
     if (!wanted || (wanted.in === "order" ? "po" : "direct") !== mode) return;
@@ -174,7 +182,15 @@ export function useReceiveScan(sheet: {
         <div ref={answered} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm [overflow-wrap:anywhere]" data-testid="receive-scan-note">
           {notes.map((note, index) => (
             <div key={`${index}:${note.code}`} className="grid gap-2">
-              {note.kind === "none" ? <NoBarcodeMatch branchId={branchId} code={note.code} onAdded={() => { removeNote(note); enqueue(note.code); }} />
+              {note.kind === "none" ? <NoBarcodeMatch branchId={branchId} code={note.code} doubt={note.doubt} onAdded={() => { removeNote(note); enqueue(note.code); }} />
+                : note.kind === "text" ? (
+                  <>
+                    <p>{t("intoText", { field: note.field })}</p>
+                    <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { note.undo(); removeNote(note); enqueue(note.code); }}>
+                      {t("findInstead")}
+                    </Button>
+                  </>
+                )
                 : note.kind === "failed" ? <p className="text-destructive">{t("lookupFailed")}</p>
                 : note.kind === "full" ? <p>{t("full")}</p>
                 : note.kind === "choose" ? (

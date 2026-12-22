@@ -2,7 +2,7 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, useState, type FormEvent, type KeyboardEvent, useRef } from "react";
 import { useTranslations } from "use-intl";
 import {
   Callout,
@@ -37,6 +37,7 @@ import {
   STOCK_MAX_LINES,
 } from "./stock-format";
 import { useScanParticipant } from "./scan/scan-run";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
@@ -115,9 +116,11 @@ export function OpeningStockSheet({
   const [error, setError] = useState("");
   const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-open"));
   // A barcode scanned into the sheet isn't a change to the entry: its attempt stands.
+  const posts = useRef(0);
   useScanParticipant(() => {
     const key = operationKey;
-    return () => setOperationKey(key);
+    const sent = posts.current;
+    return () => { if (posts.current === sent) setOperationKey(key); };
   });
 
   const dirty =
@@ -336,6 +339,7 @@ export function OpeningStockSheet({
           </DialogHeader>
 
           <form noValidate onSubmit={handleSubmit} className="grid gap-4">
+            <SheetScanCheck branchId={branchId} />
             {singleIneligible && singleLive ? (
               <Callout
                 tone="warning"
@@ -374,6 +378,7 @@ export function OpeningStockSheet({
                 <Label htmlFor="opening-qty">Opening quantity</Label>
                 <NumberField
                   id="opening-qty"
+                  data-scan-name={`${singleItem.productName} · ${singleItem.label}`}
                   value={singleDraft.qtyText}
                   disabled={singleIneligible}
                   aria-invalid={singleErr.qty ? true : undefined}
@@ -502,6 +507,7 @@ export function OpeningStockSheet({
           </span>
         }
       >
+        <SheetScanCheck branchId={branchId} />
         {ineligibleItems.length > 0 ? (
           <Callout
             tone="warning"
@@ -638,6 +644,7 @@ export function OpeningStockSheet({
                       <Label htmlFor={`opening-qty-${row.variantId}`} className="mb-1 block text-xs sm:hidden">Opening qty</Label>
                       <NumberField
                         id={`opening-qty-${row.variantId}`}
+                        data-scan-name={`${row.productName} · ${row.label}`}
                         aria-label={`Opening quantity for ${row.productName} ${row.label}`}
                         value={draft.qtyText}
                         disabled={isIneligible}

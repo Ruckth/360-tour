@@ -43,7 +43,9 @@ function Sheet() {
     addLine: (row) => setLines((current) => [...current, row.variantId]),
   });
   return createElement("form", null, scan.marker, scan.field,
-    ...lines.map((id) => createElement("input", { key: id, id: `direct-line-qty-${id}`, defaultValue: "" })));
+    createElement("input", { id: "recv-del-ref", "aria-label": "Delivery reference", defaultValue: "" }),
+    createElement("input", { id: "po-acc-1", inputMode: "numeric", "data-scan-name": "Coconut water", defaultValue: "" }),
+    ...lines.map((id) => createElement("input", { key: id, id: `direct-line-qty-${id}`, inputMode: "numeric", defaultValue: "" })));
 }
 
 /** Enter in the sheet's find box, which looks the code up as a scan does. */
@@ -96,5 +98,83 @@ describe("scans faster than the server", () => {
     await find("111111");
     await answerAll({ "222222": "towel", "111111": "soap" });
     expect(note()).toBe("");
+  });
+});
+
+/** A scanner typing into whatever has the focus, each key with its own time. */
+let clock = 10_000;
+async function press(key: string, gap: number) {
+  const target = (document.activeElement ?? document.body) as HTMLInputElement;
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  Object.defineProperty(event, "timeStamp", { value: (clock += gap) });
+  await act(async () => {
+    target.dispatchEvent(event);
+    if (!event.defaultPrevented && key.length === 1 && target instanceof HTMLInputElement) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(target, target.value + key);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+}
+const byId = (id: string) => document.getElementById(id) as HTMLInputElement;
+const button = (name: string) => [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
+
+describe("a long stop inside a code", () => {
+  const whole = "8850000000017";
+  async function stalled(before: number, stall: number) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => byId("po-acc-1").focus());
+    for (const key of whole.slice(0, before)) await press(key, 10);
+    await act(async () => { vi.advanceTimersByTime(stall); });
+    clock += stall;
+    for (const key of [...whole.slice(before), "Enter"]) await press(key, 10);
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    vi.useRealTimers();
+  }
+
+  it("leaves the quantity box empty and adds the item", async () => {
+    for (const [before, stall] of [[1, 500], [1, 1200], [5, 1200]]) {
+      await stalled(before, stall);
+      await answerAll({ [whole]: "soap" });
+      expect(byId("po-acc-1").value, `${before} digits, ${stall} ms`).toBe("");
+      expect(boxes()).toEqual(["direct-line-qty-soap"]);
+    }
+  });
+
+  it("names the box where nothing matches, offers no new barcode, and clears it on a tap", async () => {
+    await stalled(1, 1200);
+    await answerAll({});
+    expect(note()).toBe("No item has this code. Check Coconut water: it now says 8.Clear it");
+    await act(async () => button("Clear it").click());
+    expect(byId("po-acc-1").value).toBe("");
+  });
+});
+
+// A lot code or a delivery reference may be scanned on purpose: the text stays, and it is never silent.
+describe("a whole code scanned into a text field", () => {
+  async function scanInto(code: string) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => byId("recv-del-ref").focus());
+    for (const key of [...code, "Enter"]) await press(key, 10);
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    vi.useRealTimers();
+  }
+
+  it("says where it went and finds the item when asked, taking the code out again", async () => {
+    await scanInto("8850000000017");
+    expect(byId("recv-del-ref").value).toBe("8850000000017");
+    expect(note()).toBe("Scanned into Delivery reference.Find the item instead");
+    await act(async () => button("Find the item instead").click());
+    expect(byId("recv-del-ref").value).toBe("");
+    await answerAll({ "8850000000017": "soap" });
+    expect(boxes()).toEqual(["direct-line-qty-soap"]);
+  });
+
+  it("says so for a known item whose code is not a printed number, and nothing for other words", async () => {
+    await scanInto("SPA-ALOE-120");
+    await answerAll({ "SPA-ALOE-120": "soap" });
+    expect(note()).toContain("Scanned into Delivery reference.");
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(byId("recv-del-ref"), ""); });
+    await scanInto("9999999");
+    expect(byId("recv-del-ref").value).toBe("9999999");
   });
 });

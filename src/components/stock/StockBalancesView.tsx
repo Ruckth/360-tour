@@ -61,7 +61,7 @@ import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
-import { useScanTarget } from "./scan/use-scan-target";
+import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 
@@ -199,10 +199,10 @@ export function StockBalancesView() {
   const convex = useConvex();
   const lookups = useLatest();
   /** The last scan here. `matches`: how many items the code is, null while looking. */
-  const [lastScan, setLastScan] = useState<{ branchId: Id<"branches">; code: string; matches: number | "failed" | null } | null>(null);
+  const [lastScan, setLastScan] = useState<{ branchId: Id<"branches">; code: string; matches: number | "failed" | null; doubt?: ScanDoubt } | null>(null);
 
   /** A scan filters the list to its item and, when it is just one that can be counted here, opens that count. */
-  function scanned(code: string) {
+  function scanned(code: string, doubt?: ScanDoubt) {
     if (!branch || !access?.read) return;
     const branchId = branch.id;
     // What is typed next must not go into the box the scan left.
@@ -215,10 +215,14 @@ export function StockBalancesView() {
       if ("error" in answer) return setLastScan({ branchId, code, matches: "failed" });
       const [first] = answer.value;
       if (answer.value.length === 1) setPendingRouteAction({ kind: "scan", variantId: first.variantId, branchId });
-      setLastScan({ branchId, code, matches: answer.value.length });
+      setLastScan({ branchId, code, matches: answer.value.length, doubt });
     });
   }
-  const scan = useScanTarget({ onScan: scanned, onIgnored: () => toast.fail(tScan("closeFirst")) });
+  const scan = useScanTarget({
+    onScan: (code, { doubt }) => scanned(code, doubt),
+    known: async (code) => Boolean(branch) && (await convex.query(api.commerce.stockScan.find, { branchId: branch!.id, code })).length > 0,
+    onIgnored: (doubt) => toast.fail(doubt ? tScan("doubt", { box: doubt.box, number: doubt.now }) : tScan("closeFirst")),
+  });
   const scanNote = lastScan && lastScan.branchId === branch?.id && view === "catalog" && lastScan.code === search ? lastScan : null;
 
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
@@ -726,7 +730,7 @@ export function StockBalancesView() {
             {scanNote && scanNote.matches !== null && scanNote.matches !== 1 ? (
               <div role="status" className="border-b border-border bg-muted/40 px-4 py-3 text-sm" data-testid="stock-scan-note">
                 {scanNote.matches === "failed" ? <p className="text-destructive">{tScan("lookupFailed")}</p>
-                  : scanNote.matches === 0 ? <NoBarcodeMatch branchId={branch.id} code={scanNote.code} onAdded={() => scanned(scanNote.code)} />
+                  : scanNote.matches === 0 ? <NoBarcodeMatch branchId={branch.id} code={scanNote.code} doubt={scanNote.doubt} onAdded={() => scanned(scanNote.code)} />
                   : <p>{tScan("pickOne", { count: scanNote.matches })}</p>}
               </div>
             ) : null}
