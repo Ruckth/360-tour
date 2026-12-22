@@ -1,0 +1,296 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { StockPerson } from "../support/stock-people";
+
+/*
+ * Scanning on a phone screen. A handheld scanner is a keyboard that types fast and ends with Enter, so the fake one is
+ * real key presses; nothing it types may stay in a quantity box or post anything. The camera is faked: a blank canvas
+ * stream and a BarcodeDetector that reads whatever the spec holds up to it.
+ */
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors.length = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+/** A whole-branch count of the 100 items, from Counts. The sheet ignores the second tap of a double tap, so wait it out. */
+async function startCount(page: Page) {
+  await open(page, "/admin/stock/counts", "lead", "stocktake");
+  await page.getByRole("button", { name: "Start a count" }).first().tap();
+  await page.waitForTimeout(800);
+  await page.getByRole("button", { name: "Start count", exact: true }).tap();
+  await expect(page.getByText("0 of 100 counted")).toBeVisible();
+}
+
+async function open(page: Page, path: string, as: StockPerson = "lead", scenario = "day") {
+  await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path, as, scenario })}`);
+  // The first database takes the server a while to seed.
+  await page.locator(`[data-signed-in=${as}]`).waitFor({ timeout: 60_000 });
+}
+
+/** The handheld scanner: the code as fast key presses, then Enter. */
+async function scan(page: Page, code: string) {
+  // Nobody picks up a scanner within a keystroke of typing; closer than that, the last key would read as part of the code.
+  await page.waitForTimeout(150);
+  await page.keyboard.type(code, { delay: 5 });
+  await page.keyboard.press("Enter");
+}
+
+const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const tapHeight = async (target: Locator) => (await target.boundingBox())!.height;
+
+const BATH_TOWEL = "8850000000024";
+const HAND_TOWEL = "8850000000031";
+
+test("count sheet: a scan moves to the item's box and never becomes a count, loaded or not", async ({ page }) => {
+  test.setTimeout(120_000);
+  await startCount(page);
+  const boxes = page.locator("input[data-count-entry]");
+  const box = (name: string) => page.getByRole("textbox", { name: `Count of ${name}` });
+  const pinned = page.getByTestId("count-pinned").locator("input[data-count-entry]");
+
+  // By its line: a scanned item is pinned above the list, so "the first box" moves.
+  const first = page.locator(`input[data-line="${await boxes.first().getAttribute("data-line")}"]`).last();
+  await first.tap();
+  await page.keyboard.type("7");
+  await expect(page.getByText("1 of 100 counted")).toBeVisible();
+
+  // The last item of the round, far past the first page, scanned with the cursor still in the first box.
+  await first.tap();
+  await scan(page, "8850000100099");
+  await expect(pinned).toBeFocused();
+  await expect(pinned).toHaveValue("");
+  await expect(first).toHaveValue("7");
+  await page.keyboard.type("3");
+  await expect(pinned).toHaveValue("3");
+  await expect(page.getByText("2 of 100 counted")).toBeVisible();
+
+  // Scanning the item already in hand keeps its box, its number untouched.
+  await scan(page, "8850000100099");
+  await expect(pinned).toBeFocused();
+  await expect(pinned).toHaveValue("3");
+
+  // A code nothing has: one line, the number stays, and a stock lead can give it to an item.
+  await scan(page, "8859999999999");
+  const note = page.getByTestId("count-find");
+  await expect(note).toContainText("No item has the code 8859999999999");
+  await expect(pinned).toHaveValue("3");
+  await expect(first).toHaveValue("7");
+  const add = note.getByRole("button", { name: "Add this barcode to an item" });
+  expect(await tapHeight(add)).toBeGreaterThanOrEqual(44);
+  // Digits with nothing focused go nowhere.
+  await expect(page.locator("input:focus")).toHaveCount(0);
+  await add.tap();
+  const picker = page.getByRole("dialog", { name: "Add this barcode to an item" });
+  await picker.getByRole("textbox").or(picker.getByRole("searchbox")).first().fill("Bath towel White");
+  await picker.getByRole("button", { name: /Bath towel.*White/ }).first().tap();
+  const confirm = page.getByTestId("add-barcode");
+  await expect(confirm).toContainText("8850000100000");
+  await page.waitForTimeout(800);
+  await confirm.getByRole("button", { name: "Replace 8850000100000 with 8859999999999" }).tap();
+  // Looked up again: it is the first item's now.
+  await expect(pinned).toHaveAccessibleName("Count of Bath towel · White");
+  await expect(box("Bath towel · White").first()).toHaveValue("7");
+
+  // After the save delay, still two counts: none of the codes was kept as one.
+  await page.waitForTimeout(1500);
+  await expect(page.getByText("2 of 100 counted")).toBeVisible();
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
+test("count sheet: typing by hand in the find box finds the item too", async ({ page }) => {
+  await startCount(page);
+  const find = page.getByRole("searchbox", { name: "Find or scan" });
+  await find.tap();
+  await page.keyboard.type("LIN-02-3", { delay: 120 });
+  await page.keyboard.press("Enter");
+  const pinned = page.getByTestId("count-pinned").locator("input[data-count-entry]");
+  await expect(pinned).toBeFocused();
+  await expect(pinned).toHaveAccessibleName("Count of Hand towel · Grey");
+});
+
+test("Count mode: a scan goes to the item without keeping digits or showing what a blind count expects", async ({ page }) => {
+  await open(page, "/admin/stock/balances?view=recount", "receiver");
+  await page.getByRole("button", { name: "Count mode" }).tap();
+  const mode = page.getByRole("dialog", { name: /^Count mode/ });
+  const field = mode.getByRole("textbox", { name: "Shelf count" });
+  await expect(field).toBeFocused();
+  // Recount items open blind: nothing is expected until a counted item is left.
+  await expect(mode.getByRole("button", { name: "Blind count" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.type("5");
+  const name = async () => (await mode.locator("p.text-xl").textContent())!;
+  await expect.poll(name).toBe("Coconut water");
+
+  await scan(page, "8850000000079");
+  await expect.poll(name).toContain("sunscreen");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await expect(mode).not.toContainText("Expected on shelf");
+  await page.keyboard.type("9");
+  await expect(field).toHaveValue("9");
+
+  // Back to the first item by its own barcode: what was typed is what it holds.
+  await scan(page, "8850000000062");
+  await expect.poll(name).toBe("Coconut water");
+  await expect(field).toHaveValue("5");
+  await expect(mode).not.toContainText("Expected on shelf");
+
+  // An item that isn't in this count is named in one line, and not added.
+  await scan(page, BATH_TOWEL);
+  await expect(mode.getByTestId("count-mode-scan")).toContainText("Bath towel · White isn't in this count.");
+  await expect(mode.getByRole("heading")).toContainText("of 4");
+  await scan(page, "8859999999999");
+  await expect(mode.getByTestId("count-mode-scan")).toContainText("No item has the code 8859999999999.");
+  await field.tap();
+  await expect(field).toHaveValue("5");
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
+test("Balances: a scan filters the list and opens the item's count, empty and unposted", async ({ page }) => {
+  await open(page, "/admin/stock/balances", "receiver");
+  await expect(page.getByRole("row").filter({ hasText: "LIN-TWB-WHI" })).toBeVisible();
+  await scan(page, BATH_TOWEL);
+  const sheet = page.getByRole("dialog");
+  const count = sheet.locator("[id^=count-qty-]");
+  await expect(count).toHaveCount(1);
+  await expect(count).toBeFocused();
+  await expect(count).toHaveValue("");
+  await expect(sheet).toContainText("Bath towel");
+  // A scan into the open sheet's box leaves it as it was and posts nothing.
+  await page.keyboard.type("12");
+  await scan(page, HAND_TOWEL);
+  await expect(count).toHaveValue("12");
+  await page.waitForTimeout(600);
+  await expect(sheet).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "counted" })).toHaveCount(0);
+});
+
+test("Receive: a scan goes to the order line's box and changes no quantity", async ({ page }) => {
+  await open(page, "/admin/stock/purchasing?tab=orders&orderFilter=due", "receiver");
+  await page.getByRole("row").filter({ hasText: "Andaman Linen Supply" }).getByRole("button", { name: /^Receive PO-/ }).tap();
+  const sheet = page.getByRole("dialog");
+  const [bath, hand] = [sheet.getByLabel("Accepted now").first(), sheet.getByLabel("Accepted now").last()];
+  await expect(bath).toHaveValue("24");
+  await bath.tap();
+  await scan(page, HAND_TOWEL);
+  await expect(hand).toBeFocused();
+  await expect(bath).toHaveValue("24");
+  await expect(hand).toHaveValue("24");
+  // With the cursor in a filled box, the next scan still changes nothing, and its Enter doesn't post.
+  await scan(page, BATH_TOWEL);
+  await expect(bath).toBeFocused();
+  await expect(bath).toHaveValue("24");
+  await expect(hand).toHaveValue("24");
+  await scan(page, "8850000000048");
+  await expect(sheet.getByTestId("receive-scan-note")).toContainText("Still water · 500 ml isn’t on this order.");
+  await expect(sheet.getByRole("button", { name: "Receive 48 units" })).toBeVisible();
+  await expect(sheet).toBeVisible();
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
+test("Receive without an order: a scan adds a blank line once, and goes to it", async ({ page }) => {
+  await open(page, "/admin/stock/purchasing?tab=receipts", "receiver");
+  await page.getByRole("button", { name: /^Receive/ }).first().tap();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByText("Receive without PO").tap();
+  // Tonic water is on no open order.
+  await sheet.getByRole("textbox", { name: "Scan or type a barcode or SKU" }).tap();
+  await scan(page, "8850000000055");
+  const quantity = sheet.locator("[id^=direct-line-qty-]");
+  await expect(quantity).toHaveCount(1);
+  await expect(quantity).toBeFocused();
+  await expect(quantity).toHaveValue("");
+  await scan(page, "8850000000055");
+  await expect(quantity).toHaveCount(1);
+  await expect(quantity).toHaveValue("");
+  await page.keyboard.type("6");
+  await scan(page, "8850000000055");
+  await expect(quantity).toHaveValue("6");
+});
+
+test("product editor: a scanned barcode goes into its box, a duplicate is refused by name, and history shows it", async ({ page }) => {
+  await open(page, "/admin/stock/products", "lead");
+  await page.getByRole("button", { name: "New product" }).tap();
+  const sheet = page.getByRole("dialog", { name: "New product" });
+  await sheet.getByLabel("Product name").fill("Bamboo cup");
+  await sheet.getByLabel("Price (THB)").fill("90");
+  await sheet.locator("summary").filter({ hasText: "More" }).first().tap();
+  const field = sheet.getByRole("textbox", { name: "Barcode" });
+  await field.tap();
+  await page.keyboard.type("12");
+  await scan(page, BATH_TOWEL);
+  await expect(field).toHaveValue(BATH_TOWEL);
+  // A scan with the cursor in the price changes neither, and saves nothing.
+  await sheet.getByLabel("Price (THB)").tap();
+  await scan(page, HAND_TOWEL);
+  await expect(sheet.getByLabel("Price (THB)")).toHaveValue("90");
+  await expect(field).toHaveValue(BATH_TOWEL);
+  await sheet.getByRole("button", { name: "Create product" }).tap();
+  await expect(sheet.getByRole("alert")).toContainText("That barcode is already on Bath towel · White.");
+  // The server's refusal, and nothing else, reached the console.
+  expect(errors.splice(0)).toEqual([expect.stringContaining("status of 500")]);
+  await field.fill("8850000000093");
+  await expect(sheet).toContainText("The last digit doesn’t fit this barcode");
+  await sheet.getByRole("button", { name: "Create product" }).tap();
+  await expect(sheet).toHaveCount(0);
+});
+
+/** A camera that shows a blank picture, and a reader that "sees" `window.__barcode`. */
+async function fakeCamera(page: Page, camera: "granted" | "denied" | "missing") {
+  await page.addInitScript((camera) => {
+    const win = window as unknown as { __barcode?: string; BarcodeDetector: unknown; __tracks: MediaStreamTrack[] };
+    win.__tracks = [];
+    win.BarcodeDetector = class {
+      static getSupportedFormats = async () => ["ean_13", "ean_8", "code_128"];
+      detect = async () => (win.__barcode ? [{ rawValue: win.__barcode, format: "ean_13" }] : []);
+    };
+    navigator.mediaDevices.enumerateDevices = async () => [{ kind: "videoinput" } as MediaDeviceInfo];
+    navigator.mediaDevices.getUserMedia = async () => {
+      if (camera === "denied") throw new DOMException("Permission denied", "NotAllowedError");
+      if (camera === "missing") throw new DOMException("Requested device not found", "NotFoundError");
+      const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 480 });
+      canvas.getContext("2d")!.fillRect(0, 0, 640, 480);
+      const stream = canvas.captureStream(5);
+      win.__tracks.push(...stream.getTracks());
+      return stream;
+    };
+  }, camera);
+}
+const scannerLoaded = (page: Page) =>
+  page.evaluate(() => performance.getEntriesByType("resource").some((entry) => /BarcodeScanDialog/.test(entry.name)));
+
+test("camera: its code loads on the first tap, what it reads is looked up, and it turns off", async ({ page }) => {
+  await fakeCamera(page, "granted");
+  await open(page, "/admin/stock/balances", "receiver");
+  const button = page.getByRole("button", { name: "Scan a barcode" });
+  await expect(button).toBeVisible();
+  expect(await tapHeight(button)).toBeGreaterThanOrEqual(44);
+  expect(await scannerLoaded(page), "camera code before the tap").toBe(false);
+  await button.tap();
+  const dialog = page.getByTestId("barcode-scan-dialog");
+  await expect(dialog).toContainText("Looking for a barcode");
+  await page.evaluate((code) => { (window as unknown as { __barcode: string }).__barcode = code; }, BATH_TOWEL);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("[id^=count-qty-]")).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { __tracks: MediaStreamTrack[] }).__tracks.map((track) => track.readyState))).toEqual(["ended"]);
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
+for (const [camera, line] of [["denied", "Camera access was refused."], ["missing", "No camera was found."]] as const) {
+  test(`camera ${camera}: one line says so`, async ({ page }) => {
+    await fakeCamera(page, camera);
+    await open(page, "/admin/stock/balances", "lead");
+    await page.getByRole("button", { name: "Scan a barcode" }).tap();
+    await expect(page.getByTestId("barcode-scan-problem")).toContainText(line);
+  });
+}
+
+test("no camera button where the browser can't read a barcode", async ({ page }) => {
+  await page.addInitScript(() => { delete (window as { BarcodeDetector?: unknown }).BarcodeDetector; });
+  await open(page, "/admin/stock/balances", "lead");
+  await expect(page.getByRole("row").filter({ hasText: "LIN-TWB-WHI" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Scan a barcode" })).toHaveCount(0);
+});

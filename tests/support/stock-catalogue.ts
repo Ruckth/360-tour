@@ -12,6 +12,8 @@ export type StockItem = {
   lots?: { code: string; units: number; expires: string }[];
   pack?: { label: string; size: number };
   reorder?: number;
+  /** Invented, for the few items the scanning specs use. */
+  barcode?: string;
 };
 
 const spa = (key: string, product: string, label: string, sku: string, unit: string, price: number, cost: number, rest: Partial<StockItem>): StockItem =>
@@ -72,6 +74,11 @@ export const STOCK_ITEMS: StockItem[] = [
   retail("snorkel", "Snorkel set", "Adult", "RET-SNK-ADT", 1190, 520, { open: 6 }),
   retail("postcards", "Sunset postcard set", "Pack of 6", "RET-PST-006", 150, 40, {}),
 ];
+const BARCODES: Record<string, string> = {
+  lemongrass: "8850000000017", bathTowel: "8850000000024", handTowel: "8850000000031", water: "8850000000048",
+  tonic: "8850000000055", coconutWater: "8850000000062", sunscreen: "8850000000079",
+};
+for (const item of STOCK_ITEMS) item.barcode = BARCODES[item.key];
 
 /** `scenario=stocktake`: 100 items in stock at Koh Samui, none counted by lot. */
 export const STOCKTAKE_ITEMS: StockItem[] = [
@@ -99,4 +106,5 @@ export const STOCKTAKE_ITEMS: StockItem[] = [
   key: `take${row * 5 + column}`, product: product as string, category: category as StockItem["category"], label, unit: "piece",
   sku: `${(category as string).slice(0, 3).toUpperCase()}-${String(row + 1).padStart(2, "0")}-${column + 1}`,
   price: price as number, cost: Math.round((price as number) * 0.4), open: 6 + ((row * 7 + column * 11) % 40),
+  barcode: `88500001${String(row * 5 + column).padStart(5, "0")}`,
 })));

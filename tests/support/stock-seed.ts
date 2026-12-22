@@ -55,7 +55,10 @@ export async function seedStock(t: Test, clock: StockClock, scenario: StockScena
   for (const [name, variants] of products) {
     await run("lead", stock.saveProduct, {
       branchId, categoryId: categories[variants[0].category], name, vatProfile: "standard",
-      variants: variants.map((item) => ({ label: item.label, sku: item.sku, price: baht(item.price), stockUnit: item.unit, ...(item.pack ? { purchasePack: item.pack } : {}) })),
+      variants: variants.map((item) => ({
+        label: item.label, sku: item.sku, price: baht(item.price), stockUnit: item.unit,
+        ...(item.barcode ? { barcode: item.barcode } : {}), ...(item.pack ? { purchasePack: item.pack } : {}),
+      })),
     });
   }
   await settle();
