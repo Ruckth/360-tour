@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "Scarica",
+          "submit": "{units, plural, one {Elimina # unità} other {Elimina # unità}}",
           "title": "Scarica il lotto {code}",
           "free": "{count, plural, one {# unità libera} other {# unità libere}}",
           "quantity": "Unità da scaricare",

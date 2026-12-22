@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "Dar de baja",
+          "submit": "{units, plural, one {Dar de baja # unidad} other {Dar de baja # unidades}}",
           "title": "Dar de baja el lote {code}",
           "free": "{count, plural, one {# unidad libre} other {# unidades libres}}",
           "quantity": "Unidades que dar de baja",

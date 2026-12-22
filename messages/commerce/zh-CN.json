@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "报损",
+          "submit": "{units, plural, other {报废 # 件}}",
           "title": "报损批次 {code}",
           "free": "{count, plural, other {可报损 # 件}}",
           "quantity": "报损数量",

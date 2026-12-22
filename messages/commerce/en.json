@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "Write off",
+          "submit": "{units, plural, one {Write off # unit} other {Write off # units}}",
           "title": "Write off lot {code}",
           "free": "{count, plural, one {# free unit} other {# free units}}",
           "quantity": "Units to write off",

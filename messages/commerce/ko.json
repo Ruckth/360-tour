@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "폐기 처리",
+          "submit": "{units, plural, other {# 개 폐기}}",
           "title": "로트 {code} 폐기 처리",
           "free": "{count, plural, other {처리 가능 #개}}",
           "quantity": "폐기 처리할 수량",

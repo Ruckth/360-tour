@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "Passer en perte",
+          "submit": "{units, plural, one {Sortir # unité} other {Sortir # unités}}",
           "title": "Passer en perte le lot {code}",
           "free": "{count, plural, one {# unité libre} other {# unités libres}}",
           "quantity": "Unités à passer en perte",

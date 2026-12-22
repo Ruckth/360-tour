@@ -1159,6 +1159,7 @@
         },
         "off": {
           "action": "Ausbuchen",
+          "submit": "{units, plural, one {# Einheit abschreiben} other {# Einheiten abschreiben}}",
           "title": "Charge {code} ausbuchen",
           "free": "{count, plural, one {# freie Einheit} other {# freie Einheiten}}",
           "quantity": "Auszubuchende Einheiten",
