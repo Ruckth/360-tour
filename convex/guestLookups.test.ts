@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
@@ -214,5 +214,35 @@ describe('smaller tool fixes', () => {
     const { call } = await setup();
     expect((await call('prepare_service_booking', { action: 'delete' })).error).toBe('Invalid action: expected one of add, change, remove, review');
     expect((await call('check_service_availability', { serviceSlug: 'chef', date: checkIn, time: '7pm' })).error).toBe('Invalid time: expected HH:mm');
+  });
+});
+
+describe('AI eval helpers', () => {
+  it('times a turn, counts its AI rounds and releases what the conversation booked', async () => {
+    const { t, free } = await setup();
+    vi.stubEnv('CONVEX_CLOUD_URL', 'http://127.0.0.1:3210');
+    vi.stubEnv('AI_API_KEY', 'test-key');
+    const reply = (message: Record<string, unknown>) => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message }] }));
+    const responses = [
+      reply({ content: null, tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'list_properties', arguments: '{}' } }] }),
+      reply({ content: 'Here are the villas. [[ANSWERED]]' })
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => responses.shift()!));
+    try {
+      const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'whatsapp', visitorPhone: '66800000001' });
+      const turn = await t.action(internal.maintenance.chatEval.messagingTurn, { sessionId, userMessage: 'Which villas do you have?' });
+      expect(turn.modelRequests).toBe(2);
+      expect(turn.ms).toBeGreaterThanOrEqual(0);
+      const bookingId = await t.run(ctx => insertFixture(ctx, 'bookings', {
+        propertyId: free, guestName: 'Eval', guestPhone: '66800000001', chatSessionId: sessionId, accessToken: 'eval', source: 'whatsapp',
+        checkIn, checkOut, guests: 2, nights: 3, subtotal: 2000000, discountAmount: 0, total: 2000000, currency: 'THB',
+        paymentStatus: 'pending', status: 'pending', createdAt: Date.now()
+      }));
+      await t.mutation(internal.maintenance.chatEval.releaseSession, { sessionId });
+      expect((await t.run(ctx => ctx.db.get(bookingId)))?.status).toBe('cancelled');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });

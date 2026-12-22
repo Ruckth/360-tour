@@ -6,6 +6,8 @@ import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { generateConciergeReply, type GenerateConciergeReplyArgs } from '../concierge/model';
 import { requireLocalBackend } from './localOnly';
+import { cancelStayRecord } from '../bookings/model';
+import { cancelAppointmentRecord } from '../services/model';
 
 // Eval-only helpers for the AI booking eval (scripts/ai-booking-eval.ts). They write test conversations and the turn
 // calls the paid model, so every handler refuses unless this deployment is a LOCAL backend (production included, they
@@ -54,10 +56,53 @@ export const writeMessage = internalMutation({
   }
 });
 
+type EvalTurn = Awaited<ReturnType<typeof generateConciergeReply>> & {
+  toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']>; ms: number; modelRequests: number;
+};
+
+/**
+ * The reply's own time (without the CLI around it) and its AI rounds, read from the turn's one metrics
+ * log line. The eval runs one turn at a time.
+ */
+async function measureTurn<T>(turn: () => Promise<T>): Promise<{ result: T; ms: number; modelRequests: number }> {
+  const info = console.info;
+  let modelRequests = 0;
+  console.info = (...items: unknown[]) => {
+    const line = String(items[0]);
+    if (line.startsWith('{"event":"concierge_turn"')) modelRequests = (JSON.parse(line) as { modelRequests: number }).modelRequests;
+    info(...items);
+  };
+  const startedAt = Date.now();
+  try {
+    const result = await turn();
+    return { result, ms: Date.now() - startedAt, modelRequests };
+  } finally {
+    console.info = info;
+  }
+}
+
+/** Frees the dates and therapists an eval conversation took, so repeat runs and two versions start alike. */
+export const releaseSession = internalMutation({
+  args: { sessionId: v.id('conversations') },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }): Promise<null> => {
+    requireLocalBackend(EVAL);
+    const session = await ctx.db.get(sessionId);
+    if (!session?.visitorId?.startsWith('eval:')) throw new Error('Requires an eval session');
+    const bookings = await ctx.db.query('bookings').withIndex('by_chatSession', q => q.eq('chatSessionId', sessionId)).take(20);
+    for (const booking of bookings) await cancelStayRecord(ctx, booking, { actor: 'system:ai-eval', reason: 'AI eval cleanup', notifyGuest: false });
+    const appointments = await ctx.db.query('appointments').withIndex('by_chatSession', q => q.eq('chatSessionId', sessionId)).take(20);
+    for (const appointment of appointments) {
+      if (appointment.status === 'booked') await cancelAppointmentRecord(ctx, appointment, { actor: 'system:ai-eval', reason: 'AI eval cleanup' });
+    }
+    return null;
+  }
+});
+
 /** One messaging turn like the webhooks' AI path: store the guest message, reply, store the reply. */
 export const messagingTurn = internalAction({
 	args: { sessionId: v.id('conversations'), userMessage: v.string(), siteUrl: v.optional(v.string()) },
-	handler: async (ctx, args) => {
+	handler: async (ctx, args): Promise<EvalTurn> => {
 		requireLocalBackend(EVAL);
 		const session: Doc<'conversations'> | null = await ctx.runQuery(internal.messaging.chat.getSessionInternal, {
 			sessionId: args.sessionId
@@ -66,8 +111,8 @@ export const messagingTurn = internalAction({
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'user', content: args.userMessage });
 		const toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']> = [];
 		const channel = session.channel === 'web' ? 'whatsapp' : session.channel;
-		const result = await generateConciergeReply(ctx, { ...args, channel, bookingFlow: true, toolTrace }, session);
+		const { result, ms, modelRequests } = await measureTurn(() => generateConciergeReply(ctx, { ...args, channel, bookingFlow: true, toolTrace }, session));
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'assistant', content: result.response });
-		return { ...result, toolTrace };
+		return { ...result, toolTrace, ms, modelRequests };
 	}
 });
