@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { getFunctionName } from "convex/server";
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement, type ComponentProps, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,9 +43,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+const words = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
+
 async function show(Form: ComponentType<TaskFormProps>, initial: unknown) {
   const onChange = vi.fn();
-  await act(async () => root.render(createElement(IntlProvider, { locale: "en", messages: commerce, timeZone: "Asia/Bangkok" }, createElement(Form, { initial, onChange }))));
+  await act(async () => root.render(createElement(IntlProvider, words, createElement(Form, { initial, onChange }))));
   return () => onChange.mock.lastCall?.[0] as unknown;
 }
 const item = { variant_id: "variant_1" };
