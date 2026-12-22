@@ -95,3 +95,37 @@ describe('find_available_villas', () => {
     expect(card?.items.find(item => item.title === 'free-villa')?.lines).toContain('Total: ฿25,500');
   });
 });
+
+describe('list_stay_add_ons', () => {
+  async function seed() {
+    const fixture = await setup();
+    await fixture.t.run(async ctx => {
+      const draft = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', 'draft-villa')).unique();
+      const add = (name: string, extra: Record<string, unknown> = {}) => ctx.db.insert('stayAddOns', {
+        name, description: `${name} description`, price: 45000, currency: 'THB', chargeUnit: 'per_guest_per_morning', vatProfile: 'standard',
+        noticeHours: 24, limit: { kind: 'none' }, propertyScope: 'all', propertyIds: [], requiresConfirmation: false,
+        questionPreferences: {}, status: 'active', revision: 1, createdAt: Date.now(), updatedAt: Date.now(), ...extra
+      });
+      await add('Breakfast');
+      await add('Extra bed', { chargeUnit: 'per_night', propertyScope: 'selected', propertyIds: [fixture.free], limit: { kind: 'per_stay', max: 2 }, requiresConfirmation: true });
+      await add('Draft only', { propertyScope: 'selected', propertyIds: [draft!._id] });
+      await add('Old hamper', { status: 'archived', archivedAt: Date.now() });
+    });
+    return fixture;
+  }
+
+  it('respects villa scope and status and exposes only guest-safe fields', async () => {
+    const { call } = await seed();
+    const atFree = await call('list_stay_add_ons', { propertySlug: 'free-villa' });
+    expect(atFree.addOns).toEqual([
+      { name: 'Breakfast', description: 'Breakfast description', price: 450, currency: 'THB', chargeUnit: 'per guest per morning', noticeHours: 24, requiresConfirmation: false },
+      { name: 'Extra bed', description: 'Extra bed description', price: 450, currency: 'THB', chargeUnit: 'per night', noticeHours: 24, requiresConfirmation: true, maxPerStay: 2 }
+    ]);
+    expect(atFree.howToAdd).toContain('cannot add these in chat');
+    const atSmall = await call('list_stay_add_ons', { propertySlug: 'small-villa' });
+    expect(atSmall.addOns.map((a: { name: string }) => a.name)).toEqual(['Breakfast']);
+    const all = await call('list_stay_add_ons', {});
+    expect(all.addOns.map((a: { name: string; onlyAtVillas?: string[] }) => [a.name, a.onlyAtVillas])).toEqual([['Breakfast', undefined], ['Extra bed', ['free-villa']]]);
+    await expect(call('list_stay_add_ons', { propertySlug: 'draft-villa' })).resolves.toMatchObject({ error: 'Property not found' });
+  });
+});

@@ -43,6 +43,20 @@ export const TOOLS: ToolDef[] = [
   {
     type: 'function',
     function: {
+      name: 'list_stay_add_ons',
+      description:
+        'Extras added to a villa stay (breakfast, extra bed and the like) with price, charge unit, notice needed and whether the resort must confirm. Spa and activity services are list_services instead. Guests cannot add these in chat; the resort arranges them.',
+      parameters: {
+        type: 'object',
+        properties: {
+          propertySlug: { type: 'string', description: 'Villa slug, to list only what that villa is offered' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'check_service_availability',
       description: 'Find available local times for a service on a date, or check one local time and get alternatives.',
       parameters: {

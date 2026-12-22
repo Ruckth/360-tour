@@ -178,3 +178,23 @@ export async function findAvailableVillas(ctx: ActionCtx, fnArgs: ToolArgs, prop
     tooSmall: properties.filter((p) => !fits(p)).map((p) => ({ name: p.name, slug: p.slug, maxGuests: p.maxGuests }))
   });
 }
+
+/** Stay add-ons are sold by the resort at the desk; no guest path (chat, website, My trip) adds one. */
+export async function listStayAddOns(ctx: ActionCtx, fnArgs: ToolArgs, properties: Doc<'properties'>[]): Promise<string> {
+  const property = fnArgs.propertySlug === undefined ? null : findProperty(properties, fnArgs.propertySlug);
+  if (fnArgs.propertySlug !== undefined && !property) return humanToolResult({ error: 'Property not found' });
+
+  const rows = await ctx.runQuery(internal.bookings.stayAddOns.listForChat, property ? { propertyId: property._id } : {});
+  const addOns = rows.flatMap(({ propertyIds, ...addOn }) => {
+    if (property || !propertyIds) return [addOn];
+    // Only villas guests can see are named; an add-on for none of them is not offered.
+    const villas = properties.filter((p) => propertyIds.includes(p._id)).map((p) => p.name);
+    return villas.length ? [{ ...addOn, onlyAtVillas: villas }] : [];
+  });
+
+  return humanToolResult({
+    ...(property ? { property: property.name } : {}),
+    addOns,
+    howToAdd: 'Guests cannot add these in chat or on the website. The resort arranges them: offer to ask the team, and never say one has been added, reserved or confirmed.'
+  });
+}
