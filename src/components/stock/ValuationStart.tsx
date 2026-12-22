@@ -1,6 +1,6 @@
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { CostMethod } from "convex/shared/commerce/stockCost";
+import { costMethods, type CostMethod } from "convex/shared/commerce/stockCost";
 import { useTranslations } from "use-intl";
 import { useState, type FormEvent } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -28,7 +28,7 @@ export function ValuationNotStarted({ isOwner, settingsRevision, onStarted }: {
         <p>{t("oneMethod")}</p>
         <ul className="grid gap-1 text-muted-foreground">
           {/* Each help text opens with its method's name, in the reader's language. */}
-          {(["fifo", "average"] as const).map((method) => <li key={method}>{t(`methodHelp.${method}`)}</li>)}
+          {costMethods.map((method) => <li key={method}>{t(`methodHelp.${method}`)}</li>)}
         </ul>
       </div>
       {isOwner ? (

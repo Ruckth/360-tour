@@ -532,6 +532,7 @@
         "guestRequest": "お客様の依頼",
         "staffMistake": "スタッフのミス",
         "priceChange": "価格変更",
+        "cancelledBeforeStart": "開始前に取り消し",
         "other": "その他"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "会計を一時停止",
         "checkoutResumed": "会計を再開",
         "valuationStarted": "在庫評価を開始：{method}",
-        "valuationMethodChanged": "{date}から在庫評価の方法を{method}に変更"
+        "valuationMethodChanged": "{date}から在庫評価の方法を{method}に変更",
+        "valuationMethodChangeCancelled": "{date}からの在庫評価方法の{method}への変更を取り消し"
       },
       "showStaff": "スタッフ表示",
       "close": "閉じる",
@@ -2228,10 +2230,15 @@
         "back": "戻る",
         "prepare": "カードを作成",
         "editing": "編集 · {title}",
-        "tagCan": "元に戻せる",
+        "tagCan": "取り消しには制限あり",
         "tagOwner": "オーナー"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "重複したSKUを解除",
+          "description": "複数のバリエーションが同じSKUを使っているとき、1つに残して他から外します。",
+          "domain": "在庫"
+        },
         "unknown": {
           "title": "作業",
           "description": "このページがまだ知らない作業です。",
@@ -2241,11 +2248,42 @@
           "title": "待機中のメールを再開",
           "description": "メンテナンス後、待機中の受信メールを再開します。",
           "domain": "受信トレイ"
+        },
+        "change_cost_method": {
+          "title": "在庫評価方法を変更",
+          "description": "歳入局（Revenue Department）の承認後、今後の月の1日から先入先出法（FIFO）または加重平均に切り替えます。",
+          "domain": "在庫"
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKUまたは商品名",
+          "searchPlaceholder": "例：ROB-019",
+          "searchHint": "同じSKUを使っているバリエーションを表示します。",
+          "searching": "検索中…",
+          "none": "重複したSKUは見つかりませんでした。",
+          "pickKeep": "SKUを残すバリエーションはどれですか？",
+          "shared": "{count}件のバリエーションが{code}を使用",
+          "sharedMany": "{count}件を超えるバリエーションが{code}を使用",
+          "keeps": "SKUを残す",
+          "clears": "SKUを解除予定",
+          "archived": "アーカイブ済み",
+          "archivedCannotKeep": "アーカイブ済みのバリエーションにはSKUを残せません。",
+          "more": "このSKUを使うバリエーションがほかにもあります。1枚のカードで解除できるのは最大{max}件です。残りは別のカードを作成してください。"
+        },
         "resumeEmail": {
           "intro": "メンテナンス後に待機している受信メールを再開します。次のカードに待機数が表示され、受信メールがオンでメンテナンスがオフのときだけ実行されます。"
+        },
+        "costMethod": {
+          "intro": "歳入局が変更を承認した後にのみ使ってください。開始日から、在庫のすべての品目が新しい方法で評価されます。それまでは元に戻せますが、開始後は戻せません。",
+          "method": "新しい方法",
+          "start": "開始日",
+          "startHint": "まだ始まっていない月の1日（リゾート時間）。",
+          "approvalRef": "承認番号",
+          "approvalRefHint": "歳入局の承認書に記載のとおりに入力します。確認のためにもう一度入力します。",
+          "reason": "理由",
+          "reasonPlaceholder": "例：加重平均への変更が承認された",
+          "choose": "選択…"
         }
       },
       "ops": {
@@ -2255,11 +2293,24 @@
         "run": "実行"
       },
       "rows": {
+        "reason": "理由",
+        "skuKeptBy": "SKUを残す",
+        "variant": "バリエーション",
+        "sku": "SKUコード",
+        "skusCleared": "解除したSKU",
+        "skusRestored": "戻したSKU",
         "unknown": "詳細",
         "inboundEmail": "受信メール",
         "waitingEmails": "待機中のメール",
         "maintenance": "メンテナンス",
-        "resumedEmails": "再開したメール"
+        "resumedEmails": "再開したメール",
+        "costMethod": "原価計算方法",
+        "startsOn": "開始日",
+        "approvalRef": "承認番号",
+        "costChange": "方法の変更",
+        "cancelsChangeTo": "取り消す変更先",
+        "plannedStart": "予定していた開始日",
+        "staysOn": "引き続き使用"
       },
       "values": {
         "none": "なし",
@@ -2275,6 +2326,10 @@
           "maintenance": {
             "on": "実施中",
             "off": "実施していません"
+          },
+          "costChange": {
+            "on": "開始待ち",
+            "off": "取り消し済み"
           }
         }
       },
@@ -2357,6 +2412,11 @@
         "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
       },
       "reasons": {
+        "sku_conflict_changed": "これらのバリエーションはもうこのSKUを共有していません。もう一度検索してください。",
+        "sku_taken": "別のバリエーションが現在このSKUを使っているため、戻せません。どちらかを手動で変更してください。",
+        "sku_keeper_archived": "SKUを残すバリエーションはアーカイブ済みです。有効なバリエーションを選んでください。",
+        "sku_too_many_holders": "このSKUを共有するバリエーションが多すぎて、安全に確認できません。商品画面で変更してください。",
+        "PRODUCT_SEARCH_NOT_READY": "商品検索はまだ準備中です。しばらくしてからもう一度お試しください。",
         "default": "何も変更されていません。もう一度お試しください。",
         "not_authorized": "オーナーのみ実行できます。",
         "inbound_off": "受信メールがオフになっています。",
@@ -2379,7 +2439,16 @@
         "unknown_task": "このタスクは利用できません。",
         "not_offered_to_ai": "AIはこのタスクを準備できません。",
         "invalid_reason": "理由は500文字以内にしてください。",
-        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。"
+        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。",
+        "valuation_not_started": "在庫評価がまだ始まっていないため、変更する原価計算方法がありません。",
+        "cost_start_passed": "その月はすでに始まっています。もっと先の月を選んでください。",
+        "cost_start_not_month_start": "新しい原価計算方法は月の1日に始まります。",
+        "cost_change_pending": "開始待ちの原価計算方法の変更がすでにあります。先にそれを元に戻すか、開始まで待ってください。",
+        "same_cost_method": "その月からはすでにこの方法を使っています。",
+        "cost_change_started": "この変更はすでに始まっているため、元に戻せません。",
+        "typed_not_given": "先にチャットでこの値をご自身で入力してください。AI はあなたが伝えた値しか使いません。",
+        "cost_start_too_far": "新しい原価計算方法は最大12か月先までしか開始できません。今後12か月以内の月を選んでください。",
+        "undo_chain_too_long": "この変更は取り消しとやり直しが多すぎます。代わりに手動で行ってください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -2410,6 +2479,7 @@
         "showRedo": "やり直した内容を表示"
       },
       "noUndo": {
+        "clear_duplicate_sku": "このSKUを共有するバリエーションが多すぎるため、この変更は元に戻せません。",
         "default": "元に戻せません",
         "resume_waiting_email": "元に戻す必要はありません"
       },
@@ -2423,16 +2493,18 @@
         "inputLabel": "AIに依頼へのメッセージ",
         "placeholder": "普段の言葉で依頼できます（例：「さっきのを元に戻して」）",
         "send": "送信",
-        "disclaimer": "AIは間違えることがあります。確認するまで何も変わらず、元に戻すこともできます。",
+        "disclaimer": "AIは間違えることがあります。確定する前にカードの内容を確認してください。",
         "typing": "AIに依頼が返信中…",
         "empty": {
           "title": "何をしますか？",
           "body": "普段の言葉で依頼するか、作業から選んでください。AIはカードを用意するだけで、確認するまで何も実行されません。"
         },
         "starters": {
+          "clear_duplicate_sku": "重複したSKUを解除",
           "label": "はじめの例",
           "resume_waiting_email": "メンテナンス後に待機中のメールを再開して",
-          "undo": "最後の変更を元に戻して"
+          "undo": "最後の変更を元に戻して",
+          "change_cost_method": "来月から在庫評価方法を変更"
         },
         "choicesLabel": "クイック返信",
         "chats": "チャット一覧",

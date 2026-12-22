@@ -532,6 +532,7 @@
         "guestRequest": "Richiesta dell’ospite",
         "staffMistake": "Errore del personale",
         "priceChange": "Cambio prezzo",
+        "cancelledBeforeStart": "Annullato prima dell’inizio",
         "other": "Altro"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "Cassa sospesa",
         "checkoutResumed": "Cassa ripresa",
         "valuationStarted": "Valorizzazione avviata ({method})",
-        "valuationMethodChanged": "Metodo di valorizzazione cambiato in {method} dal {date}"
+        "valuationMethodChanged": "Metodo di valorizzazione cambiato in {method} dal {date}",
+        "valuationMethodChangeCancelled": "Annullato il cambio del metodo di valorizzazione in {method} dal {date}"
       },
       "showStaff": "Vista staff",
       "close": "Chiudi",
@@ -2228,10 +2230,15 @@
         "back": "Indietro",
         "prepare": "Prepara scheda",
         "editing": "Modifica · {title}",
-        "tagCan": "Annullabile",
+        "tagCan": "Annullamento con limiti",
         "tagOwner": "Titolare"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "Rimuovi uno SKU duplicato",
+          "description": "Quando più varianti condividono uno SKU, resta su una e viene rimosso dalle altre.",
+          "domain": "Magazzino"
+        },
         "unknown": {
           "title": "Attività",
           "description": "Un’attività che questa pagina non conosce ancora.",
@@ -2241,11 +2248,42 @@
           "title": "Riprendi le email in attesa",
           "description": "Dopo la manutenzione, riavvia le email in entrata in attesa.",
           "domain": "Posta in arrivo"
+        },
+        "change_cost_method": {
+          "title": "Cambia il metodo di valorizzazione del magazzino",
+          "description": "Dopo l’approvazione del Revenue Department, passa a FIFO o media ponderata dal 1° di un mese prossimo.",
+          "domain": "Magazzino"
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU o nome del prodotto",
+          "searchPlaceholder": "es. ROB-019",
+          "searchHint": "Mostra le varianti che condividono uno SKU.",
+          "searching": "Ricerca in corso…",
+          "none": "Nessuno SKU duplicato trovato.",
+          "pickKeep": "Quale variante mantiene lo SKU?",
+          "shared": "{count} varianti condividono {code}",
+          "sharedMany": "Più di {count} varianti condividono {code}",
+          "keeps": "Mantiene lo SKU",
+          "clears": "Verrà rimosso",
+          "archived": "Archiviata",
+          "archivedCannotKeep": "Una variante archiviata non può mantenere lo SKU.",
+          "more": "Altre varianti hanno questo SKU. Una scheda lo rimuove da al massimo {max}; prepara un'altra scheda per le restanti."
+        },
         "resumeEmail": {
           "intro": "Riavvia le email in entrata rimaste in attesa dopo la manutenzione. La scheda successiva mostra quante sono e parte solo se la posta in entrata è attiva e la manutenzione è disattivata."
+        },
+        "costMethod": {
+          "intro": "Usalo solo dopo che il Revenue Department ha approvato il cambio. Dalla data di inizio ogni articolo in magazzino è valorizzato con il nuovo metodo. Puoi annullarlo fino ad allora; una volta iniziato, resta.",
+          "method": "Nuovo metodo",
+          "start": "Inizia il",
+          "startHint": "Il 1° di un mese non ancora iniziato, ora del resort.",
+          "approvalRef": "Riferimento dell’approvazione",
+          "approvalRefHint": "Come indicato nell’approvazione del Revenue Department. Lo digiterai di nuovo per confermare.",
+          "reason": "Motivo",
+          "reasonPlaceholder": "es. approvato il passaggio alla media ponderata",
+          "choose": "Scegli…"
         }
       },
       "ops": {
@@ -2255,11 +2293,24 @@
         "run": "Esegui"
       },
       "rows": {
+        "reason": "Motivo",
+        "skuKeptBy": "Mantiene lo SKU",
+        "variant": "Variante",
+        "sku": "Codice SKU",
+        "skusCleared": "SKU rimossi",
+        "skusRestored": "SKU ripristinati",
         "unknown": "Dettaglio",
         "inboundEmail": "Email in entrata",
         "waitingEmails": "Email in attesa",
         "maintenance": "Manutenzione",
-        "resumedEmails": "Email riprese"
+        "resumedEmails": "Email riprese",
+        "costMethod": "Metodo di costo",
+        "startsOn": "Inizia il",
+        "approvalRef": "Riferimento dell’approvazione",
+        "costChange": "Cambio di metodo",
+        "cancelsChangeTo": "Annulla il passaggio a",
+        "plannedStart": "Doveva iniziare il",
+        "staysOn": "Resta su"
       },
       "values": {
         "none": "nessuno",
@@ -2275,6 +2326,10 @@
           "maintenance": {
             "on": "In corso",
             "off": "Non in corso"
+          },
+          "costChange": {
+            "on": "In attesa di iniziare",
+            "off": "Annullato"
           }
         }
       },
@@ -2357,6 +2412,11 @@
         "resume_waiting_email": "Nessun annullamento necessario: riavvia solo le email in attesa."
       },
       "reasons": {
+        "sku_conflict_changed": "Queste varianti non condividono più questo SKU. Cercalo di nuovo.",
+        "sku_taken": "Un'altra variante ora ha questo SKU, quindi non può essere ripristinato. Modifica una delle due a mano.",
+        "sku_keeper_archived": "La variante che mantiene lo SKU è archiviata. Scegli una variante attiva che lo mantenga.",
+        "sku_too_many_holders": "Troppe varianti condividono questo SKU per controllarlo in sicurezza. Modificalo nella schermata Prodotti.",
+        "PRODUCT_SEARCH_NOT_READY": "La ricerca prodotti è ancora in preparazione. Riprova più tardi.",
         "default": "Non è stato modificato nulla. Riprova.",
         "not_authorized": "Solo i titolari possono farlo.",
         "inbound_off": "Le email in entrata sono disattivate.",
@@ -2379,7 +2439,16 @@
         "unknown_task": "Questa attività non è disponibile.",
         "not_offered_to_ai": "L’IA non può preparare questa attività.",
         "invalid_reason": "Il motivo deve avere al massimo 500 caratteri.",
-        "not_authenticated": "La sessione è terminata. Accedi di nuovo."
+        "not_authenticated": "La sessione è terminata. Accedi di nuovo.",
+        "valuation_not_started": "La valorizzazione del magazzino non è ancora iniziata, quindi non c’è ancora un metodo da cambiare.",
+        "cost_start_passed": "Quel mese è già iniziato. Scegli un mese successivo.",
+        "cost_start_not_month_start": "Un nuovo metodo di costo inizia il 1° del mese.",
+        "cost_change_pending": "Un cambio di metodo è già in attesa di iniziare. Annullalo prima o aspetta che inizi.",
+        "same_cost_method": "L’azienda usa già questo metodo da quel mese.",
+        "cost_change_started": "Questo cambio è già iniziato, quindi non si può più annullare.",
+        "typed_not_given": "Scrivi prima tu il valore nella chat. L’IA usa solo i valori che le hai dato.",
+        "cost_start_too_far": "Un nuovo metodo di costo può iniziare al massimo tra 12 mesi. Scegli un mese entro i prossimi 12.",
+        "undo_chain_too_long": "Questa modifica è stata annullata e ripristinata troppe volte. Rifalla a mano."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
@@ -2410,6 +2479,7 @@
         "showRedo": "Mostra la ripetizione"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Troppe varianti condividono questo SKU. Questa modifica non può essere annullata.",
         "default": "Non si può annullare",
         "resume_waiting_email": "Nessun annullamento necessario"
       },
@@ -2423,16 +2493,18 @@
         "inputLabel": "Messaggio per Chiedi all’IA",
         "placeholder": "Chiedi con parole tue, ad es. «annulla quello»",
         "send": "Invia",
-        "disclaimer": "L’IA può sbagliare. Nulla cambia finché non confermi, e puoi annullare.",
+        "disclaimer": "L’IA può sbagliare. Controlla la scheda prima di confermare.",
         "typing": "Chiedi all’IA sta rispondendo…",
         "empty": {
           "title": "Cosa serve fare?",
           "body": "Chiedi con parole tue o scegli un lavoro da Attività. L’IA prepara solo una scheda: nulla viene eseguito finché non confermi."
         },
         "starters": {
+          "clear_duplicate_sku": "Rimuovi uno SKU duplicato",
           "label": "Idee per iniziare",
           "resume_waiting_email": "Riprendi le email in attesa dopo la manutenzione",
-          "undo": "Annulla la mia ultima modifica"
+          "undo": "Annulla la mia ultima modifica",
+          "change_cost_method": "Cambia il metodo di valorizzazione del magazzino dal prossimo mese"
         },
         "choicesLabel": "Risposte rapide",
         "chats": "Chat",

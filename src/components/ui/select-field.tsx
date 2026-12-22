@@ -10,13 +10,15 @@ type SelectFieldProps = PickerValueProps & Omit<ComponentPropsWithoutRef<typeof 
   options: readonly { value: string; label: string; disabled?: boolean }[];
   container?: HTMLElement | null;
   autoComplete?: string;
+  /** Shown while nothing is chosen. */
+  placeholder?: string;
 };
 
 const ITEM_PREFIX = "item:";
 
 export function SelectField({
   value, defaultValue, onValueChange, name, required, disabled, options, container,
-  ref, className, autoComplete, ...triggerProps
+  ref, className, autoComplete, placeholder, ...triggerProps
 }: SelectFieldProps) {
   const localRef = useRef<HTMLButtonElement>(null);
   const trigger = ref ?? localRef;
@@ -39,7 +41,7 @@ export function SelectField({
     >
       <SelectTrigger {...triggerProps} ref={trigger} value={selected?.value ?? ""} aria-required={required}
         className={cn("w-full min-w-0 max-md:text-base", className)}>
-        <SelectValue>{selected?.label}</SelectValue>
+        <SelectValue placeholder={placeholder}>{selected?.label}</SelectValue>
       </SelectTrigger>
       <SelectContent
         container={container}

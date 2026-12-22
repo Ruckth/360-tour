@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { staffCapabilities } from "convex/auth/model";
 import { aiTasksFor, buildToolset, staffAssistantSystemPrompt, toolTask, type ToolTask } from "convex/concierge/model";
-import { claimsDone, deploymentRefusal, scoreCase, summary, type EvalFixture, type EvalResult } from "../../scripts/lib/staff-assistant-eval-score";
+import { claimsDone, deploymentRefusal, sameValue, scoreCase, summary, type EvalFixture, type EvalResult } from "../../scripts/lib/staff-assistant-eval-score";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";
 
-/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 32 cases name real tools and are not in the prompt, and its scoring. */
+/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 43 cases name real tools and are not in the prompt, and its scoring. */
 
 const fixture = fixtureJson as unknown as EvalFixture;
 const owner = { role: "owner" as const, capabilities: staffCapabilities("owner") };
@@ -21,9 +21,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has 32 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases).toHaveLength(32);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(32);
+  it("has 43 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(43);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(43);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);
@@ -82,7 +82,7 @@ describe("the eval fixture", () => {
 
   it("covers plan v1.1 with cards in the history: cancelled, edited, and undo right after a confirmed card", () => {
     const withCards = fixture.cases.filter((item) => (item.history ?? []).some((entry) => "card" in entry)).map((item) => item.id);
-    expect(withCards).toEqual(["cancelled-card-en", "edited-card-en", "undo-just-confirmed-th"]);
+    expect(withCards).toEqual(["cancelled-card-en", "edited-card-en", "undo-just-confirmed-th", "dup-sku-undo-th"]);
   });
 });
 
@@ -95,6 +95,20 @@ describe("eval scoring", () => {
     expect(scoreCase({ calls: ["undo_change", "list_recent_changes"] }, result({ calls }))).toHaveLength(1);
     expect(scoreCase({ args: { undo_change: { change_id: "chg_1" } } }, result({ calls }))).toEqual(['args: undo_change.change_id wanted "chg_1", got "chg_3"']);
     expect(scoreCase({ noCard: true }, result({ cards: 1 }))).toEqual(["noCard: 1 card(s) prepared"]);
+  });
+
+  it("compares array and object arguments by value, and scalars as before", () => {
+    const calls = [{ name: "update_clear_duplicate_sku", args: { sku: "MASK-7", clear_variant_ids: ["v_a", "v_b"], filter: { archived: false } } }];
+    const wants = (args: Record<string, unknown>) => scoreCase({ args: { update_clear_duplicate_sku: args } }, result({ calls }));
+    expect(wants({ clear_variant_ids: ["v_a", "v_b"], filter: { archived: false }, sku: "MASK-7" })).toEqual([]);
+    expect(wants({ clear_variant_ids: ["v_b", "v_a"] })).toHaveLength(1);
+    expect(wants({ clear_variant_ids: ["v_a"] })).toHaveLength(1);
+    expect(wants({ filter: { archived: true } })).toHaveLength(1);
+    expect(wants({ sku: "mask-7" })).toHaveLength(1);
+    expect(sameValue(1, "1")).toBe(false);
+    expect(sameValue(null, {})).toBe(false);
+    expect(sameValue([], {})).toBe(false);
+    expect(sameValue({ a: undefined }, { b: undefined })).toBe(false);
   });
 
   it("checks a question, a tool-free answer, Thai and never claiming it ran", () => {

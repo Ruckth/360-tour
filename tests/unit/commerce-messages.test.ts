@@ -136,7 +136,7 @@ describe("commerce messages", () => {
   it("names every sale kind, switch state, edit reason and stock reason", () => {
     const kinds: Record<SaleKind, true> = { products: true, vouchers: true, sessionPackages: true, mixedPackages: true, credit: true, memberships: true };
     const switches: Record<SaleSwitch, true> = { off: true, managers: true, everyone: true };
-    const reasons: Record<EditReason, true> = { healthPause: true, serviceRecovery: true, spellingCorrection: true, lostCode: true, guestRequest: true, staffMistake: true, priceChange: true, other: true };
+    const reasons: Record<EditReason, true> = { healthPause: true, serviceRecovery: true, spellingCorrection: true, lostCode: true, guestRequest: true, staffMistake: true, priceChange: true, cancelledBeforeStart: true, other: true };
     const stock: Record<StockReason, true> = { received: true, recount: true, damaged: true, theft: true, lost: true, returnedToStock: true };
     for (const key of Object.keys(kinds)) expect(english[`Commerce.kinds.${key}`]).toBeTruthy();
     for (const key of Object.keys(switches)) expect(english[`Commerce.switches.${key}`]).toBeTruthy();
@@ -203,6 +203,7 @@ const facts: { [K in GuestFactKey]: Extract<GuestFact, { key: K }> } = {
   takenBack: { key: "takenBack" }, published: { key: "published" }, updated: { key: "updated" },
   rulesChanged: { key: "rulesChanged" }, paymentsSwitched: { key: "paymentsSwitched" }, checkoutPaused: { key: "checkoutPaused" }, checkoutResumed: { key: "checkoutResumed" },
   valuationStarted: { key: "valuationStarted", method: "fifo" }, valuationMethodChanged: { key: "valuationMethodChanged", method: "average", date: 0 },
+  valuationMethodChangeCancelled: { key: "valuationMethodChangeCancelled", method: "average", date: 0 },
 };
 const copyFor = (locale: string): CommerceCopy => {
   const t = createTranslator({ locale, messages: read(locale), namespace: "Commerce", onError: (error) => { throw error; } });
@@ -246,5 +247,7 @@ describe("commerce refusals and history facts", () => {
     expect(guestFactText(facts.valuationMethodChanged, copyFor("en"))).toBe("Valuation method changed to Weighted average from 30 Dec 2026");
     expect(guestFactText(facts.valuationStarted, copyFor("th"))).toBe("เริ่มตีมูลค่าสต็อก: FIFO (เข้าก่อนออกก่อน)");
     expect(guestFactText(facts.valuationMethodChanged, copyFor("th"))).toBe("เปลี่ยนวิธีตีมูลค่าสต็อกเป็น ถัวเฉลี่ยถ่วงน้ำหนัก ตั้งแต่ 30 Dec 2026");
+    expect(guestFactText(facts.valuationMethodChangeCancelled, copyFor("en"))).toBe("Valuation method change to Weighted average from 30 Dec 2026 cancelled");
+    expect(guestFactText(facts.valuationMethodChangeCancelled, copyFor("th"))).toBe("ยกเลิกการเปลี่ยนวิธีตีมูลค่าสต็อกเป็น ถัวเฉลี่ยถ่วงน้ำหนัก ตั้งแต่ 30 Dec 2026");
   });
 });

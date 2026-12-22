@@ -57,6 +57,13 @@ export const editReasons = [
   'other',
 ] as const;
 
+/**
+ * Reasons the server writes itself, never offered to people or accepted from a form: `cancelledBeforeStart`, a waiting
+ * stock cost method change taken back before it started (Ask AI undo or the operator command), whose approval reference
+ * stays in the edit's input. Settings edits accept them; History translates them like editReasons.
+ */
+export const systemEditReasons = ['cancelledBeforeStart'] as const;
+
 export const stockReasons = [
   'received',
   'recount',

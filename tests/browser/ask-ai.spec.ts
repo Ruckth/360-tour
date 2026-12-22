@@ -498,3 +498,217 @@ test.describe("keyboard and focus", () => {
     await expect(card).toContainText("Nothing was run");
   });
 });
+
+/*
+ * Clear a duplicate SKU (scenario=sku): its cards with long product names and SKUs, its Tasks form (search, then pick the
+ * variant that keeps the SKU), and Undo, on a phone at 390 and 320 px in English and Thai.
+ */
+test.describe("clear a duplicate SKU", () => {
+  test.use({ viewport: PHONE });
+
+  /** Every visible control in `scope` shorter than 40 px: buttons, links, the search box and each variant's choice. */
+  const shortControls = (page: Page, scope: string) => page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a, ${selector} input[type=search], ${selector} label:has(input[type=radio])`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()), scope);
+
+  for (const [lang, width] of [["en", 390], ["th", 390], ["en", 320], ["th", 320]] as const) {
+    test(`its cards and form fit ${width} px with every control at least 40 px (${lang})`, async ({ page }) => {
+      const th = lang === "th";
+      await page.setViewportSize({ width, height: PHONE.height });
+      await open(page, `?scenario=sku&lang=${lang}`);
+      const card = (id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+      await expect(card("fx-sku-waiting")).toHaveAttribute("data-state", "approval-requested");
+      await expect(card("fx-sku-done")).toHaveAttribute("data-state", "output-available");
+      await expect(card("fx-sku-undone")).toHaveAttribute("data-state", "undone");
+      await expect(card("fx-sku-waiting")).toContainText(th ? "ล้าง SKU ที่ซ้ำกัน" : "Clear a duplicate SKU");
+      await expect(card("fx-sku-waiting")).toContainText(th ? "เก็บ SKU ไว้ที่" : "Keeps the SKU");
+      await expect(card("fx-sku-done")).toContainText(th ? "SKU ที่ล้างออก" : "SKUs cleared");
+      await expect(card("fx-sku-undo")).toContainText(th ? "SKU ที่นำกลับมา" : "SKUs put back");
+      expect(await overflow(page)).toBe(0);
+      const clipped = await page.evaluate(() => [...document.querySelectorAll("dd *")].filter((el) => el.getBoundingClientRect().right > (el.closest("dd")!.getBoundingClientRect().right + 1)).length);
+      expect(clipped).toBe(0);
+      expect(await shortControls(page, "main")).toEqual([]);
+
+      await page.getByRole("button", { name: th ? "งาน" : "Tasks", exact: true }).click();
+      await page.getByRole("button", { name: th ? /ล้าง SKU ที่ซ้ำกัน/ : /Clear a duplicate SKU/ }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("searchbox").fill("coconut");
+      const radios = dialog.getByRole("radio");
+      await expect(radios).toHaveCount(3);
+      await expect(dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" })).toBeDisabled();
+      await radios.first().check();
+      await expect(dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" })).toBeEnabled();
+      expect(await overflow(page)).toBe(0);
+      expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+      const box = (await dialog.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+      await dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" }).click();
+      await expect(dialog).toBeHidden();
+      // The form sent the SKU, the chosen keeper and every other variant (the archived one may lose it).
+      expect(await page.evaluate(() => (window as unknown as { __skuPrepared?: unknown }).__skuPrepared)).toEqual({
+        sku: "COCONUT-OIL-LAVENDER-250ML-GIFT-0042", keep_variant_id: "fx-v-keep", clear_variant_ids: ["fx-v-dup1", "fx-v-dup2"],
+      });
+      // The new card replaces nothing else, lists both variants losing the SKU, and fits the screen too.
+      const waiting = page.locator('[role="group"][data-state="approval-requested"]');
+      await expect(waiting).toHaveCount(2);
+      const fresh = page.locator('[role="group"][data-state="approval-requested"]:not([data-change="fx-sku-waiting"])');
+      await expect(fresh.locator("dt").filter({ hasText: th ? /^ตัวเลือกสินค้า$/ : /^Variant$/ })).toHaveCount(2);
+      expect(await overflow(page)).toBe(0);
+    });
+  }
+
+  test("Undo makes a card that puts the SKUs back, and the change then reads Undone", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    const card = (id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+    await card("fx-sku-done").getByRole("button", { name: "Undo", exact: true }).click();
+    const undo = page.locator('[role="group"][data-state="approval-requested"]').filter({ hasText: "Undo · Clear a duplicate SKU" });
+    await expect(undo).toHaveCount(1);
+    await expect(undo.locator("dd").filter({ hasText: "COCONUT-OIL-LAVENDER-250ML-GIFT-0042" })).toHaveCount(1);
+    await undo.getByRole("button", { name: "Confirm undo" }).click();
+    await expect(card("fx-sku-done")).toHaveAttribute("data-state", "undone");
+    await expect(page.getByText("SKUs put back")).toHaveCount(2);
+    expect(await overflow(page)).toBe(0);
+  });
+
+  test("a search with no duplicate says so and keeps Prepare card off", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Clear a duplicate SKU/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill("TOWEL-1");
+    await expect(dialog.getByText("No duplicate SKU found.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeDisabled();
+  });
+
+  test("an archived variant can't keep the SKU: its choice is off and says why, and the others read Will be cleared", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Clear a duplicate SKU/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill("coconut");
+    const radios = dialog.getByRole("radio");
+    await expect(radios).toHaveCount(3);
+    await expect(radios.nth(2)).toBeDisabled();
+    await expect(radios.nth(2)).toHaveAccessibleDescription("An archived variant can't keep the SKU.");
+    await expect(dialog.getByText("Will be cleared")).toHaveCount(0);
+    await radios.first().check();
+    // Nothing has run yet: the variants that lose the SKU say what will happen.
+    await expect(dialog.getByText("Will be cleared")).toHaveCount(2);
+    await expect(dialog.getByText("SKU cleared")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeEnabled();
+  });
+
+  test("while imports wait for the search backfill the form says search is not ready, not an error", async ({ page }) => {
+    await open(page, "?scenario=sku");
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: /Clear a duplicate SKU/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("searchbox").fill("backfill");
+    await expect(dialog.getByRole("status")).toHaveText("Product search is still being prepared. Try again later.");
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Prepare card" })).toBeDisabled();
+  });
+});
+
+/**
+ * The cost method job (scenario=cost): a high-impact card waiting for the approval reference to be typed, a done change
+ * with "Undo until" the last day before it starts, its undo card, one already undone, a redo asking for the reference
+ * again, and the Tasks menu's form. The clock is fixed in
+ * December 2026 (open()); the change starts at resort midnight on 1 Jan 2027.
+ */
+test.describe("cost method job", () => {
+  /** Every visible control in `scope` shorter than 40 px (the dialog's own X is the shared component's). */
+  const costShortControls = (page: Page, scope = "main") => page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a, ${selector} input, ${selector} textarea, ${selector} [role="combobox"]`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.id ?? el.textContent?.trim()), scope);
+  const card = (page: Page, id: string) => page.locator(`[role="group"][data-change="${id}"]`);
+
+  for (const [lang, width] of [["en", 390], ["th", 390], ["en", 320], ["th", 320]] as const) {
+    test(`its cards fit ${width} px without sideways scrolling, with the typed field and Undo until its start (${lang})`, async ({ page }) => {
+      const th = lang === "th";
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, `?scenario=cost&lang=${lang}`);
+      // Thai at 320 px is also checked with the wide letters some phones draw.
+      if (th && width === 320) await page.addStyleTag({ content: "* { letter-spacing: 0.3em !important; }" });
+      await expect(card(page, "fx-cost-waiting")).toHaveAttribute("data-state", "approval-requested");
+      await expect(card(page, "fx-cost-waiting").getByLabel(th ? "พิมพ์เลขที่หนังสืออนุมัติเพื่อยืนยัน" : "Type to confirm: Approval reference")).toBeVisible();
+      await expect(card(page, "fx-cost-waiting")).toContainText(th ? "เริ่มวันที่" : "Starts on");
+      await expect(card(page, "fx-cost-waiting")).toContainText(th ? "1 ม.ค. 2570" : "1 Jan 2027");
+      await expect(card(page, "fx-cost-done")).toHaveAttribute("data-state", "output-available");
+      await expect(card(page, "fx-cost-done")).toContainText(th ? "ย้อนกลับได้ถึง 31 ธ.ค. 2569" : "Undo until 31 Dec 2026");
+      await expect(card(page, "fx-cost-undo")).toHaveAttribute("data-state", "approval-requested");
+      await expect(card(page, "fx-cost-undo")).toContainText(th ? "ยกเลิกการเปลี่ยนเป็น" : "Cancels the change to");
+      await expect(card(page, "fx-cost-undo")).toContainText(th ? "ยังใช้" : "Stays on");
+      await expect(card(page, "fx-cost-undone")).toHaveAttribute("data-state", "undone");
+      await expect(card(page, "fx-cost-redo").getByLabel(th ? "พิมพ์เลขที่หนังสืออนุมัติเพื่อยืนยัน" : "Type to confirm: Approval reference")).toBeVisible();
+      expect(await overflow(page)).toBe(0);
+      const clipped = await page.evaluate(() => [...document.querySelectorAll("dd *")].filter((el) => el.getBoundingClientRect().right > (el.closest("dd")!.getBoundingClientRect().right + 1)).length);
+      expect(clipped).toBe(0);
+      expect(await costShortControls(page)).toEqual([]);
+    });
+  }
+
+  test("Confirm turns on only once the approval reference is typed, and the done card says until when it can be undone", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await open(page, "?scenario=cost");
+    const waiting = card(page, "fx-cost-waiting");
+    const confirm = waiting.getByRole("button", { name: "Confirm", exact: true });
+    await expect(confirm).toBeDisabled();
+    const typed = waiting.getByLabel("Type to confirm: Approval reference");
+    await typed.fill("RD 0702/2569-119");
+    await expect(confirm).toBeDisabled();
+    await typed.fill("  RD 0702/2569-118 ");
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(waiting).toHaveAttribute("data-state", "output-available");
+    await expect(waiting).toContainText("Undo until 31 Dec 2026");
+    await expect(waiting.getByRole("button", { name: "Undo" })).toBeVisible();
+  });
+
+  test("the approval reference is never offered as a hint, and a redo asks for it again", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await open(page, "?scenario=cost");
+    expect(await card(page, "fx-cost-waiting").getByLabel("Type to confirm: Approval reference").getAttribute("placeholder")).toBeNull();
+    const redo = card(page, "fx-cost-redo");
+    const confirm = redo.getByRole("button", { name: "Confirm redo", exact: true });
+    await expect(confirm).toBeDisabled();
+    await redo.getByLabel("Type to confirm: Approval reference").fill("RD 0702/2569-097");
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(redo).toHaveAttribute("data-state", "output-available");
+  });
+
+  for (const lang of ["en", "th"] as const) {
+    test(`the Tasks menu offers the job, and its form fits a phone and prepares the high-impact card (${lang})`, async ({ page }) => {
+      const th = lang === "th";
+      await page.setViewportSize(PHONE);
+      await open(page, `?scenario=cost&lang=${lang}`);
+      await page.getByRole("button", { name: th ? "งาน" : "Tasks" }).first().click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: th ? "เปลี่ยนวิธีคิดต้นทุน" : "Change the stock cost method" }).click();
+      await expect(dialog.getByText(th ? "ใช้งานนี้หลังกรมสรรพากรอนุมัติการเปลี่ยนแล้วเท่านั้น" : "Use this only after the Revenue Department has approved the change", { exact: false })).toBeVisible();
+      const prepare = dialog.getByRole("button", { name: th ? "สร้างการ์ด" : "Prepare card" });
+      await expect(prepare).toBeDisabled();
+      await dialog.getByRole("combobox", { name: th ? "วิธีใหม่" : "New method" }).click();
+      await page.getByRole("option", { name: th ? "ถัวเฉลี่ยถ่วงน้ำหนัก" : "Weighted average" }).click();
+      await dialog.getByRole("combobox", { name: th ? "เริ่มวันที่" : "Starts on" }).click();
+      // Only months that have not started: the first is next month, shown as its 1st (Thai in the Buddhist year).
+      const options = page.getByRole("option");
+      await expect(options).toHaveCount(12);
+      await expect(options.first()).toHaveText(th ? "1 ม.ค. 2570" : "1 Jan 2027");
+      await options.first().click();
+      await dialog.getByLabel(th ? "เลขที่หนังสืออนุมัติ" : "Approval reference").fill("RD 0702/2569-200");
+      await dialog.getByLabel(th ? "เหตุผล" : "Reason").fill("Approved");
+      expect(await overflow(page)).toBe(0);
+      expect(await costShortControls(page, '[role="dialog"]')).toEqual([]);
+      const box = (await dialog.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+      await prepare.click();
+      await expect(dialog).toBeHidden();
+      const fresh = page.locator('[role="group"][data-state="approval-requested"]').filter({ hasText: "RD 0702/2569-200" });
+      await expect(fresh.getByLabel(th ? "พิมพ์เลขที่หนังสืออนุมัติเพื่อยืนยัน" : "Type to confirm: Approval reference")).toBeVisible();
+    });
+  }
+});

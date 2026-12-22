@@ -532,6 +532,7 @@
         "guestRequest": "Demande du client",
         "staffMistake": "Erreur du personnel",
         "priceChange": "Changement de prix",
+        "cancelledBeforeStart": "Annulé avant son début",
         "other": "Autre"
       },
       "stockReasons": {
@@ -586,7 +587,8 @@
         "checkoutPaused": "Caisse suspendue",
         "checkoutResumed": "Caisse reprise",
         "valuationStarted": "Valorisation démarrée ({method})",
-        "valuationMethodChanged": "Méthode de valorisation changée pour {method} à partir du {date}"
+        "valuationMethodChanged": "Méthode de valorisation changée pour {method} à partir du {date}",
+        "valuationMethodChangeCancelled": "Changement de méthode de valorisation pour {method} à partir du {date} annulé"
       },
       "showStaff": "Vue équipe",
       "close": "Fermer",
@@ -2228,10 +2230,15 @@
         "back": "Retour",
         "prepare": "Préparer la carte",
         "editing": "Modifier · {title}",
-        "tagCan": "Annulable",
+        "tagCan": "Annulation sous conditions",
         "tagOwner": "Propriétaire"
       },
       "taskInfo": {
+        "clear_duplicate_sku": {
+          "title": "Retirer un SKU en double",
+          "description": "Quand des variantes partagent un SKU, il reste sur une seule et est retiré des autres.",
+          "domain": "Inventaire"
+        },
         "unknown": {
           "title": "Tâche",
           "description": "Une tâche que cette page ne connaît pas encore.",
@@ -2241,11 +2248,42 @@
           "title": "Reprendre les e-mails en attente",
           "description": "Après la maintenance, relancer les e-mails entrants en attente.",
           "domain": "Boîte de réception"
+        },
+        "change_cost_method": {
+          "title": "Changer la méthode de valorisation du stock",
+          "description": "Après accord du Revenue Department, passer à PEPS ou à la moyenne pondérée à partir du 1er d’un mois à venir.",
+          "domain": "Stocks"
         }
       },
       "forms": {
+        "duplicateSku": {
+          "searchLabel": "SKU ou nom du produit",
+          "searchPlaceholder": "ex. ROB-019",
+          "searchHint": "Affiche les variantes qui partagent un SKU.",
+          "searching": "Recherche…",
+          "none": "Aucun SKU en double trouvé.",
+          "pickKeep": "Quelle variante garde le SKU ?",
+          "shared": "{count} variantes partagent {code}",
+          "sharedMany": "Plus de {count} variantes partagent {code}",
+          "keeps": "Garde le SKU",
+          "clears": "Sera retiré",
+          "archived": "Archivée",
+          "archivedCannotKeep": "Une variante archivée ne peut pas garder le SKU.",
+          "more": "D'autres variantes ont ce SKU. Une carte le retire d'au plus {max} ; préparez une autre carte pour le reste."
+        },
         "resumeEmail": {
           "intro": "Cela relance les e-mails entrants en attente après la maintenance. La carte suivante indique combien attendent, et ne s’exécute que si la réception d’e-mails est activée et la maintenance désactivée."
+        },
+        "costMethod": {
+          "intro": "À utiliser seulement après l’accord du Revenue Department. À partir de la date de début, chaque article en stock est valorisé selon la nouvelle méthode. Vous pouvez annuler jusque-là ; une fois commencé, c’est définitif.",
+          "method": "Nouvelle méthode",
+          "start": "Commence le",
+          "startHint": "Le 1er d’un mois qui n’a pas encore commencé, heure du resort.",
+          "approvalRef": "Référence de l’accord",
+          "approvalRefHint": "Telle qu’indiquée sur l’accord du Revenue Department. Vous la saisirez à nouveau pour confirmer.",
+          "reason": "Motif",
+          "reasonPlaceholder": "p. ex. passage à la moyenne pondérée approuvé",
+          "choose": "Choisir…"
         }
       },
       "ops": {
@@ -2255,11 +2293,24 @@
         "run": "Exécuter"
       },
       "rows": {
+        "reason": "Motif",
+        "skuKeptBy": "Garde le SKU",
+        "variant": "Variante",
+        "sku": "Code SKU",
+        "skusCleared": "SKU retirés",
+        "skusRestored": "SKU rétablis",
         "unknown": "Détail",
         "inboundEmail": "E-mails entrants",
         "waitingEmails": "E-mails en attente",
         "maintenance": "Mode maintenance",
-        "resumedEmails": "E-mails repris"
+        "resumedEmails": "E-mails repris",
+        "costMethod": "Méthode de coût",
+        "startsOn": "Commence le",
+        "approvalRef": "Référence de l’accord",
+        "costChange": "Changement de méthode",
+        "cancelsChangeTo": "Annule le passage à",
+        "plannedStart": "Devait commencer le",
+        "staysOn": "Reste sur"
       },
       "values": {
         "none": "aucun",
@@ -2275,6 +2326,10 @@
           "maintenance": {
             "on": "En cours",
             "off": "Pas en cours"
+          },
+          "costChange": {
+            "on": "En attente de début",
+            "off": "Annulé"
           }
         }
       },
@@ -2357,6 +2412,11 @@
         "resume_waiting_email": "Pas d’annulation nécessaire : cela relance seulement les e-mails en attente."
       },
       "reasons": {
+        "sku_conflict_changed": "Ces variantes ne partagent plus ce SKU. Recherchez-le à nouveau.",
+        "sku_taken": "Une autre variante a maintenant ce SKU, il ne peut donc pas être rétabli. Modifiez l'une d'elles à la main.",
+        "sku_keeper_archived": "La variante qui garde le SKU est archivée. Choisissez une variante active pour le garder.",
+        "sku_too_many_holders": "Trop de variantes partagent ce SKU pour le vérifier en toute sécurité. Modifiez-le dans l’écran Produits.",
+        "PRODUCT_SEARCH_NOT_READY": "La recherche de produits est encore en préparation. Réessayez plus tard.",
         "default": "Rien n’a été modifié. Réessayez.",
         "not_authorized": "Seuls les propriétaires peuvent le faire.",
         "inbound_off": "La réception des e-mails est désactivée.",
@@ -2379,7 +2439,16 @@
         "unknown_task": "Cette tâche n’est pas disponible.",
         "not_offered_to_ai": "L’IA ne peut pas préparer cette tâche.",
         "invalid_reason": "Le motif doit faire 500 caractères au plus.",
-        "not_authenticated": "Votre session est terminée. Reconnectez-vous."
+        "not_authenticated": "Votre session est terminée. Reconnectez-vous.",
+        "valuation_not_started": "La valorisation du stock n’a pas commencé : il n’y a pas encore de méthode à changer.",
+        "cost_start_passed": "Ce mois a déjà commencé. Choisissez un mois plus tard.",
+        "cost_start_not_month_start": "Une nouvelle méthode de coût commence le 1er d’un mois.",
+        "cost_change_pending": "Un changement de méthode attend déjà de commencer. Annulez-le d’abord ou attendez qu’il commence.",
+        "same_cost_method": "L’entreprise utilise déjà cette méthode à partir de ce mois.",
+        "cost_change_started": "Ce changement a déjà commencé, il ne peut plus être annulé.",
+        "typed_not_given": "Écrivez d’abord vous-même la valeur dans le chat. L’IA n’utilise que les valeurs que vous lui donnez.",
+        "cost_start_too_far": "Une nouvelle méthode de coût peut commencer au plus 12 mois à l'avance. Choisissez un mois dans les 12 prochains.",
+        "undo_chain_too_long": "Cette modification a été annulée puis rétablie trop de fois. Refaites-la à la main."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -2410,6 +2479,7 @@
         "showRedo": "Voir le rétablissement"
       },
       "noUndo": {
+        "clear_duplicate_sku": "Trop de variantes partagent ce SKU. Cette modification ne peut pas être annulée.",
         "default": "Ne peut pas être annulé",
         "resume_waiting_email": "Pas d’annulation nécessaire"
       },
@@ -2423,16 +2493,18 @@
         "inputLabel": "Message pour Demander à l’IA",
         "placeholder": "Demandez avec vos mots, p. ex. « annule ça »",
         "send": "Envoyer",
-        "disclaimer": "L’IA peut se tromper. Rien ne change tant que vous n’avez pas confirmé, et vous pouvez annuler.",
+        "disclaimer": "L’IA peut se tromper. Vérifiez la fiche avant de confirmer.",
         "typing": "Demander à l’IA répond…",
         "empty": {
           "title": "Que faut-il faire ?",
           "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches. L’IA prépare seulement une carte : rien ne s’exécute avant votre confirmation."
         },
         "starters": {
+          "clear_duplicate_sku": "Retirer un SKU en double",
           "label": "Idées pour commencer",
           "resume_waiting_email": "Reprends les e-mails en attente après la maintenance",
-          "undo": "Annule ma dernière modification"
+          "undo": "Annule ma dernière modification",
+          "change_cost_method": "Changer la méthode de valorisation du stock à partir du mois prochain"
         },
         "choicesLabel": "Réponses rapides",
         "chats": "Discussions",

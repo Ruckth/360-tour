@@ -25,9 +25,14 @@ function requireCompleteSkuRange(pending: Doc<'productVariants'>[]) {
     stockError('PRODUCT_SEARCH_NOT_READY', 'Finish the variant search backfill before searching or assigning SKUs.');
   }
 }
-export function pendingStockSkus(ctx: QueryCtx) {
+export function pendingStockSkus(ctx: Pick<QueryCtx, 'db'>) {
   return stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_normalizedSku_and_sku',
     q => q.eq('normalizedSku', undefined).gt('sku', '')).take(PENDING_LIMIT + 1));
+}
+/** The pending range as a lookup uses it: the rows one read holds, and whether that is all of them. */
+export async function loadPendingStockSkus(ctx: Pick<QueryCtx, 'db'>) {
+  const rows = await pendingStockSkus(ctx);
+  return { rows: rows.slice(0, PENDING_LIMIT), ready: rows.length <= PENDING_LIMIT };
 }
 
 function indexedStockSkus(ctx: QueryCtx, key: string) {

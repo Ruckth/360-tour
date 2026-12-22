@@ -57,7 +57,7 @@ export function toolTask(task: AnyStaffTask): ToolTask {
 }
 
 function writeDescription(task: ToolTask) {
-  const undo = task.reversible ? 'It can be undone afterwards.' : 'It has no undo.';
+  const undo = task.reversible ? 'Check the card for undo availability and limits.' : 'It has no undo.';
   const typed = task.impact === 'high' ? ` High impact: the owner must type the ${task.typedField ?? 'key value'} to confirm.` : '';
   const notFor = task.notFor ? ` Not for: ${task.notFor}` : '';
   return `${task.description}${notFor} Prepares a confirmation card for the owner: nothing runs until they press Confirm on it. ${undo}${typed}`;
@@ -68,7 +68,7 @@ const FIXED_TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: RECENT_TOOL,
-      description: "Lists up to 10 changes that ran in the last 30 days (from Ask AI or the Tasks menu), newest first. By default only the owner's own (by: \"you\"); with everyone true, other owners' too. Cards that never ran (waiting, cancelled, expired, replaced) are left out. Each row: change_id, task, op, undoes (for an undo or redo), status, when (resort time), by, in_this_conversation, undo (\"available\" or why not), newest_undo_or_redo (on a change that was undone: the newest undo or redo after it) and result. Status put_back means the change was undone, then a redo put its effect back: to take it off again, undo the change named in newest_undo_or_redo. Call it before undo_change when the owner asks to undo a change without naming it and the change is not in this conversation.",
+      description: "Lists up to 10 changes that ran in the last 30 days (from Ask AI or the Tasks menu), newest first, then any older change that can still be undone (one waiting to start). By default only the owner's own (by: \"you\"); with everyone true, other owners' too. Cards that never ran (waiting, cancelled, expired, replaced) are left out. Each row: change_id, task, op, undoes (for an undo or redo), status, when (resort time), by, in_this_conversation, undo (\"available\" or why not), newest_undo_or_redo (on a change that was undone: the newest undo or redo after it) and result. Status put_back means the change was undone, then a redo put its effect back: to take it off again, undo the change named in newest_undo_or_redo. Call it before undo_change when the owner asks to undo a change without naming it and the change is not in this conversation.",
       parameters: {
         type: 'object',
         properties: { everyone: { type: 'boolean', description: "Include other owners' changes. Leave it out for the owner's own." } },
@@ -92,7 +92,7 @@ const FIXED_TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: ASK_TOOL,
-      description: `Asks the owner one short question when more than one record matches or a detail is missing. Give 2 to ${MAX_CHOICES} short options (at most ${MAX_CHOICE_CHARS} characters each); they appear as buttons. Ends your turn.`,
+      description: `Asks the owner one short question when more than one record matches or a detail is missing. Give 2 to ${MAX_CHOICES} short options (at most ${MAX_CHOICE_CHARS} characters each); they appear as buttons. Never put an approval reference, or any value the owner must type to confirm, in an option: ask them to write it. Ends your turn.`,
       parameters: {
         type: 'object',
         properties: {
