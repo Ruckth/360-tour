@@ -171,6 +171,45 @@ test("held extra: units beyond an open order are added to it and accepted in one
   await expectOnHand(page, "bath towel", "LIN-TWB-WHI", "114 piece");
 });
 
+test("request: an item is picked by taps, every button name fits in every language, and the last one submits", async ({ page }) => {
+  await open(page, `${HUB}?tab=requests&requestFilter=mine`, "requester");
+  await page.getByRole("button", { name: "Request stock", exact: true }).tap();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Add item", exact: true }).tap();
+  await page.getByLabel("Search items by name or SKU").fill("bath towel");
+  await page.getByRole("dialog").getByRole("button", { name: /^Bath towel/ }).tap();
+  await page.getByRole("button", { name: "Add 1 item" }).tap();
+  await expect(sheet).toContainText("LIN-TWB-WHI");
+  await sheet.locator('input[id^="pr-line-qty-"]').fill("12");
+  const words = locales.map((locale) => {
+    const { submit, saveDraft } = (JSON.parse(readFileSync(`messages/commerce/${locale}.json`, "utf8")) as typeof import("../../messages/commerce/en.json")).Commerce.stock.purchasing.request;
+    return { locale, "Submit request": submit, "Save draft": saveDraft };
+  });
+  const submit = await lastButton(page, "Submit request");
+  // Only the text changes, and it goes back before the tap.
+  const clipped = await sheet.locator("form").evaluate((form, words) => {
+    const found: string[] = [];
+    for (const name of ["Submit request", "Save draft"] as const) {
+      const button = [...form.querySelectorAll("button")].find((el) => el.textContent === name)!;
+      const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) as Text;
+      for (const each of words) {
+        text.data = each[name];
+        const box = button.getBoundingClientRect(), range = document.createRange();
+        range.selectNodeContents(button);
+        const letters = range.getBoundingClientRect();
+        if (letters.left < box.left + 8 || letters.right > box.right - 8 || box.left < 0 || box.right > innerWidth || box.height < 44) found.push(`${each.locale}: ${each[name]}`);
+      }
+      text.data = name;
+    }
+    return found;
+  }, words);
+  expect(clipped).toEqual([]);
+  await shot(page, "request-1-sheet");
+  await submit.tap();
+  await expect(page).toHaveURL(/purchasing%2Frequests%2F|purchasing\/requests\//);
+  await expect(main(page).getByText("Awaiting approval").first()).toBeVisible();
+});
+
 test("the last button's words fit on a phone in every language", async ({ page }) => {
   const labels = locales.flatMap((locale) => {
     const messages = JSON.parse(readFileSync(`messages/commerce/${locale}.json`, "utf8")) as Record<string, unknown>;
