@@ -139,10 +139,13 @@ describe("purchase pack screens", () => {
       allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
     }));
     expect(text()).toContain("1,500 ml still due.");
+    // Opened from the order, it starts at what is due.
+    expect([input("#po-acc-line")?.value, input("#po-acc-line-loose")?.value]).toEqual(["3", ""]);
+    expect(text()).toContain("Receive 1,500 ml");
     await act(async () => { type(input("#po-acc-line"), "3"); type(input("#po-acc-line-loose"), "50"); });
     expect(document.getElementById("po-acc-line-total")?.textContent).toBe("1 × Bottle = 500 ml · Total 1,550 ml");
     expect(text()).toContain("Only 3 × Bottle (1,500 ml) still due. Hold the excess for the buyer below.");
-    expect(text()).toContain("Post receipt (1,550 ml accepted)");
+    expect(text()).toContain("Receive 1,550 ml");
     await submit();
     expect(document.getElementById("po-acc-line-err")?.textContent).toBe("At most 3 × Bottle (1,500 ml) still due on this line. Hold the excess.");
     expect(input("#po-acc-line-loose")?.getAttribute("aria-invalid")).toBe("true");

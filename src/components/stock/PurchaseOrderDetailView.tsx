@@ -5,7 +5,8 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, CheckCircle2, PackageCheck, Pencil, Printer, Send } from "lucide-react";
 import { flushSync } from "react-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { STOCK_TABLE } from "./stock-table";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -19,14 +20,17 @@ import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
+import { awaitsDelivery } from "./PurchasingRowActions";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { formatMoney } from "@/shared/format";
 import {
@@ -57,6 +61,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   const confirm = useConfirm();
   const { notice, show, clear } = useNotice();
 
+  const t = useTranslations("Commerce.stock.purchasing");
   const id = orderId as Id<"purchaseOrders">;
   const detail = useQuery(api.commerce.purchasing.order, { orderId: id });
   const [tab, setTab] = useState<"overview" | "receipts" | "history">("overview");
@@ -97,6 +102,9 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
 
   const [editTarget, setEditTarget] = useState<"draft" | Id<"productVariants"> | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
+  // `?receive=1` opens the receive sheet once, then leaves the URL, so Back and a reload don't reopen it.
+  const receiveLink = searchParams.get("receive") === "1";
+  const [receiveLinkUsed, setReceiveLinkUsed] = useState(false);
   const [amendOpen, setAmendOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
   const [declineIssueOpen, setDeclineIssueOpen] = useState(false);
@@ -105,10 +113,22 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   >(null);
   const [busy, setBusy] = useState(false);
 
+  const receivable = Boolean(detail && branch && detail.order.branchId === branch.id && detail.permissions.receiver
+    && awaitsDelivery(detail.order) && !detail.selfReceiptBlocked);
+  if (receiveLink && detail && branch && !receiveLinkUsed) {
+    setReceiveLinkUsed(true);
+    if (receivable) setReceiveOpen(true);
+  }
+  const orderPath: AppHref = `/admin/stock/purchasing/orders/${id}`;
+  const settledHref = receiveLink && receiveLinkUsed ? stockDetailHref(orderPath, returnTo) : undefined;
+  useEffect(() => {
+    if (settledHref) router.replace(settledHref, { scroll: false, onlyWhileOn: orderPath });
+  }, [settledHref, orderPath, router]);
+
   if (!branch) return null;
   if (detail === undefined) return <SkeletonRows label="Loading purchase order" rows={5} />;
 
-  const { order, lines, holds, permissions, sourceRequest } = detail;
+  const { order, lines, holds, permissions, sourceRequest, issueDecision } = detail;
 
   if (order.branchId !== branch.id) {
     const targetBranch = branches.find((b) => b.id === order.branchId);
@@ -154,8 +174,8 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
       });
       show(
         result.awaitingApproval
-          ? "This order is above the branch's direct order limit. It was sent to a different approver before it can be issued."
-          : "Purchase order issued. You can now print or share it with the supplier.",
+          ? t("order.sentForApproval")
+          : t("order.issued"),
         "success",
       );
     } catch (cause) {
@@ -273,16 +293,16 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {awaitingApproval && permissions.approver ? (
-            <>
-              <Button type="button" disabled={busy} onClick={() => void handleApproveIssue()}>
-                <CheckCircle2 aria-hidden className="size-4" />
-                Approve and issue
-              </Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclineIssueOpen(true)}>
-                Send back to draft
-              </Button>
-            </>
+          {awaitingApproval && issueDecision.approve ? (
+            <Button type="button" disabled={busy} onClick={() => void handleApproveIssue()}>
+              <CheckCircle2 aria-hidden className="size-4" />
+              Approve and issue
+            </Button>
+          ) : null}
+          {awaitingApproval && issueDecision.sendBack ? (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclineIssueOpen(true)}>
+              Send back to draft
+            </Button>
           ) : null}
           {isDraft && permissions.buyer ? (
             <>
@@ -297,7 +317,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             </>
           ) : null}
 
-          {isOpenIssued && order.dueUnits > 0 && permissions.receiver ? (
+          {receivable ? (
             <Button type="button" onClick={() => setReceiveOpen(true)}>
               <PackageCheck aria-hidden className="size-4" />
               Receive
@@ -382,6 +402,8 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           it is issued{order.approvalRequestedByLabel ? ` (sent by ${order.approvalRequestedByLabel})` : ""}.
         </Callout>
       ) : null}
+
+      {detail.selfReceiptBlocked && awaitsDelivery(order) ? <Callout tone="info">{t("receive.selfReceipt")}</Callout> : null}
 
       {order.forHoldId ? (
         <Callout
@@ -511,10 +533,12 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             </table>
           </Card>
 
-          <p className="text-xs text-muted-foreground">
-            Received value uses each receipt&apos;s recorded unit cost; outstanding units use the current price. Corrections remove
-            value at the cost recorded on their receipt; supplier returns leave accepted value unchanged.
-          </p>
+          {permissions.seeCosts ? (
+            <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+              {t("order.value")}
+              <InfoTip label={t("order.valueAbout")}>{t("order.valueMore")}</InfoTip>
+            </p>
+          ) : null}
 
           {order.requestId ? (
             <p className="text-xs text-muted-foreground">
@@ -626,10 +650,10 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             })),
           }}
           onClose={() => setEditTarget(null)}
-          onSaved={() => {
+          onSaved={(_, outcome) => {
             setEditTarget(null);
             setAllocationShortfalls(null);
-            show("Order draft updated.", "success");
+            show(outcome === "draft" ? "Order draft updated." : outcome === "issued" ? t("order.issued") : t("order.sentForApproval"), "success");
           }}
         />
       ) : null}

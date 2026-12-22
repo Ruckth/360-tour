@@ -1,5 +1,5 @@
 import type { Href } from "@/platform/href";
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -7,21 +7,24 @@ import { PackageCheck, ShieldAlert, Truck, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
-import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Callout, EditorSheet, FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { resortMidnight } from "convex/shared/time";
 import { staffDateTime } from "@/shared/format/dates";
 import Link from "@/platform/link";
+import { useRouter } from "@/platform/navigation";
+import { PurchasingForm } from "./PurchasingForm";
 import { DeclineHoldSheet } from "./PurchasingEditorSheets";
-import { LotExpiryNotice } from "./ReceiveDeliverySections";
-import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, lotExpiryCheck, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
+import { HeldExtraSheet } from "./HeldExtraSheet";
+import { HeldLotFields, useHeldLot } from "./held-lot";
+import { usePurchasingWords } from "./purchasing-words";
+import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -41,18 +44,20 @@ export function HeldGoodsPanel({
   onNotice,
 }: {
   branch: { id: Id<"branches">; name: string };
-  access: { buyer: boolean; directOrder: boolean };
+  access: { buyer: boolean; directOrder: boolean; policy: { separateReceiving: boolean } };
   status: HoldStatus;
   onStatusChange: (status: HoldStatus) => void;
   detailHref: (path: `${"orders" | "receipts"}/${string}`) => Href;
   onCreateLinkedOrder: (hold: HeldGoodsRow) => void;
   onNotice: (message: string) => void;
 }) {
+  const t = useTranslations("Commerce.stock.purchasing");
   const [referenceText, setReferenceText] = useState("");
   const [receiptReference, setReceiptReference] = useState("");
   const [item, setItem] = useState<{ variantId: Id<"productVariants">; label: string } | null>(null);
   const [declining, setDeclining] = useState<HeldGoodsRow | null>(null);
   const [accepting, setAccepting] = useState<HeldGoodsRow | null>(null);
+  const [acceptingExtra, setAcceptingExtra] = useState<HeldGoodsRow | null>(null);
   const [recordingPickup, setRecordingPickup] = useState<HeldGoodsRow | null>(null);
   const [now] = useState(() => Date.now());
 
@@ -218,34 +223,15 @@ export function HeldGoodsPanel({
                           ) : null}
                         </div>
                         {hold.status === "open" && access.buyer ? (
-                          <div className="flex shrink-0 flex-wrap gap-2">
-                            {path?.kind === "own_order" ? (
-                              <Button type="button" size="sm" onClick={() => setAccepting(hold)}>
-                                <PackageCheck aria-hidden className="size-3.5" />
-                                Accept on {path.orderReference} ({path.due} due)
-                              </Button>
-                            ) : null}
-                            {path?.kind === "no_due" ? (
-                              <ButtonLink href={detailHref(`orders/${path.orderId}`)} size="sm" variant="outline">
-                                Amend {path.orderReference} to accept
-                              </ButtonLink>
-                            ) : null}
-                            {access.directOrder && path?.kind !== "own_order" ? (
-                              <Button type="button" size="sm" variant="outline" onClick={() => onCreateLinkedOrder(hold)}>
-                                Create linked order
-                              </Button>
-                            ) : null}
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="text-destructive hover:text-destructive"
-                              onClick={() => setDeclining(hold)}
-                            >
-                              <ShieldAlert aria-hidden className="size-3.5" />
-                              Decline & return
-                            </Button>
-                          </div>
+                          <HoldActions
+                            hold={hold}
+                            access={access}
+                            orderHref={(orderId) => detailHref(`orders/${orderId}`)}
+                            onAccept={() => setAccepting(hold)}
+                            onAcceptExtra={() => setAcceptingExtra(hold)}
+                            onCreateLinkedOrder={() => onCreateLinkedOrder(hold)}
+                            onDecline={() => setDeclining(hold)}
+                          />
                         ) : null}
                         {hold.status === "declined" && access.buyer && !hold.handoff?.collectedAt ? (
                           <Button type="button" size="sm" variant="outline" onClick={() => setRecordingPickup(hold)}>
@@ -286,9 +272,23 @@ export function HeldGoodsPanel({
           branchId={branch.id}
           hold={current(accepting)!}
           onClose={() => setAccepting(null)}
-          onDone={(reference) => {
+          onDone={(quantity, reference) => {
             setAccepting(null);
-            onNotice(`Held goods accepted into On hand on ${reference}.`);
+            onNotice(t("held.done", { quantity, reference }));
+          }}
+        />
+      ) : null}
+      {acceptingExtra ? (
+        <HeldExtraSheet
+          branchId={branch.id}
+          hold={current(acceptingExtra)!}
+          orderHref={(orderId) => detailHref(`orders/${orderId}`)}
+          onClose={() => setAcceptingExtra(null)}
+          onDone={(result) => {
+            setAcceptingExtra(null);
+            onNotice("awaitingApproval" in result
+              ? t("held.sentForApproval", { reference: result.orderReference })
+              : t("held.done", { quantity: result.quantity, reference: result.receiptReference }));
           }}
         />
       ) : null}
@@ -306,6 +306,61 @@ export function HeldGoodsPanel({
   );
 }
 
+/**
+ * What a buyer can do with open held goods: accept what the order still needs, or accept units beyond it. The longer
+ * ways stay in the menu, and in view at a branch that separates ordering from receiving, where one person can't do both.
+ */
+function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreateLinkedOrder, onDecline }: {
+  hold: HeldGoodsRow;
+  access: { directOrder: boolean; policy: { separateReceiving: boolean } };
+  orderHref: (orderId: Id<"purchaseOrders">) => Href;
+  onAccept: () => void;
+  onAcceptExtra: () => void;
+  onCreateLinkedOrder: () => void;
+  onDecline: () => void;
+}) {
+  const t = useTranslations("Commerce.stock.purchasing");
+  const router = useRouter();
+  const path = hold.acceptPath;
+  const item = `${hold.item.productName} · ${hold.item.variantLabel}`;
+  const { separateReceiving } = access.policy;
+  const amend = path?.kind === "no_due" ? { label: `Amend ${path.orderReference} to accept`, href: orderHref(path.orderId) } : null;
+  const canLink = access.directOrder && path?.kind !== "own_order";
+  return (
+    <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+      {path?.kind === "own_order" ? (
+        path.selfReceiptBlocked ? <p className="text-xs text-muted-foreground sm:max-w-40">{t("receive.selfReceipt")}</p> : (
+          <Button type="button" size="sm" aria-label={t("held.acceptFor", { item })} onClick={onAccept}>
+            <PackageCheck aria-hidden className="size-3.5 max-sm:hidden" />
+            {t("held.accept")}
+          </Button>
+        )
+      ) : separateReceiving ? (
+        <>
+          {amend ? <ButtonLink href={amend.href} size="sm" variant="outline">{amend.label}</ButtonLink> : null}
+          {canLink ? <Button type="button" size="sm" variant="outline" onClick={onCreateLinkedOrder}>Create linked order</Button> : null}
+        </>
+      ) : amend || canLink ? (
+        <Button type="button" size="sm" aria-label={t("held.extraFor", { item })} onClick={onAcceptExtra}>
+          <PackageCheck aria-hidden className="size-3.5 max-sm:hidden" />
+          {t("held.extra")}
+        </Button>
+      ) : null}
+      <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={onDecline}>
+        <ShieldAlert aria-hidden className="size-3.5 max-sm:hidden" />
+        Decline & return
+      </Button>
+      <MoreMenu
+        label={t("held.more", { item })}
+        items={[
+          { label: amend?.label ?? "", hidden: separateReceiving || !amend, onSelect: () => { if (amend) router.push(amend.href); } },
+          { label: "Create linked order", hidden: separateReceiving || !canLink, onSelect: onCreateLinkedOrder },
+        ]}
+      />
+    </div>
+  );
+}
+
 function AcceptHoldSheet({
   branchId,
   hold,
@@ -315,23 +370,24 @@ function AcceptHoldSheet({
   branchId: Id<"branches">;
   hold: HeldGoodsRow;
   onClose: () => void;
-  onDone: (receiptReference: string) => void;
+  /** What went into stock ("6 units") and the receipt it is on. */
+  onDone: (quantity: string, receiptReference: string) => void;
 }) {
+  const { t, quantity } = usePurchasingWords();
   const accept = useMutation(api.commerce.purchasing.acceptHeldGoods);
-  const expiredLotMessage = useTranslations("Commerce.stock.lots.receiving")("alreadyExpired");
-  const tracked = useQuery(api.commerce.stockExpansion.trackedItems, { branchId, variantIds: [hold.variantId] });
-  const isTracked = tracked?.includes(hold.variantId) ?? false;
+  const lot = useHeldLot(branchId, hold.variantId, "hold-acc");
   const path = hold.acceptPath?.kind === "own_order" ? hold.acceptPath : null;
   const max = path ? Math.min(hold.unresolved, path.due) : 0;
+  const [initialQty] = useState(String(max));
   const [reviewedRevision, setReviewedRevision] = useState(hold.revision);
-  const [qtyText, setQtyText] = useState(String(max));
-  const [lotCode, setLotCode] = useState("");
-  const [lotExpiry, setLotExpiry] = useState("");
+  const [qtyText, setQtyText] = useState(initialQty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("hold-acc"));
-  const { requestClose } = useStockDirtyGuard(qtyText !== String(max) || lotCode.trim() !== "", onClose, saving);
+  const { requestClose } = useStockDirtyGuard(qtyText !== initialQty || lot.typed, onClose, saving);
   const isStale = hold.revision !== reviewedRevision;
+  const parsed = parseWholeQuantity(qtyText, { allowZero: false, max });
+  const units = parsed.ok ? parsed.value ?? 0 : 0;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -340,20 +396,15 @@ function AcceptHoldSheet({
       setError("This hold can no longer be accepted on its order.");
       return;
     }
-    const parsed = parseWholeQuantity(qtyText, { allowZero: false, max });
-    if (!parsed.ok || !parsed.value) {
+    if (!parsed.ok || !units) {
       setError(parsed.ok ? "Enter how many units to accept." : parsed.error);
       document.getElementById("hold-acc-qty")?.focus();
       return;
     }
-    if (isTracked && (!lotCode.trim() || !lotExpiry)) {
-      setError("Enter the lot code and expiry for this lot-tracked item.");
-      document.getElementById(lotCode.trim() ? "hold-acc-lot-exp" : "hold-acc-lot")?.focus();
-      return;
-    }
-    if (isTracked && lotExpiryCheck(lotExpiry)?.kind === "expired") {
-      setError(expiredLotMessage);
-      document.getElementById("hold-acc-lot-exp")?.focus();
+    const lotProblem = lot.problem();
+    if (lotProblem) {
+      setError(lotProblem.message);
+      document.getElementById(lotProblem.focusId)?.focus();
       return;
     }
     if (isStale) {
@@ -365,13 +416,13 @@ function AcceptHoldSheet({
       const result = await accept({
         holdId: hold._id,
         expectedRevision: reviewedRevision,
-        quantity: parsed.value,
-        ...(isTracked ? { lotReceipt: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } } : {}),
+        quantity: units,
+        ...lot.args,
         operationKey: opKey,
       });
-      onDone(result.reference ?? "the order");
+      onDone(quantity([[units, hold]]), result.reference ?? path.orderReference);
     } catch (cause) {
-      setError(expiredLotRefusal(cause) ? expiredLotMessage : parseStockError(cause, "Could not accept the held goods.").message);
+      setError(expiredLotRefusal(cause) ? lot.expired : parseStockError(cause, "Could not accept the held goods.").message);
       setOpKey(createOperationKey("hold-acc"));
       setSaving(false);
     }
@@ -383,7 +434,7 @@ function AcceptHoldSheet({
       onClose={requestClose}
       header={
         <>
-          <SheetTitle>Accept held goods</SheetTitle>
+          <SheetTitle>{t("held.acceptTitle")}</SheetTitle>
           <SheetDescription>
             {hold.item.productName} · {hold.item.variantLabel}: {hold.unresolved} unresolved
             {path ? ` · ${path.due} still due on ${path.orderReference}` : ""}
@@ -391,8 +442,9 @@ function AcceptHoldSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Accept into On hand">
-        {isStale ? (
+      <PurchasingForm filledIn onSubmit={(event) => void handleSubmit(event)} onCancel={requestClose} saving={saving} error={error}
+        submitLabel={units ? t("held.submit", { quantity: quantity([[units, hold]]) }) : t("held.submitNone")}>
+        {isStale && !saving ? (
           <StockStaleBanner
             title="Held goods record changed"
             description="This hold was updated elsewhere. Review the latest quantity before accepting."
@@ -411,20 +463,8 @@ function AcceptHoldSheet({
           <Label htmlFor="hold-acc-qty">Units to accept (max {max})</Label>
           <NumberField id="hold-acc-qty" value={qtyText} onChange={(event) => { setQtyText(event.target.value); setOpKey(createOperationKey("hold-acc")); }} />
         </div>
-        {isTracked ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="hold-acc-lot">Lot code (required)</Label>
-              <Input id="hold-acc-lot" value={lotCode} maxLength={80} onChange={(event) => { setLotCode(event.target.value); setOpKey(createOperationKey("hold-acc")); }} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="hold-acc-lot-exp">Lot expiry (required)</Label>
-              <DatePicker id="hold-acc-lot-exp" value={lotExpiry} onValueChange={(value) => { setLotExpiry(value); setOpKey(createOperationKey("hold-acc")); }} placeholder="Select expiry date" />
-              <LotExpiryNotice date={lotExpiry} />
-            </div>
-          </div>
-        ) : null}
-      </SheetForm>
+        <HeldLotFields lot={lot} onEdit={() => setOpKey(createOperationKey("hold-acc"))} />
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -486,7 +526,7 @@ function HoldPickupSheet({ hold, onClose, onDone }: { hold: HeldGoodsRow; onClos
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save handoff">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save handoff">
         <div className="grid gap-1.5">
           <Label htmlFor="hold-pickup-carrier">Carrier or driver</Label>
           <Input id="hold-pickup-carrier" value={carrier} maxLength={200} aria-describedby={fieldError ? "hold-pickup-err" : undefined}
@@ -505,7 +545,7 @@ function HoldPickupSheet({ hold, onClose, onDone }: { hold: HeldGoodsRow; onClos
           <input type="checkbox" checked={collected} onChange={(event) => { setCollected(event.target.checked); fresh(); }} className="mt-0.5 size-4 accent-foreground" />
           <span>The goods were collected now</span>
         </label>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

@@ -4,13 +4,15 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortTodayIso } from "convex/shared/time";
 import { useState, type FormEvent } from "react";
-import { EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { useTranslations } from "use-intl";
+import { EditorSheet, FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { PurchasingForm } from "./PurchasingForm";
 import { PackQuantityField } from "./PackQuantityField";
 import { formatPackQuantity, packDraft, packTextChanged, parsePackQuantity, unitCostLabel, type PackText } from "./purchase-pack";
 import { createOperationKey, parseOptionalSatang, parseStockError } from "./stock-format";
@@ -49,12 +51,12 @@ export function ReasonSheet({
   }
   return (
     <EditorSheet open onClose={requestClose} header={<><SheetTitle>{title}</SheetTitle><SheetDescription>{description}</SheetDescription></>}>
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel={submitLabel}>
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel={submitLabel}>
         <div className="grid gap-1.5">
           <Label htmlFor="reason-sheet-input">Reason</Label>
           <Input id="reason-sheet-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} />
         </div>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -98,6 +100,7 @@ export function AmendOrderSheet({
     operationKey: string;
   }) => Promise<{ id: string }>;
 }) {
+  const t = useTranslations("Commerce.stock.purchasing.order");
   const [added, setAdded] = useState<AddedLine[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reviewedRevision, setReviewedRevision] = useState(order.revision);
@@ -245,12 +248,12 @@ export function AmendOrderSheet({
         <>
           <SheetTitle>Amend {order.reference}</SheetTitle>
           <SheetDescription>
-            Update the expected date, quantities still due or future unit costs, or add a line the supplier agreed to ship. Creates a new issued revision.
+            {t("amendLead")}
           </SheetDescription>
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Issue amendment"
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Issue amendment"
         submitDisabled={!hasChanges} footerSummary={hasChanges ? undefined : "Change a quantity, cost, date or reference, or add a line."}>
         {isStale ? (
           <StockStaleBanner
@@ -430,7 +433,7 @@ export function AmendOrderSheet({
             placeholder="e.g. Supplier updated delivery date and unit price"
           />
         </div>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -514,7 +517,7 @@ export function CloseRemainderSheet({
         </>
       }
     >
-      <SheetForm
+      <PurchasingForm
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
@@ -566,7 +569,7 @@ export function CloseRemainderSheet({
             placeholder="e.g. Supplier discontinued remaining items"
           />
         </div>
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

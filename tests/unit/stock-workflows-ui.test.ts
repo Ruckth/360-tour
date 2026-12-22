@@ -1272,7 +1272,7 @@ describe("Stock UI components and workflow regressions", () => {
       mockNav.searchParams = new URLSearchParams("tab=requests&new=1&variants=var_1");
       mockConvex.query.mockImplementation((name) => {
         if (name === getFunctionName(api.commerce.stock.access)) {
-          return { read: true, requester: false, approver: false, receiver: false, lead: true, directReceipt: false, branchName: "Koh Samui", ...roles };
+          return { read: true, requester: false, approver: false, receiver: false, lead: true, directReceipt: false, branchName: "Koh Samui", policy: { separateReceiving: false, directOrderLimit: null }, ...roles };
         }
         if (name === getFunctionName(api.commerce.stock.selectedBalances)) return [spaOil];
         return undefined;
@@ -1347,7 +1347,6 @@ describe("Stock UI components and workflow regressions", () => {
     expect(textarea?.value).toBe(note);
     expect(textarea?.maxLength).toBe(2_000);
     expect(document.getElementById("pr-note-count")?.textContent).toContain(`${note.length} / 2000`);
-    await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(submit).not.toHaveBeenCalled();
     expect(document.getElementById("pr-need-by")?.getAttribute("aria-invalid")).toBe("true");
@@ -1396,7 +1395,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(submitRequest).toHaveBeenCalledTimes(1);
     const firstSubmitKey = submitRequest.mock.calls[0][0].operationKey;
     expect(document.body.textContent).toContain("Draft PR-0001 saved");
-    expect(document.body.textContent).toContain("Retry submit for approval");
+    expect(document.querySelector("form button[type=submit]")?.textContent).toBe("Submit request");
     expect(onSaved).not.toHaveBeenCalled();
 
     // Retry submit without editing: does NOT call saveRequest again and reuses exact submit operationKey
@@ -1411,7 +1410,7 @@ describe("Stock UI components and workflow regressions", () => {
       expectedRevision: 1,
       operationKey: firstSubmitKey,
     });
-    expect(onSaved).toHaveBeenCalledWith("req_1");
+    expect(onSaved).toHaveBeenCalledWith("req_1", { submitted: true });
   });
 
   it("distinguishes loading from an empty order picker and preserves the receipt draft across pages", async () => {
@@ -1606,7 +1605,7 @@ describe("Stock UI components and workflow regressions", () => {
         lines: [expect.objectContaining({ orderLineId: "pol_1", accepted: 3, holdId: "hold_7" })],
       }),
     );
-    expect(onPosted).toHaveBeenCalledWith("rec_1");
+    expect(onPosted).toHaveBeenCalledWith("rec_1", { quantity: "3 units" });
 
     // Direct mode: proactive open PO warning + undercount + OCC retry preserves exact operationKey
     const occError = new Error("OptimisticConcurrencyControlFailure: documents read from or written to changed");
@@ -1697,6 +1696,6 @@ describe("Stock UI components and workflow regressions", () => {
     });
     expect(receiveDirect).toHaveBeenCalledTimes(4);
     expect(receiveDirect.mock.calls[3][0].operationKey).toBe(originalKey);
-    expect(onPosted).toHaveBeenCalledWith("rec_2");
+    expect(onPosted).toHaveBeenCalledWith("rec_2", { quantity: "2 units" });
   });
 });

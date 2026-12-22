@@ -6,14 +6,15 @@ import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ExternalLink, Flag, PackagePlus, Pencil, RotateCcw, Undo2 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { PurchasingForm } from "./PurchasingForm";
 import { STOCK_TABLE } from "./stock-table";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import {
   Callout,
   EditorSheet,
   NoticeBar,
-  SheetForm,
   useNotice,
 } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
@@ -57,6 +58,7 @@ type ReceiptLineRow = ReceiptDetailResult["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
 
 export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) {
+  const t = useTranslations("Commerce.stock.purchasing.receipt");
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -222,7 +224,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
               Receive missing units
             </Button>
           ) : null}
-          {permissions.receiver || permissions.lead ? (
+          {permissions.receiver ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setEditMetaOpen(true)}>
               <Pencil aria-hidden className="size-3.5" />
               Edit ref / note
@@ -383,10 +385,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
               </tbody>
             </table>
             {permissions.lead && lines.some((line) => line.eligible > 0) ? (
-              <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-                <strong className="text-foreground">Correct qty</strong>: we counted or posted wrong; the units become due again.{" "}
-                <strong className="text-foreground">Return</strong>: goods go back to the supplier (damaged, wrong or expired); accepted quantities stay.
-              </p>
+              <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{t("correctOrReturn")}</p>
             ) : null}
           </Card>
 
@@ -745,7 +744,7 @@ function EditReceiptDetailsSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save changes">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save changes">
         {isStale ? (
           <StockStaleBanner
             title="Receipt changed while editing"
@@ -781,7 +780,7 @@ function EditReceiptDetailsSheet({
             </div>
           </Callout>
         ) : null}
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -847,7 +846,7 @@ function ReportReceiptLineProblemSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Submit report">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Submit report">
         {movement?.reports.length ? (
           <ul className="grid gap-2 text-sm" aria-label="Your earlier reports for this line">
             {movement.reports.map(report => (
@@ -872,7 +871,7 @@ function ReportReceiptLineProblemSheet({
           chips={CORRECTION_REASON_CHIPS}
           placeholder="Describe the quantity, SKU, or delivery discrepancy…"
         />
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

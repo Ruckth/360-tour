@@ -1,0 +1,21 @@
+import type { ComponentProps, KeyboardEvent } from "react";
+import { SheetForm } from "@/components/admin/marketing/MarketingBits";
+import styles from "./PurchasingForm.module.css";
+
+/** Dialogs opened from the form keep their own Enter. */
+function keepEnterFromPosting(event: KeyboardEvent<HTMLElement>) {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.currentTarget.contains(event.target)) event.preventDefault();
+}
+
+/**
+ * The form of a Stock › Purchasing sheet: `SheetForm` whose buttons always fit their words on a phone.
+ * `filledIn`: the sheet opens ready to post, with nothing to undo, so Enter in a field never posts it. A barcode scanner
+ * ends every scan with Enter; only the button posts.
+ */
+export function PurchasingForm({ filledIn = false, ...form }: ComponentProps<typeof SheetForm> & { filledIn?: boolean }) {
+  return (
+    <div className={`${styles.form} contents`} onKeyDown={filledIn ? keepEnterFromPosting : undefined}>
+      <SheetForm {...form} />
+    </div>
+  );
+}

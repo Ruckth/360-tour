@@ -3,11 +3,11 @@ import { sanitizeStockReturnTo } from "./stock-format";
 
 export const PURCHASING_HUB_PATH = "/admin/stock/purchasing";
 
-const tabs = ["requests", "orders", "receipts", "holds", "suppliers"] as const;
+export const PURCHASING_TABS = ["requests", "orders", "receipts", "holds", "suppliers"] as const;
 const requestFilters = ["default", "mine", "needs_changes", "draft", "declined", "closed", "awaiting_approval", "approved", "fully_ordered", "all", "item"] as const;
 /** `closed` stays accepted for older links; the UI offers received, closed_short and cancelled separately. */
 const orderFilters = [
-  "open", "overdue", "due_soon", "awaiting_approval", "draft", "received", "closed_short", "cancelled", "closed", "supplier", "item",
+  "open", "due", "overdue", "due_soon", "awaiting_approval", "draft", "received", "closed_short", "cancelled", "closed", "supplier", "item",
 ] as const;
 const receiptFilters = ["all", "exceptions"] as const;
 const holdStatuses = ["open", "accepted", "declined"] as const;
@@ -27,7 +27,7 @@ function reference(value: unknown): string | undefined {
 
 export function validatePurchasingSearch(search: Record<string, unknown>) {
   return {
-    tab: choice(search.tab, tabs),
+    tab: choice(search.tab, PURCHASING_TABS),
     requestFilter: choice(search.requestFilter, requestFilters),
     orderFilter: choice(search.orderFilter, orderFilters),
     receiptFilter: choice(search.receiptFilter, receiptFilters),

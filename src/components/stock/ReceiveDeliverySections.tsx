@@ -97,7 +97,9 @@ export function ReceivePurchaseOrderSection({
   eligibleHoldsByLine,
   onSelectOrder,
   onAcceptStaleOrder,
+  filledIn,
   onReceiveAllRemaining,
+  onClearAll,
   onAcceptedChange,
   onRejectedChange,
   onRejectReasonChange,
@@ -131,7 +133,10 @@ export function ReceivePurchaseOrderSection({
   eligibleHoldsByLine: ReadonlyMap<Id<"purchaseOrderLines">, ReceiveAcceptableHold[]>;
   onSelectOrder: (orderId: Id<"purchaseOrders">) => void;
   onAcceptStaleOrder: () => void;
+  /** The accepted quantities started at what is due. */
+  filledIn: boolean;
   onReceiveAllRemaining: () => void;
+  onClearAll: () => void;
   onAcceptedChange: (lineId: string, patch: Partial<PackText>) => void;
   onRejectedChange: (lineId: string, patch: Partial<PackText>) => void;
   onRejectReasonChange: (lineId: string, val: string) => void;
@@ -140,6 +145,7 @@ export function ReceivePurchaseOrderSection({
   onLotCodeChange: (lineId: string, val: string) => void;
   onLotExpiryChange: (lineId: string, val: string) => void;
 }) {
+  const t = useTranslations("Commerce.stock.purchasing.receive");
   const loadMoreButton = useRef<HTMLButtonElement>(null);
   const [ordersBeforeKeyboardLoad, setOrdersBeforeKeyboardLoad] = useState<Set<string> | null>(null);
   const firstNewOrder = ordersBeforeKeyboardLoad
@@ -184,19 +190,21 @@ export function ReceivePurchaseOrderSection({
                         if (button && document.activeElement === loadMoreButton.current) button.focus();
                       } : undefined}
                       aria-pressed={selectedOrderId === po._id}
+                      disabled={po.selfReceiptBlocked}
                       onClick={() => onSelectOrder(po._id)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-muted",
+                        "flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition enabled:hover:bg-muted",
                         selectedOrderId === po._id && "bg-muted font-medium",
                       )}
                     >
-                      <span>
+                      <span className="min-w-0">
                         <span className="font-mono">{po.reference}</span> · {po.supplier.name}
                         {matchesPrefill ? (
                           <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                             Matches selected item
                           </span>
                         ) : null}
+                        {po.selfReceiptBlocked ? <span className="block text-xs text-muted-foreground">{t("selfReceipt")}</span> : null}
                       </span>
                       <span className="text-xs tabular-nums text-muted-foreground">
                         {po.dueUnits} due
@@ -230,8 +238,10 @@ export function ReceivePurchaseOrderSection({
         </div>
       ) : null}
 
+      {selectedOrderId && !orderDetail ? <SkeletonRows label={t("loading")} rows={3} /> : null}
       {orderDetail ? (
         <>
+          {orderDetail.selfReceiptBlocked ? <Callout tone="warning">{t("selfReceipt")}</Callout> : null}
           {isOrderStale && reviewedOrder ? (
             <StockStaleBanner
               title="Purchase order changed while receiving"
@@ -247,11 +257,19 @@ export function ReceivePurchaseOrderSection({
           </Callout>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-foreground">Order lines</h3>
-            <Button type="button" variant="outline" size="sm" onClick={onReceiveAllRemaining}>
-              <CheckCheck aria-hidden className="size-4" />
-              Receive all remaining
-            </Button>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-foreground">Order lines</h3>
+              {filledIn ? <p className="text-xs text-muted-foreground">{t("filledIn")}</p> : null}
+            </div>
+            {orderDetail.selfReceiptBlocked ? null : (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={onReceiveAllRemaining}>
+                  <CheckCheck aria-hidden className="size-4" />
+                  Receive all remaining
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={onClearAll}>{t("clear")}</Button>
+              </div>
+            )}
           </div>
 
           <ul className="grid gap-3">
@@ -300,7 +318,7 @@ export function ReceivePurchaseOrderSection({
                       label="Accepted now"
                       line={line}
                       value={acceptedByLine[line._id] ?? BLANK_PACK_TEXT}
-                      disabled={line.due <= 0}
+                      disabled={line.due <= 0 || orderDetail.selfReceiptBlocked}
                       placeholder={line.due > 0 ? `0–${line.due + allowance}` : "0 due"}
                       error={lineErr?.accepted}
                       onChange={(patch) => onAcceptedChange(line._id, patch)}
