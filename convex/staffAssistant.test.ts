@@ -570,6 +570,23 @@ describe('Ask AI chat turn: malformed calls, budgets and switches', () => {
     expect(await discountLimit(t)).toBe(1200);
   });
 
+  it('asks for the fast tier only when Fast replies is on, and logs milliseconds per model and tool call', async () => {
+    const { t, owner } = await setup();
+    vi.stubEnv('AI_API_BASE_URL', 'https://api.openai.com/v1');
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const off = provider({ content: 'Hello.' });
+    await say(t, owner, 'Hello');
+    expect((off[0] as Body & { service_tier?: string }).service_tier).toBeUndefined();
+    await t.run(ctx => ctx.db.insert('siteSettings', { key: 'default', ai: { tone: '', extraInstructions: '', fastReplies: true }, updatedAt: Date.now(), updatedByEmail: OWNER.email } as never));
+    const on = provider({ calls: [['list_recent_changes']] }, { content: 'Nothing yet.' });
+    await say(t, owner, 'What did I change, secret words?');
+    expect(on.map(body => (body as Body & { service_tier?: string }).service_tier)).toEqual(['fast', 'fast']);
+    const logged = info.mock.calls.map(([line]) => (typeof line === 'string' && line.includes('"ask_ai_turn"') ? JSON.parse(line) as { tools: string[]; toolMs: number[]; modelMs: number[]; modelCalls: number } : null)).filter(Boolean).pop()!;
+    expect(logged).toMatchObject({ modelCalls: 2, tools: ['list_recent_changes'], modelMs: [expect.any(Number), expect.any(Number)], toolMs: [expect.any(Number)] });
+    expect(JSON.stringify(info.mock.calls)).not.toContain('secret words');
+    info.mockRestore();
+  });
+
   it("logs only the app's own tool names: a name the model made up is 'unknown'", async () => {
     const { t, owner } = await setup();
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);

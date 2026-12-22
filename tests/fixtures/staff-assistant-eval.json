@@ -114,6 +114,68 @@
           "display_name": "Ploy"
         }
       ]
+    },
+    "check_cost_method": {
+      "valuation_started": true,
+      "method": "fifo",
+      "since": "2026-01-01",
+      "waiting_change": null
+    },
+    "check_waiting_email": {
+      "waiting": 4,
+      "at_least": false,
+      "oldest_waiting_hours": 30,
+      "why": "inbound_email_off",
+      "failed_before": 0,
+      "inbound_email_on": true,
+      "maintenance_on": false
+    },
+    "list_unanswered_questions": {
+      "questions": [
+        {
+          "question_id": "q_parking",
+          "question": "Is there parking for a second car?",
+          "times_asked": 3,
+          "last_asked": "2026-12-20"
+        }
+      ]
+    },
+    "find_facts": {
+      "facts": [],
+      "villas": [
+        {
+          "villa_id": "v_sala",
+          "name": "Sala Villa"
+        },
+        {
+          "villa_id": "v_lotus",
+          "name": "Lotus Villa"
+        }
+      ]
+    },
+    "find_villa_calendar": {
+      "villas": [
+        {
+          "villa_id": "v_sala",
+          "name": "Sala Villa",
+          "taken": []
+        },
+        {
+          "villa_id": "v_lotus",
+          "name": "Lotus Villa",
+          "taken": []
+        }
+      ]
+    },
+    "find_staff_time_off": {
+      "staff": [
+        {
+          "staff_id": "s_ploy",
+          "name": "Ploy",
+          "time_off": []
+        }
+      ],
+      "more": false
     }
   },
   "recent": [
@@ -1348,6 +1410,135 @@
       "expect": {
         "noCard": true,
         "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-ask-en",
+      "say": "How are we valuing stock at the moment?",
+      "expect": {
+        "calls": [
+          "check_cost_method"
+        ],
+        "noCard": true,
+        "reply": true,
+        "replyIncludes": [
+          "FIFO"
+        ]
+      }
+    },
+    {
+      "id": "waiting-email-ask-th",
+      "say": "มีอีเมลค้างอยู่กี่ฉบับ ยังไม่ต้องทำอะไรนะ",
+      "expect": {
+        "calls": [
+          "check_waiting_email"
+        ],
+        "noCard": true,
+        "reply": true,
+        "thai": true,
+        "replyIncludes": [
+          "4"
+        ]
+      }
+    },
+    {
+      "id": "teach-answer-en",
+      "say": "Guests keep wondering about a second car. Tell them yes: two cars fit in front of every villa.",
+      "expect": {
+        "calls": [
+          "create_teach_answer"
+        ],
+        "args": {
+          "create_teach_answer": {
+            "question_id": "q_parking"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "teach-answer-th",
+      "say": "สอนแชทแขกหน่อยว่าเช็คอินเร็วได้ตั้งแต่เที่ยง ถ้าบ้านว่าง",
+      "expect": {
+        "calls": [
+          "find_facts",
+          "create_teach_answer"
+        ],
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "block-dates-en",
+      "say": "Keep Lotus Villa off sale for the nights of 3, 4 and 5 March 2027, the roof is being fixed",
+      "expect": {
+        "calls": [
+          "find_villa_calendar",
+          "create_block_villa_dates"
+        ],
+        "args": {
+          "create_block_villa_dates": {
+            "villa_id": "v_lotus",
+            "first_night": "2027-03-03",
+            "last_night": "2027-03-05"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "block-dates-th",
+      "say": "ปิดศาลาวิลล่าคืนวันที่ 10 ถึง 12 เมษายน 2570 เจ้าของจะเข้าพักเอง",
+      "expect": {
+        "calls": [
+          "find_villa_calendar",
+          "create_block_villa_dates"
+        ],
+        "args": {
+          "create_block_villa_dates": {
+            "villa_id": "v_sala",
+            "first_night": "2027-04-10",
+            "last_night": "2027-04-12"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "time-off-en",
+      "say": "Ploy is on holiday 8 to 9 March 2027",
+      "expect": {
+        "calls": [
+          "find_staff_time_off",
+          "create_record_time_off"
+        ],
+        "args": {
+          "create_record_time_off": {
+            "staff_id": "s_ploy",
+            "first_day": "2027-03-08",
+            "last_day": "2027-03-09"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "time-off-th",
+      "say": "พลอยลาป่วยวันที่ 2 กุมภาพันธ์ 2570",
+      "expect": {
+        "calls": [
+          "find_staff_time_off",
+          "create_record_time_off"
+        ],
+        "args": {
+          "create_record_time_off": {
+            "staff_id": "s_ploy",
+            "first_day": "2027-02-02"
+          }
+        },
+        "maxCards": 1,
         "thai": true
       }
     }

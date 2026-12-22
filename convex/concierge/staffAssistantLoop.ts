@@ -10,6 +10,8 @@ import type { AssistantTool, AssistantToolset } from './staffTasks/tools';
  * Budgets: at most 4 model calls, 6 tool calls and 25 seconds. One card per owner message: after a write or undo
  * call prepares a card, every later one in the turn (same response or a later one) gets one_at_a_time (plan v1.1),
  * so a second card can never silently replace the first while the reply speaks of both.
+ * Neighbouring read calls in one response run at the same time; writes, undo and ask_owner run one at a time, after every
+ * call before them, and tool results go back in the order the model asked.
  * A call whose arguments are not a JSON object is refused (invalid_args) and the turn goes on, and it is replayed to
  * the provider with "{}" arguments; calls after ask_owner in the same response do not run.
  */
@@ -37,8 +39,11 @@ export function staffAssistantModel(): { apiBase: string; model: string } {
 
 /** What a tool call returns to the model (JSON text), and the card it prepared, if any. */
 export type ToolOutcome = { content: string; changeId?: string };
-/** One tool call as the turn logs it (names only) and the eval scores it. `args` is {} when they were not a JSON object. */
-export type ToolTrace = { name: string; args: Record<string, unknown>; result: string };
+/**
+ * One tool call as the turn logs it (names and `ms` only) and the eval scores it. `args` is {} when they were not a JSON
+ * object; `ms` is 0 for a call that did not run.
+ */
+export type ToolTrace = { name: string; args: Record<string, unknown>; result: string; ms: number };
 
 export type LoopResult = {
   /** The reply to store, or null when the model wrote none. */
@@ -104,48 +109,69 @@ export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult
 
     messages.push(replayable(response));
     let asked: { question: string; choices: string[] } | null = null;
+    // Calls started but not yet answered, in the model's order: neighbouring reads run at the same time.
+    let pending: { id: string; name: string; args: Record<string, unknown>; done: Promise<{ result: string; ms: number }> }[] = [];
+    const flush = async () => {
+      for (const item of pending) {
+        const { result, ms } = await item.done;
+        trace.push({ name: item.name, args: item.args, result, ms });
+        messages.push({ role: 'tool', content: result, tool_call_id: item.id });
+      }
+      pending = [];
+    };
+    /** Runs one tool, never rejecting: a failure is its result. */
+    const runTool = async (tool: Exclude<AssistantTool, { type: 'ask' }>, args: Record<string, unknown>) => {
+      const startedAt = now();
+      try {
+        const outcome = await execute(tool, args);
+        if (outcome.changeId) {
+          changeId = outcome.changeId;
+          // Only a card that was actually prepared uses up this message's one change.
+          wrote = true;
+        }
+        return { result: outcome.content, ms: now() - startedAt };
+      } catch {
+        return { result: refusedResult('tool_failed', 'This tool failed; nothing changed.'), ms: now() - startedAt };
+      }
+    };
     for (const toolCall of response.tool_calls) {
       const name = toolCall.function.name;
       // Arguments that are not a JSON object are refused below, never read as {}.
       const args = parseArgs(toolCall.function.arguments);
       const tool = tools.byName.get(name);
-      let result: string;
+      // A write or undo card depends on everything before it, its one-card and time checks included.
+      if (tool?.type === 'write' || tool?.type === 'undo') await flush();
+      let refused: string | undefined;
+      let run: Exclude<AssistantTool, { type: 'ask' }> | undefined;
       if (++toolCalls > ASSISTANT_LIMITS.toolCalls) {
-        result = refusedResult('tool_budget', 'The tool budget for this message is spent; this call did not run.');
+        refused = refusedResult('tool_budget', 'The tool budget for this message is spent; this call did not run.');
       } else if (asked) {
-        result = refusedResult('after_question', 'You asked the owner a question; wait for their answer. This call did not run.');
+        refused = refusedResult('after_question', 'You asked the owner a question; wait for their answer. This call did not run.');
       } else if (!tool) {
-        result = refusedResult('unknown_tool', `There is no tool named ${JSON.stringify(name)}. Use only the tools you were given.`);
+        refused = refusedResult('unknown_tool', `There is no tool named ${JSON.stringify(name)}. Use only the tools you were given.`);
       } else if (!args) {
-        result = refusedResult('invalid_args', 'The arguments were not a JSON object; this call did not run. Call it again with valid JSON.');
+        refused = refusedResult('invalid_args', 'The arguments were not a JSON object; this call did not run. Call it again with valid JSON.');
       } else if (tool.type === 'ask') {
         const question = typeof args.question === 'string' ? args.question.trim() : '';
         if (question) {
           asked = { question, choices: cleanChoices(args.options) };
-          result = JSON.stringify({ ok: true, note: 'Question shown to the owner. Wait for their answer.' });
+          refused = JSON.stringify({ ok: true, note: 'Question shown to the owner. Wait for their answer.' });
         } else {
-          result = refusedResult('invalid_args', 'Write the question to ask; nothing was shown to the owner.');
+          refused = refusedResult('invalid_args', 'Write the question to ask; nothing was shown to the owner.');
         }
       } else if ((tool.type === 'write' || tool.type === 'undo') && wrote) {
-        result = refusedResult('one_at_a_time', ONE_AT_A_TIME);
+        refused = refusedResult('one_at_a_time', ONE_AT_A_TIME);
       } else if (now() >= deadlineAt) {
-        result = refusedResult('deadline', 'Out of time for this message; this call did not run.');
+        refused = refusedResult('deadline', 'Out of time for this message; this call did not run.');
       } else {
-        try {
-          const outcome = await execute(tool, args);
-          result = outcome.content;
-          if (outcome.changeId) {
-            changeId = outcome.changeId;
-            // Only a card that was actually prepared uses up this message's one change.
-            wrote = true;
-          }
-        } catch {
-          result = refusedResult('tool_failed', 'This tool failed; nothing changed.');
-        }
+        run = tool;
       }
-      trace.push({ name, args: args ?? {}, result });
-      messages.push({ role: 'tool', content: result, tool_call_id: toolCall.id });
+      const done = run && args ? runTool(run, args) : Promise.resolve({ result: refused!, ms: 0 });
+      pending.push({ id: toolCall.id, name, args: args ?? {}, done });
+      // Nothing after a card starts until the card is prepared (or refused).
+      if (tool?.type === 'write' || tool?.type === 'undo') await flush();
     }
+    await flush();
     if (asked) return { text: asked.question, ...(asked.choices.length ? { choices: asked.choices } : {}), changeId, trace };
   }
 }
