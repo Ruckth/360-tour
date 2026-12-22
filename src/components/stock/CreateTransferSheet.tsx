@@ -141,8 +141,9 @@ export function CreateTransferSheet({
       }
       onCreated(transfer.id, send ? { units, branch: destination } : undefined);
     } catch (cause) {
-      const { message } = parseStockError(cause, draftSaved ? "Could not send transfer." : "Could not create transfer draft.");
-      setError(draftSaved ? t("notSent", { reason: message }) : message);
+      const { message, payload: refusal } = parseStockError(cause, draftSaved ? t("sendUnknown") : "Could not create transfer draft.");
+      // Only a refusal says it wasn't sent. When the answer is lost it may have been, and trying again is safe.
+      setError(!draftSaved ? message : refusal?.code ? t("notSent", { reason: message }) : t("sendUnknown"));
       setSaving(false);
     }
   }

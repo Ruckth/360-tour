@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, other {{branch}へ#点を発送しました}}",
         "notSent": "下書きは保存しましたが、発送していません。{reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#品目}} · {units, plural, other {#点}}。在庫は今すぐ{origin}から出ます。"
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#品目}} · {units, plural, other {#点}}。在庫は今すぐ{origin}から出ます。",
+        "sendUnknown": "発送を確認できませんでした。もう一度お試しください。二重に発送されることはありません。"
       }
     },
     "calendar": {

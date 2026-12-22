@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, other {{branch}(으)로 #개 보냄}}",
         "notSent": "초안은 저장했지만 보내지 않았습니다. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#개 품목}} · {units, plural, other {#개}}. 재고가 지금 {origin}에서 빠집니다."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#개 품목}} · {units, plural, other {#개}}. 재고가 지금 {origin}에서 빠집니다.",
+        "sendUnknown": "발송을 확인하지 못했습니다. 다시 시도하세요. 두 번 보내지지 않습니다."
       }
     },
     "calendar": {

@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# Einheit an {branch} gesendet} other {# Einheiten an {branch} gesendet}}",
         "notSent": "Entwurf gespeichert, nicht gesendet. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# Artikel} other {# Artikel}} · {units, plural, one {# Einheit} other {# Einheiten}}. Der Bestand verlässt {origin} jetzt."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# Artikel} other {# Artikel}} · {units, plural, one {# Einheit} other {# Einheiten}}. Der Bestand verlässt {origin} jetzt.",
+        "sendUnknown": "Der Versand konnte nicht bestätigt werden. Versuchen Sie es erneut: Er kann nicht doppelt gesendet werden."
       }
     },
     "calendar": {

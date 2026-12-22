@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# unité envoyée à {branch}} other {# unités envoyées à {branch}}}",
         "notSent": "Brouillon enregistré, non envoyé. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# article} other {# articles}} · {units, plural, one {# unité} other {# unités}}. Le stock quitte {origin} maintenant."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# article} other {# articles}} · {units, plural, one {# unité} other {# unités}}. Le stock quitte {origin} maintenant.",
+        "sendUnknown": "Impossible de confirmer l'envoi. Réessayez : il ne peut pas partir deux fois."
       }
     },
     "calendar": {

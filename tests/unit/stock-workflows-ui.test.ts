@@ -1112,6 +1112,23 @@ describe("Stock UI components and workflow regressions", () => {
       expect(create.mock.calls[0]).toEqual(create.mock.calls[1]);
     });
 
+    it("doesn't say a transfer stayed when the answer to the send was lost, and sends that one again", async () => {
+      const onCreated = await open({ buyer: true });
+      const create = getMutationSpy(api.commerce.stockExpansion.createTransfer).mockResolvedValue("transfer1");
+      const send = getMutationSpy(api.commerce.stockExpansion.sendTransfer).mockRejectedValueOnce(new Error("Lost response")).mockResolvedValue("transfer1");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await act(async () => button("Create & send")!.click());
+        await act(async () => button("Send 24 units", dialog()!)!.click());
+        if (!attempt) {
+          expect(document.body.textContent).toContain("Couldn't confirm the transfer was sent.");
+          expect(document.body.textContent).not.toContain("not sent");
+        }
+      }
+      expect(create).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+      expect(onCreated).toHaveBeenCalledOnce();
+    });
+
     it("saves a draft without sending, and makes only a draft for someone who can't send", async () => {
       const send = getMutationSpy(api.commerce.stockExpansion.sendTransfer);
       getMutationSpy(api.commerce.stockExpansion.createTransfer).mockResolvedValue("transfer1");

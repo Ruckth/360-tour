@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# unidad enviada a {branch}} other {# unidades enviadas a {branch}}}",
         "notSent": "Borrador guardado, sin enviar. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# artículo} other {# artículos}} · {units, plural, one {# unidad} other {# unidades}}. El stock sale de {origin} ahora."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# artículo} other {# artículos}} · {units, plural, one {# unidad} other {# unidades}}. El stock sale de {origin} ahora.",
+        "sendUnknown": "No se pudo confirmar el envío. Inténtalo de nuevo: no puede enviarse dos veces."
       }
     },
     "calendar": {

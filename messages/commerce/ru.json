@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# единица отправлена в {branch}} few {# единицы отправлены в {branch}} many {# единиц отправлено в {branch}} other {# единицы отправлены в {branch}}}",
         "notSent": "Черновик сохранён, но не отправлен. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# товар} few {# товара} many {# товаров} other {# товара}} · {units, plural, one {# единица} few {# единицы} many {# единиц} other {# единицы}}. Товар спишется с остатков {origin} сразу."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# товар} few {# товара} many {# товаров} other {# товара}} · {units, plural, one {# единица} few {# единицы} many {# единиц} other {# единицы}}. Товар спишется с остатков {origin} сразу.",
+        "sendUnknown": "Не удалось подтвердить отправку. Попробуйте ещё раз: дважды перемещение не отправится."
       }
     },
     "calendar": {

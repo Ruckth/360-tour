@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# unit sent to {branch}} other {# units sent to {branch}}}",
         "notSent": "Draft saved, not sent. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# item} other {# items}} · {units, plural, one {# unit} other {# units}}. Stock leaves {origin} now."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# item} other {# items}} · {units, plural, one {# unit} other {# units}}. Stock leaves {origin} now.",
+        "sendUnknown": "Couldn't confirm the transfer was sent. Try again: it can't be sent twice."
       }
     },
     "calendar": {

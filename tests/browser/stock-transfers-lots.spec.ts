@@ -142,6 +142,30 @@ test("fix a wrong expiry date from the expiry list", async ({ page }) => {
   await tap(button(page, "Fix date · TS-1126"));
   await expect(page.getByTestId("fix-expiry")).toContainText("Date printed on the box");
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+  await tap(page.getByLabel("Date printed on the box"));
+  await page.getByRole("gridcell").getByRole("button").filter({ hasText: /^28$/ }).first().tap();
+  taps += 1;
+  await tap(option(page, "Typed wrong"));
+  await tap(button(page, "Save new date"));
+  await expect(toast(page)).toContainText("Date fixed · TS-1126");
+  await expect(page.getByRole("listitem").filter({ hasText: "TS-1126" })).toContainText("28 Nov");
+  expect(taps).toBe(5);
+});
+
+test("a link to a new transfer opens it with that item, lots and all: one yes from there", async ({ page }) => {
+  await open(page, "/admin/stock/expansion?view=lots&expiry=expired");
+  await button(page.getByRole("listitem").filter({ hasText: "AG-1125" }), "View lots").tap();
+  await expect(page).toHaveURL(/variantId/);
+  const variantId = new URLSearchParams(new URL(page.url()).searchParams.get("path")!.split("?")[1]).get("variantId")!;
+  await page.evaluate((href) => (window as unknown as { stockFixture: { as: (person: string, href: string) => void } }).stockFixture.as("owner", href),
+    `/admin/stock/expansion?view=transfers&newTransferVariantId=${variantId}`);
+  await expect(page.getByRole("dialog")).toContainText("Aloe vera gel");
+  await expect(page).not.toHaveURL(/newTransferVariantId/);
+  await page.getByLabel("Quantity", { exact: true }).fill("6");
+  await tap(button(page, "Create & send"));
+  await tap(button(asked(page), "Send 6 units"));
+  await expect(toast(page)).toContainText("6 units sent to Phuket");
+  expect(taps).toBe(2);
 });
 
 test("someone who doesn't lead sees who counts lots, and no form", async ({ page }) => {

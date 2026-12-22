@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, other {已向 {branch} 发出 # 件}}",
         "notSent": "草稿已保存，但未发出。{reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# 种商品}} · {units, plural, other {# 件}}。库存将立即从 {origin} 扣减。"
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# 种商品}} · {units, plural, other {# 件}}。库存将立即从 {origin} 扣减。",
+        "sendUnknown": "无法确认是否已发出。请重试：不会重复发出。"
       }
     },
     "calendar": {

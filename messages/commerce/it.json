@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# unità inviata a {branch}} other {# unità inviate a {branch}}}",
         "notSent": "Bozza salvata, non inviata. {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# articolo} other {# articoli}} · {units, plural, one {# unità} other {# unità}}. La merce lascia {origin} adesso."
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# articolo} other {# articoli}} · {units, plural, one {# unità} other {# unità}}. La merce lascia {origin} adesso.",
+        "sendUnknown": "Impossibile confermare l'invio. Riprova: non può essere inviato due volte."
       }
     },
     "calendar": {

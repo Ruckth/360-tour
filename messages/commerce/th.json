@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, other {ส่ง # ชิ้นไป {branch} แล้ว}}",
         "notSent": "บันทึกร่างแล้ว แต่ยังไม่ได้ส่ง {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# รายการ}} · {units, plural, other {# ชิ้น}} สต็อกจะออกจาก {origin} ทันที"
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {# รายการ}} · {units, plural, other {# ชิ้น}} สต็อกจะออกจาก {origin} ทันที",
+        "sendUnknown": "ยืนยันการส่งไม่ได้ ลองอีกครั้ง ระบบจะไม่ส่งซ้ำ"
       }
     },
     "calendar": {

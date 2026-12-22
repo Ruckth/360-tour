@@ -2194,7 +2194,8 @@
         "sent": "{units, plural, one {# यूनिट {branch} को भेजी गई} other {# यूनिट {branch} को भेजी गईं}}",
         "notSent": "ड्राफ़्ट सहेजा गया, भेजा नहीं गया। {reason}",
         "route": "{origin} → {branch}",
-        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# आइटम} other {# आइटम}} · {units, plural, one {# यूनिट} other {# यूनिट}}। स्टॉक अभी {origin} से निकल जाएगा।"
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# आइटम} other {# आइटम}} · {units, plural, one {# यूनिट} other {# यूनिट}}। स्टॉक अभी {origin} से निकल जाएगा।",
+        "sendUnknown": "भेजे जाने की पुष्टि नहीं हो सकी। फिर कोशिश करें: यह दो बार नहीं भेजा जा सकता।"
       }
     },
     "calendar": {
