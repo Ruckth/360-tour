@@ -96,17 +96,19 @@ export function isCancellationRequest(message: string) {
 
 /** Not being able to come, in Thai and Korean: a "not" that is no refusal to cancel. */
 const CANNOT_COME_ASIAN = /(?:ไป|มา|เดินทาง|เข้าพัก)ไม่ได้(?:แล้ว)?|ไม่(?:ได้)?(?:ไป|มา)(?:แล้ว)?|ไม่เอา(?:แล้ว)?|못\s*(?:가|갈|와|올)[^\s.!?,]*/gu;
-const ANY_NO = new RegExp(String.raw`${NEGATION}|\b(?:nope|nah|keep|leave|forget|stop|wait|still|nothing|instead)\b|n['’]t\b|ไม่|อย่า|ห้าม|ยังไป|않|아니|아뇨|말고|마세요|못|안\s`, 'iu');
+const ANY_NO = new RegExp(String.raw`${NEGATION}|\b(?:nope|nah|keep|leave|forget|stop|wait|still|nothing|instead)\b|n['’]t\b|ไม่|อย่า|ห้าม|ยังไป|แต่|เก็บ|않|아니|아뇨|말고|마세요|못|안\s|하지만|근데|그런데`, 'iu');
+/** Asking about cancelling, or not decided yet; Thai and Korean guests often leave the question mark out. */
+const UNDECIDED = /\b(?:what|how|when|why|whether|if|unless|before|later|maybe|perhaps|might|may|think(?:ing)?|fees?|charges?|costs?|policy|refund\w*|(?:will|can|could|should|do|would)\s+(?:i|we))\b|เท่าไ|กี่|เมื่อไ|ยังไง|อย่างไร|ทำไม|ถ้า|หาก|ค่อย|ก่อน|ทีหลัง|เงินคืน|คืนเงิน|ค่า(?:ยกเลิก|ธรรมเนียม|ปรับ|ใช้จ่าย)|เงื่อนไข|นโยบาย|얼마|수수료|환불|규정|정책|어떻게|언제|하면|나중|전에/iu;
 const ASKS = /[?？]|ไหม|มั้ย|หรือ|나요|까요|가요/u;
 
 /**
  * May "Cancel this booking?" be carried out on this answer? A plain yes, or the guest saying to cancel with no "no",
- * "keep" or question anywhere in it. This one ends a booking, so anything mixed is asked again.
+ * "keep", "later" or question anywhere in it. This one ends a booking, so anything mixed is asked again.
  */
 export function carriesOutCancellation(message: string) {
 	if (confirmsCancellation(message)) return true;
 	const answer = message.replace(CANNOT_COME, ' ').replace(CANNOT_COME_ASIAN, ' ');
-	return isCancellationRequest(message) && !ANY_NO.test(answer) && !ASKS.test(message);
+	return isCancellationRequest(message) && !ANY_NO.test(answer) && !ASKS.test(message) && !UNDECIDED.test(message);
 }
 
 type RealityRule = {
@@ -184,13 +186,17 @@ const REALITY: Record<RealityLocale, RealityRule> = {
 	},
 };
 const GAP = '[^.!?。！？\\n]{0,40}';
+const LATIN_LOCALES = new Set<RealityLocale>(['fr', 'es', 'it', 'de']);
 
 /** The language of a question whether this resort or site can be trusted (not whether a massage is authentic or a price is final); null for any other message. */
 export function realityQuestionLocale(message: string): RealityLocale | null {
 	const text = message.normalize('NFKC').trim().toLocaleLowerCase();
 	if (!text) return null;
 	const whole = text.replace(/[\s?!.？！。]+$/u, '');
-	const asked = (Object.entries(REALITY) as Array<[RealityLocale, RealityRule]>).find(([, rule]) => {
+	// "What is the real price at the hotel?" is about a price; "real" and "hotel" are Spanish words too.
+	const englishProduct = text.search(REALITY.en.product!) >= 0;
+	const asked = (Object.entries(REALITY) as Array<[RealityLocale, RealityRule]>).find(([locale, rule]) => {
+		if (englishProduct && LATIN_LOCALES.has(locale)) return false;
 		const rest = rule.product ? text.replace(rule.product, ' ') : text;
 		return rule.alone.test(rest) || Boolean(rule.bare?.test(whole))
 			|| new RegExp(rule.adjacent ? `${rule.place}${rule.word}` : `${rule.place}${GAP}${rule.word}|${rule.word}${GAP}${rule.place}`, 'u').test(rest);

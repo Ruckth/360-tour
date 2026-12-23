@@ -510,7 +510,7 @@ export function getResortRealityDisclosure(message: string, siteUrl?: string, li
 	if (!asked) return null;
 	// Short questions ("Es un fraude?") can hold no other sign of their language.
 	const detected = detectReplyLocale(message) ?? 'en';
-	const locale = detected === 'en' ? asked : detected;
+	const locale = detected === 'en' && !/\b(?:is|are|the|this|that|you|your|do|does|it|can|what|how|real|fake|scam|legit)\b/iu.test(message) ? asked : detected;
 
 	const normalizedSiteUrl = normalizeSiteUrl(siteUrl);
 	const linkText = normalizedSiteUrl ? ` ${normalizedSiteUrl}` : '';

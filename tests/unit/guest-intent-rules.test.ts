@@ -42,11 +42,11 @@ describe('a cancellation request', () => {
 
 describe('an answer to "Cancel this booking?"', () => {
 	it.each([
-		'yes', 'Yes, cancel it', 'yes please cancel my booking', "Yes, cancel, we can't come", 'cancel it', 'ใช่ค่ะ', 'ยกเลิกเลยค่ะ', 'ไปไม่ได้แล้ว ยกเลิกเลยค่ะ', '네, 취소해 주세요', '못 가게 됐어요. 취소해 주세요',
+		'yes', 'Yes, cancel it', 'yes please cancel my booking', "Yes, cancel, we can't come", 'cancel it', 'Please cancel the booking, thank you', 'ใช่ค่ะ', 'ยกเลิกเลยค่ะ', 'ยกเลิกให้หน่อยค่า', 'ยืนยันยกเลิกครับ', 'ไปไม่ได้แล้ว ยกเลิกเลยค่ะ', '네, 취소해 주세요', '못 가게 됐어요. 취소해 주세요',
 	])('carries out %s', message => expect(carriesOutCancellation(message)).toBe(true));
 	it.each([
 		'아니요, 취소하고 싶지 않아요', 'ไม่ยืนยันการยกเลิกครับ', 'No, keep my booking, cancel nothing', 'ไม่ต้องการที่จะยกเลิกการจอง', 'ไม่ได้บอกให้ยกเลิก', 'No, I still want to come. Forget the cancellation', 'I do not want you to just cancel it',
-		'อย่าพึ่งยกเลิกนะ', '취소를 원하지 않아요', 'Can I cancel for free?', 'ยกเลิกได้ไหม', 'Wait, before you cancel, how much is the fee', 'no', 'how much?', 'book it',
+		'อย่าพึ่งยกเลิกนะ', '취소를 원하지 않아요', 'Can I cancel for free?', 'ยกเลิกได้ไหม', 'What is the cancellation fee', 'will I get a refund if I cancel', 'ค่ายกเลิกเท่าไหร่', 'ยกเลิกแล้วได้เงินคืนเท่าไหร่', '취소 수수료 얼마예요', '취소하면 환불 얼마 받아요', 'I will cancel later', 'maybe cancel', 'เดี๋ยวค่อยยกเลิก', '취소는 나중에 할게요', 'ยกเลิกนวด แต่วิลล่าเก็บไว้', 'Wait, before you cancel, how much is the fee', 'no', 'how much?', 'book it',
 	])('asks again for %s', message => expect(carriesOutCancellation(message)).toBe(false));
 	it.each(['아니요, 취소하고 싶지 않아요', 'ไม่ยืนยันการยกเลิกครับ', 'No, keep my booking, cancel nothing', 'ไม่ต้องการที่จะยกเลิกการจอง', 'ไม่ได้บอกให้ยกเลิก', 'No, I still want to come. Forget the cancellation', 'I do not want you to just cancel it', 'อย่าพึ่งยกเลิกนะ', '취소를 원하지 않아요'])('does not open one for %s', message => expect(isCancellationRequest(message)).toBe(false));
 });
@@ -57,11 +57,12 @@ describe('"is this resort real?"', () => {
 	])('is asked by %s', message => { expect(isRealityQuestion(message)).toBe(true); expect(getResortRealityDisclosure(message)).toBeTruthy(); });
 
 	it.each([
+		'What is the real price at the hotel?', 'Are the reviews of this resort real?', 'Can I talk to a real person at the resort?', 'Does the resort have a real coffee machine?', 'Are the reviews fake?', 'Are the photos on the website real?',
 		'Do you offer authentic Thai massage?', 'Is the massage authentic?', 'What is the real price?', 'Is it real-time availability?', 'Can I speak to a real person?', 'Is there a genuine Italian restaurant nearby?', 'Is the pool real?', 'Are the reviews at the resort verified?', 'I have an existing booking at the resort',
 		'มีนวดแผนไทยแท้ ๆ ไหม', 'อาหารเช้าฟรีจริงไหม', 'ที่พักมีสระส่วนตัวจริงไหม', '실제 요금이 얼마인가요?', '리조트 실제 요금이 얼마인가요?', '진짜 맛있나요?', '기념품 사기 좋은 곳이 있나요?', '早餐真的免费吗？', '朝食は本当に無料ですか？', 'Existe-t-il une navette ?', '¿Existe servicio de transporte?', 'Gibt es echte Thai-Massage?', 'Есть настоящий тайский массаж?', 'क्या असली थाई मसाज है?',
 	])('is not asked by %s', message => expect(isRealityQuestion(message)).toBe(false));
 
-	it.each([["C'est une escroquerie ?", 'présenté ici'], ['Es un fraude?', 'se presenta aquí'], ['È una truffa?', 'presentato'], ['Is it a scam?', 'is presented here'], ['Is the hotel real?', 'is presented here'], ['ที่พักนี้จริงไหม', 'ในเว็บไซต์นี้']])('is answered in the language of %s', (message, words) => expect(getResortRealityDisclosure(message)).toContain(words));
+	it.each([["C'est une escroquerie ?", 'présenté ici'], ['Es un fraude?', 'se presenta aquí'], ['È una truffa?', 'presentato'], ['Is it a scam?', 'is presented here'], ['Is the hotel real?', 'is presented here'], ['is the web real?', 'is presented here'], ['ที่พักนี้จริงไหม', 'ในเว็บไซต์นี้']])('is answered in the language of %s', (message, words) => expect(getResortRealityDisclosure(message)).toContain(words));
 
 	it('still reads the language of a reality word', () => {
 		expect(detectReplyLocale('Ist das echt?')).toBe('de');
@@ -105,8 +106,9 @@ describe('promises and outcomes', () => {
 	])('sends %s to staff', text => expect(outcome(text)).toBe('needs_staff'));
 	it.each([
 		'คุณจะเช็กอินได้ตั้งแต่ 14:00 น. ครับ', 'ขอเช็กเอาต์ช้าได้ถึง 14:00 น. ฟรีครับ เมื่อจองตรง', 'สามารถขอเช็กอินก่อนเวลาได้ครับ', 'ถ้าจะเช็กเอาต์ช้า แจ้งทีมงานได้เลยครับ', 'ยอดมัดจำจะตรวจสอบได้ในหน้าชำระเงินครับ', 'ท่านสามารถขอติดต่อพนักงานได้ตลอดครับ', 'ลูกค้าจะแจ้งทีมงานตอนเช็กอินก็ได้ครับ', 'จะเช็คอินกี่โมงก็ได้ครับ', '체크인 시 직원에게 요청하시면 안내해 드릴게요',
+		'หลังโอนเงิน ทีมงานจะตรวจสอบและยืนยันการจองให้ครับ', 'เจ้าหน้าที่จะตรวจสอบยอดโอนก่อนยืนยันการจองครับ', 'พนักงานจะเช็คห้องก่อนเช็กเอาต์ครับ', 'ระบบจะตรวจสอบห้องว่างแบบเรียลไทม์ครับ', 'เราจะแจ้งเวลารับจากสนามบินในอีเมลยืนยัน และพนักงานจะรอที่ล็อบบี้ครับ',
 	])('keeps the check-in answer %s', text => expect(outcome(`${text} [[ANSWERED]]`)).toBe('answered'));
-	it.each(['เดี๋ยวผมจะเช็กให้นะครับ', 'ขอเช็คกับทีมงานก่อนนะครับ', 'ผมจะตรวจสอบให้ครับ', 'จะเช็กเวลาเช็กอินกับทีมงานให้ครับ', '직원에게 확인해 드릴게요'])('still sends %s to staff', text => expect(outcome(`${text} [[ANSWERED]]`)).toBe('needs_staff'));
+	it.each(['เดี๋ยวผมจะเช็กให้นะครับ', 'ขอเช็คกับทีมงานก่อนนะครับ', 'ผมจะตรวจสอบให้ครับ', 'จะเช็กเวลาเช็กอินกับทีมงานให้ครับ', '직원에게 확인해 드릴게요', 'ผมจะสอบถามเรื่องเช็กเอาต์ช้ากับทีมงานให้ครับ', 'เดี๋ยวผมจะแจ้งเรื่องเช็กอินดึกให้ทีมงานทราบครับ', 'ผมจะแจ้งคำขอของคุณให้ทีมงานทราบครับ', 'เดี๋ยวทีมงานจะเช็กให้ครับ', 'ทีมงานจะตรวจสอบให้ครับ', 'พนักงานจะเช็กให้นะคะ', 'ทีมงานจะตรวจสอบให้ก่อนนะครับ', 'ทีมงานจะตรวจสอบให้แล้วแจ้งกลับค่ะ', 'หลังโอนเงิน ทีมงานจะตรวจสอบ เดี๋ยวผมจะเช็กให้ครับ'])('still sends %s to staff', text => expect(outcome(`${text} [[ANSWERED]]`)).toBe('needs_staff'));
 	it.each(['Please contact the host to change it. [[ANSWERED]]', 'กรุณาติดต่อเจ้าหน้าที่ครับ [[ANSWERED]]', 'คุณสามารถสอบถามเจ้าหน้าที่ได้ครับ [[ANSWERED]]', 'ขอแนะนำให้ติดต่อเจ้าหน้าที่ครับ [[ANSWERED]]', '담당자에게 문의해 주세요. [[ANSWERED]]', 'Check-in is from 14:00. [[ANSWERED]]'])('keeps %s as an answer', text => expect(outcome(text)).toBe('answered'));
 });
 

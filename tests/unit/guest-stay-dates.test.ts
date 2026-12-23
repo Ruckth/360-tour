@@ -16,6 +16,7 @@ describe('guestStayDates', () => {
 		['1월 10일부터 12일까지', JAN], ['1월 10~12일 가능한가요?', JAN], ['1월 30일부터 2월 2일까지', '2027-01-30 2027-02-02'], ['1월 10일부터 2박', JAN],
 		['1月10日到12日', JAN], ['1月10日から12日まで', JAN], ['10-12 janvier', JAN], ['10. bis 12. Januar', JAN], ['del 10 al 12 de enero', JAN], ['10-12 gennaio', JAN], ['10-12 января', JAN],
 		['Free 10-12 January for 2 nights?', JAN], ['3 days, 10-12 January', JAN], ['3 วัน 2 คืน วันที่ 10 ม.ค.', JAN],
+		['one night from January 10', '2027-01-10 2027-01-11'], ['2 nights from 10 Jan, how do I get out to the beach?', JAN], ['tomorrow for two nights', '2026-12-24 2026-12-26'], ['10 มกราคม สองคืน', JAN], ['3 Nächte ab 10. Januar', '2027-01-10 2027-01-13'], ['3 nuits à partir du 10 janvier', '2027-01-10 2027-01-13'],
 		['20-22/12', '2027-12-20 2027-12-22'], ['24-26/12', '2026-12-24 2026-12-26'],
 	])('reads %s', (message, expected) => expect(read(message)).toBe(expected));
 
@@ -23,8 +24,8 @@ describe('guestStayDates', () => {
 		'How much is Pool Villa?', '10/1 - 12/1', '10-12/1', '10-12 January or 15-17 January', 'around New Year', 'next weekend', 'January', '10 January', '2 nights', 'for 2-4 guests', '12-10 January 2027', '2025-01-10 to 2025-01-12',
 		'31 February to 2 March', '30-32 January', 'massage at 10-12', '10-12 January, 3 nights or the 14th', 'villas 2-4', '10 January to 12 June', 'my number is 081-234-5678', 'What time is check-out on 12 January?', '10 พยาบาล',
 		// The day named is the last one, or not surely the first.
-		'any villa for 3 nights, leaving 10 January?', 'check out 10 January, 3 nights', '2 คืน เช็คเอาท์ 10 มกราคม', 'before 10 January for 2 nights', '2 nights until 12 January', 'jusqu’au 10 janvier, 3 nuits',
+		'any villa for 3 nights, leaving 10 January?', 'check out 10 January, 3 nights', '2 คืน เช็คเอาท์ 10 มกราคม', 'before 10 January for 2 nights', '2 nights until 12 January', 'jusqu’au 10 janvier, 3 nuits', '1월 10일 체크아웃 3박', '1月10日退房，住3晚', '1月10日チェックアウトで3泊', '3 nuits, départ le 10 janvier', '3 Nächte, Abreise am 10. Januar', '3 noches, salida el 10 de enero', '3 notti, partenza 10 gennaio', '3 notti fino al 10 gennaio', '3 ночи, выезд 10 января', '3 คืน ออกวันที่ 10 มกราคม', '3 คืน กลับวันที่ 10 มกราคม',
 		// A shorter stay somewhere inside the range.
-		'Which villas are free between 10 and 15 January for 2 nights?', '3 days between 10 and 20 January', '1月2日から3日間', '1월 2일부터 5일간',
+		'Which villas are free between 10 and 15 January for 2 nights?', '3 days between 10 and 20 January', '1月2日から3日間', '1월 2일부터 5일간', 'Is Pool Villa free for one night between 10 and 15 January?', '10-15 January for two nights', 'twenty-one nights from January 10', '10 January two or three nights', '2-3 nights from 10 January', '10 มกราคม 2 หรือ 3 คืน', '10 มกราคม สิบสองคืน',
 	])('leaves %s to the concierge', message => expect(read(message)).toBeNull());
 });

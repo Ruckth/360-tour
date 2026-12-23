@@ -2,13 +2,19 @@ import type { ReplyOutcome } from '../messaging/model';
 
 /** Thai "check", but not "check in" or "check out" (เช็กอิน, เช็กเอาต์). */
 const TH_CHECK = 'เช็[กค](?!\\s*(?:อิน|เอา))';
+const TH_TEAM = '(?:ทีมงาน|ทีม|พนักงาน|เจ้าหน้าที่|เจ้าของ)';
 /** Before a Thai verb these make it the guest's own action ("you can ask our team"), never a promise. */
 const TH_GUEST_ACTS = '(?<!คุณ|ท่าน|ลูกค้า|กรุณา|สามารถ|ต้องการ|อยาก|ถ้า|หาก)';
+/**
+ * How the resort always works, not something promised to this guest: "after the transfer our team checks it",
+ * "staff check the villa before check-out", "the system checks live". "The team will check for you" is a promise.
+ */
+const TH_ROUTINE = new RegExp(String.raw`(?:หลัง|เมื่อ)[^.!?\n]{0,40}(?<!เดี๋ยว)${TH_TEAM}จะ(?:${TH_CHECK}|ตรวจสอบ)|(?<!เดี๋ยว)${TH_TEAM}จะ(?:${TH_CHECK}|ตรวจสอบ)(?=[^.!?\n]{0,20}ก่อน(?!\s|นะ|ครับ|ค่ะ|คะ|$))|ระบบจะ(?:${TH_CHECK}|ตรวจสอบ)`, 'gu');
 
 /** A promise to ask or fetch a person, in the reply languages. "Please contact the host" is advice, not a promise. */
 const STAFF_PROMISE = new RegExp([
   String.raw`\b(?:I['’]ll|we['’]ll|I will|we will|let me|let us)\s+(?:(?:just|first|quickly)\s+)?(?:ask|contact|confirm|connect|check|put you in touch)\b.{0,60}\b(?:staff|host|team|kitchen|owner|manager)\b`,
-  String.raw`${TH_GUEST_ACTS}(?:จะ|ขอ|เดี๋ยว)(?:(?!คุณ|ท่าน|กรุณา|ได้โดย|แนะนำ|ต้อง|เช็[กค]\s*(?:อิน|เอา))[^.!?\n]){0,12}(?:สอบถาม|ถาม|ติดต่อ|แจ้ง|ประสาน|ส่งต่อ|${TH_CHECK}|ตรวจสอบ)(?:(?!คุณ|ท่าน)[^.!?\n]){0,15}(?:เจ้าของ|เจ้าหน้าที่|ทีมงาน|ทีม(?!งาน)|พนักงาน|โฮสต์|แอดมิน|ผู้จัดการ)(?!\s*ได้)`,
+  String.raw`${TH_GUEST_ACTS}(?:จะ|ขอ|เดี๋ยว)(?:(?!คุณ|ท่าน|กรุณา|ได้โดย|แนะนำ|ต้อง|เช็[กค]\s*(?:อิน|เอา))[^.!?\n]){0,12}(?:สอบถาม|ถาม|ติดต่อ|แจ้ง|ประสาน|ส่งต่อ|${TH_CHECK}|ตรวจสอบ)(?:(?!(?<!ของ)(?:คุณ|ท่าน)|กรุณา|สามารถ|ถ้า|หาก|และ)[^.!?\n]){0,40}(?:เจ้าของ|เจ้าหน้าที่|ทีมงาน|ทีม(?!งาน)|พนักงาน|โฮสต์|แอดมิน|ผู้จัดการ)(?!\s*(?:ได้|จะ(?!ได้)))`,
   String.raw`(?:호스트|담당자|직원|팀|사장님|오너|주인|매니저)(?:님|분)?(?:에게|께|한테|과|와|측에)[^.!?\n]{0,20}(?:문의|확인|전달|연결|연락|물어|여쭤|요청)(?:(?!면)[^.!?\n]){0,8}(?:겠|릴게|할게|볼게|드릴)`,
 ].join('|'), 'iu');
 /** A promise to come back later, whoever does it. */
@@ -30,10 +36,11 @@ export function conciergeReplyOutcome(response: string, model: string): {
 } {
   const answered = response.includes("[[ANSWERED]]");
   const awaitingGuest = response.includes("[[AWAITING_GUEST]]");
+  const promises = response.replace(TH_ROUTINE, ' ');
   const needsStaff = model === "unknown_fallback" || model === "tool_fallback" ||
-    response.includes("[[NEEDS_STAFF]]") || STAFF_PROMISE.test(response) || FOLLOW_UP_PROMISE.test(response) ||
+    response.includes("[[NEEDS_STAFF]]") || STAFF_PROMISE.test(promises) || FOLLOW_UP_PROMISE.test(response) ||
     // "Share your dates and I'll check" waits for the guest; without the marker it is a promise nobody keeps.
-    (LOOK_UP_PROMISE.test(response) && !(awaitingGuest && ASKS_GUEST.test(response)));
+    (LOOK_UP_PROMISE.test(promises) && !(awaitingGuest && ASKS_GUEST.test(response)));
   // Local policy/fallback replies are authored by the application, not inferred model intent.
   const deterministic = model === "guardrail" || model === "fallback";
   const outcome: ReplyOutcome = needsStaff || (!deterministic && !answered && !awaitingGuest)
