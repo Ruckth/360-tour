@@ -799,7 +799,13 @@ it('assembles a mature paged source with all financial history at one pinned tim
         expect(result.detail?.rows.map((row) => row.id))
           .toEqual(chronological.slice(number * 25, (number + 1) * 25).map((row) => row.id));
       }
-      const payloads = documentReads.mock.calls.map(([doc]) => doc as Doc<'serviceProfitViewChunks'>);
+      // The spy sees every invocation in this worker, so keep all the reads of those that opened this view.
+      const reads = documentReads.mock.calls.map(([doc], index) => ({
+        budget: documentReads.mock.contexts[index], doc: doc as Doc<'serviceProfitViewChunks'>,
+      }));
+      const pageBudgets = new Set(reads.filter(({ doc }) => doc.viewId === preparedViewId).map(({ budget }) => budget));
+      expect(pageBudgets.size).toBe(sampledPages);
+      const payloads = reads.filter(({ budget }) => pageBudgets.has(budget)).map(({ doc }) => doc);
       expect(payloads).toHaveLength(sampledPages * 2);
       const evidenceRowCounts = payloads.filter((part) => part.sequence >= 0)
         .map((part) => (JSON.parse(part.payload) as unknown[]).length);
