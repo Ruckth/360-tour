@@ -4,7 +4,7 @@
  * whether they were the start of a code.
  */
 import { fieldKey, fieldName, into, setValue } from "./scan-field";
-import type { ScanField, ScanRestore } from "./scan-run";
+import { restoreAll, type ScanField, type ScanRestore } from "./scan-run";
 
 /** How long a run can still turn out to be part of a code. */
 export const SCAN_CONTEXT_MS = 5000;
@@ -45,7 +45,7 @@ export function putBackPast(parts: readonly Past[]) {
     const same = past.touched.filter(untouched);
     if (past.touched.length && !same.length) continue;
     for (const { field, before, after } of same) if (before !== after) setValue(field, before);
-    for (const restore of [...past.restores].reverse()) restore(true);
+    restoreAll(past.restores, true);
   }
 }
 

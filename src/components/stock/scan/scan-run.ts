@@ -13,6 +13,10 @@ export type ScanInto = "quantity" | "find" | "text" | "none";
  * to have been the first part of a code.
  */
 export type ScanRestore = (late?: boolean) => void;
+/** Puts everything back, newest first, so the earliest snapshot is the one that stands. */
+export function restoreAll(restores: readonly ScanRestore[], late?: boolean) {
+  for (const restore of [...restores].reverse()) restore(late);
+}
 /** Asked before a run's first key lands in `field`. Returns how to put things back if the run is a scan. */
 export type ScanParticipant = (field: ScanField | null, into: ScanInto) => ScanRestore | undefined | void;
 

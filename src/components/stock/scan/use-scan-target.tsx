@@ -3,7 +3,7 @@ import { barcodeCheckDigitOk, isPrintedNumber } from "convex/shared/commerce/bar
 import { fieldName, into, searchBox, setValue, textField } from "./scan-field";
 import { createScanReader, SCAN_CARRY_MS, SCAN_RUN_GAP_MS, type ScanStep } from "./scan-keys";
 import { doubtOf, findWhole, openParts, putBackPast, SCAN_CONTEXT_MS, seal, type Past, type ScanDoubt } from "./scan-past";
-import { closeScanRun, markParticipants, openScanRun, type ScanField, type ScanRestore } from "./scan-run";
+import { closeScanRun, markParticipants, openScanRun, restoreAll, type ScanField, type ScanRestore } from "./scan-run";
 
 export type { ScanDoubt };
 /**
@@ -70,8 +70,14 @@ function putBack(run: Run) {
   for (const [field, value] of run.values) {
     if (field.isConnected && into(field) !== "text" && field.value !== value) setValue(field, value);
   }
-  // Newest first, so the earliest snapshot is the one that stands.
-  for (const restore of [...run.restores].reverse()) restore();
+  restoreAll(run.restores);
+}
+
+/** A quantity box a code was read in is left, so what is typed next can't go there. */
+function leaveBox(field: ScanField | null, target: ScanTarget | undefined) {
+  if (!field || into(field) !== "quantity") return;
+  if (target?.leave) target.leave(field);
+  else field.blur();
 }
 
 /** A printed barcode number whose check digit fits: hardly the first part of a longer one. */
@@ -117,21 +123,16 @@ function listen() {
   function dispatch(past: Past, before: Past[], field: ScanField | null) {
     const { take, covered, notice } = pick(field);
     const target = take ?? covered;
-    const leave = () => {
-      if (!field || into(field) !== "quantity") return;
-      if (target?.leave) target.leave(field);
-      else field.blur();
-    };
     const say = (code: string, doubt?: ScanDoubt) => {
       if (take?.onScan) return take.onScan(code, { from: field, doubt });
-      // No screen here goes on to another box, so this one is left: what is typed next must not land in it.
-      leave();
+      // No screen here goes on to another box, so this one is left.
+      leaveBox(field, target);
       if (doubt && notice?.onDoubt) return notice.onDoubt(doubt);
       covered?.onIgnored?.(doubt);
     };
     const known = target?.known;
     if (!before.length || !known) return queue(() => say(past.chars, doubtOf(before)));
-    leave();
+    leaveBox(field, target);
     queue(async () => {
       if (await known(past.chars).catch(() => false)) {
         history = [];
@@ -184,7 +185,7 @@ function listen() {
         if (!field.isConnected || field.value !== after) return;
         setValue(field, before);
         // Taking it out is not an edit of the entry: what the screen kept for it stands.
-        for (const restore of [...restores].reverse()) restore(true);
+        restoreAll(restores, true);
       },
     });
     if (isPrintedNumber(code)) return tell();
@@ -238,7 +239,7 @@ function listen() {
     history.push(past);
     if (step.byKey || whole(step.code)) return dispatch(past, before, field);
     const { take, covered } = pick(field);
-    if (field && into(field) === "quantity") ((take ?? covered)?.leave ?? ((box: ScanField) => box.blur()))(field);
+    leaveBox(field, take ?? covered);
     const fire = () => {
       drop();
       dispatch(past, before, field);
