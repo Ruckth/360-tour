@@ -48,6 +48,7 @@ import { useResolvedStockVariants } from "./StockFormGuard";
 import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
+import { isItemCode } from "./scan/item-code";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
@@ -226,7 +227,7 @@ export function StockBalancesView() {
   }
   const scan = useScanTarget({
     onScan: (code, { doubt, searched }) => scanned(code, doubt, searched),
-    known: async (code) => Boolean(branch) && (await convex.query(api.commerce.stockScan.find, { branchId: branch!.id, code })).length > 0,
+    known: async (code) => (branch ? isItemCode(convex, branch.id, code) : false),
     onIgnored: (doubt) => toast.fail(doubt ? tScan("doubt", { box: doubt.box, number: doubt.now }) : tScan("closeFirst")),
   });
   const scanNote = lastScan && lastScan.branchId === branch?.id && view === "catalog" && lastScan.code === search ? lastScan : null;

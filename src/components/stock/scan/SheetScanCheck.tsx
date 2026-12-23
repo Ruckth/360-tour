@@ -1,10 +1,10 @@
 import { useConvex } from "convex/react";
-import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { Button } from "@/components/ui/button";
+import { isItemCode } from "./item-code";
 import { ScanDoubtNote } from "./ScanDoubtNote";
+import { TextScanNote } from "./TextScanNote";
 import { useScanTarget, type ScanDoubt } from "./use-scan-target";
 
 type Note = { kind: "closeFirst" } | { kind: "doubt"; doubt: ScanDoubt } | { kind: "text"; field: string; undo: () => void };
@@ -22,7 +22,7 @@ export function SheetScanCheck({ branchId, page = false }: { branchId: Id<"branc
   const said = useRef<HTMLDivElement>(null);
   useEffect(() => { said.current?.scrollIntoView?.({ block: "nearest" }); }, [note]);
   const scan = useScanTarget({
-    known: async (code) => (await convex.query(api.commerce.stockScan.find, { branchId, code })).length > 0,
+    known: (code) => isItemCode(convex, branchId, code),
     onScan: (_code, { doubt, from }) => {
       if (doubt) return setNote({ kind: "doubt", doubt });
       if (!page) return setNote({ kind: "closeFirst" });
@@ -38,14 +38,7 @@ export function SheetScanCheck({ branchId, page = false }: { branchId: Id<"branc
         <div ref={said} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="sheet-scan-note">
           {note.kind === "closeFirst" ? <p>{t("closeFirst")}</p>
             : note.kind === "doubt" ? <ScanDoubtNote doubt={note.doubt} />
-            : (
-              <>
-                <p className="[overflow-wrap:anywhere]">{t("intoText", { field: note.field })}</p>
-                <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { note.undo(); setNote(null); }}>
-                  {t("takeOut")}
-                </Button>
-              </>
-            )}
+            : <TextScanNote field={note.field} action="takeOut" onAction={() => { note.undo(); setNote(null); }} />}
         </div>
       ) : null}
     </>

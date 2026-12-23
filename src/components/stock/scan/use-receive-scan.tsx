@@ -7,8 +7,10 @@ import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { STOCK_MAX_LINES } from "../stock-format";
 import type { BalancePickerRow } from "../StockVariantPicker";
+import { isItemCode } from "./item-code";
 import { NoBarcodeMatch } from "./NoBarcodeMatch";
 import { ScanFindField } from "./ScanFindField";
+import { TextScanNote } from "./TextScanNote";
 import { useLatest } from "./use-latest";
 import { useScanParticipant } from "./scan-run";
 import { useScanTarget, type ScanDoubt } from "./use-scan-target";
@@ -128,7 +130,7 @@ export function useReceiveScan(sheet: {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       enqueue(code, doubt);
     },
-    known: async (code) => (await convex.query(api.commerce.stockScan.find, { branchId, code })).length > 0,
+    known: (code) => isItemCode(convex, branchId, code),
     onTextScan: (code, { field, undo }) => addNote({ code, kind: "text", field, undo }),
   });
   useScanParticipant((_, into) => {
@@ -183,14 +185,7 @@ export function useReceiveScan(sheet: {
           {notes.map((note, index) => (
             <div key={`${index}:${note.code}`} className="grid gap-2">
               {note.kind === "none" ? <NoBarcodeMatch branchId={branchId} code={note.code} doubt={note.doubt} onAdded={() => { removeNote(note); enqueue(note.code); }} />
-                : note.kind === "text" ? (
-                  <>
-                    <p>{t("intoText", { field: note.field })}</p>
-                    <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { note.undo(); removeNote(note); enqueue(note.code); }}>
-                      {t("findInstead")}
-                    </Button>
-                  </>
-                )
+                : note.kind === "text" ? <TextScanNote field={note.field} action="findInstead" onAction={() => { note.undo(); removeNote(note); enqueue(note.code); }} />
                 : note.kind === "failed" ? <p className="text-destructive">{t("lookupFailed")}</p>
                 : note.kind === "full" ? <p>{t("full")}</p>
                 : note.kind === "choose" ? (

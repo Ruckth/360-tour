@@ -31,8 +31,10 @@ import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { countAsReviewed, heldLinesError, OpenCountCallout, OpenCountUnchecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
+import { isItemCode } from "./scan/item-code";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
+import { TextScanNote } from "./scan/TextScanNote";
 import { useLatest } from "./scan/use-latest";
 import { useScanParticipant } from "./scan/scan-run";
 import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
@@ -177,7 +179,7 @@ export function StockCountMode({
 
   const scan = useScanTarget({
     onScan: (code, { doubt }) => void scanned(code, doubt),
-    known: async (code) => (await convex.query(api.commerce.stockScan.find, { branchId, code })).length > 0,
+    known: (code) => isItemCode(convex, branchId, code),
     leave: leaveField,
     onTextScan: (_, read) => setTextScan(read),
   });
@@ -812,10 +814,7 @@ export function StockCountMode({
                 ) : null}
                 {textScan ? (
                   <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
-                    <p className="[overflow-wrap:anywhere]">{tScan("intoText", { field: textScan.field })}</p>
-                    <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { textScan.undo(); setTextScan(null); }}>
-                      {tScan("takeOut")}
-                    </Button>
+                    <TextScanNote field={textScan.field} action="takeOut" onAction={() => { textScan.undo(); setTextScan(null); }} />
                   </div>
                 ) : null}
               </div>
