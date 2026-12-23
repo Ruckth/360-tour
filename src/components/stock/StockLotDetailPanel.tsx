@@ -17,9 +17,11 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { resortMidnight } from "convex/shared/time";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { PostWarning } from "./PostWarning";
 import { useKeptThroughScan } from "./scan/scan-run";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { useKeptPost } from "./use-kept-post";
 import { lotCodeText } from "./ExpiredLotsCard";
 import { CorrectLotSheet, type LotLabel } from "./StockLotCorrection";
 import { freeLotUnits, LotWriteOffSheet, type LotToWriteOff, type WrittenOffLot } from "./LotWriteOffSheet";
@@ -69,8 +71,9 @@ export function LotDetailPanel({
   const [reason, setReason] = useState("");
   const [requestId, setRequestId] = useState(() => createOperationKey("lot-op"));
   const [busy, setBusy] = useState(false);
-  // Adding to a lot checks no revision, so a scan must not give an unanswered post a new key.
   useKeptThroughScan(requestId, setRequestId, busy);
+  // Adding to a lot checks no revision, as a count does: only its key keeps a lost answer from adding the units twice.
+  const adding = useKeptPost({ prefix: "lot-op", entry: [mode, lotCode, lotExpiry, qtyText, reason], saving: busy, setSaving: setBusy });
   const [error, setError] = useState("");
   const [linkedLotSettled, setLinkedLotSettled] = useState(false);
   const lotCopy = useTranslations("Commerce.stock.lots");
@@ -78,7 +81,7 @@ export function LotDetailPanel({
   const [writingOff, setWritingOff] = useState<(LotToWriteOff & { code: string }) | null>(null);
   const [historyLot, setHistoryLot] = useState<{ lotId: Id<"stockLots">; code: string } | null>(null);
 
-  const isLotDirty = qtyText.trim() !== "" || reason.trim() !== "" || lotCode.trim() !== "" || lotExpiry !== "";
+  const isLotDirty = qtyText.trim() !== "" || reason.trim() !== "" || lotCode.trim() !== "" || lotExpiry !== "" || adding.unanswered;
   useUnsavedGuard(isLotDirty);
 
   if (balances === undefined) return <SkeletonRows label="Loading lot balances" rows={3} />;
@@ -133,6 +136,7 @@ export function LotDetailPanel({
   async function handleAdjustLot(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (mode === "add" && adding.resend()) return;
     const parsedQty = parseWholeQuantity(qtyText, { allowZero: mode === "count" });
     if (!parsedQty.ok || parsedQty.value === undefined) {
       setError(parsedQty.ok ? "Enter a quantity." : parsedQty.error);
@@ -159,45 +163,50 @@ export function LotDetailPanel({
       return;
     }
 
-    setBusy(true);
-    try {
-      if (mode === "count") {
-        if (!reviewedLot || reviewedLot.lotId !== selectedLotId) {
-          setError("Selected lot is no longer listed. Pick a lot and try again.");
-          setBusy(false);
-          return;
-        }
-        await countLot({
-          branchId,
-          variantId: variant.variantId,
-          lotId: reviewedLot.lotId,
-          expectedOnHand: reviewedLot.onHand,
-          expectedRevision: reviewedLot.revision,
-          sessionId: session?._id,
-          quantity: parsedQty.value,
-          requestId,
-          reason: reason.trim(),
-        });
-        setQtyText("");
-        setReason("");
-        setReviewedLot(null);
-        setSelectedLotId("");
-        setRequestId(createOperationKey("lot-op"));
-        onSuccess("Verified lot count posted.");
-        return;
-      }
-      await adjustLot({
+    if (mode === "add") {
+      const args = {
         branchId,
         variantId: variant.variantId,
-        requestId,
         reason: reason.trim(),
         quantity: parsedQty.value,
-        change: { kind: "add", lot: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } },
+        change: { kind: "add" as const, lot: { code: lotCode.trim(), expiresAt: resortMidnight(lotExpiry) } },
+      };
+      await adding.send({
+        post: (requestId) => adjustLot({ ...args, requestId }),
+        done: () => {
+          setQtyText("");
+          setReason("");
+          setBusy(false);
+          onSuccess("Lot adjustment posted.");
+        },
+        refused: (cause) => setError(parseStockError(cause, "Could not post lot update.").message),
+      });
+      return;
+    }
+
+    if (!reviewedLot || reviewedLot.lotId !== selectedLotId) {
+      setError("Selected lot is no longer listed. Pick a lot and try again.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await countLot({
+        branchId,
+        variantId: variant.variantId,
+        lotId: reviewedLot.lotId,
+        expectedOnHand: reviewedLot.onHand,
+        expectedRevision: reviewedLot.revision,
+        sessionId: session?._id,
+        quantity: parsedQty.value,
+        requestId,
+        reason: reason.trim(),
       });
       setQtyText("");
       setReason("");
+      setReviewedLot(null);
+      setSelectedLotId("");
       setRequestId(createOperationKey("lot-op"));
-      onSuccess("Lot adjustment posted.");
+      onSuccess("Verified lot count posted.");
     } catch (cause) {
       setError(parseStockError(cause, "Could not post lot update.").message);
     } finally {
@@ -425,10 +434,7 @@ export function LotDetailPanel({
                           <Input
                             id="lot-code"
                             value={lotCode}
-                            onChange={(event) => {
-                              setLotCode(event.target.value);
-                              setRequestId(createOperationKey("lot-op"));
-                            }}
+                            onChange={(event) => setLotCode(event.target.value)}
                             placeholder="e.g. LOT-2026-11"
                           />
                         </div>
@@ -438,10 +444,7 @@ export function LotDetailPanel({
                             id="lot-exp"
                             yearSelect
                             value={lotExpiry}
-                            onValueChange={(val) => {
-                              setLotExpiry(val);
-                              setRequestId(createOperationKey("lot-op"));
-                            }}
+                            onValueChange={setLotExpiry}
                           />
                         </div>
                       </div>
@@ -511,6 +514,8 @@ export function LotDetailPanel({
                     ) : null}
                     {/* A sheet above has its own check; with none, these boxes are the ones in front. */}
                     <SheetScanCheck branchId={branchId} page />
+                    {/* Whichever action is chosen now: the units may be in already. */}
+                    {adding.warning ? <PostWarning>{adding.warning}</PostWarning> : null}
                     <div className="flex justify-end">
                       <Button type="submit" disabled={busy}>
                         {mode === "count" ? "Post verified lot count" : "Save lot adjustment"}

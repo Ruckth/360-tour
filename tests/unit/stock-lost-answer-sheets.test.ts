@@ -9,6 +9,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
+import { LotDetailPanel } from "@/components/stock/StockLotDetailPanel";
 import { SupplierPickerField, SuppliersManagementPanel } from "@/components/stock/SupplierPicker";
 import { CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet } from "@/components/stock/SupplierReceiptAdjustmentSheets";
 import { SupplierReceiptDetailView } from "@/components/stock/SupplierReceiptDetailView";
@@ -111,6 +112,24 @@ const correction = (over: Record<string, unknown> = {}) => mockConvex.query.mock
   ? { eligible: 5, onHand: 5, onHandAfter: 2, stockRevision: 1, negative: false, blockedBy: null, dueBefore: null, dueAfter: null, remainderClosed: false, ...over }
   : undefined);
 const correctSheet = (done: () => void, eligible = 5) => createElement(CorrectReceiptLineSheet, { branchId: "branch_1" as Id<"branches">, line: { ...line, eligible }, onClose: vi.fn(), onDone: done });
+const lotPanel = (done: () => void) => createElement(LotDetailPanel, {
+  branchId: "branch_1" as Id<"branches">, onSuccess: done,
+  variant: {
+    variantId: "variant_1" as Id<"productVariants">, productId: "product_1" as Id<"products">, productName: "Sunscreen", label: "50 ml", sku: undefined,
+    status: "active", price: 100, onHand: 4, onOrder: 0, revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+  },
+});
+const lots = (onHand: number) => mockConvex.query.mockImplementation((name) =>
+  name === getFunctionName(api.commerce.stockExpansion.lotBalances) ? { tracking: true, canAdjust: true, onHand, held: 0, assigned: 0, expired: 0, sellable: onHand, lots: [] }
+    : name === getFunctionName(api.commerce.stockExpansion.readLotCountSession) ? null : undefined);
+async function fillLot() {
+  await type("#lot-code", "L-9");
+  await act(async () => document.querySelector<HTMLElement>("#lot-exp")!.click());
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="gridcell"] button')].find((day) => !day.disabled)!.click());
+  await type("#lot-qty", "3");
+  await type("#lot-reason", "Found on the shelf");
+}
+
 const SHEETS: Sheet[] = [
   {
     name: "a corrected receipt line", action: api.commerce.purchasing.correctReceipt,
@@ -126,6 +145,20 @@ const SHEETS: Sheet[] = [
     moved: async (done) => {
       correction({ eligible: 2, onHand: 2, onHandAfter: -1, stockRevision: 2 });
       await render(correctSheet(done, 2));
+    },
+  },
+  {
+    name: "units added to a lot", action: api.commerce.stockExpansion.adjustLot,
+    open: async (done) => {
+      lots(4);
+      await render(lotPanel(done));
+      await fillLot();
+      return "#lot-qty";
+    },
+    edit: () => type("#lot-qty", "2"),
+    moved: async (done) => {
+      lots(7);
+      await render(lotPanel(done));
     },
   },
   {
@@ -345,5 +378,40 @@ describe("a corrected receipt line", () => {
     correction(below);
     await render(correctSheet(vi.fn()));
     expect(document.querySelector<HTMLInputElement>("#gr-corr-count")!.value).toBe("");
+  });
+});
+
+describe("units added to a lot", () => {
+  const choose = (mode: "add" | "count") => act(async () => document.querySelector<HTMLInputElement>(`input[value="${mode}"]`)!.click());
+
+  it("keeps an unanswered add in view when the action changes, and sends the same units again under its key", async () => {
+    const { call, changes } = server(api.commerce.stockExpansion.adjustLot);
+    lots(4);
+    await render(lotPanel(vi.fn()));
+    await fillLot();
+    await submit("#lot-qty");
+    await choose("count");
+    expect(text()).toContain(warnings.inDoubt);
+    await choose("add");
+    expect(text()).toContain(warnings.inDoubt);
+    await fillLot();
+    expect(text()).toContain(warnings.unanswered);
+    await submit("#lot-qty");
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(changes.size).toBe(1);
+    expect(text()).not.toContain(warnings.unanswered);
+  });
+
+  it("adds the same units again as a new post once the first was answered", async () => {
+    const { call } = server(api.commerce.stockExpansion.adjustLot, { lose: 0 });
+    lots(4);
+    await render(lotPanel(vi.fn()));
+    await fillLot();
+    await submit("#lot-qty");
+    expect(document.querySelector<HTMLInputElement>("#lot-qty")!.value).toBe("");
+    await type("#lot-qty", "3");
+    await type("#lot-reason", "Found on the shelf");
+    await submit("#lot-qty");
+    expect(keyOf(call.mock.calls[1]![0])).not.toBe(keyOf(call.mock.calls[0]![0]));
   });
 });
