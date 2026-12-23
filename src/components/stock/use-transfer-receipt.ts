@@ -76,6 +76,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   onPosted: (message: string, done: boolean) => void;
 }) {
   const t = useTranslations("Commerce.stock.transfers");
+  const tPost = useTranslations("Commerce.stock.balances.adjust");
   const receiveTransfer = useMutation(api.commerce.stockExpansion.receiveTransfer);
   const receiveShort = useMutation(api.commerce.stockExpansion.receiveTransferShort);
   const closeShort = useMutation(api.commerce.stockExpansion.closeTransferShort);
@@ -85,6 +86,8 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   const [busy, setBusy] = useState(false);
   /** The post whose answer never came: sent again as it was, with its key, so it can't post twice. */
   const [pending, setPending] = useState<{ payload: string; post: () => Promise<unknown>; message: string; done: boolean } | null>(null);
+  /** An unanswered post that a changed entry replaced: it may still be in, whatever happens to the newer one. */
+  const [older, setOlder] = useState(false);
 
   const receipt = detail ? readReceipt(detail, inputs) : null;
   const canReceive = detail?.permissions.receive === true;
@@ -96,14 +99,14 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   const verifying = canReceive && pending !== null && (detail?.transfer.state === "received" || detail?.transfer.state === "short");
   const missingUnits = open && canReceive ? receipt?.missingUnits ?? 0 : 0;
   const closes = missingUnits > 0 && canClose && cause !== "" && cause !== "open";
-  const dirty = pending !== null || cause !== "" || (detail?.lines ?? []).flatMap(receiptFields)
+  const dirty = pending !== null || older || cause !== "" || (detail?.lines ?? []).flatMap(receiptFields)
     .some((field) => inputs[field.id] !== undefined && inputs[field.id] !== String(field.remaining));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!detail || !receipt || busy) return;
     onError("");
-    let operation = retrying ? pending : null;
+    let operation = retrying || verifying ? pending : null;
     if (!operation) {
       if (!open) return;
       const { lines, missing, received, invalidField } = receipt;
@@ -123,10 +126,11 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
       }
       const reason = closes ? SHORTAGE_REASONS[cause] : "";
       const route = t("route", { origin: detail.origin ?? "Origin", branch: detail.destination ?? "Destination" });
+      const doubt = pending || older ? ` ${tPost("inDoubt")}` : "";
       const ok = await ask({
         title: closes ? t("confirmShort", { units: received, count: missingUnits }) : t("confirmReceive", { units: received }),
-        description: closes ? `${route} · ${t(`shortage.${cause}`)}. ${t("closesNote")}`
-          : missingUnits ? `${route} · ${t("staysOpen", { count: missingUnits })}` : route,
+        description: (closes ? `${route} · ${t(`shortage.${cause}`)}. ${t("closesNote")}`
+          : missingUnits ? `${route} · ${t("staysOpen", { count: missingUnits })}` : route + (doubt && ".")) + doubt,
         confirmLabel: closes ? t("receiveClose", { units: received, count: missingUnits }) : t("receiveSome", { units: received }),
         destructive: closes,
       });
@@ -144,12 +148,14 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
       // The boxes keep what was sent: the live "still on the way" may move before the answer comes.
       setInputs(Object.fromEntries(detail.lines.flatMap(receiptFields)
         .flatMap((field) => { const raw = inputs[field.id] ?? (field.remaining > 0 ? String(field.remaining) : ""); return raw ? [[field.id, raw]] : []; })));
+      if (pending) setOlder(true);
       setPending(operation);
     }
     setBusy(true);
     try {
       await operation.post();
       setPending(null);
+      setOlder(false);
       setInputs({});
       setCause("");
       setShowErrors(false);
@@ -171,10 +177,14 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
           : canClose && !cause ? t("receiveSome", { units: receipt.received })
             : t("receiveLeave", { units: receipt.received, count: missingUnits });
 
+  /** A post that got no answer may be in: says so until something tells, and before a changed entry posts on top of it. */
+  const warning = busy || verifying || !(pending || older) ? null
+    : tPost(older && pending ? "severalInDoubt" : retrying ? "unanswered" : "inDoubt");
+
   return {
     /** The page can receive now, or check a receipt whose answer was lost. */
     shown: canReceive && (open || verifying),
-    submit, submitLabel, busy, dirty, verifying, showErrors, missingUnits, canClose, cause, setCause,
+    submit, submitLabel, warning, busy, dirty, verifying, showErrors, missingUnits, canClose, cause, setCause,
     value: (id: string, remaining: number) => inputs[id] ?? (remaining > 0 && open ? String(remaining) : ""),
     setValue: (id: string, value: string) => setInputs((current) => ({ ...current, [id]: value })),
   };

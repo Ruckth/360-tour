@@ -45,6 +45,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { readStockJobParams } from "./job-links";
 import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
+import { PostWarning } from "./PostWarning";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
 import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
@@ -949,6 +950,7 @@ function TransferDetailSheet({
           </div>
           <div className="grid gap-2 border-t border-border px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
             {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
+            {receipt.shown && !shortReview && receipt.warning ? <PostWarning>{receipt.warning}</PostWarning> : null}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="outline" onClick={requestClose}>
                 Close

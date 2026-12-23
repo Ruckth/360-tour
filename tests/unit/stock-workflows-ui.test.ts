@@ -1002,6 +1002,35 @@ describe("Stock UI components and workflow regressions", () => {
       expect(mockNav.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?direction=destination&status=inTransit", { scroll: false, ignoreBlocker: true });
     });
 
+    it("warns before a changed receipt goes out on top of one whose answer was lost", async () => {
+      incoming({ receive: true }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer)
+        .mockRejectedValueOnce(new Error("Lost response"))
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { data: { code: "INVALID_TRANSFER", message: "Not that many on the way." } }))
+        .mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      expect(document.body.textContent).not.toContain("may have posted");
+      await confirmWith("Receive 3");
+      expect(document.body.textContent).toContain("it won't post twice");
+
+      await act(async () => setInputValue(robe(), "2"));
+      expect(document.body.textContent).toContain("Check the last movements before posting again.");
+      await click("Receive 4, leave 2 open");
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("it may have posted");
+      expect(receive).toHaveBeenCalledTimes(1);
+      await confirmWith("Receive 4");
+      expect(receive.mock.calls[1][0].requestId).not.toBe(receive.mock.calls[0][0].requestId);
+      // The changed one was refused, which says nothing about the first.
+      expect(document.body.textContent).toContain("Not that many on the way.");
+      expect(document.body.textContent).toContain("it may have posted");
+      await click("Receive 4, leave 2 open");
+      await confirmWith("Receive 4");
+      expect(document.body.textContent).not.toContain("may have posted");
+    });
+
     it("asks a lead what happened to missing units, then receives and closes the rest in one post", async () => {
       incoming({ receive: true, closeShort: true }, { receiver: true, lead: true });
       const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer);
