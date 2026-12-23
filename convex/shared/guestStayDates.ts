@@ -31,8 +31,10 @@ const DAY = '(?<!\\d)(\\d{1,2})(?:st|nd|rd|th|er|º|°)?(?!\\d)\\.?';
 const YEAR = '(?:\\s*,?\\s*(?:de\\s+|พ\\.?ศ\\.?\\s*|ค\\.?ศ\\.?\\s*)?(\\d{4}))?(?!\\d)';
 const TO = '\\s*,?\\s*(?:-|–|—|~|〜|～|to|till?|until|through|and|through\\s+to|au|al|a|bis|bis\\s+zum|по|до|ถึง(?:วันที่)?|จนถึง|부터|에서|到|至|から)\\s*(?:the\\s+|le\\s+|el\\s+|il\\s+|den\\s+|วันที่\\s*)?';
 const OF = '\\s*(?:of\\s+|de\\s+|เดือน\\s*)?';
+const NIGHTS = /(?<!\d)(\d{1,2})\s*(?:nights?|nuits?|nächte|nacht|noches?|notti|notte|ноч[иьей]+|คืน|박|晚|泊|रात(?:ें)?)/iu;
+/** Written out, a length only rules a range out: "two, maybe three nights" and "สองสามคืน" are too loose to look up. */
 const NIGHT_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, 'a couple of': 2, หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5 };
-const NIGHTS = /(?<!\d)(\d{1,2}|(?<!\p{L}|(?:twenty|thirty)[\s-])(?:one|two|three|four|five|six|seven|a couple of)|(?<!สิบ)(?:หนึ่ง|สอง|สาม|สี่|ห้า))\s*(?:nights?|nuits?|nächte|nacht|noches?|notti|notte|ноч[иьей]+|คืน|박|晚|泊|रात(?:ें)?)/iu;
+const NIGHTS_IN_WORDS = /(\b(?:one|two|three|four|five|six|seven|a couple of)|หนึ่ง|สอง|สาม|สี่|ห้า)\s*(?:nights?|คืน(?!ละ))/iu;
 const CJK_MONTH = '(?<!\\d)(\\d{1,2})\\s*(?:월|月)\\s*';
 const CJK_DAY = '(\\d{1,2})(?!\\d|\\s*(?:박|晚|泊|夜|명|人|名|[일日]\\s*(?:間|间|간|동안)))\\s*(?:일|日|号|號)?';
 
@@ -41,9 +43,10 @@ const FILLER = /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)
 const LEAVING = /(?:\b(?:and|to|until|then)\s+)?\b(?:check(?:ing)?[ -]?out|leav(?:e|ing)|depart(?:ing|ure)?)\b(?:\s+(?:is|on))?:?|(?:และ|ถึง)?\s*เช็[กค]เอา(?:ต์|ท์)/giu;
 
 /** One day beside any of these is not the arrival day, or not surely. */
-const NOT_ARRIVAL = /(?<!\p{L})(?:until|till|before|after|by|around|hasta|antes|después|jusqu\p{L}*|avant|après|bis|vor|nach|prima|dopo|entro|до|после|out(?!\s+(?:to|of))|ending|fly(?:ing)?\s+(?:home|out|back)|départ|abreise|abfahrt|salida|partenza|fino|выезд\p{L}*|отъезд\p{L}*|уезжа\p{L}*)(?!\p{L})|(?<!ทาง)ออก|กลับ|체크아웃|퇴실|나가|떠나|退房|离店|離店|离开|チェックアウト|出発|चेक[\s-]*आउट|तक|ก่อน|หลังจาก|หลังวันที่|จนถึง|ถึงวันที่|까지|전에|이후|之前|之后|以前|以後|まで/iu;
-/** "2 to 3 nights", "two or three nights": the guest has not said which. */
-const EITHER = /(?:\d|\b(?:one|two|three|four|five|six))(?:\s*(?:\bor\b|\bto\b|หรือ|ถึง)\s*|[-–~])$/iu;
+const NOT_ARRIVAL = /(?<!\p{L})(?:until|till|before|after|by|around|hasta|antes|después|jusqu\p{L}*|avant|après|bis|vor|nach|prima|dopo|entro|до|после|out(?!\s+(?:to|of))|ending|fly(?:ing)?\s+(?:home|out|back)|return(?:ing)?|(?:going|go|back)\s+home|last|retour|rückflug|regreso|ritorno|вылет\p{L}*|départ|abreise|abfahrt|salida|partenza|fino|выезд\p{L}*|отъезд\p{L}*|уезжа\p{L}*)(?!\p{L})|(?<!ทาง)ออก|กลับ|체크아웃|퇴실|나가|떠나|출국|귀국|帰国|回国|退房|离店|離店|离开|チェックアウト|出発|चेक[\s-]*आउट|तक|ก่อน|หลังจาก|หลังวันที่|จนถึง|ถึงวันที่|까지|전에|이후|之前|之后|以前|以後|まで/iu;
+/** "2 to 3 nights", "2 nights, maybe 3": the guest has not said which. */
+const COUNT = '(?:\\d|\\b(?:one|two|three|four|five|six)\\b)', OR = '(?:or|to|maybe|ou|oder|o|или|หรือ|ถึง|到|か|또는|[-–~〜])';
+const EITHER = new RegExp(`${COUNT}\\s*,?\\s*${OR}\\s*$`, 'iu'), OR_MORE = new RegExp(`^\\s*,?\\s*${OR}\\s*(?:maybe\\s+)?${COUNT}`, 'iu');
 /** A length in days: "5-8 December, 3 days" counts either way. */
 const DAYS = /(?<!\d)(\d{1,2})\s*(?:days?\b|jours?\b|tage?\b|días?\b|giorni\b|дн\p{L}*|วัน(?!ที่)|일\s*(?:간|동안)|日間|天)/iu;
 
@@ -107,12 +110,12 @@ const RELATIVE: Array<[RegExp, number]> = [[/\btomorrow\b|พรุ่งนี�
 /** Any other sign of a date left after reading one means the guest wrote more than one. */
 const OTHER_DATE = re(`\\d{4}-\\d{2}-\\d{2}|(?<!\\d)\\d{1,2}(?:st|nd|rd|th)\\b|\\d{1,2}\\/\\d{1,2}|\\d{1,2}\\s*(?:${MONTH})|(?<!\\p{L})(?:${MONTH})\\s*\\d{1,2}|\\d\\s*(?:월|月)|\\b(?:tomorrow|today|tonight)\\b|พรุ่งนี้|วันนี้|내일|오늘|明天|今天|明日|今日|\\b(?:week(?:end)?|month)\\b`);
 
-const nightCount = (value: string) => NIGHT_WORDS[value.toLowerCase()] ?? Number(value);
-
 /** "Free between 10 and 15 January for 2 nights?" is about two nights somewhere in the range, not the whole of it. */
 function lengthFits(rest: string, nights: number) {
 	const stated = NIGHTS.exec(rest), days = stated ? null : DAYS.exec(rest);
-	if (stated) return nightCount(stated[1]) === nights;
+	if (stated) return Number(stated[1]) === nights;
+	const words = NIGHTS_IN_WORDS.exec(rest);
+	if (words) return NIGHT_WORDS[words[1].toLowerCase()] === nights;
 	return !days || Number(days[1]) === nights || Number(days[1]) === nights + 1;
 }
 
@@ -120,7 +123,7 @@ export function guestStayDates(message: string, today = resortTodayIso()): Guest
 	const said = message.normalize('NFC').replace(/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)).replace(FILLER, ' ');
 	const text = said.replace(LEAVING, ' to ').replace(/\s+/gu, ' ');
 	// Every reading below needs a number, and most messages have none.
-	if (!/\d/u.test(text) && !NIGHTS.test(text)) return null;
+	if (!/\d/u.test(text)) return null;
 	for (const { pattern, read } of RANGES) {
 		const match = pattern.exec(text);
 		if (!match) continue;
@@ -132,11 +135,11 @@ export function guestStayDates(message: string, today = resortTodayIso()): Guest
 	}
 	const nights = NIGHTS.exec(text);
 	if (!nights || NIGHTS.test(text.replace(nights[0], ' '))) return null;
-	if (EITHER.test(text.slice(0, nights.index))) return null;
+	if (EITHER.test(text.slice(0, nights.index)) || OR_MORE.test(text.slice(nights.index + nights[0].length))) return null;
 	const rest = text.replace(nights[0], ' ');
 	// "3 nights, leaving 10 January" names the last day, not the first.
 	if (said.search(LEAVING) >= 0 || NOT_ARRIVAL.test(rest)) return null;
-	const count = nightCount(nights[1]);
+	const count = Number(nights[1]);
 	const until = (checkIn: string) => isIsoDate(checkIn) && count > 0 ? valid(checkIn, addDaysIso(checkIn, count), today) : null;
 	for (const { pattern, read } of ARRIVALS) {
 		const match = pattern.exec(rest);

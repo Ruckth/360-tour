@@ -56,7 +56,7 @@ describe('namedVillas and guestCount', () => {
 		expect(namedVillas('Whirlpool villas', properties)).toEqual([]);
 	});
 	it.each([
-		['2 adults and 1 child', 3], ['2 adults and a baby', 3], ['ผู้ใหญ่ 2 เด็ก 2', 4], ['ผู้ใหญ่ 2 คน เด็ก 1 คน', 3], ['성인 2명 아이 1명', 3], ['6 guests (4 adults and 2 children)', 6], ['party of 4 people: 2 adults 2 kids', 4], ['4 people', 4], ['one adult', 1], ['1月10日到12日，2个大人1个孩子', 3], ['2位大人和1位孩子', 3], ['大人2名子供1名', 3], ['我们2人', 2], ['大人2人和1个孩子', undefined], ['2 adults, 1 child (5 years old)', 3],
+		['2 adults and 1 child', 3], ['2 adults and a baby', 3], ['ผู้ใหญ่ 2 เด็ก 2', 4], ['ผู้ใหญ่ 2 คน เด็ก 1 คน', 3], ['성인 2명 아이 1명', 3], ['6 guests (4 adults and 2 children)', 6], ['party of 4 people: 2 adults 2 kids', 4], ['4 people', 4], ['one adult', 1], ['1月10日到12日，2个大人1个孩子', 3], ['2位大人和1位孩子', 3], ['大人2名子供1名', 3], ['我们2人', 2], ['大人2人和1个孩子', undefined], ['2个大人一个孩子', undefined], ['2个大人和一个小孩', undefined], ['3个大人两个孩子', undefined], ['2个大人1个小孩', 3], ['2 adults, 1 child (5 years old)', 3],
 		['ผู้ใหญ่ 2 คน เด็ก 5 ขวบ', undefined], ['성인 2명 아이 5살', undefined], ['大人2人子供5歳', undefined], ['ผู้ใหญ่ 2 เด็ก 7 ขวบ', undefined],
 		['a couple with 2 kids', undefined], ['2 kids', undefined], ['2 people and 1 child', undefined], ['2 guests or 4 guests', undefined], ['2 adultes et 2 enfants', undefined],
 	])('counts the party in %s', (text, count) => expect(guestCount(text)).toBe(count));

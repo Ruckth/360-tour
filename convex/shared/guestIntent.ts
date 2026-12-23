@@ -31,7 +31,7 @@ const CANCEL_IT = [latin(String.raw`cancel(?:\s+(?:it|this|that|(?:the|my)\s+boo
 /** Emoji that go with a yes. Any other one ("ok ❌", "sure 🤔") makes the message unclear. */
 const HAPPY_EMOJI = '👍👌👏🙌🙏🤝💪🤙🙋🙆🙇♀♂😊🙂😀😃😄😁😆😍🥰😘🤗😉😎🤩🥳😇☺😋✅✔☑💯❤🧡💛💚💙💜🤍🤎🖤💕💖💗💓💞♥🎉🎊✨⭐🌟🌸🌺🌹🌻🌴🏖🏝☀🌞🌊';
 /** Spaces, light punctuation and happy emoji may separate the parts; a question mark never does. */
-const SEPARATOR = String.raw`[\s,.!~、。！，ㅎㅋ\u200d\ufe0f\p{Emoji_Modifier}${HAPPY_EMOJI}]+`;
+const SEPARATORS = String.raw`\s,.!~、。！，ㅎㅋ\u200d\ufe0f\p{Emoji_Modifier}${HAPPY_EMOJI}`, SEPARATOR = `[${SEPARATORS}]+`;
 
 const scanner = (source: string) => new RegExp(source, 'iuy');
 const SCAN = { strong: scanner(STRONG_YES), weak: scanner(WEAK_YES), polite: scanner(POLITE), thanks: scanner(THANKS), cancel: scanner(CANCEL_IT), separator: scanner(SEPARATOR) };
@@ -94,21 +94,31 @@ export function isCancellationRequest(message: string) {
 	return /cancel|ยกเลิก|취소/iu.test(message) && !refusesCancellation(message);
 }
 
-/** Not being able to come, in Thai and Korean: a "not" that is no refusal to cancel. */
-const CANNOT_COME_ASIAN = /(?:ไป|มา|เดินทาง|เข้าพัก)ไม่ได้(?:แล้ว)?|ไม่(?:ได้)?(?:ไป|มา)(?:แล้ว)?|ไม่เอา(?:แล้ว)?|못\s*(?:가|갈|와|올)[^\s.!?,]*/gu;
-const ANY_NO = new RegExp(String.raw`${NEGATION}|\b(?:nope|nah|keep|leave|forget|stop|wait|still|nothing|instead)\b|n['’]t\b|ไม่|อย่า|ห้าม|ยังไป|แต่|เก็บ|않|아니|아뇨|말고|마세요|못|안\s|하지만|근데|그런데`, 'iu');
-/** Asking about cancelling, or not decided yet; Thai and Korean guests often leave the question mark out. */
-const UNDECIDED = /\b(?:what|how|when|why|whether|if|unless|before|later|maybe|perhaps|might|may|think(?:ing)?|fees?|charges?|costs?|policy|refund\w*|(?:will|can|could|should|do|would)\s+(?:i|we))\b|เท่าไ|กี่|เมื่อไ|ยังไง|อย่างไร|ทำไม|ถ้า|หาก|ค่อย|ก่อน|ทีหลัง|เงินคืน|คืนเงิน|ค่า(?:ยกเลิก|ธรรมเนียม|ปรับ|ใช้จ่าย)|เงื่อนไข|นโยบาย|얼마|수수료|환불|규정|정책|어떻게|언제|하면|나중|전에/iu;
-const ASKS = /[?？]|ไหม|มั้ย|หรือ|나요|까요|가요/u;
+/** Not being able to come, in Thai and Korean; "못 가면" (if we can't come) is not one. */
+const CANNOT_COME_ASIAN = /(?:ไป|มา|เดินทาง|เข้าพัก)ไม่ได้(?:แล้ว)?|ไม่(?:ได้)?(?:ไป|มา)(?:แล้ว)?|ไม่เอา(?:แล้ว)?|못\s*(?:가|갈|와|올)(?![^\s.!?,]*면)[^\s.!?,]*(?:\s*(?:것|거)\s*같[^\s.!?,]*|\s*(?:됐|되|돼)(?![^\s.!?,]*면)[^\s.!?,]*)?/gu;
+/** Every word a plain "cancel it" is made of. Longest first where one starts another. */
+const CANCELLING = new RegExp([
+	latin([
+		'cancel(?:l?ation|ar|are)?', String.raw`(?:my|our|this|the)\s+stay`, String.raw`(?:could|can)\s+you\s+please`, String.raw`go\s+ahead`, String.raw`(?:my|our)\s+plans?\s+(?:have\s+|has\s+)?changed`, String.raw`thank\s+you(?:\s+(?:so|very)\s+much)?`,
+		'yes|yeah|yep|yup|okay|ok|sure|correct|confirm(?:ed)?|please|pls|just|now|right|immediately|asap|then|it|this|that|the|my|our|whole|entire|booking|reservation|trip|villa|room',
+		String.raw`(?:i|we)['’]d`, String.raw`(?:i|we)(?:['’]m|['’]re|\s+am|\s+are)\s+(?:sick|ill|sorry)`, 'i|we|want|would|like|need|have|to|for|me|us|and|so|because|since|as|sorry|unfortunately|thanks|hi|hello',
+		String.raw`por\s+favor`, String.raw`per\s+favore`, 's[ií]|sì|quiero|mi|la|reserva|gracias|voglio|vorrei|mia|prenotazione|grazie',
+	].map(words => String.raw`(?<!\p{L})(?:${words})`).join('|')),
+	'ยกเลิก|การจอง|จอง|ขอบคุณ(?:มาก)?|ขอโทษ|ขออนุญาต|ขอ|ต้องการ|อยาก|จะ|ใช่|ตกลง|โอเค|ยืนยัน|การ|ให้|หน่อย|ได้เลย|เลย|ด้วย|ที|นะ|ครับผม|ครับ|คับ|ค้าบ|ค่ะ|คะ|ค่า|จ้า|จ้ะ|รบกวน|ช่วย|ทำ|ไป|ก่อน(?!\\s*ยกเลิก)|ผม|ดิฉัน|ฉัน|หนู|เรา|วิลล่า|ที่พัก|ห้อง(?:พัก)?|นี้|เพราะ|พอดี|ติดธุระ|สวัสดี',
+	String.raw`취소|하고\s*싶(?:어요|습니다)|하려고\s*(?:해요|합니다)|하겠습니다|할게요|합니다|해\s*(?:주세요|줘요?|주십시오)|해요|해|부탁(?:드립니다|드려요|해요)|요청(?:합니다|드립니다)|처리|진행|예약|숙박|확인|확정|맞(?:아요|습니다)|저희|저는|제|그냥|지금|바로|좀|이|그|을|를|은|는|네|넵|예|요|감사(?:합니다|해요)|죄송(?:합니다|해요|하지만)`,
+].join('|'), 'giu');
+/** What may stand between those words; a question mark, a "🤔" or any word not listed above may not. */
+const NOTHING_ELSE = new RegExp(String.raw`^[${SEPARATORS};:'"’()ㅠㅜ🙁☹😢😭😔😞😥❌-]*$`, 'iu');
 
 /**
- * May "Cancel this booking?" be carried out on this answer? A plain yes, or the guest saying to cancel with no "no",
- * "keep", "later" or question anywhere in it. This one ends a booking, so anything mixed is asked again.
+ * May "Cancel this booking?" be carried out on this answer? A plain yes, or a message in which every word is about
+ * cancelling. This one ends a booking, so a word that is not understood ("only the massage", "move it instead",
+ * "later", "how much") is asked again; a plain yes to that always works.
  */
 export function carriesOutCancellation(message: string) {
 	if (confirmsCancellation(message)) return true;
-	const answer = message.replace(CANNOT_COME, ' ').replace(CANNOT_COME_ASIAN, ' ');
-	return isCancellationRequest(message) && !ANY_NO.test(answer) && !ASKS.test(message) && !UNDECIDED.test(message);
+	const text = message.normalize('NFC');
+	return text.length <= 200 && isCancellationRequest(text) && NOTHING_ELSE.test(text.replace(CANNOT_COME, ' ').replace(CANNOT_COME_ASIAN, ' ').replace(CANCELLING, ' '));
 }
 
 type RealityRule = {
@@ -194,7 +204,7 @@ export function realityQuestionLocale(message: string): RealityLocale | null {
 	if (!text) return null;
 	const whole = text.replace(/[\s?!.？！。]+$/u, '');
 	// "What is the real price at the hotel?" is about a price; "real" and "hotel" are Spanish words too.
-	const englishProduct = text.search(REALITY.en.product!) >= 0;
+	const englishProduct = /\b(?:is|are|the|does|what|how|can|your?)\b/u.test(text) && text.search(REALITY.en.product!) >= 0;
 	const asked = (Object.entries(REALITY) as Array<[RealityLocale, RealityRule]>).find(([locale, rule]) => {
 		if (englishProduct && LATIN_LOCALES.has(locale)) return false;
 		const rest = rule.product ? text.replace(rule.product, ' ') : text;

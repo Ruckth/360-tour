@@ -6,15 +6,22 @@ const TH_TEAM = '(?:ทีมงาน|ทีม|พนักงาน|เจ้
 /** Before a Thai verb these make it the guest's own action ("you can ask our team"), never a promise. */
 const TH_GUEST_ACTS = '(?<!คุณ|ท่าน|ลูกค้า|กรุณา|สามารถ|ต้องการ|อยาก|ถ้า|หาก)';
 /**
- * How the resort always works, not something promised to this guest: "after the transfer our team checks it",
- * "staff check the villa before check-out", "the system checks live". "The team will check for you" is a promise.
+ * How every booking works, not something promised to this guest: "after the transfer our team checks it", "staff check
+ * the villa before check-out", "the system checks live". Only these: "the team will check for you" is a promise.
  */
-const TH_ROUTINE = new RegExp(String.raw`(?:หลัง|เมื่อ)[^.!?\n]{0,40}(?<!เดี๋ยว)${TH_TEAM}จะ(?:${TH_CHECK}|ตรวจสอบ)|(?<!เดี๋ยว)${TH_TEAM}จะ(?:${TH_CHECK}|ตรวจสอบ)(?=[^.!?\n]{0,20}ก่อน(?!\s|นะ|ครับ|ค่ะ|คะ|$))|ระบบจะ(?:${TH_CHECK}|ตรวจสอบ)`, 'gu');
+const TH_ROUTINE = new RegExp([
+  String.raw`(?:หลัง(?:จาก)?|เมื่อ)(?:คุณ|ท่าน|ลูกค้า|การ|ทำการ)*(?:โอน|ชำระ|จ่าย)(?:(?!เมื่อ)[^.!?\n]){0,25}(?<!เดี๋ยว)${TH_TEAM}จะ(?:${TH_CHECK}|ตรวจสอบ)`,
+  String.raw`(?<!เดี๋ยว)${TH_TEAM}จะ(?:${TH_CHECK}|ตรวจสอบ)(?=(?:ยอด|การโอน|การชำระ)[^.!?\n]{0,20}ก่อนยืนยัน|(?:ห้อง|วิลล่า)[^.!?\n]{0,10}ก่อนเช็[กค]เอา)`,
+  String.raw`ระบบจะ(?:${TH_CHECK}|ตรวจสอบ)`,
+].join('|'), 'gu');
 
+/** What the concierge will pass on; a new subject ("you can", "if", "and our staff") ends it. */
+const TH_THINGS = String.raw`(?:(?!(?<!ของ)(?:คุณ|ท่าน)|กรุณา|สามารถ|ถ้า|หาก|และ${TH_TEAM})[^.!?\n])`;
 /** A promise to ask or fetch a person, in the reply languages. "Please contact the host" is advice, not a promise. */
 const STAFF_PROMISE = new RegExp([
   String.raw`\b(?:I['’]ll|we['’]ll|I will|we will|let me|let us)\s+(?:(?:just|first|quickly)\s+)?(?:ask|contact|confirm|connect|check|put you in touch)\b.{0,60}\b(?:staff|host|team|kitchen|owner|manager)\b`,
-  String.raw`${TH_GUEST_ACTS}(?:จะ|ขอ|เดี๋ยว)(?:(?!คุณ|ท่าน|กรุณา|ได้โดย|แนะนำ|ต้อง|เช็[กค]\s*(?:อิน|เอา))[^.!?\n]){0,12}(?:สอบถาม|ถาม|ติดต่อ|แจ้ง|ประสาน|ส่งต่อ|${TH_CHECK}|ตรวจสอบ)(?:(?!(?<!ของ)(?:คุณ|ท่าน)|กรุณา|สามารถ|ถ้า|หาก|และ)[^.!?\n]){0,40}(?:เจ้าของ|เจ้าหน้าที่|ทีมงาน|ทีม(?!งาน)|พนักงาน|โฮสต์|แอดมิน|ผู้จัดการ)(?!\s*(?:ได้|จะ(?!ได้)))`,
+  String.raw`\b(?:I['’]ll|we['’]ll|I will|we will|let me)\s+(?:(?:let|tell|inform|notify)\s+(?:the|our|your)\s+(?:staff|host|team|kitchen|owner|manager)\b|(?:pass|forward|send)\s+(?:this|that|it|your\s+\w+)\s+(?:(?:on|along|over)\s+)?to\s+(?:the|our|your)\s+(?:staff|host|team|kitchen|owner|manager)\b)`,
+  String.raw`${TH_GUEST_ACTS}(?:จะ|ขอ|เดี๋ยว)(?:(?!คุณ|ท่าน|กรุณา|ได้โดย|แนะนำ|ต้อง|เช็[กค]\s*(?:อิน|เอา))[^.!?\n]){0,12}(?:สอบถาม|ถาม|ติดต่อ|แจ้ง|ประสาน|ส่งต่อ|${TH_CHECK}|ตรวจสอบ)(?:${TH_THINGS}{0,15}|${TH_THINGS}{0,40}(?:ให้|กับ|ต่อ|ถึง|ไปยัง|ไปที่|แก่)(?:ทาง)?)(?:เจ้าของ|เจ้าหน้าที่|ทีมงาน|ทีม(?!งาน)|พนักงาน|โฮสต์|แอดมิน|ผู้จัดการ)(?!\s*ได้)`,
   String.raw`(?:호스트|담당자|직원|팀|사장님|오너|주인|매니저)(?:님|분)?(?:에게|께|한테|과|와|측에)[^.!?\n]{0,20}(?:문의|확인|전달|연결|연락|물어|여쭤|요청)(?:(?!면)[^.!?\n]){0,8}(?:겠|릴게|할게|볼게|드릴)`,
 ].join('|'), 'iu');
 /** A promise to come back later, whoever does it. */
