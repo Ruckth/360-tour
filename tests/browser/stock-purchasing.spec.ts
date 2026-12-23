@@ -380,3 +380,51 @@ test("an expiry date years away: the receive sheet's calendar has a year list", 
   await expect(page.getByRole("combobox", { name: "year" })).toBeVisible();
   expect(await sidewaysScroll(page)).toBe(0);
 });
+
+/** Adds a supplier from the picker inside an open sheet, by the button or by Enter in the name. */
+async function addSupplierInSheet(page: Page, picker: string | RegExp, name: string, by: "button" | "Enter") {
+  await page.getByRole("dialog").getByRole("button", { name: picker }).tap();
+  const dialog = page.getByRole("dialog", { name: "Choose supplier" });
+  await dialog.getByLabel("Search suppliers").fill(name);
+  await dialog.getByRole("button", { name: "New", exact: true }).tap();
+  const add = page.getByRole("dialog", { name: "Add supplier" });
+  await expect(add.getByLabel("Supplier name")).toHaveValue(name);
+  if (by === "Enter") await add.getByLabel("Supplier name").press("Enter");
+  else await add.getByRole("button", { name: "Save & select" }).tap();
+  await expect(add).toHaveCount(0);
+}
+
+for (const by of ["button", "Enter"] as const) {
+  test(`a supplier added while receiving is chosen, and nothing is received yet (${by})`, async ({ page }) => {
+    await open(page, `${HUB}?tab=orders`, "owner");
+    await main(page).getByRole("button", { name: "Receive", exact: true }).tap();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByText("Receive without PO", { exact: true }).tap();
+    await page.getByRole("button", { name: "Add delivered item", exact: true }).tap();
+    await sheet.getByLabel(/^Search/).last().fill("straw sun hat");
+    await sheet.getByRole("button", { name: /^Straw sun hat/ }).first().tap();
+    await page.getByRole("button", { name: "Add 1 item" }).tap();
+    await sheet.getByLabel(/^Quantity|^Accepted|^Received/).first().fill("5");
+    await sheet.getByRole("textbox", { name: "Reason for receiving without PO" }).fill("Bought at the market");
+    await lastButton(page, /^Receive 5 /);
+    await addSupplierInSheet(page, /supplier…$/, `Market stall ${by}`, by);
+    await expect(sheet.getByRole("button", { name: `Market stall ${by}` })).toBeVisible();
+    await (await lastButton(page, /^Receive 5 /)).tap();
+    // A receipt without an order opens its own page.
+    await expect(main(page).getByText(new RegExp(`^Market stall ${by} · Posted by`))).toBeVisible();
+    await expect(main(page).getByRole("row").filter({ hasText: "Straw sun hat" })).toContainText("5 piece");
+  });
+}
+
+test("a supplier added while ordering is chosen, and the order isn't issued yet", async ({ page }) => {
+  await open(page, `${HUB}?tab=requests&requestFilter=approved`, "buyer");
+  await page.getByRole("button", { name: /^Create order from PR-/ }).tap();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Last price ฿45", exact: true }).tap();
+  await lastButton(page, "Issue order");
+  await addSupplierInSheet(page, "Samui Fruit & Nut", "Lamai Orchard", "button");
+  await expect(sheet.getByRole("button", { name: "Lamai Orchard", exact: true })).toBeVisible();
+  await (await lastButton(page, "Issue order")).tap();
+  await expect(page).toHaveURL(/orders/);
+  await expect(main(page).getByText("Lamai Orchard").first()).toBeVisible();
+});
