@@ -615,7 +615,7 @@ function SupplierEditorSheet({
           saving={saving}
           error={error}
           submitLabel={supplier ? "Save supplier" : "Add supplier"}
-        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}
+          footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}
         >
           {isStale && supplier && reviewedRevision !== undefined ? (
             <StockStaleBanner

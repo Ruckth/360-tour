@@ -765,9 +765,9 @@ export function ReceiveDeliverySheet({
   /** The order moved: compares each line's pinned due with the new revision, keeps typed values and flags any that now exceed it. */
   function reviewOrder() {
     if (!orderDetail) return;
-    // A line added since had none due before, so it is listed too.
     refillSheetNumbers();
     const pinned = reviewedOrder?.dueByLine ?? {};
+    // A line added since had none due before, so it is listed too.
     const changes = orderDetail.lines
       .filter((line) => (pinned[line._id] ?? 0) !== line.due)
       .map((line) => ({
@@ -856,6 +856,11 @@ export function ReceiveDeliverySheet({
     receiveWithoutOrder: () => changeMode("direct"),
     addLine: (row) => addDirectItems([row], true),
   });
+
+  function chooseOrder(orderId: Id<"purchaseOrders">) {
+    scan.drop();
+    rewrite(() => switchToMatchedOrder(orderId));
+  }
 
   const matchedOrderIdSet = useMemo(
     () => new Set(proactiveOpenOrderMatches.map((m) => m.orderId)),
@@ -979,7 +984,7 @@ export function ReceiveDeliverySheet({
               trackedVariantIds={trackedVariantIds}
               poLineErrors={poLineErrors}
               eligibleHoldsByLine={eligibleHoldsByLine}
-              onSelectOrder={(orderId) => { scan.drop(); rewrite(() => switchToMatchedOrder(orderId)); }}
+              onSelectOrder={chooseOrder}
               onAcceptStaleOrder={() => rewrite(reviewOrder)}
               filledIn={filledIn !== null}
               onReceiveAllRemaining={() => rewrite(() => setAccepted(dueQuantities()))}
@@ -1042,7 +1047,7 @@ export function ReceiveDeliverySheet({
                 setLotExpiryByKey((curr) => ({ ...curr, [variantId]: val }));
                 setDirectLineErrors((curr) => curr[variantId]?.lotExpiry ? { ...curr, [variantId]: { ...curr[variantId], lotExpiry: undefined } } : curr);
               }}
-              onSwitchToOrder={(orderId) => { scan.drop(); rewrite(() => switchToMatchedOrder(orderId)); }}
+              onSwitchToOrder={chooseOrder}
               onConfirmBypassChange={(checked) => { setConfirmBypassOpenOrders(checked); }}
             />
           )}

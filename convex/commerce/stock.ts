@@ -21,7 +21,7 @@ import {
   type StockPermission,
 } from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
-import { barcodeForms, BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode } from '../shared/commerce/barcode';
+import { BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode, sameBarcode } from '../shared/commerce/barcode';
 import { duplicateBarcode, findVariantsByBarcode, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
 import { activeStockVariants, byCodeOrder, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
@@ -918,7 +918,7 @@ export const saveProduct = staffMutation({
     for (const row of coded) {
       const barcode = normalizeBarcode(row.fields.barcode);
       if (row.oldVariant && row.oldVariant.status !== 'archived' && normalizeBarcode(row.oldVariant.barcode) === barcode) continue;
-      const twin = coded.find(other => other !== row && barcodeForms(barcode).includes(normalizeBarcode(other.fields.barcode)));
+      const twin = coded.find(other => other !== row && sameBarcode(barcode, other.fields.barcode));
       if (twin) duplicateBarcode(barcode, `${input.name.trim()} · ${twin.fields.label}`);
       await requireFreeBarcode(ctx, barcode, ownVariants);
     }
