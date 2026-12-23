@@ -34,3 +34,9 @@ export async function guestPayment(ctx: QueryCtx, booking: Doc<'bookings'>, prop
 		: checkoutBalance(booking);
 	return { rangeOffer, payState, amountDue };
 }
+
+/** What the guest still owes on a stay, as My trip and the concierge state it: a cancelled or lapsed stay owes nothing. */
+export async function guestAmountOwed(ctx: QueryCtx, booking: Doc<'bookings'>, property: Doc<'properties'> | null, now: number) {
+  if (booking.status === 'cancelled' || holdExpired(booking, now)) return 0;
+  return booking.rangeFinal ? checkoutBalance(booking) : (await guestPayment(ctx, booking, property, now)).amountDue;
+}

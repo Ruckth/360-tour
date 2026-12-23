@@ -22,8 +22,17 @@ const STAFF_ALONE = [word('human|real person|live agent|staff member|representat
 
 const STAFF_REQUEST = new RegExp(`${STAFF_ALONE}|(?:${STAFF_VERBS}).{0,30}(?:${STAFF_PEOPLE})|(?:${STAFF_PEOPLE}).{0,30}(?:${STAFF_VERBS})`, 'iu');
 
+const LANGUAGES = 'english|thai|german|french|spanish|italian|russian|chinese|mandarin|japanese|korean|hindi|englisch|deutsch|(?:other|my|which|what|foreign) languages?|languages';
+/** "Do your staff speak English?" is a question about staff; "Can I speak to staff in English?" asks for one. */
+const LANGUAGE_ABILITY = new RegExp([
+  String.raw`\b(?:do|does|can|could|will|is|are|if|which|what)\b(?:(?!\b(?:i|we|me|to|with)\b)[^.?!]){0,30}\b(?:staff|team|hosts?|managers?|owners?|someone|anyone|agents?)\b(?:(?!\b(?:i|we|me|to|with)\b)[^.?!]){0,15}\b(?:speak|talk|chat)(?:\s+(?:any|some|good|fluent|basic|both|in))?(?:\s+(?:${LANGUAGES})\b|\s*[?.!]*$)`,
+  String.raw`\b(?:sprechen|spricht)\s+(?:die|der|das|ihre?)\s+(?:mitarbeiter|personal|gastgeber)\p{L}*\s+(?:auch\s+)?(?:${LANGUAGES})\b`,
+  String.raw`(?<!กับ|หา|ติดต่อ|คุย)(?:พนักงาน|เจ้าหน้าที่|แอดมิน|เจ้าของ|โฮสต์)(?:(?!ที่|คุย|ติดต่อ)[^.?!]){0,15}พูด\s*(?:ภาษา|อังกฤษ|ไทย|จีน|เกาหลี|ญี่ปุ่น|รัสเซีย)[^\s.?!]*`,
+  String.raw`(?:직원|사람|호스트|담당자)(?:분)?(?:들)?(?:과|이랑|하고|이|은|는|도|가)?\s*(?:영어|한국어|중국어|일본어|태국어|러시아어)(?:로|를|도)?\s*(?:대화|이야기|얘기|통화|소통|말|잘)?(?:을|를)?\s*(?:(?:할|하실)\s*수\s*있|가능|되나요|하나요|하시나요|해요\?)`,
+].join('|'), 'giu');
+
 export function asksForStaff(message: string) {
-  return STAFF_REQUEST.test(message);
+  return STAFF_REQUEST.test(message.replace(LANGUAGE_ABILITY, ' '));
 }
 
 async function claimStaffAlertSlot(ctx: MutationCtx, now: number) {

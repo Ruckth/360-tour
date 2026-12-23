@@ -400,3 +400,13 @@ it("labels partial unsaved settings as demo defaults and respects localized poli
   expect(translated.response).toContain("ค่าเริ่มต้น");
   expect(fetchMock).toHaveBeenCalledOnce();
 });
+
+it("searches Thai words whole, with their vowel and tone marks", async () => {
+  const { t, sessionId, fact } = await setup();
+  await fact("Parking is free.", { title: "Parking", searchText: "ที่จอดรถ parking" });
+  const search = (query: string) => t.query(internal.concierge.businessFacts.search, { sessionId, query });
+  expect((await search("ที่จอดรถ")).facts.map(found => found.title)).toEqual(["Parking"]);
+  // Without its marks this used to become the bare letters "ท" and "จอดรถ", which match other words.
+  await fact("The path is lit.", { title: "Path", searchText: "ทางเดิน path" });
+  expect((await search("ที่จอดรถ ฟรี")).facts.map(found => found.title)).toEqual(["Parking"]);
+});

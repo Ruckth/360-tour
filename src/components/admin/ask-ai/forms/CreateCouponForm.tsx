@@ -1,12 +1,12 @@
 import { percentMeansBaht } from "convex/shared/couponDiscount";
 import { normalizeCouponCode } from "convex/shared/offers";
 import { resortTodayIso } from "convex/shared/time";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { DISCOUNT_PRESETS } from "@/components/admin/marketing/coupon-form";
 import { Input } from "@/components/ui/input";
 import { formatCardValue, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
-import { CampaignField, Field, PillChoice, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
+import { CampaignField, Field, PillChoice, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 type Unit = "percent" | "baht";
@@ -44,15 +44,12 @@ export function CreateCouponForm({ initial, onChange }: TaskFormProps) {
   const normalized = normalizeCouponCode(code);
   const discount = amountOf(amount);
   const readsAsBaht = unit === "percent" && discount !== null && percentMeansBaht(discount);
-  const request = requestText(CODE.test(normalized) && discount !== null && (!lastDay || lastDay >= today)
+  useReportRequest(CODE.test(normalized) && discount !== null && (!lastDay || lastDay >= today)
     ? {
       code: normalized, discount, unit, applies_to: appliesTo,
       ...(lastDay ? { last_booking_day: lastDay } : {}), ...(campaignId ? { campaign_id: campaignId } : {}),
     }
-    : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+    : null, onChange);
 
   return (
     <div className="grid gap-4">

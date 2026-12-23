@@ -235,6 +235,39 @@ it('announces rate-limit refusal, preserves the draft and offers direct contact 
   expect(document.querySelector('[role=alert]')).toBeNull();
 });
 
+const sentMessages = () => mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messaging/chat:sendMessage').map(([, args]) => args);
+it('sends at once from an open session, without another session check first', async () => {
+  await mount();
+  mocks.touch.mockClear();
+  mocks.touch.mockReturnValue(new Promise(() => undefined)); // A check that never comes back must not hold the message.
+  await act(async () => chat.sendMessage('Hello'));
+  expect(sentMessages()).toMatchObject([{ content: 'Hello', sessionId: 'session-one', guestToken: 'token-one' }]);
+  expect(mocks.touch).not.toHaveBeenCalled();
+  expect(chat.input).toBe('');
+});
+it('opens a new session and sends there when the saved one has ended', async () => {
+  await mount();
+  const ended = new ConvexError({ code: 'INVALID_GUEST_TOKEN', message: 'ended' });
+  mocks.touch.mockRejectedValue(ended);
+  mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>, args: { sessionId?: string }) => {
+    if (getFunctionName(ref) === 'messaging/chat:createSession') return { sessionId: 'session-two', guestToken: 'token-two' };
+    if (args.sessionId === 'session-one') throw ended;
+    return { eventId: 'event', userMessageId: 'message', duplicate: false };
+  });
+  await act(async () => chat.sendMessage('Hello again'));
+  expect(sentMessages().map(args => args.sessionId)).toEqual(['session-one', 'session-two']);
+  expect(getStoredSessionId()).toBe('session-two');
+  expect(chat.sendError).toBeNull();
+  expect(chat.input).toBe('');
+});
+it('names the question only when the guest taps it, never for the same words typed', async () => {
+  await mount();
+  await act(async () => chat.sendMessage({ id: 'guests', text: 'suggestionGuests', source: 'static' }));
+  await act(async () => chat.sendMessage('suggestionGuests'));
+  await act(async () => chat.sendMessage('How many people fit?'));
+  expect(sentMessages().map(args => args.suggestion)).toEqual(['guests', undefined, undefined]);
+});
+
 it('clears a send error when starting a fresh conversation', async () => {
   await mount();
   mocks.mutation.mockRejectedValueOnce(new Error('offline'));

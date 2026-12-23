@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { CouponRow } from "convex/shared/marketingTypes";
 import { resortTodayIso } from "convex/shared/time";
 import { Search } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { couponQuick } from "@/components/admin/marketing/coupon-quick-actions";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { formatCardValue, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
-import { PillChoice, initialArgs, requestText, stringArg } from "./marketing-fields";
+import { PillChoice, initialArgs, stringArg, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 type Choice = "pause" | "resume" | "extend7" | "extend30" | "end_today";
@@ -64,10 +64,7 @@ export function ChangeCouponForm({ initial, onChange }: TaskFormProps) {
   ] : [];
   const valid = chosen && choice && choices.some((option) => option.value === choice && !option.disabled);
 
-  const request = requestText(valid ? requestOf(chosen._id, choice) : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+  useReportRequest(valid ? requestOf(chosen._id, choice) : null, onChange);
 
   return (
     <div className="grid gap-4">

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
-import { Field, PickerSelect, PillChoice, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
+import { Field, PickerSelect, PillChoice, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 /*
@@ -41,12 +41,9 @@ type Form = ReturnType<typeof useStockForm>;
 
 /** Reports the request only when it changes, and none while the role is missing or still loading. */
 function useReport(form: Form, request: Record<string, unknown> | null, onChange: TaskFormProps["onChange"]) {
-  const text = requestText(form.access && !form.refused && form.branchId && form.item && request
+  useReportRequest(form.access && !form.refused && form.branchId && form.item && request
     ? { branch_id: form.branchId, variant_id: form.item, ...request }
-    : null);
-  useEffect(() => {
-    onChange(text === null ? null : (JSON.parse(text) as unknown));
-  }, [text, onChange]);
+    : null, onChange);
 }
 
 function BranchAndItem({ form, role, branchLabel }: { form: Form; role: "requester" | "lead"; branchLabel: string }) {

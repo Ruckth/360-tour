@@ -1,13 +1,11 @@
-import { resortMidnight } from '../../shared/time';
 import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { adminMutation, adminQuery } from '../../auth/model';
-import { writeDateBlockRows } from '../private/availabilityWrites';
+import { createDateBlock } from '../private/dateBlockWrites';
 import { assertStayDates, assertStayFree } from '../private/bookingWrites';
 import { blockReason, MAX_BLOCKED_NIGHTS_PER_CALL } from '../private/stays';
 import { refuse } from '../../shared/refuse';
-import { appendRecordHistory } from '../../audit/model';
 
 /** Shared request checks: date problems apply to every villa, so they fail the whole request. */
 function assertBlockRequest(propertyIds: Id<'properties'>[], start: string, end: string): Id<'properties'>[] {
@@ -58,9 +56,7 @@ export const addDateBlocks = adminMutation({
 				results.push({ propertyId, blockId: null, error });
 				continue;
 			}
-			const blockId = await ctx.db.insert('dateBlocks', { propertyId, start, end, reason, createdAt: Date.now() });
-			await writeDateBlockRows(ctx, (await ctx.db.get(blockId))!);
-			await appendRecordHistory(ctx, { entityType: 'dateBlock', entityId: blockId, actor: admin.email, kind: 'created', effectiveAt: resortMidnight(start), after: { propertyId, start, end, reason } });
+			const blockId = await createDateBlock(ctx, admin.email, { propertyId, start, end, reason });
 			results.push({ propertyId, blockId, error: null });
 		}
 		return results;

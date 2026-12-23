@@ -212,7 +212,7 @@ function AskAiPage() {
     } catch (failure) {
       if (!menuOpen.current) {
         const refusal = refusalOf(failure);
-        setPageError(refusal ? reasonText(format, refusal.reasonKey) : format.t("errors.generic"));
+        setPageError(refusal ? reasonText(format, refusal) : format.t("errors.generic"));
       }
       throw failure;
     }

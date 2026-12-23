@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { appendRecordHistory } from '../audit/model';
-import { adminMutation, adminQuery, canAccessResortDesk } from '../auth/model';
+import { adminMutation, adminQuery, canAccessResortDesk, internalQuery } from '../auth/model';
 import { attachServiceImage } from '../services/model';
 import { vatProfile } from '../shared/commerce/validators';
 import {
@@ -17,9 +17,11 @@ import {
   DEFAULT_STAY_ADD_ON_CURRENCY,
   DEFAULT_STAY_ADD_ON_NOTICE_HOURS,
   isValidStayAddOnNoticeHours,
+  STAY_ADD_ON_CHARGE_UNIT_LABELS,
   STAY_ADD_ON_DESCRIPTION_MAX,
   STAY_ADD_ON_MAX_LIMIT,
   STAY_ADD_ON_NAME_MAX,
+  stayAddOnMaxForProperty,
   stayAddOnChargeUnitValidator,
   stayAddOnLimitValidator,
   stayAddOnPropertyScopeValidator,
@@ -650,5 +652,46 @@ export const restoreStayAddOn = adminMutation({
       after: stayAddOnSnapshot(updated),
     });
     return { restored: true, revision: nextRevision };
+  },
+});
+
+/**
+ * Active stay add-ons for the concierge, guest-safe fields only (no VAT, questions, history or stock).
+ * With a villa, only what that villa is offered; without one, `propertyIds` says which villas each
+ * selected-scope add-on belongs to (null for every villa).
+ */
+export const listForChat = internalQuery({
+  args: { propertyId: v.optional(v.id('properties')) },
+  returns: v.array(v.object({
+    name: v.string(),
+    description: v.string(),
+    price: v.number(),
+    currency: v.literal('THB'),
+    chargeUnit: v.string(),
+    noticeHours: v.number(),
+    requiresConfirmation: v.boolean(),
+    propertyIds: v.union(v.null(), v.array(v.id('properties'))),
+    maxPerStay: v.optional(v.number()),
+  })),
+  handler: async (ctx, { propertyId }) => {
+    const active = await ctx.db
+      .query('stayAddOns')
+      .withIndex('by_status', (q) => q.eq('status', 'active'))
+      .take(MAX_CATALOGUE_ITEMS);
+    return active.flatMap((doc) => {
+      const max = stayAddOnMaxForProperty(doc, propertyId);
+      if (max === 0) return [];
+      return [{
+        name: doc.name,
+        description: doc.description,
+        price: doc.price,
+        currency: doc.currency,
+        chargeUnit: STAY_ADD_ON_CHARGE_UNIT_LABELS[doc.chargeUnit],
+        noticeHours: doc.noticeHours,
+        requiresConfirmation: doc.requiresConfirmation,
+        propertyIds: doc.propertyScope === 'selected' ? doc.propertyIds : null,
+        ...(max === null ? {} : { maxPerStay: max }),
+      }];
+    });
   },
 });

@@ -136,7 +136,7 @@ export const CardBanner = forwardRef<HTMLDivElement, {
     case "stale":
       tone = "warning";
       // "Changed since" is what the banner already says; any other reason adds its line.
-      text = <>{t("banners.stale")}{change.refusal && change.refusal.reasonKey !== "changed_since" ? <span className="mt-0.5 block">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
+      text = <>{t("banners.stale")}{change.refusal && change.refusal.reasonKey !== "changed_since" ? <span className="mt-0.5 block">{reasonText(format, change.refusal)}</span> : null}</>;
       break;
     case "expired":
       text = t("banners.expired", { time: formatWhen(change.expiresAt, format, now) });
@@ -152,14 +152,14 @@ export const CardBanner = forwardRef<HTMLDivElement, {
       // Announced only when it happened while this card was on screen, not for every old failure on load.
       alert = announce;
       // A change that never started says why. One that started may have run in part, so no "nothing was changed" line follows.
-      const reason = change.claimedAt === null && change.refusal ? reasonText(format, change.refusal.reasonKey) : null;
+      const reason = change.claimedAt === null && change.refusal ? reasonText(format, change.refusal) : null;
       text = <>{t(change.claimedAt === null ? "banners.failed" : "banners.failedPartial")}{reason ? <span className="mt-0.5 block">{reason}</span> : null}</>;
       break;
     }
     default:
       break;
   }
-  const undoText = state === "output-available" && undoRefusal ? reasonText(format, undoRefusal.reasonKey) : null;
+  const undoText = state === "output-available" && undoRefusal ? reasonText(format, undoRefusal) : null;
   if (!text && !undoText && !callError) return null;
   return (
     <div className="grid gap-2 px-3 py-2">

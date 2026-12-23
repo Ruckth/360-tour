@@ -10,6 +10,13 @@ const toolDefinitions = new Map([...TOOLS, ...BOOKING_TOOLS].map(tool => {
   return [tool.function.name, tool] as const;
 }));
 
+/** Says what a schema pattern wants, so the model can correct itself. */
+function patternExpectation(pattern: string): string {
+  const choices = /^\^\(\?:([a-z_|]+)\)\$$/.exec(pattern);
+  if (choices) return `one of ${choices[1].split('|').join(', ')}`;
+  return pattern.includes('[0-5][0-9]') ? 'HH:mm' : `text matching ${pattern}`;
+}
+
 export function validateToolArgs(name: string, value: unknown): ToolArgs {
   const definition = toolDefinitions.get(name);
   if (!definition) throw new Error(`Unknown function: ${name}`);
@@ -25,7 +32,7 @@ export function validateToolArgs(name: string, value: unknown): ToolArgs {
     if (rule.type === 'string') {
       if (typeof input !== 'string' || !input.trim() || input.length > 500) throw new Error(`Invalid ${field}: expected a nonempty string`);
       if (rule.format === 'date' && !isIsoDate(input)) throw new Error(`Invalid ${field}: expected YYYY-MM-DD`);
-      if (rule.pattern && !new RegExp(rule.pattern).test(input)) throw new Error(`Invalid ${field}: expected HH:mm`);
+      if (rule.pattern && !new RegExp(rule.pattern).test(input)) throw new Error(`Invalid ${field}: expected ${patternExpectation(rule.pattern)}`);
     } else if (rule.type === 'object') {
       if (!input || typeof input !== 'object' || Array.isArray(input) || Object.entries(input).some(([key, answer]) =>
         !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || !['string', 'boolean', 'number'].includes(typeof answer)

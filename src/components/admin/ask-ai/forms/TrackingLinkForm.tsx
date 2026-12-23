@@ -1,11 +1,11 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { slugFromName } from "convex/shared/linkSlugs";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ExpandableContent } from "@/components/ui/expandable";
 import { Input } from "@/components/ui/input";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
-import { CampaignField, Field, PickerSelect, PillChoice, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
+import { CampaignField, Field, PickerSelect, PillChoice, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 type Opens = "booking" | "villa" | "spa";
@@ -37,15 +37,12 @@ export function TrackingLinkForm({ initial, onChange }: TaskFormProps) {
   const villa = villas?.find((row) => row.slug === villaSlug) ?? null;
   const slug = slugFromName(name);
   const trimmed = name.trim();
-  const request = requestText(trimmed && campaignId && (opens !== "villa" || villa)
+  useReportRequest(trimmed && campaignId && (opens !== "villa" || villa)
     ? {
       name: trimmed, campaign_id: campaignId, opens,
       ...(opens === "villa" && villa ? { villa_slug: villa.slug } : {}), ...(couponId ? { coupon_id: couponId } : {}),
     }
-    : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+    : null, onChange);
 
   return (
     <div className="grid gap-4">
