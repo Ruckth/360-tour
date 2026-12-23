@@ -1004,6 +1004,132 @@ describe("Stock UI components and workflow regressions", () => {
       expect(mockNav.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?direction=destination&status=inTransit", { scroll: false, ignoreBlocker: true });
     });
 
+    it("warns before a changed receipt goes out on top of one whose answer was lost", async () => {
+      incoming({ receive: true }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer)
+        .mockRejectedValueOnce(new Error("Lost response"))
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { data: { code: "TRANSFER_QUANTITY_EXCEEDED", message: "Not that many on the way." } }))
+        .mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      expect(document.body.textContent).not.toContain("may have posted");
+      await confirmWith("Receive 3");
+      expect(document.body.textContent).toContain("it won't post twice");
+
+      await act(async () => setInputValue(robe(), "2"));
+      expect(document.body.textContent).toContain("Check the last movements before posting again.");
+      await click("Receive 4, leave 2 open");
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("it may have posted");
+      expect(receive).toHaveBeenCalledTimes(1);
+      await confirmWith("Receive 4");
+      expect(receive.mock.calls[1][0].requestId).not.toBe(receive.mock.calls[0][0].requestId);
+      // The changed one was refused, which says nothing about the first.
+      expect(document.body.textContent).toContain("Not that many on the way.");
+      expect(document.body.textContent).toContain("it may have posted");
+      await click("Receive 4, leave 2 open");
+      await confirmWith("Receive 4");
+      expect(document.body.textContent).not.toContain("may have posted");
+    });
+
+    it("keeps an unanswered receipt when its resend is turned away before the server looks for it", async () => {
+      incoming({ receive: true }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer)
+        .mockRejectedValueOnce(new Error("Lost response"))
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { data: { code: "MAINTENANCE", message: "Back in a minute." } }))
+        .mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await click("Receive 3, leave 3 open");
+      expect(document.body.textContent).toContain("Back in a minute.");
+      expect(document.body.textContent).toContain("it won't post twice");
+      await click("Receive 3, leave 3 open");
+      expect(receive).toHaveBeenCalledTimes(3);
+      expect(new Set(receive.mock.calls.map(([call]) => call.requestId)).size).toBe(1);
+    });
+
+    /** Robe 1 and soap 2 go out as "Receive 3", and nothing comes back. */
+    async function loseReceiptOfThree(permissions: object, ...answers: Error[]) {
+      const data = incoming({ receive: true, ...permissions }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer).mockRejectedValueOnce(new Error("Lost response"));
+      for (const answer of answers) receive.mockRejectedValueOnce(answer);
+      receive.mockResolvedValue("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      return { ...data, receive };
+    }
+
+    it("sends a receipt again under its own key after another one went out in between", async () => {
+      const { receive } = await loseReceiptOfThree({}, new Error("Lost response"));
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      expect(document.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Could not receive");
+      await act(async () => setInputValue(robe(), "2"));
+      await click("Receive 4, leave 2 open");
+      await confirmWith("Receive 4");
+      expect(document.body.textContent).toContain("More than one try may have gone through.");
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      // The one in between may be in, so this one could add to it.
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("More than one try may have gone through.");
+      expect(receive).toHaveBeenCalledTimes(2);
+      await confirmWith("Receive 3");
+      const keys = receive.mock.calls.map(([call]) => call.requestId);
+      expect(keys).toHaveLength(3);
+      expect(keys[2]).toBe(keys[0]);
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+
+    it("asks before leaving while an untouched receipt is still posting", async () => {
+      incoming({ receive: true }, { receiver: true });
+      let answer!: (value: string) => void;
+      getMutationSpy(api.commerce.stockExpansion.receiveTransfer).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      expect(hasDirtyUnsavedGuard()).toBe(false);
+      await click("Receive all 6");
+      await confirmWith("Receive 6");
+      expect(hasDirtyUnsavedGuard()).toBe(true);
+      await act(async () => answer("event"));
+      expect(hasDirtyUnsavedGuard()).toBe(false);
+    });
+
+    it("doesn't say a receipt the database turned away may have posted", async () => {
+      const { receive } = await loseReceiptOfThree({});
+      receive.mockReset();
+      receive.mockRejectedValueOnce(new Error("OptimisticConcurrencyControlFailure")).mockResolvedValue("event");
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await act(async () => setInputValue(robe(), "2"));
+      expect(document.body.textContent).not.toContain("may have posted");
+    });
+
+    it("checks the receipt that was lost, not what the boxes say now, once the transfer is closed", async () => {
+      const { receive, transfer } = await loseReceiptOfThree({});
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await act(async () => setInputValue(robe(), "2"));
+      transfer.state = "received";
+      await show();
+      await click("Verify posted receipt");
+      expect(receive.mock.calls[1]).toEqual(receive.mock.calls[0]);
+    });
+
+    it("keeps the warning up while a lead closes the rest short", async () => {
+      await loseReceiptOfThree({ closeShort: true });
+      await act(async () => document.querySelector<HTMLInputElement>('input[name="transfer-missing"][value="open"]')!.click());
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await click("Close short");
+      expect(document.body.textContent).toContain("Check the last movements before posting again.");
+      expect(document.body.textContent).not.toContain("Tap again");
+    });
+
     it("asks a lead what happened to missing units, then receives and closes the rest in one post", async () => {
       incoming({ receive: true, closeShort: true }, { receiver: true, lead: true });
       const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer);

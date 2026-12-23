@@ -3,11 +3,12 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { flushSync } from "react-dom";
-import { useState, type FormEvent } from "react";
+import { createElement, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import type { useConfirm } from "@/components/admin/ConfirmDialog";
 import { staffDate } from "@/shared/format/dates";
-import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
+import { parseStockError, parseWholeQuantity } from "./stock-format";
+import { useKeptPost } from "./use-kept-post";
 
 export type TransferDetail = NonNullable<FunctionReturnType<typeof api.commerce.stockExpansion.transferDetail>>;
 type TransferLine = TransferDetail["lines"][number];
@@ -76,6 +77,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   onPosted: (message: string, done: boolean) => void;
 }) {
   const t = useTranslations("Commerce.stock.transfers");
+  const tPost = useTranslations("Commerce.stock.balances.adjust");
   const receiveTransfer = useMutation(api.commerce.stockExpansion.receiveTransfer);
   const receiveShort = useMutation(api.commerce.stockExpansion.receiveTransferShort);
   const closeShort = useMutation(api.commerce.stockExpansion.closeTransferShort);
@@ -83,85 +85,69 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   const [cause, setCause] = useState<MissingCause | "">("");
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
-  /** The post whose answer never came: sent again as it was, with its key, so it can't post twice. */
-  const [pending, setPending] = useState<{ payload: string; post: () => Promise<unknown>; message: string; done: boolean } | null>(null);
-
   const receipt = detail ? readReceipt(detail, inputs) : null;
   const canReceive = detail?.permissions.receive === true;
   const canClose = detail?.permissions.closeShort === true;
   const open = detail?.transfer.state === "inTransit";
-  const payload = receipt ? JSON.stringify([receipt.lines, cause]) : "";
-  const retrying = pending !== null && pending.payload === payload;
+  const posting = useKeptPost({ prefix: "transfer-recv", entry: receipt && [receipt.lines, cause], saving: busy, setSaving: setBusy });
   /** Posted, but the answer was lost: the sheet can only check it. */
-  const verifying = canReceive && pending !== null && (detail?.transfer.state === "received" || detail?.transfer.state === "short");
+  const verifying = canReceive && posting.only !== undefined && (detail?.transfer.state === "received" || detail?.transfer.state === "short");
   const missingUnits = open && canReceive ? receipt?.missingUnits ?? 0 : 0;
   const closes = missingUnits > 0 && canClose && cause !== "" && cause !== "open";
-  const dirty = pending !== null || cause !== "" || (detail?.lines ?? []).flatMap(receiptFields)
-    .some((field) => inputs[field.id] !== undefined && inputs[field.id] !== String(field.remaining));
+  const dirty = busy || verifying || (open && (posting.unanswered || cause !== "" || (detail?.lines ?? []).flatMap(receiptFields)
+    .some((field) => inputs[field.id] !== undefined && inputs[field.id] !== String(field.remaining))));
+  /** What to say before anything but the same receipt posts on top of one that got no answer. */
+  const doubt = posting.unanswered ? tPost(posting.only ? "inDoubt" : "severalInDoubt") : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!detail || !receipt || busy) return;
     onError("");
-    let operation = retrying ? pending : null;
-    if (!operation) {
-      if (!open) return;
-      const { lines, missing, received, invalidField } = receipt;
-      if (invalidField) {
-        flushSync(() => setShowErrors(true));
-        document.getElementById(`tr-recv-${invalidField}`)?.focus();
-        return;
-      }
-      if (missingUnits > 0 && canClose && !cause) {
-        onError(t("pickCause"));
-        document.querySelector<HTMLElement>('input[name="transfer-missing"]')?.focus();
-        return;
-      }
-      if (!received && !closes) {
-        onError("Enter at least one received quantity.");
-        return;
-      }
-      const reason = closes ? SHORTAGE_REASONS[cause] : "";
-      const route = t("route", { origin: detail.origin ?? "Origin", branch: detail.destination ?? "Destination" });
-      const ok = await ask({
-        title: closes ? t("confirmShort", { units: received, count: missingUnits }) : t("confirmReceive", { units: received }),
-        description: closes ? `${route} · ${t(`shortage.${cause}`)}. ${t("closesNote")}`
-          : missingUnits ? `${route} · ${t("staysOpen", { count: missingUnits })}` : route,
-        confirmLabel: closes ? t("receiveClose", { units: received, count: missingUnits }) : t("receiveSome", { units: received }),
-        destructive: closes,
-      });
-      if (!ok) return;
-      const transferId = detail.transfer._id;
-      const requestId = createOperationKey("transfer-recv");
-      operation = {
-        payload,
-        post: !closes ? () => receiveTransfer({ transferId, requestId, lines })
-          : received ? () => receiveShort({ transferId, requestId, lines, short: missing, reason })
-            : () => closeShort({ branchId, transferId, requestId, reviewed: missing, reason }),
-        message: closes ? t("receivedShort", { units: received, count: missingUnits }) : t("received", { units: received }),
-        done: closes || missingUnits === 0,
-      };
-      // The boxes keep what was sent: the live "still on the way" may move before the answer comes.
-      setInputs(Object.fromEntries(detail.lines.flatMap(receiptFields)
-        .flatMap((field) => { const raw = inputs[field.id] ?? (field.remaining > 0 ? String(field.remaining) : ""); return raw ? [[field.id, raw]] : []; })));
-      setPending(operation);
+    if (verifying) return posting.only?.send();
+    if (!open || (!posting.resendAddsToAnother && posting.resend())) return;
+    const { lines, missing, received, invalidField } = receipt;
+    if (invalidField) {
+      flushSync(() => setShowErrors(true));
+      document.getElementById(`tr-recv-${invalidField}`)?.focus();
+      return;
     }
-    setBusy(true);
-    try {
-      await operation.post();
-      setPending(null);
-      setInputs({});
-      setCause("");
-      setShowErrors(false);
-      onPosted(operation.message, operation.done);
-    } catch (failure) {
-      const { message, payload: refusal } = parseStockError(failure, "Could not receive transfer.");
-      // A refusal posted nothing, so the next try is a new one. Anything else may have posted.
-      if (refusal?.code) setPending(null);
-      onError(message);
-    } finally {
-      setBusy(false);
+    if (missingUnits > 0 && canClose && !cause) {
+      onError(t("pickCause"));
+      document.querySelector<HTMLElement>('input[name="transfer-missing"]')?.focus();
+      return;
     }
+    if (!received && !closes) {
+      onError("Enter at least one received quantity.");
+      return;
+    }
+    const reason = closes ? SHORTAGE_REASONS[cause] : "";
+    const route = t("route", { origin: detail.origin ?? "Origin", branch: detail.destination ?? "Destination" });
+    const description = closes ? `${route} · ${t(`shortage.${cause}`)}. ${t("closesNote")}`
+      : missingUnits ? `${route} · ${t("staysOpen", { count: missingUnits })}` : route;
+    const ok = await ask({
+      title: closes ? t("confirmShort", { units: received, count: missingUnits }) : t("confirmReceive", { units: received }),
+      description: doubt ? [description, createElement("span", { key: "doubt", className: "mt-2 block" }, doubt)] : description,
+      confirmLabel: closes ? t("receiveClose", { units: received, count: missingUnits }) : t("receiveSome", { units: received }),
+      destructive: closes,
+    });
+    if (!ok || posting.resend()) return;
+    const transferId = detail.transfer._id;
+    // The boxes keep what was sent: the live "still on the way" may move before the answer comes.
+    setInputs(Object.fromEntries(detail.lines.flatMap(receiptFields)
+      .flatMap((field) => { const raw = inputs[field.id] ?? (field.remaining > 0 ? String(field.remaining) : ""); return raw ? [[field.id, raw]] : []; })));
+    await posting.send<unknown>({
+      post: (requestId) => !closes ? receiveTransfer({ transferId, requestId, lines })
+        : received ? receiveShort({ transferId, requestId, lines, short: missing, reason })
+          : closeShort({ branchId, transferId, requestId, reviewed: missing, reason }),
+      done: () => {
+        setBusy(false);
+        setInputs({});
+        setCause("");
+        setShowErrors(false);
+        onPosted(closes ? t("receivedShort", { units: received, count: missingUnits }) : t("received", { units: received }), closes || missingUnits === 0);
+      },
+      refused: (failure) => onError(parseStockError(failure, "Could not receive transfer.").message),
+    });
   }
 
   const submitLabel = verifying ? "Verify posted receipt"
@@ -174,7 +160,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   return {
     /** The page can receive now, or check a receipt whose answer was lost. */
     shown: canReceive && (open || verifying),
-    submit, submitLabel, busy, dirty, verifying, showErrors, missingUnits, canClose, cause, setCause,
+    submit, submitLabel, warning: verifying && !busy ? tPost("unanswered") : posting.warning, doubt, busy, dirty, verifying, showErrors, missingUnits, canClose, cause, setCause,
     value: (id: string, remaining: number) => inputs[id] ?? (remaining > 0 && open ? String(remaining) : ""),
     setValue: (id: string, value: string) => setInputs((current) => ({ ...current, [id]: value })),
   };
