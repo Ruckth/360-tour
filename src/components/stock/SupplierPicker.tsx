@@ -71,6 +71,8 @@ export function SupplierPickerField({
 
   async function handleQuickAdd(event: FormEvent) {
     event.preventDefault();
+    // React passes a dialog's submit on to the form it was opened from, which would post that receipt or order.
+    event.stopPropagation();
     setError("");
     if (!newName.trim()) {
       setError("Enter a supplier name.");
