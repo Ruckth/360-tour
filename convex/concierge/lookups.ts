@@ -51,15 +51,17 @@ function referencedVilla(history: HistoryLine[], properties: Villa[], pageSlug?:
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 const amount = (value: string) => NUMBER_WORDS[value.toLowerCase()] ?? Number(value);
 const NUMBER = String.raw`(?<!\d|(?!\p{Script=Han})\p{L})(\d{1,2}|two|three|four|five|six|one|an?)\s*`;
-const ADULTS_ASIAN = 'ผู้ใหญ่|성인|어른|大人|成人', CHILDREN_ASIAN = 'เด็ก|아이|어린이|子供|子ども|孩子|小孩|儿童|宝宝|婴儿';
-const ADULTS = String.raw`adults?(?!\p{L})|${ADULTS_ASIAN}`, CHILDREN = String.raw`(?:child(?:ren)?|kids?|bab(?:y|ies)|infants?|toddlers?)(?!\p{L})|${CHILDREN_ASIAN}`;
+const ADULTS_ASIAN = 'ผู้ใหญ่|성인|어른|大人|成人', CHILDREN_ASIAN = 'เด็ก|아이|어린이|子供|子ども|孩子|小孩|小朋友|儿童|宝宝|婴儿|소아|유아|아기|赤ちゃん|幼児|ทารก';
+const ADULTS = String.raw`adults?(?!\p{L})|${ADULTS_ASIAN}`, CHILDREN = String.raw`(?:child(?:ren)?|kids?|bab(?:y|ies)|infants?|toddlers?|teen(?:ager)?s?)(?!\p{L})|${CHILDREN_ASIAN}`;
 /** "2 adults", "2个大人", and below "ผู้ใหญ่ 2 คน". */
 const COUNT_FIRST = new RegExp(`${NUMBER}(?:[个個名位]\\s*)?(?:(${ADULTS})|${CHILDREN})`, 'giu');
 /** "เด็ก 5 ขวบ", "아이 5살": a child's age, not how many. */
 const AGE = /\d\s*(?:ขวบ|ปี|살|세|歳|才|岁|歲)/u;
-const COUNT_LAST = new RegExp(String.raw`(?:(${ADULTS_ASIAN})|${CHILDREN_ASIAN})\s*(\d{1,2})\s*(?:คน|ท่าน|명|人|名|位)?`, 'giu');
+const COUNT_LAST = new RegExp(String.raw`(?:(${ADULTS_ASIAN})|${CHILDREN_ASIAN})\s*(\d{1,2})(?!\d|\s*[个個])\s*(?:คน|ท่าน|명|人|名|位)?`, 'giu');
 const TOTAL = new RegExp(String.raw`${NUMBER}(?:(?:guests?|people|persons?|pax)(?!\p{L})|คน|ท่าน|명|인(?!\p{L})|位|人|名)`, 'giu');
 const PEOPLE = new RegExp(`${ADULTS}|${CHILDREN}`, 'iu');
+/** "2 adults and my parents": more people may follow, in words we do not know. */
+const AND_MORE = /⁂\s*(?:이?랑|하고|와|과|및|和|与|跟|带|と|และ|กับ|\+|&|(?:and|with|plus)\b)(?!\s*⁂)/iu;
 const PARTY = /\bfor\s+(\d{1,2}|two|three|four|five|six)\b(?!\s*(?:-|–|nights?|days?|weeks?|hours?|minutes?|am|pm|:|th|st|nd|rd|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/iu;
 
 /** The party size, only when the message says it clearly: a total, or adults with any children added up. */
@@ -70,9 +72,9 @@ export function guestCount(text: string) {
   if (last && AGE.test(words)) return undefined;
   const groups = last ? countLast.map(match => ({ adults: Boolean(match[1]), count: Number(match[2]) }))
     : countFirst.map(match => ({ adults: Boolean(match[2]), count: amount(match[1]) }));
-  const others = words.replace(last ? COUNT_LAST : COUNT_FIRST, ' ');
+  const others = words.replace(last ? COUNT_LAST : COUNT_FIRST, ' ⁂ ');
   // "2个大人一个孩子": someone whose number was not read, so the sum would leave them out.
-  if (groups.length && PEOPLE.test(others)) return undefined;
+  if (groups.length && (PEOPLE.test(others) || AND_MORE.test(others))) return undefined;
   const totals = new Set([...others.matchAll(TOTAL)].map(match => amount(match[1])));
   const sum = groups.reduce((all, group) => all + group.count, 0);
   let size: number | undefined;

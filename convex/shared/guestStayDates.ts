@@ -34,6 +34,8 @@ const OF = '\\s*(?:of\\s+|de\\s+|เดือน\\s*)?';
 const NIGHTS = /(?<!\d)(\d{1,2})\s*(?:nights?|nuits?|nächte|nacht|noches?|notti|notte|ноч[иьей]+|คืน|박|晚|泊|रात(?:ें)?)/iu;
 /** Written out, a length only rules a range out: "two, maybe three nights" and "สองสามคืน" are too loose to look up. */
 const NIGHT_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, 'a couple of': 2, หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5 };
+/** Any other "night" beside a range may be a shorter stay inside it; a price per night is not. */
+const A_NIGHT = /(?<!(?:\b(?:per|each|every|par|pro|por|la|al|за|di)|每)\s*|\ba\s+(?=nights?\b(?!\s+or\b)))(?:\bnights?\b|\bnuits?\b|(?<!\p{L})nächte|\bnacht\b|\bnoches?\b|\bnott[ei]\b|(?<!\p{L})ноч[иьей]+|คืน(?!ละ|เงิน|มัดจำ)|(?<!숙)박(?=[\s에을이만씩?.,!]|$)|晚(?!上|餐|饭|安)|泊(?!ま)|रात)/iu;
 const NIGHTS_IN_WORDS = /(\b(?:one|two|three|four|five|six|seven|a couple of)|หนึ่ง|สอง|สาม|สี่|ห้า)\s*(?:nights?|คืน(?!ละ))/iu;
 const CJK_MONTH = '(?<!\\d)(\\d{1,2})\\s*(?:월|月)\\s*';
 const CJK_DAY = '(\\d{1,2})(?!\\d|\\s*(?:박|晚|泊|夜|명|人|名|[일日]\\s*(?:間|间|간|동안)))\\s*(?:일|日|号|號)?';
@@ -44,6 +46,8 @@ const LEAVING = /(?:\b(?:and|to|until|then)\s+)?\b(?:check(?:ing)?[ -]?out|leav(
 
 /** One day beside any of these is not the arrival day, or not surely. */
 const NOT_ARRIVAL = /(?<!\p{L})(?:until|till|before|after|by|around|hasta|antes|después|jusqu\p{L}*|avant|après|bis|vor|nach|prima|dopo|entro|до|после|out(?!\s+(?:to|of))|ending|fly(?:ing)?\s+(?:home|out|back)|return(?:ing)?|(?:going|go|back)\s+home|last|retour|rückflug|regreso|ritorno|вылет\p{L}*|départ|abreise|abfahrt|salida|partenza|fino|выезд\p{L}*|отъезд\p{L}*|уезжа\p{L}*)(?!\p{L})|(?<!ทาง)ออก|กลับ|체크아웃|퇴실|나가|떠나|출국|귀국|帰国|回国|退房|离店|離店|离开|チェックアウト|出発|चेक[\s-]*आउट|तक|ก่อน|หลังจาก|หลังวันที่|จนถึง|ถึงวันที่|까지|전에|이후|之前|之后|以前|以後|まで/iu;
+/** All that may stand between "3 nights" and its arrival day: after "3 nights, last day …" the day is another one. */
+const ARRIVING = /^(?:[\s,.:;()–—、，。-]|(?<!\p{L})(?:from|on|for|the|starting|beginning|arriving|arrival|arrive|check(?:ing)?[\s-]*in|à\s+partir\s+d[ue]|dès|du|le|arrivée|ab|vom|am|dem|anreise|desde|del|el|llegada|a\s+partir\s+del?|dal|dall['’]|il|arrivo|с|со|заезд|starting)(?!\p{L})|ตั้งแต่|เริ่ม|วันที่|เข้าพัก|เช็[กค]อิน|체크인|입실|入住|从|從|チェックイン)*$/iu;
 /** "2 to 3 nights", "2 nights, maybe 3": the guest has not said which. */
 const COUNT = '(?:\\d|\\b(?:one|two|three|four|five|six)\\b)', OR = '(?:or|to|maybe|ou|oder|o|или|หรือ|ถึง|到|か|또는|[-–~〜])';
 const EITHER = new RegExp(`${COUNT}\\s*,?\\s*${OR}\\s*$`, 'iu'), OR_MORE = new RegExp(`^\\s*,?\\s*${OR}\\s*(?:maybe\\s+)?${COUNT}`, 'iu');
@@ -116,6 +120,7 @@ function lengthFits(rest: string, nights: number) {
 	if (stated) return Number(stated[1]) === nights;
 	const words = NIGHTS_IN_WORDS.exec(rest);
 	if (words) return NIGHT_WORDS[words[1].toLowerCase()] === nights;
+	if (A_NIGHT.test(rest)) return false;
 	return !days || Number(days[1]) === nights || Number(days[1]) === nights + 1;
 }
 
@@ -140,18 +145,19 @@ export function guestStayDates(message: string, today = resortTodayIso()): Guest
 	// "3 nights, leaving 10 January" names the last day, not the first.
 	if (said.search(LEAVING) >= 0 || NOT_ARRIVAL.test(rest)) return null;
 	const count = Number(nights[1]);
+	const leadsToArrival = (at: number) => at < nights.index || ARRIVING.test(rest.slice(nights.index, at));
 	const until = (checkIn: string) => isIsoDate(checkIn) && count > 0 ? valid(checkIn, addDaysIso(checkIn, count), today) : null;
 	for (const { pattern, read } of ARRIVALS) {
 		const match = pattern.exec(rest);
 		if (!match) continue;
 		const from = read(match);
-		if (!from.month || OTHER_DATE.test(rest.replace(match[0], ' '))) return null;
+		if (!from.month || !leadsToArrival(match.index) || OTHER_DATE.test(rest.replace(match[0], ' '))) return null;
 		const year = Number(today.slice(0, 4));
 		return until(iso(from.year ?? (iso(year, from) >= today ? year : year + 1), from));
 	}
 	for (const [pattern, offset] of RELATIVE) {
 		const match = pattern.exec(rest);
-		if (match) return OTHER_DATE.test(rest.replace(match[0], ' ')) ? null : until(addDaysIso(today, offset));
+		if (match) return !leadsToArrival(match.index) || OTHER_DATE.test(rest.replace(match[0], ' ')) ? null : until(addDaysIso(today, offset));
 	}
 	return null;
 }
