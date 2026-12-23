@@ -93,7 +93,7 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args) ?? aboveBalances[getFunctionName(ref)],
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
-    ({ ...(requests.expired && { expired: { canWriteOff: false, more: false, lots: [] } }), ...mockConvex.queries(requests) }),
+    ({ ...mockConvex.queries(requests), ...(requests.expired && { expired: { canWriteOff: false, more: false, lots: [] } }) }),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
   useMutation: (ref: FunctionReference<"mutation">) => {
