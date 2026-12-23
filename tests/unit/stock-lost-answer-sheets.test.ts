@@ -10,7 +10,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { SupplierPickerField, SuppliersManagementPanel } from "@/components/stock/SupplierPicker";
-import { ReturnToSupplierSheet, ReverseReturnSheet } from "@/components/stock/SupplierReceiptAdjustmentSheets";
+import { CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet } from "@/components/stock/SupplierReceiptAdjustmentSheets";
 import { SupplierReceiptDetailView } from "@/components/stock/SupplierReceiptDetailView";
 import commerce from "../../messages/commerce/en.json";
 
@@ -42,27 +42,29 @@ vi.mock("@/components/admin/branch/branch-context", () => {
   return { useAdminBranch: () => ({ current, branches: [current], select: vi.fn() }) };
 });
 
-type Args = { operationKey: string } & Record<string, unknown>;
+type Args = Record<string, unknown>;
+/** The key an action goes under. */
+const keyOf = (args: Args) => (args.operationKey ?? args.requestId) as string;
 /**
  * The server as these actions are: one operation key makes one change and is answered the same again, the same key with
  * other details is refused. `lose`: how many answers never arrive, after the change is made.
  */
-function server(ref: FunctionReference<"mutation">, { lose = 1, refuse = 0 } = {}) {
+function server(ref: FunctionReference<"mutation">, { lose = 1, refuse = 0, answer = { id: "new_1", revision: 1 } as Record<string, unknown> } = {}) {
   const changes = new Map<string, string>();
   const call = vi.fn(async (args: Args) => {
     if (refuse > 0) {
       refuse -= 1;
       throw new ConvexError({ code: "REFUSED", message: "The server says no." });
     }
-    const { operationKey, ...details } = args;
-    const before = changes.get(operationKey);
-    if (before !== undefined && before !== JSON.stringify(details)) throw new ConvexError({ code: "OPERATION_KEY_REUSED", message: "Key reused." });
-    changes.set(operationKey, JSON.stringify(details));
+    const key = keyOf(args);
+    const before = changes.get(key);
+    if (before !== undefined && before !== JSON.stringify(args)) throw new ConvexError({ code: "OPERATION_KEY_REUSED", message: "Key reused." });
+    changes.set(key, JSON.stringify(args));
     if (lose > 0) {
       lose -= 1;
       throw new Error("Connection lost while action was in flight");
     }
-    return { id: "new_1", revision: 1 };
+    return answer;
   });
   mockConvex.mutations.set(getFunctionName(ref), call);
   return { call, changes };
@@ -104,7 +106,28 @@ type Sheet = {
 };
 
 const returnSheet = (done: () => void, eligible = 5) => createElement(ReturnToSupplierSheet, { branchId: "branch_1" as Id<"branches">, line: { ...line, eligible }, onClose: vi.fn(), onDone: done });
+/** What the correction's preview says: the units it may still take off, and the shelf it would leave. */
+const correction = (over: Record<string, unknown> = {}) => mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.correctionPreview)
+  ? { eligible: 5, onHand: 5, onHandAfter: 2, stockRevision: 1, negative: false, blockedBy: null, dueBefore: null, dueAfter: null, remainderClosed: false, ...over }
+  : undefined);
+const correctSheet = (done: () => void, eligible = 5) => createElement(CorrectReceiptLineSheet, { branchId: "branch_1" as Id<"branches">, line: { ...line, eligible }, onClose: vi.fn(), onDone: done });
 const SHEETS: Sheet[] = [
+  {
+    name: "a corrected receipt line", action: api.commerce.purchasing.correctReceipt,
+    open: async (done) => {
+      correction();
+      await render(correctSheet(done));
+      await type("#gr-corr-qty", "3");
+      await type("#gr-corr-reason", "Counted wrong");
+      return "#gr-corr-qty";
+    },
+    edit: () => type("#gr-corr-reason", "Counted twice"),
+    // The three units are off: fewer are left than are typed, and the balance is another one than was reviewed.
+    moved: async (done) => {
+      correction({ eligible: 2, onHand: 2, onHandAfter: -1, stockRevision: 2 });
+      await render(correctSheet(done, 2));
+    },
+  },
   {
     name: "a supplier return", action: api.commerce.purchasing.supplierReturn,
     open: async (done) => {
@@ -232,7 +255,7 @@ describe.each(SHEETS)("$name whose answer was lost", ({ action, open, edit, move
     await edit();
     expect(text()).toContain(warnings.inDoubt);
     await submit(field);
-    expect(call.mock.calls[1]![0].operationKey).not.toBe(call.mock.calls[0]![0].operationKey);
+    expect(keyOf(call.mock.calls[1]![0])).not.toBe(keyOf(call.mock.calls[0]![0]));
   });
 
   it("never says it won't post twice with two in doubt", async () => {
@@ -252,6 +275,75 @@ describe.each(SHEETS)("$name whose answer was lost", ({ action, open, edit, move
     expect(text()).toContain("The server says no.");
     expect(text()).not.toContain(warnings.unanswered);
     await submit(field);
-    expect(call.mock.calls[1]![0].operationKey).not.toBe(call.mock.calls[0]![0].operationKey);
+    expect(keyOf(call.mock.calls[1]![0])).not.toBe(keyOf(call.mock.calls[0]![0]));
+  });
+});
+
+describe("a corrected receipt line", () => {
+  const field = "#gr-corr-qty";
+  const reported = { outcome: "reported", reportId: "report_1", stockRevision: 1, requestedQuantity: 3, blockedBy: "negative_stock" };
+  const open = async (done: () => void, over: Record<string, unknown> = {}) => {
+    correction(over);
+    await render(correctSheet(done));
+    await type(field, "3");
+    await type("#gr-corr-reason", "Counted wrong");
+  };
+
+  it("goes again as it was after its changed balance was reviewed", async () => {
+    const { call, changes } = server(api.commerce.purchasing.correctReceipt);
+    const done = vi.fn();
+    await open(done);
+    await submit(field);
+    correction({ eligible: 2, onHand: 2, onHandAfter: -1, stockRevision: 2 });
+    await render(correctSheet(done, 2));
+    await click("Review updated balance");
+    expect(text()).toContain(warnings.unanswered);
+    await submit(field);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(changes.size).toBe(1);
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("stays open once it opened a report, and posts the confirmed correction as a new one, once", async () => {
+    const opening = server(api.commerce.purchasing.correctReceipt, { answer: reported });
+    const done = vi.fn();
+    await open(done, { onHand: 1, onHandAfter: -2, negative: true, blockedBy: "negative_stock" });
+    await submit(field);
+    await submit(field);
+    expect(opening.changes.size).toBe(1);
+    expect(text()).toContain("Reconciliation report opened");
+    expect(text()).not.toContain(warnings.unanswered);
+    expect(button("Confirm negative correction").disabled).toBe(false);
+    expect(done).not.toHaveBeenCalled();
+
+    const confirming = server(api.commerce.purchasing.correctReceipt, { answer: { outcome: "posted", resolvedReportId: "report_1" } });
+    await render(correctSheet(done));
+    await type("#gr-corr-count", "1");
+    await act(async () => document.querySelector<HTMLInputElement>("#gr-corr-confirm-neg")!.click());
+    await submit(field);
+    // It did post, so the balance moved. Reviewing that leaves what was confirmed, and the retry only collects the answer.
+    correction({ eligible: 2, onHand: -2, onHandAfter: -5, stockRevision: 2, negative: true, blockedBy: "negative_stock" });
+    await render(correctSheet(done, 2));
+    await click("Review updated balance");
+    await submit(field);
+    expect(confirming.call).toHaveBeenCalledTimes(2);
+    expect(confirming.changes.size).toBe(1);
+    expect(confirming.call.mock.calls[0]![0]).toMatchObject({ reportId: "report_1", negativeOverride: { countedOnHand: 1, stockRevision: 1 } });
+    expect(keyOf(confirming.call.mock.calls[0]![0])).not.toBe(keyOf(opening.call.mock.calls[0]![0]));
+    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("asks for the count again when the balance changed with nothing unanswered", async () => {
+    server(api.commerce.purchasing.correctReceipt, { lose: 0, answer: reported });
+    const below = { onHand: 1, onHandAfter: -2, negative: true, blockedBy: "negative_stock" };
+    await open(vi.fn(), below);
+    await submit(field);
+    await type("#gr-corr-count", "1");
+    correction({ ...below, stockRevision: 2 });
+    await render(correctSheet(vi.fn()));
+    await click("Review updated balance");
+    correction(below);
+    await render(correctSheet(vi.fn()));
+    expect(document.querySelector<HTMLInputElement>("#gr-corr-count")!.value).toBe("");
   });
 });

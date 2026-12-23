@@ -14,7 +14,7 @@ import { PostWarning } from "./PostWarning";
 import { useKeptPost } from "./use-kept-post";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import {
-  CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
+  CORRECTION_REASON_CHIPS, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
   type ReturnOutcomeValue,
 } from "./stock-format";
 import { PackQuantityField } from "./PackQuantityField";
@@ -51,7 +51,8 @@ export function CorrectReceiptLineSheet({
   const [reviewedSnapshot, setReviewedSnapshot] = useState<{ eligible: number; onHand: number; stockRevision: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-corr"));
+  // The report is part of what is posted: the correction made after one was opened is a post of its own.
+  const posting = useKeptPost({ prefix: "gr-corr", entry: [qty, reason, countedText, confirmNegative, report?.id ?? null], saving, setSaving });
 
   const isDirty =
     packTextChanged(qty, BLANK) ||
@@ -83,6 +84,7 @@ export function CorrectReceiptLineSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     if (!parsedQty.ok || !parsedQty.value) {
       setError(parsedQty.ok ? "Enter how many units to remove." : parsedQty.error);
       document.getElementById("gr-corr-qty")?.focus();
@@ -119,31 +121,25 @@ export function CorrectReceiptLineSheet({
       negativeOverride = { countedOnHand: parsedCount.value, stockRevision: currentReport.revision };
     }
 
-    setSaving(true);
-    try {
-      const result = await correctReceipt({
-        receiptLineId: line._id,
-        quantity: parsedQty.value,
-        reason: reason.trim(),
-        ...(currentReport ? { reportId: currentReport.id } : {}),
-        negativeOverride,
-        operationKey: opKey,
-      });
-      if (result.outcome === "reported") {
+    const args = {
+      receiptLineId: line._id,
+      quantity: parsedQty.value,
+      reason: reason.trim(),
+      ...(currentReport ? { reportId: currentReport.id } : {}),
+      negativeOverride,
+    };
+    await posting.send({
+      post: (operationKey) => correctReceipt({ ...args, operationKey }),
+      done: (result) => {
+        if (result.outcome !== "reported") return onDone(Boolean(result.resolvedReportId));
         setReport({ id: result.reportId, revision: result.stockRevision, quantity: result.requestedQuantity });
         setBlockedMessage(result.blockedBy === "lot_reconciliation"
           ? "Count or adjust the affected lots under Transfers & Lots, then review this correction again."
           : "Record the shelf count and confirm the negative-balance correction.");
-        setOpKey(createOperationKey("gr-corr"));
         setSaving(false);
-        return;
-      }
-      onDone(Boolean(result.resolvedReportId));
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not post receipt correction.").message);
-      setOpKey(createOperationKey("gr-corr"));
-      setSaving(false);
-    }
+      },
+      refused: (cause) => setError(parseStockError(cause, "Could not post receipt correction.").message),
+    });
   }
 
   return (
@@ -172,6 +168,7 @@ export function CorrectReceiptLineSheet({
               : "Open reconciliation report"
             : "Post correction"
         }
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}
       >
         <SheetScanCheck branchId={branchId} />
         {isStale && reviewedSnapshot ? (
@@ -185,10 +182,11 @@ export function CorrectReceiptLineSheet({
                 onHand: preview?.onHand ?? reviewedSnapshot.onHand,
                 stockRevision: preview?.stockRevision ?? reviewedSnapshot.stockRevision,
               });
+              setError("");
+              // An unanswered post goes again only as it was entered. A new one can't use this count: it was for the balance before.
+              if (posting.unanswered) return;
               setConfirmNegative(false);
               setCountedText("");
-              setError("");
-              setOpKey(createOperationKey("gr-corr"));
             }}
           />
         ) : null}
@@ -206,10 +204,7 @@ export function CorrectReceiptLineSheet({
           value={qty}
           max={line.eligible}
           error={inlineQtyError}
-          onChange={(patch) => {
-            setQty((current) => ({ ...current, ...patch }));
-            setOpKey(createOperationKey("gr-corr"));
-          }}
+          onChange={(patch) => setQty((current) => ({ ...current, ...patch }))}
         />
 
         {previewError ? (
@@ -237,10 +232,7 @@ export function CorrectReceiptLineSheet({
           id="gr-corr-reason"
           label="Reason"
           value={reason}
-          onChange={(value) => {
-            setReason(value);
-            setOpKey(createOperationKey("gr-corr"));
-          }}
+          onChange={setReason}
           chips={CORRECTION_REASON_CHIPS}
         />
         {onSwitchToReturn ? (
