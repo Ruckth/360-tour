@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
+import { useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 type Lookup = FunctionReturnType<typeof api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts>;
@@ -47,12 +48,9 @@ export function ClearDuplicateSkuForm({ initial, onChange }: TaskFormProps) {
   const chosen = found?.conflicts.find((conflict) => conflict.variants.some((row) => row.variantId === keep && !row.archived));
 
   // The request as text, so a fresh copy of the same lookup result reports nothing new.
-  const request = chosen && keep
-    ? JSON.stringify({ sku: chosen.sku, keep_variant_id: keep, clear_variant_ids: chosen.variants.filter((row) => row.variantId !== keep).slice(0, MAX_SKU_CLEAR).map((row) => row.variantId) })
-    : null;
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+  useReportRequest(chosen && keep
+    ? { sku: chosen.sku, keep_variant_id: keep, clear_variant_ids: chosen.variants.filter((row) => row.variantId !== keep).slice(0, MAX_SKU_CLEAR).map((row) => row.variantId) }
+    : null, onChange);
 
   return (
     <div className="grid gap-4">

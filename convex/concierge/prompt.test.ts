@@ -72,3 +72,24 @@ it('asks for one reply to every line only on a coalesced burst turn', async () =
   expect(system()).not.toContain(rule);
   expect(system('Is Villa A free?\nAnd a pool?')).toContain(rule);
 });
+
+it('keeps everything before THIS CONVERSATION the same for every guest of a channel', async () => {
+  const t = createHarness(convexTest);
+  await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  const properties = await t.run(ctx => ctx.db.query('properties').take(10));
+  const settings = await t.query(internal.settings.settings.effective, {});
+  const session = (await t.run(ctx => ctx.db.query('conversations').take(1)))[0];
+  const day = Date.UTC(2026, 10, 13, 1);
+  const split = (input: { propertySlug?: string; locale?: string; burstText?: string }, guest: Partial<typeof session>, now: number) =>
+    String(buildPrompt({ userMessage: 'Hi', channel: 'line', ...input }, { ...session, channel: 'line', ...guest }, properties, settings, [], now)[0].content).split('\n\nTHIS CONVERSATION:\n');
+  const [first, firstEnd, ...more] = split({ propertySlug: properties[0].slug, locale: 'en' }, { visitorName: 'Anna' }, day);
+  const [second, secondEnd] = split({ locale: 'th', burstText: 'Hi\nAnyone?' }, { visitorName: 'Somchai', propertySlug: properties[1].slug }, day + 86_400_000);
+  expect(more).toEqual([]);
+  expect(second).toBe(first);
+  expect(first).toContain(`${properties[0].name} (slug: ${properties[0].slug}): up to ${properties[0].maxGuests} guests`);
+  expect(first).toContain(properties[0].amenities[0]);
+  expect(first).toContain('Aim for about 45 words');
+  expect(first).not.toMatch(/Today is|Anna/);
+  expect(firstEnd).toContain('Guest name: Anna'); expect(firstEnd).toContain('Today is 2026-11-13');
+  expect(secondEnd).toContain('Guest name: Somchai'); expect(secondEnd).toContain('Today is 2026-11-14');
+});

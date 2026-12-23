@@ -164,9 +164,8 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
     messages.getByRole("button", { name: /How many guests can each villa sleep/i }),
   ).toHaveCount(0);
 
-  // With external model calls disabled, the real backend hands unknown questions to staff.
-  // Start a new conversation before testing another automatic reply; never fake a resumed AI turn.
-  await expect(messages.getByText(/We’ll ask the right person at the resort to get back to you as soon as possible/)).toBeVisible();
+  // A tapped question is answered from current records, without the AI.
+  await expect(messages.getByText("Each villa sleeps:")).toBeVisible();
   await page.getByRole("button", { name: /Restart chat/i }).click();
   // G22: a non-empty conversation asks before it is discarded.
   await page.getByRole("button", { name: "Start a new chat", exact: true }).click();
@@ -174,9 +173,10 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
   const bookingInitial = await initialChipTexts(page);
   await page.getByPlaceholder("Ask a question").fill("What do I get when I book direct?");
   await page.getByRole("button", { name: "Send message" }).click();
-  // A booking-intent question still surfaces the booking card via the action hint,
-  // but the reply is the booking prompt (no retired "saves 15%" policy claim).
+  // A typed question goes to the AI. With external model calls disabled, the real backend hands it to staff;
+  // each automatic reply needs a new conversation, so never fake a resumed AI turn. The booking card still shows.
   await expectServerReplies(page, 1);
+  await expect(messages.getByText(/We’ll ask the right person at the resort to get back to you as soon as possible/)).toBeVisible();
   await expect(page.getByTestId("chat-booking-card")).toBeVisible();
   await expectFreshFollowUpChips(page, bookingInitial);
 
@@ -879,9 +879,8 @@ test("german chat suggestions float under assistant messages and update", async 
 
   const initial = await initialChipTexts(page);
   await page.getByRole("button", { name: "Welche Vorteile habe ich bei Direktbuchung?" }).click();
-  // Question-only chip: the direct-booking chip still surfaces the booking card
-  // through its action hint, but the reply is the booking prompt — no retired
-  // "Direktbuchung spart etwa 15%" discount claim.
+  // The direct-booking chip surfaces the booking card through its action hint, and its answer lists the perks
+  // from current villa records and Settings.
   await expectServerReplies(page, 1);
   await expect(page.getByTestId("chat-booking-card")).toBeVisible();
   await expectFreshFollowUpChips(page, initial);

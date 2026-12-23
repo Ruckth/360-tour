@@ -104,7 +104,7 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
       await onUndo(change);
     } catch (failure) {
       const refusal = refusalOf(failure);
-      setError(refusal ? reasonText(format, refusal.reasonKey) : t("errors.generic"));
+      setError(refusal ? reasonText(format, refusal) : t("errors.generic"));
     } finally {
       setBusy(false);
     }

@@ -1,4 +1,5 @@
 import type { CardRow, CardValue, StaffTaskOp, StaffTaskStatus, UndoChain } from "convex/shared/staffTasks";
+import type { Refusal } from "@/lib/ask-ai/card-format";
 
 /*
  * What the Ask AI page shows. A card arrives from the server as label KEYS plus typed values, never English
@@ -22,7 +23,8 @@ export type UndoPolicy =
   | { kind: "none" };
 
 /** A refusal the server explained: the reason's key (`Commerce.assistant.reasons.<key>`). */
-export type AskAiRefusal = { reasonKey: string };
+/** `details`: what the server names about a clash (the nights taken, or how many appointments). */
+export type AskAiRefusal = Refusal;
 
 export type AskAiChange = {
   id: string;

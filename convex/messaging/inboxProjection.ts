@@ -60,8 +60,10 @@ export async function insertChannelEvent(ctx: MutationCtx, fields: Omit<Doc<'cha
   return id;
 }
 
+/** An early draft is kept only while its line still has to be answered: once there is a reply or the line is closed, it goes. */
 export async function patchChannelEvent(ctx: MutationCtx, id: Id<'channelEvents'>, patch: Partial<Omit<Doc<'channelEvents'>, '_id' | '_creationTime'>>) {
-  await ctx.db.patch(id, patch);
+  const answered = patch.responseText !== undefined || (patch.status !== undefined && patch.status !== 'received' && patch.status !== 'processing');
+  await ctx.db.patch(id, answered ? { ...patch, draft: undefined } : patch);
   if (!Object.keys(patch).some(key => PROJECTED_KEYS.has(key))) return;
   const event = await ctx.db.get(id);
   if (event) await refreshDeliveryProjection(ctx, event.channel, event.sessionId);

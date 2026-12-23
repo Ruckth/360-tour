@@ -10,7 +10,8 @@ import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, reconcile, scheduleNext } from './pipeline';
 import { awaitingGuestYes, burstLocale, handOverToLateLines, lateRegenerateOn, turnOwnership } from './burst';
-import { runTurnHandler } from '../concierge/model';
+import { draftFits } from './earlyDraft';
+import { replyTimingLogLine, runTurnHandler } from '../concierge/model';
 import { fetchChannelProfile } from './channels/profile';
 import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
 import { withMessagingImages } from './channels/images';
@@ -107,7 +108,7 @@ export const claim = internalMutation({
     const locale = folded.length && !event.locale ? burstLocale(folded, event) : undefined;
     const patch = { status: 'processing' as const, claimToken: token, leaseExpiresAt: Date.now() + LEASE_MS, attempts: (event.attempts ?? 0) + 1, updatedAt: Date.now(),
       ...(folded.length ? { coalescedCount: folded.length } : {}), ...(locale ? { locale } : {}),
-      awaitingYesAtClaim: awaitingGuestYes(session) || undefined };
+      awaitingYesAtClaim: awaitingGuestYes(session) || undefined, draft: await draftFits(ctx, event, session, folded.length) ? event.draft : undefined };
     await patchChannelEvent(ctx, event._id, patch);
     // Independent recovery path if the scheduled action crashes and never executes catch/finally.
     await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId });
@@ -441,6 +442,13 @@ export const run = internalAction({
     const claimed: Doc<'channelEvents'> | null = await ctx.runMutation(internal.messaging.worker.claim, { eventId, token: claimToken });
     if (!claimed) return;
     let event = claimed;
+    const claimedAt = Date.now();
+    let preparedAt = claimedAt;
+    const logTiming = () => {
+      if (event.arrivedAt === undefined) return;
+      console.info(replyTimingLogLine({ turnId: event.eventKey, channel: event.channel, model: event.responseModel, outcome: event.responseOutcome, draft: claimed.draft?.state,
+        arrivedAt: event.arrivedAt, claimedAt, preparedAt, sentAt: Date.now(), attempts: event.attempts ?? 1, coalesced: event.coalescedCount ?? 0 }));
+    };
     const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
     let loading: Promise<boolean> | undefined;
     const loadingController = new AbortController();
@@ -448,21 +456,20 @@ export const run = internalAction({
     const profileController = new AbortController();
     try {
       if (event.channel !== 'web' && event.channel !== 'whatsapp' && event.recipient && event.sessionId && !maintenancePaused()) {
-        const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: event.sessionId });
-        if (session && !session.visitorName && (!session.profileCheckedAt || Date.now() - session.profileCheckedAt > PROFILE_CACHE_TTL_MS)) {
-          const profileChannel = event.channel;
-          const profileRecipient = event.recipient;
-          profileTask = (async () => {
-            const profile = await fetchChannelProfile(profileChannel, profileRecipient, event.accountId, undefined, profileController.signal);
-            if (!profile.attempted || profileController.signal.aborted || maintenancePaused()) return;
-            await ctx.runMutation(internal.messaging.worker.updateProfile, {
-              eventId,
-              claimToken,
-              ...(profile.name ? { name: profile.name } : {}),
-              ...(profile.username ? { username: profile.username } : {}),
-            });
-          })().catch(() => undefined);
-        }
+        const { channel: profileChannel, recipient: profileRecipient, sessionId } = event;
+        // Beside the reply, which never waits for it.
+        profileTask = (async () => {
+          const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId });
+          if (!session || session.visitorName || (session.profileCheckedAt && Date.now() - session.profileCheckedAt <= PROFILE_CACHE_TTL_MS)) return;
+          const profile = await fetchChannelProfile(profileChannel, profileRecipient, event.accountId, undefined, profileController.signal);
+          if (!profile.attempted || profileController.signal.aborted || maintenancePaused()) return;
+          await ctx.runMutation(internal.messaging.worker.updateProfile, {
+            eventId,
+            claimToken,
+            ...(profile.name ? { name: profile.name } : {}),
+            ...(profile.username ? { username: profile.username } : {}),
+          });
+        })().catch(() => undefined);
       }
       if (!event.responseText) {
         let newlyAdmitted = false;
@@ -500,12 +507,15 @@ export const run = internalAction({
           if (first && again) loading = Promise.all([first, again]).then(([started]) => started);
         });
         if (!result) return;
+        preparedAt = Date.now();
         event.responseText = result.response;
+        event.responseModel = result.model;
+        event.responseOutcome = result.outcome;
         event.responseCardJson = result.card ? JSON.stringify(result.card) : undefined;
       }
       if (maintenancePaused()) return;
       if (event.channel === 'web') {
-        await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
+        if (await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken })) logTiming();
         return;
       }
       // A lagging loading request must not delay the reply or start after dispatch.
@@ -523,6 +533,7 @@ export const run = internalAction({
           claimToken,
           ...(result.providerMessageIds?.length ? { providerMessageIds: result.providerMessageIds } : {}),
         });
+        logTiming();
       } else {
         await ctx.runMutation(internal.messaging.worker.fail, {
           eventId,

@@ -24,6 +24,9 @@ describe('Ask AI Tasks menu list', () => {
       { kind: 'request_stock', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
       { kind: 'set_reorder_point', op: 'update', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
       { kind: 'draft_transfer', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'teach_answer', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'block_villa_dates', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
+      { kind: 'record_time_off', op: 'create', impact: 'normal', ownerOnly: true, undo: 'reverse', typedField: null },
     ]);
   });
 

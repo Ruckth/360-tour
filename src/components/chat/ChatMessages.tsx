@@ -155,6 +155,7 @@ export const ChatMessages = forwardRef<
         return (
           <Fragment key={`${message.role}-${index}`}>
             <ChatBubble
+              data-chat-role={message.role}
               variant={message.role === "user" ? "sent" : "received"}
               className={
                 hasActionCard ? "w-full max-w-[96%] md:max-w-[85%]" : undefined

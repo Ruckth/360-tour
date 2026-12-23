@@ -8,6 +8,7 @@ import {
   type ActionCtx, type QueryCtx,
 } from '../auth/model';
 import { flags, readEnv } from '../lib/env';
+import { getEffectiveSettings } from '../settings/model';
 import { refuse } from '../shared/refuse';
 import { assistantNotice, cleanChoices, MAX_MESSAGE_CHARS, ownsThread, SUPERSEDED_TURN } from '../shared/staffAssistant';
 import { effectiveStatus, shownStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
@@ -71,6 +72,8 @@ export const load = internalQuery({
     return {
       state: 'ready' as const,
       access: { role: actor.role, capabilities: actor.capabilities },
+      // The account's Fast replies switch (Settings › AI), off unless the owner turned it on.
+      fastReplies: (await getEffectiveSettings(ctx)).ai.fastReplies,
       history: historyMessages(messages.reverse(), cards, Date.now()),
     };
   },
@@ -265,16 +268,23 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
     const { apiBase, model } = staffAssistantModel();
     const tools = assistantToolsFor(loaded.access);
     const messages: ChatMessage[] = [{ role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt) }, ...loaded.history];
-    let modelCalls = 0;
+    // Milliseconds per model call, for the turn log.
+    const modelMs: number[] = [];
     const result = await runAssistantLoop({
       messages, tools, deadlineAt: startedAt + ASSISTANT_LIMITS.turnMs,
-      request: (current, defs, timeoutMs) => {
+      request: async (current, defs, timeoutMs) => {
         // Switching the chat off or starting maintenance stops a running turn's next model call too; the catch below
         // stores the notice (or points at a card it already prepared).
         if (!flags.askAiChat() || maintenancePaused()) throw new Error('Ask AI was switched off during the turn.'); // invariant-only: caught by this turn, which stores the notice the owner sees
-        modelCalls++;
-        // A malformed call is refused by the loop (invalid_args) instead of failing the whole turn.
-        return callAI(apiBase, apiKey, model, current, defs, undefined, { timeoutMs, maxOutputTokens: assistantOutputTokens(model), lenientToolArgs: true });
+        const calledAt = Date.now();
+        try {
+          // A malformed call is refused by the loop (invalid_args) instead of failing the whole turn.
+          return await callAI(apiBase, apiKey, model, current, defs, undefined, {
+            timeoutMs, maxOutputTokens: assistantOutputTokens(model), lenientToolArgs: true, fast: loaded.fastReplies,
+          });
+        } finally {
+          modelMs.push(Date.now() - calledAt);
+        }
       },
       execute: async (tool, args) => {
         const outcome = await executeTool(ctx, { threadId, messageId }, tool, args);
@@ -282,10 +292,13 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
         return outcome;
       },
     });
-    // Sizes and names only: never the owner's words, the reply or tool data.
+    // Sizes, names and milliseconds only: never the owner's words, the reply or tool data.
     // A name the model made up is logged as 'unknown', so the log holds only the app's own tool names.
     const toolNames = result.trace.map(call => (tools.byName.has(call.name) ? call.name : 'unknown'));
-    console.info(JSON.stringify({ event: 'ask_ai_turn', model, modelCalls, tools: toolNames, card: changeId !== undefined, latencyMs: Date.now() - startedAt }));
+    console.info(JSON.stringify({
+      event: 'ask_ai_turn', model, modelCalls: modelMs.length, modelMs, tools: toolNames, toolMs: result.trace.map(call => call.ms),
+      card: changeId !== undefined, latencyMs: Date.now() - startedAt,
+    }));
     await reply(result.text
       ? { text: result.text, ...(result.choices ? { choices: result.choices } : {}), ...(changeId ? { changeId } : {}) }
       : changeId ? { notice: 'cardReady', changeId } : { notice: 'unavailable' });

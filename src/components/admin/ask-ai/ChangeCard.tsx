@@ -134,7 +134,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
       setLock(null);
       const refusal = refusalOf(error);
       if (onError) onError(refusal);
-      else setCallError(refusal ? reasonText(format, refusal.reasonKey) : t("errors.generic"));
+      else setCallError(refusal ? reasonText(format, refusal) : t("errors.generic"));
     }
   }
 

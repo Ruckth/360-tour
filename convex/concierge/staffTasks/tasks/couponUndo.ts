@@ -6,7 +6,8 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { refuseChangedSince } from '../lifecycle';
 import { readOnlyCtx, type RunMeta, type TaskPreview, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { askAiOrigin, choice, closedRedo, count, date, marketingActorFor, storedId, text } from './marketingParts';
+import { choice, count, date, storedId, text } from '../cardValues';
+import { askAiOrigin, closedRedo, marketingActorFor } from './marketingParts';
 
 /*
  * Undo for the coupon tasks (createCoupon, changeCoupon), through the screens' own setCouponStatus and changeCouponEnd

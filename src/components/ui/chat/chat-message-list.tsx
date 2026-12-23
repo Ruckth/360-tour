@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { followTranscript } from "@/lib/chat/transcript-scroll";
 import { cn } from "@/lib/utils";
 
 export const ChatMessageList = React.forwardRef<
@@ -23,14 +24,14 @@ export const ChatMessageList = React.forwardRef<
 
   React.useLayoutEffect(() => {
     const node = scrollRef.current;
-    if (node && pinnedRef.current) node.scrollTop = node.scrollHeight;
+    if (node && pinnedRef.current) followTranscript(node);
   }, [contentKey]);
 
   React.useEffect(() => {
     const node = scrollRef.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) node.scrollTop = node.scrollHeight;
+      if (pinnedRef.current) followTranscript(node);
     });
     observer.observe(node.firstElementChild ?? node);
     return () => observer.disconnect();

@@ -551,3 +551,26 @@ describe('Ask AI: change the stock cost method', () => {
       .rejects.toEqual(refusal('INVALID_EFFECTIVE_DATE'));
   });
 });
+
+describe('Ask AI: which cost method are we on', () => {
+  const ask = async (fx: Awaited<ReturnType<typeof setup>>) => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    const { threadId } = await chat(fx, ['Which cost method are we on?']);
+    return JSON.parse(await fx.t.query(internal.concierge.staffAssistantTurn.readTool, { threadId, name: 'check_cost_method', args: {} })) as Record<string, unknown>;
+  };
+
+  it('gives the method, since when and the waiting change, never the approval reference', async () => {
+    const notStarted = await setup({ started: false });
+    expect(await ask(notStarted)).toEqual({ valuation_started: false });
+
+    const fx = await setup();
+    expect(await ask(fx)).toEqual({ valuation_started: true, method: 'fifo', since: '2026-12-20', waiting_change: null });
+    await confirmForward(fx);
+    const waiting = await ask(fx);
+    expect(waiting).toEqual({ valuation_started: true, method: 'fifo', since: '2026-12-20', waiting_change: { to: 'average', starts_on: '2027-01-01' } });
+    expect(JSON.stringify(waiting)).not.toContain(REF);
+    // Once it starts it is the method in use, since that day.
+    vi.setSystemTime(JAN + 1000);
+    expect(await ask(fx)).toEqual({ valuation_started: true, method: 'average', since: '2027-01-01', waiting_change: null });
+  });
+});

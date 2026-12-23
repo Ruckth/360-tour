@@ -352,5 +352,5 @@ export function useChatViewport(mode: ChatExperienceMode, open: boolean, mounted
   }, [hideAuxiliaryControls, mounted, mode, open]);
 
 
- return { keyboardLayoutMode, chatPanelStyle, chatMessagesRef, messagesStyle, floatingContactActionsVisible, overlayComposerDocked, pageComposerDocked, chatFooterStyle, hideContactDetails, hideMainComposer, chatFooterRef, contactFormRef, inputRef, focusFooterInput, clearFooterFocusAfterBlur, scrollTranscriptToEnd, isTranscriptNearEnd, onComposerPointerDown: () => { keyboardViewportBaselineRef.current ??= getKeyboardViewportBaselineHeight(); } };
+ return { keyboardLayoutMode, chatPanelStyle, chatMessagesRef, messagesStyle, floatingContactActionsVisible, overlayComposerDocked, pageComposerDocked, chatFooterStyle, hideContactDetails, hideMainComposer, chatFooterRef, contactFormRef, inputRef, focusFooterInput, clearFooterFocusAfterBlur, isTranscriptNearEnd, onComposerPointerDown: () => { keyboardViewportBaselineRef.current ??= getKeyboardViewportBaselineHeight(); } };
 }

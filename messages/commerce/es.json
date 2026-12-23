@@ -2764,6 +2764,21 @@
           "title": "Preparar un traspaso",
           "description": "Solo un borrador. El stock se mueve al enviarlo.",
           "domain": "Stock"
+        },
+        "teach_answer": {
+          "title": "Enseñar una respuesta",
+          "description": "Guarda un dato para que el chat de huéspedes pueda responder.",
+          "domain": "Chat de huéspedes"
+        },
+        "block_villa_dates": {
+          "title": "Bloquear fechas",
+          "description": "Evita que se reserve una villa ciertas noches.",
+          "domain": "Alojamientos"
+        },
+        "record_time_off": {
+          "title": "Registrar ausencia",
+          "description": "Vacaciones o unas horas fuera, para que no se le reserve entonces.",
+          "domain": "Personal"
         }
       },
       "forms": {
@@ -2854,6 +2869,24 @@
           "none": "Ningún artículo coincide.",
           "change": "Cambiar",
           "onHand": "{count} en stock"
+        },
+        "teachAnswer": {
+          "intro": "El chat de huéspedes lo usa enseguida. Escribe solo lo que sea cierto.",
+          "titlePlaceholder": "p. ej. climatización de la piscina",
+          "termsHint": "Palabras en inglés que usaría un huésped.",
+          "noQuestion": "Sin pregunta"
+        },
+        "blockDates": {
+          "chooseVilla": "Elegir una villa",
+          "lastHint": "Al día siguiente ya se puede entrar. Para una noche, la misma fecha.",
+          "reasonPlaceholder": "p. ej. estancia del propietario"
+        },
+        "timeOff": {
+          "chooseStaff": "Elegir una persona",
+          "startTime": "Empieza a las",
+          "endTime": "Termina a las",
+          "timesHint": "Deja ambas horas vacías para días completos.",
+          "reasonPlaceholder": "p. ej. vacaciones"
         }
       },
       "ops": {
@@ -2914,7 +2947,26 @@
         "transferTo": "A la sede",
         "transferUnits": "Unidades",
         "transferState": "Estado del traspaso",
-        "transferDraft": "Traspaso"
+        "transferDraft": "Traspaso",
+        "factTitle": "Título",
+        "factAnswer": "Respuesta",
+        "factSearchTerms": "Palabras de búsqueda en inglés",
+        "villaScope": "Alojamiento",
+        "resolvesQuestion": "Responde a la pregunta",
+        "factStatus": "Estado del dato",
+        "questionState": "Pregunta",
+        "blockVilla": "Alojamiento",
+        "firstNight": "Primera noche bloqueada",
+        "lastNight": "Última noche bloqueada",
+        "openAgain": "Vuelve a admitir entrada",
+        "nightsBlocked": "Noches",
+        "blockState": "Bloqueo",
+        "staffMember": "Persona del equipo",
+        "firstDay": "Primer día libre",
+        "lastDay": "Último día libre",
+        "hours": "Horario",
+        "appointmentsInWay": "Citas en conflicto",
+        "timeOffState": "Ausencia"
       },
       "values": {
         "none": "ninguno",
@@ -2958,7 +3010,14 @@
           "forApproval": "Un aprobador de stock",
           "awaitingApproval": "Pendiente de aprobación",
           "draftNotSent": "Borrador, sin enviar",
-          "cancelled": "Cancelado"
+          "cancelled": "Cancelado",
+          "allVillas": "Todas las villas",
+          "approved": "Se usa para responder",
+          "answered": "Respondida",
+          "reopened": "Abierta de nuevo",
+          "blocked": "Bloqueado",
+          "removed": "Quitado",
+          "allDay": "Todo el día"
         }
       },
       "badges": {
@@ -3128,7 +3187,18 @@
         "INVALID_STOCK_QUANTITY": "Introduce un número entero de unidades válido.",
         "DATE_IN_PAST": "Elige una fecha a partir de hoy.",
         "INVALID_TRANSFER_BRANCHES": "Elige dos sedes activas distintas.",
-        "INVALID_TRANSFER_ITEM": "Ese artículo no se puede traspasar. Elige otro."
+        "INVALID_TRANSFER_ITEM": "Ese artículo no se puede traspasar. Elige otro.",
+        "duplicate_fact": "Ya hay un dato con este título para ese ámbito. Cámbialo en la pantalla de datos del negocio.",
+        "too_many_facts": "Hay demasiados datos para buscar duplicados. Añádelo en la pantalla de datos del negocio.",
+        "villa_inactive": "Elige una villa activa.",
+        "question_closed": "Esa pregunta ya se respondió o se ignoró.",
+        "question_other_villa": "La pregunta es de otra villa. Guárdalo para esa villa o para todas.",
+        "dates_have_stay": "Esas noches coinciden con una reserva.",
+        "dates_have_block": "Esas noches coinciden con otro bloqueo.",
+        "dates_have_import": "Esas noches están ocupadas en un calendario conectado.",
+        "dates_unchecked": "Hay demasiados bloqueos para revisarlos aquí. Usa el calendario.",
+        "range_too_long": "Es más de un año. Revisa las fechas o elige un periodo más corto.",
+        "staff_has_appointments": "Primero reasigna o cancela las citas de ese tiempo."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -3213,6 +3283,12 @@
           "ask_ai_off": "El chat de IA está desactivado. Usa el menú Tareas.",
           "not_found": "Este chat ya no existe. Empieza uno nuevo."
         }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "Coincide con una reserva: noches del {from} al {to}.",
+        "dates_have_block": "Coincide con otro bloqueo: noches del {from} al {to}.",
+        "dates_have_import": "Ocupado en un calendario conectado: del {from} al {to}.",
+        "staff_has_appointments": "{count, plural, one {Hay # cita en conflicto. Reasígnala o cancélala primero.} other {Hay # citas en conflicto. Reasígnalas o cancélalas primero.}}"
       }
     }
   }

@@ -159,6 +159,6 @@ export function storedProposalIsCurrent(write: { name: string; resultJson: strin
 
 /** LLM/tool output is a presentation boundary; IDs, counts and timestamps retain their units. */
 export function humanToolResult(value: unknown): string {
-  const currencyFields = new Set(['price', 'pricePerNight', 'minimum', 'maximum', 'deposit', 'nightlyMinimum', 'nightlyMaximum', 'minimumTotal', 'maximumTotal', 'dueNow', 'nightlyRate', 'directPrice', 'totalDirect', 'totalOTA', 'listedTotal', 'discountPercent', 'discountAmount', 'directTotal', 'maxSavings', 'total', 'subtotal', 'discount', 'amount', 'saving', 'fee', 'owed', 'minEligibleSubtotal', 'eligibleSubtotal']);
+  const currencyFields = new Set(['price', 'pricePerNight', 'minimum', 'maximum', 'deposit', 'nightlyMinimum', 'nightlyMaximum', 'minimumTotal', 'maximumTotal', 'dueNow', 'nightlyRate', 'directPrice', 'totalDirect', 'totalOTA', 'listedTotal', 'discountPercent', 'discountAmount', 'directTotal', 'maxSavings', 'total', 'subtotal', 'discount', 'amount', 'saving', 'fee', 'owed', 'amountPaid', 'amountOwed', 'amountRefunded', 'minEligibleSubtotal', 'eligibleSubtotal']);
   return JSON.stringify(value, (key, item) => typeof item === 'number' && currencyFields.has(key) ? satangToBaht(item) : item);
 }

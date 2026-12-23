@@ -7,7 +7,7 @@ import {
 import { MAX_SKU_CLEAR } from '../../../shared/commerce/skuRepair';
 import { refuse } from '../../../shared/refuse';
 import { refuseChangedSince } from '../lifecycle';
-import { canRunTask, defineStaffTask, readOnlyCtx, writeOptions, type TaskReadCtx } from '../task';
+import { canRunTask, defineStaffTask, READ_FLAGS, readOnlyCtx, type TaskReadCtx, writeOptions } from '../task';
 import type { TaskExpect } from '../validators';
 import { count, previewRows, restoreRows, reverseRows, type Reviewed } from './clearDuplicateSkuRows';
 import { fromTaskUndo, toTaskUndo } from './clearDuplicateSkuUndo';
@@ -23,8 +23,6 @@ import { fromTaskUndo, toTaskUndo } from './clearDuplicateSkuUndo';
 
 const KIND = 'clear_duplicate_sku';
 const MAX_TEXT = 100;
-const READ_FLAGS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-
 function invalid(): never {
   refuse('invalid_args', `Choose the variant that keeps the SKU and 1 to ${MAX_SKU_CLEAR} other variants to clear.`);
 }

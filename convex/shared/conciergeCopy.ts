@@ -97,8 +97,9 @@ export function detectReplyLocale(text?: string) {
 }
 
 /**
- * LINE presentation helpers. Saved and coded answers are retired: every typed question and
- * every postback goes to the shared concierge (src/lib/chat/messaging-reply.ts). What remains
+ * LINE presentation helpers. Saved and coded answers are retired: every typed question goes to the
+ * shared concierge (convex/concierge/runTurn.ts). A tapped menu question may be answered from current
+ * villa records and Settings without the AI (./quickAnswers); every other postback is a concierge turn. What remains
  * here is policy-free presentation copy: the quick-reply menu, the follow greeting, and the
  * timeout/unknown fallbacks. Nothing here may state prices, discounts, cancellation, pickup or
  * other business policies; those come from current records through the concierge's tools.
@@ -414,47 +415,11 @@ function normalizeSiteUrl(siteUrl?: string) {
 
 
 
-type RealityGuardrailLocale =
-	| 'en'
-	| 'th'
-	| 'zh-CN'
-	| 'ja'
-	| 'ko'
-	| 'fr'
-	| 'de'
-	| 'es'
-	| 'ru'
-	| 'it'
-	| 'hi';
-
+/** Words that tell the guest's language where the script does not. Whether they ask if the resort is real is `realityQuestionLocale`. */
 const realityGuardrailPatterns: Array<{
-	locale: RealityGuardrailLocale;
+	locale: RealityLocale;
 	patterns: RegExp[];
 }> = [
-	{
-		locale: 'th',
-		patterns: [/(จริงไหม|มีอยู่จริง|ที่พักจริง|รีสอร์ตจริง|หลอกลวง|ปลอม)/u]
-	},
-	{
-		locale: 'zh-CN',
-		patterns: [/(真的|真实吗|是真的吗|真实存在|存在吗|骗局|诈骗|虚假|假的|假的吗)/u]
-	},
-	{
-		locale: 'ja',
-		patterns: [/(本当|実在|存在しますか|詐欺|偽物|本物|本当にある)/u, /(?:(?:この|その|あの)(?:リゾート|ホテル|宿)|auralis cove retreat)\s*(?:は|が)\s*ありますか/u]
-	},
-	{
-		locale: 'ko',
-		patterns: [/(진짜|실제|실존|존재|사기|가짜|정말 있는)/u, /(?:(?:이|그|저)\s*(?:리조트|숙소|호텔)|auralis cove retreat)\s*(?:가|이|은|는)\s*(?:정말\s*)?있나요/u]
-	},
-	{
-		locale: 'hi',
-		patterns: [/(असली|वास्तविक|सच में|मौजूद|धोखा|घोटाला|नकली|फर्जी)/u]
-	},
-	{
-		locale: 'ru',
-		patterns: [/(настоящ|реальн|существу|мошенничеств|скам|фейк|подделк|легитим)/u]
-	},
 	{
 		locale: 'fr',
 		patterns: [/\b(réel|réelle|vrai|vraie|existe|arnaque|faux|fausse|authentique|légitime)\b/u]
@@ -493,7 +458,7 @@ const realityGuardrailPatterns: Array<{
 	}
 ];
 
-const realityDisclosureByLocale: Record<RealityGuardrailLocale, (linkText: string) => string> = {
+const realityDisclosureByLocale: Record<RealityLocale, (linkText: string) => string> = {
 	en: (linkText) =>
 		`Auralis Cove Retreat is presented here as a demo/preview experience for booking and 360° villa tours, so I should not claim it is a real-world verified resort from this chat. I can still help you explore the demo villas, pricing, availability, and tour links${linkText}.`,
 	th: (linkText) =>
@@ -518,16 +483,11 @@ const realityDisclosureByLocale: Record<RealityGuardrailLocale, (linkText: strin
 		`Auralis Cove Retreat यहां booking और 360° villa tours के लिए demo/preview experience के रूप में दिखाया गया है, इसलिए मैं इस chat में यह दावा नहीं कर सकता कि यह real-world verified resort है। मैं फिर भी demo villas, pricing, availability और 360° tour links में मदद कर सकता हूं${linkText}.`
 };
 
-function isRealityQuestion(message: string): boolean {
- const normalized = message.normalize('NFKC').trim().toLocaleLowerCase();
- return !!normalized && realityGuardrailPatterns.some(candidate => candidate.patterns.some(pattern => pattern.test(normalized)));
-}
-
 /**
  * Live mode (W11 siteMode): the resort's own booking site, in the guest's language. It says whose site
  * this is and never claims anyone independently verified, rated or certified the resort.
  */
-const liveRealityByLocale: Record<RealityGuardrailLocale, (name: string, linkText: string) => string> = {
+const liveRealityByLocale: Record<RealityLocale, (name: string, linkText: string) => string> = {
 	en: (name, linkText) => `This is ${name}'s own booking site, so you book directly with the resort here. I can help with villas, prices, availability and the 360° tour${linkText}.`,
 	th: (name, linkText) => `นี่คือเว็บไซต์จองของ ${name} เอง คุณจองกับรีสอร์ตได้โดยตรงที่นี่ ผมช่วยเรื่องวิลล่า ราคา ห้องว่าง และทัวร์ 360° ได้ครับ${linkText}`,
 	'zh-CN': (name, linkText) => `这是 ${name} 自己的预订网站，您可以在这里直接向度假村预订。我可以帮您了解别墅、价格、可订情况和 360° 导览${linkText}。`,
@@ -546,8 +506,11 @@ const liveRealityByLocale: Record<RealityGuardrailLocale, (name: string, linkTex
  * `liveBusinessName` (live mode) the resort's own booking site. Null for other messages.
  */
 export function getResortRealityDisclosure(message: string, siteUrl?: string, liveBusinessName?: string) {
-	if (!isRealityQuestion(message)) return null;
- const locale = detectReplyLocale(message) ?? 'en';
+	const asked = realityQuestionLocale(message);
+	if (!asked) return null;
+	// Short questions ("Es un fraude?") can hold no other sign of their language.
+	const detected = detectReplyLocale(message) ?? 'en';
+	const locale = detected === 'en' && !/\b(?:is|are|the|this|that|you|your|do|does|it|can|what|how|real|fake|scam|legit)\b/iu.test(message) ? asked : detected;
 
 	const normalizedSiteUrl = normalizeSiteUrl(siteUrl);
 	const linkText = normalizedSiteUrl ? ` ${normalizedSiteUrl}` : '';
@@ -562,6 +525,8 @@ export function getUnknownFallbackResponse(message: string, locale?: string) {
 
 import type { EffectiveSettings } from './siteSettings';
 import { RESORT_TIME_ZONE } from './time';
+import { APPOINTMENT_HOLD_MS } from './serviceRange';
+import { realityQuestionLocale, type RealityLocale } from './guestIntent';
 
 export function replyLocale(message: string): 'en' | 'th' | 'ko' {
 	const locale = detectReplyLocale(message);
@@ -593,14 +558,15 @@ export function checkTimeReply(message: string, settings: EffectiveSettings, req
 
 export function capabilityReply(message: string) {
 	const locale = replyLocale(message);
-	if (/\breschedul|\bmove\b.{0,50}\b(?:booking|appointment|reservation)\b|เลื่อน(?:นัด|เวลา|วัน|จอง)|เปลี่ยน(?:วัน|เวลา).{0,30}(?:จอง|นัด)|예약.{0,30}변경|일정.{0,20}변경/iu.test(message)) {
+	const asksForRules = /\b(?:polic(?:y|ies)|rules?|terms|fees?)\b|นโยบาย|เงื่อนไข|ค่าธรรมเนียม|정책|규정|수수료/iu.test(message);
+	if (!asksForRules && /\breschedul|\bmove\b.{0,50}\b(?:booking|appointment|reservation)\b|เลื่อน(?:นัด|เวลา|วัน|จอง)|เปลี่ยน(?:วัน|เวลา).{0,30}(?:จอง|นัด)|예약.{0,30}변경|일정.{0,20}변경/iu.test(message)) {
 		return {
 			en: 'I cannot reschedule an existing booking in chat yet. Your existing booking has not been changed. Please contact the host to arrange the change.',
 			th: 'ตอนนี้ผมยังเลื่อนวันหรือเวลาของการจองเดิมในแชตไม่ได้ครับ การจองเดิมยังไม่ถูกเปลี่ยน กรุณาติดต่อเจ้าหน้าที่เพื่อจัดการเลื่อนนัดครับ',
 			ko: '현재 채팅에서는 기존 예약의 일정을 변경할 수 없습니다. 기존 예약은 변경되지 않았습니다. 변경은 담당자에게 문의해 주세요.'
 		}[locale];
 	}
-	if (/(?:write|generate|create|debug).{0,50}(?:python|javascript|script|code)|(?:python|javascript).{0,30}(?:script|code)|(?:เขียน|สร้าง|แก้).{0,20}(?:โค้ด|โปรแกรม|สคริปต์)|(?:코드|스크립트).{0,20}(?:작성|만들)/iu.test(message)) {
+	if (/(?:write|generate|create|debug).{0,50}(?:python|javascript|script|(?<!(?:coupon|promo|discount|door|gate|wi-?fi|access|entry) )code)|(?:python|javascript).{0,30}(?:script|code)|(?:เขียน|สร้าง|แก้).{0,20}(?:โค้ด|โปรแกรม|สคริปต์)|(?:코드|스크립트).{0,20}(?:작성|만들)/iu.test(message)) {
 		return {
 			en: 'I can help with villas, services, pricing, availability, bookings, and tours. Which of those would you like help with?',
 			th: 'ผมช่วยเรื่องวิลล่า บริการ ราคา วันว่าง การจอง และทัวร์ได้ครับ ต้องการให้ช่วยเรื่องไหนครับ?',
@@ -608,10 +574,6 @@ export function capabilityReply(message: string) {
 		}[locale];
 	}
 	return null;
-}
-
-export function isGuestConfirmation(message: string) {
-	return /^(?:(?:yes|yeah|yep|ok(?:ay)?)(?:[\s,]+(?:please|confirm(?: it| the booking)?|cancel it))?|confirm(?: it| the booking)?|please confirm|(?:ใช่|ยืนยัน|ตกลง)(?:\s*(?:ครับ|ค่ะ))?|(?:네|예|확인)(?:해 주세요|합니다)?)[\s.!]*$/iu.test(message.trim());
 }
 
 export function isCancellationPolicyQuestion(message: string) {
@@ -629,10 +591,6 @@ export function cancellationPolicyReply(message: string, settings: EffectiveSett
 		th: `สำหรับการจองใหม่: ${policy}\nการจองที่มีอยู่แล้วใช้เงื่อนไขที่บันทึกไว้ตอนจอง ให้ผมค้นหาการจองนั้นได้ครับ`,
 		ko: `새 예약 기준: ${policy}\n이미 하신 예약은 예약 당시 저장된 조건이 적용됩니다. 예약 조회를 요청해 주세요.`,
 	}[locale];
-}
-
-export function isCancellationRequest(message: string) {
-	return /cancel|ยกเลิก|취소/iu.test(message) && !/\b(?:no|not|don't|do not|never)\b|ไม่|취소하지|아니/iu.test(message);
 }
 
 export function toolFailureReply(message: string) {
@@ -682,7 +640,7 @@ function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' |
 		const answers = Array.isArray(item.bookedQuestions) ? item.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
 		const extras = booked
 			? [item.paymentUrl]
-			: [item.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), item.privateFollowUp];
+			: [...(isRangedService(item) ? rangedServiceTerms(item, locale) : []), item.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), item.privateFollowUp];
 		return [head, ...extras.filter((extra): extra is string => typeof extra === 'string' && Boolean(extra)).map(extra => `   ${extra}`)];
 	});
 	// With range-priced items the total covers only the fixed prices; say so rather than imply a grand total.
@@ -691,6 +649,35 @@ function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' |
 	if (typeof result.total === 'number') lines.push(`${totalLabel[locale]}: ${chatMoney(result.total, result.currency)}`);
 	if (typeof result.dueNow === 'number') lines.push(`${{ en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${chatMoney(result.dueNow, result.currency)}`);
 	return lines;
+}
+
+const isRangedService = (item: ServiceListItem) => item.pricingMode === 'range' && typeof item.minimum === 'number' && typeof item.maximum === 'number';
+const awaitsServiceDeposit = (item: ServiceListItem) => isRangedService(item) && item.status !== 'deposit_paid';
+
+/** A range-priced service keeps its time only while the deposit hold runs (APPOINTMENT_HOLD_MS). */
+function serviceHoldLine(locale: 'en' | 'th' | 'ko', link: boolean) {
+	const minutes = APPOINTMENT_HOLD_MS / 60_000;
+	return link
+		? { en: `Pay the deposit within ${minutes} minutes to keep this time:`, th: `กรุณาชำระมัดจำภายใน ${minutes} นาทีเพื่อรักษาเวลานี้ไว้ครับ:`, ko: `이 시간을 유지하려면 ${minutes}분 안에 보증금을 결제해 주세요:` }[locale]
+		: { en: `Pay the deposit within ${minutes} minutes to keep each time. The final price is set within the range shown.`, th: `กรุณาชำระมัดจำภายใน ${minutes} นาทีเพื่อรักษาเวลาไว้ครับ ราคาสุดท้ายจะอยู่ในช่วงที่แสดง`, ko: `시간을 유지하려면 ${minutes}분 안에 보증금을 결제해 주세요. 최종 요금은 표시된 범위 안에서 정해집니다.` }[locale];
+}
+
+/** What the final price depends on and the saved cancellation text, word for word from the tool result. */
+function rangedServiceTerms(result: ServiceListItem, locale: 'en' | 'th' | 'ko') {
+	const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+	const cancellation = text(result.cancellationPolicy);
+	return [text(result.conditions), cancellation && `${{ en: 'Cancellation policy', th: 'นโยบายการยกเลิก', ko: '취소 정책' }[locale]}: ${cancellation}`].filter(Boolean);
+}
+
+/** Range, deposit and terms of one range-priced service. */
+function rangedServiceLines(result: ServiceListItem, locale: 'en' | 'th' | 'ko', booked: boolean) {
+	const paid = booked && !awaitsServiceDeposit(result);
+	const deposit = result.dueNow ?? result.deposit;
+	return [
+		`${{ en: 'Price range', th: 'ช่วงราคา', ko: '요금 범위' }[locale]}: ${serviceListAmount(result)}`,
+		`${paid ? { en: 'Deposit received', th: 'ได้รับมัดจำแล้ว', ko: '보증금 결제 완료' }[locale] : { en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${chatMoney(paid ? result.deposit ?? deposit : deposit, result.currency)}`,
+		...rangedServiceTerms(result, locale),
+	];
 }
 
 /** Only committed tool results may supply transaction acknowledgements. */
@@ -702,8 +689,22 @@ export function committedReply(name: string, result: Record<string, unknown>, me
 		return `${title}\n${result.confirmationCode}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${chatMoney(result.total, result.currency)}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${typeof result.paymentUrl === 'string' ? result.paymentUrl : ''}`.trim();
 	}
 	if (name === 'confirm_service_booking' && Array.isArray(result.items) && result.items.length) {
-		const title = { en: 'Service bookings confirmed. Fixed-price services are paid at the resort.', th: 'ยืนยันการจองบริการทั้งหมดแล้วครับ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 모두 확정되었습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale];
-		return [title, ...serviceListLines(result, locale, true)].join('\n');
+		const awaiting = (result.items as ServiceListItem[]).some(awaitsServiceDeposit);
+		const title = awaiting
+			? { en: 'Service bookings created. Times with a deposit are held, not secured yet. Fixed-price services are paid at the resort.', th: 'สร้างการจองบริการแล้วครับ บริการที่ต้องมัดจำถูกกันเวลาไว้ แต่ยังไม่ยืนยันจนกว่าจะชำระมัดจำ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 생성되었습니다. 보증금이 필요한 시간은 임시로 보류 중이며 아직 확정되지 않았습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale]
+			: { en: 'Service bookings confirmed. Fixed-price services are paid at the resort.', th: 'ยืนยันการจองบริการทั้งหมดแล้วครับ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 모두 확정되었습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale];
+		return [title, ...serviceListLines(result, locale, true), ...(awaiting ? [serviceHoldLine(locale, false)] : [])].join('\n');
+	}
+	if (name === 'confirm_service_booking' && typeof result.confirmationCode === 'string' && isRangedService(result)) {
+		const awaiting = awaitsServiceDeposit(result);
+		const paymentUrl = awaiting && typeof result.paymentUrl === 'string' ? result.paymentUrl : null;
+		const title = awaiting
+			? { en: 'Your time is held, not secured yet: the deposit is due.', th: 'กันเวลาไว้ให้แล้วครับ แต่ยังไม่ยืนยันจนกว่าจะชำระมัดจำ', ko: '시간을 임시로 보류했습니다. 보증금을 결제해야 확정됩니다.' }[locale]
+			: { en: 'Service booking confirmed; deposit received.', th: 'ยืนยันการจองบริการแล้วครับ ได้รับมัดจำแล้ว', ko: '서비스 예약이 확정되었습니다. 보증금이 결제되었습니다.' }[locale];
+		return [title, result.confirmationCode, `${result.service} · ${result.date} ${result.time}`,
+			[serviceDurationLabel(result.durationMin, locale), result.staff].filter(part => typeof part === 'string' && part).join(' · '),
+			...rangedServiceLines(result, locale, true),
+			...(awaiting ? [paymentUrl ? `${serviceHoldLine(locale, true)}\n${paymentUrl}` : serviceHoldLine(locale, false)] : [])].filter(Boolean).join('\n');
 	}
 	if (name === 'confirm_service_booking' && typeof result.confirmationCode === 'string') {
 		const title = { en: 'Service booking confirmed. Payment is at the resort.', th: 'ยืนยันการจองบริการแล้วครับ ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 확정되었습니다. 리조트에서 결제해 주세요.' }[locale];
@@ -770,13 +771,26 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 		const answers = Array.isArray(result.bookedQuestions) ? result.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
 		const options = [result.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), result.privateFollowUp].filter(item => typeof item === 'string');
 		return [title, `${result.service} · ${result.date} ${result.time}`, `${serviceDurationLabel(result.durationMin, locale)} · ${result.staff}`,
-			chatMoney(result.price, result.currency), ...options, confirm].join('\n');
+			...(isRangedService(result)
+				? [...rangedServiceLines(result, locale, false), { en: `After you confirm, we hold this time for ${APPOINTMENT_HOLD_MS / 60_000} minutes while you pay the deposit online.`, th: `หลังยืนยัน เราจะกันเวลานี้ไว้ ${APPOINTMENT_HOLD_MS / 60_000} นาทีระหว่างรอชำระมัดจำออนไลน์ครับ`, ko: `확인 후 온라인으로 보증금을 결제하시는 동안 ${APPOINTMENT_HOLD_MS / 60_000}분간 이 시간을 보류합니다.` }[locale]]
+				: [chatMoney(result.price, result.currency)]), ...options, confirm].join('\n');
 	}
 	if (name === 'cancel_booking' && result.state === 'needs_confirmation') {
 		const title = { en: 'Cancel this booking? It has not been cancelled yet.', th: 'ต้องการยกเลิกการจองนี้ใช่ไหมครับ ตอนนี้ยังไม่ได้ยกเลิก', ko: '이 예약을 취소할까요? 아직 취소되지 않았습니다.' }[locale];
 		return `${title}\n${result.reference}\n${result.service ?? ''} ${result.date ?? result.checkIn ?? ''} ${result.time ?? result.checkOut ?? ''}\n${confirm}`;
 	}
 	return null;
+}
+
+/** What was paid, refunded and is still owed, when there is something to say. A cancelled booking owes nothing. */
+function bookingMoneyParts(row: Record<string, unknown>, locale: 'en' | 'th' | 'ko'): string[] {
+	const amount = (value: unknown, label: Record<'en' | 'th' | 'ko', string>) => typeof value === 'number' && value > 0 ? [`${label[locale]}: ${chatMoney(value, row.currency)}`] : [];
+	return [
+		...amount(row.amountPaid, { en: 'paid', th: 'ชำระแล้ว', ko: '결제 금액' }),
+		...amount(row.amountRefunded, { en: 'refunded', th: 'คืนเงินแล้ว', ko: '환불 금액' }),
+		...(row.status === 'cancelled' ? [] : amount(row.amountOwed, { en: 'still to pay', th: 'ยอดค้างชำระ', ko: '남은 금액' })),
+		...(row.priceNotFinal === true && row.status !== 'cancelled' ? [{ en: 'final price not set yet', th: 'ยังไม่ได้กำหนดราคาสุดท้าย', ko: '최종 금액 미정' }[locale]] : []),
+	];
 }
 
 /** Status words and references come directly from owned rows, never model prose. */
@@ -788,7 +802,7 @@ export function bookingStatusReply(result: Record<string, unknown>, message: str
 		: { en: 'No booking records were found for this guest.', th: 'ไม่พบรายการจองของผู้เข้าพักนี้ครับ', ko: '이 고객의 예약 내역이 없습니다.' }[replyLocale(message)];
 	const locale = replyLocale(message);
 	return [title, ...rows.map(row => [
-		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [chatMoney(row.total, row.currency)] : []), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
+		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [chatMoney(row.total, row.currency)] : []), ...bookingMoneyParts(row, locale), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
 		savedTermsLine(row.cancellationTerms, locale),
 	].filter(Boolean).join('\n'))].join('\n');
 }
@@ -821,11 +835,41 @@ const NEGATED_COMPLETION = new RegExp([
 
 const COMPLETION_REVERSAL = /\b(?:except|besides|other\s+than|apart\s+from|aside\s+from|save\s+for|false|untrue|incorrect|wrong|not\s+true)\b/iu;
 
-/** Detect positive completion assertions, preserving guidance and honest negatives. */
+/** The guest's own booking, or something "we" did: never read as "those dates are taken". */
+const OWN_TRANSACTION = /\b(?:your|yours|you['’](?:re|ve)|you\s+(?:are|have)|for\s+you|I|we|I['’]ve|we['’]ve|(?:booked|reserved)\s+instead|as\s+(?:you\s+)?(?:asked|requested|wanted|agreed|discussed)|all\s+set|congratulations|(?:good|great)\s+news)\b|คุณ|ท่าน(?!อื่น)|ลูกค้า(?=ของเรา)|ให้แล้ว|เรียบร้อย|สำเร็จ|ยืนยัน|ตามที่|ตามคำขอ|고객님|회원님|귀하|확정|성공|대로/iu;
+const TAKEN_EN = /\b(?:is|are|was|were|has|have|been|get|gets)\s+(?:(?:already|fully|completely|all|currently|unfortunately|been)\s+)*(?:booked|reserved)\b/iu;
+/** Next to "booked", so a "sorry" or "other dates" elsewhere in the reply cannot excuse a false "it's booked". */
+const TAKEN_CUE_EN = /\b(?:already|fully|completely)\s+(?:been\s+)?(?:booked|reserved)\b|\b(?:booked|reserved)\s+(?:up|out)\b|\b(?:unfortunately|sorry),?\s+(?!for\b|about\b|to\b)(?:(?!\b(?:so|as|since|because|therefore|now)\b)[^,:—–]){0,60}\b(?:booked|reserved)\b|\b(?:booked|reserved)(?:\s+(?:for|on|from)\s+[^,]{1,40})?,?\s+(?:so\s+)?(?:it\s+is|it['’]s|they\s+are|they['’]re)\s+(?:unavailable|not\s+available|no\s+longer\s+available)\b|\b(?:another|other)\s+guests?\s+(?:has|have)\b|\bsomeone\s+else\s+has\b/iu;
+const TAKEN_TH = /ถูกจอง(?:ไป|เต็ม|โดย)|มี(?:คน|ผู้|ลูกค้า|แขก)(?:อื่น)?(?:ท่านอื่น)?จอง|จองเต็ม/u;
+/** "ถูกจองแล้ว" alone could be meant as a confirmation; what follows ("แต่ Garden Suite ยังว่าง", "ไม่ว่าง") tells. */
+const TAKEN_TH_THEN_FREE = /ถูกจอง[^!?\n]{0,60}(?:แต่[^!?\n]{0,60}ว่าง|ไม่ว่าง)/u;
+const TAKEN_KO = /(?:이미|다른\s*(?:고객|손님)).{0,20}예약|예약\s*(?:이\s*)?(?:마감|꽉)/u;
+const TAKEN_CUE_KO = /다른\s*(?:고객|손님)|날짜|기간|시간대|불가|마감|꽉|어렵|없(?:습니다|어요|지만|으며)|빌라|스위트|villa|suite/iu;
+
+/** "Pool Villa is already booked for Oct 10–12" says a villa is taken; it claims nothing about the guest's booking. */
+function saysTaken(clause: string, content: string) {
+	const byOthers = /\b(?:booked|reserved)\s+by\s+(?:another|other|someone)\b/iu.test(clause);
+	if (OWN_TRANSACTION.test(clause) && !byOthers) return false;
+	if (TAKEN_EN.test(clause)) return byOthers || TAKEN_CUE_EN.test(clause);
+	return TAKEN_TH.test(clause) || (/ถูกจอง/u.test(clause) && TAKEN_TH_THEN_FREE.test(content)) || (TAKEN_KO.test(clause) && TAKEN_CUE_KO.test(clause));
+}
+
+const PAYMENT_CONDITION = String.raw`(?:once|as\s+soon\s+as|only\s+(?:when|after))\s+(?:(?:the|your|you|we|it|full|have|receive|has|is)\s+)*(?:deposit|payment|balance|pay|paid|reply|confirm)\b`;
+/**
+ * What will happen after a payment or a yes: "is confirmed once the deposit is paid", "once you pay, your booking is
+ * confirmed". Only the completion tied to the condition is excused, and never something "we" already did.
+ */
+const FUTURE_COMPLETION = new RegExp([
+	String.raw`\b(?:is|are|be|gets?)\s+(?:(?:only|then|fully)\s+)*(?:booked|confirmed|reserved)\s+${PAYMENT_CONDITION}`,
+	String.raw`^\W*(?:(?:so|then)\s+)?${PAYMENT_CONDITION}(?:\s+(?:is|has|been|paid|received|arrives?|it|the|your|deposit)\b)*\s*,?\s*(?:your|the)\s+(?:\w+\s+){1,3}(?:is|are)\s+(?:(?:then|fully|automatically)\s+)*(?:booked|confirmed|reserved)\b`,
+].join('|'), 'giu');
+
+/** Detect positive completion assertions about the guest's booking, preserving guidance, taken dates and honest negatives. */
 export function hasTransactionCompletionClaim(content: string) {
 	return content.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu).some(rawClause => {
 		// "No booking has been confirmed except yours" or "It is false that nothing was booked" reverse the negative: keep them whole.
-		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ');
+		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ').replace(FUTURE_COMPLETION, ' ');
+		if (saysTaken(clause, content)) return false;
 		if (/(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$|\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b|\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b|\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b/iu.test(clause)) return true;
 		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && /ยืนยัน.*แล้ว|จอง.*แล้ว|ยกเลิก.*แล้ว|예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)/iu.test(clause);
 	});

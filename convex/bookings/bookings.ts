@@ -9,7 +9,7 @@ import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
 import { writeBooking } from './private/money';
 import { bookingsByPhone } from './private/bookingPhone';
-import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource } from './private/bookingWrites';
+import { createBookingRecord, guestStayRefusal, loadProperty, quoteBookableStay, type BookingSource } from './private/bookingWrites';
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
@@ -26,7 +26,7 @@ import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
-import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
+import { guestAmountOwed, guestPayment, guestPayState, holdExpired } from './private/guestPay';
 import { activeCheck } from './private/transferCheck';
 import { stayCalendar } from './private/tripAccess';
 import { refuse } from '../shared/refuse';
@@ -353,6 +353,16 @@ async function prepareChatBookingRecord(ctx: MutationCtx, args: PrepareChatBooki
 	};
 }
 
+/** A ranged villa gets a booking link, not a proposal: refuse it for the same reasons a proposal would be. */
+export const checkChatRangedStay = internalQuery({
+	args: { propertySlug: v.string(), checkIn: v.string(), checkOut: v.string(), guests: v.number() },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		await quoteBookableStay(ctx, args);
+		return null;
+	}
+});
+
 export const prepareChatBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator),
 		sessionId: v.id('conversations'),
@@ -614,21 +624,30 @@ export const listChatGuestBookings = internalQuery({
 		const session = await loadChatSession(ctx, args.sessionId);
 		const bookings = await guestBookingsForSession(ctx, session);
 		return await Promise.all(
-			bookings.slice(0, 10).map(async (b) => ({
-				bookingId: b._id,
-				reference: bookingReference(b),
-				property: (await ctx.db.get(b.propertyId))?.name ?? 'Unknown villa',
-				checkIn: b.checkIn,
-				checkOut: b.checkOut,
-				guests: b.guests,
-				total: b.total,
-				currency: b.currency,
-				status: b.status,
-				paymentStatus: b.paymentStatus,
-				// The terms this stay keeps (W11), for answers about it; never today's policy.
-				cancellationTerms: stayTerms(b),
-				accessToken: b.paymentStatus === 'pending' && b.status === 'pending' ? b.accessToken : undefined
-			}))
+			bookings.slice(0, 10).map(async (b) => {
+				const property = await ctx.db.get(b.propertyId);
+				const money = stayMoney(b);
+				// A ranged stay has no total until staff set the final rate (as on My trip).
+				const priceNotFinal = Boolean(b.rangeOffer && !b.rangeFinal);
+				return {
+					bookingId: b._id,
+					reference: bookingReference(b),
+					property: property?.name ?? 'Unknown villa',
+					checkIn: b.checkIn,
+					checkOut: b.checkOut,
+					guests: b.guests,
+					...(priceNotFinal ? { priceNotFinal } : { total: b.total }),
+					amountPaid: money.net,
+					amountOwed: await guestAmountOwed(ctx, b, property, Date.now()),
+					...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
+					currency: b.currency,
+					status: b.status,
+					paymentStatus: b.paymentStatus,
+					// The terms this stay keeps (W11), for answers about it; never today's policy.
+					cancellationTerms: stayTerms(b),
+					accessToken: b.paymentStatus === 'pending' && b.status === 'pending' ? b.accessToken : undefined
+				};
+			})
 		);
 	}
 });

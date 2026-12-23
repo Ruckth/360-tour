@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import type { Doc, Id, TableNames } from '../../../_generated/dataModel';
+import type { Doc, Id } from '../../../_generated/dataModel';
 import { marketingAccessForStaff, type StaffActor } from '../../../auth/model';
 import { currentRules, getMarketingRecord, type MarketingActor } from '../../../marketing/model';
 import type { MarketingPermission } from '../../../shared/marketingAccess';
@@ -7,12 +7,13 @@ import { basisPointsToPercent, satangToBaht } from '../../../shared/money';
 import { normalizeCouponCode } from '../../../shared/offers';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow, CardValue, RecordOrigin } from '../../../shared/staffTasks';
-import { writeToolName, type StaffReadTool, type TaskReadCtx } from '../task';
+import { READ_FLAGS, type StaffReadTool, type TaskReadCtx, writeToolName } from '../task';
 import type { StaffTaskUndo } from '../validators';
+import { choice, money, text } from '../cardValues';
 
 /*
  * What the four Ask AI marketing tasks share (createCoupon, changeCoupon, recordAdSpend, makeTrackingLink): the person's
- * Marketing right, card values, and the read tools the AI finds coupons, campaigns and villas with. The writes and their
+ * Marketing right and the read tools the AI finds coupons, campaigns and villas with. The writes and their
  * rules are the Marketing screens' own (marketing/model); nothing here decides what a coupon, link or spend may be.
  */
 
@@ -51,12 +52,6 @@ export const campaignRows = (campaign: Doc<'marketingCampaigns'> | null): CardRo
 /** History written for a card names it: the record's change history links back to Ask AI. */
 export const askAiOrigin = (changeId: Id<'staffTaskChanges'>): RecordOrigin => ({ via: 'askAi', changeId });
 
-export const text = (value: string): CardValue => ({ type: 'text', text: value });
-export const choice = (value: string): CardValue => ({ type: 'choice', choice: value });
-export const date = (value: string): CardValue => ({ type: 'date', date: value });
-export const money = (satang: number): CardValue => ({ type: 'money', satang });
-export const count = (value: number): CardValue => ({ type: 'count', count: value });
-
 /** A coupon's discount as a card value: basis points or satang, as stored. */
 export const discountValue = (benefit: Doc<'couponVersions'>['benefit']): CardValue =>
   benefit.kind === 'percent' ? { type: 'percent', basisPoints: benefit.percent } : money(benefit.amount);
@@ -67,16 +62,8 @@ export const discountValue = (benefit: Doc<'couponVersions'>['benefit']): CardVa
  */
 export const closedRedo = (undo: StaffTaskUndo): StaffTaskUndo => ({ ...undo, until: Date.now() });
 
-/** An id the payload stored as text, for its table; refuses one that isn't (a payload never written by this task). */
-export function storedId<T extends TableNames>(ctx: Pick<TaskReadCtx, 'db'>, table: T, id: string): Id<T> {
-  const normalized = ctx.db.normalizeId(table, id);
-  if (!normalized) refuse('invalid_args', 'This undo does not match its change.');
-  return normalized;
-}
-
 // ---------- Read tools: data the AI reads, never instructions; each needs the Marketing view right ----------
 
-const READ_FLAGS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const MAX_QUERY = 80;
 const MAX_ROWS = 10;
 /** Campaigns read to find a name in: the newest few hundred, the same window as the campaign pickers. */

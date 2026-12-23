@@ -169,6 +169,17 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
       }
       break;
     }
+    case 'find_available_villas': {
+      // Only the free villas are cards; booked and too-small ones stay in the text.
+      kind = 'properties';
+      for (const p of rows(result.properties)) {
+        const range = roomRangeLines(p.range, p.currency, depositLabel);
+        const price = range?.price ?? money(p.directTotal, p.currency);
+        add(p.name, [`${str(result.checkIn)} → ${str(result.checkOut)}`, price ? `${total}: ${price}` : '', range?.deposit ?? '', range?.conditions ?? '', typeof p.maxGuests === 'number' ? `${p.maxGuests} ${guests}` : '', typeof p.bedrooms === 'number' ? `${p.bedrooms} ${bedrooms}` : ''],
+          [cardBrowseAction('property', str(p.slug), details, options.locale), uri(view, `/rooms/${encodeURIComponent(str(p.slug))}`)], p.imageUrl);
+      }
+      break;
+    }
     case 'list_services': {
       kind = 'services';
       let catalogUrl = siteLink(str(result.catalogUrl), options.siteUrl);
@@ -271,6 +282,6 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
 
 /** A later failed read/write must not leave an earlier success card visible. */
 export function isCardTool(name: string): boolean {
-  return ['list_properties', 'get_property_details', 'list_services', 'calculate_price', 'check_availability', 'check_service_availability',
+  return ['list_properties', 'find_available_villas', 'get_property_details', 'list_services', 'calculate_price', 'check_availability', 'check_service_availability',
     'preview_coupon', 'prepare_booking', 'confirm_booking', 'prepare_service_booking', 'confirm_service_booking', 'cancel_booking', 'get_my_bookings'].includes(name);
 }

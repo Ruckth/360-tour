@@ -1,6 +1,6 @@
 import { callbackRequestLabel } from '../shared/handoffCopy';
 import { initialInboxProjection, insertChannelEvent } from './inboxProjection';
-import { chatCreateSessionResult, chatTouchSessionResult, chatCloseSessionResult, chatCreateBrowserHandoffResult, chatClaimBrowserHandoffResult, chatIdentifyVisitorResult, chatGetSessionResult, chatGetMessagesResult } from './validators';
+import { chatCreateSessionResult, chatTouchSessionResult, chatCloseSessionResult, chatCreateBrowserHandoffResult, chatClaimBrowserHandoffResult, chatIdentifyVisitorResult, chatGetSessionResult, chatGetMessagesResult, suggestionKeyValidator } from './validators';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
@@ -403,7 +403,7 @@ export const getRecentMessages = internalQuery({
 export const sendMessage = guestMutation({
   args: {
     clientMessageId: v.string(), content: v.string(), locale: v.optional(v.string()), propertySlug: v.optional(v.string()),
-    actionHint: v.optional(chatActionValidator), marketing: v.optional(marketingCaptureValidator),
+    actionHint: v.optional(chatActionValidator), suggestion: v.optional(suggestionKeyValidator), marketing: v.optional(marketingCaptureValidator),
     serviceForMe: v.optional(v.object({ email: v.string(), linkedAt: v.number() })),
   },
   returns: v.object({ eventId: v.id('channelEvents'), userMessageId: v.id('messages'), duplicate: v.boolean() }),
@@ -426,7 +426,7 @@ export const sendMessage = guestMutation({
       : undefined;
     const eventId = await insertChannelEvent(ctx, {
       channel: 'web', eventKey, sessionId: args.sessionId, eventType: 'message', messageText: content, userMessageId,
-      locale: args.locale, propertySlug: args.propertySlug, actionHint: args.actionHint, serviceAttendee,
+      locale: args.locale, propertySlug: args.propertySlug, actionHint: args.actionHint, suggestion: args.suggestion, serviceAttendee,
       status: ctx.guestSession.aiPaused ? 'ignored' : 'received', attempts: 0, admittedAt: now, arrivedAt: now,
       processingStartedAt: now, nextAttemptAt: now, createdAt: now, updatedAt: now,
     });

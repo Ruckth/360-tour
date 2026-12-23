@@ -25,6 +25,8 @@ import { appointmentHoldExpiresAt, buildServiceRangeOffer, type ServiceRangeOffe
 import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
 import { refuse } from '../shared/refuse';
+import { appointmentMoney, guestDepositDue } from './private/appointmentFinance';
+import { appointmentTotalPrice } from '../shared/serviceAddOns';
 import { canonicalPhone } from '../shared/phone';
 
 type ReadCtx = QueryCtx | MutationCtx;
@@ -510,8 +512,16 @@ export const listChatGuestServiceBookings = internalQuery({
 				&& ((row.amountPaid === 0 && !row.rangeFinal && Date.now() < appointmentHoldExpiresAt(row))
 					|| (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
 			);
+			const money = appointmentMoney(row);
+			// A fixed-price visit is owed with its add-ons as sold; a ranged one is its deposit, then its balance.
+			const owed = money.owed > 0 && !row.rangeOffer ? appointmentTotalPrice(row) : money.owed;
 			return {
 				appointmentId: row._id,
+				amountPaid: money.net,
+				amountOwed: owed || await guestDepositDue(ctx, row, Date.now()),
+				...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
+				...(money.pendingFinalPrice ? { priceNotFinal: true } : {}),
+				currency: row.currency,
 				...(payable ? { accessToken: row.accessToken } : {}),
 				reference: row.confirmationCode, service: (await ctx.db.get(row.serviceId))?.name ?? 'Unknown service',
 				date: resortLocalParts(row.start).date, time: resortLocalParts(row.start).time, status: row.status,
