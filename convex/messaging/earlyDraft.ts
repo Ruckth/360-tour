@@ -8,7 +8,7 @@ import type { MutationCtx } from '../_generated/server';
 import { internalAction, internalMutation } from '../auth/model';
 import { thinkAhead, turnArgs } from '../concierge/model';
 import { maintenancePaused } from '../lib/maintenance';
-import { readEnv } from '../lib/env';
+import { flags } from '../lib/env';
 import { awaitingGuestYes, burstLocale, waitingBurst } from './burst';
 import { burstText } from './burstText';
 import { takeDraftBudget } from './chatAdmission';
@@ -18,15 +18,9 @@ import { nextEvent } from './pipeline';
 /** Older than this, a draft may quote facts that have since changed. */
 const MAX_DRAFT_AGE_MS = 30_000;
 
-/** The Convex env var `EARLY_DRAFT`: on unless it is `0`, `off` or `false`. Off too while nothing waits (`QUIET_MS=0`). */
-function earlyDraftOn() {
-  const raw = readEnv('EARLY_DRAFT')?.trim().toLowerCase();
-  return raw !== '0' && raw !== 'off' && raw !== 'false';
-}
-
 /** Called for a line that will wait: its draft starts at once. */
 export async function draftWhileWaiting(ctx: MutationCtx, eventId: Id<'channelEvents'>) {
-  if (earlyDraftOn()) await ctx.scheduler.runAfter(0, internal.messaging.earlyDraft.think, { eventId });
+  if (flags.earlyDraft()) await ctx.scheduler.runAfter(0, internal.messaging.earlyDraft.think, { eventId });
 }
 
 async function newestMessageId(ctx: MutationCtx, sessionId: Id<'conversations'>) {
@@ -38,7 +32,7 @@ export const begin = internalMutation({
   args: { eventId: v.id('channelEvents') },
   handler: async (ctx, { eventId }) => {
     const event = await ctx.db.get(eventId);
-    if (maintenancePaused() || !earlyDraftOn() || event?.status !== 'received' || !event.sessionId || event.draft) return null;
+    if (maintenancePaused() || !flags.earlyDraft() || event?.status !== 'received' || !event.sessionId || event.draft) return null;
     const session = await ctx.db.get(event.sessionId);
     if (!session || session.aiPaused || awaitingGuestYes(session)) return null;
     const head = await nextEvent(ctx, session._id);

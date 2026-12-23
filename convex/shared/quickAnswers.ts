@@ -11,7 +11,7 @@ import { satangToBaht } from './money';
  * Settings and the guest policy, the same facts the concierge reads, so it needs no AI. Never used for typed words,
  * and null whenever a fact is missing or only the concierge can say it well.
  */
-export type QuickAnswer = { text: string; outcome: 'answered' | 'awaiting_guest' };
+type QuickAnswer = { text: string; outcome: 'answered' | 'awaiting_guest' };
 type Villa = Pick<Doc<'properties'>, 'slug' | 'name' | 'maxGuests' | 'bedrooms' | 'amenities' | 'pricePerNight' | 'directDiscountPercent' | 'currency' | 'rangedPrice'>;
 type Settings = Pick<EffectiveSettings, 'whatsapp' | 'lineId' | 'lineUrl' | 'contactPhone' | 'contactEmail' | 'allInRates' | 'checkInTime' | 'checkOutTime' | 'cancellationPolicy' | 'bookingRules' | 'policyRevision'>;
 
@@ -140,6 +140,13 @@ function nightlyRate(villa: Villa) {
 }
 const startingPrice = (villa: Villa) => villa.rangedPrice?.minimum ?? calculateDirectQuote(villa, 1).directTotal;
 
+/**
+ * Questions with no fixed answer, so no records need reading: written policies and distances are quoted from Settings and
+ * approved facts, and amenities are saved in English, which the concierge translates for everyone else.
+ */
+export const needsConcierge = (question: StaticSuggestionKey, locale: string) =>
+  question === 'cancellation' || question === 'location' || (question === 'amenitiesIncluded' && locale !== 'en');
+
 export function quickAnswer(question: StaticSuggestionKey, input: {
   villas: Villa[]; settings: Settings; locale: string;
   /** The villa whose page the guest is on. */
@@ -149,7 +156,7 @@ export function quickAnswer(question: StaticSuggestionKey, input: {
 }): QuickAnswer | null {
   const { villas, settings, locale } = input;
   const copy = (COPY as Partial<Record<string, Copy>>)[locale];
-  if (!copy) return null;
+  if (!copy || needsConcierge(question, locale)) return null;
   const answered = (text: string): QuickAnswer => ({ text, outcome: 'answered' });
   const asks = (text: string): QuickAnswer => ({ text, outcome: 'awaiting_guest' });
   const here = villas.find(villa => villa.slug === input.propertySlug);
@@ -179,12 +186,10 @@ export function quickAnswer(question: StaticSuggestionKey, input: {
       return ways.length ? answered(lines(copy.contact, ...ways.map(([label, value]) => bullet(`${label}: ${value}`)))) : null;
     }
     case 'amenitiesIncluded': {
-      // Amenities are saved in English; the concierge translates them for everyone else.
-      if (locale !== 'en' || !villas.length) return null;
+      if (!villas.length) return null;
       const shared = here ? here.amenities : villas[0].amenities.filter(amenity => villas.every(villa => villa.amenities.includes(amenity)));
       return shared.length ? answered(`${here ? `${here.name} includes` : 'Every villa includes'}: ${shared.join(', ')}.`) : null;
     }
-    // Written policies and distances are quoted from Settings and approved facts, in the guest's language.
     case 'cancellation': case 'location': return null;
   }
 }

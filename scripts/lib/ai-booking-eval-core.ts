@@ -2,7 +2,8 @@
  * Pure parts of the guest AI eval (scripts/ai-booking-eval.ts): dates from today, the tool success check,
  * per question type timing and accuracy, and the before/after comparison.
  */
-import { DAY_MS, resortTodayIso } from "../../convex/shared/time.ts";
+import { addDays } from "../../convex/shared/dates.ts";
+import { resortTodayIso } from "../../convex/shared/time.ts";
 
 const WEEKDAYS = {
   en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
@@ -12,10 +13,6 @@ const MONTHS = {
   en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
   th: ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"],
 };
-
-export function addDays(iso: string, days: number): string {
-  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-}
 
 /** A stay with the words a guest would use for it, without a year. Both days are in one month. */
 export type EvalStay = { checkIn: string; checkOut: string; en: string; th: string; ko: string };

@@ -4,7 +4,7 @@ import { internalAction, internalMutation } from '../_generated/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
-import { generateConciergeReply, type GenerateConciergeReplyArgs } from '../concierge/model';
+import { createTurnId, generateConciergeReply, startTurnMetrics, type GenerateConciergeReplyArgs } from '../concierge/model';
 import { requireLocalBackend } from './localOnly';
 import { cancelStayRecord } from '../bookings/model';
 import { cancelAppointmentRecord } from '../services/model';
@@ -60,27 +60,6 @@ type EvalTurn = Awaited<ReturnType<typeof generateConciergeReply>> & {
   toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']>; ms: number; modelRequests: number;
 };
 
-/**
- * The reply's own time (without the CLI around it) and its AI rounds, read from the turn's one metrics
- * log line. The eval runs one turn at a time.
- */
-async function measureTurn<T>(turn: () => Promise<T>): Promise<{ result: T; ms: number; modelRequests: number }> {
-  const info = console.info;
-  let modelRequests = 0;
-  console.info = (...items: unknown[]) => {
-    const line = String(items[0]);
-    if (line.startsWith('{"event":"concierge_turn"')) modelRequests = (JSON.parse(line) as { modelRequests: number }).modelRequests;
-    info(...items);
-  };
-  const startedAt = Date.now();
-  try {
-    const result = await turn();
-    return { result, ms: Date.now() - startedAt, modelRequests };
-  } finally {
-    console.info = info;
-  }
-}
-
 /** Frees the dates and therapists an eval conversation took, so repeat runs and two versions start alike. */
 export const releaseSession = internalMutation({
   args: { sessionId: v.id('conversations') },
@@ -111,8 +90,11 @@ export const messagingTurn = internalAction({
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'user', content: args.userMessage });
 		const toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']> = [];
 		const channel = session.channel === 'web' ? 'whatsapp' : session.channel;
-		const { result, ms, modelRequests } = await measureTurn(() => generateConciergeReply(ctx, { ...args, channel, bookingFlow: true, toolTrace }, session));
+		const metrics = startTurnMetrics(createTurnId(), channel), startedAt = Date.now();
+		const result = await generateConciergeReply(ctx, { ...args, channel, bookingFlow: true, toolTrace, metrics }, session);
+		// The reply's own time, without the CLI around it.
+		const ms = Date.now() - startedAt;
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'assistant', content: result.response });
-		return { ...result, toolTrace, ms, modelRequests };
+		return { ...result, toolTrace, ms, modelRequests: metrics.modelRequests };
 	}
 });

@@ -12,7 +12,8 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import { couponReverse, lastDay, takeDownUndo } from './couponUndo';
-import { askAiOrigin, campaignRows, choice, COUPON_TOOLS, discountValue, findCampaignsTool, marketingActorFor, openCampaign, text } from './marketingParts';
+import { choice, text } from '../cardValues';
+import { askAiOrigin, campaignRows, COUPON_TOOLS, discountValue, findCampaignsTool, marketingActorFor, openCampaign } from './marketingParts';
 
 /**
  * Ask AI task: create a coupon with a code, a % or ฿ discount, what it applies to, an optional last booking day and an

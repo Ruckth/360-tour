@@ -6,7 +6,7 @@
 import { addDaysIso, isIsoDate, nightsBetween } from './dates';
 import { resortTodayIso } from './time';
 
-export type GuestStayDates = { checkIn: string; checkOut: string };
+type GuestStayDates = { checkIn: string; checkOut: string };
 
 const MAX_LOOKUP_NIGHTS = 60;
 
@@ -68,11 +68,11 @@ function valid(checkIn: string, checkOut: string, today: string): GuestStayDates
 	return { checkIn, checkOut };
 }
 
-type Reader = { pattern: RegExp; read: (match: RegExpExecArray) => [Day, Day] | null };
+type Reader<T> = { pattern: RegExp; read: (match: RegExpExecArray) => T };
 const re = (source: string) => new RegExp(source, 'iu');
 const day = (month: number, value: string, year?: string): Day => ({ month, day: Number(value), year: gregorianYear(year) });
 
-const RANGES: Reader[] = [
+const RANGES: Reader<[Day, Day] | null>[] = [
 	{ pattern: /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)[^\d]{1,20}?(\d{4})-(\d{2})-(\d{2})(?!\d)/u, read: m => [day(Number(m[2]), m[3], m[1]), day(Number(m[5]), m[6], m[4])] },
 	// 10 January – 12 January · 30 Dec to 2 Jan 2027
 	{ pattern: re(`${DAY}${OF}(${MONTH})${YEAR}${TO}${DAY}${OF}(${MONTH})${YEAR}`), read: m => [day(monthIndex(m[2]), m[1], m[3]), day(monthIndex(m[5]), m[4], m[6])] },
@@ -88,11 +88,11 @@ const RANGES: Reader[] = [
 	{ pattern: /(?<![\d/])(\d{1,2})\s*[-–—]\s*(\d{1,2})\/(\d{1,2})(?![\d/])/u, read: m => Number(m[2]) > 12 ? [day(Number(m[3]), m[1]), day(Number(m[3]), m[2])] : null },
 ];
 
-const ARRIVALS: Reader[] = [
-	{ pattern: /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/u, read: m => [day(Number(m[2]), m[3], m[1]), day(1, '1')] },
-	{ pattern: re(`${DAY}${OF}(${MONTH})${YEAR}`), read: m => [day(monthIndex(m[2]), m[1], m[3]), day(1, '1')] },
-	{ pattern: re(`(?<!\\p{L})(${MONTH})\\s*(?:the\\s+)?${DAY}${YEAR}`), read: m => [day(monthIndex(m[1]), m[2], m[3]), day(1, '1')] },
-	{ pattern: re(`${CJK_MONTH}${CJK_DAY}`), read: m => [day(Number(m[1]), m[2]), day(1, '1')] },
+const ARRIVALS: Reader<Day>[] = [
+	{ pattern: /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/u, read: m => day(Number(m[2]), m[3], m[1]) },
+	{ pattern: re(`${DAY}${OF}(${MONTH})${YEAR}`), read: m => day(monthIndex(m[2]), m[1], m[3]) },
+	{ pattern: re(`(?<!\\p{L})(${MONTH})\\s*(?:the\\s+)?${DAY}${YEAR}`), read: m => day(monthIndex(m[1]), m[2], m[3]) },
+	{ pattern: re(`${CJK_MONTH}${CJK_DAY}`), read: m => day(Number(m[1]), m[2]) },
 ];
 const RELATIVE: Array<[RegExp, number]> = [[/\btomorrow\b|พรุ่งนี้|내일|明天|明日/iu, 1], [/\b(?:today|tonight)\b|วันนี้|คืนนี้|오늘|今天|今日|今晚/iu, 0]];
 
@@ -101,6 +101,8 @@ const OTHER_DATE = re(`\\d{4}-\\d{2}-\\d{2}|(?<!\\d)\\d{1,2}(?:st|nd|rd|th)\\b|\
 
 export function guestStayDates(message: string, today = resortTodayIso()): GuestStayDates | null {
 	const text = message.normalize('NFC').replace(/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)).replace(FILLER, ' ').replace(LEAVING, ' to ').replace(/\s+/gu, ' ');
+	// Every reading below needs a number, and most messages have none.
+	if (!/\d/u.test(text)) return null;
 	for (const { pattern, read } of RANGES) {
 		const match = pattern.exec(text);
 		if (!match) continue;
@@ -116,8 +118,8 @@ export function guestStayDates(message: string, today = resortTodayIso()): Guest
 	for (const { pattern, read } of ARRIVALS) {
 		const match = pattern.exec(rest);
 		if (!match) continue;
-		const from = read(match)?.[0];
-		if (!from?.month || OTHER_DATE.test(rest.replace(match[0], ' '))) return null;
+		const from = read(match);
+		if (!from.month || OTHER_DATE.test(rest.replace(match[0], ' '))) return null;
 		const year = Number(today.slice(0, 4));
 		return until(iso(from.year ?? (iso(year, from) >= today ? year : year + 1), from));
 	}

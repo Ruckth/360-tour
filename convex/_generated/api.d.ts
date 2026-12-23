@@ -87,6 +87,7 @@ import type * as bookings_private_stayOverlap from "../bookings/private/stayOver
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
 import type * as bookings_private_stays from "../bookings/private/stays.js";
 import type * as bookings_private_stripeHostedEvents from "../bookings/private/stripeHostedEvents.js";
+import type * as bookings_private_takenNights from "../bookings/private/takenNights.js";
 import type * as bookings_private_transferCheck from "../bookings/private/transferCheck.js";
 import type * as bookings_private_tripAccess from "../bookings/private/tripAccess.js";
 import type * as bookings_private_tripDelivery from "../bookings/private/tripDelivery.js";
@@ -207,9 +208,11 @@ import type * as concierge_staffAssistantLoop from "../concierge/staffAssistantL
 import type * as concierge_staffAssistantPrompt from "../concierge/staffAssistantPrompt.js";
 import type * as concierge_staffAssistantTurn from "../concierge/staffAssistantTurn.js";
 import type * as concierge_staffDraft from "../concierge/staffDraft.js";
+import type * as concierge_staffTasks_cardValues from "../concierge/staffTasks/cardValues.js";
 import type * as concierge_staffTasks_catalog from "../concierge/staffTasks/catalog.js";
 import type * as concierge_staffTasks_chain from "../concierge/staffTasks/chain.js";
 import type * as concierge_staffTasks_changes from "../concierge/staffTasks/changes.js";
+import type * as concierge_staffTasks_createdRecord from "../concierge/staffTasks/createdRecord.js";
 import type * as concierge_staffTasks_engine from "../concierge/staffTasks/engine.js";
 import type * as concierge_staffTasks_lifecycle from "../concierge/staffTasks/lifecycle.js";
 import type * as concierge_staffTasks_limits from "../concierge/staffTasks/limits.js";
@@ -846,6 +849,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stayRange": typeof bookings_private_stayRange;
   "bookings/private/stays": typeof bookings_private_stays;
   "bookings/private/stripeHostedEvents": typeof bookings_private_stripeHostedEvents;
+  "bookings/private/takenNights": typeof bookings_private_takenNights;
   "bookings/private/transferCheck": typeof bookings_private_transferCheck;
   "bookings/private/tripAccess": typeof bookings_private_tripAccess;
   "bookings/private/tripDelivery": typeof bookings_private_tripDelivery;
@@ -966,9 +970,11 @@ declare const fullApi: ApiFromModules<{
   "concierge/staffAssistantPrompt": typeof concierge_staffAssistantPrompt;
   "concierge/staffAssistantTurn": typeof concierge_staffAssistantTurn;
   "concierge/staffDraft": typeof concierge_staffDraft;
+  "concierge/staffTasks/cardValues": typeof concierge_staffTasks_cardValues;
   "concierge/staffTasks/catalog": typeof concierge_staffTasks_catalog;
   "concierge/staffTasks/chain": typeof concierge_staffTasks_chain;
   "concierge/staffTasks/changes": typeof concierge_staffTasks_changes;
+  "concierge/staffTasks/createdRecord": typeof concierge_staffTasks_createdRecord;
   "concierge/staffTasks/engine": typeof concierge_staffTasks_engine;
   "concierge/staffTasks/lifecycle": typeof concierge_staffTasks_lifecycle;
   "concierge/staffTasks/limits": typeof concierge_staffTasks_limits;

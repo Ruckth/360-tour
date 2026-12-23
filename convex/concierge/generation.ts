@@ -38,6 +38,8 @@ export type GenerateConciergeReplyArgs = {
   turnId?: string;
   /** Collects each tool call of this turn (used by the booking eval). */
   toolTrace?: Array<{ name: string; args: Record<string, unknown>; result: string }>;
+  /** Collects this turn's timings and AI calls; started here when absent (used by the booking eval). */
+  metrics?: TurnMetrics;
   durableTurn?: Pick<DurableTool, 'eventId' | 'claimToken'>;
   /**
    * P1-4: every guest line a coalesced turn answers, joined oldest first. Guards and heuristics read it instead of
@@ -49,7 +51,7 @@ export type GenerateConciergeReplyArgs = {
 };
 
 /** An early draft gives up sooner than a turn: past this, answering normally is no slower. */
-export const DRAFT_DEADLINE_MS = 10_000;
+const DRAFT_DEADLINE_MS = 10_000;
 
 async function recordUnknownFallback(
   ctx: ActionCtx,
@@ -149,7 +151,9 @@ export function withReplyOutcome(reply: ConciergeReply): ConciergeReply {
  * draft waits with its event until the guest has stopped typing (messaging/earlyDraft).
  */
 export type ConciergeThought = {
-  content: string | null; failed: boolean; model: string;
+  content: string | null;
+  /** `tool_fallback` when the turn failed and `content` is the canned reply. */
+  model: string;
   outcome?: 'answered' | 'awaiting_guest';
   committedTool?: string;
   card?: ReplyCard;
@@ -159,6 +163,21 @@ export type ConciergeThought = {
 };
 
 type TurnTiming = { metrics: TurnMetrics; startedAt: number };
+
+/** One line on what the AI was given and what each call cost. Sizes, names and ids only, never guest text. */
+function logContext({ draft, calls, ...turn }: {
+  channel: string; draft: boolean; model: string; promptChars: number; latencyMs: number; tools: string[];
+  facts: Array<{ factId: string; revision: number }>; status: string; calls: LlmCallTrace[];
+}) {
+  console.info(JSON.stringify({
+    event: 'concierge_context', promptVersion: 3, ...turn, ...(draft ? { draft } : {}),
+    calls: calls.map(call => ({
+      model: call.model, serviceTier: call.serviceTier, latencyMs: call.latencyMs,
+      promptTokens: call.usage?.prompt_tokens, cachedTokens: call.usage?.prompt_tokens_details?.cached_tokens,
+      completionTokens: call.usage?.completion_tokens, cost: call.usage?.cost,
+    })),
+  }));
+}
 
 /** Loads the turn's context, looks up the clear facts and runs the AI. `draft`: reads only; null when it needs more than that. */
 async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: Doc<'conversations'>, { metrics, startedAt }: TurnTiming, draft: boolean): Promise<ConciergeThought | null> {
@@ -186,7 +205,7 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
   const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
   const staffReplyHours = staffReplyHoursFor(properties, session.propertySlug);
 
-  if (!apiKey) return draft ? null : { content: null, failed: false, model: 'unconfigured', evidence: [], staffReplyHours };
+  if (!apiKey) return draft ? null : { content: null, model: 'unconfigured', evidence: [], staffReplyHours };
 
   const selectedModel = complexity === 'simple' ? simpleModel : complexModel;
   let answerPropertySlug = args.propertySlug ?? session.propertySlug;
@@ -226,37 +245,14 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
       }
     }
   });
-  console.info(
-    JSON.stringify({
-      event: "concierge_context",
-      promptVersion: 3,
-      channel,
-      ...(draft ? { draft } : {}),
-      model: selectedModel,
-      promptChars: systemPrompt.length,
-      latencyMs: Date.now() - startedAt,
-      tools: toolsUsed,
-      facts: factRevisions,
-      status: response.failed
-        ? "failed"
-        : response.content?.includes("[[UNKNOWN]]") || !response.content?.trim()
-          ? "missing_context"
-          : "answered",
-      calls: calls.map((call) => ({
-        model: call.model,
-        serviceTier: call.serviceTier,
-        latencyMs: call.latencyMs,
-        promptTokens: call.usage?.prompt_tokens,
-        cachedTokens: call.usage?.prompt_tokens_details?.cached_tokens,
-        completionTokens: call.usage?.completion_tokens,
-        cost: call.usage?.cost,
-      })),
-    }),
-  );
+  logContext({
+    channel, draft, model: selectedModel, promptChars: systemPrompt.length, latencyMs: Date.now() - startedAt, tools: toolsUsed, facts: factRevisions,
+    status: response.failed ? 'failed' : response.content?.includes('[[UNKNOWN]]') || !response.content?.trim() ? 'missing_context' : 'answered', calls,
+  });
   // A failed draft is worth one real attempt.
   if (draft && response.failed) return null;
   return {
-    content: response.content, failed: response.failed, model: response.failed ? 'tool_fallback' : selectedModel,
+    content: response.content, model: response.failed ? 'tool_fallback' : selectedModel,
     ...(response.outcome ? { outcome: response.outcome } : {}), ...(response.committedTool ? { committedTool: response.committedTool } : {}),
     ...(card ? { card } : {}), evidence: frozen, ...(answerPropertySlug ? { answerPropertySlug } : {}), staffReplyHours,
   };
@@ -285,7 +281,7 @@ export async function generateConciergeReply(
   session: Doc<'conversations'>
 ): Promise<ConciergeReply> {
   const turnId = args.turnId ?? createTurnId();
-  const metrics: TurnMetrics = startTurnMetrics(turnId, args.channel ?? session.channel);
+  const metrics = args.metrics ?? startTurnMetrics(turnId, args.channel ?? session.channel);
   const turnStartedAt = Date.now();
   const emit = (outcome: string, model?: string) => {
     recordStage(metrics, 'total', Date.now() - turnStartedAt);
@@ -303,6 +299,7 @@ export async function generateConciergeReply(
   if (args.thought) await touchBookingFlow(ctx, args, (args.channel ?? session.channel) !== 'web');
   const thought = args.thought ?? (await think(ctx, args, session, { metrics, startedAt: turnStartedAt }, false))!;
   const { model: finalModel, evidence, card } = thought;
+  const failed = finalModel === 'tool_fallback';
 
   if (finalModel === 'unconfigured') {
     if (asksAboutCoupon(guestText)) {
@@ -331,16 +328,16 @@ export async function generateConciergeReply(
     emit('handoff', finalModel);
     return {response: recorded ? handoffAcceptedReply(args.locale ?? detectReplyLocale(guestText), current.handoffPromisedHours)
       : getUnknownFallbackResponse(guestText, args.locale), model: finalModel, outcome, evidence,
-      staffDraft: staffDraftFor(thought.failed ? undefined : thought.content, guestText, args.locale ?? replyLocale(guestText))};
+      staffDraft: staffDraftFor(failed ? undefined : thought.content, guestText, args.locale ?? replyLocale(guestText))};
   }
 
-  emit(thought.failed ? 'tool_fallback' : args.thought ? 'ai_drafted' : 'ai', finalModel);
+  emit(failed ? 'tool_fallback' : args.thought ? 'ai_drafted' : 'ai', finalModel);
   return {
     response: thought.content,
     model: finalModel,
     outcome,
     evidence,
-    ...(!thought.failed && card ? { card } : {}),
+    ...(!failed && card ? { card } : {}),
     // Lets a messaging adapter that already timed out see that a write committed.
     ...(thought.committedTool ? { committed: { tool: thought.committedTool } } : {})
   };

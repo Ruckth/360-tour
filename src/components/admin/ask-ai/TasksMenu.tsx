@@ -60,7 +60,7 @@ function TasksMenuContent({ tasks, editing, onPrepare, onClose }: {
       onClose();
     } catch (failure) {
       const refusal = refusalOf(failure);
-      setError(refusal ? reasonText(format, refusal.reasonKey, refusal.details) : t("errors.generic"));
+      setError(refusal ? reasonText(format, refusal) : t("errors.generic"));
       setSubmitting(false);
     }
   }

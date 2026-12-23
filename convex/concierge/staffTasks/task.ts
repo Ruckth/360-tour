@@ -59,6 +59,9 @@ export const writeOptions = (changeId: RunMeta['changeId']) => ({
   clientKey: `ask-ai:${changeId}`, origin: { via: 'askAi', changeId } satisfies RecordOrigin,
 });
 
+/** Every read tool's annotations: it never writes. */
+export const READ_FLAGS: TaskAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
 /** A read tool the AI may call to find records (PR3). Never writes, so it is always readOnlyHint: true. */
 export type StaffReadTool = {
   name: string; description: string; annotations: TaskAnnotations; toolParameters: ToolParameters;

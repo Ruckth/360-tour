@@ -1,9 +1,9 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
-import { Field, PickerSelect, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
+import { Field, PickerSelect, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 /**
@@ -23,15 +23,12 @@ export function TimeOffForm({ initial, onChange }: TaskFormProps) {
   const ids = { staff: useId(), first: useId(), last: useId(), start: useId(), end: useId(), reason: useId() };
   const staff = useQuery(api.services.admin.listStaff, {});
 
-  const request = requestText(staffId && first && (!last || last >= first) && reason.trim()
+  useReportRequest(staffId && first && (!last || last >= first) && reason.trim()
     ? {
       staff_id: staffId, first_day: first, reason: reason.trim(),
       ...(last ? { last_day: last } : {}), ...(startTime ? { start_time: startTime } : {}), ...(endTime ? { end_time: endTime } : {}),
     }
-    : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+    : null, onChange);
 
   return (
     <div className="grid gap-4">

@@ -4,10 +4,9 @@ import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, prop
 import { confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
 import { InvalidAiResponseError, type ChatMessage, type LlmResponse, type ToolDef } from './llm';
 import type { Lookup } from './lookups';
+import { isPlainRead, isWrite } from './tools/metadata';
 import { toolError } from './tools/validation';
 
-/** Reads with no side effects: neighbouring ones in a batch run together. Everything else keeps its turn. */
-const PARALLEL_READS = new Set(['check_availability', 'find_available_villas', 'calculate_price', 'get_property_details', 'list_properties', 'list_services', 'list_stay_add_ons', 'search_business_facts', 'preview_coupon', 'get_my_bookings']);
 const succeeded = (result: string) => { const value = JSON.parse(result) as { error?: unknown; ok?: unknown }; return !value.error && value.ok !== false; };
 
 type TurnOptions = {
@@ -40,7 +39,7 @@ function preparationTarget(name: string, args: unknown): string {
 }
 
 /** Bounded model/tool orchestration; writes stay sequential and are never retried here, neighbouring reads run together. */
-export async function runConciergeTurn(options: TurnOptions): Promise<{ content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string; stopped?: true }> {
+export async function runConciergeTurn(options: TurnOptions): Promise<{ content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string }> {
   const { messages, tools, message } = options;
   const allowed = new Set(tools.map(tool => tool.function.name));
   const prepared = new Set<string>();
@@ -90,7 +89,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
     for (let round = 0;response.tool_calls?.length && round < 3;round++) {
       if (response.finishReason === 'length') return { content: toolFailureReply(message), failed: true };
       if (response.tool_calls.length > 12) return { content: toolFailureReply(message), failed: true };
-      if (options.readsOnly && response.tool_calls.some(call => !PARALLEL_READS.has(call.function.name))) return { content: null, failed: true, stopped: true };
+      if (options.readsOnly && response.tool_calls.some(call => !isPlainRead(call.function.name))) return { content: null, failed: true };
       messages.push({ role: 'assistant', content: response.content, tool_calls: response.tool_calls, ...(response.responsesOutput ? { responsesOutput: response.responsesOutput } : {}) });
       // Preparations that failed in this round and were not corrected by a later call for the same target.
       // The model explains them; a later summary (e.g. a family list without one service) must not hide them.
@@ -102,7 +101,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       const started = new Map<number, Promise<{ result: string; ms: number }>>();
       const startReads = (from: number) => {
         const running = new Map<string, Promise<{ result: string; ms: number }>>();
-        for (let index = from; index < calls.length && PARALLEL_READS.has(calls[index].function.name); index++) {
+        for (let index = from; index < calls.length && isPlainRead(calls[index].function.name); index++) {
           const { name, arguments: text } = calls[index].function;
           // The loop refuses these itself, in order.
           if (started.has(index) || !allowed.has(name) || toolCount + index - from > 12) continue;
@@ -129,7 +128,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
           if (++toolCount > 12) throw new Error('Tool call budget exceeded');
           if (!allowed.has(name)) throw new Error(`Unknown function: ${name}`);
           if (Date.now() >= options.deadlineAt) throw new Error('AI turn deadline exceeded');
-          if (committed && /^(?:prepare|confirm|cancel)_/.test(name)) throw new Error('A transaction already completed in this turn');
+          if (committed && isWrite(name)) throw new Error('A transaction already completed in this turn');
           if (name.startsWith('prepare_')) {
             prepared.add(name);
             await options.invalidateProposal?.(name, invocationKey);
@@ -141,10 +140,10 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
             if (!confirmsBooking(message)) throw new Error('Ask the guest to explicitly confirm the current summary first.');
           }
           if (name === 'cancel_booking' && !confirmsCancellation(message) && !isCancellationRequest(message)) throw new Error('Ask the guest to confirm cancellation first.');
-          const writes = /^(?:prepare|confirm|cancel)_/.test(name);
+          const writes = isWrite(name);
           const key = JSON.stringify([name, args]);
           if (writes) reads.clear();
-          if (PARALLEL_READS.has(name) && !reads.has(key) && !started.has(position)) startReads(position);
+          if (isPlainRead(name) && !reads.has(key) && !started.has(position)) startReads(position);
           const run = started.get(position);
           if (!writes && reads.has(key)) result = reads.get(key)!;
           else if (run) ({ result, ms: readMs } = await run);
@@ -188,7 +187,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       if (status && !failedTool) return { content: status, failed: false, outcome: 'answered' };
       response = await request(tools);
     }
-    if (response.tool_calls?.some(call => /^(?:prepare|confirm|cancel)_/.test(call.function.name))) return { content: toolFailureReply(message), failed: true };
+    if (response.tool_calls?.some(call => isWrite(call.function.name))) return { content: toolFailureReply(message), failed: true };
     if (response.tool_calls?.length || !response.content?.trim()) {
       messages.push({ role: 'system', content: 'Tool budget ended. No remaining tool requests were executed. Explain verified results only; never claim an unexecuted or failed action succeeded.' });
       response = await request([]);

@@ -1,16 +1,17 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
+import { clipText } from '../../../shared/clipText';
 import { isRetiredPolicyFixture } from '../../../shared/retiredPolicyFacts';
 import { refuse } from '../../../shared/refuse';
-import type { CardRow } from '../../../shared/staffTasks';
+import { typedForm, type CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts } from '../../../shared/time';
 import { businessFactText, resolveReportWithFact, saveBusinessFact, setBusinessFactStatus } from '../../businessFacts';
 import { reopenUnknownQuestion } from '../../knowledge';
 import { scrubValue } from '../../metrics';
 import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask, readOnlyCtx, type StaffReadTool, type TaskReadCtx } from '../task';
+import { defineStaffTask, READ_FLAGS, readOnlyCtx, type StaffReadTool, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { choice, storedId, text } from './marketingParts';
+import { choice, storedId, text } from '../cardValues';
 
 /**
  * Ask AI task: teach guest chat a business fact. It saves an approved fact through the Business facts screen's own save,
@@ -35,7 +36,7 @@ const args = v.object({
 });
 type Args = typeof args.type;
 
-const titleKey = (title: string) => title.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const titleKey = (title: string) => typedForm(title).toLowerCase();
 
 async function factsOf(ctx: Pick<TaskReadCtx, 'db'>, status: 'approved' | 'draft') {
   const rows = await ctx.db.query('businessFacts').withIndex('by_status_and_updatedAt', q => q.eq('status', status)).order('desc').take(FACT_SCAN + 1);
@@ -126,8 +127,6 @@ async function reviewReverse(ctx: TaskReadCtx, undo: StaffTaskUndo) {
 
 // ---------- Read tools ----------
 
-const READ_FLAGS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-
 const listUnansweredQuestions: StaffReadTool = {
   name: 'list_unanswered_questions',
   description: 'Recent questions guest chat could not answer, newest first (up to 10, repeats of the same question counted together). Each: question_id, question, times_asked, last_asked, and villa_id and villa when it was asked about one villa. No guest names or contact details.',
@@ -148,7 +147,7 @@ const listUnansweredQuestions: StaffReadTool = {
     const questions = await Promise.all(listed.map(async ({ latest, times }) => {
       const villa = latest.propertyId ? await ctx.db.get(latest.propertyId) : null;
       return {
-        question_id: latest._id, question: scrubValue(latest.userQuestion).slice(0, 300), times_asked: times,
+        question_id: latest._id, question: clipText(scrubValue(latest.userQuestion), 300), times_asked: times,
         last_asked: resortLocalParts(latest.createdAt).date, ...(villa ? { villa_id: villa._id, villa: villa.name } : {}),
       };
     }));
@@ -166,7 +165,7 @@ const findFacts: StaffReadTool = {
   },
   async read(ctx, _actor, search) {
     const words = typeof search.query === 'string' ? titleKey(search.query.slice(0, 200)).split(' ').filter(Boolean) : [];
-    const [approved, drafts] = [await factsOf(ctx, 'approved'), await factsOf(ctx, 'draft')];
+    const [approved, drafts] = await Promise.all([factsOf(ctx, 'approved'), factsOf(ctx, 'draft')]);
     const found = [...approved.rows, ...drafts.rows].filter(fact => {
       const haystack = titleKey(`${fact.title} ${fact.body} ${fact.searchText}`);
       return words.every(word => haystack.includes(word));
@@ -174,7 +173,7 @@ const findFacts: StaffReadTool = {
     const villas = (await ctx.db.query('properties').take(VILLA_SCAN)).filter(villa => villa.status === 'active');
     const facts = await Promise.all(found.slice(0, LISTED).map(async fact => {
       const villa = fact.propertyId ? await ctx.db.get(fact.propertyId) : null;
-      return { title: fact.title, answer: fact.body.slice(0, 400), status: fact.status, ...(villa ? { villa: villa.name } : {}) };
+      return { title: fact.title, answer: clipText(fact.body, 400), status: fact.status, ...(villa ? { villa: villa.name } : {}) };
     }));
     return {
       facts, more: found.length > LISTED || approved.more || drafts.more,

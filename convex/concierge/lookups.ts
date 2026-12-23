@@ -82,9 +82,9 @@ export function planLookups(input: { message: string; history: HistoryLine[]; pr
   const earlier = last?.role === 'user' && message.includes(last.content) ? input.history.slice(0, -1) : input.history;
   const named = namedVillas(message, properties);
   const aboutService = SERVICE.test(message);
-  const aboutStay = AVAILABLE.test(message) || PRICE.test(message) || named.length > 0;
+  const priced = PRICE.test(message);
   if (aboutService && !named.length) {
-    return SERVICES_IN_GENERAL.test(message) && !PRICE.test(message) ? [{ name: 'list_services', args: {} }] : [];
+    return SERVICES_IN_GENERAL.test(message) && !priced ? [{ name: 'list_services', args: {} }] : [];
   }
 
   let dates = guestStayDates(message, today);
@@ -95,7 +95,7 @@ export function planLookups(input: { message: string; history: HistoryLine[]; pr
     }
   }
   if (dates) {
-    if (aboutService && !AVAILABLE.test(message) && !PRICE.test(message)) return [];
+    if (aboutService && !AVAILABLE.test(message) && !priced) return [];
     // "Book Pool Villa 10–12 January for 2" goes straight to prepare_booking, which checks the dates itself.
     if (isMessaging && BOOK.test(message) && !ASKS.test(message)) return [];
     const stay = dates;
@@ -107,8 +107,7 @@ export function planLookups(input: { message: string; history: HistoryLine[]; pr
   }
 
   if (named.length > 1) return [];
-  const priced = PRICE.test(message);
-  const villa = named[0] ?? (priced && aboutStay && !VILLAS_IN_GENERAL.test(message) ? referencedVilla(earlier, properties, input.pageSlug) : undefined);
+  const villa = named[0] ?? (priced && !VILLAS_IN_GENERAL.test(message) ? referencedVilla(earlier, properties, input.pageSlug) : undefined);
   if (villa) {
     if (aboutService || (BOOK.test(message) && !ASKS.test(message))) return [];
     const nights = priced ? Number(NIGHTS_ONLY.exec(message)?.[1] ?? 0) : 0;

@@ -7,7 +7,8 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import type { TaskExpect } from '../validators';
 import { bookToUndo, couponReverse, lastDay, statusUndo } from './couponUndo';
-import { askAiOrigin, choice, COUPON_TOOLS, findCouponsTool, marketingActorFor, text } from './marketingParts';
+import { choice, text } from '../cardValues';
+import { askAiOrigin, COUPON_TOOLS, findCouponsTool, marketingActorFor } from './marketingParts';
 
 /**
  * Ask AI task: pause, resume, extend (7 or 30 days) or end today one coupon: the Coupons list's quick actions, through

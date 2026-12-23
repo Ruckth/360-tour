@@ -5,7 +5,7 @@ import { countWaitingEmail, emailInboundEnabled, resumeWaitingEmailBatch } from 
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { failRunning, finishRunning, recordProgress, runningStep } from '../lifecycle';
-import { defineStaffTask, type StaffReadTool } from '../task';
+import { defineStaffTask, READ_FLAGS, type StaffReadTool } from '../task';
 
 /**
  * Pilot task: restart inbound emails left waiting while inbound email was off or maintenance was on.
@@ -29,7 +29,7 @@ const READY = { inboundOn: true, maintenanceOn: false };
 const checkWaitingEmail: StaffReadTool = {
   name: 'check_waiting_email',
   description: 'How many inbound emails are waiting to be processed, why, and how long the oldest has waited. It gives counts only, never addresses or email content.',
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: READ_FLAGS,
   args: v.object({}),
   toolParameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   async read(ctx) {

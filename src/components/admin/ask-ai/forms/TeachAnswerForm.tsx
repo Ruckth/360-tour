@@ -1,10 +1,11 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { useEffect, useId, useMemo, useState } from "react";
+import { clipText } from "convex/shared/clipText";
+import { useId, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
-import { Field, PickerSelect, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
+import { Field, PickerSelect, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 /** The longest a question reads in the picker; the card shows it whole. */
@@ -33,21 +34,18 @@ export function TeachAnswerForm({ initial, onChange }: TaskFormProps) {
     .filter((question) => !villaId || question.propertyId === villaId)
     .map((question) => ({
       value: question._id as string,
-      label: question.userQuestion.length > QUESTION_LABEL ? `${question.userQuestion.slice(0, QUESTION_LABEL)}…` : question.userQuestion,
+      label: question.userQuestion.length > QUESTION_LABEL ? `${clipText(question.userQuestion, QUESTION_LABEL)}…` : question.userQuestion,
     }));
   const question = questions?.some((option) => option.value === questionId) ? questionId : "";
   // An Edit keeps its question while the list is still loading.
   const chosen = questions === undefined ? questionId : question;
 
-  const request = requestText(title.trim() && answer.trim() && terms.trim()
+  useReportRequest(title.trim() && answer.trim() && terms.trim()
     ? {
       title: title.trim(), answer: answer.trim(), search_terms: terms.trim(),
       ...(villaId ? { villa_id: villaId } : {}), ...(chosen ? { question_id: chosen } : {}),
     }
-    : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+    : null, onChange);
 
   return (
     <div className="grid gap-4">

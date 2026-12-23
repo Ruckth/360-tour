@@ -1,9 +1,9 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
-import { Field, PickerSelect, initialArgs, requestText, stringArg } from "./marketing-fields";
+import { Field, PickerSelect, initialArgs, stringArg, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 /**
@@ -20,12 +20,9 @@ export function BlockDatesForm({ initial, onChange }: TaskFormProps) {
   const ids = { villa: useId(), first: useId(), last: useId(), reason: useId() };
   const villas = useQuery(api.marketing.queries.catalog, {});
 
-  const request = requestText(villaId && first && last && last >= first && reason.trim()
+  useReportRequest(villaId && first && last && last >= first && reason.trim()
     ? { villa_id: villaId, first_night: first, last_night: last, reason: reason.trim() }
-    : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+    : null, onChange);
 
   return (
     <div className="grid gap-4">

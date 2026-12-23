@@ -6,7 +6,7 @@ import {
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../../shared/time';
-import { defineStaffTask, writeOptions, type StaffReadTool, type TaskPreview, type TaskReadCtx } from '../task';
+import { defineStaffTask, READ_FLAGS, type StaffReadTool, type TaskPreview, type TaskReadCtx, writeOptions } from '../task';
 import type { StaffTaskUndo } from '../validators';
 
 /**
@@ -92,7 +92,7 @@ function costUndo(undo: StaffTaskUndo): CostUndo {
 const checkCostMethod: StaffReadTool = {
   name: 'check_cost_method',
   description: "Which stock cost method the company uses now (fifo, or average = weighted average), since which day, and any change waiting to start with its start date. Days are resort time.",
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: READ_FLAGS,
   args: v.object({}),
   toolParameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   async read(ctx) {

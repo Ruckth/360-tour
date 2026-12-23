@@ -6,7 +6,7 @@ import type { StaticSuggestionKey } from '../shared/chatSuggestions';
 import { parseLineIntentFromPostback } from '../shared/conciergeCopy';
 import { eventReplyLocale } from '../shared/conciergeLocale';
 import { propertyMediaHost } from '../shared/imageUrls';
-import { quickAnswer } from '../shared/quickAnswers';
+import { needsConcierge, quickAnswer } from '../shared/quickAnswers';
 import { replyCardFromTool } from '../shared/replyCards';
 import { createTurnId, emitConciergeTurnLog, recordStage, startTurnMetrics } from './metrics';
 import type { ConciergeReply } from './generation';
@@ -18,12 +18,12 @@ const MENU_QUESTIONS: Partial<Record<string, StaticSuggestionKey>> = { availabil
 /** A question the guest tapped, answered from current records without the AI; null when the concierge should answer. */
 export async function tappedAnswer(ctx: Pick<ActionCtx, 'runQuery'>, event: Doc<'channelEvents'>): Promise<ConciergeReply | null> {
   const question = event.suggestion ?? MENU_QUESTIONS[parseLineIntentFromPostback(event.postbackData) ?? ''];
-  if (!question) return null;
+  const locale = eventReplyLocale(event) ?? 'en';
+  if (!question || needsConcierge(question, locale)) return null;
   const metrics = startTurnMetrics(event.eventKey || createTurnId(), event.channel), startedAt = Date.now();
   const [villas, settings] = await Promise.all([ctx.runQuery(api.catalog.properties.list, {}), ctx.runQuery(internal.settings.settings.effective, {})]);
   const onSite = event.channel === 'web';
   const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
-  const locale = eventReplyLocale(event) ?? 'en';
   const answer = quickAnswer(question, { villas, settings, locale, propertySlug: event.propertySlug, ...(onSite ? {} : { siteUrl }) });
   if (!answer) return null;
   // Chat apps show the same villa cards the concierge's own price answer brings.

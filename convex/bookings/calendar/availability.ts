@@ -207,12 +207,10 @@ export const freeStays = internalQuery({
 	handler: async (ctx, args) => {
 		assertStayDates(args.checkIn, args.checkOut);
 		if (args.propertyIds.length > MAX_PROPERTY_IDS) refuse('refused', `Ask for at most ${MAX_PROPERTY_IDS} villas`);
-		const free: Id<'properties'>[] = [];
-		for (const propertyId of new Set(args.propertyIds)) {
+		const checked = await Promise.all([...new Set(args.propertyIds)].map(async propertyId => {
 			const property = await ctx.db.get(propertyId);
-			if (property?.status !== 'active') continue;
-			if (await stayIsFree(ctx, propertyId, args.checkIn, args.checkOut)) free.push(propertyId);
-		}
-		return free;
+			return property?.status === 'active' && await stayIsFree(ctx, propertyId, args.checkIn, args.checkOut) ? propertyId : null;
+		}));
+		return checked.filter(propertyId => propertyId !== null);
 	}
 });

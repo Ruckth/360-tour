@@ -47,8 +47,9 @@ export async function consumeChatAdmission(ctx: MutationCtx, sessionId: Id<'conv
  * the replies': a chat that keeps typing can at most double the AI calls its limits allow. No room means no draft.
  */
 export async function takeDraftBudget(ctx: MutationCtx, sessionId: Id<'conversations'>) {
-  if (!await chatAdmissionOpen(ctx, sessionId)) return false;
-  for (const budget of await admissionBudgets(ctx, sessionId)) {
+  const budgets = await admissionBudgets(ctx, sessionId);
+  if (!await haveRoom(ctx, budgets)) return false;
+  for (const budget of budgets) {
     if (!(await chatLimiter.limit(ctx, `draft-${budget.name}`, { key: budget.key, config: budget.config })).ok) return false;
   }
   return true;
@@ -56,7 +57,11 @@ export async function takeDraftBudget(ctx: MutationCtx, sessionId: Id<'conversat
 
 /** Whether a reply would be admitted now, without spending anything. */
 export async function chatAdmissionOpen(ctx: QueryCtx, sessionId: Id<'conversations'>) {
-  for (const budget of await admissionBudgets(ctx, sessionId)) {
+  return await haveRoom(ctx, await admissionBudgets(ctx, sessionId));
+}
+
+async function haveRoom(ctx: QueryCtx, budgets: Awaited<ReturnType<typeof admissionBudgets>>) {
+  for (const budget of budgets) {
     if (!(await chatLimiter.check(ctx, budget.name, { key: budget.key, config: budget.config })).ok) return false;
   }
   return true;

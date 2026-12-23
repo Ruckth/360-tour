@@ -10,9 +10,8 @@ import type { CardRow } from '../../../shared/staffTasks';
 import { refuseChangedSince, UNDO_REFUSAL_MESSAGES } from '../lifecycle';
 import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import {
-  askAiOrigin, campaignRows, choice, closedRedo, findCampaignsTool, findCouponsTool, findLinksTool, findVillasTool, marketingActorFor, openCampaign, storedId, text,
-} from './marketingParts';
+import { choice, storedId, text } from '../cardValues';
+import { askAiOrigin, campaignRows, closedRedo, findCampaignsTool, findCouponsTool, findLinksTool, findVillasTool, marketingActorFor, openCampaign } from './marketingParts';
 
 /**
  * Ask AI task: make a tracking link for an existing campaign that opens the booking page, a villa page or the spa menu,

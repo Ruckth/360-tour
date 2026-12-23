@@ -1,17 +1,16 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import {
-  assertStayDates, assertStayFree, blockReason, blocksNewBookings, createDateBlock, dateBlockSnapshot, deleteDateBlock,
-  findBlockingNight, findOverlappingBookings, scanOverlappingDateBlocks,
+  assertStayDates, assertStayFree, blockReason, createDateBlock, dateBlockSnapshot, deleteDateBlock, firstTakenNights, takenNights,
 } from '../../../bookings/model';
 import { addDays, isIsoDate, nightsBetween } from '../../../shared/dates';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
-import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask, readOnlyCtx, type StaffReadTool, type TaskReadCtx } from '../task';
-import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { choice, count, date, storedId, text } from './marketingParts';
+import { createdRecord } from '../createdRecord';
+import { defineStaffTask, READ_FLAGS, type StaffReadTool, type TaskReadCtx } from '../task';
+import type { TaskExpect } from '../validators';
+import { choice, count, date, storedId, text } from '../cardValues';
 
 /**
  * Ask AI task: block one villa's dates, as the calendar's "Block dates" does. The owner gives the first and the last
@@ -43,24 +42,22 @@ function toBlock(request: typeof args.type): Block {
   return { propertyId: request.villa_id, start: request.first_night, end, reason: blockReason(request.reason) };
 }
 
+const TAKEN = {
+  stay: ['dates_have_stay', 'a booked stay'],
+  hold: ['dates_have_stay', 'a held stay'],
+  block: ['dates_have_block', 'another date block'],
+  night: ['dates_have_block', 'a blocked night'],
+  import: ['dates_have_import', 'a night imported from a calendar feed'],
+} as const;
+
 /** Refuses a range with a night already taken, naming what has it and which nights; never a guest. */
 async function requireFreeNights(ctx: TaskReadCtx, { propertyId, start, end }: Block) {
-  const taken = (code: string, what: string, from: string, checkout: string): never => {
-    const to = addDays(checkout, -1);
-    refuse(code, `Those dates overlap ${what} (nights ${from} to ${to}). Pick other nights.`, { from, to });
-  };
-  const stay = (await findOverlappingBookings(ctx, propertyId, start, end)).find(blocksNewBookings);
-  if (stay) taken('dates_have_stay', 'a booked stay', stay.checkIn, stay.checkOut);
-  const { blocks, complete } = await scanOverlappingDateBlocks(ctx, propertyId, start, end);
-  if (blocks[0]) taken('dates_have_block', 'another date block', blocks[0].start, blocks[0].end);
-  if (!complete) refuse('dates_unchecked', 'There are too many blocks to check these dates safely. Use the calendar.');
-  const night = await findBlockingNight(ctx, propertyId, start, end);
-  if (night) {
-    if (night.bookingId) {
-      const held = await ctx.db.get(night.bookingId);
-      taken('dates_have_stay', 'a held stay', held?.checkIn ?? night.date, held?.checkOut ?? addDays(night.date, 1));
-    }
-    taken(night.icalSourceId ? 'dates_have_import' : 'dates_have_block', night.icalSourceId ? 'a night imported from a calendar feed' : 'a blocked night', night.date, addDays(night.date, 1));
+  const taken = await firstTakenNights(ctx, propertyId, start, end);
+  if (taken === 'unchecked') refuse('dates_unchecked', 'There are too many blocks to check these dates safely. Use the calendar.');
+  if (taken) {
+    const [code, what] = TAKEN[taken.kind];
+    const nights = { from: taken.from, to: addDays(taken.checkout, -1) };
+    refuse(code, `Those dates overlap ${what} (nights ${nights.from} to ${nights.to}). Pick other nights.`, nights);
   }
   // The calendar's own rule has the last word.
   await assertStayFree(ctx, propertyId, start, end);
@@ -78,7 +75,7 @@ async function review(ctx: TaskReadCtx, block: Block) {
   return villa;
 }
 
-const blockRows = (villa: Doc<'properties'> | null, block: Block): CardRow[] => [
+const blockRows = (villa: Doc<'properties'> | null, block: Block): [CardRow, ...CardRow[]] => [
   { label: 'blockVilla', value: villa ? text(villa.name) : choice('none') },
   { label: 'firstNight', value: date(block.start) },
   { label: 'lastNight', value: date(addDays(block.end, -1)) },
@@ -89,38 +86,27 @@ const blockRows = (villa: Doc<'properties'> | null, block: Block): CardRow[] => 
 
 const expectOf = (block: Block): TaskExpect => ({ villa: block.propertyId, start: block.start, end: block.end });
 
-/** `remove` takes the named block off (the undo); `add` puts the same nights back (the redo). */
-type Step = { action: 'remove' | 'add'; id: string; createdAt: number; block: Block };
-
-const blockUndo = ({ action, id, createdAt, block }: Step): StaffTaskUndo =>
-  ({ type: 'fields', targets: [{ table: 'dateBlocks', id, revisionAfter: createdAt, before: { action, ...block } }] });
-
-function readStep(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): Step {
-  const target = undo.type === 'fields' && undo.targets.length === 1 ? undo.targets[0] : undefined;
-  const { action, propertyId, start, end, reason } = target?.before ?? {};
-  if (target?.table !== 'dateBlocks' || (action !== 'remove' && action !== 'add') || typeof propertyId !== 'string'
-    || typeof start !== 'string' || typeof end !== 'string' || typeof reason !== 'string') {
-    refuse('invalid_args', 'This undo does not match its change.');
-  }
-  return { action, id: target.id, createdAt: target.revisionAfter, block: { propertyId: storedId(ctx, 'properties', propertyId), start, end, reason } };
-}
-
-/** The block as it is now: for a removal it must be exactly what the change made. */
-async function reviewReverse(ctx: TaskReadCtx, undo: StaffTaskUndo) {
-  const step = readStep(ctx, undo);
-  if (step.action === 'add') return { step, villa: await review(ctx, step.block), current: null };
-  const current = await ctx.db.get(storedId(ctx, 'dateBlocks', step.id));
-  const now = current && dateBlockSnapshot(current);
-  if (!current || !now || Object.entries(step.block).some(([key, value]) => now[key as keyof Block] !== value)) refuseChangedSince();
-  return { step, villa: await ctx.db.get(step.block.propertyId), current };
-}
+const dateBlock = createdRecord({
+  table: 'dateBlocks',
+  parse: (ctx, { propertyId, start, end, reason }): Block | null =>
+    typeof propertyId === 'string' && typeof start === 'string' && typeof end === 'string' && typeof reason === 'string'
+      ? { propertyId: storedId(ctx, 'properties', propertyId), start, end, reason } : null,
+  snapshot: dateBlockSnapshot,
+  review,
+  subject: (ctx, block) => ctx.db.get(block.propertyId),
+  create: (ctx, email, _villa, block) => createDateBlock(ctx, email, block),
+  remove: deleteDateBlock,
+  rows: blockRows,
+  state: { label: 'blockState', made: 'blocked' },
+  expect: expectOf,
+});
 
 // ---------- Read tool ----------
 
 const villaCalendar: StaffReadTool = {
   name: 'find_villa_calendar',
   description: `The villas with their villa_id, and what already takes nights in a date range: booked stays, date blocks and nights imported from other calendars. No guest names or contacts. Each entry has first_night and last_night (the villa is free for check-in the day after last_night). Without dates it covers ${DEFAULT_DAYS} days from today; at most ${MAX_DAYS} days.`,
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: READ_FLAGS,
   args: v.object({ from: v.optional(v.string()), to: v.optional(v.string()), villa_id: v.optional(v.string()) }),
   toolParameters: {
     type: 'object',
@@ -146,21 +132,11 @@ const villaCalendar: StaffReadTool = {
     } else {
       villas = (await ctx.db.query('properties').take(100)).filter(villa => villa.status !== 'archived');
     }
-    const nights = (start: string, checkout: string) => ({ first_night: start, last_night: addDays(checkout, -1) });
-    const listed = [];
-    for (const villa of villas.slice(0, VILLAS_LISTED)) {
-      const stays = (await findOverlappingBookings(ctx, villa._id, from, end)).filter(blocksNewBookings)
-        .map(booking => nights(booking.checkIn, booking.checkOut)).sort((a, b) => a.first_night.localeCompare(b.first_night));
-      const { blocks } = await scanOverlappingDateBlocks(ctx, villa._id, from, end);
-      const imported = (await ctx.db.query('availability')
-        .withIndex('by_property_date', q => q.eq('propertyId', villa._id).gte('date', from).lt('date', end)).take(MAX_DAYS * 3))
-        .filter(row => row.icalSourceId && row.status !== 'available');
-      listed.push({
-        villa_id: villa._id, name: villa.name, stays,
-        blocks: blocks.map(block => nights(block.start, block.end)).sort((a, b) => a.first_night.localeCompare(b.first_night)),
-        imported_nights: [...new Set(imported.map(row => row.date))].sort(),
-      });
-    }
+    const nights = ({ start, end: checkout }: { start: string; end: string }) => ({ first_night: start, last_night: addDays(checkout, -1) });
+    const listed = await Promise.all(villas.slice(0, VILLAS_LISTED).map(async villa => {
+      const { stays, blocks, importedNights } = await takenNights(ctx, villa._id, from, end);
+      return { villa_id: villa._id, name: villa.name, stays: stays.map(nights), blocks: blocks.map(nights), imported_nights: importedNights };
+    }));
     return { from, to: addDays(end, -1), villas: listed, more_villas: villas.length > VILLAS_LISTED };
   },
 };
@@ -193,38 +169,6 @@ export const blockVillaDates = defineStaffTask({
     const villa = await review(ctx, block);
     return { rows: blockRows(villa, block), expect: expectOf(block) };
   },
-  async run(ctx, actor, request) {
-    const block = toBlock(request);
-    const villa = await review(readOnlyCtx(ctx), block);
-    const blockId = await createDateBlock(ctx, actor.email, block);
-    const created = (await ctx.db.get(blockId))!;
-    return {
-      result: { rows: [{ label: 'blockVilla', value: text(villa.name) }, { label: 'blockState', value: choice('blocked') }] },
-      undo: blockUndo({ action: 'remove', id: blockId, createdAt: created.createdAt, block }),
-    };
-  },
-  reverse: {
-    async preview(ctx, _actor, undo) {
-      const { step, villa } = await reviewReverse(ctx, undo);
-      const state: CardRow = step.action === 'remove'
-        ? { label: 'blockState', before: choice('blocked'), value: choice('removed') }
-        : { label: 'blockState', value: choice('blocked') };
-      return { rows: [...blockRows(villa, step.block), state], expect: { action: step.action, ...expectOf(step.block) } };
-    },
-    async run(ctx, actor, undo) {
-      const { step, villa, current } = await reviewReverse(readOnlyCtx(ctx), undo);
-      let next: Step;
-      if (current) {
-        await deleteDateBlock(ctx, actor.email, current);
-        next = { ...step, action: 'add' };
-      } else {
-        const id = await createDateBlock(ctx, actor.email, step.block);
-        next = { action: 'remove', id, createdAt: (await ctx.db.get(id))!.createdAt, block: step.block };
-      }
-      return {
-        result: { rows: [{ label: 'blockVilla', value: villa ? text(villa.name) : choice('none') }, { label: 'blockState', value: choice(current ? 'removed' : 'blocked') }] },
-        undo: blockUndo(next),
-      };
-    },
-  },
+  run: (ctx, actor, request) => dateBlock.make(ctx, actor.email, toBlock(request)),
+  reverse: dateBlock.reverse,
 });

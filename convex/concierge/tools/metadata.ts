@@ -265,3 +265,18 @@ export const BOOKING_TOOLS: ToolDef[] = [
     }
   }
 ];
+
+/**
+ * What each tool can change. `read`: nothing, so an early draft may call it and neighbouring ones run together.
+ * `clears_proposal`: a look-up that may drop the summary the guest was about to confirm. `write`: prepares, confirms or cancels.
+ */
+const TOOL_EFFECTS = new Map(Object.entries({
+  preview_coupon: 'read', search_business_facts: 'read', list_services: 'read', list_stay_add_ons: 'read',
+  check_availability: 'read', find_available_villas: 'read', calculate_price: 'read', get_property_details: 'read',
+  list_properties: 'read', get_my_bookings: 'read',
+  check_service_availability: 'clears_proposal',
+  prepare_service_booking: 'write', confirm_service_booking: 'write', prepare_booking: 'write', confirm_booking: 'write', cancel_booking: 'write',
+} satisfies Record<string, 'read' | 'clears_proposal' | 'write'>));
+export const toolEffect = (name: string) => TOOL_EFFECTS.get(name);
+export const isPlainRead = (name: string) => toolEffect(name) === 'read';
+export const isWrite = (name: string) => toolEffect(name) === 'write';

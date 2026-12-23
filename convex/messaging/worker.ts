@@ -99,12 +99,12 @@ export const claim = internalMutation({
     }
     if (!session || session.aiPaused) {
       // The whole burst is dropped together, so a resume can never answer older lines without the newest.
-      for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { draft: undefined, status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
+      for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
     // P1-4: older lines of the burst are answered by this turn, whose history includes them.
-    for (const line of folded) await patchChannelEvent(ctx, line._id, { draft: undefined, status: 'coalesced', processedAt: Date.now(), updatedAt: Date.now() });
+    for (const line of folded) await patchChannelEvent(ctx, line._id, { status: 'coalesced', processedAt: Date.now(), updatedAt: Date.now() });
     const locale = folded.length && !event.locale ? burstLocale(folded, event) : undefined;
     const patch = { status: 'processing' as const, claimToken: token, leaseExpiresAt: Date.now() + LEASE_MS, attempts: (event.attempts ?? 0) + 1, updatedAt: Date.now(),
       ...(folded.length ? { coalescedCount: folded.length } : {}), ...(locale ? { locale } : {}),
@@ -204,7 +204,7 @@ export const prepareDispatch = internalMutation({
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     if (event.deliveryStartedAt !== undefined) return false;
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
-    const prepared = { draft: undefined, responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
+    const prepared = { responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
       responseEvidence: args.evidence, staffDraft: args.staffDraft };
     if (session?.aiPaused) {
       await withhold(ctx, event, prepared);
@@ -456,21 +456,20 @@ export const run = internalAction({
     const profileController = new AbortController();
     try {
       if (event.channel !== 'web' && event.channel !== 'whatsapp' && event.recipient && event.sessionId && !maintenancePaused()) {
-        const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: event.sessionId });
-        if (session && !session.visitorName && (!session.profileCheckedAt || Date.now() - session.profileCheckedAt > PROFILE_CACHE_TTL_MS)) {
-          const profileChannel = event.channel;
-          const profileRecipient = event.recipient;
-          profileTask = (async () => {
-            const profile = await fetchChannelProfile(profileChannel, profileRecipient, event.accountId, undefined, profileController.signal);
-            if (!profile.attempted || profileController.signal.aborted || maintenancePaused()) return;
-            await ctx.runMutation(internal.messaging.worker.updateProfile, {
-              eventId,
-              claimToken,
-              ...(profile.name ? { name: profile.name } : {}),
-              ...(profile.username ? { username: profile.username } : {}),
-            });
-          })().catch(() => undefined);
-        }
+        const { channel: profileChannel, recipient: profileRecipient, sessionId } = event;
+        // Beside the reply, which never waits for it.
+        profileTask = (async () => {
+          const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId });
+          if (!session || session.visitorName || (session.profileCheckedAt && Date.now() - session.profileCheckedAt <= PROFILE_CACHE_TTL_MS)) return;
+          const profile = await fetchChannelProfile(profileChannel, profileRecipient, event.accountId, undefined, profileController.signal);
+          if (!profile.attempted || profileController.signal.aborted || maintenancePaused()) return;
+          await ctx.runMutation(internal.messaging.worker.updateProfile, {
+            eventId,
+            claimToken,
+            ...(profile.name ? { name: profile.name } : {}),
+            ...(profile.username ? { username: profile.username } : {}),
+          });
+        })().catch(() => undefined);
       }
       if (!event.responseText) {
         let newlyAdmitted = false;

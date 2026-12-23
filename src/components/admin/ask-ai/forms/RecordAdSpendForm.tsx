@@ -1,11 +1,11 @@
 import { MAX_SPEND_NOTE } from "convex/shared/marketingReport";
 import { spendChipRange, SPEND_CHIP_IDS, type SpendChip } from "convex/shared/spendRanges";
 import { resortTodayIso } from "convex/shared/time";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ExpandableContent } from "@/components/ui/expandable";
 import { Input } from "@/components/ui/input";
 import { formatCardValue, useCardFormat } from "@/lib/ask-ai/card-format";
-import { CampaignField, Field, PillChoice, initialArgs, requestText, stringArg, useOptional } from "./marketing-fields";
+import { CampaignField, Field, PillChoice, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
 type Range = SpendChip | "custom";
@@ -40,15 +40,12 @@ export function RecordAdSpendForm({ initial, onChange }: TaskFormProps) {
   const baht = bahtOf(amount);
   const days = range === "custom" ? (from && to ? { from, to } : null) : spendChipRange(range, today);
   const datesOk = days !== null && days.from <= days.to;
-  const request = requestText(campaignId && baht !== null && datesOk
+  useReportRequest(campaignId && baht !== null && datesOk
     ? {
       campaign_id: campaignId, amount_baht: baht, range,
       ...(range === "custom" ? { from, to } : {}), ...(note.trim() ? { note: note.trim() } : {}),
     }
-    : null);
-  useEffect(() => {
-    onChange(request === null ? null : (JSON.parse(request) as unknown));
-  }, [request, onChange]);
+    : null, onChange);
 
   const covers = days && datesOk
     ? `${formatCardValue({ type: "date", date: days.from }, format)} – ${formatCardValue({ type: "date", date: days.to }, format)}`

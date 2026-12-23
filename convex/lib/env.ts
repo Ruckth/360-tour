@@ -8,7 +8,7 @@ export type EnvName =
   | 'LINE_CHANNEL_ACCESS_TOKENS' | 'LINE_CHANNEL_DESTINATION' | 'LINE_CHANNEL_SECRETS' | 'STAFF_LINE_USER_ID'
   | 'MESSAGING_IMAGE_SECRET' | 'META_APP_ID' | 'META_APP_SECRET' | 'WHATSAPP_APP_SECRET' | 'WHATSAPP_GRAPH_API_VERSION'
   | 'SMS_HELP_CONTACT' | 'TWILIO_ACCOUNT_SID' | 'TWILIO_AUTH_TOKEN'
-  | 'NEXT_PUBLIC_SITE_URL' | 'SITE_URL' | 'QUIET_MS' | 'LATE_REGENERATE' | 'EARLY_DRAFT'
+  | 'NEXT_PUBLIC_SITE_URL' | 'SITE_URL' | 'QUIET_MS' | 'LATE_REGENERATE'
   | 'R2_ACCESS_KEY_ID' | 'R2_ENDPOINT' | 'R2_PROPERTY_UPLOADS' | 'R2_PUBLIC_BASE_URL' | 'R2_PUBLIC_BUCKET' | 'R2_SECRET_ACCESS_KEY' | 'R2_STAGING_BUCKET'
   | 'START_VILLA_INVALIDATION_BYPASS_TOKEN' | 'START_VILLA_INVALIDATION_ORIGIN' | 'START_VILLA_INVALIDATION_SECRET'
   | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET'
@@ -44,6 +44,8 @@ export const flags = {
   smsChannelInbound: () => process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',
   /** P2-5 messaging retention purges; on unless set to off, 0 or false (any case, surrounding spaces ignored). */
   messagingRetention: () => !['off', '0', 'false'].includes(process.env.MESSAGING_RETENTION?.trim().toLowerCase() ?? ''),
+  /** The AI drafts its reply while a social line waits for more (messaging/earlyDraft); on unless set to off, 0 or false. Nothing waits with `QUIET_MS=0`, so it is off then too. */
+  earlyDraft: () => !['off', '0', 'false'].includes(process.env.EARLY_DRAFT?.trim().toLowerCase() ?? ''),
   /** Programme settings, commission, stages and the referral ledger. Off = today's manual review only. */
   affiliateProgramme: () => process.env.AFFILIATE_PROGRAMME_ENABLED === 'true',
   /** Partner sign-in, invite links and the /partners portal. Off unless 'true'. */
