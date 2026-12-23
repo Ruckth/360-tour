@@ -950,7 +950,8 @@ function TransferDetailSheet({
           </div>
           <div className="grid gap-2 border-t border-border px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
             {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
-            {receipt.shown && !shortReview && receipt.warning ? <PostWarning>{receipt.warning}</PostWarning> : null}
+            {shortReview ? receipt.doubt && <PostWarning>{receipt.doubt}</PostWarning>
+              : receipt.shown && receipt.warning ? <PostWarning>{receipt.warning}</PostWarning> : null}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="outline" onClick={requestClose}>
                 Close

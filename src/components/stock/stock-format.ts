@@ -252,7 +252,7 @@ export function barcodeHolder(cause: unknown): string | undefined {
 export const refusedByServer = (cause: unknown) => Boolean(parseStockError(cause, "").payload?.code);
 
 /** Codes a caller is turned away with before the server looks at the operation key. */
-const DOOR_REFUSALS = new Set(["MAINTENANCE", "not_authenticated", "not_authorized", "STOCK_FORBIDDEN"]);
+const DOOR_REFUSALS = new Set(["MAINTENANCE", "not_authenticated", "not_authorized", "STOCK_FORBIDDEN", "BRANCH_FORBIDDEN", "INVALID_TRANSFER_BRANCHES"]);
 /** Such a refusal of a resend says nothing about whether the first try posted. */
 export const refusedAtTheDoor = (cause: unknown) => DOOR_REFUSALS.has(String(parseStockError(cause, "").payload?.code));
 
