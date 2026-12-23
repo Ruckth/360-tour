@@ -54,6 +54,24 @@ test("a lead writes off one damaged unit from the row, then undoes it", async ({
   await expect(history.getByRole("link", { name: "All activity" })).toBeVisible();
 });
 
+test("rows hold still once they show: what sits above them is already there", async ({ page }) => {
+  await page.addInitScript(() => {
+    const tops: number[] = [];
+    Object.assign(window, { rowTops: tops });
+    const look = () => {
+      const item = [...document.querySelectorAll("tr")].find((line) => line.textContent?.includes("RET-DIF-100"));
+      if (item) tops.push(Math.round(item.getBoundingClientRect().top));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await find(page, "RET-DIF-100");
+  await expect(page.getByTestId("expired-lots-card")).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^All branches/ })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(new Set(await page.evaluate(() => (window as unknown as { rowTops: number[] }).rowTops)).size).toBe(1);
+});
+
 test("a double tap on a row's Write off opens the sheet and asks nothing", async ({ page }) => {
   const item = await find(page, "RET-DIF-100");
   const box = (await item.getByRole("button", { name: "Write off" }).boundingBox())!;

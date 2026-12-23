@@ -1,4 +1,4 @@
-import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -238,6 +238,14 @@ export function StockBalancesView() {
   // The branches this person reads, for All branches: the tab shows only with two or more.
   const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
+
+  // Asked with the rows, which wait for both answers: the expired card and the All branches tab sit above them, and
+  // arriving later would push a row down from under a tap. A failed read is settled too; the card says so itself.
+  const lotsBranch = branch && mayRead && view !== COMPARE_VIEW ? branch.id : null;
+  const lotsRequest = useMemo((): RequestForQueries => (lotsBranch
+    ? { expired: { query: api.commerce.stockLots.expiredLotsReview, args: { branchId: lotsBranch } } } : {}), [lotsBranch]);
+  const expiredLots = useQueries(lotsRequest);
+  const aboveRowsLoading = lotsBranch !== null && (expiredLots.expired === undefined || compare === undefined);
 
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
@@ -752,7 +760,7 @@ export function StockBalancesView() {
             ) : null}
 
             {/* Nothing with an On hand shows while a scan is on its way to a count, which may be a blind one. */}
-            {status === "LoadingFirstPage" || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink
+            {status === "LoadingFirstPage" || aboveRowsLoading || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink
               || (scanNote?.matches === null && !scanNote.searched) || pendingRouteAction?.kind === "scan" ? (
               <SkeletonRows label="Loading stock balances" rows={6} />
             ) : results.length === 0 ? (

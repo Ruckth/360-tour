@@ -45,14 +45,16 @@ const mockConvex = vi.hoisted(() => ({
 
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+/** What the Balances rows wait for besides their own list, answered with nothing to show. */
+const aboveBalances: Record<string, unknown> = { "commerce/stockCompare:branches": { branches: [] } };
 vi.mock("convex/react", () => ({
   useConvex: () => ({
     query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)),
   }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
-    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args),
+    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args) ?? aboveBalances[getFunctionName(ref)],
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
-    mockConvex.queries(requests),
+    ({ ...(requests.expired && { expired: { canWriteOff: false, more: false, lots: [] } }), ...mockConvex.queries(requests) }),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
   useMutation: (ref: FunctionReference<"mutation">) => {
