@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import { Callout, EditorSheet, FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
+import { Callout, EditorSheet, FieldError } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,45 +17,21 @@ import {
   createOperationKey,
   parseOptionalSatang,
   parseStockError,
-  parseWholeQuantity,
-  STOCK_MAX_QUANTITY,
 } from "./stock-format";
 import { LastPriceButton, lastSupplier, type OrderSupplier } from "./last-purchase";
-import { formatPackQuantity, formatUnits, packDraft, parsePackQuantity } from "./purchase-pack";
+import { parsePackQuantity } from "./purchase-pack";
 import type { StockLineDraft } from "./stock-types";
-import { StockStaleBanner, useResolvedStockVariants, useStockDirtyGuard, type ResolvedBalanceRow } from "./StockFormGuard";
+import { StockStaleBanner, useResolvedStockVariants, useStockDirtyGuard } from "./StockFormGuard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { newRequestLine } from "./purchase-request-lines";
+import { RequestReorderPoint } from "./RequestReorderPoint";
 import { orderApprovalReason } from "convex/shared/commerce/orderLimit";
 import { addDays } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { SupplierPickerField } from "./SupplierPicker";
 
 const REQUEST_NOTE_LIMIT = 2_000;
-
-export function newRequestLine(item: {
-  variantId: Id<"productVariants">;
-  productName: string;
-  label: string;
-  sku?: string;
-  onHand: number;
-  onOrder: number;
-  reorderPoint?: number;
-  purchasePack?: StockLineDraft["pack"];
-  stockUnit?: string;
-}): StockLineDraft {
-  const { variantId, productName, label, sku, onHand, onOrder, reorderPoint, purchasePack: pack } = item;
-  const quantity = reorderPoint === undefined ? 1 : Math.min(STOCK_MAX_QUANTITY, Math.max(1, reorderPoint - onHand - onOrder));
-  // Buyers order whole packs, so a shortfall rounds up to the next pack.
-  const suggested = pack ? Math.min(STOCK_MAX_QUANTITY, Math.ceil(quantity / pack.size) * pack.size) : quantity;
-  return {
-    variantId, productName, variantLabel: label, sku, onHand, onOrder,
-    ...packDraft(suggested, item),
-    quantityHint: reorderPoint === undefined ? undefined
-      : pack ? `Suggested ${formatPackQuantity(suggested, item)} to cover a shortfall of ${formatUnits(quantity, item)}.`
-      : `Suggested ${quantity} · Par ${reorderPoint} − on hand ${onHand} − on order ${onOrder} (minimum 1, maximum ${STOCK_MAX_QUANTITY.toLocaleString("en-US")})`,
-  };
-}
 
 /** What the buyer did with an order: kept it as a draft, issued it, or (above the limit) sent it to another approver. */
 export type OrderOutcome = "draft" | "issued" | "awaiting_approval";
@@ -76,87 +52,6 @@ function buildRequestSnapshotKey(needBy: string, note: string, lines: readonly S
     note: note.trim(),
     lines: lines.map((line) => ({ variantId: line.variantId, quantityText: line.quantityText.trim(), looseText: line.looseText?.trim(), pack: line.pack })),
   });
-}
-
-export function RequestReorderPoint({
-  branchId,
-  row,
-  disabled,
-  onSaved,
-}: {
-  branchId: Id<"branches">;
-  row: ResolvedBalanceRow;
-  disabled?: boolean;
-  onSaved: (point: number | undefined) => void;
-}) {
-  const save = useMutation(api.commerce.stock.setReorderPoint);
-  const [draft, setDraft] = useState<{ text: string; revision: number }>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const fieldId = `reorder-point-${row.variantId}`;
-  const revision = row.reorderPointRevision ?? 0;
-  const stale = draft !== undefined && draft.revision !== revision;
-
-  function reviewLatest() {
-    setDraft({ text: row.reorderPoint?.toString() ?? "", revision });
-    setError("");
-  }
-
-  async function savePoint() {
-    if (!draft || stale || busy || disabled) return;
-    const parsed = parseWholeQuantity(draft.text, { allowBlank: true, allowZero: true, label: "Reorder point" });
-    if (!parsed.ok) {
-      setError(parsed.error);
-      document.getElementById(fieldId)?.focus();
-      return;
-    }
-    setError("");
-    setBusy(true);
-    try {
-      await save({ branchId, variantId: row.variantId, quantity: parsed.value ?? null, expectedRevision: draft.revision });
-      onSaved(parsed.value);
-      setDraft(undefined);
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not save the reorder point.").message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!draft) return (
-    <Button type="button" variant="ghost" size="sm" className="w-fit" disabled={disabled} onClick={reviewLatest}
-      aria-label={`Edit reorder point for ${row.productName} · ${row.label}`}>
-      {row.reorderPoint === undefined ? "Set reorder point" : `Reorder point ${row.reorderPoint} · Edit`}
-    </Button>
-  );
-
-  return (
-    <div className="grid gap-2 rounded-md border p-2.5">
-      <Label htmlFor={fieldId}>Branch reorder point</Label>
-      <NumberField id={fieldId} value={draft.text} disabled={busy || disabled} placeholder="Unset"
-        aria-describedby={`${fieldId}-hint ${fieldId}-error`}
-        aria-invalid={Boolean(error)}
-        onChange={(event) => { setDraft({ ...draft, text: event.target.value }); setError(""); }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          void savePoint();
-        }} />
-      <p id={`${fieldId}-hint`} className="text-xs text-muted-foreground">Save an empty field to clear it. This setting applies to new request lines at this branch.</p>
-      <FieldError id={`${fieldId}-error`}>{error}</FieldError>
-      {stale ? <p role="status" className="text-xs text-muted-foreground">The reorder point changed while you were editing.</p> : null}
-      <div className="flex flex-wrap gap-2">
-        {stale ? (
-          <Button type="button" size="sm" disabled={busy || disabled} onClick={reviewLatest}>Review latest point</Button>
-        ) : (
-          <Button type="button" size="sm" disabled={busy || disabled} onClick={() => void savePoint()}>
-            {busy ? "Saving…" : "Save reorder point"}
-          </Button>
-        )}
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</Button>
-      </div>
-    </div>
-  );
 }
 
 export function RequestEditorSheet({

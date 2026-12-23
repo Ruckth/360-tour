@@ -6,7 +6,7 @@ import { listBranchesForAccess } from '../../branches/model';
 import { budgetPage, readBudget } from '../../lib/readBudget';
 import schema from '../../schema';
 import { balanceAlert } from '../../shared/commerce/stock';
-import { holdsStockRole, readStaffGrantId, readStockAccess } from './stockAccess';
+import { readStaffGrantId, readStockRoles } from './stockAccess';
 import { activeStockVariants } from './stockCatalog';
 import { readIncomingUnits, readReorderPoint, readStockLevel, stockError, stockRead } from './stockLedger';
 import type { stockPage } from './stockOperations';
@@ -15,7 +15,7 @@ import { transferLines } from './stockTransfers';
 /**
  * Stock › Balances › All branches. One grid of on-hand and incoming units per item across the branches the viewer
  * may read. A branch counts only where the viewer is assigned (or is the owner) AND holds a stock role there: the
- * same rule the single-branch Balances list applies (readStockAccess). Every other branch is never read, named or
+ * same rule the single-branch Balances list applies (readStockAccess's `read`). Every other branch is never read, named or
  * summed. No money values: cashiers with a stock role see Balances.
  */
 
@@ -34,15 +34,15 @@ export type CompareFilter = 'all' | 'low' | 'out';
  */
 export async function compareBranches(ctx: QueryCtx, actor: StaffActor) {
   const listed = (await listBranchesForAccess(ctx, actor)).sort((a, b) => a.name.localeCompare(b.name) || (a._id < b._id ? -1 : 1));
-  // The cheap check first (one grant read each); the full access (branch and policy reads) only for the branches that stay.
+  // One grant read a branch: the listed branches are already this person's and not archived, and nothing here
+  // depends on a branch's purchasing policy.
   const staffGrantId = await readStaffGrantId(ctx, actor);
-  const holds = await Promise.all(listed.map(branch => holdsStockRole(ctx, staffGrantId, branch._id)));
-  const readable = listed.filter((_, index) => holds[index]);
-  const kept = await Promise.all(readable.slice(0, COMPARE_BRANCH_LIMIT).map(async branch => ({ branch, access: await readStockAccess(ctx, actor, branch._id) })));
+  const roles = await Promise.all(listed.map(branch => readStockRoles(ctx, staffGrantId, branch._id)));
+  const readable = listed.flatMap((branch, index) => (Object.values(roles[index]).some(Boolean) ? [{ branch, roles: roles[index] }] : []));
   return {
-    branches: kept.filter(({ access }) => access.read).map(({ branch, access }) => ({
+    branches: readable.slice(0, COMPARE_BRANCH_LIMIT).map(({ branch, roles }) => ({
       branchId: branch._id, name: branch.name, active: branch.state === 'active',
-      canSendFrom: access.requester && branch.state === 'active',
+      canSendFrom: roles.requester && branch.state === 'active',
     })),
     capped: readable.length > COMPARE_BRANCH_LIMIT,
   };

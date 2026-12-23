@@ -956,9 +956,13 @@ export type AcceptHoldArgs = {
 };
 
 /** The open line of a hold's own order that can still take its units, or null. */
-export async function openLineForHold(ctx: QueryCtx, hold: Doc<'purchaseHolds'>) {
+export async function openLineForHold(
+  ctx: QueryCtx, hold: Doc<'purchaseHolds'>,
+  /** A list of holds passes its own per-call cache: several holds often sit on one order. */
+  readOrder = (id: Id<'purchaseOrders'>) => stockRead(ctx, () => ctx.db.get(id)),
+) {
   if (!hold.orderId || hold.status !== 'open') return null;
-  const order = await stockRead(ctx, () => ctx.db.get(hold.orderId!));
+  const order = await readOrder(hold.orderId);
   if (!order || order.branchId !== hold.branchId) return null;
   if (!ISSUED_OPEN.includes(order.status)) return { order, line: null };
   const lines = await stockRead(ctx, () => ctx.db.query('purchaseOrderLines').withIndex('by_orderId_and_variantId', q =>

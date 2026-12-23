@@ -15,12 +15,12 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { cn } from "@/lib/utils";
 import { unsafeHref } from "@/platform/href";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
-import { CreateTransferSheet } from "./CreateTransferSheet";
 import { formatUnits } from "./purchase-pack";
 import { StockCompareCellSheet } from "./StockCompareCellSheet";
 import {
   cellIncoming, cellSpare, cellStatuses, STATUS_TONE, suggestedTransferQuantity, type CompareBranch, type CompareCell, type CompareRow,
 } from "./stock-compare";
+import { CreateTransferSheet } from "./lazy-sheets";
 
 /** Smaller than the other Balances lists (the server allows 20): each item reads a cell at every branch. */
 const COMPARE_PAGE_SIZE = 20;

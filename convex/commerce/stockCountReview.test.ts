@@ -255,6 +255,35 @@ it('lets the only active lead approve their own count with a confirm, marked sel
   expect(history[2]).toMatchObject({ actor: 'ploy@example.com', after: { selfApproved: true, partial: false } });
 });
 
+it('answers the Counts card as the review does: who may approve, and the same refusals', async () => {
+  const f = await fixture({ twoLeads: true });
+  /** `countApproval` against `countReview` for one person: the same verdict, or the same refusal. */
+  const same = async (sessionId: Id<'stockCountSessions'>, as: typeof f.lead) => {
+    const args = { branchId: f.branchId, sessionId };
+    const full = await as.query(count.countReview, args).then(r => ({ canApprove: r.permissions.canApprove }), (e: { data: unknown }) => e.data);
+    const short = await as.query(count.countApproval, args).then(r => r, (e: { data: unknown }) => e.data);
+    expect(short).toEqual(full);
+    return short;
+  };
+  const mine = await sentRound(f, [f.robe], { Robe: 9 }, f.lead);
+  expect(await same(mine, f.lead)).toEqual({ canApprove: false });
+  expect(await same(mine, f.lead2)).toEqual({ canApprove: true });
+  expect(await same(mine, f.owner)).toEqual({ canApprove: true });
+  expect(await same(mine, f.receiver)).toMatchObject({ code: 'STOCK_FORBIDDEN' });
+  await f.approve(mine, f.lead2);
+  await f.drain();
+  expect(await same(mine, f.lead)).toEqual({ canApprove: false });
+
+  // Still being counted: not for review, for anyone.
+  const counting = await f.start({ scope: { kind: 'items', variantIds: [f.candle] } });
+  expect(await same(counting, f.lead)).toHaveProperty('code');
+
+  // The only active lead approves their own count, with a confirm.
+  const alone = await fixture();
+  const own = await sentRound(alone, [alone.robe], { Robe: 9 }, alone.lead);
+  expect(await alone.lead.query(count.countApproval, { branchId: alone.branchId, sessionId: own })).toEqual({ canApprove: true });
+});
+
 it('lets the owner approve any round, marked self-approved only when they counted', async () => {
   const f = await fixture({ twoLeads: true });
   const counted = await sentRound(f, [f.robe], { Robe: 9 }, f.owner);

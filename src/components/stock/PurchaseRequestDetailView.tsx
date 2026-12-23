@@ -30,7 +30,6 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
-import { BranchStockAccessSheet } from "./BranchStockAccessSheet";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import {
   createOperationKey,
@@ -40,11 +39,11 @@ import {
   sanitizeStockReturnTo,
   stockReturnLabel,
 } from "./stock-format";
-import { ApproveRequestSheet, RequestStockContext } from "./PurchaseRequestApproveSheet";
+import { RequestStockContext } from "./RequestStockContext";
 import { formatPackQuantity, packDraft } from "./purchase-pack";
 import { orderLinesFromRequest } from "./purchase-request-lines";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OrderEditorSheet, RequestEditorSheet } from "./StockPurchasingHubView";
+import { ApproveRequestSheet, BranchStockAccessSheet, nearby, OrderEditorSheet, RequestEditorSheet } from "./lazy-sheets";
 
 export function PurchaseRequestDetailView({ requestId }: { requestId: string }) {
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
@@ -247,7 +246,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
             </Button>
           ) : null}
           {canEdit ? (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setEditOpen(true)}>
+            <Button type="button" variant="outline" disabled={busy} {...nearby(RequestEditorSheet)} onClick={() => setEditOpen(true)}>
               <Pencil aria-hidden className="size-4" />
               Edit
             </Button>
@@ -265,7 +264,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           ) : null}
           {canDecide ? (
             <>
-              <Button type="button" disabled={busy} onClick={() => setApproveOpen(true)}>
+              <Button type="button" disabled={busy} {...nearby(ApproveRequestSheet)} onClick={() => setApproveOpen(true)}>
                 <Check aria-hidden className="size-4" />
                 Approve
               </Button>
@@ -280,7 +279,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
             </>
           ) : null}
           {canCreateOrder ? (
-            <Button type="button" onClick={() => setCreateOrderOpen(true)}>
+            <Button type="button" {...nearby(OrderEditorSheet)} onClick={() => setCreateOrderOpen(true)}>
               <ShoppingCart aria-hidden className="size-4" />
               Create order
             </Button>
@@ -320,7 +319,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
 
       {coverage?.otherApprovers === 0 ? (
         <Callout tone="warning" action={coverage.canManageAccess ? (
-          <Button type="button" size="sm" variant="outline" onClick={() => setAccessOpen(true)}>Branch stock access</Button>
+          <Button type="button" size="sm" variant="outline" {...nearby(BranchStockAccessSheet)} onClick={() => setAccessOpen(true)}>Branch stock access</Button>
         ) : undefined}>
           No other stock approver at {coverage.branchName}. Ask the owner to assign one in Branch stock access.
         </Callout>

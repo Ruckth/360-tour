@@ -60,24 +60,6 @@ export const access = staffQuery({
   args: branchIdArg,
   handler: async (ctx, { branchId }) => {
     const [{ branch, ...access }, { stockGoLive }] = await Promise.all([readStockAccess(ctx, ctx.staff, branchId), readCommerceSettings(ctx)]);
-    let recountCount = 0;
-    let openReportCount = 0;
-    let lastVerifiedCountAt: number | null = null;
-    if (access.read) {
-      const [recountRows, lastCount, openReports] = await Promise.all([
-        stockRead(ctx, () => ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
-          q.eq('branchId', branchId).eq('needsRecount', true)).take(101)),
-        stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
-          q.eq('branchId', branchId).eq('kind', 'count')).order('desc').first()),
-        access.lead
-          ? stockRead(ctx, () => ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
-            q.eq('branchId', branchId).eq('status', 'open')).take(101))
-          : Promise.resolve([]),
-      ]);
-      recountCount = recountRows.length;
-      lastVerifiedCountAt = lastCount?.createdAt ?? null;
-      openReportCount = openReports.length;
-    }
     return {
       ...access,
       canManageGrants: ctx.staff.capabilities.manageTeam,
@@ -92,10 +74,41 @@ export const access = staffQuery({
       canCount: access.lead || access.receiver || ctx.staff.role === 'owner',
       /** Set once the owner started stock selling (goLive); until then the owner sees the checklist button. */
       stockGoLive: stockGoLive ? { at: stockGoLive.at } : null,
-      recountCount,
-      openReportCount,
-      lastVerifiedCountAt,
     };
+  },
+});
+
+/**
+ * What Balances shows about counting: items flagged "Needs recount" (read to 101) and when a count last posted. Its own
+ * query, so the other pages neither read it with `access` nor reload when a flag changes.
+ */
+export const recountSummary = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: branchIdArg,
+  handler: async (ctx, { branchId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const [recountRows, lastCount] = await Promise.all([
+      stockRead(ctx, () => ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
+        q.eq('branchId', branchId).eq('needsRecount', true)).take(101)),
+      stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
+        q.eq('branchId', branchId).eq('kind', 'count')).order('desc').first()),
+    ]);
+    return { recountCount: recountRows.length, lastVerifiedCountAt: lastCount?.createdAt ?? null };
+  },
+});
+
+/**
+ * Open problem reports for Activity's "Needs review" tab (read to 101), which only stock leads have. The page asks
+ * before it knows the role, so another stock role gets null rather than a refusal.
+ */
+export const openReportCount = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: branchIdArg,
+  handler: async (ctx, { branchId }) => {
+    if (!(await requireStockAccess(ctx, ctx.staff, branchId, 'read')).lead) return null;
+    const reports = await stockRead(ctx, () => ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
+      q.eq('branchId', branchId).eq('status', 'open')).take(101));
+    return reports.length;
   },
 });
 

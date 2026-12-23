@@ -502,6 +502,23 @@ describe("stock valuation view", () => {
     expect(mock.queryArgs).toContainEqual([name(sm.losses), { branchId, allBranches: true, month }]);
   });
 
+  it("asks for the month's two reports only once the value is in, so they don't hold the first rows back", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
+    mock.queries.set(name(sm.margins), marginReport());
+    mock.queries.set(name(sm.losses), lossReport());
+    const asked = () => mock.queryArgs.map(([query]) => query).filter((query) => query === name(sm.margins) || query === name(sm.losses));
+    const month = resortMonth(Date.now());
+    const monthName = formatMonthSpan(month, month, "en");
+    await render(createElement(StockValuationView));
+    expect(mock.queryArgs.map(([query]) => query)).toContain(name(sv.totals));
+    expect(asked()).toEqual([]);
+    expect(figures()).toEqual({ "Stock value": ["…"], Margin: ["…", monthName], "Net loss": ["…", monthName] });
+    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1 }));
+    await render(createElement(StockValuationView));
+    expect(new Set(asked())).toEqual(new Set([name(sm.margins), name(sm.losses)]));
+    expect(figures()).toEqual({ "Stock value": ["฿1,420.00"], Margin: ["฿541.12", monthName], "Net loss": ["฿200.00", monthName] });
+  });
+
   it("says a figure isn't final when a cost is estimated or missing, and shows no figure that isn't whole", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
     mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1, needsCost: 1 }));
@@ -683,6 +700,7 @@ describe("stock valuation view", () => {
 
   it("keeps the page when a report fails: its figure is empty and its tab says why", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
+    mock.queries.set(name(sv.totals), totals());
     mock.queries.set(name(sm.losses), lossReport());
     mock.failed.set(name(sm.margins), new Error("boom"));
     await render(createElement(StockValuationView));

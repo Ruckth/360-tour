@@ -43,14 +43,14 @@ import { LotDetailPanel } from "./StockLotDetailPanel";
 import { LotFind, type FoundLot } from "./StockLotFind";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { MovementInspectSheet } from "./MovementInspectSheet";
-import { CreateTransferSheet } from "./CreateTransferSheet";
 import { readStockJobParams } from "./job-links";
 import { FixExpirySheet, type LotLabel } from "./StockLotCorrection";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
 import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { useMayReadStock } from "./use-may-read-stock";
+import { CreateTransferSheet, MovementInspectSheet, nearby } from "./lazy-sheets";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
 
@@ -104,11 +104,14 @@ export function StockExpansionView() {
   // per branch, so receiving the last one doesn't switch the list; a direction in the URL always wins.
   const [arriving, setArriving] = useState<{ branchId: Id<"branches">; incoming: boolean } | null>(null);
   const listNamed = searchParams.has("direction") || searchParams.has("status");
-  const askArriving = Boolean(branch && (access?.receiver || access?.lead) && tab === "transfers" && !listNamed && !activeTransferId &&
+  // Asked alongside `access` for someone with a role here; the answer only counts once `access` says they can act on it.
+  const mayRead = useMayReadStock(branch?.id, access);
+  const mayReceive = access ? access.receiver || access.lead : mayRead;
+  const askArriving = Boolean(branch && mayReceive && tab === "transfers" && !listNamed && !activeTransferId &&
     !newTransferVariantId && arriving?.branchId !== branch.id);
   const { results: arrivingTransfers, status: arrivingStatus } = usePaginatedQuery(api.commerce.stockExpansion.listTransfers,
     branch && askArriving ? { branchId: branch.id, direction: "destination", state: "inTransit" } : "skip", { initialNumItems: 1 });
-  if (branch && askArriving && arrivingStatus !== "LoadingFirstPage") setArriving({ branchId: branch.id, incoming: arrivingTransfers.length > 0 });
+  if (branch && askArriving && access && arrivingStatus !== "LoadingFirstPage") setArriving({ branchId: branch.id, incoming: arrivingTransfers.length > 0 });
   const incomingFirst = arriving !== null && arriving.branchId === branch?.id && arriving.incoming;
   const direction: TransferDirection = searchParams.get("direction") === "destination" || (!listNamed && incomingFirst) ? "destination" : "origin";
   const state = !listNamed && incomingFirst ? "inTransit"
@@ -188,7 +191,7 @@ export function StockExpansionView() {
 
   const { results: transfers, status: transferStatus, loadMore } = usePaginatedQuery(
     api.commerce.stockExpansion.listTransfers,
-    branch && access?.read && tab === "transfers" && !askArriving ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
+    branch && mayRead && tab === "transfers" && !askArriving ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
@@ -217,7 +220,7 @@ export function StockExpansionView() {
         </div>
         {returnTo ? <ButtonLink href={returnTo} variant="ghost" size="sm"><ArrowLeft aria-hidden className="size-4" />Back to {stockReturnLabel(returnTo, "Stock")}</ButtonLink> : null}
         {tab === "transfers" && access.requester && otherBranches.length > 0 ? (
-          <Button type="button" onClick={() => setCreateOriginId(branch.id)}>
+          <Button type="button" {...nearby(CreateTransferSheet)} onClick={() => setCreateOriginId(branch.id)}>
             <ArrowRightLeft aria-hidden className="size-4" />
             New transfer
           </Button>
@@ -285,7 +288,7 @@ export function StockExpansionView() {
               <EmptyState compact
                 action={
                   direction === "origin" && access.requester && otherBranches.length > 0 ? (
-                    <Button type="button" variant="outline" size="sm" onClick={() => setCreateOriginId(branch.id)}>
+                    <Button type="button" variant="outline" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setCreateOriginId(branch.id)}>
                       <Plus aria-hidden className="size-4" />
                       Create transfer draft
                     </Button>
@@ -926,7 +929,7 @@ function TransferDetailSheet({
                           {evidence.allocations.map((lot) => <p key={lot.lotId} className="text-muted-foreground">
                             {item?.lots.find((entry) => entry.lotId === lot.lotId)?.code ?? lot.lotId} · {lot.quantity}
                           </p>)}
-                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" onClick={() => setMovementId(evidence.movementId)}>
+                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" {...nearby(MovementInspectSheet)} onClick={() => setMovementId(evidence.movementId)}>
                             View stock movement
                           </button> : null}
                         </div>;

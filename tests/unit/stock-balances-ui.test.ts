@@ -16,6 +16,10 @@ import { balanceStatusBadges } from "@/components/stock/stock-format";
 import { useFilledList } from "@/components/stock/use-filled-list";
 import { ReasonField } from "@/components/ui/reason-field";
 import { commerceIntl } from "../support/commerce-intl";
+import { StaffAccessProvider, type useStaffAccess } from "@/components/admin/staff-access";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const mockNav = vi.hoisted(() => ({
   segment: "balances" as string | null,
@@ -206,9 +210,10 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
         return {
           read: true, requester: true, approver: true, buyer: true, receiver: true, lead: true,
           directOrder: true, directReceipt: true, canManageGrants: true, canManageProducts: true,
-          branchName: "Koh Samui", recountCount: 3, openReportCount: 0, lastVerifiedCountAt: null,
+          branchName: "Koh Samui",
         };
       }
+      if (name === getFunctionName(api.commerce.stock.recountSummary)) return { recountCount: 3, lastVerifiedCountAt: null };
       return undefined;
     });
     mockConvex.paginated.mockImplementation((name, args) => ({
@@ -1097,6 +1102,80 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     showsNoSystemNumber();
   });
 
+  /** The open-count lookup fails: which lines a round holds is not known. */
+  const lookupFailed = (requests: Parameters<ReturnType<typeof openCount>>[0]) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => [
+    key, getFunctionName(query) === getFunctionName(api.commerce.stockCount.itemsInOpenCount) ? new Error("Server Error") : undefined,
+  ]));
+  const refused = (code: string, message: string) => Object.assign(new Error(message), { data: { code, message } });
+
+  it.each(["sheet", "Count mode"] as const)("posts from the %s without showing or previewing anything when the lookup fails, and asks for a reason only when the server does", async (screen) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation)
+      .mockRejectedValueOnce(refused("STOCK_REASON_REQUIRED", "Enter a reason for this stock change.")).mockResolvedValue("op_1");
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    mockConvex.queries.mockImplementation(lookupFailed);
+    const items = [makeRow({ onHand: 22 })];
+    const reason = screen === "sheet" ? "count-reason" : "count-mode-reason";
+    const why = "Couldn't check open counts, so stock numbers are hidden.";
+    if (screen === "sheet") {
+      await countSheet(items);
+      await typeInto("count-qty-var_1", "5");
+      await act(async () => field("count-qty-var_1").blur());
+    } else {
+      await countMode(items);
+      expect(document.body.textContent).toContain(why);
+      await typeInto("count-mode-input", "5");
+      await act(async () => field("count-mode-input").blur());
+      await press("Summary");
+    }
+    expect(document.body.textContent).toContain(why);
+    showsNoSystemNumber();
+    expect(submitButton().textContent).toBe("Post count");
+    expect(document.getElementById(reason)).toBeNull();
+    pause();
+    await submitForm();
+    // As typed, against the revision the screen opened with: the server refuses a held line before it reads a number.
+    expect(postOp).toHaveBeenCalledTimes(1);
+    expect(postOp.mock.calls[0][0]).toMatchObject({ reasonCode: "count_variance", lines: [{ variantId: "var_1", quantity: 5, expectedRevision: items[0].revision }] });
+    expect(document.getElementById(reason)).not.toBeNull();
+    await act(async () => setInputValue(field(reason), "Shelf check"));
+    pause();
+    await submitForm();
+    expect(postOp.mock.calls[1][0]).toMatchObject({ reason: "Shelf check", reasonCode: "count_variance" });
+    expect(previewsAsked()).toEqual([]);
+  });
+
+  it.each(["sheet", "Count mode"] as const)("says a held line's refusal in the %s, with no number, when the lookup had failed", async (screen) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation)
+      .mockRejectedValue(refused("stock_in_open_count", "Aloe after-sun gel · 120 mL is in the open count at Shelf A. Count it there."));
+    mockConvex.queries.mockImplementation(lookupFailed);
+    const items = [makeRow({ onHand: 22 })];
+    if (screen === "sheet") { await countSheet(items); await typeInto("count-qty-var_1", "5"); }
+    else { await countMode(items); await typeInto("count-mode-input", "5"); await press("Summary"); }
+    pause();
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("is in the open count at Shelf A. Count it there.");
+    expect(document.getElementById(screen === "sheet" ? "count-reason" : "count-mode-reason")).toBeNull();
+    showsNoSystemNumber();
+  });
+
+  it.each(["sheet", "Count mode"] as const)("tells of a moved balance in the %s without its numbers when the lookup had failed", async (screen) => {
+    mockConvex.queries.mockImplementation(lookupFailed);
+    const items = [makeRow({ onHand: 22 })];
+    const moved = [{ ...items[0], onHand: 27, revision: items[0].revision + 1 }];
+    const Screen = screen === "sheet" ? StockCountSheet : StockCountMode;
+    const show = (liveItems: typeof items) => act(async () => root.render(wrap(createElement(Screen, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems, onClose: vi.fn(), onSuccess: vi.fn(),
+    }))));
+    await show(items);
+    await typeInto(screen === "sheet" ? "count-qty-var_1" : "count-mode-input", "5");
+    if (screen === "Count mode") await press("Summary");
+    await show(moved);
+    const said = document.querySelector('[role="dialog"]')!.textContent!;
+    expect(said).toContain("Stock balance changed while counting");
+    expect(said).not.toMatch(/22|27|→/);
+  });
+
   it("shows no expected number in Count mode, not on its summary either, until the lookup answers", async () => {
     mockConvex.query.mockImplementation((_name, args) => preview(args));
     mockConvex.queries.mockImplementation(lookupOut);
@@ -1114,13 +1193,13 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(submitButton().disabled).toBe(false);
   });
 
-  it("asks about the open count with two live reads at most, however many items it is given", async () => {
+  it("asks about the open count in one live read, however many items it is given", async () => {
     await countSheet(flagged(260));
     const asked = mockConvex.queries.mock.calls.flatMap(([requests]) => Object.values(requests))
       .filter((request) => getFunctionName(request.query) === getFunctionName(api.commerce.stockCount.itemsInOpenCount))
       .map((request) => (request.args as { variantIds: string[] }).variantIds);
-    expect(new Set(asked.map((ids) => ids.join())).size).toBe(2);
-    expect(Math.max(...asked.map((ids) => ids.length))).toBe(50);
+    expect(new Set(asked.map((ids) => ids.join())).size).toBe(1);
+    expect(Math.max(...asked.map((ids) => ids.length))).toBe(100);
   });
 
   it("keeps saying a lost post may have gone through after the entry changes, without the old error", async () => {
@@ -1281,8 +1360,37 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(document.getElementById("count-qty-var_2")).toBeNull();
   });
 
+  describe("asking for the list alongside stock access", () => {
+    const asked = () => mockConvex.paginated.mock.calls.some(([name]) => name === getFunctionName(api.commerce.stock.listBalances));
+    const account = (stockBranchIds?: string[]) => ({
+      email: "nok@example.com", role: "manager", capabilities: { operations: true }, branches: [], ...(stockBranchIds ? { stockBranchIds } : {}),
+    }) as unknown as ReturnType<typeof useStaffAccess>;
+    const show = async (stockBranchIds: string[] | undefined, access: unknown) => {
+      mockConvex.paginated.mockClear();
+      mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.stock.access) ? access : undefined);
+      await act(async () => root.render(wrap(createElement(StaffAccessProvider, { access: account(stockBranchIds) }, createElement(StockBalancesView)))));
+    };
+
+    it("asks before access answers when the account names a stock role at this branch", async () => {
+      await show(["branch_1"], undefined);
+      expect(asked()).toBe(true);
+    });
+
+    it("waits for access for anyone else, including a role at another branch", async () => {
+      await show(undefined, undefined);
+      await show(["branch_2"], undefined);
+      expect(asked()).toBe(false);
+    });
+
+    it("drops the list and shows the quiet no-access page when access says no", async () => {
+      await show(["branch_1"], { read: false, canManageGrants: false });
+      expect(asked()).toBe(false);
+      expect(document.body.textContent).toContain("Stock access required");
+    });
+  });
+
   describe("jobs opened by a link", () => {
-    const roles = { read: true, requester: false, approver: false, buyer: false, receiver: false, lead: false, directOrder: false, directReceipt: false, canManageGrants: false, recountCount: 1 };
+    const roles = { read: true, requester: false, approver: false, buyer: false, receiver: false, lead: false, directOrder: false, directReceipt: false, canManageGrants: false };
     const load = async (params: string, access: Partial<typeof roles>, rows = [makeRow({ needsRecount: true })]) => {
       mockNav.searchParams = new URLSearchParams(params);
       mockConvex.query.mockImplementation((name) =>
@@ -1401,6 +1509,21 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       const labels = [...document.querySelectorAll("button")].map((b) => b.textContent);
       expect(labels).toContain("Count all 3");
       expect(labels).not.toContain("Count all 4");
+    });
+
+    it("keeps Count all's number while a longer list is being looked up", async () => {
+      const rows = Array.from({ length: 5 }, (_, i) => makeRow({ variantId: `flag_${i}` as Id<"productVariants">, productName: `Flag ${i}`, needsRecount: true }));
+      const labels = () => [...document.querySelectorAll("button")].map((b) => b.textContent);
+      mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_1"] }));
+      await load("view=recount", { receiver: true }, rows.slice(0, 4));
+      expect(labels()).toContain("Count all 3");
+      // Load more: the lookup starts again, and the held item stays out of the number meanwhile.
+      mockConvex.queries.mockImplementation(lookupOut);
+      await load("view=recount", { receiver: true }, rows);
+      expect(labels()).toContain("Count all 4");
+      mockConvex.queries.mockImplementation(openCount({ sessionId: "session_1", scopeLabel: "Shelf A", variantIds: ["flag_1", "flag_4"] }));
+      await load("view=recount", { receiver: true }, rows);
+      expect(labels()).toContain("Count all 3");
     });
 
     it("leaves items in an open count out before cutting the recount sheet to 50, and says more are waiting", async () => {

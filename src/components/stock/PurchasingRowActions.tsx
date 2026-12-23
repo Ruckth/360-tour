@@ -6,9 +6,9 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { ApproveRequestSheet } from "./PurchaseRequestApproveSheet";
 import { orderLinesFromRequest } from "./purchase-request-lines";
-import { OrderEditorSheet, type OrderOutcome } from "./PurchasingEditorSheets";
+import type { OrderOutcome } from "./PurchasingEditorSheets";
+import { ApproveRequestSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet } from "./lazy-sheets";
 
 type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
 type RequestRow = FunctionReturnType<typeof api.commerce.purchasing.requests>["page"][number];
@@ -24,7 +24,7 @@ export function ReceiveRowAction({ order, onReceive }: { order: OrderRow; onRece
   if (!awaitsDelivery(order)) return null;
   if (order.selfReceiptBlocked) return <p className="text-xs text-muted-foreground lg:max-w-40">{t("selfReceipt")}</p>;
   return (
-    <Button type="button" size="sm" className="max-sm:w-full" aria-label={t("actionFor", { reference: order.reference })} onClick={onReceive}>
+    <Button type="button" size="sm" className="max-sm:w-full" aria-label={t("actionFor", { reference: order.reference })} {...nearby(ReceiveDeliverySheet)} onClick={onReceive}>
       {t("action")}
     </Button>
   );
@@ -55,6 +55,7 @@ export function RequestRowAction({ request, access, job, onStart }: {
   return (
     <Button type="button" size="sm" className="max-sm:w-full" aria-busy={opening}
       aria-label={action === "approve" ? t("approve.actionFor", { reference }) : t("order.createFor", { reference })}
+      {...nearby(action === "approve" ? ApproveRequestSheet : OrderEditorSheet)}
       onClick={() => { if (!job) onStart({ requestId: request._id, reference, action }); }}>
       {opening ? <Spinner className="text-current" /> : null}
       {action === "approve" ? t("approve.action") : t("order.create")}

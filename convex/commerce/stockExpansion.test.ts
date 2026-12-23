@@ -612,6 +612,38 @@ it('separates binned, reserved, expired and sellable lot quantities without over
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
+it('takes the week count from the month rows: at the seven and thirty day edges and past the cap', async () => {
+  vi.useFakeTimers();
+  const { t, owner, originId: branchId, destinationId, variantId } = await setup();
+  const day = 24 * 60 * minute;
+  const now = Date.now();
+  let made = 0;
+  const lots = (branch: typeof branchId, count: number, expiresAt: number) => t.run(async ctx => {
+    for (let i = 0; i < count; i++) {
+      const lotId = await ctx.db.insert('stockLots', { variantId, code: `edge-${made++}`, expiresAt });
+      await ctx.db.insert('stockLotBalances', { branchId: branch, variantId, lotId, expiresAt, onHand: 1, inStock: true });
+    }
+  });
+  const counts = (branch: typeof branchId) => owner.query(endpoints.branchExpiryCounts, { branchId: branch });
+
+  await lots(destinationId, 60, now + 2 * day);
+  await lots(destinationId, 1, now + 7 * day);
+  await lots(destinationId, 1, now + 7 * day + 1);
+  await lots(destinationId, 10, now + 20 * day);
+  await lots(destinationId, 1, now + 30 * day);
+  await lots(destinationId, 1, now + 30 * day + 1);
+  expect(await counts(destinationId)).toMatchObject({ expired: 0, week: 61, month: 73 });
+
+  // More in the week than the cap: both stop at 101.
+  await lots(destinationId, 60, now + 3 * day);
+  expect(await counts(destinationId)).toMatchObject({ week: 101, month: 101 });
+
+  // The month past the cap, the week under it.
+  await lots(branchId, 5, now + day);
+  await lots(branchId, 110, now + 20 * day);
+  expect(await counts(branchId)).toMatchObject({ week: 5, month: 101 });
+});
+
 it('counts the expiry tabs within a bound and marks the lot the till sells next', async () => {
   vi.useFakeTimers();
   const { t, owner, receiver, originId: branchId, destinationId, variantId } = await setup();

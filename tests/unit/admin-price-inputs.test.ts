@@ -41,7 +41,7 @@ vi.mock('convex/react', () => ({
       }, deleteBlocker: null, slugLocked: false, rooms: [],
     };
     if (name === 'listStaff') return [{ _id: 'staff', name: 'Nok', color: '#0f766e', status: 'active', workingHours: [], breaks: [] }];
-    if (name === 'listServices') return [];
+    if (name === 'listServices' || name === 'listCategories') return [];
     return undefined;
   },
   useConvex: () => ({}),
@@ -163,7 +163,7 @@ it('uses the current villa price and currency when switching pricing modes', asy
 
 it('rejects malformed Standard variant prices and seeds a grouped price into Range exactly', async () => {
   await render(createElement(ProductEditorSheet, {
-    branchId: 'branch' as Id<'branches'>, categories: [], onClose: vi.fn(),
+    branchId: 'branch' as Id<'branches'>, onClose: vi.fn(),
     onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
   }));
   const price = document.querySelector<HTMLInputElement>('input[id^="var-price-"]')!;

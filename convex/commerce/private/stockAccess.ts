@@ -23,13 +23,10 @@ export async function readStaffGrantId(ctx: QueryCtx, actor: StaffActor) {
     .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', actor.tokenIdentifier)).unique())?._id;
 }
 
-/**
- * Whether the stock grant gives any stock role at the branch: the `read` of readStockAccess, from the grant alone. For
- * filtering many branches before the full access (branch and policy reads) is built for the few that stay.
- */
-export async function holdsStockRole(ctx: QueryCtx, staffGrantId: Id<'staffGrants'> | undefined, branchId: Id<'branches'>) {
+/** The person's stock roles at a branch, from the one grant read. Says nothing about access to the branch itself. */
+export async function readStockRoles(ctx: QueryCtx, staffGrantId: Id<'staffGrants'> | undefined, branchId: Id<'branches'>) {
   const grant = staffGrantId ? await stockRead(ctx, () => readStockGrant(ctx, branchId, staffGrantId)) : null;
-  return Object.values(grant?.roles ?? emptyStockRoles).some(Boolean);
+  return grant?.roles ?? emptyStockRoles;
 }
 
 export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {

@@ -2440,6 +2440,7 @@
           "checking": "Controllo dei conteggi aperti…",
           "inRound": "Nel conteggio aperto “{scope}”: contali lì",
           "openRound": "Apri quel conteggio",
+          "unchecked": "Impossibile controllare i conteggi aperti: le giacenze sono nascoste.",
           "stale": "Lo stock è cambiato mentre contavi. Usa il nuovo saldo qui sopra, poi registra.",
           "failed": "Impossibile registrare il conteggio. Controlla i numeri e riprova.",
           "reason": "Perché è diverso?",
@@ -2537,6 +2538,13 @@
       "recount": {
         "loading": "Caricamento del conteggio…",
         "failed": "Il conteggio non si è caricato. Riprova."
+      },
+      "sheet": {
+        "loading": "Apertura…",
+        "failedTitle": "Impossibile aprire",
+        "failed": "La connessione potrebbe essersi interrotta. Controllala e riprova.",
+        "retry": "Riprova",
+        "reload": "Ricarica la pagina"
       }
     },
     "calendar": {

@@ -3,7 +3,8 @@ import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import schema from "../../convex/schema";
 import { jobIsOpen, onClock, type StockClock } from "./stock-clock";
-import type { StockPerson, StockScenario } from "./stock-people";
+import { countDb } from "./count-reads";
+import { STOCK_PEOPLE, type StockPerson, type StockScenario } from "./stock-people";
 import { seedStock, stockIdentity } from "./stock-seed";
 
 const CONVEX_MODULES = import.meta.glob("../../convex/**/*.ts");
@@ -34,6 +35,18 @@ export async function createFixtureBackend(options: StockFixtureOptions = {}) {
       branches: () => ({ branchId, otherBranchId }),
       readFixtureQuery: (person: StockPerson, name: string, args: Record<string, unknown>) =>
         onClock(clock, () => as(person).query(makeFunctionReference<"query">(name), args)),
+      /** What one read of the query costs, for the speed measurement (scripts/bench/stock). */
+      measureFixtureQuery: (person: StockPerson, name: string, args: Record<string, unknown>) => onClock(clock, async () => {
+        const [module, exported] = name.split(":");
+        const load = CONVEX_MODULES[`../../convex/${module}.ts`];
+        const { _handler } = ((await load()) as Record<string, { _handler: (ctx: unknown, args: unknown) => Promise<unknown> }>)[exported];
+        return as(person).run(async (ctx) => {
+          const { db, stats } = countDb(ctx.db);
+          const identity = { ...stockIdentity(person), issuer: "https://test.clerk.dev", subject: STOCK_PEOPLE[person] };
+          await _handler({ ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } }, args);
+          return stats;
+        });
+      }),
       /** The function's result, and whether it left jobs for `settle`. */
       runFixtureMutation: (person: StockPerson, name: string, args: Record<string, unknown>) => onClock(clock, async () => {
         const value: unknown = await as(person).mutation(makeFunctionReference<"mutation">(name), args);

@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "use-intl";
 import { resortTodayIso } from "convex/shared/time";
-import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { EmptyState, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
@@ -24,9 +24,9 @@ import { withSearch } from "@/platform/href";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { HeldGoodsPanel } from "./HeldGoodsPanel";
-import { newRequestLine, OrderEditorSheet, RequestEditorSheet, RequestReorderPoint } from "./PurchasingEditorSheets";
+import { newRequestLine } from "./purchase-request-lines";
+import { RequestReorderPoint } from "./RequestReorderPoint";
 import { awaitsDelivery, ReceiveRowAction, RequestJobSheet, RequestRowAction, requestRowAction, type RequestJob } from "./PurchasingRowActions";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { PURCHASING_HUB_PATH, purchasingDetailHref, validatePurchasingSearch } from "./purchasing-location";
 import { opensPlain, rememberedTab, rememberTab, startingTab } from "./purchasing-start";
 import { formatMoney } from "@/shared/format";
@@ -44,8 +44,9 @@ import { StockVariantPickerDialog } from "./StockVariantPicker";
 import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker";
 
 import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
+import { useMayReadStock } from "./use-may-read-stock";
+import { nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
 
-export { OrderEditorSheet, RequestEditorSheet } from "./PurchasingEditorSheets";
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
@@ -107,6 +108,12 @@ export function StockPurchasingHubView() {
   const returnTo = queue.returnTo ?? null;
   const purchaseReference = queue.reference ?? "";
   const receiptReference = queue.receiptReference ?? "";
+  // The fields follow the URL key by key; the searches start once typing pauses. A link's reference searches at once.
+  const purchaseTerm = useDebounced(purchaseReference);
+  const receiptTerm = useDebounced(receiptReference);
+  // A reference typed but not searched yet: "nothing found" would be about the one before.
+  const purchaseAhead = purchaseReference.trim() !== purchaseTerm.trim();
+  const receiptAhead = receiptReference.trim() !== receiptTerm.trim();
 
   function updateSearch(values: Partial<Record<keyof typeof queue, string | undefined>>) {
     const next = new URLSearchParams(searchParams);
@@ -121,6 +128,8 @@ export function StockPurchasingHubView() {
   const { notice, show, clear } = useNotice();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchWideRequests = Boolean(access?.approver || access?.buyer || access?.lead);
+  // Orders and receipts are asked alongside `access`. Requests wait for it: the default view depends on the role.
+  const mayRead = useMayReadStock(branch?.id, access);
 
   const requestFilter = queue.requestFilter ?? "default";
   const reqFilterMode = !branchWideRequests && (requestFilter === "approved" || requestFilter === "fully_ordered" || requestFilter === "all" || requestFilter === "awaiting_approval")
@@ -208,7 +217,7 @@ export function StockPurchasingHubView() {
   const rawSupplier = (tab === "orders" || tab === "receipts") && orderFilterMode === "supplier" ? queue.supplierId : undefined;
   const filter = useQuery(
     api.commerce.purchasing.queueFilter,
-    branch && access?.read && (rawVariant || rawSupplier)
+    branch && mayRead && (rawVariant || rawSupplier)
       ? { branchId: branch.id, variant: rawVariant, supplier: rawSupplier }
       : "skip",
   );
@@ -288,7 +297,7 @@ export function StockPurchasingHubView() {
   }
 
   const requestCounts = useQuery(api.commerce.purchasing.myRequestCountsAt,
-    branch && access?.read && tab === "requests" ? { branchId: branch.id } : "skip");
+    branch && mayRead && tab === "requests" ? { branchId: branch.id } : "skip");
   const changesCount = requestCounts?.needsChanges;
   const changesLabel = changesCount === undefined ? "" : changesCount >= 100 ? " (100+)" : ` (${changesCount})`;
   const resolvedRequestView = (() => {
@@ -324,7 +333,7 @@ export function StockPurchasingHubView() {
     return { kind: "phase" as const, phase: "open" as const };
   })();
 
-  const searchingPurchases = (tab === "requests" || tab === "orders") && purchaseReference.trim() !== "";
+  const searchingPurchases = (tab === "requests" || tab === "orders") && purchaseTerm.trim() !== "";
   const {
     results: requestRows,
     status: reqStatus,
@@ -341,29 +350,29 @@ export function StockPurchasingHubView() {
     loadMore: loadMoreOrders,
   } = usePaginatedQuery(
     api.commerce.purchasing.orders,
-    branch && access?.read && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
+    branch && mayRead && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
   const purchaseMatch = useQuery(
     api.commerce.purchasing.purchaseReference,
-    branch && access?.read && searchingPurchases ? { branchId: branch.id, reference: purchaseReference } : "skip",
+    branch && mayRead && searchingPurchases ? { branchId: branch.id, reference: purchaseTerm } : "skip",
   );
   const receiptExceptions = queue.receiptFilter === "exceptions" && !rawSupplier;
-  const receiptSearchArgs = branch && access?.read && tab === "receipts" && (!rawSupplier || filter?.supplier)
+  const receiptSearchArgs = branch && mayRead && tab === "receipts" && (!rawSupplier || filter?.supplier)
     ? { branchId: branch.id, supplierId: rawSupplier ? filter?.supplier?.id : undefined, ...(receiptExceptions ? { exceptionsOnly: true } : {}) } : null;
-  const searchingReceipts = !rawSupplier && !receiptExceptions && receiptReference.trim() !== "";
+  const searchingReceipts = !rawSupplier && !receiptExceptions && receiptTerm.trim() !== "";
   const receiptList = usePaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs
-      ? { ...receiptSearchArgs, match: searchingReceipts ? { kind: "delivery", reference: receiptReference } : undefined }
+      ? { ...receiptSearchArgs, match: searchingReceipts ? { kind: "delivery", reference: receiptTerm } : undefined }
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
   const receiptByReference = usePaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs && searchingReceipts
-      ? { ...receiptSearchArgs, match: { kind: "receipt", reference: receiptReference } }
+      ? { ...receiptSearchArgs, match: { kind: "receipt", reference: receiptTerm } }
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
@@ -404,6 +413,7 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "receipts" ? "default" : "ghost"}
+              {...nearby(ReceiveDeliverySheet)}
               onClick={() => {
                 setReceivePrefill({ lines: [], variantIds: [] });
                 setReceiveOpen(true);
@@ -418,6 +428,7 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "requests" ? "default" : "ghost"}
+              {...nearby(RequestEditorSheet)}
               onClick={() => {
                 setNewRequestPrefill([]);
                 setNewRequestOpen(true);
@@ -432,6 +443,7 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "orders" ? "default" : "ghost"}
+              {...nearby(OrderEditorSheet)}
               onClick={() => {
                 setNewOrderForHold(null);
                 setNewOrderPrefill([]);
@@ -580,7 +592,7 @@ export function StockPurchasingHubView() {
           {searchingPurchases ? (
             <div>
             <Card className="overflow-hidden">
-              {purchaseMatch === undefined ? (
+              {purchaseMatch === undefined || (purchaseAhead && purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0) ? (
                 <SkeletonRows label="Looking up purchase reference" rows={1} />
               ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
                 <EmptyState compact>No matching purchase documents at {branch.name}.</EmptyState>
@@ -623,7 +635,7 @@ export function StockPurchasingHubView() {
                 <EmptyState compact
                   action={
                     access.requester ? (
-                      <Button type="button" size="sm" onClick={() => setNewRequestOpen(true)}>
+                      <Button type="button" size="sm" {...nearby(RequestEditorSheet)} onClick={() => setNewRequestOpen(true)}>
                         New purchase request
                       </Button>
                     ) : null
@@ -798,7 +810,7 @@ export function StockPurchasingHubView() {
             </div>
           )}
           <Card className="overflow-hidden">
-            {receiptsLoading ? (
+            {receiptsLoading || (receiptAhead && !rawSupplier && !receiptExceptions && receiptRows.length === 0) ? (
               <SkeletonRows label="Loading posted receipts" rows={5} />
             ) : receiptRows.length === 0 ? (
               <EmptyState compact>{rawSupplier ? "No posted receipts for this supplier at this branch." : searchingReceipts ? "No receipts match this reference." : `No posted receipts at ${branch.name}.`}</EmptyState>

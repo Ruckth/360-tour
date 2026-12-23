@@ -1,6 +1,8 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
-import { packDraft } from "./purchase-pack";
+import type { Id } from "convex/_generated/dataModel";
+import { formatPackQuantity, formatUnits, packDraft } from "./purchase-pack";
+import { STOCK_MAX_QUANTITY } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 
 type RequestLine = FunctionReturnType<typeof api.commerce.purchasing.request>["lines"][number];
@@ -12,4 +14,28 @@ export function orderLinesFromRequest(lines: readonly RequestLine[]): StockLineD
     requestLineId: line._id, maxQuantity: line.available, availableQuantity: line.available,
     ...packDraft(line.available, line), unitCostText: "",
   }));
+}
+
+export function newRequestLine(item: {
+  variantId: Id<"productVariants">;
+  productName: string;
+  label: string;
+  sku?: string;
+  onHand: number;
+  onOrder: number;
+  reorderPoint?: number;
+  purchasePack?: StockLineDraft["pack"];
+  stockUnit?: string;
+}): StockLineDraft {
+  const { variantId, productName, label, sku, onHand, onOrder, reorderPoint, purchasePack: pack } = item;
+  const quantity = reorderPoint === undefined ? 1 : Math.min(STOCK_MAX_QUANTITY, Math.max(1, reorderPoint - onHand - onOrder));
+  // Buyers order whole packs, so a shortfall rounds up to the next pack.
+  const suggested = pack ? Math.min(STOCK_MAX_QUANTITY, Math.ceil(quantity / pack.size) * pack.size) : quantity;
+  return {
+    variantId, productName, variantLabel: label, sku, onHand, onOrder,
+    ...packDraft(suggested, item),
+    quantityHint: reorderPoint === undefined ? undefined
+      : pack ? `Suggested ${formatPackQuantity(suggested, item)} to cover a shortfall of ${formatUnits(quantity, item)}.`
+      : `Suggested ${quantity} · Par ${reorderPoint} − on hand ${onHand} − on order ${onOrder} (minimum 1, maximum ${STOCK_MAX_QUANTITY.toLocaleString("en-US")})`,
+  };
 }
