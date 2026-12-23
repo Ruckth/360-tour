@@ -22,7 +22,7 @@ import { BarcodeField } from "./scan/BarcodeField";
 import { useScanTarget } from "./scan/use-scan-target";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { describePack, formatUnits, parsePackFields, unitName } from "./purchase-pack";
-import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
+import { barcodeHolder, CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
 import { useTranslations } from "use-intl";
 import { RangePriceFields } from "@/components/pricing/RangePriceFields";
 import { formatMoney } from "@/shared/format";
@@ -313,9 +313,9 @@ function ProductEditorForm({
       });
       onSaved(id);
     } catch (cause) {
-      const { message, payload } = parseStockError(cause, "Could not save this product. Check the fields and try again.");
-      const taken = payload as { code?: string; item?: string } | null;
-      setError(taken?.code === "DUPLICATE_STOCK_BARCODE" && taken.item ? scanT("add.duplicate", { item: taken.item }) : message);
+      const holder = barcodeHolder(cause);
+      setError(holder ? scanT("add.duplicate", { item: holder })
+        : parseStockError(cause, "Could not save this product. Check the fields and try again.").message);
       setSaving(false);
     } finally {
       submitting.current = false;

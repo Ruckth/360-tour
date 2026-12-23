@@ -242,6 +242,12 @@ export function parseStockError(error: unknown, fallback: string): { message: st
   return { message: errorText(error, fallback), payload: null };
 }
 
+/** The item a `DUPLICATE_STOCK_BARCODE` refusal says has the barcode, else undefined. */
+export function barcodeHolder(cause: unknown): string | undefined {
+  const refusal = parseStockError(cause, "").payload as { code?: string; item?: string } | null;
+  return refusal?.code === "DUPLICATE_STOCK_BARCODE" ? refusal.item : undefined;
+}
+
 /** With a code the server refused it, so nothing posted. Without one there was no answer, and it may have. */
 export const refusedByServer = (cause: unknown) => Boolean(parseStockError(cause, "").payload?.code);
 

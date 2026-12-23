@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useOpeningGuard } from "../use-opening-guard";
-import { parseStockError } from "../stock-format";
+import { barcodeHolder, parseStockError } from "../stock-format";
 import { StockVariantPickerDialog } from "../StockVariantPicker";
 
 /**
@@ -62,9 +62,8 @@ function Confirm({ branchId, code, variantId, onClose, onAdded }: {
       await setBarcode({ branchId, variantId, barcode: code, expected: item.barcode });
       onAdded();
     } catch (cause) {
-      const { message, payload } = parseStockError(cause, t("failed"));
-      const data = payload as { code?: string; item?: string } | null;
-      setError(data?.code === "DUPLICATE_STOCK_BARCODE" && data.item ? t("duplicate", { item: data.item }) : message);
+      const holder = barcodeHolder(cause);
+      setError(holder ? t("duplicate", { item: holder }) : parseStockError(cause, t("failed")).message);
       setSaving(false);
     }
   }

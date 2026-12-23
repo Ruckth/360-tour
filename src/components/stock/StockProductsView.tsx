@@ -21,6 +21,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { formatMoney, formatMoneyRange } from "@/shared/format";
 import {
+  barcodeHolder,
   CATALOGUE_STATUS_META,
   parseStockError,
   STOCK_PAGE_SIZE,
@@ -225,9 +226,8 @@ export function StockProductsView() {
       setStatusFilter("active");
       show(`Restored ${product.name}.`, "success");
     } catch (cause) {
-      const { message, payload } = parseStockError(cause, "Could not restore this product.");
-      const taken = payload as { code?: string; item?: string } | null;
-      show(taken?.code === "DUPLICATE_STOCK_BARCODE" && taken.item ? scanT("add.duplicate", { item: taken.item }) : message, "danger");
+      const holder = barcodeHolder(cause);
+      show(holder ? scanT("add.duplicate", { item: holder }) : parseStockError(cause, "Could not restore this product.").message, "danger");
     } finally {
       setPending(false);
     }
