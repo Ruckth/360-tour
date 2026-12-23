@@ -8,7 +8,7 @@ import { refuse } from '../../../shared/refuse';
 import { isScheduleTime } from '../../../shared/serviceSchedule';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts } from '../../../shared/time';
-import { timeOffInput, timeOffRange } from '../../../shared/timeOff';
+import { MAX_TIME_OFF_DAYS, timeOffInput, timeOffRange } from '../../../shared/timeOff';
 import { scrubValue } from '../../metrics';
 import { createdRecord } from '../createdRecord';
 import { defineStaffTask, READ_FLAGS, type StaffReadTool, type TaskReadCtx } from '../task';
@@ -43,6 +43,7 @@ function toTimeOff(request: typeof args.type): TimeOff {
   if ([request.start_time, request.end_time].some(time => time !== undefined && !isScheduleTime(time))) refuse('invalid_args', 'Enter times as HH:MM (24-hour).');
   const range = timeOffRange({ from: request.first_day, to, startTime: request.start_time ?? '', endTime: request.end_time ?? '' });
   if (range.end <= range.start) refuse('invalid_date_range', 'Time off must end after it starts.');
+  if (range.end - range.start > TIME_OFF_LOOKBACK) refuse('range_too_long', `Record at most ${MAX_TIME_OFF_DAYS} days at a time.`);
   assertTimeOffRange(range.start, range.end);
   return { staffId: request.staff_id, ...range, label: required(request.reason, 'Label') };
 }

@@ -48,17 +48,33 @@ function referencedVilla(history: HistoryLine[], properties: Villa[], pageSlug?:
   return properties.find(villa => villa.slug === pageSlug);
 }
 
-const NUMBER_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
+const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const amount = (value: string) => NUMBER_WORDS[value.toLowerCase()] ?? Number(value);
+const NUMBER = String.raw`(?<![\d\p{L}])(\d{1,2}|two|three|four|five|six|one|an?)\s*`;
+const ADULTS_ASIAN = 'ผู้ใหญ่|성인|어른|大人|成人', CHILDREN_ASIAN = 'เด็ก|아이|어린이|子供|子ども|孩子|儿童';
+const ADULTS = String.raw`adults?(?!\p{L})|${ADULTS_ASIAN}`, CHILDREN = String.raw`(?:child(?:ren)?|kids?|bab(?:y|ies)|infants?|toddlers?)(?!\p{L})|${CHILDREN_ASIAN}`;
+/** "2 adults", "ผู้ใหญ่ 2 คน". */
+const COUNT_FIRST = new RegExp(`${NUMBER}(?:(${ADULTS})|${CHILDREN})`, 'giu');
+const COUNT_LAST = new RegExp(String.raw`(?:(${ADULTS_ASIAN})|${CHILDREN_ASIAN})\s*(\d{1,2})\s*(?:คน|ท่าน|명|人|名|位)?`, 'giu');
+const TOTAL = new RegExp(String.raw`${NUMBER}(?:(?:guests?|people|persons?|pax)(?!\p{L})|คน|ท่าน|명|인(?!\p{L})|位|人|名)`, 'giu');
+const PARTY = /\bfor\s+(\d{1,2}|two|three|four|five|six)\b(?!\s*(?:-|–|nights?|days?|weeks?|hours?|minutes?|am|pm|:|th|st|nd|rd|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/iu;
 
-/** The party size, only when the message says it. Adults and children add up. */
+/** The party size, only when the message says it clearly: a total, or adults with any children added up. */
 export function guestCount(text: string) {
-  const counted = [...text.matchAll(/(?<!\d)(\d{1,2}|two|three|four|five|six)\s*(?:adults?|children|kids?|guests?|people|persons?|pax|ผู้ใหญ่|เด็ก|คน|ท่าน|명|인(?![\p{L}])|位|人|名)/giu)].map(match => NUMBER_WORDS[match[1].toLowerCase()] ?? Number(match[1]));
-  if (!counted.length) {
-    const party = /\bfor\s+(\d{1,2}|two|three|four|five|six)\b(?!\s*(?:-|–|nights?|days?|weeks?|hours?|minutes?|am|pm|:|th|st|nd|rd|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/iu.exec(text);
-    if (party) counted.push(NUMBER_WORDS[party[1].toLowerCase()] ?? Number(party[1]));
-  }
-  const total = counted.reduce((sum, count) => sum + count, 0);
-  return total > 0 && total <= 50 ? total : undefined;
+  const words = text.normalize('NFC');
+  const countLast = [...words.matchAll(COUNT_LAST)], countFirst = [...words.matchAll(COUNT_FIRST)];
+  const last = countLast.length > 0 && countLast.length >= countFirst.length;
+  const groups = last ? countLast.map(match => ({ adults: Boolean(match[1]), count: Number(match[2]) }))
+    : countFirst.map(match => ({ adults: Boolean(match[2]), count: amount(match[1]) }));
+  const totals = new Set([...words.replace(last ? COUNT_LAST : COUNT_FIRST, ' ').matchAll(TOTAL)].map(match => amount(match[1])));
+  const sum = groups.reduce((all, group) => all + group.count, 0);
+  let size: number | undefined;
+  if (totals.size === 1) [size] = totals;
+  else if (!totals.size && groups.some(group => group.adults)) size = sum;
+  else if (!totals.size && !groups.length) size = amount(PARTY.exec(words)?.[1] ?? '0');
+  // A total smaller than its parts, or children beside "2 people", could mean either.
+  if (!size || size > 50 || size < sum || (totals.size && groups.length && !groups.some(group => group.adults))) return undefined;
+  return size;
 }
 
 const SERVICE = /\b(?:services?|massages?|spa|yoga|transfers?|airport|pick-?up|taxi|chef|dinner|breakfast|lunch|boat|cooking\s+class|activit(?:y|ies))\b|บริการ|นวด|สปา|โยคะ|รถรับ|สนามบิน|เชฟ|อาหาร|กิจกรรม|서비스|마사지|스파|요가|공항|픽업|셰프|식사|조식/iu;

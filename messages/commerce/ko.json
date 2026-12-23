@@ -3141,6 +3141,7 @@
         "dates_have_block": "해당 밤이 다른 차단과 겹칩니다.",
         "dates_have_import": "해당 밤은 연결된 캘린더에서 이미 차 있습니다.",
         "dates_unchecked": "차단이 너무 많아 여기서 확인할 수 없습니다. 캘린더를 이용하세요.",
+        "range_too_long": "1년이 넘는 기간입니다. 날짜를 확인하거나 더 짧은 기간을 선택하세요.",
         "staff_has_appointments": "먼저 해당 시간의 예약을 재배정하거나 취소하세요."
       },
       "errors": {

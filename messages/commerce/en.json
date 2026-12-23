@@ -3141,6 +3141,7 @@
         "dates_have_block": "Those nights overlap another date block.",
         "dates_have_import": "Those nights are taken on a connected calendar.",
         "dates_unchecked": "There are too many blocks to check here. Use the calendar.",
+        "range_too_long": "That is more than a year. Check the dates, or choose a shorter time.",
         "staff_has_appointments": "Reassign or cancel the appointments in that time first."
       },
       "errors": {

@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../../_generated/dataModel';
 import {
   assertStayDates, assertStayFree, blockReason, createDateBlock, dateBlockSnapshot, deleteDateBlock, firstTakenNights, takenNights,
 } from '../../../bookings/model';
-import { addDays, isIsoDate, nightsBetween } from '../../../shared/dates';
+import { addDays, isIsoDate, MAX_STAY_NIGHTS, nightsBetween } from '../../../shared/dates';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
@@ -38,6 +38,7 @@ function toBlock(request: typeof args.type): Block {
   if (!isIsoDate(request.first_night) || !isIsoDate(request.last_night)) refuse('invalid_args', 'Enter the first and last night as YYYY-MM-DD.');
   if (request.last_night < request.first_night) refuse('invalid_date_range', 'The last night must be on or after the first night.');
   const end = addDays(request.last_night, 1);
+  if (nightsBetween(request.first_night, end) > MAX_STAY_NIGHTS) refuse('range_too_long', `Block at most ${MAX_STAY_NIGHTS} nights at a time.`);
   assertStayDates(request.first_night, end, { allowPastCheckIn: true });
   return { propertyId: request.villa_id, start: request.first_night, end, reason: blockReason(request.reason) };
 }
@@ -105,7 +106,7 @@ const dateBlock = createdRecord({
 
 const villaCalendar: StaffReadTool = {
   name: 'find_villa_calendar',
-  description: `The villas with their villa_id, and what already takes nights in a date range: booked stays, date blocks and nights imported from other calendars. No guest names or contacts. Each entry has first_night and last_night (the villa is free for check-in the day after last_night). Without dates it covers ${DEFAULT_DAYS} days from today; at most ${MAX_DAYS} days.`,
+  description: `The villas with their villa_id, and what already takes nights in a date range: booked stays, date blocks, nights imported from other calendars and other_taken_nights (held for a booking that is not paid yet, or blocked another way). No guest names or contacts. Each entry has first_night and last_night (the villa is free for check-in the day after last_night). Without dates it covers ${DEFAULT_DAYS} days from today; at most ${MAX_DAYS} days.`,
   annotations: READ_FLAGS,
   args: v.object({ from: v.optional(v.string()), to: v.optional(v.string()), villa_id: v.optional(v.string()) }),
   toolParameters: {
@@ -134,8 +135,8 @@ const villaCalendar: StaffReadTool = {
     }
     const nights = ({ start, end: checkout }: { start: string; end: string }) => ({ first_night: start, last_night: addDays(checkout, -1) });
     const listed = await Promise.all(villas.slice(0, VILLAS_LISTED).map(async villa => {
-      const { stays, blocks, importedNights } = await takenNights(ctx, villa._id, from, end);
-      return { villa_id: villa._id, name: villa.name, stays: stays.map(nights), blocks: blocks.map(nights), imported_nights: importedNights };
+      const { stays, blocks, importedNights, otherNights } = await takenNights(ctx, villa._id, from, end);
+      return { villa_id: villa._id, name: villa.name, stays: stays.map(nights), blocks: blocks.map(nights), imported_nights: importedNights, other_taken_nights: otherNights };
     }));
     return { from, to: addDays(end, -1), villas: listed, more_villas: villas.length > VILLAS_LISTED };
   },

@@ -46,7 +46,7 @@ async function undo(fx: Fx, changeId: Id<'staffTaskChanges'>) {
 const blocks = (fx: Fx) => fx.t.run(async ctx => (await ctx.db.query('dateBlocks').collect()).map(({ start, end, reason }) => ({ start, end, reason })));
 const heldNights = (fx: Fx) => fx.t.run(async ctx => (await ctx.db.query('availability').collect()).map(row => row.date).sort());
 
-const addStay = (fx: Fx, checkIn: string, checkOut: string, status: 'confirmed' | 'cancelled' = 'confirmed') => fx.t.run(ctx => ctx.db.insert('bookings', {
+const addStay = (fx: Fx, checkIn: string, checkOut: string, status: 'confirmed' | 'cancelled' | 'pending' = 'confirmed') => fx.t.run(ctx => ctx.db.insert('bookings', {
   propertyId: fx.villa, guestName: 'Secret Guest', guestPhone: '0812345678', guestPhoneDigits: '0812345678', guestEmail: 'secret@example.org',
   checkIn, checkOut, guests: 2, nights: 2, subtotal: 60000, discountAmount: 0, total: 60000, amountPaid: 0, amountRefunded: 0,
   currency: 'THB', paymentStatus: 'pending', confirmationCode: 'STAY', accessToken: 'test-only', status, createdAt: Date.now(),
@@ -124,6 +124,10 @@ describe('Ask AI: block villa dates', () => {
     await expect(fx.owner.mutation(changes.prepareUndo, { changeId: card.changeId })).rejects.toEqual(refusal('changed_since'));
   });
 
+  it('says when the range is longer than a year', async () => {
+    await expect(prepare(await setup(), { first_night: '2027-02-01', last_night: '2028-02-01' })).rejects.toEqual(refusal('range_too_long'));
+  });
+
   it('is for owners only', async () => {
     const fx = await setup();
     await fx.t.run(async ctx => {
@@ -136,6 +140,9 @@ describe('Ask AI: block villa dates', () => {
   it('shows the AI villas, stays and blocks, with no guest or contact', async () => {
     const fx = await setup();
     await addStay(fx, '2027-01-10', '2027-01-12');
+    // A guest at checkout holds these nights before anything is paid.
+    const pending = await addStay(fx, '2027-01-20', '2027-01-22', 'pending');
+    await fx.t.run(async ctx => { for (const date of ['2027-01-20', '2027-01-21']) await ctx.db.insert('availability', { propertyId: fx.villa, date, status: 'booked', source: 'direct', bookingId: pending }); });
     const card = await prepare(fx, { reason: 'Owner stay' });
     await confirmed(fx, card.changeId);
     vi.stubEnv('ASK_AI_ENABLED', '1');
@@ -145,7 +152,7 @@ describe('Ask AI: block villa dates', () => {
       from: '2026-12-21', to: '2027-02-18', more_villas: false,
       villas: [{
         villa_id: fx.villa, name: 'Villa Sala', stays: [{ first_night: '2027-01-10', last_night: '2027-01-11' }],
-        blocks: [{ first_night: '2027-01-03', last_night: '2027-01-05' }], imported_nights: [],
+        blocks: [{ first_night: '2027-01-03', last_night: '2027-01-05' }], imported_nights: [], other_taken_nights: ['2027-01-20', '2027-01-21'],
       }],
     });
     for (const secret of ['Secret', '0812345678', '@', 'STAY', 'test-only']) expect(answer).not.toContain(secret);

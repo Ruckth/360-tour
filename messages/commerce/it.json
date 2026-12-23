@@ -3141,6 +3141,7 @@
         "dates_have_block": "Quelle notti si sovrappongono a un altro blocco.",
         "dates_have_import": "Quelle notti risultano occupate in un calendario collegato.",
         "dates_unchecked": "Troppi blocchi da controllare qui. Usa il calendario.",
+        "range_too_long": "È più di un anno. Controlla le date o scegli un periodo più breve.",
         "staff_has_appointments": "Prima riassegna o annulla gli appuntamenti in quel periodo."
       },
       "errors": {

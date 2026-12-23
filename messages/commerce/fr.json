@@ -3141,6 +3141,7 @@
         "dates_have_block": "Ces nuits chevauchent un autre blocage.",
         "dates_have_import": "Ces nuits sont prises dans un calendrier connecté.",
         "dates_unchecked": "Trop de blocages à vérifier ici. Utilisez le calendrier.",
+        "range_too_long": "Cela dépasse un an. Vérifiez les dates ou choisissez une période plus courte.",
         "staff_has_appointments": "Réattribuez ou annulez d’abord les rendez-vous de cette période."
       },
       "errors": {

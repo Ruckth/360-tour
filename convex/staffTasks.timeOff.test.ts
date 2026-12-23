@@ -87,6 +87,7 @@ describe('Ask AI: record time off', () => {
     await confirmed(fx, card.changeId);
     expect(await timeOff(fx)).toEqual([{ start: resortDateTime('2027-01-04', '13:00'), end: resortDateTime('2027-01-04', '15:30'), label: 'Annual leave' }]);
     await expect(prepare(fx, { start_time: '15:00', end_time: '13:00' })).rejects.toEqual(refusal('invalid_date_range'));
+    await expect(prepare(fx, { last_day: '2028-02-01' })).rejects.toEqual(refusal('range_too_long'));
     await expect(prepare(fx, { start_time: '9am' })).rejects.toEqual(refusal('invalid_args'));
   });
 

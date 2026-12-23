@@ -10,6 +10,7 @@ import type { TaskFormProps } from "./task-forms";
 
 /** The longest a question reads in the picker; the card shows it whole. */
 const QUESTION_LABEL = 80;
+const NO_QUESTION = { id: "", label: "" };
 
 /**
  * Teach guest chat an answer: a title, the answer, English search words, a villa or all villas, and optionally the
@@ -23,7 +24,7 @@ export function TeachAnswerForm({ initial, onChange }: TaskFormProps) {
   const [answer, setAnswer] = useState(stringArg(start, "answer"));
   const [terms, setTerms] = useState(stringArg(start, "search_terms"));
   const [villaId, setVillaId] = useState(stringArg(start, "villa_id"));
-  const [questionId, setQuestionId] = useState(stringArg(start, "question_id"));
+  const [chosen, setChosen] = useState({ ...NO_QUESTION, id: stringArg(start, "question_id") });
   const ids = { title: useId(), answer: useId(), terms: useId(), villa: useId(), question: useId() };
   const villas = useQuery(api.marketing.queries.catalog, {});
   const unanswered = useQuery(api.concierge.knowledge.adminListUnknownGroups, { status: "new" });
@@ -36,14 +37,20 @@ export function TeachAnswerForm({ initial, onChange }: TaskFormProps) {
       value: question._id as string,
       label: question.userQuestion.length > QUESTION_LABEL ? `${clipText(question.userQuestion, QUESTION_LABEL)}…` : question.userQuestion,
     }));
-  const question = questions?.some((option) => option.value === questionId) ? questionId : "";
-  // An Edit keeps its question while the list is still loading.
-  const chosen = questions === undefined ? questionId : question;
+  // The list shows only the newest report of each question. The chosen one stays chosen when a newer copy replaces it, and
+  // the server checks it is still open; only another villa or "none" lets it go.
+  const listed = questions?.some((option) => option.value === chosen.id) ?? true;
+  const options = listed ? questions : [{ value: chosen.id, label: chosen.label || t("rows.resolvesQuestion") }, ...(questions ?? [])];
+  const pickVilla = (next: string) => {
+    setVillaId(next);
+    const about = unanswered?.groups.find((group) => group.latest._id === chosen.id)?.latest.propertyId;
+    if (next && about !== next && next !== stringArg(start, "villa_id")) setChosen(NO_QUESTION);
+  };
 
   useReportRequest(title.trim() && answer.trim() && terms.trim()
     ? {
       title: title.trim(), answer: answer.trim(), search_terms: terms.trim(),
-      ...(villaId ? { villa_id: villaId } : {}), ...(chosen ? { question_id: chosen } : {}),
+      ...(villaId ? { villa_id: villaId } : {}), ...(chosen.id ? { question_id: chosen.id } : {}),
     }
     : null, onChange);
 
@@ -63,7 +70,7 @@ export function TeachAnswerForm({ initial, onChange }: TaskFormProps) {
         <PickerSelect
           id={ids.villa}
           value={villaId}
-          onChange={setVillaId}
+          onChange={pickVilla}
           options={villas?.filter((villa) => villa.status === "active").map((villa) => ({ value: villa._id as string, label: villa.name }))}
           placeholder={t("values.choice.allVillas")}
           none={t("values.choice.allVillas")}
@@ -72,9 +79,9 @@ export function TeachAnswerForm({ initial, onChange }: TaskFormProps) {
       <Field id={ids.question} label={withOptional(t("rows.resolvesQuestion"))}>
         <PickerSelect
           id={ids.question}
-          value={question}
-          onChange={setQuestionId}
-          options={questions}
+          value={chosen.id}
+          onChange={(id) => setChosen({ id, label: options?.find((option) => option.value === id)?.label ?? "" })}
+          options={options}
           placeholder={t("forms.teachAnswer.noQuestion")}
           none={t("forms.teachAnswer.noQuestion")}
         />

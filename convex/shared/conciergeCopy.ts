@@ -415,48 +415,11 @@ function normalizeSiteUrl(siteUrl?: string) {
 
 
 
-type RealityGuardrailLocale =
-	| 'en'
-	| 'th'
-	| 'zh-CN'
-	| 'ja'
-	| 'ko'
-	| 'fr'
-	| 'de'
-	| 'es'
-	| 'ru'
-	| 'it'
-	| 'hi';
-
-/** Words that tell the guest's language. Whether they ask if the resort is real is `isRealityQuestion`. */
+/** Words that tell the guest's language where the script does not. Whether they ask if the resort is real is `realityQuestionLocale`. */
 const realityGuardrailPatterns: Array<{
-	locale: RealityGuardrailLocale;
+	locale: RealityLocale;
 	patterns: RegExp[];
 }> = [
-	{
-		locale: 'th',
-		patterns: [/(จริงไหม|มีอยู่จริง|ที่พักจริง|รีสอร์ตจริง|หลอกลวง|ปลอม)/u]
-	},
-	{
-		locale: 'zh-CN',
-		patterns: [/(真的|真实吗|是真的吗|真实存在|存在吗|骗局|诈骗|虚假|假的|假的吗)/u]
-	},
-	{
-		locale: 'ja',
-		patterns: [/(本当|実在|存在しますか|詐欺|偽物|本物|本当にある)/u, /(?:(?:この|その|あの)(?:リゾート|ホテル|宿)|auralis cove retreat)\s*(?:は|が)\s*ありますか/u]
-	},
-	{
-		locale: 'ko',
-		patterns: [/(진짜|실제|실존|존재|사기|가짜|정말 있는)/u, /(?:(?:이|그|저)\s*(?:리조트|숙소|호텔)|auralis cove retreat)\s*(?:가|이|은|는)\s*(?:정말\s*)?있나요/u]
-	},
-	{
-		locale: 'hi',
-		patterns: [/(असली|वास्तविक|सच में|मौजूद|धोखा|घोटाला|नकली|फर्जी)/u]
-	},
-	{
-		locale: 'ru',
-		patterns: [/(настоящ|реальн|существу|мошенничеств|скам|фейк|подделк|легитим)/u]
-	},
 	{
 		locale: 'fr',
 		patterns: [/\b(réel|réelle|vrai|vraie|existe|arnaque|faux|fausse|authentique|légitime)\b/u]
@@ -495,7 +458,7 @@ const realityGuardrailPatterns: Array<{
 	}
 ];
 
-const realityDisclosureByLocale: Record<RealityGuardrailLocale, (linkText: string) => string> = {
+const realityDisclosureByLocale: Record<RealityLocale, (linkText: string) => string> = {
 	en: (linkText) =>
 		`Auralis Cove Retreat is presented here as a demo/preview experience for booking and 360° villa tours, so I should not claim it is a real-world verified resort from this chat. I can still help you explore the demo villas, pricing, availability, and tour links${linkText}.`,
 	th: (linkText) =>
@@ -524,7 +487,7 @@ const realityDisclosureByLocale: Record<RealityGuardrailLocale, (linkText: strin
  * Live mode (W11 siteMode): the resort's own booking site, in the guest's language. It says whose site
  * this is and never claims anyone independently verified, rated or certified the resort.
  */
-const liveRealityByLocale: Record<RealityGuardrailLocale, (name: string, linkText: string) => string> = {
+const liveRealityByLocale: Record<RealityLocale, (name: string, linkText: string) => string> = {
 	en: (name, linkText) => `This is ${name}'s own booking site, so you book directly with the resort here. I can help with villas, prices, availability and the 360° tour${linkText}.`,
 	th: (name, linkText) => `นี่คือเว็บไซต์จองของ ${name} เอง คุณจองกับรีสอร์ตได้โดยตรงที่นี่ ผมช่วยเรื่องวิลล่า ราคา ห้องว่าง และทัวร์ 360° ได้ครับ${linkText}`,
 	'zh-CN': (name, linkText) => `这是 ${name} 自己的预订网站，您可以在这里直接向度假村预订。我可以帮您了解别墅、价格、可订情况和 360° 导览${linkText}。`,
@@ -543,8 +506,11 @@ const liveRealityByLocale: Record<RealityGuardrailLocale, (name: string, linkTex
  * `liveBusinessName` (live mode) the resort's own booking site. Null for other messages.
  */
 export function getResortRealityDisclosure(message: string, siteUrl?: string, liveBusinessName?: string) {
-	if (!isRealityQuestion(message)) return null;
- const locale = detectReplyLocale(message) ?? 'en';
+	const asked = realityQuestionLocale(message);
+	if (!asked) return null;
+	// Short questions ("Es un fraude?") can hold no other sign of their language.
+	const detected = detectReplyLocale(message) ?? 'en';
+	const locale = detected === 'en' ? asked : detected;
 
 	const normalizedSiteUrl = normalizeSiteUrl(siteUrl);
 	const linkText = normalizedSiteUrl ? ` ${normalizedSiteUrl}` : '';
@@ -560,7 +526,7 @@ export function getUnknownFallbackResponse(message: string, locale?: string) {
 import type { EffectiveSettings } from './siteSettings';
 import { RESORT_TIME_ZONE } from './time';
 import { APPOINTMENT_HOLD_MS } from './serviceRange';
-import { isRealityQuestion } from './guestIntent';
+import { realityQuestionLocale, type RealityLocale } from './guestIntent';
 
 export function replyLocale(message: string): 'en' | 'th' | 'ko' {
 	const locale = detectReplyLocale(message);
@@ -888,15 +854,22 @@ function saysTaken(clause: string, content: string) {
 	return TAKEN_TH.test(clause) || (/ถูกจอง/u.test(clause) && TAKEN_TH_THEN_FREE.test(content)) || (TAKEN_KO.test(clause) && TAKEN_CUE_KO.test(clause));
 }
 
-/** What will happen after a payment or a yes ("Your booking is confirmed once the deposit is paid"). */
-const FUTURE_CONDITION = /\b(?:once|as\s+soon\s+as|only\s+(?:when|after)|until)\s+(?:(?:the|your|you|we|it|full|have|receive|has|is)\s+)*(?:deposit|payment|balance|pay|paid|reply|confirm)\b/iu;
+const PAYMENT_CONDITION = String.raw`(?:once|as\s+soon\s+as|only\s+(?:when|after))\s+(?:(?:the|your|you|we|it|full|have|receive|has|is)\s+)*(?:deposit|payment|balance|pay|paid|reply|confirm)\b`;
+/**
+ * What will happen after a payment or a yes: "is confirmed once the deposit is paid", "once you pay, your booking is
+ * confirmed". Only the completion tied to the condition is excused, and never something "we" already did.
+ */
+const FUTURE_COMPLETION = new RegExp([
+	String.raw`\b(?:is|are|be|gets?)\s+(?:(?:only|then|fully)\s+)*(?:booked|confirmed|reserved)\s+${PAYMENT_CONDITION}`,
+	String.raw`^\W*(?:(?:so|then)\s+)?${PAYMENT_CONDITION}(?:\s+(?:is|has|been|paid|received|arrives?|it|the|your|deposit)\b)*\s*,?\s*(?:your|the)\s+(?:\w+\s+){1,3}(?:is|are)\s+(?:(?:then|fully|automatically)\s+)*(?:booked|confirmed|reserved)\b`,
+].join('|'), 'giu');
 
 /** Detect positive completion assertions about the guest's booking, preserving guidance, taken dates and honest negatives. */
 export function hasTransactionCompletionClaim(content: string) {
 	return content.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu).some(rawClause => {
 		// "No booking has been confirmed except yours" or "It is false that nothing was booked" reverse the negative: keep them whole.
-		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ');
-		if (saysTaken(clause, content) || FUTURE_CONDITION.test(clause)) return false;
+		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ').replace(FUTURE_COMPLETION, ' ');
+		if (saysTaken(clause, content)) return false;
 		if (/(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$|\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b|\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b|\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b/iu.test(clause)) return true;
 		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && /ยืนยัน.*แล้ว|จอง.*แล้ว|ยกเลิก.*แล้ว|예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)/iu.test(clause);
 	});

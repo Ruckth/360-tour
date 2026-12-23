@@ -220,6 +220,7 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
     tools,
     deadlineAt,
     readsOnly: draft,
+    cancellationAsked: [session.pendingCancellation, session.pendingServiceCancellation].some(asked => asked && startedAt - asked.createdAt < settings.bookingRules.chatQuoteValidityMinutes * 60_000),
     lookups: planLookups({ message: guestText, history: recentHistory, properties, pageSlug: args.propertySlug ?? session.propertySlug, isMessaging }),
     request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
     ...(draft ? {} : { invalidateProposal: async (name: string, key: string) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); } }),

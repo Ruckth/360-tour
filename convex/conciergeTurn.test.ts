@@ -25,6 +25,17 @@ test('a truncated provider tool response cannot perform a write', async () => {
 		expect(result.failed).toBe(true); expect(execute).not.toHaveBeenCalled();
 });
 
+test.each([
+	['yes', true, 1], ['No, keep my booking, cancel nothing', true, 0], ['아니요, 취소하고 싶지 않아요', true, 0], ["Don't need it, can I cancel?", true, 0],
+	// Not asked yet: the call only asks the guest to confirm.
+	["Don't need it, can I cancel?", false, 1],
+])('answering %s (asked to confirm: %s) runs %i cancellations', async (message, cancellationAsked, times) => {
+	const execute = vi.fn(async () => JSON.stringify({ state: 'cancelled', reference: 'CONF-TEST' }));
+	const replies = [call('cancel_booking'), { content: 'Shall I cancel it?' }];
+	await runConciergeTurn({ message, cancellationAsked, messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000, request: async () => replies.shift()!, execute });
+	expect(execute).toHaveBeenCalledTimes(times);
+});
+
 test('recovers a committed result when trace handling fails after the write', async () => {
 	const execute = vi.fn(async () => JSON.stringify({ confirmationCode: 'SVC-TEST', service: 'Thai Massage', date: '2099-11-01', time: '15:00', staff: 'Mali', price: 2400, currency: 'THB' }));
 	const result = await runConciergeTurn({ message: 'yes', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000, request: async () => call('confirm_service_booking'), execute, onTool: () => { throw new Error('trace failed'); } });

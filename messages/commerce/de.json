@@ -3141,6 +3141,7 @@
         "dates_have_block": "Diese Nächte überschneiden sich mit einer anderen Sperre.",
         "dates_have_import": "Diese Nächte sind in einem verbundenen Kalender belegt.",
         "dates_unchecked": "Zu viele Sperren zum Prüfen. Nutzen Sie den Kalender.",
+        "range_too_long": "Das ist mehr als ein Jahr. Prüfen Sie die Daten oder wählen Sie einen kürzeren Zeitraum.",
         "staff_has_appointments": "Erst die Termine in dieser Zeit verschieben oder absagen."
       },
       "errors": {

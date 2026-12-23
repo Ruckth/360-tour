@@ -55,5 +55,9 @@ describe('namedVillas and guestCount', () => {
 		expect(namedVillas('grand pool villa or pool-villa', properties)).toHaveLength(2);
 		expect(namedVillas('Whirlpool villas', properties)).toEqual([]);
 	});
+	it.each([
+		['2 adults and 1 child', 3], ['2 adults and a baby', 3], ['ผู้ใหญ่ 2 เด็ก 2', 4], ['ผู้ใหญ่ 2 คน เด็ก 1 คน', 3], ['성인 2명 아이 1명', 3], ['6 guests (4 adults and 2 children)', 6], ['party of 4 people: 2 adults 2 kids', 4], ['4 people', 4], ['one adult', 1],
+		['a couple with 2 kids', undefined], ['2 kids', undefined], ['2 people and 1 child', undefined], ['2 guests or 4 guests', undefined], ['2 adultes et 2 enfants', undefined],
+	])('counts the party in %s', (text, count) => expect(guestCount(text)).toBe(count));
 	it.each([['2 adults and 2 kids', 4], ['for 2?', 2], ['for two', 2], ['4 คน', 4], ['3명', 3], ['for 3 nights', undefined], ['for 10 January', undefined], ['How much?', undefined]])('counts %s', (text, count) => expect(guestCount(text)).toBe(count));
 });

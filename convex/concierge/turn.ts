@@ -1,7 +1,7 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon, rememberDirectOffer, unverifiedCouponReply } from '../shared/chatCouponCopy';
 import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, proposalReply, replyLocale, toolFailureReply } from '../shared/conciergeCopy';
-import { confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
+import { carriesOutCancellation, confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
 import { InvalidAiResponseError, type ChatMessage, type LlmResponse, type ToolDef } from './llm';
 import type { Lookup } from './lookups';
 import { isPlainRead, isWrite } from './tools/metadata';
@@ -18,6 +18,8 @@ type TurnOptions = {
   onTool?: (trace: { name: string; args: Record<string, unknown>; result: string }) => void | Promise<void>;
   invalidateProposal?: (name: string, invocationKey: string) => Promise<void>;
   deadlineAt: number;
+  /** The guest was asked "Cancel this booking?", so a cancel call now ends the booking instead of asking. */
+  cancellationAsked?: boolean;
   /** An early draft: the turn stops at the first call that is not a plain read, so nothing is ever written. */
   readsOnly?: boolean;
   /** Read calls made before the first model request (see ./lookups). A failed one is dropped: the model then looks for itself. */
@@ -139,7 +141,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
             if (prepared.has(name.replace('confirm_', 'prepare_'))) throw new Error('Ask the guest to confirm the summary first; confirm after they reply yes.');
             if (!confirmsBooking(message)) throw new Error('Ask the guest to explicitly confirm the current summary first.');
           }
-          if (name === 'cancel_booking' && !confirmsCancellation(message) && !isCancellationRequest(message)) throw new Error('Ask the guest to confirm cancellation first.');
+          if (name === 'cancel_booking' && !(options.cancellationAsked ? carriesOutCancellation(message) : confirmsCancellation(message) || isCancellationRequest(message))) throw new Error('Ask the guest to confirm cancellation first.');
           const writes = isWrite(name);
           const key = JSON.stringify([name, args]);
           if (writes) reads.clear();

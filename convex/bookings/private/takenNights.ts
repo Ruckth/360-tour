@@ -30,16 +30,23 @@ export async function firstTakenNights(ctx: ReadCtx, propertyId: Id<'properties'
 
 const byStart = (a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start);
 
-/** Everything taking nights of one villa in [from, end): booked stays, date blocks and nights imported from calendar feeds. */
+/**
+ * Everything taking nights of one villa in [from, end): booked stays, date blocks, nights imported from calendar feeds and
+ * the rest (`otherNights`: held for a booking not paid yet, or blocked with no date block).
+ */
 export async function takenNights(ctx: ReadCtx, propertyId: Id<'properties'>, from: string, end: string) {
 	const [bookings, { blocks }, rows] = await Promise.all([
 		findOverlappingBookings(ctx, propertyId, from, end),
 		scanOverlappingDateBlocks(ctx, propertyId, from, end),
 		readRangeWithinBudget(ctx, ctx.db.query('availability').withIndex('by_property_date', q => q.eq('propertyId', propertyId).gte('date', from).lt('date', end))),
 	]);
+	const stays = bookings.filter(blocksNewBookings), booked = new Set<string>(stays.map(booking => booking._id));
+	const taken = rows.filter(row => row.status !== 'available');
+	const nights = (picked: typeof rows) => [...new Set(picked.map(row => row.date))].sort();
 	return {
-		stays: bookings.filter(blocksNewBookings).map(booking => ({ start: booking.checkIn, end: booking.checkOut })).sort(byStart),
+		stays: stays.map(booking => ({ start: booking.checkIn, end: booking.checkOut })).sort(byStart),
 		blocks: blocks.map(block => ({ start: block.start, end: block.end })).sort(byStart),
-		importedNights: [...new Set(rows.filter(row => row.icalSourceId && row.status !== 'available').map(row => row.date))].sort(),
+		importedNights: nights(taken.filter(row => row.icalSourceId)),
+		otherNights: nights(taken.filter(row => !row.icalSourceId && !row.dateBlockId && !(row.bookingId && booked.has(row.bookingId)))),
 	};
 }

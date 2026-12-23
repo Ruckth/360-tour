@@ -3141,6 +3141,7 @@
         "dates_have_block": "这些晚上与其他关闭日期重叠。",
         "dates_have_import": "这些晚上在已连接的日历中已被占用。",
         "dates_unchecked": "关闭记录过多，无法在此检查。请使用日历。",
+        "range_too_long": "超过一年了。请检查日期，或选择更短的时间。",
         "staff_has_appointments": "请先改派或取消该时段的预约。"
       },
       "errors": {

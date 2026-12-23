@@ -33,11 +33,16 @@ const TO = '\\s*,?\\s*(?:-|–|—|~|〜|～|to|till?|until|through|and|through\
 const OF = '\\s*(?:of\\s+|de\\s+|เดือน\\s*)?';
 const NIGHTS = /(?<!\d)(\d{1,2})\s*(?:nights?|nuits?|nächte|nacht|noches?|notti|notte|ноч[иьей]+|คืน|박|晚|泊|रात(?:ें)?)/iu;
 const CJK_MONTH = '(?<!\\d)(\\d{1,2})\\s*(?:월|月)\\s*';
-const CJK_DAY = '(\\d{1,2})(?!\\d|\\s*(?:박|晚|泊|夜|명|人|名))\\s*(?:일|日|号|號)?';
+const CJK_DAY = '(\\d{1,2})(?!\\d|\\s*(?:박|晚|泊|夜|명|人|名|[일日]\\s*(?:間|间|간|동안)))\\s*(?:일|日|号|號)?';
 
 /** Weekday names and "check-in" words sit inside a range ("Fri 10 – Sun 12 January") without changing it. */
 const FILLER = /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b[,.]?|(?:วัน)?(?:จันทร์|อังคาร|พุธ|พฤหัส(?:บดี)?|ศุกร์|เสาร์|อาทิตย์)(?:ที่)?|[월화수목금토일]요일|\(\s*[월화수목금토일月火水木金土日]\s*\)|\b(?:check(?:ing)?[ -]?in|arriv(?:e|ing|al))\b(?:\s+(?:is|on))?:?|เช็[กค]อิน|체크인/giu;
 const LEAVING = /(?:\b(?:and|to|until|then)\s+)?\b(?:check(?:ing)?[ -]?out|leav(?:e|ing)|depart(?:ing|ure)?)\b(?:\s+(?:is|on))?:?|(?:และ|ถึง)?\s*เช็[กค]เอา(?:ต์|ท์)/giu;
+
+/** One day beside any of these is not the arrival day, or not surely. */
+const NOT_ARRIVAL = /(?<!\p{L})(?:until|till|before|after|by|around|hasta|antes|después|jusqu\p{L}*|avant|après|bis|vor|nach|prima|dopo|entro|до|после)(?!\p{L})|ก่อน|หลังจาก|หลังวันที่|จนถึง|ถึงวันที่|까지|전에|이후|之前|之后|以前|以後|まで/iu;
+/** A length in days: "5-8 December, 3 days" counts either way. */
+const DAYS = /(?<!\d)(\d{1,2})\s*(?:days?\b|jours?\b|tage?\b|días?\b|giorni\b|дн\p{L}*|วัน(?!ที่)|일\s*(?:간|동안)|日間|天)/iu;
 
 type Day = { year?: number; month: number; day: number };
 
@@ -99,20 +104,32 @@ const RELATIVE: Array<[RegExp, number]> = [[/\btomorrow\b|พรุ่งนี�
 /** Any other sign of a date left after reading one means the guest wrote more than one. */
 const OTHER_DATE = re(`\\d{4}-\\d{2}-\\d{2}|(?<!\\d)\\d{1,2}(?:st|nd|rd|th)\\b|\\d{1,2}\\/\\d{1,2}|\\d{1,2}\\s*(?:${MONTH})|(?<!\\p{L})(?:${MONTH})\\s*\\d{1,2}|\\d\\s*(?:월|月)|\\b(?:tomorrow|today|tonight)\\b|พรุ่งนี้|วันนี้|내일|오늘|明天|今天|明日|今日|\\b(?:week(?:end)?|month)\\b`);
 
+/** "Free between 10 and 15 January for 2 nights?" is about two nights somewhere in the range, not the whole of it. */
+function lengthFits(rest: string, nights: number) {
+	const stated = NIGHTS.exec(rest), days = stated ? null : DAYS.exec(rest);
+	if (stated) return Number(stated[1]) === nights;
+	return !days || Number(days[1]) === nights || Number(days[1]) === nights + 1;
+}
+
 export function guestStayDates(message: string, today = resortTodayIso()): GuestStayDates | null {
-	const text = message.normalize('NFC').replace(/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)).replace(FILLER, ' ').replace(LEAVING, ' to ').replace(/\s+/gu, ' ');
+	const said = message.normalize('NFC').replace(/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)).replace(FILLER, ' ');
+	const text = said.replace(LEAVING, ' to ').replace(/\s+/gu, ' ');
 	// Every reading below needs a number, and most messages have none.
 	if (!/\d/u.test(text)) return null;
 	for (const { pattern, read } of RANGES) {
 		const match = pattern.exec(text);
 		if (!match) continue;
 		const days = read(match);
-		if (!days || days.some(({ month }) => !month) || OTHER_DATE.test(text.replace(match[0], ' '))) return null;
-		return resolve(days[0], days[1], today);
+		const rest = text.replace(match[0], ' ');
+		if (!days || days.some(({ month }) => !month) || OTHER_DATE.test(rest)) return null;
+		const stay = resolve(days[0], days[1], today);
+		return stay && lengthFits(rest, nightsBetween(stay.checkIn, stay.checkOut)) ? stay : null;
 	}
 	const nights = NIGHTS.exec(text);
 	if (!nights || NIGHTS.test(text.replace(nights[0], ' '))) return null;
 	const rest = text.replace(nights[0], ' ');
+	// "3 nights, leaving 10 January" names the last day, not the first.
+	if (said.search(LEAVING) >= 0 || NOT_ARRIVAL.test(rest)) return null;
 	const count = Number(nights[1]);
 	const until = (checkIn: string) => isIsoDate(checkIn) && count > 0 ? valid(checkIn, addDaysIso(checkIn, count), today) : null;
 	for (const { pattern, read } of ARRIVALS) {

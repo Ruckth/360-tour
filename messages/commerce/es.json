@@ -3141,6 +3141,7 @@
         "dates_have_block": "Esas noches coinciden con otro bloqueo.",
         "dates_have_import": "Esas noches están ocupadas en un calendario conectado.",
         "dates_unchecked": "Hay demasiados bloqueos para revisarlos aquí. Usa el calendario.",
+        "range_too_long": "Es más de un año. Revisa las fechas o elige un periodo más corto.",
         "staff_has_appointments": "Primero reasigna o cancela las citas de ese tiempo."
       },
       "errors": {

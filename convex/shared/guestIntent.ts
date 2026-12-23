@@ -78,7 +78,7 @@ const CANNOT_COME = /\b(?:can(?:['’]?t|not| not)|won['’]?t|(?:are|is|am|['�
 const NEGATION = String.raw`\b(?:no|not|don['’]?t|do\s+not|doesn['’]?t|didn['’]?t|never|without|nobody|won['’]?t|cannot|can['’]?t|shouldn['’]?t|isn['’]?t|wasn['’]?t|non)\b`;
 
 /** "Don't go ahead and cancel": the "and" does not start a new request. */
-const DONT_PROCEED = /\b(?:don['’]?t|do\s+not|never)\s+(?:(?:please|just|actually)\s+)?(?:go(?:\s+ahead)?|proceed|continue|try)\s+(?:and|with|to)\b[^.!?;\n]{0,30}cancel/iu;
+const DONT_PROCEED = /\b(?:don['’]?t|do\s+not|never)\s+(?:(?:please|just|actually)\s+)?(?:go(?:\s+ahead)?|proceed|continue|try)\s+(?:and|with|to)\b[^.!?;\n]{0,30}cancel|\b(?:don['’]?t|do\s+not|never)\s+want\b[^.!?;,\n]{0,20}\bto\s+(?:just\s+)?cancel|\bcancel\s+nothing\b|\b(?:forget|stop|drop|undo)\s+(?:about\s+)?(?:the\s+|my\s+)?cancel/iu;
 /** The guest's own answer after the word: "Cancel it? No.", "ยกเลิกไหม ไม่ครับ". A no before it ("No, cancel it") is the opposite. */
 const NO_AFTER = /(?:cancel|ยกเลิก|취소)[^\n]*[\s.!?,;:…-](?:(?:no+|nope|nah|never|don['’]?t|do\s+not|not\s+(?:now|yet|really))(?:\s+(?:thanks?|thank\s+you|way|please))?|(?:no,?\s+)?(?:keep|leave)\s+it|ไม่(?:ใช่|ต้อง)?(?:นะ)?(?:ครับ|คับ|ค่ะ|คะ)?|아니(?:요|오)?|아뇨)[\s.!]*$/iu;
 
@@ -87,11 +87,26 @@ function refusesCancellation(message: string) {
 	if (DONT_PROCEED.test(message) || NO_AFTER.test(message)) return true;
 	const clauses = message.replace(CANNOT_COME, ' . ').split(/[.!?,;\n]+|\b(?:please|so|but|then|just|and|because|since|as)\b/iu);
 	if (clauses.some(clause => new RegExp(String.raw`${NEGATION}[^\n]*cancel`, 'iu').test(clause) || /^\s*(?:no\s+)?(?:don['’]?t|do\s+not)(?:\s+(?:do\s+(?:it|that)|please))?\s*$/iu.test(clause))) return true;
-	return /(?:ไม่|อย่า|ห้าม)(?:เพิ่ง|ต้องการ|ต้อง|อยาก|ได้|ขอ|ให้|คิด|จะ|ทำการ|ทำ|กด|รีบ|สั่ง)*ยกเลิก|취소(?:는|를|은)?\s*(?:(?:진행|처리|신청)(?:은|을)?\s*)?(?:하지|안(?=\s|하|할|해)|말고|못)|안\s*취소|취소[^.!?,\n]{0,10}아(?:니에|닙)/iu.test(message);
+	return /(?:ไม่|อย่า|ห้าม)(?:เพิ่ง|ต้องการ|ต้อง|อยาก|ได้|ขอ|ให้|คิด|จะ|ทำการ|ทำ|กด|รีบ|สั่ง|ที่|บอก|ยืนยัน|การ|พึ่ง)*ยกเลิก|취소(?:하고|를|는)?\s*(?:싶지|원하지|원치)\s*않|취소(?:는|를|은)?\s*(?:(?:진행|처리|신청)(?:은|을)?\s*)?(?:하지|안(?=\s|하|할|해)|말고|못)|안\s*취소|취소[^.!?,\n]{0,10}아(?:니에|닙)/iu.test(message);
 }
 
 export function isCancellationRequest(message: string) {
 	return /cancel|ยกเลิก|취소/iu.test(message) && !refusesCancellation(message);
+}
+
+/** Not being able to come, in Thai and Korean: a "not" that is no refusal to cancel. */
+const CANNOT_COME_ASIAN = /(?:ไป|มา|เดินทาง|เข้าพัก)ไม่ได้(?:แล้ว)?|ไม่(?:ได้)?(?:ไป|มา)(?:แล้ว)?|ไม่เอา(?:แล้ว)?|못\s*(?:가|갈|와|올)[^\s.!?,]*/gu;
+const ANY_NO = new RegExp(String.raw`${NEGATION}|\b(?:nope|nah|keep|leave|forget|stop|wait|still|nothing|instead)\b|n['’]t\b|ไม่|อย่า|ห้าม|ยังไป|않|아니|아뇨|말고|마세요|못|안\s`, 'iu');
+const ASKS = /[?？]|ไหม|มั้ย|หรือ|나요|까요|가요/u;
+
+/**
+ * May "Cancel this booking?" be carried out on this answer? A plain yes, or the guest saying to cancel with no "no",
+ * "keep" or question anywhere in it. This one ends a booking, so anything mixed is asked again.
+ */
+export function carriesOutCancellation(message: string) {
+	if (confirmsCancellation(message)) return true;
+	const answer = message.replace(CANNOT_COME, ' ').replace(CANNOT_COME_ASIAN, ' ');
+	return isCancellationRequest(message) && !ANY_NO.test(answer) && !ASKS.test(message);
 }
 
 type RealityRule = {
@@ -111,7 +126,10 @@ type RealityRule = {
 const EN_PRODUCT = String.raw`(?:massages?|spa|foods?|cuisine|dish(?:es)?|meals?|dinners?|lunch|breakfasts?|cooking|chefs?|restaurants?|curry|curries|coffee|tea|recipes?|flavou?rs?|experiences?|culture|crafts?|leather|wood|teak|silk|plants?|flowers?|grass|beach(?:es)?|sand|pools?(?!\s+villa)|kitchens?|beds?|ovens?|price|prices|pricing|costs?|rates?|totals?|times?|person|people|human|agent|staff|host|photos?|pictures?|images?|reviews?|discounts?|deals?|savings?|payments?|cards?|emails?)`;
 const EN_REAL = 'real|genuine|authentic|verified|fake|legit';
 
-const REALITY: Record<string, RealityRule> = {
+export type RealityLocale = 'en' | 'th' | 'zh-CN' | 'ja' | 'ko' | 'hi' | 'ru' | 'fr' | 'es' | 'it' | 'de';
+
+/** English first: words it shares with another language ("real", "hotel") read as English. */
+const REALITY: Record<RealityLocale, RealityRule> = {
 	en: {
 		alone: /\b(?:scam|scammers?|fraud|fake|legit|legitimate)\b/u, word: String.raw`\b(?:real|genuine|exists?|authentic|verified)\b`,
 		place: String.raw`\b(?:resorts?|hotel|place|property|business|company|site|website|page|account|villas?|auralis)\b`,
@@ -167,14 +185,17 @@ const REALITY: Record<string, RealityRule> = {
 };
 const GAP = '[^.!?。！？\\n]{0,40}';
 
-/** Asks whether this resort or site can be trusted, not whether a massage is authentic or a price is final. */
-export function isRealityQuestion(message: string): boolean {
+/** The language of a question whether this resort or site can be trusted (not whether a massage is authentic or a price is final); null for any other message. */
+export function realityQuestionLocale(message: string): RealityLocale | null {
 	const text = message.normalize('NFKC').trim().toLocaleLowerCase();
-	if (!text) return false;
+	if (!text) return null;
 	const whole = text.replace(/[\s?!.？！。]+$/u, '');
-	return Object.values(REALITY).some(rule => {
+	const asked = (Object.entries(REALITY) as Array<[RealityLocale, RealityRule]>).find(([, rule]) => {
 		const rest = rule.product ? text.replace(rule.product, ' ') : text;
 		return rule.alone.test(rest) || Boolean(rule.bare?.test(whole))
 			|| new RegExp(rule.adjacent ? `${rule.place}${rule.word}` : `${rule.place}${GAP}${rule.word}|${rule.word}${GAP}${rule.place}`, 'u').test(rest);
 	});
+	return asked ? asked[0] : null;
 }
+
+export const isRealityQuestion = (message: string) => realityQuestionLocale(message) !== null;
