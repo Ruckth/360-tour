@@ -2,9 +2,8 @@ import { assertTimeOffRange } from '../../shared/timeOff';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { adminMutation } from '../../auth/model';
-import { required, timeOffConflicts } from '../private/administration';
+import { createTimeOff, required, timeOffConflicts } from '../private/administration';
 import { refuse } from '../../shared/refuse';
-import { appendRecordHistory } from '../../audit/model';
 
 /**
  * Adds the same time off for one or more staff. People with booked appointments in the way
@@ -24,10 +23,7 @@ export const addTimeOff = adminMutation({
 		const results: Array<{ staffId: Id<'staff'>; name: string; timeOffId?: Id<'staffTimeOff'>; conflicts: Array<{ appointmentId: Id<'appointments'>; start: number }> }> = [];
 		for (const person of people as Doc<'staff'>[]) {
 			const conflicts = await timeOffConflicts(ctx, person._id, args.start, args.end);
-			const timeOffId = conflicts.length
-				? undefined
-				: await ctx.db.insert('staffTimeOff', { staffId: person._id, start: args.start, end: args.end, label, createdByAdminEmail: admin.email });
-			if (timeOffId) await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: timeOffId, actor: admin.email, kind: 'created', effectiveAt: args.start, after: { staffId: person._id, staffName: person.name, start: args.start, end: args.end, label } });
+			const timeOffId = conflicts.length ? undefined : await createTimeOff(ctx, admin.email, person, { start: args.start, end: args.end, label });
 			results.push({ staffId: person._id, name: person.name, ...(timeOffId ? { timeOffId } : {}), conflicts });
 		}
 		return results;

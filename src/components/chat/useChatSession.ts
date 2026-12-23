@@ -17,12 +17,13 @@ import { localizeHref } from '@/i18n/routing';
 import { type ChatVillaRef } from '@/lib/chat/booking-intent';
 import { buildChatHref, CHAT_RETURN_TO_PARAM, getPathWithSearch, getSafeChatReturnTo, usesFloatingChatOnMobile } from '@/lib/chat/navigation';
 import { CHAT_HANDOFF_PARAM, stripChatHandoffParam } from '@/lib/chat/external-browser';
-import { useGuestSession } from './session/useGuestSession';
+import { invalidGuest, useGuestSession, type GuestCredentials } from './session/useGuestSession';
 import { latestExchangeFromMessages, previousUserMessageFor, useChatTranscript } from './session/useChatTranscript';
 import { useChatViewport } from './session/useChatViewport';
 import { useChatHandoff } from './session/useChatHandoff';
 import { useChatSuggestions } from './session/useChatSuggestions';
 import { useHoldingReply } from './session/useHoldingReply';
+import { followTranscript } from '@/lib/chat/transcript-scroll';
 
 export type ChatExperienceProps = {
   mode: 'page' | 'overlay'; propertySlug?: string; propertyName?: string; contactEmail: string; whatsappNumber: string;
@@ -78,7 +79,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const { suggestions, visibleSuggestions } = useChatSuggestions(guest.credentials?.sessionId ?? null, activePropertySlug, latestExchange);
   const handoff = useChatHandoff(mode, hydrated, guest.ensureSession);
   const viewport = useChatViewport(mode, open, mounted);
-  const { isTranscriptNearEnd, scrollTranscriptToEnd } = viewport;
+  const { chatMessagesRef, isTranscriptNearEnd } = viewport;
   const sessionKey = guest.credentials?.sessionId;
   const activeSession = useRef(sessionKey);
   useEffect(() => { activeSession.current = sessionKey; }, [sessionKey]);
@@ -154,9 +155,11 @@ export function useChatSession(props: ChatExperienceProps) {
   const lastLength = useRef(0);
   useEffect(() => {
     if (messages.length === lastLength.current) return;
-    const shouldScroll = lastLength.current === 0 || isTranscriptNearEnd(); lastLength.current = messages.length;
-    if (shouldScroll) scrollTranscriptToEnd();
-  }, [messages, isTranscriptNearEnd, scrollTranscriptToEnd]);
+    // What the guest just asked always comes into view, wherever they were reading.
+    const follow = lastLength.current === 0 || isTranscriptNearEnd() || messages.slice(lastLength.current).some(message => message.role === 'user');
+    lastLength.current = messages.length;
+    if (follow && chatMessagesRef.current) followTranscript(chatMessagesRef.current);
+  }, [messages, chatMessagesRef, isTranscriptNearEnd]);
   async function saveContact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const contactHandle = selectedContactHandle(contactForm).trim();
@@ -174,23 +177,39 @@ export function useChatSession(props: ChatExperienceProps) {
     const clean = (typeof value === 'string' ? value : value.text).trim();
     if (!clean || chatInputDisabled || !!activeSubmission.current) return;
     const preset = transcript.aiPaused ? undefined : suggestions.find(item => item.text === clean);
+    const tapped = typeof value === 'string' ? undefined : preset?.id;
     const actionHint = resolveChatActionHint({ latestUserMessage: clean, activePropertySlug, villas, clickedSuggestionId: preset?.id }) ?? "none";
     const submission = new AbortController(); activeSubmission.current = submission; setSending(true); setSendError(null);
     let sentSession: Id<"conversations"> | undefined;
     try {
-      const credentials = await guest.ensureSession();
+      const deliver = async (credentials: GuestCredentials | null) => {
+        if (!credentials) throw new Error('No session');
+        sentSession = credentials.sessionId;
+        const draft = pending.current;
+        const retry = draft?.text.trim() === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft : null;
+        const clientMessageId = retry?.clientMessageId ?? crypto.randomUUID();
+        const attendance = retry ? retry.serviceForMe : showServiceAttendance ? serviceForMe : undefined;
+        pending.current = { text: clean, clientMessageId, sessionId: sentSession, serviceForMe: attendance }; persistDraft(pending.current);
+        await convex.mutation(api.messaging.chat.sendMessage, { ...credentials, clientMessageId, content: clean, propertySlug: activePropertySlug, locale, actionHint, marketing: captureForBooking() ?? {},
+          ...(tapped ? { suggestion: tapped } : {}), ...(attendance ? { serviceForMe: attendance } : {}) });
+        return credentials.sessionId;
+      };
+      const opened = guest.openSession();
+      const first = opened ?? await guest.ensureSession();
       if (submission.signal.aborted) return;
-      if (!credentials) throw new Error('No session');
-      sentSession = credentials.sessionId;
-      const draft = pending.current;
-      const retry = draft?.text.trim() === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft : null;
-      const clientMessageId = retry?.clientMessageId ?? crypto.randomUUID();
-      const attendance = retry ? retry.serviceForMe : showServiceAttendance ? serviceForMe : undefined;
-      pending.current = { text: clean, clientMessageId, sessionId: sentSession, serviceForMe: attendance }; persistDraft(pending.current);
-      await convex.mutation(api.messaging.chat.sendMessage, { ...credentials, clientMessageId, content: clean, propertySlug: activePropertySlug, locale, actionHint, marketing: captureForBooking() ?? {}, ...(attendance ? { serviceForMe: attendance } : {}) });
-      if (submission.signal.aborted || activeSession.current !== sentSession) return;
+      let delivered: Id<"conversations">;
+      try {
+        delivered = await deliver(first);
+      } catch (error) {
+        // The saved session has ended: open a new one and send it there.
+        if (!opened || !invalidGuest(error) || submission.signal.aborted) throw error;
+        const next = await guest.ensureSession();
+        if (submission.signal.aborted) return;
+        delivered = await deliver(next);
+      }
+      if (submission.signal.aborted || activeSession.current !== delivered) return;
       pending.current = null; persistDraft(null); setInput(''); setServiceForMe(undefined);
-      if (preset) void convex.mutation(api.messaging.chatSuggestions.markClicked, { sessionId: sentSession, suggestion: { source: 'static', suggestionId: preset.id }, guestToken: getStoredGuestToken(sentSession)! }).catch(() => undefined);
+      if (preset) void convex.mutation(api.messaging.chatSuggestions.markClicked, { sessionId: delivered, suggestion: { source: 'static', suggestionId: preset.id }, guestToken: getStoredGuestToken(delivered)! }).catch(() => undefined);
     } catch (error) {
       if (!submission.signal.aborted && (!sentSession || activeSession.current === sentSession)) {
         setInput(clean);

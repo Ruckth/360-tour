@@ -44,6 +44,8 @@ export const flags = {
   smsChannelInbound: () => process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',
   /** P2-5 messaging retention purges; on unless set to off, 0 or false (any case, surrounding spaces ignored). */
   messagingRetention: () => !['off', '0', 'false'].includes(process.env.MESSAGING_RETENTION?.trim().toLowerCase() ?? ''),
+  /** The AI drafts its reply while a social line waits for more (messaging/earlyDraft); on unless set to off, 0 or false. Nothing waits with `QUIET_MS=0`, so it is off then too. */
+  earlyDraft: () => !['off', '0', 'false'].includes(process.env.EARLY_DRAFT?.trim().toLowerCase() ?? ''),
   /** Programme settings, commission, stages and the referral ledger. Off = today's manual review only. */
   affiliateProgramme: () => process.env.AFFILIATE_PROGRAMME_ENABLED === 'true',
   /** Partner sign-in, invite links and the /partners portal. Off unless 'true'. */

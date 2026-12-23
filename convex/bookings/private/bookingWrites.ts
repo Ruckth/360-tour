@@ -138,7 +138,7 @@ export async function loadProperty(
 
 /** Throws unless [checkIn, checkOut) is free of other confirmed bookings and blocked nights. */
 export async function assertStayFree(
-	ctx: QueryCtx | MutationCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	checkIn: string,
 	checkOut: string,

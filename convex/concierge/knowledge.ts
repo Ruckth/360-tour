@@ -56,7 +56,7 @@ async function resolveSessionProperty(
   };
 }
 
-async function reopenUnknownQuestion(ctx: MutationCtx, unknownQuestionId: Id<'chatUnknownQuestions'>) {
+export async function reopenUnknownQuestion(ctx: MutationCtx, unknownQuestionId: Id<'chatUnknownQuestions'>) {
   await ctx.db.patch(unknownQuestionId, {
     status: 'new',
     resolvedFactId: undefined,

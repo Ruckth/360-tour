@@ -11,7 +11,8 @@ import { resortTodayIso } from '../../../shared/time';
 import { refuseChangedSince } from '../lifecycle';
 import { defineStaffTask, readOnlyCtx, type RunMeta, type TaskReadCtx } from '../task';
 import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { askAiOrigin, campaignRows, choice, date, findCampaignsTool, marketingActorFor, money, openCampaign, storedId, text } from './marketingParts';
+import { choice, date, money, storedId, text } from '../cardValues';
+import { askAiOrigin, campaignRows, findCampaignsTool, marketingActorFor, openCampaign } from './marketingParts';
 
 /**
  * Ask AI task: record what an ad campaign cost, for a date range: the spend dialog's own write (saveSpend) with its

@@ -49,7 +49,7 @@ async function lockstepOverlap<T extends { _id: string }>(
 
 /** Bookings (any status) of one villa overlapping [checkIn, checkOut). See `lockstepOverlap`. */
 export async function scanOverlappingBookings(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	checkIn: string,
 	checkOut: string,
@@ -74,7 +74,7 @@ export async function scanOverlappingBookings(
 }
 
 export async function scanOverlappingDateBlocks(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	from: string,
 	to: string
@@ -98,7 +98,7 @@ export async function scanOverlappingDateBlocks(
 
 /** Like `scanOverlappingBookings`, but throws instead of returning a partial list. */
 export async function findOverlappingBookings(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	checkIn: string,
 	checkOut: string,
@@ -113,7 +113,7 @@ export async function findOverlappingBookings(
 
 /** Throws if another confirmed/completed booking overlaps the stay. */
 export async function assertNoBookingOverlap(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	checkIn: string,
 	checkOut: string,
@@ -130,7 +130,7 @@ export async function assertNoBookingOverlap(
  * with more rows than `MAX_ROWS_PER_NIGHT` per night. `ignoreBookingId` skips the booking's own hold.
  */
 export async function findBlockingNight(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	checkIn: string,
 	checkOut: string,
@@ -156,7 +156,7 @@ export async function findBlockingNight(
 
 /** Every availability row of one night, refusing more than `MAX_ROWS_PER_NIGHT`. */
 export async function nightRows(
-	ctx: QueryCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	date: string
 ): Promise<Doc<'availability'>[]> {

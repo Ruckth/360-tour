@@ -1,7 +1,8 @@
-import { api } from '../../_generated/api';
+import { api, internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import type { ActionCtx } from '../../_generated/server';
 import { assertCapacity, assertStayDates } from '../../bookings/model';
+import { capacityFor } from '../../shared/guestCapacity';
 import { calculateStayRange } from '../../shared/stayRange';
 import { calculateDirectQuote, maxSavings } from '../../shared/pricing';
 import { humanToolResult } from './presentation';
@@ -39,16 +40,14 @@ export async function checkAvailability(ctx: ActionCtx, fnArgs: ToolArgs, proper
   const checkOut = String(fnArgs.checkOut);
 
   const nights = assertStayDates(checkIn, checkOut);
-  const available = await ctx.runQuery(api.bookings.calendar.availability.isAvailable, {
-    propertyId: property._id,
-    checkIn,
-    checkOut
-  });
+  const [available, ota] = await Promise.all([
+    ctx.runQuery(api.bookings.calendar.availability.isAvailable, { propertyId: property._id, checkIn, checkOut }),
+    property.rangedPrice ? [] : ownerOtaQuotes(ctx, property.slug, nights)
+  ]);
 
   const range = rangedStay(property, nights);
   if (range) return humanToolResult({ property: property.name, checkIn, checkOut, nights, available, range, currency: property.currency });
   const quote = calculateDirectQuote(property, nights);
-  const ota = await ownerOtaQuotes(ctx, property.slug, nights);
 
   return humanToolResult({
     property: property.name,
@@ -130,4 +129,70 @@ export async function listProperties(properties: Doc<'properties'>[]): Promise<s
     };
   });
   return humanToolResult({ properties: list, currency: properties[0]?.currency ?? 'THB' });
+}
+
+
+/** Which villas are free for one stay, with the same availability and price rules as checkAvailability. */
+export async function findAvailableVillas(ctx: ActionCtx, fnArgs: ToolArgs, properties: Doc<'properties'>[]): Promise<string> {
+  const checkIn = String(fnArgs.checkIn);
+  const checkOut = String(fnArgs.checkOut);
+  const nights = assertStayDates(checkIn, checkOut);
+  const guests = typeof fnArgs.guests === 'number' ? fnArgs.guests : undefined;
+  const fits = (p: Doc<'properties'>) => guests === undefined || guests <= capacityFor(p, { staff: false });
+  const candidates = properties.filter(fits);
+  const freeIds = new Set(await ctx.runQuery(internal.bookings.calendar.availability.freeStays, {
+    propertyIds: candidates.map((p) => p._id), checkIn, checkOut
+  }));
+
+  const free = candidates.filter((p) => freeIds.has(p._id)).map((p) => {
+    const quote = calculateDirectQuote(p, nights);
+    return {
+      name: p.name,
+      slug: p.slug,
+      imageUrl: p.images[0],
+      tagline: p.tagline,
+      maxGuests: p.maxGuests,
+      bedrooms: p.bedrooms,
+      currency: p.currency,
+      nights,
+      ...(p.rangedPrice ? { range: rangedStay(p, nights) } : {
+        pricePerNight: p.pricePerNight,
+        listedTotal: quote.subtotal,
+        discountPercent: quote.discountPercent,
+        discountAmount: quote.discountAmount,
+        directTotal: quote.directTotal
+      })
+    };
+  });
+
+  return humanToolResult({
+    checkIn,
+    checkOut,
+    nights,
+    ...(guests !== undefined ? { guests } : {}),
+    currency: properties[0]?.currency ?? 'THB',
+    properties: free,
+    notAvailable: candidates.filter((p) => !freeIds.has(p._id)).map((p) => p.name),
+    tooSmall: properties.filter((p) => !fits(p)).map((p) => ({ name: p.name, slug: p.slug, maxGuests: p.maxGuests }))
+  });
+}
+
+/** Stay add-ons are sold by the resort at the desk; no guest path (chat, website, My trip) adds one. */
+export async function listStayAddOns(ctx: ActionCtx, fnArgs: ToolArgs, properties: Doc<'properties'>[]): Promise<string> {
+  const property = fnArgs.propertySlug === undefined ? null : findProperty(properties, fnArgs.propertySlug);
+  if (fnArgs.propertySlug !== undefined && !property) return humanToolResult({ error: 'Property not found' });
+
+  const rows = await ctx.runQuery(internal.bookings.stayAddOns.listForChat, property ? { propertyId: property._id } : {});
+  const addOns = rows.flatMap(({ propertyIds, ...addOn }) => {
+    if (property || !propertyIds) return [addOn];
+    // Only villas guests can see are named; an add-on for none of them is not offered.
+    const villas = properties.filter((p) => propertyIds.includes(p._id)).map((p) => p.name);
+    return villas.length ? [{ ...addOn, onlyAtVillas: villas }] : [];
+  });
+
+  return humanToolResult({
+    ...(property ? { property: property.name } : {}),
+    addOns,
+    howToAdd: 'Guests cannot add these in chat or on the website. The resort arranges them: offer to ask the team, and never say one has been added, reserved or confirmed.'
+  });
 }

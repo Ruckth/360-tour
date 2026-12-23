@@ -2764,6 +2764,21 @@
           "title": "이동 초안 만들기",
           "description": "초안만 만듭니다. 발송해야 재고가 이동합니다.",
           "domain": "재고"
+        },
+        "teach_answer": {
+          "title": "답변 가르치기",
+          "description": "게스트 채팅이 답할 수 있도록 사실을 저장합니다.",
+          "domain": "게스트 채팅"
+        },
+        "block_villa_dates": {
+          "title": "빌라 날짜 차단",
+          "description": "지정한 밤에는 빌라를 예약할 수 없게 합니다.",
+          "domain": "빌라"
+        },
+        "record_time_off": {
+          "title": "휴무 기록",
+          "description": "휴가나 몇 시간의 부재를 등록해 그때 예약되지 않게 합니다.",
+          "domain": "팀"
         }
       },
       "forms": {
@@ -2854,6 +2869,24 @@
           "none": "일치하는 품목이 없습니다.",
           "change": "변경",
           "onHand": "보유 {count}"
+        },
+        "teachAnswer": {
+          "intro": "게스트 채팅이 바로 이 내용으로 답합니다. 사실만 적어 주세요.",
+          "titlePlaceholder": "예: 수영장 온수",
+          "termsHint": "게스트가 질문할 때 쓸 영어 단어.",
+          "noQuestion": "질문 없음"
+        },
+        "blockDates": {
+          "chooseVilla": "빌라 선택",
+          "lastHint": "다음 날부터 체크인할 수 있습니다. 1박이면 첫 밤과 같은 날입니다.",
+          "reasonPlaceholder": "예: 오너 숙박"
+        },
+        "timeOff": {
+          "chooseStaff": "직원 선택",
+          "startTime": "시작 시간",
+          "endTime": "종료 시간",
+          "timesHint": "종일이면 두 시간 모두 비워 두세요.",
+          "reasonPlaceholder": "예: 연차"
         }
       },
       "ops": {
@@ -2914,7 +2947,26 @@
         "transferTo": "받는 지점",
         "transferUnits": "수량",
         "transferState": "이동 상태",
-        "transferDraft": "이동"
+        "transferDraft": "이동",
+        "factTitle": "제목",
+        "factAnswer": "답변",
+        "factSearchTerms": "영어 검색어",
+        "villaScope": "빌라",
+        "resolvesQuestion": "답하는 질문",
+        "factStatus": "사실 상태",
+        "questionState": "질문",
+        "blockVilla": "빌라",
+        "firstNight": "차단 첫 밤",
+        "lastNight": "차단 마지막 밤",
+        "openAgain": "체크인 재개일",
+        "nightsBlocked": "박 수",
+        "blockState": "날짜 차단",
+        "staffMember": "직원",
+        "firstDay": "휴무 첫날",
+        "lastDay": "휴무 마지막 날",
+        "hours": "시간",
+        "appointmentsInWay": "겹치는 예약",
+        "timeOffState": "휴무"
       },
       "values": {
         "none": "없음",
@@ -2958,7 +3010,14 @@
           "forApproval": "재고 승인자",
           "awaitingApproval": "승인 대기",
           "draftNotSent": "초안, 미발송",
-          "cancelled": "취소됨"
+          "cancelled": "취소됨",
+          "allVillas": "모든 빌라",
+          "approved": "게스트 응대에 사용 중",
+          "answered": "답변됨",
+          "reopened": "다시 미답변",
+          "blocked": "차단됨",
+          "removed": "해제됨",
+          "allDay": "하루 종일"
         }
       },
       "badges": {
@@ -3128,7 +3187,18 @@
         "INVALID_STOCK_QUANTITY": "범위 안의 정수를 입력하세요.",
         "DATE_IN_PAST": "오늘 이후 날짜를 선택하세요.",
         "INVALID_TRANSFER_BRANCHES": "서로 다른 운영 중인 두 지점을 선택하세요.",
-        "INVALID_TRANSFER_ITEM": "이 품목은 이동할 수 없습니다. 다른 품목을 선택하세요."
+        "INVALID_TRANSFER_ITEM": "이 품목은 이동할 수 없습니다. 다른 품목을 선택하세요.",
+        "duplicate_fact": "같은 대상에 같은 제목의 사실이 이미 있습니다. 비즈니스 정보 화면에서 수정하세요.",
+        "too_many_facts": "사실이 너무 많아 중복을 확인할 수 없습니다. 비즈니스 정보 화면에서 추가하세요.",
+        "villa_inactive": "운영 중인 빌라를 선택하세요.",
+        "question_closed": "그 질문은 이미 답변되었거나 무시되었습니다.",
+        "question_other_villa": "그 질문은 다른 빌라에 대한 것입니다. 해당 빌라나 모든 빌라에 저장하세요.",
+        "dates_have_stay": "해당 밤이 예약된 숙박과 겹칩니다.",
+        "dates_have_block": "해당 밤이 다른 차단과 겹칩니다.",
+        "dates_have_import": "해당 밤은 연결된 캘린더에서 이미 차 있습니다.",
+        "dates_unchecked": "차단이 너무 많아 여기서 확인할 수 없습니다. 캘린더를 이용하세요.",
+        "range_too_long": "1년이 넘는 기간입니다. 날짜를 확인하거나 더 짧은 기간을 선택하세요.",
+        "staff_has_appointments": "먼저 해당 시간의 예약을 재배정하거나 취소하세요."
       },
       "errors": {
         "generic": "처리하지 못했습니다. 연결을 확인하고 다시 시도하세요."
@@ -3213,6 +3283,12 @@
           "ask_ai_off": "AI 채팅이 꺼져 있습니다. 작업 메뉴를 사용하세요.",
           "not_found": "이 채팅은 더 이상 없습니다. 새 채팅을 시작하세요."
         }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "예약된 숙박과 겹칩니다: {from} – {to}.",
+        "dates_have_block": "다른 차단과 겹칩니다: {from} – {to}.",
+        "dates_have_import": "연결된 캘린더에서 차 있음: {from} – {to}.",
+        "staff_has_appointments": "겹치는 예약이 {count}건 있습니다. 먼저 재배정하거나 취소하세요."
       }
     }
   }

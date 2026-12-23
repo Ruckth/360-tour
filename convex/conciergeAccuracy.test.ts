@@ -241,6 +241,28 @@ describe('tool inputs and honest outcomes', () => {
 });
 
 
+describe('look up first', () => {
+	it.each([['line', 'Is Pool Villa free'], ['web', 'Is it free']] as const)('answers a dates question on %s with one AI request that already holds the result', async (channel, question) => {
+		const { t, sessionId, stay } = await setup(channel);
+		modelSequence([modelReply('Yes, it is free. The total is ฿21,675. [[ANSWERED]]')]);
+		const toolTrace: Array<{ name: string; args: Record<string, unknown>; result: string }> = [];
+		const reply = await generateTestReply(t, { sessionId, userMessage: `${question} ${stay.checkIn} to ${stay.checkOut}?`, propertySlug: 'pool-villa', toolTrace });
+		expect(reply).toMatchObject({ outcome: 'answered', response: expect.stringContaining('฿21,675') });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const { messages } = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)) as { messages: Array<{ role: string; content: string }> };
+		expect(messages[messages.length - 1]).toMatchObject({ role: 'tool', content: expect.stringContaining('"available":true') });
+		expect(toolTrace).toEqual([expect.objectContaining({ name: 'check_availability', args: { propertySlug: 'pool-villa', checkIn: stay.checkIn, checkOut: stay.checkOut } })]);
+	});
+
+	it('shows the villa card with the facts it looked up', async () => {
+		const { t, sessionId } = await setup();
+		modelSequence([modelReply('Yes, it sleeps 4. [[ANSWERED]]')]);
+		const reply = await generateTestReply(t, { sessionId, userMessage: 'Can Pool Villa sleep 4?', siteUrl: 'https://resort.example' });
+		expect(reply.card).toMatchObject({ kind: 'property', items: [{ title: 'Pool Villa' }] });
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('review accuracy regressions', () => {
 
 	it('a delayed yes cannot commit a replacement proposal from another turn', async () => {

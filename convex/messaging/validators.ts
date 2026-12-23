@@ -1,4 +1,5 @@
 import { v, type Infer } from 'convex/values';
+import { STATIC_SUGGESTION_KEYS } from '../shared/chatSuggestions';
 
 const guestMessageFields = {
 		sessionId: v.id('conversations'),
@@ -23,6 +24,7 @@ export const messageAttachmentValidator = v.object({
 });
 export type MessageAttachment = Infer<typeof messageAttachmentValidator>;
 /** Inbound kinds beyond guest turns: `echo` (a reply sent from the business side) and WhatsApp `user_id_change`. */
+export const suggestionKeyValidator = v.union(...STATIC_SUGGESTION_KEYS.map(key => v.literal(key)));
 export const channelEventTypeValidator = v.union(
   v.literal('message'), v.literal('follow'), v.literal('postback'), v.literal('unsupported'), v.literal('echo'), v.literal('user_id_change'),
 );
@@ -57,6 +59,10 @@ export const channelEventsFields = {
     lateRegeneratedAt: v.optional(v.number()),
     /** P2-6: the guest owed a yes when this attempt was claimed, so it never hands over to late lines. */
     awaitingYesAtClaim: v.optional(v.literal(true)),
+    /** The question chip the guest tapped on the website; typed words never set it. */
+    suggestion: v.optional(suggestionKeyValidator),
+    /** ./earlyDraft: the reply worked on while this line waited. `lines` earlier ones are answered too; `json` is its ConciergeThought. */
+    draft: v.optional(v.object({ startedAt: v.number(), lines: v.number(), state: v.union(v.literal('thinking'), v.literal('ready'), v.literal('dropped')), json: v.optional(v.string()) })),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
 		eventKey: v.string(),
     recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),

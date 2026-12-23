@@ -15,6 +15,10 @@ export async function prepareBooking(ctx: ActionCtx, fnName: 'prepare_booking', 
   const propertySlug = String(fnArgs.propertySlug ?? '');
   const property = await ctx.runQuery(api.catalog.properties.getOtaComparison, { slug: propertySlug });
   if (property?.rangedPrice) {
+    // The same date, capacity and free-night checks a fixed-price villa gets before it offers a booking.
+    await ctx.runQuery(internal.bookings.bookings.checkChatRangedStay, {
+      propertySlug, checkIn: String(fnArgs.checkIn ?? ''), checkOut: String(fnArgs.checkOut ?? ''), guests: Number(fnArgs.guests)
+    });
     const params = new URLSearchParams({ unit: propertySlug, checkin: String(fnArgs.checkIn ?? ''),
       checkout: String(fnArgs.checkOut ?? ''), guests: String(fnArgs.guests ?? 1) });
     return humanToolResult({
@@ -49,12 +53,10 @@ export async function confirmBooking(ctx: ActionCtx, fnName: 'confirm_booking', 
 }
 
 export async function getMyBookings(ctx: ActionCtx, toolContext: ToolContext): Promise<string> {
-  const bookings = await ctx.runQuery(internal.bookings.bookings.listChatGuestBookings, {
-    sessionId: toolContext.sessionId
-  });
-  const services = await ctx.runQuery(internal.services.serviceBookings.listChatGuestServiceBookings, {
-    sessionId: toolContext.sessionId
-  });
+  const [bookings, services] = await Promise.all([
+    ctx.runQuery(internal.bookings.bookings.listChatGuestBookings, { sessionId: toolContext.sessionId }),
+    ctx.runQuery(internal.services.serviceBookings.listChatGuestServiceBookings, { sessionId: toolContext.sessionId })
+  ]);
   return humanToolResult({
     bookings: bookings.map(({ bookingId, accessToken, ...booking }) => ({
       ...booking,

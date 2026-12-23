@@ -85,6 +85,16 @@ async function rows(ctx: ReadCtx, a: Appointment) {
   return { payments, refunds, orders };
 }
 
+/**
+ * The deposit a guest can pay now, as the appointment pay page states it: nothing once the hold lapsed or
+ * the service stopped taking deposits, and today's deposit unless a checkout already froze the reviewed one.
+ */
+export async function guestDepositDue(ctx: QueryCtx, a: Appointment, now: number) {
+  if (!appointmentMoney(a).depositDue || a.paymentStatus !== 'unpaid' || now >= appointmentHoldExpiresAt(a)) return 0;
+  const frozen = a.rangeReview && serviceCheckoutExpiresAt(a) > now;
+  return (frozen ? a.rangeOffer : await currentServiceDepositOffer(ctx, a))?.dueNow ?? 0;
+}
+
 export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
   const data = await rows(ctx, a);
   const money = appointmentMoney(a);

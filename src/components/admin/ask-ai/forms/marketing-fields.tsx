@@ -1,15 +1,15 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
+import type { TaskFormProps } from "./task-forms";
 
 /*
- * What the four marketing task forms share (create and change a coupon, record ad spend, make a tracking link): pill
- * choices, a labelled field, and pickers on the Marketing screens' own lists. The server checks every value again
+ * What the Ask AI task forms share: pill choices, a labelled field, reporting the request, and pickers on the Marketing screens' own lists. The server checks every value again
  * when it prepares the card.
  */
 
@@ -134,7 +134,10 @@ export function initialArgs(initial: unknown): Record<string, unknown> {
 
 export const stringArg = (args: Record<string, unknown>, key: string) => (typeof args[key] === "string" ? args[key] : "");
 
-/** Reports the request only when it changes, so a fresh copy of the same lookup reports nothing new. */
-export function requestText(request: Record<string, unknown> | null): string | null {
-  return request === null ? null : JSON.stringify(request);
+/** Reports the form's request, null while it is incomplete; only when it changes, so a fresh copy of the same lookup reports nothing new. */
+export function useReportRequest(request: Record<string, unknown> | null, onChange: TaskFormProps["onChange"]) {
+  const text = request === null ? null : JSON.stringify(request);
+  useEffect(() => {
+    onChange(text === null ? null : (JSON.parse(text) as unknown));
+  }, [text, onChange]);
 }
