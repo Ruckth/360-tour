@@ -1073,11 +1073,28 @@ describe("Stock UI components and workflow regressions", () => {
       expect(document.body.textContent).toContain("More than one try may have gone through.");
       await act(async () => setInputValue(robe(), "1"));
       await click("Receive 3, leave 3 open");
-      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+      // The one in between may be in, so this one could add to it.
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("More than one try may have gone through.");
+      expect(receive).toHaveBeenCalledTimes(2);
+      await confirmWith("Receive 3");
       const keys = receive.mock.calls.map(([call]) => call.requestId);
       expect(keys).toHaveLength(3);
       expect(keys[2]).toBe(keys[0]);
       expect(keys[1]).not.toBe(keys[0]);
+    });
+
+    it("asks before leaving while an untouched receipt is still posting", async () => {
+      incoming({ receive: true }, { receiver: true });
+      let answer!: (value: string) => void;
+      getMutationSpy(api.commerce.stockExpansion.receiveTransfer).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      expect(hasDirtyUnsavedGuard()).toBe(false);
+      await click("Receive all 6");
+      await confirmWith("Receive 6");
+      expect(hasDirtyUnsavedGuard()).toBe(true);
+      await act(async () => answer("event"));
+      expect(hasDirtyUnsavedGuard()).toBe(false);
     });
 
     it("doesn't say a receipt the database turned away may have posted", async () => {

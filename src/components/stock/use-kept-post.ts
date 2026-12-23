@@ -83,6 +83,8 @@ export function useKeptPost({ prefix, entry, saving, setSaving, several }: {
       void attempt.again();
       return true;
     },
+    /** `resend` would send the entry again while a different post is in doubt: it may add to that one. */
+    resendAddsToAnother: kept.some((attempt) => attempt.entry === now) && inDoubt.some((attempt) => attempt.entry !== now),
     /** A post may have gone through and nothing has said. */
     unanswered: inDoubt.length > 0,
     /**

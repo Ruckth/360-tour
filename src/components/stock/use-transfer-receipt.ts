@@ -94,7 +94,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   const verifying = canReceive && posting.only !== undefined && (detail?.transfer.state === "received" || detail?.transfer.state === "short");
   const missingUnits = open && canReceive ? receipt?.missingUnits ?? 0 : 0;
   const closes = missingUnits > 0 && canClose && cause !== "" && cause !== "open";
-  const dirty = verifying || (open && (posting.unanswered || cause !== "" || (detail?.lines ?? []).flatMap(receiptFields)
+  const dirty = busy || verifying || (open && (posting.unanswered || cause !== "" || (detail?.lines ?? []).flatMap(receiptFields)
     .some((field) => inputs[field.id] !== undefined && inputs[field.id] !== String(field.remaining))));
   /** What to say before anything but the same receipt posts on top of one that got no answer. */
   const doubt = posting.unanswered ? tPost(posting.only ? "inDoubt" : "severalInDoubt") : null;
@@ -104,7 +104,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
     if (!detail || !receipt || busy) return;
     onError("");
     if (verifying) return posting.only?.send();
-    if (!open || posting.resend()) return;
+    if (!open || (!posting.resendAddsToAnother && posting.resend())) return;
     const { lines, missing, received, invalidField } = receipt;
     if (invalidField) {
       flushSync(() => setShowErrors(true));
@@ -130,7 +130,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
       confirmLabel: closes ? t("receiveClose", { units: received, count: missingUnits }) : t("receiveSome", { units: received }),
       destructive: closes,
     });
-    if (!ok) return;
+    if (!ok || posting.resend()) return;
     const transferId = detail.transfer._id;
     // The boxes keep what was sent: the live "still on the way" may move before the answer comes.
     setInputs(Object.fromEntries(detail.lines.flatMap(receiptFields)
@@ -160,7 +160,7 @@ export function useTransferReceipt({ branchId, detail, ask, onError, onPosted }:
   return {
     /** The page can receive now, or check a receipt whose answer was lost. */
     shown: canReceive && (open || verifying),
-    submit, submitLabel, warning: verifying ? tPost("unanswered") : posting.warning, doubt, busy, dirty, verifying, showErrors, missingUnits, canClose, cause, setCause,
+    submit, submitLabel, warning: verifying && !busy ? tPost("unanswered") : posting.warning, doubt, busy, dirty, verifying, showErrors, missingUnits, canClose, cause, setCause,
     value: (id: string, remaining: number) => inputs[id] ?? (remaining > 0 && open ? String(remaining) : ""),
     setValue: (id: string, value: string) => setInputs((current) => ({ ...current, [id]: value })),
   };
