@@ -113,3 +113,16 @@ export function reserveWrites(ctx: object, count: number) {
 	}
 	writes.set(ctx, total);
 }
+
+/**
+ * One read per key inside a single function call, for a page whose rows point at the same documents: Convex charges
+ * every `db.get`, repeated or not. Make a new one for each call; nothing is kept between calls.
+ */
+export function readOnce<Key, Value>(read: (key: Key) => Promise<Value>) {
+	const seen = new Map<Key, Promise<Value>>();
+	return (key: Key) => {
+		let value = seen.get(key);
+		if (!value) seen.set(key, value = read(key));
+		return value;
+	};
+}

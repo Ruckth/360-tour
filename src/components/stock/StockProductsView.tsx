@@ -28,7 +28,8 @@ import {
 import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
-import { ProductEditorSheet } from "./ProductEditorSheet";
+import { useMayReadStock } from "./use-may-read-stock";
+import { nearby, ProductEditorSheet } from "./lazy-sheets";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -57,13 +58,10 @@ export function StockProductsView() {
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
-  const categories = useQuery(
-    api.commerce.stock.listCategories,
-    branch && access?.read ? { branchId: branch.id } : "skip",
-  );
+  const mayRead = useMayReadStock(branch?.id, access);
   const { results: products, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listProducts,
-    branch && access?.read
+    branch && mayRead
       ? {
           branchId: branch.id,
           status: statusFilter,
@@ -242,7 +240,7 @@ export function StockProductsView() {
           <h2 className="font-serif text-xl font-semibold text-foreground">Products</h2>
         </div>
         {access.canManageProducts ? (
-          <Button type="button" onClick={event => openEditor("new", event.currentTarget)}>
+          <Button type="button" {...nearby(ProductEditorSheet)} onClick={event => openEditor("new", event.currentTarget)}>
             <PackagePlus aria-hidden className="size-4" />
             New product
           </Button>
@@ -286,7 +284,7 @@ export function StockProductsView() {
           <EmptyState compact
             action={
               access.canManageProducts && statusFilter === "active" && !debounced ? (
-                <Button type="button" onClick={event => openEditor("new", event.currentTarget)}>
+                <Button type="button" {...nearby(ProductEditorSheet)} onClick={event => openEditor("new", event.currentTarget)}>
                   <Plus aria-hidden className="size-4" />
                   Create first product
                 </Button>
@@ -315,7 +313,7 @@ export function StockProductsView() {
                 <tr key={product._id} className={list.rowWithActions}>
                   <td data-label="Product">
                     {access.canManageProducts && product.status !== "archived" ? (
-                      <Button type="button" variant="link" className="h-auto min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-start whitespace-normal px-0 text-left leading-tight" onClick={event => openEditor(product._id, event.currentTarget)}>
+                      <Button type="button" variant="link" className="h-auto min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-start whitespace-normal px-0 text-left leading-tight" {...nearby(ProductEditorSheet)} onClick={event => openEditor(product._id, event.currentTarget)}>
                         {product.name}
                       </Button>
                     ) : <span className="font-medium text-foreground">{product.name}</span>}
@@ -379,7 +377,6 @@ export function StockProductsView() {
         <ProductEditorSheet
           branchId={branch.id}
           productId={editingProductId === "new" ? undefined : editingProductId}
-          categories={categories ?? []}
           onClose={closeEditor}
           onCloseAutoFocus={restoreSheetFocus}
           onSaved={(productId) => {

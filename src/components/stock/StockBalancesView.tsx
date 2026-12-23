@@ -38,28 +38,20 @@ import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navi
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
 import { countsToReviewHref, readStockJobParams } from "./job-links";
-import { MovementInspectSheet } from "./MovementInspectSheet";
-import { newRequestLine, RequestEditorSheet } from "./PurchasingEditorSheets";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
+import { newRequestLine } from "./purchase-request-lines";
 import { ReorderPointDialog } from "./ReorderPointDialog";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
 import { CompareTabLabel, StockCompareSection } from "./StockCompareView";
-import {
-  BranchStockAccessSheet,
-  OpeningStockSheet,
-  StockAdjustSheet,
-  StockCountSheet,
-} from "./StockBalanceSheets";
-import { StockCountMode } from "./StockCountMode";
 import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
-import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
+import { useMayReadStock } from "./use-may-read-stock";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -191,16 +183,24 @@ export function StockBalancesView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
+  // Asked alongside `access` for someone whose account names this branch, so the rows don't wait for two answers.
+  const mayRead = useMayReadStock(branch?.id, access);
+  const counting = useQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
+  const recountCount = counting?.recountCount ?? 0;
+
+  // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
+  useWarmOnTouch(access?.receiver === true, StockCountSheet, StockCountMode);
+
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
   const undoChange = useChangeUndo();
 
   // The branches this person reads, for All branches: the tab shows only with two or more.
-  const compare = useQuery(api.commerce.stockCompare.branches, branch && access?.read ? {} : "skip");
+  const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
 
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
-    branch && access?.read && view !== COMPARE_VIEW
+    branch && mayRead && view !== COMPARE_VIEW
       ? {
           branchId: branch.id,
           includeReorderPoint: true,
@@ -332,7 +332,14 @@ export function StockBalancesView() {
   // What an open round holds isn't counted here, so it isn't in the number on "Count all". Asked before the tap, it is
   // also known as the count opens.
   const visibleHeld = useItemsInOpenCount(branch?.id ?? null, view === "recount" && access?.receiver ? countableVisibleRows : []);
-  const countAllSize = countableVisibleRows.filter((row) => !visibleHeld.held.has(row.variantId)).length;
+  // A longer list is looked up afresh: until that answers, the button's number keeps this branch's last held items out,
+  // so it doesn't jump. Only the number: what a sheet may show waits for its own lookup.
+  const [lastHeld, setLastHeld] = useState({ branchId: branch?.id, held: visibleHeld.held });
+  if (!visibleHeld.loading && (lastHeld.held !== visibleHeld.held || lastHeld.branchId !== branch?.id)) {
+    setLastHeld({ branchId: branch?.id, held: visibleHeld.held });
+  }
+  const notCounted = visibleHeld.loading && lastHeld.branchId === branch?.id ? lastHeld.held : visibleHeld.held;
+  const countAllSize = countableVisibleRows.filter((row) => !notCounted.has(row.variantId)).length;
   const selectedIncoming = useQuery(
     api.commerce.purchasing.incoming,
     branch && access?.read && selectedRows.length > 0
@@ -463,7 +470,7 @@ export function StockBalancesView() {
           {access.receiver ? (
             <Button
               type="button"
-              onClick={() => startPurchasingAction("receive", [])}
+              {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", [])}
             >
               <PackageCheck aria-hidden className="size-4" />
               Receive
@@ -473,14 +480,14 @@ export function StockBalancesView() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => startPurchasingAction("request", [])}
+              {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", [])}
             >
               <ShoppingCart aria-hidden className="size-4" />
               Request stock
             </Button>
           ) : null}
           {access.canManageGrants ? (
-            <Button type="button" variant="ghost" size="sm" className="size-11 sm:w-auto" title="Branch stock access" onClick={() => setSettingsOpen(true)}>
+            <Button type="button" variant="ghost" size="sm" className="size-11 sm:w-auto" title="Branch stock access" {...nearby(BranchStockAccessSheet)} onClick={() => setSettingsOpen(true)}>
               <ShieldCheck aria-hidden className="size-4" />
               <span className="sr-only sm:not-sr-only">Branch stock access</span>
             </Button>
@@ -493,7 +500,7 @@ export function StockBalancesView() {
           tone="info"
           title="You have no stock role here yet"
           action={
-            <Button type="button" size="sm" onClick={() => setSettingsOpen(true)}>
+            <Button type="button" size="sm" {...nearby(BranchStockAccessSheet)} onClick={() => setSettingsOpen(true)}>
               Configure grants
             </Button>
           }
@@ -504,7 +511,7 @@ export function StockBalancesView() {
         <>
           {access.read && view !== COMPARE_VIEW ? (
             <LotsBoundary resetKey={branch.id}>
-              <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
+              <ExpiredLotsSection branchId={branch.id} reviewNear={nearby(ExpiredLotsReviewSheet)} onReview={() => setExpiredReviewBranch(branch.id)} />
             </LotsBoundary>
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
@@ -523,7 +530,7 @@ export function StockBalancesView() {
                   label: (
                     <>
                       <span>Needs recount</span>
-                      {(access.recountCount ?? 0) > 0 ? (
+                      {recountCount > 0 ? (
                         <span
                           className={cn(
                             "inline-flex min-w-5 items-center justify-center rounded-full border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none",
@@ -532,7 +539,7 @@ export function StockBalancesView() {
                             TONES.warning.border,
                           )}
                         >
-                          {(access.recountCount ?? 0) > 100 ? "100+" : access.recountCount}
+                          {recountCount > 100 ? "100+" : recountCount}
                         </span>
                       ) : null}
                     </>
@@ -554,12 +561,12 @@ export function StockBalancesView() {
               </p>
             ) : null}
             {view === "recount" && access.receiver && countAllSize > 0 ? (
-              <Button type="button" size="sm" className="hidden lg:inline-flex" onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
+              <Button type="button" size="sm" className="hidden lg:inline-flex" {...nearby(StockCountSheet)} onClick={() => openBatch("count", countableVisibleRows, activeScopeLabel)}>
                 {t(status === "Exhausted" ? "countAll" : "countThese", { count: countAllSize })}
               </Button>
             ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (
-              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" onClick={() => setRequestRows(requestAll)}>
+              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
@@ -571,7 +578,7 @@ export function StockBalancesView() {
                   variant="default"
                   size="sm"
                   className="min-h-11"
-                  onClick={() => openBatch("countMode", countableVisibleRows, activeScopeLabel)}
+                  {...nearby(StockCountMode)} onClick={() => openBatch("countMode", countableVisibleRows, activeScopeLabel)}
                 >
                   <Smartphone aria-hidden className="size-4" />
                   Count mode
@@ -624,12 +631,12 @@ export function StockBalancesView() {
               <span className="mr-auto text-sm font-medium">{selectedRows.length} selected</span>
               {selectedOnOrderTotal > 0 ? <span className="text-xs text-muted-foreground max-lg:sr-only">({selectedOnOrderTotal} already on order)</span> : null}
               {access.receiver && allSelectedNeverStocked ? (
-                <Button size="sm" className="max-sm:min-h-11" onClick={() => openBatch("opening", selectedRows, "Selected items")}>
+                <Button size="sm" className="max-sm:min-h-11" {...nearby(OpeningStockSheet)} onClick={() => openBatch("opening", selectedRows, "Selected items")}>
                   <span className="hidden sm:inline">Record opening stock ({selectedRows.length})</span>
                   <span className="sm:hidden">Opening stock</span>
                 </Button>
               ) : access.receiver && selectedUntrackedRows.length > 0 ? (
-                <Button size="sm" className="max-sm:min-h-11" onClick={() => openBatch("count", selectedRows, "Selected items")}>
+                <Button size="sm" className="max-sm:min-h-11" {...nearby(StockCountSheet)} onClick={() => openBatch("count", selectedRows, "Selected items")}>
                   {selectedTrackedRows.length > 0 ? "Count untracked" : "Count selected"}
                 </Button>
               ) : access.receiver && selectedTrackedRows.length > 0 ? (
@@ -637,10 +644,11 @@ export function StockBalancesView() {
                   {!access.lead ? t("viewLots") : selectedTrackedRows.length === 1 ? "Open lots" : "Open first item’s lots"}
                 </ButtonLink>
               ) : null}
-              {access.receiver ? <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
-              {access.requester ? <Button variant="outline" size="sm" className={access.receiver ? "hidden sm:inline-flex" : "max-sm:min-h-11"} onClick={() => startPurchasingAction("request", selectedRows)}>Request {selectedRows.length}</Button> : null}
-              {access.directOrder ? <Button variant="outline" size="sm" className={access.receiver || access.requester ? "hidden sm:inline-flex" : "max-sm:min-h-11"} onClick={() => startPurchasingAction("order", selectedRows)}>Create order</Button> : null}
-              <MoreMenu label="More stock actions" className="shrink-0 sm:hidden" items={[
+              {access.receiver ? <Button variant="outline" size="sm" className="hidden sm:inline-flex" {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
+              {access.requester ? <Button variant="outline" size="sm" className={access.receiver ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", selectedRows)}>Request {selectedRows.length}</Button> : null}
+              {access.directOrder ? <Button variant="outline" size="sm" className={access.receiver || access.requester ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(OrderEditorSheet)} onClick={() => startPurchasingAction("order", selectedRows)}>Create order</Button> : null}
+              <MoreMenu label="More stock actions" className="shrink-0 sm:hidden"
+                onOpen={whenOpened(access.receiver && ReceiveDeliverySheet, access.requester && RequestEditorSheet, access.directOrder && OrderEditorSheet)} items={[
                 { label: `Receive ${selectedRows.length}`, hidden: !access.receiver, onSelect: () => startPurchasingAction("receive", selectedRows) },
                 { label: `Request ${selectedRows.length}`, hidden: !access.requester || !access.receiver, onSelect: () => startPurchasingAction("request", selectedRows) },
                 { label: "Create order", hidden: !access.directOrder || (!access.receiver && !access.requester), onSelect: () => startPurchasingAction("order", selectedRows) },
@@ -693,9 +701,9 @@ export function StockBalancesView() {
                   <p className="text-sm font-medium text-foreground">
                     0 items need a recount at {branch.name}
                   </p>
-                  {access.lastVerifiedCountAt ? (
+                  {counting?.lastVerifiedCountAt ? (
                     <p className="text-xs text-muted-foreground">
-                      Last verified count: {staffDateTime(access.lastVerifiedCountAt)}
+                      Last verified count: {staffDateTime(counting.lastVerifiedCountAt)}
                     </p>
                   ) : null}
                   <Button type="button" variant="outline" size="sm" className="mt-1" onClick={() => replaceFilters("catalog")}>

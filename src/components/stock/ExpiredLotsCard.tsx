@@ -55,10 +55,13 @@ function LotsFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** What the page puts on Review to have its sheet fetched; passed in, as the sheet itself imports this file. */
+type ReviewNear = { onPointerEnter?: () => void; onFocus?: () => void };
+
 /** Loads the expired lots for the Balances card. */
-export function ExpiredLotsSection({ branchId, onReview }: { branchId: Id<"branches">; onReview: () => void }) {
+export function ExpiredLotsSection({ branchId, onReview, reviewNear }: { branchId: Id<"branches">; onReview: () => void; reviewNear?: ReviewNear }) {
   const review = useQuery(api.commerce.stockLots.expiredLotsReview, { branchId });
-  return review ? <ExpiredLotsCard review={review} onReview={onReview} /> : null;
+  return review ? <ExpiredLotsCard review={review} onReview={onReview} reviewNear={reviewNear} /> : null;
 }
 
 /** Rows of the table on a wide screen before "+N more". */
@@ -69,7 +72,7 @@ const ROWS_SHOWN = 5;
  * look them up here. On a phone it is one line, so the search stays in reach: a lead's lots are in the review, and
  * others open the list.
  */
-export function ExpiredLotsCard({ review, onReview }: { review: ExpiredLotsReview; onReview: () => void }) {
+export function ExpiredLotsCard({ review, onReview, reviewNear }: { review: ExpiredLotsReview; onReview: () => void; reviewNear?: ReviewNear }) {
   const t = useTranslations("Commerce.stock.lots");
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -98,7 +101,7 @@ export function ExpiredLotsCard({ review, onReview }: { review: ExpiredLotsRevie
           <p className="text-sm text-muted-foreground max-sm:hidden">{canWriteOff ? t("cardLead") : t("cardReceiver")}</p>
         </div>
         {canWriteOff ? (
-          <Button type="button" size="sm" className="min-h-11 sm:min-h-9" onClick={onReview}>{t("review", { count })}</Button>
+          <Button type="button" size="sm" className="min-h-11 sm:min-h-9" {...reviewNear} onClick={onReview}>{t("review", { count })}</Button>
         ) : (
           <Button type="button" size="sm" variant="outline" className="min-h-11 sm:hidden" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
             {open ? t("showLess") : t("showLots", { count })}

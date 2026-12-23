@@ -47,6 +47,9 @@ import { StockSectionShell } from "@/components/stock/StockSectionNav";
 import { StockVariantPickerDialog } from "@/components/stock/StockVariantPicker";
 import type { StockLineDraft } from "@/components/stock/stock-types";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
@@ -414,6 +417,7 @@ describe("Stock UI components and workflow regressions", () => {
     mockConvex.query.mockImplementation((name) => {
       if (name === getFunctionName(api.commerce.stock.access)) return { read: true, canManageProducts: true, receiver, directReceipt: receiver };
       if (name === getFunctionName(api.commerce.stock.getProduct)) return { product, variants };
+      if (name === getFunctionName(api.commerce.stock.listCategories)) return [];
       if (name === getFunctionName(api.commerce.stock.selectedBalances)) {
         return [{
           variantId: "var_2", productName: product.name, label: "500 ml", sku: "OIL-500",

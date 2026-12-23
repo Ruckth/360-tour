@@ -12,6 +12,9 @@ import { historyChanges } from "@/components/admin/RecordHistoryPanel";
 import { StockModeChip } from "@/components/stock/StockModeChip";
 import { StockSectionShell } from "@/components/stock/StockSectionNav";
 import { StockSettingsSheet, type StockModeAccess } from "@/components/stock/StockSettingsSheet";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const branchId = "branch_1" as Id<"branches">;
 const samui = { id: branchId, key: "samui", name: "Koh Samui", slug: "koh-samui", state: "active" };

@@ -17,8 +17,10 @@ import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } fro
 import type { CountCopy } from "./count-errors";
 import { CountStaleCard, CountWaitingCard, useWaitingCount } from "./CountListCards";
 import { CancelCountSheet } from "./CountSheetParts";
-import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { useMayReadStock } from "./use-may-read-stock";
+import { nearby, StartCountSheet } from "./lazy-sheets";
 
 /**
  * Stock › Counts: what waits for this person on top, then the branch's open round and its history. Leads start a
@@ -29,9 +31,12 @@ export function StockCountsView() {
   const { current: branch } = useAdminBranch();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const canRead = Boolean(access && (access.read || access.canStartCount));
+  // The list is asked alongside `access` when the account already says it will be allowed (a role here, or the owner).
+  const mayRead = useMayReadStock(branch?.id, access);
+  const owner = useStaffAccess().role === "owner";
   const rounds = usePaginatedQuery(
     api.commerce.stockCount.listCounts,
-    branch && canRead ? { branchId: branch.id } : "skip",
+    branch && (access ? canRead : mayRead || owner) ? { branchId: branch.id } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
   const [starting, setStarting] = useState(false);
@@ -50,7 +55,7 @@ export function StockCountsView() {
   const viewOnly = !access.canCount && !access.canStartCount;
   const start = access.canStartCount ? (
     // A branch has one open round at a time, so starting isn't the next step while there is one.
-    <Button type="button" variant={anyOpen ? "outline" : "default"} className="min-h-11" onClick={() => setStarting(true)}>
+    <Button type="button" variant={anyOpen ? "outline" : "default"} className="min-h-11" {...nearby(StartCountSheet)} onClick={() => setStarting(true)}>
       <Plus aria-hidden className="size-4" />
       {t("list.start")}
     </Button>

@@ -31,7 +31,6 @@ import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
 import { awaitsDelivery } from "./PurchasingRowActions";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { formatMoney } from "@/shared/format";
 import {
   createOperationKey,
@@ -45,10 +44,9 @@ import {
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
-import { AmendOrderSheet, CloseRemainderSheet, ReasonSheet } from "./PurchaseOrderSheets";
 import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
+import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, whenOpened } from "./lazy-sheets";
 
-import { OrderEditorSheet } from "./StockPurchasingHubView";
 
 type OrderDetailResult = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type OrderRow = OrderDetailResult["order"];
@@ -300,7 +298,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             </Button>
           ) : null}
           {awaitingApproval && issueDecision.sendBack ? (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclineIssueOpen(true)}>
+            <Button type="button" variant="outline" disabled={busy} {...nearby(ReasonSheet)} onClick={() => setDeclineIssueOpen(true)}>
               Send back to draft
             </Button>
           ) : null}
@@ -310,7 +308,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                 <Send aria-hidden className="size-4" />
                 Issue order
               </Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => setEditTarget("draft")}>
+              <Button type="button" variant="outline" disabled={busy} {...nearby(OrderEditorSheet)} onClick={() => setEditTarget("draft")}>
                 <Pencil aria-hidden className="size-4" />
                 Edit draft
               </Button>
@@ -318,7 +316,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           ) : null}
 
           {receivable ? (
-            <Button type="button" onClick={() => setReceiveOpen(true)}>
+            <Button type="button" {...nearby(ReceiveDeliverySheet)} onClick={() => setReceiveOpen(true)}>
               <PackageCheck aria-hidden className="size-4" />
               Receive
             </Button>
@@ -344,6 +342,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
 
           <MoreMenu
             label="More order actions"
+            onOpen={whenOpened(isOpenIssued && permissions.buyer && AmendOrderSheet, isOpenIssued && permissions.buyer && CloseRemainderSheet)}
             items={[
               {
                 label: "Amend order",
@@ -384,7 +383,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                     variant="outline"
                     size="sm"
                     className="justify-self-start"
-                    onClick={() => setEditTarget(line.variantId)}
+                    {...nearby(OrderEditorSheet)} onClick={() => setEditTarget(line.variantId)}
                   >
                     Edit quantity for {label}
                   </Button>

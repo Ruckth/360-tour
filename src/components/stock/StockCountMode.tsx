@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, SkipForward, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useTranslations } from "use-intl";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -25,40 +26,15 @@ import {
   parseWholeQuantity,
   STOCK_MAX_LINES,
 } from "./stock-format";
+import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { heldLinesError, OpenCountCallout, useQuickCountLines, type CountPosted } from "./StockOpenCount";
+import { countAsReviewed, heldLinesError, OpenCountCallout, OpenCountUnchecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { formatNumber } from "@/shared/format";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
-
-function blindCountStorageKey(staffKey?: string | null): string {
-  const normalized = staffKey?.trim().toLowerCase();
-  return normalized ? `stock:blind-count-pref:${normalized}` : "stock:blind-count-pref";
-}
-
-export function readBlindCountPref(defaultValue: boolean, staffKey?: string | null): boolean {
-  if (typeof window === "undefined") return defaultValue;
-  try {
-    const raw = window.localStorage?.getItem(blindCountStorageKey(staffKey));
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-  } catch {
-    // Ignore storage access errors in private contexts
-  }
-  return defaultValue;
-}
-
-export function writeBlindCountPref(value: boolean, staffKey?: string | null) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage?.setItem(blindCountStorageKey(staffKey), value ? "true" : "false");
-  } catch {
-    // Ignore storage access errors in private contexts
-  }
-}
 
 export function StockCountMode({
   branchId,
@@ -102,7 +78,9 @@ export function StockCountMode({
   // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
   const [counts, setCounts] = useState<Record<string, string | null>>({});
   // Items an open round holds are left out before the count is cut to the lines one post takes.
-  const { round, held, lines, pending, mayShow, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  const { round, held, lines, pending, unknown, mayShow, inRound, rest } = useQuickCountLines(branchId, openedItems);
+  // Only the server can say a reason is needed while the open-count lookup has failed.
+  const [reasonAsked, setReasonAsked] = useState(false);
   // A held line goes only while it is blank and off screen: the one on screen stays until it is left.
   const countableItems = useMemo(
     () => lines.filter((item, line) => !held.has(item.variantId) || line === position || Boolean(counts[item.variantId]?.trim())),
@@ -193,7 +171,7 @@ export function StockCountMode({
   const openEntered = enteredLines.filter((entry) => !held.has(entry.variantId));
   const allShown = openEntered.every((entry) => mayShow(entry.variantId));
   const varianceCount = previewable.filter((entry) => entry.quantity !== reviewedByVariant[entry.variantId].onHand).length;
-  const requiresReason = varianceCount > 0 || (staleEntries.length === 0 && Boolean(preview?.requiresReason));
+  const requiresReason = reasonAsked || varianceCount > 0 || (staleEntries.length === 0 && Boolean(preview?.requiresReason));
   const only = openEntered.length === 1 ? { before: reviewedByVariant[openEntered[0].variantId].onHand, after: openEntered[0].quantity } : null;
   // With a line that shows nothing, the button says only how many: "Confirm" or "Set" would say whether it differs.
   const submitLabel = openEntered.length === 0 ? t("post")
@@ -331,7 +309,7 @@ export function StockCountMode({
       setError(t("stale"));
       return;
     }
-    if (requiresReason && !reason.trim()) {
+    if (!unknown && requiresReason && !reason.trim()) {
       askForReason();
       return;
     }
@@ -339,13 +317,15 @@ export function StockCountMode({
     setSaving(true);
     try {
       // A quick tap posts before the live preview lands: read it once and carry on.
-      const current = preview ?? await readPreview(previewArgs);
+      const current = unknown
+        ? countAsReviewed(enteredLines.map(({ variantId, quantity }) => ({ variantId, quantity })), reviewedByVariant)
+        : preview ?? await readPreview(previewArgs);
       if (current.lines.some((line) => line.revision !== reviewedByVariant[line.variantId].revision)) {
         setError(t("stale"));
         setSaving(false);
         return;
       }
-      if (current.requiresReason && !reason.trim()) {
+      if (!unknown && current.requiresReason && !reason.trim()) {
         askForReason();
         setSaving(false);
         return;
@@ -363,8 +343,13 @@ export function StockCountMode({
       }, { lines: current.lines });
       onSuccess(result, rest);
     } catch (cause) {
-      setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
       setSaving(false);
+      if (!(cause instanceof UnansweredPost) && parseStockError(cause, "").payload?.code === "STOCK_REASON_REQUIRED") {
+        flushSync(() => setReasonAsked(true));
+        askForReason();
+        return;
+      }
+      setError(cause instanceof UnansweredPost ? "" : parseStockError(cause, t("failed")).message);
     }
   }
 
@@ -468,6 +453,7 @@ export function StockCountMode({
           <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 py-6">
             <div className="mx-auto grid w-full max-w-md gap-5">
               {round ? <OpenCountCallout round={round} items={inRound} /> : null}
+              {unknown ? <OpenCountUnchecked /> : null}
               {moreWaiting}
               <div className="grid gap-1 text-center">
                 <p className="wrap-anywhere text-xl font-semibold text-foreground">{currentItem.productName}</p>
@@ -577,6 +563,7 @@ export function StockCountMode({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="mx-auto grid w-full max-w-lg gap-4">
                 {round ? <OpenCountCallout round={round} items={inRound} /> : null}
+                {unknown ? <OpenCountUnchecked /> : null}
                 {moreWaiting}
                 <p className="text-xs text-muted-foreground">
                   {openEntered.length} counted · {skippedCount} skipped
@@ -612,11 +599,12 @@ export function StockCountMode({
                 {staleEntries.length > 0 ? (
                   <StockStaleBanner
                     title="Stock balance changed while counting"
-                    description={`${staleEntries.map((entry) => `${entry.item.productName} (${entry.reviewed.onHand} → ${entry.live.onHand})`).join(", ")}.`}
+                    description={`${staleEntries.map((entry) => mayShow(entry.item.variantId)
+                      ? `${entry.item.productName} (${entry.reviewed.onHand} → ${entry.live.onHand})`
+                      : `${entry.item.productName} (balance updated)`).join(", ")}.`}
                     actionLabel={
-                      staleEntries.length === 1
-                        ? `Use new balance (${staleEntries[0].live.onHand})`
-                        : `Use new balances (${staleEntries.length})`
+                      staleEntries.length > 1 ? `Use new balances (${staleEntries.length})`
+                        : mayShow(staleEntries[0].item.variantId) ? `Use new balance (${staleEntries[0].live.onHand})` : "Use updated balance"
                     }
                     onReview={acceptUpdatedBalances}
                   />

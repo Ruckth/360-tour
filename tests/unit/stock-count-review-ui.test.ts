@@ -13,6 +13,9 @@ import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import type { CountReview, CountReviewLine } from "@/components/stock/count-review";
 import { StockCountsView } from "@/components/stock/StockCountsView";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 /*
  * Stock › Counts › one round after it was sent: the lead's review (reasons, ticks, approver states, the
@@ -895,7 +898,7 @@ describe("Counts list cards", () => {
 
   it("tells a lead who can approve that a count is waiting", async () => {
     pages(count.listCounts, () => [listRow("review")]);
-    query(count.countReview, () => review());
+    query(count.countApproval, () => ({ canApprove: true }));
     await render(createElement(StockCountsView));
     const card = document.querySelector('[data-testid="count-card-approve"]')!;
     expect(card.textContent).toContain("1 count waiting for your approval");
@@ -909,8 +912,9 @@ describe("Counts list cards", () => {
 
   it("says nothing to a lead who can't approve it", async () => {
     pages(count.listCounts, () => [listRow("review")]);
-    query(count.countReview, () => review({ approval: { status: "anotherLead", selfApproval: true, counted: { lines: 3, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: true, canSetReasons: true, canApprove: false, canRetryPosting: false } }));
+    query(count.countApproval, () => ({ canApprove: false }));
     await render(createElement(StockCountsView));
+    expect(mock.asked).toContain(getFunctionName(count.countApproval));
     expect(document.querySelector('[data-testid="count-card-approve"]')).toBeNull();
     expect(text()).toContain("Open count");
   });
@@ -926,7 +930,7 @@ describe("Counts list cards", () => {
     const card = () => document.querySelector('[data-testid="count-card-recount"]');
     expect(card()!.textContent).toContain("Recount with you");
     expect(card()!.textContent).toContain("3 lines were sent back for you to count again.");
-    expect(mock.asked).not.toContain(getFunctionName(count.countReview));
+    expect(mock.asked).not.toContain(getFunctionName(count.countApproval));
 
     query(count.countSession, () => header({ state: "recount", recountRound: 1, recountForYou: { lines: 0, atLeast: false } }));
     await render(createElement(StockCountsView));

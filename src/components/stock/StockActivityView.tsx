@@ -22,7 +22,6 @@ import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 import { useRouter, useSearchParams } from "@/platform/navigation";
-import { MovementInspectSheet } from "./MovementInspectSheet";
 import {
   formatSignedDelta,
   STOCK_ACTIVITY_REASONS,
@@ -38,6 +37,8 @@ import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useMayReadStock } from "./use-may-read-stock";
+import { MovementInspectSheet, nearby } from "./lazy-sheets";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -102,7 +103,8 @@ export function StockActivityView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
-  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && access?.read && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
+  const mayRead = useMayReadStock(branchId, access);
+  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
   const activeMovementId = selectedMovementId ?? (linkedMovement ? linkedMovementId : null);
   const movementParams = new URLSearchParams(searchParams);
   if (activeMovementId) movementParams.set("movementId", activeMovementId);
@@ -131,8 +133,10 @@ export function StockActivityView() {
   }, [rawSelectedVariant, resolvedInitialVariants]);
 
   const staff = useDebounced(actorFilter.trim());
+  // A name typed but not searched yet: an empty list says nothing about it.
+  const staffAhead = actorFilter.trim() !== staff;
   const queryArgs = useMemo(() => {
-    if (!branch || !access?.read) return "skip" as const;
+    if (!branch || !mayRead) return "skip" as const;
     const from = fromDate ? resortMidnight(fromDate) : undefined;
     const to = toDate ? resortDateTime(toDate, "23:59") + 59_999 : undefined;
     if (from !== undefined && to !== undefined && to < from) return "skip" as const;
@@ -145,7 +149,7 @@ export function StockActivityView() {
       ...(staff ? { actor: staff } : {}),
       ...(reasonCodeFilter ? { reasonCode: reasonCodeFilter.trim() } : {}),
     };
-  }, [branch, access?.read, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
+  }, [branch, mayRead, fromDate, toDate, selectedVariant, kindFilter, staff, reasonCodeFilter]);
 
   const dateRangeInvalid = Boolean(fromDate && toDate && toDate < fromDate);
 
@@ -188,7 +192,8 @@ export function StockActivityView() {
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
-  const openCount = access?.openReportCount;
+  // Asked with the lists, before the role is known; it answers null to anyone but a stock lead.
+  const openCount = useQuery(api.commerce.stock.openReportCount, branch && mayRead && access?.lead !== false ? { branchId: branch.id } : "skip");
   const hasFilters = Boolean(fromDate || toDate || selectedVariant || kindFilter !== "all" || actorFilter || reasonCodeFilter);
   const groups = new Map<string, typeof movements>();
   for (const row of movements) {
@@ -311,7 +316,7 @@ export function StockActivityView() {
               <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading stock movements" rows={6} />
-            ) : movements.length === 0 && looking ? (
+            ) : movements.length === 0 && (looking || staffAhead) ? (
               <SkeletonRows label={t("looking")} rows={3} />
             ) : movements.length === 0 ? (
               <EmptyState compact
@@ -335,7 +340,7 @@ export function StockActivityView() {
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
                         <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
-                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} onClick={() => openMovement(row._id)}>
+                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
                             <span className="truncate text-sm font-medium">{row.itemLabel}</span>
                             <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
                             <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}</span>
@@ -343,7 +348,7 @@ export function StockActivityView() {
                             <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
                           </button>
                           {row.reversibleQuantity ? (
-                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
+                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
                           ) : null}
                         </div>
                       ))}
@@ -364,7 +369,7 @@ export function StockActivityView() {
                       <Fragment key={key}>
                         {heading ? <tr><th colSpan={access.lead ? 7 : 6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
                         {rows.map(row => (
-                          <tr key={row._id} className="cursor-pointer hover:bg-muted/40" onClick={() => openMovement(row._id)}>
+                          <tr key={row._id} className="cursor-pointer hover:bg-muted/40" {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
                             <td className="truncate whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{staffDateTime(row.createdAt)}</td>
                             <td className="px-3 py-2">
                               <button type="button" className="block w-full truncate text-left font-medium" title={row.itemLabel} onClick={event => { event.stopPropagation(); openMovement(row._id); }}>{row.itemLabel}</button>
@@ -380,7 +385,7 @@ export function StockActivityView() {
                             {access.lead ? (
                               <td className="px-3 py-2 text-right">
                                 {row.reversibleQuantity ? (
-                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
+                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
                                 ) : null}
                               </td>
                             ) : null}
@@ -461,6 +466,7 @@ export function StockActivityView() {
                         type="button"
                         variant="outline"
                         size="sm"
+                        {...nearby(MovementInspectSheet)}
                         onClick={() => {
                           setCorrecting(false);
                           setActiveReportContext(report);

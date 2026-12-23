@@ -17,11 +17,11 @@ import type { CountCopy } from "./count-errors";
 export function useWaitingCount({ branchId, rounds, lead }: { branchId: Id<"branches"> | undefined; rounds: CountRoundRow[]; lead: boolean }) {
   const open = branchId ? rounds.find((round) => isOpenState(round.state)) : undefined;
   const round = branchId && open ? { branchId, sessionId: open._id } : null;
-  const review = useQueryStatus(api.commerce.stockCount.countReview, round && lead && open?.state === "review" ? round : "skip");
+  const approval = useQueryStatus(api.commerce.stockCount.countApproval, round && lead && open?.state === "review" ? round : "skip");
   // The round's header counts the recount lines this person may count, however many lines the recount holds.
   const recount = useQueryStatus(api.commerce.stockCount.countSession, round && !lead && open?.state === "recount" ? round : "skip");
   if (!open) return null;
-  if (review.status === "success" && review.data.permissions.canApprove) return { kind: "approve" as const, round: open };
+  if (approval.status === "success" && approval.data.canApprove) return { kind: "approve" as const, round: open };
   const mine = recount.status === "success" ? recount.data.recountForYou?.lines ?? 0 : 0;
   return mine > 0 ? { kind: "recount" as const, round: open, mine } : null;
 }

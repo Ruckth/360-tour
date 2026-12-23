@@ -11,7 +11,7 @@ import {
 import { prepareCountPage as prepareCountRoundPage } from './private/stockCountPrepare';
 import { postCountPage as postCountRoundPage } from './private/stockCountPosting';
 import {
-  approveCountRound, readCountPostedChanges, readCountPostingNotes, readCountReview, readCountReviewLines, readCountSalesWindow,
+  approveCountRound, readCountPostedChanges, readCountPostingNotes, readCountApproval, readCountReview, readCountReviewLines, readCountSalesWindow,
   retryPostingRound, sendLinesBack, setLineReasons,
 } from './private/stockCountReview';
 import { readPolicyForSave, writeStockPolicy } from './private/stockAccess';
@@ -180,6 +180,13 @@ export const countReview = staffQuery({
   capability: 'checkout', scope: selected,
   args: round,
   handler: (ctx, args) => readCountReview(ctx, ctx.staff, args),
+});
+
+/** For the Counts list's card: whether this person may approve the round (`countReview`'s own rule). */
+export const countApproval = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: round,
+  handler: (ctx, args) => readCountApproval(ctx, ctx.staff, args),
 });
 
 /** Changed lines with their system numbers, first counts and live stock after posting, paged. */

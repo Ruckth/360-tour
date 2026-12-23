@@ -2440,6 +2440,7 @@
           "checking": "Offene Zählungen werden geprüft…",
           "inRound": "In der offenen Zählung „{scope}“: bitte dort zählen",
           "openRound": "Zählung öffnen",
+          "unchecked": "Offene Zählungen ließen sich nicht prüfen, daher sind die Bestandszahlen ausgeblendet.",
           "stale": "Der Bestand hat sich beim Zählen geändert. Übernimm oben den neuen Bestand und buche dann.",
           "failed": "Die Zählung konnte nicht gebucht werden. Prüfe die Zahlen und versuche es erneut.",
           "reason": "Warum weicht es ab?",
@@ -2537,6 +2538,13 @@
       "recount": {
         "loading": "Zählung wird geladen…",
         "failed": "Die Zählung wurde nicht geladen. Bitte erneut versuchen."
+      },
+      "sheet": {
+        "loading": "Wird geöffnet…",
+        "failedTitle": "Konnte nicht geöffnet werden",
+        "failed": "Die Verbindung ist möglicherweise unterbrochen. Prüfen Sie sie und versuchen Sie es erneut.",
+        "retry": "Erneut versuchen",
+        "reload": "Seite neu laden"
       }
     },
     "calendar": {

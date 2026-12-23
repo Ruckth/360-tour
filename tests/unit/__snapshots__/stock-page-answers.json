@@ -1,0 +1,472 @@
+{
+ "access": {
+  "full": "c77fd9e65fb0ef4a",
+  "lead": "603f7e5930383a59",
+  "receiver": "15d63c90344425b6",
+  "requester": "458b1e175f5110a5",
+  "approver": "88e01d0a06b54e8a",
+  "buyer": "62194f7337e93192",
+  "none": "7a62145b10981b68",
+  "owner": "abdcd407ee7b9940"
+ },
+ "openHoldCount": {
+  "full": "953d085663466862",
+  "lead": "953d085663466862",
+  "receiver": "953d085663466862",
+  "requester": "953d085663466862",
+  "approver": "953d085663466862",
+  "buyer": "953d085663466862",
+  "none": "74234e98afe7498f",
+  "owner": "74234e98afe7498f"
+ },
+ "balances": {
+  "full": "104aca53b52269f9 25 rows",
+  "lead": "104aca53b52269f9 25 rows",
+  "receiver": "104aca53b52269f9 25 rows",
+  "requester": "104aca53b52269f9 25 rows",
+  "approver": "104aca53b52269f9 25 rows",
+  "buyer": "104aca53b52269f9 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "balancesSearch": {
+  "full": "b5e2249cfc9760ca 25 rows",
+  "lead": "b5e2249cfc9760ca 25 rows",
+  "receiver": "b5e2249cfc9760ca 25 rows",
+  "requester": "b5e2249cfc9760ca 25 rows",
+  "approver": "b5e2249cfc9760ca 25 rows",
+  "buyer": "b5e2249cfc9760ca 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "balancesRecount": {
+  "full": "46db8460e39ec271 25 rows",
+  "lead": "46db8460e39ec271 25 rows",
+  "receiver": "46db8460e39ec271 25 rows",
+  "requester": "46db8460e39ec271 25 rows",
+  "approver": "46db8460e39ec271 25 rows",
+  "buyer": "46db8460e39ec271 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "balancesLow": {
+  "full": "d8a0029d967c8253 0 rows",
+  "lead": "d8a0029d967c8253 0 rows",
+  "receiver": "d8a0029d967c8253 0 rows",
+  "requester": "d8a0029d967c8253 0 rows",
+  "approver": "d8a0029d967c8253 0 rows",
+  "buyer": "d8a0029d967c8253 0 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "compareBranches": {
+  "full": "af9ad1289336eb11",
+  "lead": "a5826d809445f186",
+  "receiver": "a5826d809445f186",
+  "requester": "af9ad1289336eb11",
+  "approver": "a5826d809445f186",
+  "buyer": "a5826d809445f186",
+  "none": "8bc4f8459037026d",
+  "owner": "8bc4f8459037026d"
+ },
+ "compareAll": {
+  "full": "e7aa912056d48fde 20 rows",
+  "lead": "e7aa912056d48fde 20 rows",
+  "receiver": "e7aa912056d48fde 20 rows",
+  "requester": "e7aa912056d48fde 20 rows",
+  "approver": "e7aa912056d48fde 20 rows",
+  "buyer": "e7aa912056d48fde 20 rows",
+  "none": "82cbecb06c8959a6 0 rows",
+  "owner": "82cbecb06c8959a6 0 rows"
+ },
+ "compareLow": {
+  "full": "989cd43a0d1a0654 20 rows",
+  "lead": "989cd43a0d1a0654 20 rows",
+  "receiver": "989cd43a0d1a0654 20 rows",
+  "requester": "989cd43a0d1a0654 20 rows",
+  "approver": "989cd43a0d1a0654 20 rows",
+  "buyer": "989cd43a0d1a0654 20 rows",
+  "none": "82cbecb06c8959a6 0 rows",
+  "owner": "82cbecb06c8959a6 0 rows"
+ },
+ "expiredLotsReview": {
+  "full": "9d9b2d84c8721bf4",
+  "lead": "9d9b2d84c8721bf4",
+  "receiver": "19d96721a0cb1c29",
+  "requester": "19d96721a0cb1c29",
+  "approver": "19d96721a0cb1c29",
+  "buyer": "19d96721a0cb1c29",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "itemsInOpenCount": {
+  "full": "672d35157e76190e",
+  "lead": "254af594e5e66abc",
+  "receiver": "672d35157e76190e",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "254af594e5e66abc",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "listCounts": {
+  "full": "346f43dd2a1950cd 3 rows",
+  "lead": "346f43dd2a1950cd 3 rows",
+  "receiver": "346f43dd2a1950cd 3 rows",
+  "requester": "346f43dd2a1950cd 3 rows",
+  "approver": "346f43dd2a1950cd 3 rows",
+  "buyer": "346f43dd2a1950cd 3 rows",
+  "none": "254af594e5e66abc",
+  "owner": "346f43dd2a1950cd 3 rows"
+ },
+ "countReview": {
+  "full": "c2493cbeabbc6a25",
+  "lead": "c2493cbeabbc6a25",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "254af594e5e66abc",
+  "none": "254af594e5e66abc",
+  "owner": "c2493cbeabbc6a25"
+ },
+ "countSession": {
+  "full": "227885955c848aa3",
+  "lead": "227885955c848aa3",
+  "receiver": "f4bf739278db5364",
+  "requester": "f4bf739278db5364",
+  "approver": "f4bf739278db5364",
+  "buyer": "f4bf739278db5364",
+  "none": "254af594e5e66abc",
+  "owner": "227885955c848aa3"
+ },
+ "activity": {
+  "full": "164f9fcc47902441 25 rows",
+  "lead": "164f9fcc47902441 25 rows",
+  "receiver": "305cfd9f270f0092 25 rows",
+  "requester": "305cfd9f270f0092 25 rows",
+  "approver": "305cfd9f270f0092 25 rows",
+  "buyer": "305cfd9f270f0092 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "activityStaff": {
+  "full": "1a9eba05ddf2f761 17 rows",
+  "lead": "1a9eba05ddf2f761 17 rows",
+  "receiver": "0056f1d31faa6fa4 17 rows",
+  "requester": "0056f1d31faa6fa4 17 rows",
+  "approver": "0056f1d31faa6fa4 17 rows",
+  "buyer": "0056f1d31faa6fa4 17 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "activityReason": {
+  "full": "75d229bf18fd25c1 6 rows",
+  "lead": "75d229bf18fd25c1 6 rows",
+  "receiver": "7fbfbf3dda356485 6 rows",
+  "requester": "7fbfbf3dda356485 6 rows",
+  "approver": "7fbfbf3dda356485 6 rows",
+  "buyer": "7fbfbf3dda356485 6 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "activityItemType": {
+  "full": "51c73a4d714b86ef 10 rows",
+  "lead": "51c73a4d714b86ef 10 rows",
+  "receiver": "29c5db661ba35dae 10 rows",
+  "requester": "29c5db661ba35dae 10 rows",
+  "approver": "29c5db661ba35dae 10 rows",
+  "buyer": "29c5db661ba35dae 10 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "reports": {
+  "full": "d9513112966a3eaa 25 rows",
+  "lead": "d9513112966a3eaa 25 rows",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "254af594e5e66abc",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "valuationOverview": {
+  "full": "988a6523a69375ca",
+  "lead": "988a6523a69375ca",
+  "receiver": "be5bced7bc092175",
+  "requester": "be5bced7bc092175",
+  "approver": "be5bced7bc092175",
+  "buyer": "988a6523a69375ca",
+  "none": "be5bced7bc092175",
+  "owner": "db7cb1067bc697af"
+ },
+ "valuationTotals": {
+  "full": "b9490fd1788e08bc",
+  "lead": "b9490fd1788e08bc",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "b9490fd1788e08bc",
+  "none": "254af594e5e66abc",
+  "owner": "b9490fd1788e08bc"
+ },
+ "valuationTotalsAll": {
+  "full": "254af594e5e66abc",
+  "lead": "254af594e5e66abc",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "254af594e5e66abc",
+  "none": "254af594e5e66abc",
+  "owner": "734918eae75a5eca"
+ },
+ "valuationItems": {
+  "full": "eb41bfff6aef96d6 25 rows",
+  "lead": "eb41bfff6aef96d6 25 rows",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "eb41bfff6aef96d6 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "eb41bfff6aef96d6 25 rows"
+ },
+ "valuationNeedsCost": {
+  "full": "db1dfde91c1a2e81 8 rows",
+  "lead": "db1dfde91c1a2e81 8 rows",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "db1dfde91c1a2e81 8 rows",
+  "none": "254af594e5e66abc",
+  "owner": "db1dfde91c1a2e81 8 rows"
+ },
+ "margins": {
+  "full": "fcf64a4009411d89",
+  "lead": "fcf64a4009411d89",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "fcf64a4009411d89",
+  "none": "254af594e5e66abc",
+  "owner": "fcf64a4009411d89"
+ },
+ "losses": {
+  "full": "46bfa23e259d69ff",
+  "lead": "46bfa23e259d69ff",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "46bfa23e259d69ff",
+  "none": "254af594e5e66abc",
+  "owner": "46bfa23e259d69ff"
+ },
+ "categories": {
+  "full": "b1e07adda9a37b8a 100 rows",
+  "lead": "b1e07adda9a37b8a 100 rows",
+  "receiver": "b1e07adda9a37b8a 100 rows",
+  "requester": "b1e07adda9a37b8a 100 rows",
+  "approver": "b1e07adda9a37b8a 100 rows",
+  "buyer": "b1e07adda9a37b8a 100 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "products": {
+  "full": "55aaa6865857001a 25 rows",
+  "lead": "55aaa6865857001a 25 rows",
+  "receiver": "55aaa6865857001a 25 rows",
+  "requester": "55aaa6865857001a 25 rows",
+  "approver": "55aaa6865857001a 25 rows",
+  "buyer": "55aaa6865857001a 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "ordersOpen": {
+  "full": "d969758bd62831bd 25 rows",
+  "lead": "d969758bd62831bd 25 rows",
+  "receiver": "fa845c023557c5b9 25 rows",
+  "requester": "fa845c023557c5b9 25 rows",
+  "approver": "d969758bd62831bd 25 rows",
+  "buyer": "d969758bd62831bd 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "ordersDue": {
+  "full": "2ecf267465365ec2 20 rows",
+  "lead": "2ecf267465365ec2 20 rows",
+  "receiver": "3f4d9bee3dda93d7 20 rows",
+  "requester": "3f4d9bee3dda93d7 20 rows",
+  "approver": "2ecf267465365ec2 20 rows",
+  "buyer": "2ecf267465365ec2 20 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "requestsApproval": {
+  "full": "594daa512e3fdc44 12 rows",
+  "lead": "c7b1849c3d4caf0b 12 rows",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "c7b1849c3d4caf0b 12 rows",
+  "buyer": "c7b1849c3d4caf0b 12 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "requestsMine": {
+  "full": "bd9ebf765a514eba 24 rows",
+  "lead": "81c257a7dd34dd2f 0 rows",
+  "receiver": "81c257a7dd34dd2f 0 rows",
+  "requester": "e5cf6eeefa4bd288 24 rows",
+  "approver": "81c257a7dd34dd2f 0 rows",
+  "buyer": "81c257a7dd34dd2f 0 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "requestCounts": {
+  "full": "0f09410f41e64f8d",
+  "lead": "7e7464de30a06b4a",
+  "receiver": "7e7464de30a06b4a",
+  "requester": "0f09410f41e64f8d",
+  "approver": "7e7464de30a06b4a",
+  "buyer": "7e7464de30a06b4a",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "receipts": {
+  "full": "d6920277de5466ff 25 rows",
+  "lead": "053ce87af9432c1e 25 rows",
+  "receiver": "053ce87af9432c1e 25 rows",
+  "requester": "053ce87af9432c1e 25 rows",
+  "approver": "053ce87af9432c1e 25 rows",
+  "buyer": "d6920277de5466ff 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "holds": {
+  "full": "540ddbbcfde4643e 25 rows",
+  "lead": "540ddbbcfde4643e 25 rows",
+  "receiver": "540ddbbcfde4643e 25 rows",
+  "requester": "540ddbbcfde4643e 25 rows",
+  "approver": "540ddbbcfde4643e 25 rows",
+  "buyer": "540ddbbcfde4643e 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "order": {
+  "full": "3ba020dec5be330e",
+  "lead": "2daace445e299f83",
+  "receiver": "128187149fc4cafa",
+  "requester": "c88f356e4484fe88",
+  "approver": "d233dbc3bc2c0f36",
+  "buyer": "6741e7311b4881f3",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "request": {
+  "full": "a964ae31c7b1b7db",
+  "lead": "5cfacf757322644b",
+  "receiver": "254af594e5e66abc",
+  "requester": "b08dcaa77f367523",
+  "approver": "6b8a938aa52cb58b",
+  "buyer": "ef26c392b2f8f564",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "receipt": {
+  "full": "fa0785c6bae8dbd3",
+  "lead": "98be0a486838f47d",
+  "receiver": "8196a0fb10b02347",
+  "requester": "2c565430ffd76014",
+  "approver": "bc5b57c2ab8480a0",
+  "buyer": "47ce07c9dc74de13",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "transfersOut": {
+  "full": "0ff5c078a779c287 25 rows",
+  "lead": "0ff5c078a779c287 25 rows",
+  "receiver": "0ff5c078a779c287 25 rows",
+  "requester": "0ff5c078a779c287 25 rows",
+  "approver": "0ff5c078a779c287 25 rows",
+  "buyer": "0ff5c078a779c287 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "transfersIn": {
+  "full": "dd343d19d00f2945 15 rows",
+  "lead": "dd343d19d00f2945 15 rows",
+  "receiver": "dd343d19d00f2945 15 rows",
+  "requester": "dd343d19d00f2945 15 rows",
+  "approver": "dd343d19d00f2945 15 rows",
+  "buyer": "dd343d19d00f2945 15 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "expiryCounts": {
+  "full": "7817cbb15acaf6f5",
+  "lead": "7817cbb15acaf6f5",
+  "receiver": "45493c9c856dce2e",
+  "requester": "45493c9c856dce2e",
+  "approver": "45493c9c856dce2e",
+  "buyer": "45493c9c856dce2e",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "expiryMonth": {
+  "full": "b4ed01804b3662c1 25 rows",
+  "lead": "b4ed01804b3662c1 25 rows",
+  "receiver": "b4ed01804b3662c1 25 rows",
+  "requester": "b4ed01804b3662c1 25 rows",
+  "approver": "b4ed01804b3662c1 25 rows",
+  "buyer": "b4ed01804b3662c1 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "expiryExpired": {
+  "full": "96fd1ec224a91f56 25 rows",
+  "lead": "96fd1ec224a91f56 25 rows",
+  "receiver": "96fd1ec224a91f56 25 rows",
+  "requester": "96fd1ec224a91f56 25 rows",
+  "approver": "96fd1ec224a91f56 25 rows",
+  "buyer": "96fd1ec224a91f56 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "reservations": {
+  "full": "cbe46d50d7d70298 25 rows",
+  "lead": "cbe46d50d7d70298 25 rows",
+  "receiver": "cbe46d50d7d70298 25 rows",
+  "requester": "cbe46d50d7d70298 25 rows",
+  "approver": "cbe46d50d7d70298 25 rows",
+  "buyer": "cbe46d50d7d70298 25 rows",
+  "none": "254af594e5e66abc",
+  "owner": "254af594e5e66abc"
+ },
+ "todaySummary": {
+  "full": "3c0ef1c116d7132f",
+  "lead": "93f985a258fac946",
+  "receiver": "9d37f5e73606041a",
+  "requester": "44136fa355b3678a",
+  "approver": "e3cb077be1802544",
+  "buyer": "a25ce3ab70c5bab7",
+  "none": "44136fa355b3678a",
+  "owner": "e241db77c4ce1630"
+ },
+ "todayLowStock": {
+  "full": "9886dc6ae637f16e",
+  "lead": "74234e98afe7498f",
+  "receiver": "74234e98afe7498f",
+  "requester": "9886dc6ae637f16e",
+  "approver": "74234e98afe7498f",
+  "buyer": "74234e98afe7498f",
+  "none": "74234e98afe7498f",
+  "owner": "74234e98afe7498f"
+ },
+ "requestsWaiting": {
+  "full": "cbede6fb0a428b92",
+  "lead": "74234e98afe7498f",
+  "receiver": "74234e98afe7498f",
+  "requester": "74234e98afe7498f",
+  "approver": "03ce86de1a7da21c",
+  "buyer": "74234e98afe7498f",
+  "none": "74234e98afe7498f",
+  "owner": "74234e98afe7498f"
+ }
+}

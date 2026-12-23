@@ -164,6 +164,16 @@ async function unlockedBlockHere(ctx: QueryCtx, session: Session) {
 
 // ── Reads (leads and the owner) ───────────────────────────────────────────
 
+const mayApprove = ({ status }: Awaited<ReturnType<typeof approvalFor>>) => status === 'ready' || status === 'confirmSelfApproval';
+
+/** Whether this person may approve the round now: all the Counts card asks, without the review's other reads. */
+export async function readCountApproval(ctx: QueryCtx, actor: StaffActor, { branchId, sessionId }: Round) {
+  const access = await requireCountAccess(ctx, actor, branchId, 'canLead');
+  const session = await readCountSession(ctx, branchId, sessionId);
+  requireReviewable(session);
+  return { canApprove: mayApprove(await approvalFor(ctx, session, actor, access)) };
+}
+
 /** The review header: units summary, what blocks approval, the approver's state and posting progress. */
 export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branchId, sessionId }: Round) {
   const access = await requireCountAccess(ctx, actor, branchId, 'canLead');
@@ -209,7 +219,7 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
     },
     permissions: {
       canSendBack: session.state === 'review', canSetReasons: session.state === 'review',
-      canApprove: approval.status === 'ready' || approval.status === 'confirmSelfApproval',
+      canApprove: mayApprove(approval),
       canRetryPosting: stopped,
     },
   };

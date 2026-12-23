@@ -1,5 +1,5 @@
 import { internal } from '../_generated/api';
-import { reserveWrites } from '../lib/readBudget';
+import { readOnce, reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
@@ -10,7 +10,7 @@ import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
-import { EXPIRY_COUNT_CAP, lotsInExpiryWindow } from './private/stockExpiry';
+import { EXPIRY_COUNT_CAP, expiryWindowEnd, lotsInExpiryWindow } from './private/stockExpiry';
 import {
   activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking,
   saleLotHint, stockAvailability, stockText, stockUnits,
@@ -145,9 +145,10 @@ export const listTransfers = staffQuery({
         : query.withIndex('by_destinationId', q => q.eq('destinationId', args.branchId));
     const page = await range
       .order('desc').paginate(stockPage(args.paginationOpts));
+    const branchOf = readOnce((id: Id<'branches'>) => ctx.db.get(id));
     return { ...page, page: await Promise.all(page.page.map(async transfer => ({
       ...transferSummary(transfer),
-      otherBranch: (await ctx.db.get(args.direction === 'origin' ? transfer.destinationId : transfer.originId))?.name ?? '',
+      otherBranch: (await branchOf(args.direction === 'origin' ? transfer.destinationId : transfer.originId))?.name ?? '',
     }))) };
   },
 });
@@ -503,10 +504,12 @@ export const branchExpiryCounts = staffQuery({
   handler: async (ctx, { branchId }) => {
     const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const now = Date.now();
-    // Index ranges only: each count reads at most EXPIRY_COUNT_CAP + 1 rows.
-    const count = async (window: StockExpiryWindow) => (await lotsInExpiryWindow(ctx, branchId, window, now).take(EXPIRY_COUNT_CAP + 1)).length;
-    const [expired, week, month] = await Promise.all([count('expired'), count('week'), count('month')]);
-    return { expired, week, month, canCorrect: access.lead || ctx.staff.role === 'owner' };
+    // Index ranges only: each read takes at most EXPIRY_COUNT_CAP + 1 rows.
+    const rows = (window: StockExpiryWindow) => lotsInExpiryWindow(ctx, branchId, window, now).take(EXPIRY_COUNT_CAP + 1);
+    const [expiredRows, monthRows] = await Promise.all([rows('expired'), rows('month')]);
+    // The month's rows come soonest first, so the week is the front of them: the same number as its own read.
+    const week = monthRows.filter(row => row.expiresAt <= expiryWindowEnd('week', now)).length;
+    return { expired: expiredRows.length, week, month: monthRows.length, canCorrect: access.lead || ctx.staff.role === 'owner' };
   },
 });
 
@@ -529,8 +532,9 @@ export const branchExpiry = staffQuery({
         nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
       }
     }
+    const itemOf = readOnce((id: Id<'productVariants'>) => ctx.db.get(id));
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
-      const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);
+      const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), itemOf(row.variantId), nextLots.get(row.variantId)]);
       return { _id: row._id, lotId: row.lotId, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
         code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
         /** The placeholder lot for units returned before tracking: no real code or date. */
@@ -548,8 +552,11 @@ export const branchReservations = staffQuery({
     const page = await ctx.db.query('stockReservations').withIndex('by_branchId_and_state_and_expiresAt',
       q => q.eq('branchId', args.branchId).eq('state', 'active').gt('expiresAt', Date.now()))
       .paginate(stockPage(args.paginationOpts));
+    // An order holds several rows (one a line), and an item is often in several orders.
+    const itemOf = readOnce((id: Id<'productVariants'>) => ctx.db.get(id));
+    const orderOf = readOnce((id: Id<'orders'>) => ctx.db.get(id));
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
-      const [item, order] = await Promise.all([ctx.db.get(row.variantId), row.orderId ? ctx.db.get(row.orderId) : null]);
+      const [item, order] = await Promise.all([itemOf(row.variantId), row.orderId ? orderOf(row.orderId) : null]);
       return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
         quantity: row.quantity, expiresAt: row.expiresAt, checkout: row.checkout === true,
         orderId: order && canReadCheckoutOrder(ctx.staff, order) ? order._id : undefined };

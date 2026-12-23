@@ -13,7 +13,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
-import { StockSettingsSheet, type StockModeAccess } from "./StockSettingsSheet";
+import type { StockModeAccess } from "./StockSettingsSheet";
+import { nearby, StockSettingsSheet } from "./lazy-sheets";
 
 /** StatusBadge tones for the checkout stock mode: Off neutral, Warn warning, Block danger. */
 const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning", block: "danger" };
@@ -71,7 +72,7 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
           aria-label={sentence}
           aria-haspopup="dialog"
           disabled={offline}
-          onClick={() => setOpen(true)}
+          {...nearby(StockSettingsSheet)} onClick={() => setOpen(true)}
           className="inline-flex min-h-11 items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
         >
           {badge}
