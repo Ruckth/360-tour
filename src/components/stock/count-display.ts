@@ -2,7 +2,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Tone } from "@/components/admin/status-tones";
 import type { CountCopy } from "./count-errors";
-import { STOCK_MAX_QUANTITY } from "./stock-format";
+import { STOCK_MAX_QUANTITY, QUANTITY_MAX_CHARS } from "./stock-format";
 
 /** One line of the count sheet as the server sends it (system numbers only on an open count). */
 export type CountLine = FunctionReturnType<typeof api.commerce.stockCount.countLines>["page"][number];
@@ -39,7 +39,7 @@ export function isOpenState(state: CountState) {
   return state !== "posted" && state !== "cancelled";
 }
 
-export type CountEntryProblem = "whole" | "tooLarge";
+export type CountEntryProblem = "whole" | "tooLarge" | "barcode";
 
 /**
  * What a counter typed. Empty means not counted (nothing is saved); 0 is a count. Whole units only,
@@ -48,6 +48,7 @@ export type CountEntryProblem = "whole" | "tooLarge";
 export function parseCount(raw: string): { kind: "empty" } | { kind: "value"; value: number } | { kind: "invalid"; problem: CountEntryProblem } {
   const text = raw.trim();
   if (!text) return { kind: "empty" };
+  if (text.length > QUANTITY_MAX_CHARS) return { kind: "invalid", problem: "barcode" };
   if (!/^\d+$/.test(text)) return { kind: "invalid", problem: "whole" };
   const value = Number(text);
   if (!Number.isSafeInteger(value) || value > STOCK_MAX_QUANTITY) return { kind: "invalid", problem: "tooLarge" };

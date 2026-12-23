@@ -105,6 +105,8 @@ export function useNextWait({ status, shown, unfinished, offline, load }: {
   const slow = offline || status === "Failed" || (asked !== null && lateTurn === asked.turn);
   return {
     next,
+    /** Gives the box back at once: the person has gone to another item (a scan). */
+    cancel: release,
     /** Lines Next asked for are still to come. */
     loading: asked ? { slow } : null,
     /** The box in focus waits for them. */

@@ -140,6 +140,7 @@ import type * as commerce_private_settings from "../commerce/private/settings.js
 import type * as commerce_private_skuRepair from "../commerce/private/skuRepair.js";
 import type * as commerce_private_stockAccess from "../commerce/private/stockAccess.js";
 import type * as commerce_private_stockAvailability from "../commerce/private/stockAvailability.js";
+import type * as commerce_private_stockBarcode from "../commerce/private/stockBarcode.js";
 import type * as commerce_private_stockBins from "../commerce/private/stockBins.js";
 import type * as commerce_private_stockCatalog from "../commerce/private/stockCatalog.js";
 import type * as commerce_private_stockCompareReads from "../commerce/private/stockCompareReads.js";
@@ -182,6 +183,7 @@ import type * as commerce_stockExpansionTables from "../commerce/stockExpansionT
 import type * as commerce_stockLots from "../commerce/stockLots.js";
 import type * as commerce_stockMarginTables from "../commerce/stockMarginTables.js";
 import type * as commerce_stockMargins from "../commerce/stockMargins.js";
+import type * as commerce_stockScan from "../commerce/stockScan.js";
 import type * as commerce_stockSearch from "../commerce/stockSearch.js";
 import type * as commerce_stockToday from "../commerce/stockToday.js";
 import type * as commerce_stockValidators from "../commerce/stockValidators.js";
@@ -637,6 +639,7 @@ import type * as shared_chatWriteGuard from "../shared/chatWriteGuard.js";
 import type * as shared_clipText from "../shared/clipText.js";
 import type * as shared_codes from "../shared/codes.js";
 import type * as shared_commerce_allocation from "../shared/commerce/allocation.js";
+import type * as shared_commerce_barcode from "../shared/commerce/barcode.js";
 import type * as shared_commerce_caps from "../shared/commerce/caps.js";
 import type * as shared_commerce_credit from "../shared/commerce/credit.js";
 import type * as shared_commerce_eligibility from "../shared/commerce/eligibility.js";
@@ -902,6 +905,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/skuRepair": typeof commerce_private_skuRepair;
   "commerce/private/stockAccess": typeof commerce_private_stockAccess;
   "commerce/private/stockAvailability": typeof commerce_private_stockAvailability;
+  "commerce/private/stockBarcode": typeof commerce_private_stockBarcode;
   "commerce/private/stockBins": typeof commerce_private_stockBins;
   "commerce/private/stockCatalog": typeof commerce_private_stockCatalog;
   "commerce/private/stockCompareReads": typeof commerce_private_stockCompareReads;
@@ -944,6 +948,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/stockLots": typeof commerce_stockLots;
   "commerce/stockMarginTables": typeof commerce_stockMarginTables;
   "commerce/stockMargins": typeof commerce_stockMargins;
+  "commerce/stockScan": typeof commerce_stockScan;
   "commerce/stockSearch": typeof commerce_stockSearch;
   "commerce/stockToday": typeof commerce_stockToday;
   "commerce/stockValidators": typeof commerce_stockValidators;
@@ -1399,6 +1404,7 @@ declare const fullApi: ApiFromModules<{
   "shared/clipText": typeof shared_clipText;
   "shared/codes": typeof shared_codes;
   "shared/commerce/allocation": typeof shared_commerce_allocation;
+  "shared/commerce/barcode": typeof shared_commerce_barcode;
   "shared/commerce/caps": typeof shared_commerce_caps;
   "shared/commerce/credit": typeof shared_commerce_credit;
   "shared/commerce/eligibility": typeof shared_commerce_eligibility;

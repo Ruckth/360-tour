@@ -1,4 +1,5 @@
 import type { FunctionReturnType } from "convex/server";
+import { useConvex } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, SkipForward, X } from "lucide-react";
@@ -30,11 +31,19 @@ import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { countAsReviewed, heldLinesError, OpenCountCallout, OpenCountUnchecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
+import { isItemCode } from "./scan/item-code";
+import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
+import { ScanButton } from "./scan/ScanButton";
+import { TextScanNote } from "./scan/TextScanNote";
+import { useLatest } from "./scan/use-latest";
+import { useScanParticipant } from "./scan/scan-run";
+import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { UnansweredPost, useSecondTapGuard, useStockPost } from "./use-stock-post";
 import { formatNumber } from "@/shared/format";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
+type ScanMatch = FunctionReturnType<typeof api.commerce.stockScan.find>[number];
 
 export function StockCountMode({
   branchId,
@@ -99,11 +108,105 @@ export function StockCountMode({
 
   const currentItem = countableItems[index];
 
+  const tFind = useTranslations("Commerce.stock.count.find");
+  const tScan = useTranslations("Commerce.stock.scan");
+  const convex = useConvex();
+  const lookups = useLatest();
+  /** What a scan found, other than one item of this count. */
+  const [found, setFound] = useState<{ code: string; matches: ScanMatch[] | "failed"; doubt?: ScanDoubt } | null>(null);
+  /** A code scanned into the reason: it stays there, and this says so. */
+  const [textScan, setTextScan] = useState<{ field: string; undo: () => void } | null>(null);
+  // Said aloud after a scan: the focus is already in the box, so its new name is not read out.
+  const [said, setSaid] = useState("");
+  // Bumped to put the focus back after a scan, on the same item too.
+  const [refocus, setRefocus] = useState(0);
+  const selectNext = useRef(false);
+  // A scan or its camera takes the focus from the field: that isn't leaving the item, so a blind count stays blind.
+  const scanLeaving = useRef(false);
+
   useEffect(() => {
-    if (step === "counting") {
-      inputRef.current?.focus();
+    if (step !== "counting") return;
+    inputRef.current?.focus();
+    if (selectNext.current) inputRef.current?.select();
+    selectNext.current = false;
+  }, [step, position, refocus]);
+
+  /** Forgets a scan's answer and any lookup still on its way: the person has moved on by hand. */
+  function dropScan() {
+    lookups.cancel();
+    setFound(null);
+    setSaid("");
+  }
+
+  /** Goes to a found item of this count, ready to type over, without showing what was expected of it. */
+  function showScanned(match: ScanMatch) {
+    const at = countableItems.findIndex((item) => item.variantId === match.variantId);
+    if (at < 0) return setFound({ code: found?.code ?? "", matches: [match] });
+    setFound(null);
+    setError("");
+    if (at !== index || step !== "counting") {
+      setSeen((current) => {
+        const next = new Set(current);
+        next.delete(match.variantId);
+        return next;
+      });
     }
-  }, [step, position]);
+    setSaid(tScan("found", { item: `${match.productName} · ${match.label}` }));
+    selectNext.current = true;
+    setStep("counting");
+    goTo(at);
+    setRefocus((turn) => turn + 1);
+  }
+
+  // The field is left before the lookup starts, so a number typed next can't go to the item scanned from.
+  function leaveField() {
+    scanLeaving.current = true;
+    inputRef.current?.blur();
+    scanLeaving.current = false;
+  }
+
+  async function scanned(code: string, doubt?: ScanDoubt) {
+    leaveField();
+    setFound(null);
+    setSaid("");
+    const answer = await lookups.run(() => convex.query(api.commerce.stockScan.find, { branchId, code }));
+    if (!answer) return;
+    if ("error" in answer) return setFound({ code, matches: "failed" });
+    const [first] = answer.value;
+    if (answer.value.length === 1 && countableItems.some((item) => item.variantId === first.variantId)) return showScanned(first);
+    setFound({ code, matches: answer.value, doubt });
+  }
+
+  const scan = useScanTarget({
+    onScan: (code, { doubt }) => void scanned(code, doubt),
+    known: (code) => isItemCode(convex, branchId, code),
+    leave: leaveField,
+    onTextScan: (_, read) => setTextScan(read),
+  });
+  // A barcode's digits must not stay as a shelf count, nor count as having typed one. Only the item in the box is put
+  // back: this may come after other items were counted.
+  useScanParticipant((_, into) => {
+    const id = currentItem?.variantId;
+    if (into === "text" || !id) return;
+    const entered = counts[id];
+    const left = seen.has(id);
+    const problem = error;
+    return (late) => {
+      setCounts((current) => {
+        const next = { ...current };
+        if (entered === undefined) delete next[id];
+        else next[id] = entered;
+        return next;
+      });
+      setSeen((current) => {
+        const next = new Set(current);
+        if (left) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+      if (!late) setError(problem);
+    };
+  });
 
   const { enteredLines, invalidEntries } = useMemo(() => {
     const entered: { item: BalanceRow; variantId: Id<"productVariants">; quantity: number }[] = [];
@@ -217,6 +320,7 @@ export function StockCountMode({
   }
 
   function openSummary() {
+    dropScan();
     setError("");
     if (!validateCurrentDraft()) return;
     revealCurrent();
@@ -224,6 +328,7 @@ export function StockCountMode({
   }
 
   function advanceNext() {
+    dropScan();
     setError("");
     if (!currentItem) return;
     if (!validateCurrentDraft()) return;
@@ -236,6 +341,7 @@ export function StockCountMode({
   }
 
   function skipCurrent() {
+    dropScan();
     setError("");
     if (!currentItem) return;
     setCounts((prev) => ({ ...prev, [currentItem.variantId]: null }));
@@ -383,9 +489,11 @@ export function StockCountMode({
         }}
         className="fixed inset-0 top-0 left-0 z-50 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none max-md:inset-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
       >
+        {scan.marker}
         <DialogDescription className="sr-only">
           Count one item at a time and review variances before posting one stock count operation.
         </DialogDescription>
+        <p className="sr-only" aria-live="polite">{said}</p>
         <header className="flex items-center justify-between gap-2 border-b border-border px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
           <div className="min-w-0">
             <DialogTitle className="truncate font-serif text-base font-semibold">
@@ -479,11 +587,14 @@ export function StockCountMode({
 
               <div className="grid gap-2">
                 <Label htmlFor="count-mode-input" className="text-center text-sm font-medium">
-                  Shelf count
+                  Shelf count<span className="sr-only">: {currentItem.productName} · {currentItem.label}</span>
                 </Label>
+                <div className="flex items-center gap-2">
                 <Input
                   ref={inputRef}
                   id="count-mode-input"
+                  data-scan-key={currentItem.variantId}
+                  data-scan-name={`${currentItem.productName} · ${currentItem.label}`}
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
@@ -491,8 +602,10 @@ export function StockCountMode({
                   value={currentVal}
                   aria-invalid={error ? true : undefined}
                   onKeyDown={handleKeyDown}
-                  onBlur={revealCurrent}
+                  onBlur={() => { if (!scanLeaving.current) revealCurrent(); }}
+                  onFocus={() => lookups.cancel()}
                   onChange={(event) => {
+                    dropScan();
                     const val = event.target.value;
                     setCounts((prev) => ({ ...prev, [currentItem.variantId]: val }));
                     setSeen((current) => {
@@ -504,8 +617,30 @@ export function StockCountMode({
                     renew();
                   }}
                   placeholder="0"
-                  className="min-h-14 text-center font-mono text-2xl font-semibold tabular-nums"
+                  className="min-h-14 min-w-0 text-center font-mono text-2xl font-semibold tabular-nums"
                 />
+                {/* Pressing it keeps the field focused until the camera opens. */}
+                <span className="contents" onMouseDown={(event) => event.preventDefault()}>
+                  <ScanButton className="size-14" onCode={(code) => void scanned(code)} onOpenChange={(open) => { scanLeaving.current = open; }} />
+                </span>
+                </div>
+                {found ? (
+                  <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-mode-scan">
+                    {found.matches === "failed" ? <p className="text-destructive">{tScan("lookupFailed")}</p>
+                      : found.matches.length === 0 ? <NoBarcodeMatch branchId={branchId} code={found.code} doubt={found.doubt} onAdded={() => void scanned(found.code)} />
+                      : found.matches.length === 1 ? <p className="wrap-anywhere">{tFind("notInCount", { product: `${found.matches[0].productName} · ${found.matches[0].label}` })}</p>
+                      : (
+                        <>
+                          <p className="font-medium">{tFind("choose", { count: found.matches.length })}</p>
+                          {found.matches.map((match) => (
+                            <Button key={match.variantId} type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-start" onClick={() => showScanned(match)}>
+                              {match.productName} · {match.label}
+                            </Button>
+                          ))}
+                        </>
+                      )}
+                  </div>
+                ) : null}
                 {error ? (
                   <p role="alert" className="text-center text-sm font-medium text-destructive">
                     {error}
@@ -531,6 +666,7 @@ export function StockCountMode({
                 className="min-h-12"
                 disabled={index === 0}
                 onClick={() => {
+                  dropScan();
                   setError("");
                   goTo(index - 1);
                 }}
@@ -675,6 +811,11 @@ export function StockCountMode({
                     chips={COUNT_VARIANCE_CHIPS}
                     placeholder={t("reasonPlaceholder")}
                   />
+                ) : null}
+                {textScan ? (
+                  <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                    <TextScanNote field={textScan.field} action="takeOut" onAction={() => { textScan.undo(); setTextScan(null); }} />
+                  </div>
                 ) : null}
               </div>
             </div>

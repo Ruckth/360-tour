@@ -11,6 +11,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ADJUST_REMOVE_REASONS, createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { useOpeningGuard } from "./use-opening-guard";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type WriteOffArgs = FunctionArgs<typeof api.commerce.stockLots.writeOffLotUnits>;
 type Reason = WriteOffArgs["reasonCode"];
@@ -89,6 +90,7 @@ export function LotWriteOffSheet({ branchId, lot, live, code, itemName, onClose,
       <SheetForm compact onSubmit={(event) => void submit(event)} onCancel={requestClose} saving={saving} savingLabel={t("saving")}
         error={error || (submitted && reasonMissing ? t(reason === "other" ? "errors.reasonRequired" : "off.pickReason") : "")}
         submitDisabled={stale} submitLabel={units ? t("off.submit", { units }) : t("off.action")}>
+        <SheetScanCheck branchId={branchId} />
         {stale ? (
           <StockStaleBanner title={t("off.changed")} description={t("off.free", { count: freeLotUnits(live) })} actionLabel={t("reload")}
             onReview={() => { setReviewed(live); setError(""); }} />

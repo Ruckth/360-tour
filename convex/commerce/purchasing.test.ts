@@ -416,6 +416,25 @@ it('keys each return and reversal by its own command, so return → reverse → 
   expect(new Set(movements.map(m => m.sourceKey)).size).toBe(movements.length);
 });
 
+// The sheets resend an unanswered save under its key. Changed details under that key must never pass as that save.
+it('refuses a used key with other details: supplier return, its reversal and a new supplier', async () => {
+  const { ann, branchId, directOrder, receive, onHand } = await setup();
+  const orderId = await directOrder(5);
+  const receipt = await receive(orderId, 5);
+  const receiptLineId = (await ann.query(p.receipt, { receiptId: receipt.id as Id<'supplierReceipts'> })).lines[0]._id;
+  const ret = { receiptLineId, quantity: 2, outcome: 'credit_expected' as const, reason: 'Damaged', operationKey: key() };
+  const returned = await ann.mutation(p.supplierReturn, ret);
+  expect(await code(ann.mutation(p.supplierReturn, { ...ret, quantity: 1 }))).toBe('OPERATION_KEY_REUSED');
+  const back = { adjustmentId: returned.id as Id<'supplierReceiptAdjustments'>, quantity: 1, reason: 'Never left', operationKey: key() };
+  await ann.mutation(p.reverseReturn, back);
+  expect(await code(ann.mutation(p.reverseReturn, { ...back, reason: 'Counted again' }))).toBe('OPERATION_KEY_REUSED');
+  expect(await onHand()).toBe(4);
+  const supplier = { branchId, name: 'Bamboo Works', operationKey: key() };
+  const added = await ann.mutation(p.addSupplier, supplier);
+  expect(await ann.mutation(p.addSupplier, supplier)).toEqual(added);
+  expect(await code(ann.mutation(p.addSupplier, { ...supplier, name: 'Palm Goods' }))).toBe('OPERATION_KEY_REUSED');
+});
+
 it('redacts supplier contact snapshots and supplier history for staff without the buyer grant', async () => {
   const { ann, cat, t, branchId, grants, supplierId, directOrder, receive } = await setup();
   const orderId = await directOrder(3);

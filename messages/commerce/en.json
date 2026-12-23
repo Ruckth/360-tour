@@ -1445,7 +1445,8 @@
           "invalidCount": "{count, plural, one {# count not saved} other {# counts not saved}}. Fix the number in the box.",
           "short": "Short {count}",
           "over": "Over {count}",
-          "match": "Matches"
+          "match": "Matches",
+          "barcode": "That looks like a barcode."
         },
         "save": {
           "saving": "Saving…",
@@ -2222,6 +2223,9 @@
           "submitNone": "Post receipt",
           "held": "{count, plural, one {# unit held for the buyer} other {# units held for the buyer}}",
           "busy": "Stock was busy with another update. Your entries are kept. Try again: it never posts twice.",
+          "sendSame": "Send the same delivery again",
+          "sendSameQuantity": "Send the same delivery again: {quantity}",
+          "severalUnanswered": "More than one delivery may have posted. Check Activity before posting again.",
           "selfReceipt": "You issued this order, so another receiver must post it.",
           "done": "{quantity} received on {reference}.",
           "doneNone": "Receipt posted on {reference}. Nothing went into stock."
@@ -2346,7 +2350,8 @@
           "stockUnit": "Stock unit",
           "purchasePack": "Purchase pack",
           "rangedPrice": "Price range",
-          "termsChanged": "terms changed"
+          "termsChanged": "terms changed",
+          "barcode": "Barcode"
         }
       },
       "transfers": {
@@ -2486,7 +2491,8 @@
           "lots": "This item is kept by lot. Change the lot instead:",
           "failed": "Couldn't confirm it saved. Try again.",
           "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice.",
-          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again."
+          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again.",
+          "severalInDoubt": "More than one try may have gone through. Check what was saved before trying again."
         },
         "opening": {
           "record": "Record opening stock",
@@ -2528,6 +2534,56 @@
           "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
           "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}"
         }
+      },
+      "scan": {
+        "button": "Scan a barcode",
+        "camera": {
+          "title": "Scan a barcode",
+          "description": "Hold the barcode inside the frame.",
+          "view": "Camera picture",
+          "starting": "Starting the camera…",
+          "scanning": "Looking for a barcode…",
+          "cancel": "Cancel",
+          "tryAgain": "Try again",
+          "denied": "Camera access was refused. Allow it in the browser’s settings, or type the code.",
+          "noCamera": "No camera was found. Type the code instead.",
+          "insecure": "The camera only works on a secure (https) page.",
+          "inUse": "Another app is using the camera.",
+          "failed": "The camera didn’t start. Type the code instead."
+        },
+        "add": {
+          "title": "Add this barcode to an item",
+          "pick": "Choose the item that has the barcode {code}.",
+          "loading": "Loading…",
+          "failed": "The barcode wasn’t saved. Try again.",
+          "has": "{item} has the barcode {code} now.",
+          "duplicate": "That barcode is already on {item}.",
+          "cancel": "Cancel",
+          "replace": "Replace {before} with {after}",
+          "confirm": "Add {code}"
+        },
+        "noMatch": "No item has the code {code}.",
+        "addAction": "Add this barcode to an item",
+        "pickOne": "{count, plural, one {# item uses} other {# items use}} this code. Pick one.",
+        "notOnOrder": "{item} isn’t on this order.",
+        "chooseOrder": "{item} is on more than one open order. Choose the order first.",
+        "noOpenOrder": "{item} isn’t on an open order.",
+        "full": "This delivery has no room for another line.",
+        "closeFirst": "Close this window before scanning.",
+        "findLabel": "Scan or type a barcode or SKU",
+        "findPlaceholder": "Barcode or SKU",
+        "lookupFailed": "The code couldn’t be looked up. Try again.",
+        "label": "Barcode",
+        "hint": "Type it, or scan it from the packet.",
+        "checkDigit": "The last digit doesn’t fit this barcode. Check the number. You can still save it.",
+        "looksLikeBarcode": "That looks like a barcode.",
+        "found": "Found {item}.",
+        "doubt": "No item has this code. Check {box}: it now says {number}.",
+        "putBack": "Put back {number}",
+        "clearBox": "Clear it",
+        "intoText": "Scanned into {field}.",
+        "findInstead": "Find the item instead",
+        "takeOut": "Take it out"
       },
       "search": {
         "heading": "Stock",

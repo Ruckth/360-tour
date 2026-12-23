@@ -82,6 +82,17 @@ test.describe("on a phone", () => {
     await expect(page.getByTestId("count-bulk-result")).toHaveText("Reason saved for 2 lines.");
   });
 
+  test("Enter saves an 'other' note, for one line and for all of them", async ({ page }) => {
+    await open(page);
+    const panel = page.getByTestId("count-bulk-reasons");
+    await panel.getByRole("button", { name: "Other" }).tap();
+    await panel.getByRole("textbox").fill("Used for a welcome drink");
+    await panel.getByRole("textbox").press("Enter");
+    await expect.poll(() => calls(page, "setCountReasons")).toEqual([expect.objectContaining({
+      entries: [expect.objectContaining({ reasonCode: "other", note: "Used for a welcome drink" }), expect.objectContaining({ reasonCode: "other" })],
+    })]);
+  });
+
   test("selected lines get a reason from the bar, which leaves the page readable", async ({ page }) => {
     await open(page);
     await page.getByRole("checkbox", { name: "Select Singha 330 ml" }).check();

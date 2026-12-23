@@ -13,6 +13,7 @@ import { formatPackQuantity, formatUnits, packDraft, packTextChanged, parsePackQ
 import { createOperationKey, parseStockError } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { RequestStockContext } from "./RequestStockContext";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type RequestDetail = FunctionReturnType<typeof api.commerce.purchasing.request>;
 type RequestRow = RequestDetail["request"];
@@ -114,6 +115,7 @@ export function ApproveRequestSheet({
         error={error}
         submitLabel="Approve request"
       >
+        <SheetScanCheck branchId={request.branchId} />
         {isStale ? (
           <StockStaleBanner
             title="Request changed while reviewing"

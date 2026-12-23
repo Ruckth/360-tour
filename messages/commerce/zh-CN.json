@@ -1445,7 +1445,8 @@
           "invalidCount": "有 {count} 个数量未保存。请修正框中的数字。",
           "short": "短少 {count}",
           "over": "多出 {count}",
-          "match": "一致"
+          "match": "一致",
+          "barcode": "这看起来像条形码。"
         },
         "save": {
           "saving": "正在保存…",
@@ -2222,6 +2223,9 @@
           "submitNone": "登记收货",
           "held": "{count, plural, other {# 件为采购暂扣}}",
           "busy": "库存正在进行其他更新。你填写的内容已保留。请重试：不会重复入账。",
+          "sendSame": "重新发送同一批到货",
+          "sendSameQuantity": "重新发送同一批到货：{quantity}",
+          "severalUnanswered": "可能已提交不止一批到货。再次提交前请先查看库存流水。",
           "selfReceipt": "此订单由你下达，因此须由另一位收货人登记收货。",
           "done": "已按 {reference} 收货 {quantity}。",
           "doneNone": "已登记 {reference} 的收货。没有货物入库。"
@@ -2346,7 +2350,8 @@
           "stockUnit": "库存单位",
           "purchasePack": "采购包装",
           "rangedPrice": "价格区间",
-          "termsChanged": "条款已更改"
+          "termsChanged": "条款已更改",
+          "barcode": "条形码"
         }
       },
       "transfers": {
@@ -2486,7 +2491,8 @@
           "lots": "该商品按批次管理，请改批次：",
           "failed": "无法确认是否保存，请重试。",
           "unanswered": "未收到回复，可能已经提交。再点一次，不会重复提交。",
-          "inDoubt": "上次提交未收到回复，可能已经提交。再次提交前请先查看最近的变动。"
+          "inDoubt": "上次提交未收到回复，可能已经提交。再次提交前请先查看最近的变动。",
+          "severalInDoubt": "可能已成功提交不止一次。重试前请先查看已保存的内容。"
         },
         "opening": {
           "record": "记录期初库存",
@@ -2528,6 +2534,56 @@
           "requestNext": "再申请 {count} 项",
           "requestedAll": "已申请 {count} 项，这里没有可申请的了。"
         }
+      },
+      "scan": {
+        "button": "扫描条形码",
+        "camera": {
+          "title": "扫描条形码",
+          "description": "将条形码置于框内。",
+          "view": "相机画面",
+          "starting": "正在启动相机…",
+          "scanning": "正在识别条形码…",
+          "cancel": "取消",
+          "tryAgain": "重试",
+          "denied": "相机访问被拒绝。请在浏览器设置中允许，或手动输入编码。",
+          "noCamera": "未找到相机。请手动输入编码。",
+          "insecure": "相机只能在安全的 (https) 页面上使用。",
+          "inUse": "其他应用正在使用相机。",
+          "failed": "相机未能启动。请手动输入编码。"
+        },
+        "add": {
+          "title": "将此条形码添加到商品",
+          "pick": "选择带有条形码 {code} 的商品。",
+          "loading": "正在加载…",
+          "failed": "条形码未保存。请重试。",
+          "has": "{item} 现在的条形码是 {code}。",
+          "duplicate": "该条形码已用于 {item}。",
+          "cancel": "取消",
+          "replace": "将 {before} 替换为 {after}",
+          "confirm": "添加 {code}"
+        },
+        "noMatch": "没有编码为 {code} 的商品。",
+        "addAction": "将此条形码添加到商品",
+        "pickOne": "有 {count} 个商品使用此编码。请选择一个。",
+        "notOnOrder": "此订单中没有 {item}。",
+        "chooseOrder": "{item} 出现在多个未完成订单中。请先选择订单。",
+        "noOpenOrder": "未完成订单中没有 {item}。",
+        "full": "本次收货无法再添加行。",
+        "closeFirst": "请先关闭此窗口再扫描。",
+        "findLabel": "扫描或输入条形码或 SKU",
+        "findPlaceholder": "条形码或 SKU",
+        "lookupFailed": "无法查询该编码。请重试。",
+        "label": "条形码",
+        "hint": "手动输入，或扫描包装。",
+        "checkDigit": "最后一位与此条形码不符。请核对号码。仍可保存。",
+        "looksLikeBarcode": "这看起来像条形码。",
+        "found": "已找到{item}。",
+        "doubt": "没有使用此条码的商品。请检查 {box}：现在是 {number}。",
+        "putBack": "改回 {number}",
+        "clearBox": "清空",
+        "intoText": "扫描内容填入了“{field}”。",
+        "findInstead": "改为查找商品",
+        "takeOut": "移除"
       },
       "search": {
         "heading": "库存",

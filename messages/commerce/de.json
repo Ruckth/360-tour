@@ -1445,7 +1445,8 @@
           "invalidCount": "{count, plural, one {# Zählung nicht gespeichert} other {# Zählungen nicht gespeichert}}. Korrigieren Sie die Zahl im Feld.",
           "short": "Fehlt {count}",
           "over": "Mehr {count}",
-          "match": "Stimmt"
+          "match": "Stimmt",
+          "barcode": "Das sieht nach einem Barcode aus."
         },
         "save": {
           "saving": "Wird gespeichert…",
@@ -2222,6 +2223,9 @@
           "submitNone": "Wareneingang buchen",
           "held": "{count, plural, one {# Einheit für den Einkauf zurückgehalten} other {# Einheiten für den Einkauf zurückgehalten}}",
           "busy": "Der Bestand wurde gerade an anderer Stelle geändert. Ihre Eingaben sind noch da. Versuchen Sie es erneut: Es wird nie doppelt gebucht.",
+          "sendSame": "Dieselbe Lieferung erneut senden",
+          "sendSameQuantity": "Dieselbe Lieferung erneut senden: {quantity}",
+          "severalUnanswered": "Vielleicht wurde mehr als eine Lieferung gebucht. Vor erneutem Buchen unter Bewegungen prüfen.",
           "selfReceipt": "Sie haben diese Bestellung aufgegeben, daher muss jemand anderes den Wareneingang buchen.",
           "done": "{quantity} zu {reference} angenommen.",
           "doneNone": "Wareneingang zu {reference} gebucht. Der Bestand hat sich nicht geändert."
@@ -2346,7 +2350,8 @@
           "stockUnit": "Bestandseinheit",
           "purchasePack": "Einkaufsgebinde",
           "rangedPrice": "Preisspanne",
-          "termsChanged": "Bedingungen geändert"
+          "termsChanged": "Bedingungen geändert",
+          "barcode": "Barcode"
         }
       },
       "transfers": {
@@ -2486,7 +2491,8 @@
           "lots": "Dieser Artikel wird nach Charge geführt. Ändere stattdessen die Charge:",
           "failed": "Speichern nicht bestätigt. Bitte erneut versuchen.",
           "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
-          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen.",
+          "severalInDoubt": "Vielleicht wurde mehr als ein Versuch gespeichert. Vor einem neuen Versuch prüfen, was gespeichert ist."
         },
         "opening": {
           "record": "Anfangsbestand erfassen",
@@ -2528,6 +2534,56 @@
           "requestNext": "{count} weitere anfordern",
           "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
         }
+      },
+      "scan": {
+        "button": "Barcode scannen",
+        "camera": {
+          "title": "Barcode scannen",
+          "description": "Halten Sie den Barcode in den Rahmen.",
+          "view": "Kamerabild",
+          "starting": "Kamera wird gestartet…",
+          "scanning": "Barcode wird gesucht…",
+          "cancel": "Abbrechen",
+          "tryAgain": "Erneut versuchen",
+          "denied": "Der Kamerazugriff wurde verweigert. Erlauben Sie ihn in den Browsereinstellungen oder tippen Sie den Code ein.",
+          "noCamera": "Keine Kamera gefunden. Tippen Sie den Code ein.",
+          "insecure": "Die Kamera funktioniert nur auf einer sicheren Seite (https).",
+          "inUse": "Eine andere App verwendet die Kamera.",
+          "failed": "Die Kamera ist nicht gestartet. Tippen Sie den Code ein."
+        },
+        "add": {
+          "title": "Diesen Barcode einem Artikel zuordnen",
+          "pick": "Wählen Sie den Artikel mit dem Barcode {code}.",
+          "loading": "Wird geladen…",
+          "failed": "Der Barcode wurde nicht gespeichert. Versuchen Sie es erneut.",
+          "has": "{item} hat jetzt den Barcode {code}.",
+          "duplicate": "Dieser Barcode gehört bereits zu {item}.",
+          "cancel": "Abbrechen",
+          "replace": "{before} durch {after} ersetzen",
+          "confirm": "{code} hinzufügen"
+        },
+        "noMatch": "Kein Artikel hat den Code {code}.",
+        "addAction": "Diesen Barcode einem Artikel zuordnen",
+        "pickOne": "{count, plural, one {# Artikel verwendet} other {# Artikel verwenden}} diesen Code. Wählen Sie einen.",
+        "notOnOrder": "{item} steht nicht auf dieser Bestellung.",
+        "chooseOrder": "{item} steht auf mehreren offenen Bestellungen. Wählen Sie zuerst die Bestellung.",
+        "noOpenOrder": "{item} steht auf keiner offenen Bestellung.",
+        "full": "Diese Lieferung hat keinen Platz für eine weitere Position.",
+        "closeFirst": "Schließen Sie vor dem Scannen dieses Fenster.",
+        "findLabel": "Barcode oder SKU scannen oder eingeben",
+        "findPlaceholder": "Barcode oder SKU",
+        "lookupFailed": "Der Code konnte nicht gesucht werden. Versuchen Sie es erneut.",
+        "label": "Barcode",
+        "hint": "Eintippen oder von der Packung scannen.",
+        "checkDigit": "Die letzte Ziffer passt nicht zu diesem Barcode. Prüfen Sie die Nummer. Speichern ist trotzdem möglich.",
+        "looksLikeBarcode": "Das sieht nach einem Barcode aus.",
+        "found": "{item} gefunden.",
+        "doubt": "Kein Artikel hat diesen Code. Prüfen Sie {box}: Dort steht jetzt {number}.",
+        "putBack": "{number} wiederherstellen",
+        "clearBox": "Leeren",
+        "intoText": "In „{field}“ gescannt.",
+        "findInstead": "Stattdessen Artikel suchen",
+        "takeOut": "Entfernen"
       },
       "search": {
         "heading": "Lager",

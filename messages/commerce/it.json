@@ -1445,7 +1445,8 @@
           "invalidCount": "{count, plural, one {# conteggio non salvato} other {# conteggi non salvati}}. Correggi il numero nella casella.",
           "short": "Mancano {count}",
           "over": "In più {count}",
-          "match": "Corrisponde"
+          "match": "Corrisponde",
+          "barcode": "Sembra un codice a barre."
         },
         "save": {
           "saving": "Salvataggio…",
@@ -2222,6 +2223,9 @@
           "submitNone": "Registra ricevimento",
           "held": "{count, plural, one {# unità trattenuta per gli acquisti} other {# unità trattenute per gli acquisti}}",
           "busy": "Il magazzino era occupato da un altro aggiornamento. I tuoi dati sono ancora qui. Riprova: non viene mai registrato due volte.",
+          "sendSame": "Invia di nuovo la stessa consegna",
+          "sendSameQuantity": "Invia di nuovo la stessa consegna: {quantity}",
+          "severalUnanswered": "Forse è stata registrata più di una consegna. Controlla Movimenti prima di riprovare.",
           "selfReceipt": "Hai emesso tu questo ordine, quindi deve riceverlo un'altra persona.",
           "done": "{quantity} a magazzino per {reference}.",
           "doneNone": "Ricevimento registrato per {reference}. Non è entrato nulla a magazzino."
@@ -2346,7 +2350,8 @@
           "stockUnit": "Unità di stock",
           "purchasePack": "Confezione di acquisto",
           "rangedPrice": "Fascia di prezzo",
-          "termsChanged": "condizioni modificate"
+          "termsChanged": "condizioni modificate",
+          "barcode": "Codice a barre"
         }
       },
       "transfers": {
@@ -2486,7 +2491,8 @@
           "lots": "Questo articolo è gestito per lotto. Modifica il lotto:",
           "failed": "Impossibile confermare. Riprova.",
           "unanswered": "Nessuna risposta, forse è già registrato. Tocca di nuovo: non verrà registrato due volte.",
-          "inDoubt": "L’ultimo tentativo è rimasto senza risposta, forse è registrato. Controlla gli ultimi movimenti prima di riprovare."
+          "inDoubt": "L’ultimo tentativo è rimasto senza risposta, forse è registrato. Controlla gli ultimi movimenti prima di riprovare.",
+          "severalInDoubt": "Forse è stato registrato più di un tentativo. Controlla cosa è stato salvato prima di riprovare."
         },
         "opening": {
           "record": "Registra stock iniziale",
@@ -2528,6 +2534,56 @@
           "requestNext": "Richiedi altri {count}",
           "requestedAll": "{count, plural, one {# articolo richiesto. Qui non resta nulla da richiedere.} other {# articoli richiesti. Qui non resta nulla da richiedere.}}"
         }
+      },
+      "scan": {
+        "button": "Scansiona un codice a barre",
+        "camera": {
+          "title": "Scansiona un codice a barre",
+          "description": "Tieni il codice a barre dentro il riquadro.",
+          "view": "Immagine della fotocamera",
+          "starting": "Avvio della fotocamera…",
+          "scanning": "Ricerca di un codice a barre…",
+          "cancel": "Annulla",
+          "tryAgain": "Riprova",
+          "denied": "L’accesso alla fotocamera è stato negato. Consentilo nelle impostazioni del browser o digita il codice.",
+          "noCamera": "Nessuna fotocamera trovata. Digita il codice.",
+          "insecure": "La fotocamera funziona solo su una pagina sicura (https).",
+          "inUse": "Un’altra app sta usando la fotocamera.",
+          "failed": "La fotocamera non si è avviata. Digita il codice."
+        },
+        "add": {
+          "title": "Aggiungi questo codice a barre a un articolo",
+          "pick": "Scegli l’articolo che ha il codice a barre {code}.",
+          "loading": "Caricamento…",
+          "failed": "Il codice a barre non è stato salvato. Riprova.",
+          "has": "{item} ora ha il codice a barre {code}.",
+          "duplicate": "Questo codice a barre è già di {item}.",
+          "cancel": "Annulla",
+          "replace": "Sostituisci {before} con {after}",
+          "confirm": "Aggiungi {code}"
+        },
+        "noMatch": "Nessun articolo ha il codice {code}.",
+        "addAction": "Aggiungi questo codice a barre a un articolo",
+        "pickOne": "{count, plural, one {# articolo usa} other {# articoli usano}} questo codice. Scegline uno.",
+        "notOnOrder": "{item} non è in questo ordine.",
+        "chooseOrder": "{item} è in più di un ordine aperto. Scegli prima l’ordine.",
+        "noOpenOrder": "{item} non è in nessun ordine aperto.",
+        "full": "Questa consegna non può avere un’altra riga.",
+        "closeFirst": "Chiudi questa finestra prima di scansionare.",
+        "findLabel": "Scansiona o digita un codice a barre o uno SKU",
+        "findPlaceholder": "Codice a barre o SKU",
+        "lookupFailed": "Impossibile cercare il codice. Riprova.",
+        "label": "Codice a barre",
+        "hint": "Digitalo o scansionalo dalla confezione.",
+        "checkDigit": "L’ultima cifra non corrisponde a questo codice a barre. Controlla il numero. Puoi salvarlo comunque.",
+        "looksLikeBarcode": "Sembra un codice a barre.",
+        "found": "Trovato: {item}.",
+        "doubt": "Nessun articolo ha questo codice. Controlla {box}: ora indica {number}.",
+        "putBack": "Ripristina {number}",
+        "clearBox": "Svuota",
+        "intoText": "Scansionato in «{field}».",
+        "findInstead": "Cerca invece l’articolo",
+        "takeOut": "Rimuovi"
       },
       "search": {
         "heading": "Magazzino",

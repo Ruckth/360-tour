@@ -110,6 +110,17 @@ describe("purchase pack screens", () => {
     expect(input("#qty-loose")).toBeNull();
   });
 
+  it("names a box after its item when it is given one", async () => {
+    const field = (line: PackLine) => createElement(PackQuantityField, {
+      id: "qty", label: "Accepted quantity", name: "Massage Oil · Standard", sayName: true, line, value: { quantityText: "" }, onChange: () => {},
+    });
+    await render(field({}));
+    expect(input("#qty")?.labels?.[0]?.textContent).toBe("Accepted quantity: Massage Oil · Standard");
+    await render(field({ pack, stockUnit: "ml" }));
+    expect(input("#qty")?.getAttribute("aria-label")).toBe("Massage Oil · Standard: Bottle, 500 ml each");
+    expect(input("#qty-loose")?.getAttribute("aria-label")).toBe("Massage Oil · Standard: Loose ml");
+  });
+
   it("lets an approver approve whole packs and shows what the last price priced", async () => {
     const approve = mutation(api.commerce.purchasing.approvePurchaseRequest).mockResolvedValue({ id: "req_1" });
     mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.request) ? {
@@ -144,6 +155,8 @@ describe("purchase pack screens", () => {
       allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
     }));
     expect(text()).toContain("1,500 ml still due.");
+    // Opening lands on the sheet itself: a first scan must not be typed into a field.
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
     // Opened from the order, it starts at what is due.
     expect([input("#po-acc-line")?.value, input("#po-acc-line-loose")?.value]).toEqual(["3", ""]);
     expect(text()).toContain("Receive 1,500 ml");
@@ -163,7 +176,7 @@ describe("purchase pack screens", () => {
       branchId: "branch_1" as Id<"branches">, variantId: "oil" as Id<"productVariants">, item, pack,
       accepted: 1500, rejected: 0, corrected: 0, returned: 0, eligible: 1500,
     };
-    await render(createElement(ReturnToSupplierSheet, { line, onClose: vi.fn(), onDone: vi.fn() }));
+    await render(createElement(ReturnToSupplierSheet, { branchId: "branch_1" as Id<"branches">, line, onClose: vi.fn(), onDone: vi.fn() }));
     expect(text()).toContain("Up to 3 × Bottle (1,500 ml) eligible.");
     expect(document.querySelector("legend")?.textContent).toBe("Quantity leaving stock (max 1,500 ml)");
     await act(async () => {

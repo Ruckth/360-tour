@@ -25,7 +25,7 @@ export type ConflictAttempt = { choice: "add" | "use" | "keep"; key: string };
  * or a refusal, kept until the counter has settled or seen it, even when it came back after they left.
  * Only the counter's own numbers are kept; a blind round's system numbers never reach the phone at all.
  */
-export type OutboxEntry = { lineId: LineId; text: string; base: number; key: string; seq: number; matchSystem?: true; sent?: true; answer?: OutboxAnswer };
+export type OutboxEntry = { lineId: LineId; text: string; base: number; key: string; seq: number; matchSystem?: true; clear?: true; sent?: true; answer?: OutboxAnswer };
 
 const PREFIX = "stock.countOutbox";
 // Kept counts for a round nobody has touched on this phone for this long are dropped.
@@ -110,9 +110,19 @@ const isEntry = (value: unknown): value is OutboxEntry => {
 };
 
 /** Exactly what is stored: the entry's own fields, nothing the caller happened to carry. */
-const stripped = ({ lineId, text, base, key, seq, matchSystem, sent, answer }: OutboxEntry): OutboxEntry => ({
-  lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(sent ? { sent } : {}), ...(answer ? { answer } : {}),
+const stripped = ({ lineId, text, base, key, seq, matchSystem, clear, sent, answer }: OutboxEntry): OutboxEntry => ({
+  lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(clear ? { clear } : {}), ...(sent ? { sent } : {}), ...(answer ? { answer } : {}),
 });
+
+/**
+ * A taken-back count is stored with no text. A tab still running the version before `clear` reads the same storage:
+ * it would drop the flag and save the empty text as a count of 0, but an entry without a text it leaves out.
+ */
+const toStored = (entry: OutboxEntry) => (entry.clear ? { ...entry, text: null } : entry);
+const fromStored = (value: unknown): unknown => {
+  const entry = value as { clear?: unknown; text?: unknown } | null;
+  return entry?.clear === true && entry.text === null ? { ...entry, text: "" } : value;
+};
 
 /** What the phone keeps for a round: when it was written, the token of the sheet holding it (`holder`), and the counts. */
 type Kept = { at: number; holder?: string; entries: OutboxEntry[] };
@@ -124,7 +134,7 @@ function parse(raw: string | null): Kept | null {
     if (!parsed || !Array.isArray(parsed.entries) || typeof parsed.at !== "number") return null;
     return {
       at: parsed.at, ...(typeof parsed.holder === "string" ? { holder: parsed.holder } : {}),
-      entries: parsed.entries.filter(isEntry).map(stripped).sort((a, b) => a.seq - b.seq),
+      entries: parsed.entries.map(fromStored).filter(isEntry).map(stripped).sort((a, b) => a.seq - b.seq),
     };
   } catch {
     return null;
@@ -195,7 +205,7 @@ export function loadOutbox(sessionId: SessionId, staff: string | null): OutboxEn
 const store = (key: string, entries: readonly OutboxEntry[], holder: string | undefined) => {
   const all = entries.map(stripped).sort((a, b) => a.seq - b.seq);
   const empty = !all.length && !holder;
-  const kept = write(key, empty ? null : JSON.stringify({ at: Date.now(), ...(holder ? { holder } : {}), entries: all })) || empty;
+  const kept = write(key, empty ? null : JSON.stringify({ at: Date.now(), ...(holder ? { holder } : {}), entries: all.map(toStored) })) || empty;
   notify(key);
   return kept;
 };

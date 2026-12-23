@@ -19,6 +19,7 @@ import { useStockDirtyGuard } from "./StockFormGuard";
 import { useOpeningGuard } from "./use-opening-guard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type TransferDetail = NonNullable<FunctionReturnType<typeof api.commerce.stockExpansion.transferDetail>>;
 
@@ -177,6 +178,7 @@ export function CreateTransferSheet({
           <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void submit(false)}>{t("saveDraft")}</Button>
         ) : !draft && access ? t("buyerSends") : undefined}
       >
+        <SheetScanCheck branchId={originId} />
         {archivedItem && !lines.length ? <Callout tone="warning">{t("archivedItem")}</Callout> : null}
 
         <div className="grid gap-1.5">

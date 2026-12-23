@@ -98,6 +98,7 @@ export const commerceTables = {
   }).index('by_productId', ['productId'])
     .index('by_normalizedSku_and_sku', ['normalizedSku', 'sku'])
     .index('by_active_product', ['status', 'productStatus'])
+    .index('by_barcode', ['barcode'])
     .searchIndex('search_stock', { searchField: 'searchText', filterFields: ['status', 'productStatus'] }),
 
   stockLevels: defineTable({

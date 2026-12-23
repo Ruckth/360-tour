@@ -31,6 +31,7 @@ import {
   stockLotHref,
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./count-blind-pref";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { countAsReviewed, heldLinesError, OpenCountCallout, OpenCountUnchecked, useQuickCountLines, type CountPosted } from "./StockOpenCount";
 import { PostWarning } from "./PostWarning";
@@ -435,6 +436,7 @@ export function StockCountSheet({
             </>
           ) : undefined}
         >
+          <SheetScanCheck branchId={branchId} />
           {round ? <OpenCountCallout round={round} items={inRound} /> : null}
           {unknown ? <OpenCountUnchecked /> : null}
           {countableItems.length > 0 && (rest.length > 0 || hasMore) ? (
@@ -526,6 +528,7 @@ export function StockCountSheet({
                               <NumberField
                                 id={inputId}
                                 aria-label={`Counted quantity for ${item.productName} ${item.label}`}
+                                data-scan-name={`${item.productName} · ${item.label}`}
                                 value={rawVal}
                                 placeholder="0"
                                 enterKeyHint={idx < countableItems.length - 1 ? "next" : "done"}
@@ -601,6 +604,7 @@ export function StockCountSheet({
                             <Label htmlFor={inputId}>Shelf count</Label>
                             <NumberField
                               id={inputId}
+                              data-scan-name={`${item.productName} · ${item.label}`}
                               value={rawVal}
                               placeholder="Enter counted units"
                               enterKeyHint={idx < countableItems.length - 1 ? "next" : "done"}
@@ -825,6 +829,7 @@ export function StockAdjustSheet({
         submitLabel={signedDelta === null ? t(removing ? "writeOff" : "add") : t(removing ? "writeOffUnits" : "addUnits", { quantity })}
         readOnly={isLotTracked}
       >
+        <SheetScanCheck branchId={branchId} />
         {isLotTracked ? (
           <LotItemsCallout title={t("lots")} lead items={[item]} returnTo={returnTo} />
         ) : (
@@ -844,6 +849,7 @@ export function StockAdjustSheet({
                 <div className="w-36 shrink-0">
                   <NumberField
                     id="adjust-qty"
+                    data-scan-name={`${item.productName} · ${item.label}`}
                     value={qtyText}
                     className="min-h-11"
                     aria-invalid={qtyError || exceeds ? true : undefined}

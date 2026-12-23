@@ -2,7 +2,7 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -12,6 +12,7 @@ import { StockAdjustSheet, StockCountSheet } from "@/components/stock/StockBalan
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
 import { ReorderPointDialog } from "@/components/stock/ReorderPointDialog";
 import { StockCountMode } from "@/components/stock/StockCountMode";
+import { useScanTarget } from "@/components/stock/scan/use-scan-target";
 import { balanceStatusBadges } from "@/components/stock/stock-format";
 import { useFilledList } from "@/components/stock/use-filled-list";
 import { ReasonField } from "@/components/ui/reason-field";
@@ -44,14 +45,16 @@ const mockConvex = vi.hoisted(() => ({
 
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+/** What the Balances rows wait for besides their own list, answered with nothing to show. */
+const aboveBalances: Record<string, unknown> = { "commerce/stockCompare:branches": { branches: [] } };
 vi.mock("convex/react", () => ({
   useConvex: () => ({
     query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)),
   }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
-    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args),
+    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args) ?? aboveBalances[getFunctionName(ref)],
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
-    mockConvex.queries(requests),
+    ({ ...mockConvex.queries(requests), ...(requests.expired && { expired: { canWriteOff: false, more: false, lots: [] } }) }),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
   useMutation: (ref: FunctionReference<"mutation">) => {
@@ -1253,6 +1256,54 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
+  /** The page behind a sheet: its scan target is what hears keys at all, and says a sheet is in the way. */
+  function ScanPage({ onIgnored, children }: { onIgnored: () => void; children?: ReactNode }) {
+    const scan = useScanTarget({ onScan: () => {}, onIgnored });
+    return createElement(Fragment, null, scan.marker, children);
+  }
+  let scanClock = 50_000;
+  /** A handheld scanner into the focused box: real keys with their own times, each typing unless something stops it. */
+  async function scanInto(id: string) {
+    await act(async () => field(id).focus());
+    for (const key of [..."8850000000017", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (scanClock += 10) });
+      await act(async () => {
+        field(id).dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(field(id), field(id).value + key);
+      });
+    }
+  }
+
+  it.each(["write-off", "count"] as const)("keeps an unanswered %s and its key through a scan, so it can't post twice", async (kind) => {
+    const postOp = getMutationSpy(api.commerce.stock.postOperation).mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue("op_1");
+    mockConvex.query.mockImplementation((_name, args) => preview(args));
+    const onIgnored = vi.fn();
+    const onSuccess = vi.fn();
+    const items = flagged(2);
+    const sheet = kind === "count"
+      ? createElement(StockCountSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess })
+      : createElement(StockAdjustSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: makeRow({ onHand: 8 }), direction: "remove", onClose: vi.fn(), onSuccess });
+    await act(async () => root.render(wrap(createElement(ScanPage, { onIgnored }, sheet))));
+    const id = kind === "count" ? "count-qty-flag_0" : "adjust-qty";
+    if (kind === "count") await typeInto(id, "8");
+    else await act(async () => document.querySelector<HTMLInputElement>('input[value="lost"]')!.click());
+    const typed = field(id).value;
+    await submitForm();
+    expect(document.body.textContent).toContain("so it may have posted");
+
+    await scanInto(id);
+    // The sheet says it itself, so the page behind is not asked to.
+    expect(document.querySelector('[data-testid="sheet-scan-note"]')!.textContent).toContain("Close this window before scanning.");
+    expect(onIgnored).not.toHaveBeenCalled();
+    expect(field(id).value).toBe(typed);
+    expect(document.body.textContent).toContain("so it may have posted");
+    await submitForm();
+    expect(postOp).toHaveBeenCalledTimes(2);
+    expect(postOp.mock.calls[1][0]).toEqual(postOp.mock.calls[0][0]);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["remove", "add"] as const)("sends an unanswered %s again when the preview now says there is not enough stock", async (direction) => {
     const postOp = getMutationSpy(api.commerce.stock.postOperation).mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue("op_1");
     mockConvex.query.mockReturnValue({ lines: [{ variantId: "var_1", quantity: -1, before: 1, after: 0, delta: -1, revision: 1 }], requiresReason: true });
@@ -1271,6 +1322,124 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     await submitForm();
     expect(postOp.mock.calls[1][0]).toEqual(postOp.mock.calls[0][0]);
     expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ operationId: "op_1", quantity: 1 }));
+  });
+
+  // A scanner that stops long enough inside a code leaves its first digits looking like typing.
+  describe("a long stop inside a code, on every sheet with a box", () => {
+    const whole = "8850000000017";
+    const items = flagged(3);
+    let known = true;
+    beforeEach(() => {
+      mockConvex.query.mockImplementation((name, args) => {
+        if (name === "commerce/stockScan:find") {
+          return known && (args as { code: string }).code === whole ? [{ variantId: "flag_1", productName: "Flag 1", label: "Each" }] : [];
+        }
+        if (name === "commerce/stock:access") return { canManageProducts: true };
+        return preview(args);
+      });
+      known = true;
+    });
+
+    const active = () => (document.activeElement instanceof HTMLInputElement ? document.activeElement : null);
+    async function press(key: string, gap: number) {
+      const target = active() ?? document.body;
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (scanClock += gap) });
+      await act(async () => {
+        target.dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1 && target instanceof HTMLInputElement) setInputValue(target, target.value + key);
+      });
+    }
+    /** `before` digits of the code into the box, a stop, then the rest and Enter. */
+    async function stalled(id: string, before: number, stall: number) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => field(id).focus());
+      for (const key of whole.slice(0, before)) await press(key, 10);
+      await act(async () => { vi.advanceTimersByTime(stall); });
+      scanClock += stall;
+      for (const key of [...whole.slice(before), "Enter"]) await press(key, 10);
+      for (let turn = 0; turn < 3; turn += 1) {
+        for (let i = 0; i < 6; i += 1) await act(async () => {});
+        await act(async () => { vi.advanceTimersByTime(2000); });
+      }
+      vi.useRealTimers();
+    }
+    const behind = (node: ReactNode) => act(async () => root.render(wrap(createElement(ScanPage, { onIgnored: () => {} }, node))));
+    const sheets = {
+      "the Balances count": { id: "count-qty-flag_0", name: "Flag 0 · 120 mL", open: () => behind(createElement(StockCountSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn() })) },
+      "Opening stock": { id: "opening-qty", name: "Flag 0 · 120 mL", open: () => behind(createElement(OpeningStockSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items: items.slice(0, 1), onClose: vi.fn(), onSuccess: vi.fn() })) },
+      "Add or remove": { id: "adjust-qty", name: "Flag 0 · 120 mL", open: () => behind(createElement(StockAdjustSheet, { branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", item: items[0], direction: "add", onClose: vi.fn(), onSuccess: vi.fn() })) },
+    };
+
+    it.each(Object.entries(sheets))("leaves %s as it was, and says to close the window first", async (_, sheet) => {
+      await sheet.open();
+      const initial = field(sheet.id).value;
+      for (const [before, stall] of [[1, 500], [1, 1200], [5, 1200]]) {
+        await stalled(sheet.id, before, stall);
+        expect(field(sheet.id).value, `${before} digits, ${stall} ms`).toBe(initial);
+        expect(document.querySelector('[data-testid="sheet-scan-note"]')!.textContent).toContain("Close this window before scanning.");
+      }
+    });
+
+    it.each(Object.entries(sheets))("names the box in %s when no item matches, and clears it on a tap", async (_, sheet) => {
+      known = false;
+      await sheet.open();
+      const initial = field(sheet.id).value;
+      await stalled(sheet.id, 1, 1200);
+      expect(field(sheet.id).value).toBe(`${initial}8`);
+      expect(document.querySelector('[data-testid="sheet-scan-note"]')!.textContent).toContain(`No item has this code. Check ${sheet.name}: it now says ${initial}8.`);
+      await act(async () => button(initial ? `Put back ${initial}` : "Clear it")!.click());
+      expect(field(sheet.id).value).toBe(initial);
+    });
+
+    // A paste is no scan: nothing takes it back, so the box has to refuse it.
+    it.each(Object.entries(sheets))("never posts a barcode pasted into %s", async (_, sheet) => {
+      const post = getMutationSpy(api.commerce.stock.postOperation);
+      await sheet.open();
+      for (const code of ["96385074", whole]) {
+        await act(async () => setInputValue(field(sheet.id), code));
+        await submitForm();
+        expect(document.body.textContent, code).toContain("That looks like a barcode.");
+        expect(post, code).not.toHaveBeenCalled();
+      }
+    });
+
+    it("never posts a barcode pasted into Count mode", async () => {
+      const post = getMutationSpy(api.commerce.stock.postOperation);
+      await act(async () => root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))));
+      await act(async () => setInputValue(field("count-mode-input"), whole));
+      await act(async () => button("Next")!.click());
+      expect(document.body.textContent).toContain("That looks like a barcode.");
+      expect(field("count-mode-input").value).toBe(whole);
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it("leaves Count mode's box as it was and goes to the item, showing no expected number", async () => {
+      const counted = items.map((item) => ({ ...item, onHand: 4731 }));
+      await act(async () => root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items: counted, liveItems: counted, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))));
+      await stalled("count-mode-input", 1, 1200);
+      expect(document.body.textContent).toContain("Flag 1");
+      expect(field("count-mode-input").value).toBe("");
+      await act(async () => button("Back")!.click());
+      expect(field("count-mode-input").value).toBe("");
+      expect(document.body.innerHTML).not.toContain("4731");
+    });
+
+    it("names the item in Count mode when no item matches, and offers no new barcode", async () => {
+      known = false;
+      await act(async () => root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))));
+      await stalled("count-mode-input", 1, 1200);
+      expect(document.body.textContent).toContain("Check Flag 0 · 120 mL: it now says 8.");
+      expect(button("Add this barcode to an item")).toBeUndefined();
+      await act(async () => button("Clear it")!.click());
+      expect(field("count-mode-input").value).toBe("");
+    });
   });
 
   it("keeps Count mode's expected number hidden until an item is left, and resends an unanswered post", async () => {
@@ -1380,6 +1549,23 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       await show(undefined, undefined);
       await show(["branch_2"], undefined);
       expect(asked()).toBe(false);
+    });
+
+    // Rows are asked for early; a scan has to wait for the roles themselves.
+    it("does nothing with a scan until access has answered", async () => {
+      await show(["branch_1"], undefined);
+      mockConvex.query.mockClear();
+      let clock = 40_000;
+      for (const key of [..."8850000000017", "Enter"]) {
+        const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        Object.defineProperty(event, "timeStamp", { value: (clock += 10) });
+        await act(async () => { document.body.dispatchEvent(event); });
+      }
+      expect(mockConvex.query.mock.calls.filter(([name]) => name === getFunctionName(api.commerce.stockScan.find))).toEqual([]);
+      expect(mockNav.replace).not.toHaveBeenCalled();
+      // No window is open, so nothing to say about closing one, now or once the page is up.
+      await show(["branch_1"], { read: true, receiver: true });
+      expect(document.body.textContent).not.toContain("Close this window before scanning.");
     });
 
     it("drops the list and shows the quiet no-access page when access says no", async () => {

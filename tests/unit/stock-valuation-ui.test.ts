@@ -29,6 +29,7 @@ const mock = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: () => Promise.resolve([]) }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     mock.queryArgs.push([getFunctionName(ref), args]);

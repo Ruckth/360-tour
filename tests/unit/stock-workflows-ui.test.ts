@@ -5,7 +5,7 @@ import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { act, createElement, useState, type ReactNode } from "react";
+import { act, createElement, Fragment, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PackedLotEditor } from "@/components/checkout/PackedLotEditor";
@@ -20,6 +20,7 @@ import { PurchaseOrderPrintDialog } from "@/components/stock/PurchaseOrderPrintV
 import { OrderEditorSheet, RequestEditorSheet } from "@/components/stock/PurchasingEditorSheets";
 import { purchasingDetailHref, validatePurchasingSearch } from "@/components/stock/purchasing-location";
 import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
+import { useScanTarget } from "@/components/stock/scan/use-scan-target";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ServiceSuppliesEditor, useServiceSupplies } from "@/components/admin/ServiceSuppliesEditor";
 import { StockActivityView } from "@/components/stock/StockActivityView";
@@ -83,14 +84,16 @@ const mockConvex = vi.hoisted(() => ({
 
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+/** What the Balances rows wait for besides their own list, answered with nothing to show. */
+const aboveBalances: Record<string, unknown> = { "commerce/stockCompare:branches": { branches: [] } };
 vi.mock("convex/react", () => ({
   useConvex: () => ({
     query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)),
   }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
-    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args),
+    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args) ?? aboveBalances[getFunctionName(ref)],
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
-    mockConvex.queries(requests),
+    ({ ...mockConvex.queries(requests), ...(requests.expired && { expired: { canWriteOff: false, more: false, lots: [] } }) }),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
   useMutation: (ref: FunctionReference<"mutation">) => {
@@ -285,6 +288,8 @@ describe("Stock UI components and workflow regressions", () => {
     }
     const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
     await act(async () => root.render(createElement(Host)));
+    // The "New bin" name posts no stock: a person's Enter saves it.
+    expect(document.querySelector("form")!.hasAttribute("data-enter-submits")).toBe(true);
     const [, to] = document.querySelectorAll<HTMLButtonElement>('button[role="combobox"]');
     await chooseOption(to, "A");
     await act(async () => {
@@ -634,7 +639,7 @@ describe("Stock UI components and workflow regressions", () => {
 
   it("StockSectionShell leaves branch context to the header and exposes the active page and branch recovery", async () => {
     mockNav.segment = "purchasing";
-    await act(async () => root.render(createElement(StockSectionShell, null, "Active stock view")));
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, "Active stock view"))));
 
     const nav = document.querySelector('nav[aria-label="Stock pages"]');
     expect(nav).toBeTruthy();
@@ -653,9 +658,26 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).toContain("Active stock view");
 
     mockBranch.current = null;
-    await act(async () => root.render(createElement(StockSectionShell, null, "Should hide")));
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, "Should hide"))));
     expect(document.body.textContent).toContain("Select a working branch");
     expect(document.body.textContent).not.toContain("Should hide");
+  });
+
+  it("StockSectionShell takes a scan out of a quantity box on any Stock page, one with no scan target included", async () => {
+    mockNav.segment = "expansion";
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, createElement("input", { id: "shell-qty", inputMode: "numeric", defaultValue: "4" })))));
+    const box = document.getElementById("shell-qty") as HTMLInputElement;
+    await act(async () => box.focus());
+    let clock = 90_000;
+    for (const key of [..."8850000000024", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += 10) });
+      await act(async () => {
+        box.dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(box, box.value + key);
+      });
+    }
+    expect(box.value).toBe("4");
   });
 
   it("routes tracked item Count and Adjust to the branch-authorized lot item", async () => {
@@ -1246,6 +1268,120 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => findButton("New transfer")!.click());
     expect(document.body.textContent).toContain("Sending from Phuket");
     expect(document.querySelector<HTMLInputElement>("#transfer-note")?.value).toBe("");
+  });
+
+  // Adding to a lot checks no revision: only the request's key keeps a lost answer from adding the units twice.
+  it("keeps the key of an unanswered add to a lot through a scan into its quantity", async () => {
+    const branchId = mockBranch.current!.id;
+    mockConvex.query.mockImplementation(name => {
+      if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, onHand: 23, held: 0, expired: 0, sellable: 23, lots: [] };
+      if (name === "commerce/stockExpansion:readLotCountSession") return null;
+    });
+    const post = getMutationSpy(api.commerce.stockExpansion.adjustLot).mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue("op_1");
+    const variant = {
+      variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+      label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 23, onOrder: 0,
+      revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+    };
+    function Scanning() {
+      const scan = useScanTarget({});
+      return createElement(Fragment, null, scan.marker, createElement(LotDetailPanel, { branchId, variant, onSuccess: vi.fn() }));
+    }
+    await act(async () => root.render(wrap(createElement(Scanning))));
+    await act(async () => document.querySelector("summary")!.click());
+    const field = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
+    await act(async () => setInputValue(field("lot-qty"), "3"));
+    await act(async () => setInputValue(field("lot-reason"), "Found on the shelf"));
+    await act(async () => setInputValue(field("lot-code"), "L-9"));
+    await act(async () => field("lot-exp").click());
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="gridcell"] button')].find(day => !day.disabled)!.click());
+    const save = () => act(async () => [...document.querySelectorAll("button")].find(item => item.textContent === "Save lot adjustment")!.click());
+    await save();
+    expect(post).toHaveBeenCalledTimes(1);
+
+    let clock = 40_000;
+    await act(async () => field("lot-qty").focus());
+    for (const key of [..."8850000000017", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += 10) });
+      await act(async () => {
+        field("lot-qty").dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(field("lot-qty"), field("lot-qty").value + key);
+      });
+    }
+    expect(field("lot-qty").value).toBe("3");
+    await save();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][0]).toEqual(post.mock.calls[0][0]);
+  });
+
+  // A lot's boxes are on the page itself, one tap from posting, and a scanner can stop in the middle of a code.
+  describe("a scan that stopped, into a lot quantity box", () => {
+    const code = "8850000000017";
+    let known = true;
+    let clock = 40_000;
+    const field = () => document.querySelector<HTMLInputElement>("#lot-qty")!;
+    const note = () => document.querySelector('[data-testid="sheet-scan-note"]');
+    const press = (key: string, gap: number) => act(async () => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += gap) });
+      field().dispatchEvent(event);
+      if (!event.defaultPrevented && key.length === 1) setInputValue(field(), field().value + key);
+    });
+    async function stalled(before: number, stall: number) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => field().focus());
+      for (const key of code.slice(0, before)) await press(key, 10);
+      await act(async () => { vi.advanceTimersByTime(stall); });
+      clock += stall;
+      for (const key of [...code.slice(before), "Enter"]) await press(key, 10);
+      for (let turn = 0; turn < 3; turn += 1) {
+        for (let i = 0; i < 6; i += 1) await act(async () => {});
+        await act(async () => { vi.advanceTimersByTime(2000); });
+      }
+      vi.useRealTimers();
+    }
+    async function open(mode: "add" | "count") {
+      mockConvex.query.mockImplementation((name, args) => {
+        if (name === "commerce/stockScan:find") return known && (args as { code: string }).code === code ? [{}] : [];
+        if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, onHand: 10, held: 0, expired: 0, sellable: 10, lots: [] };
+        if (name === "commerce/stockExpansion:readLotCountSession") return null;
+      });
+      const variant = {
+        variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+        label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 10, onOrder: 0,
+        revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+      };
+      function Page() {
+        const scan = useScanTarget({});
+        return createElement(Fragment, null, scan.marker, createElement(LotDetailPanel, { branchId: mockBranch.current!.id, variant, onSuccess: vi.fn() }));
+      }
+      await act(async () => root.render(wrap(createElement(Page))));
+      await act(async () => document.querySelector("summary")!.click());
+      await act(async () => document.querySelector<HTMLInputElement>(`input[value="${mode}"]`)!.click());
+      await act(async () => setInputValue(field(), "3"));
+    }
+
+    it.each(["count", "add"] as const)("leaves the %s box as it was", async (mode) => {
+      known = true;
+      await open(mode);
+      for (const [before, stall] of [[1, 500], [1, 1200], [5, 1200], [1, 4000]] as const) {
+        await stalled(before, stall);
+        expect(field().value, `${before} digits, ${stall} ms`).toBe("3");
+        // A page, not a window: nothing to close.
+        expect(note()).toBeNull();
+      }
+    });
+
+    it("names the box when no item matches, and clears it on a tap", async () => {
+      known = false;
+      await open("count");
+      await stalled(1, 1200);
+      expect(field().value).toBe("38");
+      expect(note()!.textContent).toContain("it now says 38.");
+      await act(async () => note()!.querySelector("button")!.click());
+      expect(field().value).toBe("3");
+    });
   });
 
   it("previews signed lot count changes and clears the count before switching to adding", async () => {

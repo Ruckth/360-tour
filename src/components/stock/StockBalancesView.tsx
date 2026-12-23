@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -48,6 +48,11 @@ import { useResolvedStockVariants } from "./StockFormGuard";
 import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
+import { isItemCode } from "./scan/item-code";
+import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
+import { ScanButton } from "./scan/ScanButton";
+import { useLatest } from "./scan/use-latest";
+import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
@@ -66,7 +71,7 @@ type BatchSession = {
 
 /** What a link asked this page to open. It waits for the branch it was opened on, then is used once. */
 type RouteAction = { branchId: Id<"branches"> | null } & (
-  | { kind: "receive" | "count" | "writeOff"; variantId: Id<"productVariants"> }
+  | { kind: "receive" | "count" | "writeOff" | "scan"; variantId: Id<"productVariants"> }
   | { kind: "countList" | "expired" }
 );
 const ONE_SHOT_PARAMS = ["receiveVariantId", "countVariantId", "writeOffVariantId", "job"] as const;
@@ -190,6 +195,42 @@ export function StockBalancesView() {
 
   // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
   useWarmOnTouch(access?.receiver === true, StockCountSheet, StockCountMode);
+  const tScan = useTranslations("Commerce.stock.scan");
+  const convex = useConvex();
+  const lookups = useLatest();
+  /** The last scan here. `matches`: how many items the code is, null while looking. */
+  const [lastScan, setLastScan] = useState<{ branchId: Id<"branches">; code: string; matches: number | "failed" | null; doubt?: ScanDoubt; searched?: boolean } | null>(null);
+
+  /**
+   * A scan filters the list to its item and, when it is just one that can be counted here, opens that count. One typed
+   * into the search box with no end key (`searched`) only searches: the rows stay where they are.
+   */
+  function scanned(code: string, doubt?: ScanDoubt, searched = false) {
+    if (!branch || !access?.read) return;
+    const branchId = branch.id;
+    // What is typed next must not go into the box the scan left.
+    if (!searched) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      // No button to near: the scan itself is what comes before the count it opens.
+      if (access.receiver) void StockCountSheet.preload();
+    }
+    setPendingRouteAction(null);
+    setLastScan({ branchId, code, matches: null, searched });
+    replaceFilters("catalog", code);
+    void lookups.run(() => convex.query(api.commerce.stockScan.find, { branchId, code })).then((answer) => {
+      if (!answer) return;
+      if ("error" in answer) return setLastScan({ branchId, code, matches: "failed", searched });
+      const [first] = answer.value;
+      if (answer.value.length === 1 && !searched) setPendingRouteAction({ kind: "scan", variantId: first.variantId, branchId });
+      setLastScan({ branchId, code, matches: answer.value.length, doubt, searched });
+    });
+  }
+  const scan = useScanTarget({
+    onScan: (code, { doubt, searched }) => scanned(code, doubt, searched),
+    known: async (code) => (branch ? isItemCode(convex, branch.id, code) : false),
+    onIgnored: (doubt) => toast.fail(doubt ? tScan("doubt", { box: doubt.box, number: doubt.now }) : tScan("closeFirst")),
+  });
+  const scanNote = lastScan && lastScan.branchId === branch?.id && view === "catalog" && lastScan.code === search ? lastScan : null;
 
   const undoStock = useStockUndo({ lead: access?.lead ?? false, onNeedsCorrection: setCorrectingId });
   const undoChange = useChangeUndo();
@@ -197,6 +238,14 @@ export function StockBalancesView() {
   // The branches this person reads, for All branches: the tab shows only with two or more.
   const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
+
+  // Asked with the rows, which wait for both answers: the expired card and the All branches tab sit above them, and
+  // arriving later would push a row down from under a tap. A failed read is settled too; the card says so itself.
+  const lotsBranch = branch && mayRead && view !== COMPARE_VIEW ? branch.id : null;
+  const lotsRequest = useMemo((): RequestForQueries => (lotsBranch
+    ? { expired: { query: api.commerce.stockLots.expiredLotsReview, args: { branchId: lotsBranch } } } : {}), [lotsBranch]);
+  const expiredLots = useQueries(lotsRequest);
+  const aboveRowsLoading = lotsBranch !== null && (expiredLots.expired === undefined || compare === undefined);
 
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
@@ -289,7 +338,14 @@ export function StockBalancesView() {
     } else if (!routePrefillLoading) {
       const item = resolvedRouteItems[0];
       const name = item ? `${item.productName} · ${item.label}` : "";
-      if (!item) refuse("That item could not be prefilled — it may be archived or unavailable for this branch.");
+      if (kind === "scan") {
+        // Lots are counted on their own screen, and only receivers count here: the list shows the item either way.
+        setPendingRouteAction(null);
+        const session = item && access.receiver && !item.lotTracked
+          ? createBatchSession(item.hasBalance ? "count" : "opening", [item], "Single item")
+          : null;
+        if (session) setBatchSession({ ...session, fromLink: true });
+      } else if (!item) refuse("That item could not be prefilled — it may be archived or unavailable for this branch.");
       else if (item.lotTracked && kind !== "receive") {
         // Lots are counted and written off lot by lot, by leads.
         if (access.lead) setExpansionRedirectId(item.variantId);
@@ -352,7 +408,8 @@ export function StockBalancesView() {
   );
 
   if (!branch) return null;
-  if (access === undefined) return <SkeletonRows label="Loading stock balances" rows={5} />;
+  // The page takes its scans from the start, and does nothing with one until the roles are known.
+  if (access === undefined) return <>{scan.marker}<SkeletonRows label="Loading stock balances" rows={5} /></>;
 
   if (!access.read && !access.canManageGrants) {
     return (
@@ -419,6 +476,7 @@ export function StockBalancesView() {
 
   return (
     <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")}>
+      {scan.marker}
       {nextBatchPrompt ? (
         <Callout
           tone="info"
@@ -549,12 +607,15 @@ export function StockBalancesView() {
               ]}
             />
             {view === COMPARE_VIEW ? null : view === "catalog" ? (
-              <SearchBox
-                value={search}
-                onChange={(value) => replaceFilters("catalog", value)}
-                label="Search catalog by name or SKU"
-                placeholder="Search item name or SKU…"
-              />
+              <div className="flex min-w-[14rem] flex-1 items-center gap-2" data-scan-find="search">
+                <SearchBox
+                  value={search}
+                  onChange={(value) => { lookups.cancel(); setLastScan(null); replaceFilters("catalog", value); }}
+                  label="Search catalog by name or SKU"
+                  placeholder="Name or SKU…"
+                />
+                <ScanButton onCode={scanned} />
+              </div>
             ) : view === "recount" && access.receiver && (results.length > 0 || status === "LoadingFirstPage") ? (
               <p className="text-xs text-muted-foreground">
                 Post a verified count to clear each flag.
@@ -690,9 +751,20 @@ export function StockBalancesView() {
               </div>
             ) : null}
 
-            {status === "LoadingFirstPage" || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink ? (
+            {scanNote && scanNote.matches !== null && scanNote.matches !== 1 ? (
+              <div role="status" className="border-b border-border bg-muted/40 px-4 py-3 text-sm" data-testid="stock-scan-note">
+                {scanNote.matches === "failed" ? <p className="text-destructive">{tScan("lookupFailed")}</p>
+                  : scanNote.matches === 0 ? <NoBarcodeMatch branchId={branch.id} code={scanNote.code} doubt={scanNote.doubt} onAdded={() => scanned(scanNote.code)} />
+                  : <p>{tScan("pickOne", { count: scanNote.matches })}</p>}
+              </div>
+            ) : null}
+
+            {/* Nothing with an On hand shows while a scan is on its way to a count, which may be a blind one. */}
+            {status === "LoadingFirstPage" || aboveRowsLoading || (filled.looking && results.length === 0) || fillingCount || batchSession?.fromLink
+              || (scanNote?.matches === null && !scanNote.searched) || pendingRouteAction?.kind === "scan" ? (
               <SkeletonRows label="Loading stock balances" rows={6} />
             ) : results.length === 0 ? (
+              scanNote ? null :
               view === "recount" ? (
                 <div className="grid justify-items-center gap-2 px-4 py-8 text-center">
                   <span className={cn("grid size-10 place-items-center rounded-full border", TONES.success.bg, TONES.success.border, TONES.success.text)}>

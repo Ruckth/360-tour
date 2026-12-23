@@ -315,6 +315,7 @@ export function ReceivePurchaseOrderSection({
                   <div className="grid gap-3 sm:grid-cols-2">
                     <PackQuantityField
                       id={`po-acc-${line._id}`}
+                      name={`${line.item.productName} · ${line.item.variantLabel}`}
                       label="Accepted now"
                       line={line}
                       value={acceptedByLine[line._id] ?? BLANK_PACK_TEXT}
@@ -325,6 +326,7 @@ export function ReceivePurchaseOrderSection({
                     />
                     <PackQuantityField
                       id={`po-rej-${line._id}`}
+                      name={`${line.item.productName} · ${line.item.variantLabel}`}
                       label="Rejected (optional)"
                       line={line}
                       value={rejectedByLine[line._id] ?? BLANK_PACK_TEXT}
@@ -554,6 +556,7 @@ export function ReceiveDirectSection({
         onAddClick={onOpenDirectPicker}
         addLabel="Add delivered item"
         idPrefix="direct-line"
+        nameBoxes
         renderLineBadge={(line) =>
           trackedVariantIds.has(line.variantId) ? <StatusBadge tone="info" label="Lot-tracked" /> : null
         }

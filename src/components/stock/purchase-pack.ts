@@ -1,6 +1,6 @@
 import { formatStockQuantity, type PurchasePack } from "convex/shared/commerce/stock";
 import { formatMoney, formatNumber } from "@/shared/format";
-import { parseWholeQuantity, STOCK_MAX_QUANTITY } from "./stock-format";
+import { parseWholeQuantity, STOCK_MAX_QUANTITY, barcodeQuantityLine, QUANTITY_MAX_CHARS } from "./stock-format";
 import type { StockWords } from "./stock-words";
 
 /**
@@ -124,6 +124,7 @@ export function parsePackFields(labelText: string, sizeText: string):
   const size = sizeText.trim();
   if (!label && !size) return { ok: true, pack: null };
   if (!label) return { ok: false, field: "label", error: "Name the pack, such as Bottle, or clear its size." };
+  if (size.length > QUANTITY_MAX_CHARS) return { ok: false, field: "size", error: barcodeQuantityLine() };
   if (!/^\d+$/.test(size) || Number(size) < 2 || Number(size) > STOCK_MAX_QUANTITY) {
     return { ok: false, field: "size", error: `A pack holds 2–${formatNumber(STOCK_MAX_QUANTITY)} whole stock units. Enter a size or clear the pack name.` };
   }

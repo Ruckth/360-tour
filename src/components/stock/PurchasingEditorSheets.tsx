@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { formatMoney } from "@/shared/format";
 import { PurchasingForm } from "./PurchasingForm";
+import { useKeptThroughScan } from "./scan/scan-run";
 import {
   createOperationKey,
   parseOptionalSatang,
@@ -30,6 +31,7 @@ import { orderApprovalReason } from "convex/shared/commerce/orderLimit";
 import { addDays } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { SupplierPickerField } from "./SupplierPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 const REQUEST_NOTE_LIMIT = 2_000;
 
@@ -123,6 +125,8 @@ export function RequestEditorSheet({
   );
   const [saveOpKey, setSaveOpKey] = useState(() => createOperationKey("pr-save"));
   const [submitOpKey, setSubmitOpKey] = useState(() => createOperationKey("pr-submit"));
+  // A new request has no revision to check, so a scan must not give an unanswered save a new key.
+  useKeptThroughScan(saveOpKey, setSaveOpKey, saving);
   const [submitPendingDraft, setSubmitPendingDraft] = useState(false);
 
   const initialSnapshotKey = useMemo(
@@ -253,6 +257,7 @@ export function RequestEditorSheet({
           submitLabel={t("submit")}
           footerSummary={<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void save(false)}>{t("saveDraft")}</Button>}
         >
+          <SheetScanCheck branchId={branchId} />
           {isStale && savedDraft && liveRevision !== undefined ? (
             <StockStaleBanner
               title="Purchase request changed while editing"
@@ -451,6 +456,8 @@ export function OrderEditorSheet({
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("po-save"));
   const [issueKey, setIssueKey] = useState(() => createOperationKey("po-issue"));
+  // A new order has no revision to check, so a scan must not give an unanswered save a new key.
+  useKeptThroughScan(opKey, setOpKey, saving);
   // The draft this sheet saved (or was opened on). Issuing can fail after saving: trying again issues the same draft.
   const [savedDraft, setSavedDraft] = useState(() => existing ? {
     orderId: existing.orderId, revision: existing.revision, reference: undefined as string | undefined,
@@ -658,6 +665,7 @@ export function OrderEditorSheet({
           submitLabel={t(approval ? "sendForApproval" : "issue")}
           footerSummary={<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void save(false)}>{t("saveDraft")}</Button>}
         >
+          <SheetScanCheck branchId={branchId} />
           {isStale && !saving && reviewedRevision !== undefined && liveRevision !== undefined ? (
             <StockStaleBanner
               title="Draft purchase order changed while editing"

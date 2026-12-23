@@ -162,6 +162,7 @@ function BulkReasonChoices({ t, bulk, onDone, ignore }: {
             </div>
             {noteGroup === group ? (
               <form
+                data-enter-submits
                 className="flex flex-wrap items-center gap-2"
                 onSubmit={(event) => { event.preventDefault(); if (note.trim()) void pick(group.scope, "other", note.trim()); else setNoteMissing(true); }}
               >

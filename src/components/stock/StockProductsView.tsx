@@ -21,6 +21,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { formatMoney, formatMoneyRange } from "@/shared/format";
 import {
+  barcodeHolder,
   CATALOGUE_STATUS_META,
   parseStockError,
   STOCK_PAGE_SIZE,
@@ -37,6 +38,7 @@ type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
 export function StockProductsView() {
   const rangeT = useTranslations("Commerce.range");
   const t = useTranslations("Commerce.stock.products");
+  const scanT = useTranslations("Commerce.stock.scan");
   const { current: branch } = useAdminBranch();
   const confirm = useConfirm();
   const client = useConvex();
@@ -224,7 +226,8 @@ export function StockProductsView() {
       setStatusFilter("active");
       show(`Restored ${product.name}.`, "success");
     } catch (cause) {
-      show(parseStockError(cause, "Could not restore this product.").message, "danger");
+      const holder = barcodeHolder(cause);
+      show(holder ? scanT("add.duplicate", { item: holder }) : parseStockError(cause, "Could not restore this product.").message, "danger");
     } finally {
       setPending(false);
     }
@@ -483,7 +486,7 @@ const HISTORY_FIELDS: Record<string, string> = {
   label: "Label", sku: "SKU", price: "Price", status: "Status",
 };
 /** Fields named from messages: `Commerce.stock.products.history`. */
-const NAMED_HISTORY_FIELDS = ["stockUnit", "purchasePack", "rangedPrice"] as const;
+const NAMED_HISTORY_FIELDS = ["barcode", "stockUnit", "purchasePack", "rangedPrice"] as const;
 const isNamedField = (field: string): field is (typeof NAMED_HISTORY_FIELDS)[number] => (NAMED_HISTORY_FIELDS as readonly string[]).includes(field);
 const showsInHistory = (field: string) => Object.hasOwn(HISTORY_FIELDS, field) || isNamedField(field);
 

@@ -25,6 +25,7 @@ import { usePurchasingWords } from "./purchasing-words";
 import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { DeclineHoldSheet, HeldExtraSheet, nearby, OrderEditorSheet, whenOpened } from "./lazy-sheets";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type HoldStatus = HeldGoodsRow["status"];
@@ -459,6 +460,7 @@ function AcceptHoldSheet({
     >
       <PurchasingForm filledIn onSubmit={(event) => void handleSubmit(event)} onCancel={requestClose} saving={saving} error={error}
         submitLabel={units ? t("held.submit", { quantity: quantity([[units, hold]]) }) : t("held.submitNone")}>
+        <SheetScanCheck branchId={branchId} />
         {isStale && !saving ? (
           <StockStaleBanner
             title="Held goods record changed"

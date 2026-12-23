@@ -8,6 +8,8 @@ export type VariantDraft = {
   variantId?: Id<"productVariants">;
   label: string;
   sku: string;
+  /** Trimmed, "" for none. */
+  barcode?: string;
   stockUnit?: string;
   packLabel?: string;
   packSize?: string;
@@ -52,6 +54,8 @@ export function reviewProductDraft(
   latest: ProductDraft,
   draft: ProductDraft,
   useLatest: ReadonlySet<string>,
+  /** How a variant's barcode field is named in the review. */
+  barcodeWord = "barcode",
 ): { merged: ProductDraft; changes: FieldChange[] } {
   const changes: FieldChange[] = [];
   function reviewField<T extends string>(
@@ -130,6 +134,10 @@ export function reviewProductDraft(
       priceBaht: pricing.priceBaht,
       label: reviewField(`${live.key}-label`, `${base.label} label`, base.label, live.label, local.label),
       sku: reviewField(`${live.key}-sku`, `${base.label} SKU`, base.sku, live.sku, local.sku),
+      // Absent on a variant none of the three has one for.
+      ...(base.barcode || live.barcode || local.barcode
+        ? { barcode: reviewField(`${live.key}-barcode`, `${base.label} ${barcodeWord}`, base.barcode ?? "", live.barcode ?? "", local.barcode ?? "") }
+        : {}),
       status: reviewField(`${live.key}-status`, `${base.label} status`, base.status, live.status, local.status),
     });
   }

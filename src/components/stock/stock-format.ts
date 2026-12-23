@@ -119,12 +119,29 @@ export function parseOptionalSatang(raw: string): { ok: true; value: number | un
   if (!Number.isFinite(parsed) || parsed < 0) {
     return { ok: false, error: "Amount must be zero or more.", code: "format" };
   }
-  const satang = bahtToSatang(parsed);
+  // Compared before converting: a barcode typed here is past what satang can hold, and converting it throws.
+  const satang = parsed > MAX_MONEY ? parsed : bahtToSatang(parsed);
   if (satang > MAX_MONEY) {
     return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.`, code: "max" };
   }
   return { ok: true, value: satang };
 }
+
+/**
+ * An amount on the receive sheet. Eight or more digits with no decimal point is a code a scanner or a paste left there,
+ * not an amount.
+ */
+export function parseReceiptAmount(raw: string): ReturnType<typeof parseOptionalSatang> {
+  if (/^\d{8,}$/.test(raw.trim())) return { ok: false, error: barcodeLine, code: "format" };
+  return parseOptionalSatang(raw);
+}
+
+/** A quantity has at most seven characters (the stock cap is 1,000,000). Longer is a barcode a scanner typed in. */
+export const QUANTITY_MAX_CHARS = 7;
+let barcodeLine = "That looks like a barcode.";
+/** The Stock pages put the line in the reader's language. */
+export const setBarcodeQuantityLine = (line: string) => { barcodeLine = line; };
+export const barcodeQuantityLine = () => barcodeLine;
 
 /** Parse a whole-number quantity string. */
 export function parseWholeQuantity(
@@ -137,6 +154,7 @@ export function parseWholeQuantity(
     if (allowBlank) return { ok: true, value: undefined };
     return { ok: false, error: `${label} is required.` };
   }
+  if (trimmed.length > QUANTITY_MAX_CHARS) return { ok: false, error: barcodeLine };
   if (!/^\d+$/.test(trimmed)) {
     return { ok: false, error: `${label} must be a whole number.` };
   }
@@ -223,6 +241,20 @@ export function parseStockError(error: unknown, fallback: string): { message: st
   }
   return { message: errorText(error, fallback), payload: null };
 }
+
+/** The item a `DUPLICATE_STOCK_BARCODE` refusal says has the barcode, else undefined. */
+export function barcodeHolder(cause: unknown): string | undefined {
+  const refusal = parseStockError(cause, "").payload as { code?: string; item?: string } | null;
+  return refusal?.code === "DUPLICATE_STOCK_BARCODE" ? refusal.item : undefined;
+}
+
+/** With a code the server refused it, so nothing posted. Without one there was no answer, and it may have. */
+export const refusedByServer = (cause: unknown) => Boolean(parseStockError(cause, "").payload?.code);
+
+/** Codes a caller is turned away with before the server looks at the operation key. */
+const DOOR_REFUSALS = new Set(["MAINTENANCE", "not_authenticated", "not_authorized", "STOCK_FORBIDDEN"]);
+/** Such a refusal of a resend says nothing about whether the first try posted. */
+export const refusedAtTheDoor = (cause: unknown) => DOOR_REFUSALS.has(String(parseStockError(cause, "").payload?.code));
 
 export const REQUEST_STATUS_META: Record<PurchaseRequestStatus, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },

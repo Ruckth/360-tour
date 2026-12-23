@@ -10,25 +10,30 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PurchasingForm } from "./PurchasingForm";
+import { PostWarning } from "./PostWarning";
+import { useKeptPost } from "./use-kept-post";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import {
-  CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
+  CORRECTION_REASON_CHIPS, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
   type ReturnOutcomeValue,
 } from "./stock-format";
 import { PackQuantityField } from "./PackQuantityField";
 import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type ReceiptLineRow = FunctionReturnType<typeof api.commerce.purchasing.receipt>["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
 
 export function CorrectReceiptLineSheet({
+  branchId,
   line,
   onClose,
   onCloseAutoFocus,
   onDone,
   onSwitchToReturn,
 }: {
+  branchId: Id<"branches">;
   line: ReceiptLineRow;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -46,7 +51,8 @@ export function CorrectReceiptLineSheet({
   const [reviewedSnapshot, setReviewedSnapshot] = useState<{ eligible: number; onHand: number; stockRevision: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-corr"));
+  // The report is part of what is posted: the correction made after one was opened is a post of its own.
+  const posting = useKeptPost({ prefix: "gr-corr", entry: [qty, reason, countedText, confirmNegative, report?.id ?? null], saving, setSaving });
 
   const isDirty =
     packTextChanged(qty, BLANK) ||
@@ -78,6 +84,7 @@ export function CorrectReceiptLineSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     if (!parsedQty.ok || !parsedQty.value) {
       setError(parsedQty.ok ? "Enter how many units to remove." : parsedQty.error);
       document.getElementById("gr-corr-qty")?.focus();
@@ -114,31 +121,25 @@ export function CorrectReceiptLineSheet({
       negativeOverride = { countedOnHand: parsedCount.value, stockRevision: currentReport.revision };
     }
 
-    setSaving(true);
-    try {
-      const result = await correctReceipt({
-        receiptLineId: line._id,
-        quantity: parsedQty.value,
-        reason: reason.trim(),
-        ...(currentReport ? { reportId: currentReport.id } : {}),
-        negativeOverride,
-        operationKey: opKey,
-      });
-      if (result.outcome === "reported") {
+    const args = {
+      receiptLineId: line._id,
+      quantity: parsedQty.value,
+      reason: reason.trim(),
+      ...(currentReport ? { reportId: currentReport.id } : {}),
+      negativeOverride,
+    };
+    await posting.send({
+      post: (operationKey) => correctReceipt({ ...args, operationKey }),
+      done: (result) => {
+        if (result.outcome !== "reported") return onDone(Boolean(result.resolvedReportId));
         setReport({ id: result.reportId, revision: result.stockRevision, quantity: result.requestedQuantity });
         setBlockedMessage(result.blockedBy === "lot_reconciliation"
           ? "Count or adjust the affected lots under Transfers & Lots, then review this correction again."
           : "Record the shelf count and confirm the negative-balance correction.");
-        setOpKey(createOperationKey("gr-corr"));
         setSaving(false);
-        return;
-      }
-      onDone(Boolean(result.resolvedReportId));
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not post receipt correction.").message);
-      setOpKey(createOperationKey("gr-corr"));
-      setSaving(false);
-    }
+      },
+      refused: (cause) => setError(parseStockError(cause, "Could not post receipt correction.").message),
+    });
   }
 
   return (
@@ -167,7 +168,9 @@ export function CorrectReceiptLineSheet({
               : "Open reconciliation report"
             : "Post correction"
         }
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}
       >
+        <SheetScanCheck branchId={branchId} />
         {isStale && reviewedSnapshot ? (
           <StockStaleBanner
             title="Balance or eligible quantity changed"
@@ -179,10 +182,11 @@ export function CorrectReceiptLineSheet({
                 onHand: preview?.onHand ?? reviewedSnapshot.onHand,
                 stockRevision: preview?.stockRevision ?? reviewedSnapshot.stockRevision,
               });
+              setError("");
+              // An unanswered post goes again only as it was entered. A new one can't use this count: it was for the balance before.
+              if (posting.unanswered) return;
               setConfirmNegative(false);
               setCountedText("");
-              setError("");
-              setOpKey(createOperationKey("gr-corr"));
             }}
           />
         ) : null}
@@ -200,10 +204,7 @@ export function CorrectReceiptLineSheet({
           value={qty}
           max={line.eligible}
           error={inlineQtyError}
-          onChange={(patch) => {
-            setQty((current) => ({ ...current, ...patch }));
-            setOpKey(createOperationKey("gr-corr"));
-          }}
+          onChange={(patch) => setQty((current) => ({ ...current, ...patch }))}
         />
 
         {previewError ? (
@@ -231,10 +232,7 @@ export function CorrectReceiptLineSheet({
           id="gr-corr-reason"
           label="Reason"
           value={reason}
-          onChange={(value) => {
-            setReason(value);
-            setOpKey(createOperationKey("gr-corr"));
-          }}
+          onChange={setReason}
           chips={CORRECTION_REASON_CHIPS}
         />
         {onSwitchToReturn ? (
@@ -279,11 +277,13 @@ export function CorrectReceiptLineSheet({
 }
 
 export function ReturnToSupplierSheet({
+  branchId,
   line,
   onClose,
   onCloseAutoFocus,
   onDone,
 }: {
+  branchId: Id<"branches">;
   line: ReceiptLineRow;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -296,7 +296,7 @@ export function ReturnToSupplierSheet({
   const [supplierReference, setSupplierReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-ret"));
+  const posting = useKeptPost({ prefix: "gr-ret", entry: [qty, reason, outcome, supplierReference], saving, setSaving });
 
   const isDirty = packTextChanged(qty, BLANK) || reason.trim() !== "" || supplierReference.trim() !== "" || outcome !== null;
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
@@ -304,6 +304,7 @@ export function ReturnToSupplierSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     const parsed = parsePackQuantity(qty, line, { max: line.eligible });
     if (!parsed.ok || !parsed.value) {
       setError(parsed.ok ? "Enter return quantity." : parsed.error);
@@ -320,22 +321,18 @@ export function ReturnToSupplierSheet({
       document.getElementById("ret-outcome-credit_expected")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      const result = await submitReturn({
-        receiptLineId: line._id,
-        quantity: parsed.value,
-        reason: reason.trim(),
-        outcome,
-        supplierReference: supplierReference.trim() || undefined,
-        operationKey: opKey,
-      });
-      onDone({ adjustmentId: result.id as Id<"supplierReceiptAdjustments">, outcome, quantity: parsed.value });
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not post supplier return.").message);
-      setOpKey(createOperationKey("gr-ret"));
-      setSaving(false);
-    }
+    const args = {
+      receiptLineId: line._id,
+      quantity: parsed.value,
+      reason: reason.trim(),
+      outcome,
+      supplierReference: supplierReference.trim() || undefined,
+    };
+    await posting.send({
+      post: (operationKey) => submitReturn({ ...args, operationKey }),
+      done: (result) => onDone({ adjustmentId: result.id as Id<"supplierReceiptAdjustments">, outcome, quantity: args.quantity }),
+      refused: (cause) => setError(parseStockError(cause, "Could not post supplier return.").message),
+    });
   }
 
   return (
@@ -352,7 +349,9 @@ export function ReturnToSupplierSheet({
         </>
       }
     >
-      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return"
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
+        <SheetScanCheck branchId={branchId} />
         <PackQuantityField
           id="ret-qty"
           label={`Quantity leaving stock (max ${formatUnits(line.eligible, line)})`}
@@ -378,10 +377,7 @@ export function ReturnToSupplierSheet({
                 name="ret-outcome"
                 value={option.value}
                 checked={outcome === option.value}
-                onChange={() => {
-                  setOutcome(option.value);
-                  setOpKey(createOperationKey("gr-ret"));
-                }}
+                onChange={() => setOutcome(option.value)}
                 className="mt-0.5 size-4 accent-foreground"
               />
               <span className="grid gap-0.5">
@@ -401,11 +397,13 @@ export function ReturnToSupplierSheet({
 }
 
 export function ReverseReturnSheet({
+  branchId,
   adjustment,
   onClose,
   onCloseAutoFocus,
   onDone,
 }: {
+  branchId: Id<"branches">;
   adjustment: AdjustmentRow;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -417,7 +415,7 @@ export function ReverseReturnSheet({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-revret"));
+  const posting = useKeptPost({ prefix: "gr-revret", entry: [qtyText, reason], saving, setSaving });
 
   const isDirty = qtyText !== String(maxQty) || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
@@ -425,6 +423,7 @@ export function ReverseReturnSheet({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     const parsed = parseWholeQuantity(qtyText, { allowZero: false, max: maxQty });
     if (!parsed.ok || !parsed.value) {
       setError(parsed.ok ? "Enter quantity to reverse." : parsed.error);
@@ -436,20 +435,12 @@ export function ReverseReturnSheet({
       document.getElementById("rev-ret-reason")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      await reverseReturn({
-        adjustmentId: adjustment._id,
-        quantity: parsed.value,
-        reason: reason.trim(),
-        operationKey: opKey,
-      });
-      onDone();
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not reverse supplier return.").message);
-      setOpKey(createOperationKey("gr-revret"));
-      setSaving(false);
-    }
+    const args = { adjustmentId: adjustment._id, quantity: parsed.value, reason: reason.trim() };
+    await posting.send({
+      post: (operationKey) => reverseReturn({ ...args, operationKey }),
+      done: onDone,
+      refused: (cause) => setError(parseStockError(cause, "Could not reverse supplier return.").message),
+    });
   }
 
   return (
@@ -466,7 +457,9 @@ export function ReverseReturnSheet({
         </>
       }
     >
-      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post reversal"
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
+        <SheetScanCheck branchId={branchId} />
         <div className="grid gap-1.5">
           <Label htmlFor="rev-ret-qty">Quantity to restore (max {maxQty})</Label>
           <NumberField id="rev-ret-qty" value={qtyText} onChange={(e) => setQtyText(e.target.value)} />

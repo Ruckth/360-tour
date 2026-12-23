@@ -51,6 +51,9 @@ vi.mock('convex/react', async (importOriginal) => {
       if (name === 'commerce/stockLots:expiredLotsReview') return undefined;
       return shell.useQuery(ref, args);
     },
+    // The balances rows wait for the expired lots above them: none here.
+    useQueries: (requests: Record<string, unknown>) =>
+      (requests.expired ? { expired: { canWriteOff: false, more: false, lots: [] } } : shell.useQueries()),
   };
 });
 

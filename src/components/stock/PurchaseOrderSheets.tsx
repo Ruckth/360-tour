@@ -18,6 +18,7 @@ import { formatPackQuantity, packDraft, packTextChanged, parsePackQuantity, unit
 import { createOperationKey, parseOptionalSatang, parseStockError } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type OrderDetailResult = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type OrderRow = OrderDetailResult["order"];
@@ -255,6 +256,7 @@ export function AmendOrderSheet({
     >
       <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Issue amendment"
         submitDisabled={!hasChanges} footerSummary={hasChanges ? undefined : "Change a quantity, cost, date or reference, or add a line."}>
+        <SheetScanCheck branchId={branchId} />
         {isStale ? (
           <StockStaleBanner
             title="Purchase order changed while amending"

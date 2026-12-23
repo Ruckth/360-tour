@@ -31,7 +31,10 @@ import { formatStockCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { useOpeningGuard } from "./use-opening-guard";
 import { countItemHref } from "./job-links";
+import { PostWarning } from "./PostWarning";
+import { useKeptPost } from "./use-kept-post";
 import type { StockMovementKind } from "./stock-types";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { withSearch } from "@/platform/href";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
@@ -166,6 +169,7 @@ export function MovementInspectSheet({
     (mode === "resolve" && resolveReason.trim() !== "");
 
   const { requestClose, confirmDiscard } = useStockDirtyGuard(isDirty, onClose, saving);
+  const report = useKeptPost({ prefix: "stock-report", entry: [movementId, problemReason], saving, setSaving });
 
   function cancelSubMode() {
     if (saving) return;
@@ -301,26 +305,21 @@ export function MovementInspectSheet({
   async function submitReport(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (report.resend()) return;
     if (!problemReason.trim()) {
       setError("Describe the problem so the stock lead can review it.");
       document.getElementById("report-reason")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      await reportProblem({
-        branchId,
-        operationKey,
-        movementId,
-        reason: problemReason.trim(),
-      });
-      onSuccess("Problem reported to branch stock lead.");
-      onClose();
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not submit report. Try again.").message);
-      setOperationKey(createOperationKey("stock-report"));
-      setSaving(false);
-    }
+    const args = { branchId, movementId, reason: problemReason.trim() };
+    await report.send({
+      post: (operationKey) => reportProblem({ ...args, operationKey }),
+      done: () => {
+        onSuccess("Problem reported to branch stock lead.");
+        onClose();
+      },
+      refused: (cause) => setError(parseStockError(cause, "Could not submit report. Try again.").message),
+    });
   }
 
   async function submitResolve(event: FormEvent) {
@@ -388,6 +387,7 @@ export function MovementInspectSheet({
           error={error}
           submitLabel={correctionLabel()}
         >
+          <SheetScanCheck branchId={branchId} />
           {isCorrectionStale && preview && reviewedBalance ? (
             <StockStaleBanner
               title="Stock balance changed while reviewing"
@@ -488,6 +488,7 @@ export function MovementInspectSheet({
           saving={saving}
           error={error}
           submitLabel="Submit report"
+          footerSummary={report.warning ? <PostWarning>{report.warning}</PostWarning> : undefined}
         >
           <p className="text-sm text-muted-foreground">
             {detail.itemLabel} · {MOVEMENT_KIND_META[detail.kind].label} · {formatSignedDelta(detail.delta)}

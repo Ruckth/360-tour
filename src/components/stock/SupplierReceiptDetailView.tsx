@@ -9,6 +9,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { PurchasingForm } from "./PurchasingForm";
+import { PostWarning } from "./PostWarning";
+import { useKeptPost } from "./use-kept-post";
 import { STOCK_TABLE } from "./stock-table";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import {
@@ -532,6 +534,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {correctingLine ? (
         <CorrectReceiptLineSheet
+          branchId={receipt.branchId}
           line={correctingLine}
           onClose={() => closeAdjustment(() => setCorrectingLineId(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -553,6 +556,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {returningLine ? (
         <ReturnToSupplierSheet
+          branchId={receipt.branchId}
           line={returningLine}
           onClose={() => closeAdjustment(() => setReturningLineId(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -590,6 +594,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {reversingAdjustment ? (
         <ReverseReturnSheet
+          branchId={receipt.branchId}
           adjustment={reversingAdjustment}
           onClose={() => closeAdjustment(() => setReversingAdjustment(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -803,32 +808,25 @@ function ReportReceiptLineProblemSheet({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-report"));
+  const posting = useKeptPost({ prefix: "gr-report", entry: [reason], saving, setSaving });
 
   const { requestClose } = useStockDirtyGuard(reason.trim() !== "", onClose, saving);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     if (!reason.trim()) {
       setError("Describe the problem so the branch stock lead can review it.");
       document.getElementById("gr-report-reason")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      await reportProblem({
-        branchId,
-        movementId,
-        reason: reason.trim(),
-        operationKey: opKey,
-      });
-      onSubmitted();
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not submit problem report. Try again.").message);
-      setOpKey(createOperationKey("gr-report"));
-      setSaving(false);
-    }
+    const args = { branchId, movementId, reason: reason.trim() };
+    await posting.send({
+      post: (operationKey) => reportProblem({ ...args, operationKey }),
+      done: onSubmitted,
+      refused: (cause) => setError(parseStockError(cause, "Could not submit problem report. Try again.").message),
+    });
   }
 
   return (
@@ -844,7 +842,8 @@ function ReportReceiptLineProblemSheet({
         </>
       }
     >
-      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Submit report">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Submit report"
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
         {movement?.reports.length ? (
           <ul className="grid gap-2 text-sm" aria-label="Your earlier reports for this line">
             {movement.reports.map(report => (
@@ -862,10 +861,7 @@ function ReportReceiptLineProblemSheet({
           id="gr-report-reason"
           label="What looks wrong?"
           value={reason}
-          onChange={(val) => {
-            setReason(val);
-            setOpKey(createOperationKey("gr-report"));
-          }}
+          onChange={setReason}
           chips={CORRECTION_REASON_CHIPS}
           placeholder="Describe the quantity, SKU, or delivery discrepancy…"
         />
