@@ -1,7 +1,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Check, Plus, Printer, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -30,6 +30,8 @@ import type { Id } from "convex/_generated/dataModel";
 import { CorrectPayment, LinkedRefunds, VoidPanel } from "./PaymentRecord";
 import { ReceiptHistory } from "./FinancialHistory";
 import { PaidSeller } from "./SellerSheet";
+import { useBillCommission } from "./CommissionAside";
+import { InlineErrorBoundary } from "./ErrorBoundary";
 import { isSellerLine } from "convex/shared/staffPay/lines";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
 import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
@@ -37,6 +39,9 @@ import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoic
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { useCommerceAccess } from "./pay-desk-backend";
 import { StockCheckNotice } from "./PayStockBox";
+
+// Only managers and the owner, with staff pay on, ever need it.
+const ReceiptCommission = lazy(() => import("./ReceiptCommission").then((module) => ({ default: module.ReceiptCommission })));
 
 type Paper = "58" | "80";
 /** Paper width is a per-device setting: each till has one printer. */
@@ -98,6 +103,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const cashier = access.role === "cashier";
   const canLink = useCanLink();
   const approvals = useQuery(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
+  // Staff pay, managers and the owner only (nothing while the switch is off).
+  const { commission, probe: commissionProbe } = useBillCommission(view?.order._id, view?.sellerEnabled);
   const [storedPaper, setStoredPaper] = useStoredState(RECEIPT_PAPER_KEY, "80");
   const paper: Paper = storedPaper === "58" ? "58" : "80";
   const [notice, setNotice] = useState("");
@@ -217,6 +224,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const refunded = truncated ? 0 : refundedSatang(view);
   const net = totals.total - refunded;
   const paid = order.status === "paid";
+  const commissionLines = new Map(commission?.lines.map((row) => [row.lineId as string, row]));
   const waiting = approvals?.some((r) => r.status === "pending") ?? false;
   // A cashier who must ask can't send a second request while one waits.
   const refundLocked = cashier && access.cashierRules.refund === "manager" && waiting;
@@ -502,6 +510,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
             {view.paymentRecord.voidUnreceived ? <p>Entered by mistake · no money was received, no refund sent</p> : null}
           </div>
         ) : null}
+        {commissionProbe}
         {paid ? <StockCheckNotice orderId={order._id} /> : null}
         <OrderApprovalStatus requests={approvals} lines={lines} decide />
         {commerce ? <ShareCopyBridge copyRef={shareCopy} /> : null}
@@ -528,6 +537,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>
                 </div>
                 {view.sellerEnabled && isSellerLine(line) ? <PaidSeller view={view} line={line} canChange={paid && access.capabilities.approve} /> : null}
+                {commissionLines.get(line._id) ? (
+                  // A failed load leaves the receipt without its commission, never without its lines.
+                  <InlineErrorBoundary message="" renderFallback={() => null}>
+                    <Suspense fallback={null}><ReceiptCommission line={line} bill={commissionLines.get(line._id)!} editable={paid} /></Suspense>
+                  </InlineErrorBoundary>
+                ) : null}
                 {commerce && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
                 {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
                   <p>{line.detail}</p>

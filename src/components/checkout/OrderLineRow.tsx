@@ -3,7 +3,7 @@ import { PackedLotEditor } from "./PackedLotEditor";
 import { satangToBaht } from "convex/shared/money";
 import { parseMoneyInput } from "@/lib/money-input";
 import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw, TicketPercent, Trash2, TriangleAlert, Users, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -30,6 +30,8 @@ import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
 import { SellerSheet } from "./SellerSheet";
+import type { BillCommissionLine } from "./CommissionAside";
+import { InlineErrorBoundary } from "./ErrorBoundary";
 import { useCheckoutActions } from "./checkout-actions";
 import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
@@ -39,6 +41,9 @@ import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice } fr
 import { discountOverLimit, formatPercent, needsApproval } from "./staff-approvals";
 import type { Run } from "./useOrderWrites";
 import type { TrackTap } from "./waiting-items";
+
+// Only managers and the owner, with staff pay on, ever need it.
+const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
 
 /** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
 type Ask = { what: string; payload: ApprovalPayload; reason?: string };
@@ -76,7 +81,7 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
   line: OrderLine;
   /** Quantity taps still being saved: the count shows them, and the amounts are marked as updating. */
   waitingQty?: number;
@@ -84,6 +89,8 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, op
   catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
   /** Staff pay: the order's named sellers (getOrder `sellers`), archived people included. */
   sellers?: OrderView["sellers"];
+  /** Staff pay, managers and the owner only: this line's commission, with its rate and split editor. */
+  commission?: BillCommissionLine;
   /** This line's request: waiting for a manager, or its recent outcome. */
   request: ApprovalRequest | null;
   /** A discount request was sent from the editor; it closes, and the request shows in its place. */
@@ -170,7 +177,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, op
         {takeBack}
         {request ? <ApprovalInline key={request._id} request={request} lineName={line.name} /> : null}
       </>}
-      detail={line.fee ? null : <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} />}
+      detail={line.fee ? null : <LineEditor line={line} catalog={catalog} commission={commission} run={run} waiting={waiting} onSent={onSent} />}
     />
   );
 }
@@ -381,7 +388,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
   );
 }
 
-function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; run: Run; waiting: boolean; onSent: () => void }) {
+function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; commission?: BillCommissionLine; run: Run; waiting: boolean; onSent: () => void }) {
   const actions = useCheckoutActions();
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
@@ -451,6 +458,13 @@ function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; 
       {line.kind === "booking" || line.membershipPlanId || !retailRangeDiscountAllowed(line) ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
       {line.kind === "service" ? (
         <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
+      ) : null}
+      {commission ? (
+        <InlineErrorBoundary message="" renderFallback={() => <p className="text-sm text-muted-foreground">Commission couldn’t load. Reload the page to change it.</p>}>
+          <Suspense fallback={<div className="min-h-12" />}>
+            <CommissionLineEditor line={line} bill={commission} team={catalog?.staff} />
+          </Suspense>
+        </InlineErrorBoundary>
       ) : null}
 
       {line.membershipPlanId || line.retailRange ? null : line.kind === "booking" ? (

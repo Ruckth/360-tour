@@ -2,8 +2,8 @@
 import { act, createElement, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getFunctionName, type FunctionReference } from "convex/server";
 import { rootRouteId } from "@tanstack/react-router";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   myPay: false,
   replace: vi.fn(),
   push: vi.fn(),
+  httpQuery: vi.fn(),
 }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -46,7 +47,13 @@ vi.mock("@clerk/tanstack-react-start", () => ({
   SignOutButton: ({ children }: { children: ReactNode }) => children,
   SignInButton: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/staff-pay/use-my-pay", () => ({ myPayAvailable: () => state.myPay, useMyPayAvailable: () => state.myPay }));
+// The server function runs its handler in place; the read behind it is the test's.
+vi.mock("@tanstack/react-start", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-start")>()),
+  createServerFn: () => ({ handler: (run: () => Promise<unknown>) => () => run() }),
+}));
+vi.mock("convex/browser", () => ({ ConvexHttpClient: class { query = state.httpQuery; } }));
+vi.mock("@/components/staff-pay/use-my-pay", () => ({ useMyPayAvailable: () => state.myPay }));
 
 import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
@@ -156,11 +163,11 @@ describe("Staff pay pages refuse without staff pay", () => {
       await render(as(role, false, createElement(profile)));
       expect(document.querySelector("h2")?.textContent, role).toBe(REFUSED);
       expect(document.body.textContent).not.toContain("Kanya Srisuk");
-      expect(stubs()).toHaveLength(0);
+      expect(document.querySelector('aside[aria-label="Level"]')).toBeNull();
     }
     await render(as("owner", true, createElement(profile)));
     expect(document.body.textContent).toContain("Kanya Srisuk");
-    expect(stubs()).toHaveLength(3);
+    expect(document.querySelector('aside[aria-label="Level"]')).not.toBeNull();
   });
 });
 
@@ -203,14 +210,23 @@ describe("Staff bookings tab strip", () => {
 });
 
 describe("/my-pay", () => {
-  it("returns the site's global 404 before rendering while My pay is unavailable", async () => {
-    const beforeLoad = MyPayRoute.options.beforeLoad as () => void;
-    expect(beforeLoad).toThrow(expect.objectContaining({ isNotFound: true, routeId: rootRouteId }));
-    state.myPay = true;
-    expect(beforeLoad).not.toThrow();
+  it("doesn't exist while staff pay is off or can't be read", async () => {
+    const open = MyPayRoute.options.beforeLoad as unknown as () => Promise<void>;
+    vi.stubEnv("VITE_CONVEX_URL", "https://example.convex.cloud");
+    state.httpQuery.mockResolvedValue(true);
+    await expect(open()).resolves.toBeUndefined();
+    expect(getFunctionName(state.httpQuery.mock.calls[0]![0])).toBe("services/pay/me:enabled");
+    const missing = { isNotFound: true, routeId: rootRouteId };
+    state.httpQuery.mockResolvedValue(false);
+    await expect(open()).rejects.toMatchObject(missing);
+    state.httpQuery.mockRejectedValue(new Error("Offline"));
+    await expect(open()).rejects.toMatchObject(missing);
+    vi.unstubAllEnvs();
+  });
+
+  it("renders for a signed-in person and waits for availability from the server", async () => {
     await render(createElement(routeComponent(MyPayRoute)));
-    expect(document.querySelector("h1")?.textContent).toBe("My pay");
-    expect(document.body.textContent).toContain("Not available yet.");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading My pay");
   });
 });
 
@@ -224,11 +240,12 @@ describe("Pay tab", () => {
     expect(document.querySelector("h1, h2")?.textContent).toBe("PayOwner only");
     expect(document.body.textContent).toContain("Salary, commission and levels for the spa team. Staff see only their own.");
     expect([...document.querySelectorAll('[role="tab"]')].map((button) => button.textContent)).toEqual(["Month", "Levels", "Commission groups", "Level-up rules"]);
-    // Month summary still has its placeholder while PayRequests renders only when pending items exist.
+    // Month loads its report; no placeholder is left.
     expect(panel().id).toBe("staff-pay-panel-month");
     expect(panel().getAttribute("aria-labelledby")).toBe("staff-pay-tab-month");
     expect(tab("Month").getAttribute("aria-selected")).toBe("true");
-    expect(stubs()).toHaveLength(1);
+    expect(stubs()).toHaveLength(0);
+    expect(panel().querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading the month");
     for (const [section, label] of [
       ["levels", "Loading levels"],
       ["groups", "Loading commission groups"],
@@ -267,20 +284,19 @@ describe("Staff profile", () => {
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/staff/staff");
     const calendar = [...document.querySelectorAll("a")].find((a) => a.textContent === "Calendar")!;
     expect(calendar.getAttribute("href")).toBe(`/admin/staff/calendar?staff=${staffId}`);
-    expect(stubs()).toHaveLength(3);
-    expect(stubs().every((p) => p.dataset.staffId === staffId)).toBe(true);
-    expect(document.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading pay plan");
-    expect(document.querySelectorAll('aside[aria-label="Level"] p')).toHaveLength(1);
+    expect([...document.querySelectorAll('[role="status"]')].map((node) => node.getAttribute("aria-label")))
+      .toEqual(["Loading level", "Loading earnings", "Loading pay plan", "Loading history"]);
+    expect(document.querySelector('aside[aria-label="Level"] [role="status"]')?.getAttribute("aria-label")).toBe("Loading level");
   });
 
   it("shows loading, then says when the person is gone", async () => {
     await render(createElement(StaffProfile, { staffId }));
     expect(document.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading profile");
-    expect(stubs()).toHaveLength(0);
+    expect(document.querySelector('aside[aria-label="Level"]')).toBeNull();
     state.staff = [];
     await render(createElement(StaffProfile, { staffId }));
     expect(document.body.textContent).toContain("This person isn’t on the team any more.");
-    expect(stubs()).toHaveLength(0);
+    expect(document.querySelector('aside[aria-label="Level"]')).toBeNull();
   });
 });
 

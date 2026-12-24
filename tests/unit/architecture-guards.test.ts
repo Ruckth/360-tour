@@ -420,16 +420,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "pos/customerValue:customerValueAccess": "Compatibility for the prior frontend bundle, which reads finance from it before the customer lens (pos/customers:customerLens). Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
-  "services/pay/commission:forOrder": "Staged for the checkout commission breakdown.",
-  "services/pay/commission:previewStaffChange": "Staged for the reschedule preview.",
-  "services/pay/commission:setShares": "Staged for the service split editor.",
-  "services/pay/commission:setOverride": "Staged for the receipt rate editor.",
-  "services/pay/commission:alerts": "Staged for monthly pay alerts.",
-  "services/pay/commission:personLines": "Staged for staff profile earnings.",
-
-  "services/pay/levels:challenges": "Staged for the owner’s staff pay month view.",
-  "services/pay/levels:forStaff": "Staged for the owner’s staff profile view.",
-  "services/pay/levels:progress": "Staged for the owner’s staff profile view.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

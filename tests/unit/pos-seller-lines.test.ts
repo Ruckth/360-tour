@@ -1,16 +1,26 @@
 // @vitest-environment happy-dom
 import { act } from "../support/checkout-act";
-import { createElement, useState } from "react";
+import { createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 import type { Id } from "convex/_generated/dataModel";
+import { getFunctionName } from "convex/server";
 import type { OrderId } from "@/components/checkout/types";
 import { StaffTag } from "@/components/admin/StaffTag";
 import { SellerSheet } from "@/components/checkout/SellerSheet";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
+import { ReceiptView } from "@/components/checkout/ReceiptView";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { api } from "convex/_generated/api";
 import { FixtureProvider } from "../support/convex-client";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { CATALOG } from "../support/checkout-data";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { PAY_DEFAULTS, type Group } from "convex/shared/staffPay/programme";
+import { resortTodayIso } from "convex/shared/time";
+import { staffAccessFor } from "./admin-shell-convex";
 
 let root: Root;
 const render = (element: ReturnType<typeof createElement>) => act(async () => root.render(element));
@@ -65,7 +75,14 @@ describe("Sold by on the till", () => {
     return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
   }
   /** An order with a stay add-on and a custom extra; the signed-in owner is linked to Nok. */
-  async function till(backend: CheckoutFixture) {
+  async function till(backend: CheckoutFixture, as?: "cashier") {
+    const orderId = await order(backend);
+    const page = createElement(FixtureProvider, { backend }, createElement(Page, { start: orderId }));
+    if (as) await backend.setStaff({ role: as, email: `${as}@example.com` });
+    await render(as ? createElement(StaffAccessProvider, { access: staffAccessFor(as) }, page) : page);
+    return orderId;
+  }
+  async function order(backend: CheckoutFixture) {
     await backend.insertFixtureRows([
       { alias: "addon-bbq", table: "stayAddOns", fields: {
         name: "BBQ set", description: "", price: 150000, currency: "THB", chargeUnit: "per_evening", vatProfile: "standard",
@@ -80,9 +97,15 @@ describe("Sold by on the till", () => {
     const extra = backend.useActions().addItem({ orderId, item: { kind: "extra", name: "Gift basket", price: 100000 } });
     await vi.advanceTimersByTimeAsync(200);
     await extra;
-    await render(createElement(FixtureProvider, { backend }, createElement(Page, { start: orderId })));
     return orderId;
   }
+  // The first sale loads every backend module, and commission panels load on demand: neither is part of any test's time.
+  beforeAll(async () => {
+    await Promise.all([import("@/components/checkout/CommissionLineEditor"), import("@/components/checkout/ReceiptCommission")]);
+    vi.useFakeTimers();
+    await order(await createFixtureBackend());
+    vi.useRealTimers();
+  }, 60_000);
   const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
   const row = (name: string) => [...panel().querySelectorAll("li")].find((li) => li.querySelector("button")?.textContent?.startsWith(name))!;
 
@@ -91,6 +114,7 @@ describe("Sold by on the till", () => {
     await till(await createFixtureBackend());
     expect(row("BBQ set").textContent).not.toContain("Sold by");
     expect(row("Gift basket").textContent).not.toContain("Sold by");
+    expect(panel().textContent).not.toContain("Commission on this bill");
   });
 
   it("names the till's own person as the default on sold rows only, and saves a pick from the photo grid", async () => {
@@ -135,6 +159,78 @@ describe("Sold by on the till", () => {
     await click(button(dialog()!, ploy.name));
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  /** Stay add-ons earn 10% in a "Team" group, and Nok is in it from the 1st of this month. */
+  async function payRates(backend: CheckoutFixture) {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const done = backend.runFixtureMutation(name, args);
+      await vi.advanceTimersByTimeAsync(200);
+      return done;
+    };
+    const ten = { kind: "percent", bps: 1000 } as const;
+    const team: Group = { id: "team", name: "Team", overrides: [], rates: { service: ten, product: ten, package: ten, session: ten, stayAddon: ten } };
+    await call("services/pay/programme:save", { expectedVersion: 0, expectedInForce: 0, expectedScheduled: [],
+      programme: { ...PAY_DEFAULTS, groups: [team, ...PAY_DEFAULTS.groups] }, reason: "Opening rates" });
+    await call("services/pay/plans:set", { staffId: nok._id, expectedLatestRowId: null, change: { group: { groupId: "team" } },
+      effectiveFrom: `${resortTodayIso().slice(0, 7)}-01`, reason: "Starting plan" });
+  }
+
+  it("shows the owner the bill's commission, with the till's default seller, and saves a line rate with a reason", async () => {
+    vi.stubEnv("STAFF_PAY_ENABLED", "true");
+    const backend = await createFixtureBackend();
+    await payRates(backend);
+    await till(backend);
+    await settle();
+    const aside = panel().querySelector('[data-testid="commission-aside"]')!;
+    expect(aside.textContent).toContain("Commission on this bill");
+    // ฿1,500 with VAT included: 10% of ฿1,401.87.
+    expect(aside.textContent).toBe(`Commission on this bill${nok.name} (default)฿140.19`);
+
+    await click(row("BBQ set").querySelector("button"));
+    const editor = () => [...row("BBQ set").querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((el) => el.textContent?.startsWith("Commission"))!;
+    await click(editor());
+    await click(row("BBQ set").querySelector('[aria-label="Percent"]'));
+    const save = () => button(row("BBQ set"), "Save commission")!;
+    expect(save().disabled).toBe(true);
+    await click(button(row("BBQ set"), "Staff sale"));
+    await click(save());
+    await settle();
+    const rules = await backend.fixtureRows("commissionSourceRules");
+    expect(rules).toMatchObject([{ override: { kind: "percent", bps: 1000 }, reason: "Staff sale", revision: 1 }]);
+  });
+
+  it("shows each paid line's commission on the receipt, screen only", async () => {
+    vi.stubEnv("STAFF_PAY_ENABLED", "true");
+    const backend = await createFixtureBackend();
+    await payRates(backend);
+    const orderId = await order(backend);
+    const view = (await backend.readFixtureQuery(getFunctionName(api.pos.orders.getOrder), { orderId })) as { order: { revision: number }; totals: { due: number } };
+    const paying = backend.useActions().settleOrder({ orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
+      idempotencyKey: `pay:${orderId}`, tenders: [{ method: "cash", amount: view.totals.due }] });
+    await vi.advanceTimersByTimeAsync(200);
+    await paying;
+    // The commission ledger catches up after payment.
+    await vi.advanceTimersByTimeAsync(1000);
+    await render(createElement(FixtureProvider, { backend }, createElement(ConfirmProvider, null,
+      createElement(ReceiptView, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
+    await settle();
+    const details = [...document.querySelectorAll('[data-testid="receipt-commission"]')];
+    expect(details.map((el) => el.textContent)).toEqual([`Commission${nok.name} ฿140.19 (10%)Change`]);
+    expect(details[0]!.closest("li")?.textContent).toContain("BBQ set");
+    expect(document.querySelector('[aria-label="Receipt"]')?.textContent).not.toContain("Commission");
+  });
+
+  it("never shows a cashier the commission", async () => {
+    vi.stubEnv("STAFF_PAY_ENABLED", "true");
+    const backend = await createFixtureBackend();
+    await payRates(backend);
+    await till(backend, "cashier");
+    await settle();
+    expect(row("BBQ set").textContent).toContain("Sold by");
+    expect(panel().textContent).not.toContain("Commission on this bill");
+    await click(row("BBQ set").querySelector("button"));
+    expect(row("BBQ set").textContent).not.toContain("Commission");
   });
 
   it("offers Use default only once someone was picked", async () => {

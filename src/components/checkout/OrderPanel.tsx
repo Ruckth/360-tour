@@ -2,6 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
+import { CommissionAside, useBillCommission } from "./CommissionAside";
 import { CloseNothingDue } from "./CloseNothingDue";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
@@ -178,6 +179,8 @@ export function OrderPanel({
   const shown = shownRequest(approvals, now);
   const shownLine = shown && lines.some((line) => line._id === shown.lineId) ? shown.lineId : null;
   const staffDiscount = roundMoney(totals.discount - totals.coupon - (totals.member ?? 0));
+  // Staff pay, managers and the owner only: the bill's commission (nothing at all while the switch is off).
+  const { commission, probe: commissionProbe } = useBillCommission(orderId, catalog?.sellerEnabled);
 
   // Content and viewport changes both affect the continuation cue (expanded rows, live writes,
   // keyboard, or rotation). ResizeObserver watches the scroller and its content.
@@ -366,6 +369,7 @@ export function OrderPanel({
                     canEditProductQuantity={Boolean(view?.order.stockBranchId && !recollection)}
                     catalog={catalog}
                     sellers={view?.sellers}
+                    commission={commission?.lines.find((row) => row.lineId === line._id)}
                     open={expanded === line._id}
                     onToggle={() => { void confirmDiscard().then((discard) => { if (discard) setExpanded(expanded === line._id ? null : line._id); }); }}
                     run={run}
@@ -383,6 +387,8 @@ export function OrderPanel({
                 {waitingBill.rows.map((row) => <AddingItem key={row.id} row={row} />)}
               </ul>
             )}
+            {commissionProbe}
+            {lines.length ? <CommissionAside commission={commission} lines={lines} /> : null}
             {orderId && view && view.order.revision > 0 ? <div className="px-4"><OrderHistory orderId={orderId} /></div> : null}
           </div>
 

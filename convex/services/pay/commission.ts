@@ -7,6 +7,7 @@ import { internalMutation, staffMutation, staffQuery, type StaffActor } from '..
 import { flags } from '../../lib/env';
 import { readRangeWithinBudget } from '../../lib/readBudget';
 import { orderSellingBranch } from '../../shared/branchTypes';
+import { monthOf } from '../../shared/calendar';
 import { isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { commissionReason, validShares } from '../../shared/staffPay/commission';
@@ -14,7 +15,7 @@ import { saleTypeOfLine } from '../../shared/staffPay/lines';
 import { rateProblem, rateValidator, saleTypeValidator } from '../../shared/staffPay/programme';
 import { DAY_MS, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
-import { billCommission, commissionAlerts } from '../private/pay/commissionViews';
+import { billCommission, commissionAlerts, visitBill } from '../private/pay/commissionViews';
 import {
   linkedVisit, orderRows, personEntries, postingMonth, reconcileSource, scheduleCommission, scheduleOrderCommission,
   sourceEntries, sourceRule, targetsFor, visitSource,
@@ -187,11 +188,14 @@ export const previewStaffChange = staffQuery({
     const fromAmount = splitCleared
       ? entries.reduce((n, e) => n + e.amount, 0)
       : entries.reduce((n, e) => n + (e.staffId === visit.staffId ? e.amount : 0), 0);
+    const at = entries[0]?.paidAt ?? source?.paidAt ?? Date.now();
     return { enabled: true as const,
       from: entries.length ? { staffId: visit.staffId, amount: fromAmount } : null,
       to: { staffId, amount: targets.find(t => t.staffId === staffId)?.amount ?? 0 },
       splitCleared,
-      ...await postingMonth(ctx, entries[0]?.paidAt ?? source?.paidAt ?? Date.now()) };
+      // The bill's own month: when it is closed, `month` names the open month the change counts in instead.
+      paidMonth: monthOf(resortTodayIso(at)),
+      ...await postingMonth(ctx, at) };
   },
 });
 
@@ -273,11 +277,20 @@ export const personLines = staffQuery({
     if (!flags.staffPay()) return { enabled: false as const };
     checkMonth(args.month);
     const { rows, partial } = await personEntries(ctx, args.staffId, args.month, args.saleType);
-    const lines = await Promise.all(rows.map(async entry => ({
-      ...entry, day: resortTodayIso(entry.eventAt),
-      receiptNumber: entry.orderId ? (await ctx.db.get(entry.orderId))?.receiptNumber : undefined,
-      confirmationCode: entry.appointmentId ? (await ctx.db.get(entry.appointmentId))?.confirmationCode : undefined,
-    })));
+    // A visit's lines carry no order: name the bill that sold it, read once per visit.
+    const bills = new Map<Id<'appointments'>, ReturnType<typeof visitBill>>();
+    const billOf = (id: Id<'appointments'>) => {
+      const bill = bills.get(id) ?? visitBill(ctx, id);
+      bills.set(id, bill);
+      return bill;
+    };
+    const lines = await Promise.all(rows.map(async entry => {
+      const order = entry.orderId ? await ctx.db.get(entry.orderId) : entry.appointmentId ? await billOf(entry.appointmentId) : null;
+      return { ...entry, day: resortTodayIso(entry.eventAt),
+        orderId: entry.orderId ?? order?._id,
+        receiptNumber: order?.receiptNumber,
+        confirmationCode: entry.appointmentId ? (await ctx.db.get(entry.appointmentId))?.confirmationCode : undefined };
+    }));
     return { enabled: true as const, lines, partial };
   },
 });

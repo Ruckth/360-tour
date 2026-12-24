@@ -30,6 +30,10 @@ describe("Start not-found contracts", () => {
       rootMeta[0], { title: GLOBAL_NOT_FOUND_TITLE }, rootMeta[2], NOINDEX_META,
     ]);
     expect(withRootNotFoundHead(rootMeta, { _notFound: true, error: notFound() })).toEqual([...rootMeta, NOINDEX_META]);
+    // A page outside the guest site, like /my-pay, has no root title to replace.
+    expect(withRootNotFoundHead([rootMeta[0]], { _notFound: true, error: globalNotFound() })).toEqual([
+      rootMeta[0], { title: GLOBAL_NOT_FOUND_TITLE }, NOINDEX_META,
+    ]);
   });
 
   it("routes unknown guest locales to the root global 404", () => {

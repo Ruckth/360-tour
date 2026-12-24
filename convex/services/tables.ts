@@ -117,7 +117,9 @@ export const servicesTables = {
 		createdAt: v.number(),
 		updatedAt: v.number(),
 		hireDate: v.optional(v.string()), // resort ISO date; absent = resortDay(createdAt)
-	}).index('by_status', ['status']).index('by_avatarUrl', ['avatarUrl']),
+	}).index('by_status', ['status']).index('by_avatarUrl', ['avatarUrl'])
+		// Staff pay: people archived since a month started (pay months read leavers without a cap).
+		.index('by_status_and_archivedAt', ['status', 'archivedAt']),
 
 
 	/** Staff and service photo uploads not yet attached to a record. Attaching removes the row; a cron deletes stale ones. */
@@ -486,4 +488,35 @@ export const servicesTables = {
 		evaluatedAt: v.number(),
 		requests: v.number(),
 	}).index('by_month', ['month']),
+
+	// Staff pay PR8: bonus, top-up and adjustment lines of a pay month (shared/staffPay/month). Closing a month writes
+	// its top-ups and challenge bonuses (`fromClose`); reopening and removing set `status: 'removed'`, never delete.
+	payLines: defineTable({
+		staffId: v.id('staff'), month: v.string(),
+		kind: v.union(v.literal('bonus'), v.literal('top_up'), v.literal('adjustment')),
+		/** Signed satang: a deduction is negative. */
+		amount: v.number(), label: v.string(), challengeId: v.optional(v.string()), reason: v.optional(v.string()),
+		fromClose: v.boolean(), status: v.union(v.literal('active'), v.literal('removed')), actor: v.string(), createdAt: v.number(),
+	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
+
+	// Staff pay PR8: each person's pay in a closed or paid month, as it was when the month closed. Closing writes one row
+	// per person; reopening deletes the month's rows. A closed month's report and payroll CSV read only these rows, so
+	// later plan, level or staff changes never alter it.
+	payMonthPeople: defineTable({
+		month: v.string(), staffId: v.id('staff'), name: v.string(), onTeam: v.boolean(),
+		/** The level (with its medal's metal) and commission group the month was paid at, by name. */
+		level: v.union(v.null(), v.object({
+			id: v.string(), name: v.string(),
+			metal: v.union(v.literal('bronze'), v.literal('silver'), v.literal('gold'), v.literal('platinum')),
+		})),
+		groupName: v.string(),
+		salary: v.object({
+			kind: v.union(v.literal('monthly'), v.literal('daily'), v.literal('hourly'), v.literal('none')),
+			amount: v.number(), monthFigure: v.union(v.number(), v.null()),
+		}),
+		/** The month's guaranteed minimum, prorated; null without one. */
+		floor: v.union(v.number(), v.null()),
+		commission: v.object({ service: v.number(), product: v.number(), package: v.number(), session: v.number(), stayAddon: v.number() }),
+		commissionTotal: v.number(), bonus: v.number(), topUp: v.number(), adjustments: v.number(), total: v.number(),
+	}).index('by_month_and_staffId', ['month', 'staffId']),
 };

@@ -16,3 +16,12 @@ export function metricText(unit: MetricUnit, value: number, round: keyof typeof 
   if (unit === "percent") return `${to(value / 10) / 10}%`;
   return String(value);
 }
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** The month so far, from a resort date: "1–16 Dec" (just "1 Dec" on the 1st). */
+export function monthToDateText(today: string): string {
+  const month = SHORT_MONTHS[Number(today.slice(5, 7)) - 1] ?? today.slice(0, 7);
+  const day = Number(today.slice(8));
+  return day === 1 ? `1 ${month}` : `1–${day} ${month}`;
+}

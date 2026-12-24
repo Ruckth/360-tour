@@ -14,12 +14,15 @@ import { ProfileEarnings } from "./ProfileEarnings";
 import { ProfileHistory } from "./ProfileHistory";
 import { ProfileLevel } from "./ProfileLevel";
 import { ProfilePayPlan } from "./ProfilePayPlan";
+import { fullDate } from "./staff-pay-copy";
 
 /** A therapist's page: level in the aside; earnings, pay plan and history in the main column. Owner only (StaffPayGate). */
 export function StaffProfile({ staffId }: { staffId: Id<"staff"> }) {
   // The Therapists list's own query, so going back and forth keeps one subscription.
   const staff = useQuery(api.services.admin.listStaff, { includeArchived: true });
   const person = staff?.find((row) => row._id === staffId);
+  const pay = useQuery(api.services.pay.profile.profile, { staffId });
+  const header = pay?.enabled && pay.found ? pay.header : null;
   return (
     <div className="grid gap-5">
       <nav aria-label="Breadcrumb">
@@ -42,6 +45,7 @@ export function StaffProfile({ staffId }: { staffId: Id<"staff"> }) {
                 level="page"
                 title={person.name}
                 badge={<StatusBadge tone={person.status === "archived" ? "muted" : "info"} label={person.status === "archived" ? `${person.role} · Archived` : person.role} />}
+                description={header ? `Started ${fullDate(header.hireDate)} · ${header.tenureText} · ${header.loginEmail ? `Signs in as ${header.loginEmail}` : "No login linked"}` : undefined}
                 actions={<ButtonLink size="sm" variant="outline" href={staffCalendarHref({ staffId })}>Calendar</ButtonLink>}
               />
             </div>
