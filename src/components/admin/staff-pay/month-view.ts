@@ -1,6 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import { shiftMonth } from "convex/shared/calendar";
+import { firstNameOf } from "convex/shared/staffPay/rules";
 import type { Tone } from "@/components/admin/status-tones";
 import { formatDate } from "@/shared/format/dates";
 import { baht, monthOnlyLabel, monthYearLabel } from "./staff-pay-copy";
@@ -14,6 +15,13 @@ export type MonthChallenge = Extract<FunctionReturnType<typeof api.services.pay.
 /** "December" for a month of this year or last; "December 2025" further back, where the name alone is ambiguous. */
 export function monthName(month: string, currentMonth: string): string {
   return month >= shiftMonth(currentMonth, -11) ? monthOnlyLabel(month) : monthYearLabel(month);
+}
+
+/** "Bee, Nok and Ploy"; first names, and "and N more" past three. */
+export function firstNames(people: readonly string[]): string {
+  const first = people.slice(0, 3).map(firstNameOf);
+  if (people.length > 3) return `${first.join(", ")} and ${people.length - 3} more`;
+  return first.length > 1 ? `${first.slice(0, -1).join(", ")} and ${first.at(-1)}` : first.join("");
 }
 
 /** The month's state beside the period choice: open so far, ready to close, closed or paid. */

@@ -2,7 +2,7 @@
 import { act } from "../support/checkout-act";
 import { createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 import type { Id } from "convex/_generated/dataModel";
@@ -99,6 +99,12 @@ describe("Sold by on the till", () => {
     await extra;
     return orderId;
   }
+  // The first sale loads every backend module; that load isn't part of any test's time.
+  beforeAll(async () => {
+    vi.useFakeTimers();
+    await order(await createFixtureBackend());
+    vi.useRealTimers();
+  }, 60_000);
   const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
   const row = (name: string) => [...panel().querySelectorAll("li")].find((li) => li.querySelector("button")?.textContent?.startsWith(name))!;
 

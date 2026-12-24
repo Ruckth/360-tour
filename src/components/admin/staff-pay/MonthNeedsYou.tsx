@@ -13,7 +13,7 @@ import { Row } from "@/components/ui/layout/row";
 import type { useToast } from "@/components/ui/toast";
 import Link from "@/platform/link";
 import { errorText } from "@/shared/format/errors";
-import { monthName, type MonthAlerts, type MonthReport } from "./month-view";
+import { firstNames, monthName, type MonthAlerts, type MonthReport } from "./month-view";
 import { PayRequests } from "./PayRequests";
 import { baht } from "./staff-pay-copy";
 
@@ -21,12 +21,6 @@ type Notify = ReturnType<typeof useToast>["show"];
 type Missing = MonthAlerts["missingSeller"][number];
 
 const bill = (line: Missing) => (line.receiptNumber !== undefined ? `#${line.receiptNumber}` : "Bill");
-/** "Bee, Nok and Ploy"; first names, and "and N more" past three. */
-function names(people: readonly string[]): string {
-  const first = people.slice(0, 3).map(firstNameOf);
-  if (people.length > 3) return `${first.join(", ")} and ${people.length - 3} more`;
-  return first.length > 1 ? `${first.slice(0, -1).join(", ")} and ${first.at(-1)}` : first.join("");
-}
 
 /**
  * Needs you, for this month and an open past month: approvals first (PayRequests), then paid lines with no seller
@@ -137,7 +131,7 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
         leading={<AlertTriangle aria-hidden className="size-4 text-amber-700 dark:text-amber-300" />}
         title={`Some ${warning.title} results are incomplete`}
         subtitle="Bonuses are awarded from the figures available. Add a bonus by hand if someone missed out."
-        detail={<p className="py-3 text-sm">Incomplete for {names(warning.people)}. Open them under By person to add a bonus.</p>}
+        detail={<p className="py-3 text-sm">Incomplete for {firstNames(warning.people)}. Open them under By person to add a bonus.</p>}
       />,
     );
   }

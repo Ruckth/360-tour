@@ -2,7 +2,6 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { monthOf, shiftMonth } from "convex/shared/calendar";
 import { METRIC_META } from "convex/shared/staffPay/programme";
-import { firstNameOf } from "convex/shared/staffPay/rules";
 import { resortTodayIso } from "convex/shared/time";
 import { useState } from "react";
 import { adminStaffPayPath } from "@/components/admin/admin-routes";
@@ -17,7 +16,7 @@ import Link from "@/platform/link";
 import { MonthCloseBar } from "./MonthCloseBar";
 import { MonthNeedsYou } from "./MonthNeedsYou";
 import { MonthPeople } from "./MonthPeople";
-import { monthBadge, monthName, type MonthChallenge, type MonthReport } from "./month-view";
+import { firstNames, monthBadge, monthName, type MonthChallenge, type MonthReport } from "./month-view";
 import { LIST, baht, monthYearLabel, peopleCount } from "./staff-pay-copy";
 
 /** Months before last month offered under “Earlier…”. */
@@ -120,18 +119,13 @@ function statItems(report: MonthReport): StatStripItem[] {
   ];
 }
 
-function names(people: readonly { name: string }[]): string {
-  const first = people.slice(0, 3).map((person) => firstNameOf(person.name));
-  return people.length > 3 ? `${first.join(", ")} and ${people.length - 3} more` : first.join(", ");
-}
-
 function challengeProgress(item: MonthChallenge): string {
   const unit = METRIC_META[item.challenge.metric].unit;
   const text = (value: number) => metricText(unit, value, "down");
   if (item.mode === "team") return `Team ${text(item.total)} of ${text(item.target)}${item.met ? " · reached" : ""}`;
   if (!item.people.length) return "No one is taking part";
   const met = item.people.filter((person) => person.met);
-  if (met.length) return `${met.length} of ${item.people.length} reached it · ${names(met)}`;
+  if (met.length) return `${met.length} of ${item.people.length} reached it · ${firstNames(met.map((person) => person.name))}`;
   return `No one yet · best ${text(Math.max(...item.people.map((person) => person.value)))} of ${text(item.target)}`;
 }
 
