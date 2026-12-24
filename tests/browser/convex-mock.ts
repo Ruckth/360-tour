@@ -265,7 +265,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
 export function useConvexAuth() { return { isLoading: false, isAuthenticated: true }; }
 /** Always connected: the fixture has no socket to drop. */
 export function useConvexConnectionState() { return { isWebSocketConnected: true, hasEverConnected: true }; }
-export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unknown) {
+/** As the real hook: a query called without arguments reads with `{}`. */
+export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unknown = {}) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
   const backend = backendFor(getFunctionName(query), queryHandlers, useContext(Provided));
   if (backend) return args === "skip" ? undefined : backend.read(getFunctionName(query), args as Record<string, unknown>);

@@ -7,5 +7,5 @@ import { api } from "convex/_generated/api";
  * shell; the server checks again on every read.
  */
 export function useMyPayAvailable(): boolean {
-  return useQuery(api.services.pay.me.available) === true;
+  return useQuery(api.services.pay.me.available, {}) === true;
 }

@@ -28,7 +28,7 @@ type Summary = FunctionReturnType<typeof api.services.pay.me.summary>;
  * queries, which resolve the person from the login; nothing here can ask for anyone else.
  */
 export function MyPay() {
-  const available = useQuery(api.services.pay.me.available);
+  const available = useQuery(api.services.pay.me.available, {});
   if (available === undefined) return <LoadingBlock label="Loading My pay" />;
   if (!available) {
     return (
@@ -55,7 +55,7 @@ function soFarHint(month: Summary["month"]) {
 const UNIT_NOUN: Record<SaleType, string> = { service: "treatments", product: "items", package: "packages", session: "sessions", stayAddon: "add-ons" };
 
 function MyPaySummary() {
-  const me = useQuery(api.services.pay.me.summary);
+  const me = useQuery(api.services.pay.me.summary, {});
   const [openType, setOpenType] = useState<SaleType | null>(null);
   if (me === undefined) return <LoadingBlock label="Loading My pay" />;
   const { level, month, lastMonth, rates, celebrate, leaderboard } = me;
