@@ -759,6 +759,33 @@ it('refuses a quick count for an item of a Bin or Category round that is still p
   await expect(quick(f.unstocked, 1, 'q4')).resolves.toBeTruthy();
 });
 
+it('holds an item of a preparing Bin round by any position it has in that bin, and by none elsewhere', async () => {
+  const f = await fixture();
+  const sessionId = await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'b', scope: { kind: 'bin', binId: f.binId } });
+  await f.t.run(async ctx => {
+    const lotId = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0431')).unique())!._id;
+    // In the bin only as a lot; in the bin with nothing left; and in another bin only.
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId, quantity: 6 });
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.archived, binId: f.binId, quantity: 0 });
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.unstocked, binId: f.emptyBinId, quantity: 2 });
+  });
+  await expect(f.receiver.query(count.itemsInOpenCount, { branchId: f.branchId, variantIds: [f.robe, f.serum, f.unstocked, f.archived, f.recount] }))
+    .resolves.toEqual({ sessionId, scopeLabel: 'Shop shelf C', variantIds: [f.robe, f.serum, f.archived] });
+});
+
+it('names the items a quick count would be refused for, to receivers only', async () => {
+  const f = await fixture();
+  const ask = (who: typeof f.receiver, variantIds: Id<'productVariants'>[], branchId = f.branchId) => who.query(count.itemsInOpenCount, { branchId, variantIds });
+  await expect(ask(f.receiver, [f.robe])).resolves.toBeNull();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  await expect(ask(f.receiver, [f.unstocked, f.robe, f.robe])).resolves.toEqual({ sessionId, scopeLabel: 'Koh Samui', variantIds: [f.robe] });
+  await expect(ask(f.receiver, [f.unstocked])).resolves.toBeNull();
+  await expect(ask(f.receiver, [f.robe], f.otherBranchId)).resolves.toBeNull();
+  await expect(ask(f.requester, [f.robe])).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await expect(ask(f.receiver, Array.from({ length: 100 }, () => f.robe))).resolves.toMatchObject({ variantIds: [f.robe] });
+  await expect(ask(f.receiver, Array.from({ length: 101 }, () => f.robe))).rejects.toMatchObject(refusal('INVALID_STOCK_LINES'));
+});
+
 it('refuses to switch lot tracking on for an item in an open round at any branch', async () => {
   const f = await fixture();
   await f.t.run(async ctx => {
@@ -1009,4 +1036,52 @@ it('lists every line of one item, blind-safe, however far down the sheet it is',
   await expect(f.receiver.query(count.countItemLines, { branchId: f.branchId, sessionId: items, variantId: f.serum })).resolves.toEqual([]);
   await expect(f.receiver.query(count.countItemLines, { branchId: f.branchId, sessionId: items, variantId: f.robe })).resolves.toMatchObject([{ snapshotOnHand: 10, onHand: 10 }]);
   await expect(f.receiver.query(count.countItemLines, { branchId: f.otherBranchId, sessionId: items, variantId: f.robe })).rejects.toMatchObject(refusal('COUNT_NOT_FOUND'));
+});
+
+// A barcode typed into a count box can be saved before anyone knows it was one. Putting an empty box back takes the count
+// away again: the same revision check as a save, only the counter's own count, and the round's totals go back with it.
+it('takes a counter’s own count back to not counted', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const robe = lineFor(await f.lines(sessionId), 'Robe');
+  const header = () => f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
+  const before = await header();
+  const take = (who: typeof f.receiver, entry: ReturnType<typeof save> & { clear?: boolean }) =>
+    who.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [entry] });
+  await take(f.receiver, save(robe._id, 8));
+  const clear = { ...save(robe._id, 0, 1, 'clear-1'), clear: true };
+  // Another counter's count, and a revision that has moved on, are left as they are.
+  await expect(take(f.second, { ...clear, clientKey: 'clear-other' })).resolves.toMatchObject({ results: [{ kind: 'conflict', theirs: { countedQty: 8 } }] });
+  await expect(take(f.receiver, { ...clear, clientKey: 'clear-stale', expectedRevision: 0 })).resolves.toMatchObject({ results: [{ kind: 'conflict' }] });
+  await expect(take(f.receiver, clear)).resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: null, revision: 2 }] });
+  const after = lineFor(await f.lines(sessionId), 'Robe');
+  expect([after.status, after.countedQty, after.revision]).toEqual(['pending', undefined, 2]);
+  expect((await header()).totals).toEqual(before.totals);
+  // The same key again answers the same, and writes nothing.
+  await expect(take(f.receiver, clear)).resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: null, revision: 2 }] });
+  // Nothing to take back: nothing is written.
+  await expect(take(f.receiver, { ...clear, clientKey: 'clear-2', expectedRevision: 2 })).resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: null, revision: 2 }] });
+  // A clear carries no number, and the same access rules as a save.
+  await expect(take(f.receiver, { ...save(robe._id, 3, 2, 'clear-3'), clear: true })).rejects.toMatchObject({ data: { code: 'INVALID_COUNT_ENTRIES' } });
+  await expect(take(f.requester, { ...clear, clientKey: 'clear-4', expectedRevision: 2 })).rejects.toMatchObject({ data: { code: expect.any(String) as unknown } });
+  // It counts again afterwards.
+  await expect(take(f.receiver, save(robe._id, 9, 2))).resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: 9 }] });
+});
+
+it('gives a cleared new-stock line its pending mark back', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const variantId = await f.t.run(async ctx => {
+    const id = await seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Late delivery', status: 'archived' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId: id, delta: 5, kind: 'purchase_receipt', sourceKey: 'late', actor: 'buyer' });
+    return id;
+  });
+  const header = () => f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
+  const before = await header();
+  const late = (await f.lines(sessionId)).find(row => row.variantId === variantId)!;
+  const lineId = late._id as Id<'stockCountLines'>;
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(lineId, 8)] });
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [{ ...save(lineId, 0, 1, 'clear-late'), clear: true }] });
+  expect((await f.lines(sessionId)).find(row => row._id === lineId)).toMatchObject({ status: 'pending', newStockPending: true });
+  expect((await header()).totals).toEqual(before.totals);
 });

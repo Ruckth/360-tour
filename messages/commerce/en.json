@@ -532,6 +532,7 @@
         "guestRequest": "Guest request",
         "staffMistake": "Staff mistake",
         "priceChange": "Price change",
+        "cancelledBeforeStart": "Cancelled before it started",
         "other": "Other"
       },
       "stockReasons": {
@@ -584,7 +585,10 @@
         "rulesChanged": "Checkout rules changed",
         "paymentsSwitched": "Switched to new payments",
         "checkoutPaused": "Checkout paused",
-        "checkoutResumed": "Checkout resumed"
+        "checkoutResumed": "Checkout resumed",
+        "valuationStarted": "Valuation started ({method})",
+        "valuationMethodChanged": "Valuation method changed to {method} from {date}",
+        "valuationMethodChangeCancelled": "Valuation method change to {method} from {date} cancelled"
       },
       "showStaff": "Staff view",
       "close": "Close",
@@ -942,37 +946,33 @@
       "tillRetired": "Till retired"
     },
     "stock": {
-      "title": "Stock",
-      "nav": {
-        "balances": "Balances",
-        "activity": "Activity",
-        "products": "Products",
-        "purchasing": "Purchasing",
-        "expansion": "Transfers & Lots"
+      "undo": {
+        "action": "Undo",
+        "alreadyCorrected": "This was already corrected. Nothing was posted.",
+        "notUndoable": "This can't be undone here. Open it in Activity.",
+        "changed": "Stock changed just now. Nothing was undone. Try again.",
+        "changedSince": "Someone changed this since. Nothing was undone.",
+        "notAllowed": "Only a stock lead at this branch can undo this.",
+        "failed": "Couldn't confirm the undo. Try again."
       },
-      "actions": {
-        "receive": "Receive",
-        "count": "Count",
-        "adjust": "Adjust",
-        "requestStock": "Request stock",
-        "createOrder": "Create order",
-        "issueOrder": "Issue order",
-        "printOrder": "Print order",
-        "reportProblem": "Report a problem",
-        "correctQuantity": "Correct quantity",
-        "returnToSupplier": "Return to supplier",
-        "closeRemainder": "Close remainder",
-        "deleteDraft": "Delete draft"
+      "today": {
+        "recount": "{count, plural, one {{total} item to recount} other {{total} items to recount}}",
+        "expiredLots": "{count, plural, one {{total} expired lot to check} other {{total} expired lots to check}}",
+        "lowStock": "{count, plural, one {{total} item low on stock} other {{total} items low on stock}}",
+        "deliveriesDue": "{count, plural, one {{total} delivery due} other {{total} deliveries due}}",
+        "transfersArriving": "{count, plural, one {{total} transfer arriving} other {{total} transfers arriving}}",
+        "requestsToApprove": "{count, plural, one {{total} request to approve} other {{total} requests to approve}}",
+        "requestsToOrder": "{count, plural, one {{total} approved request to order} other {{total} approved requests to order}}",
+        "heldDeliveries": "Held goods: {total} to settle",
+        "countsToReview": "{count, plural, one {{total} count to review} other {{total} counts to review}}",
+        "label": "Stock to do",
+        "lowStockUnknown": "Check low stock",
+        "deliveriesDueTheirs": "{count, plural, one {{total} delivery due, for another receiver} other {{total} deliveries due, for another receiver}}",
+        "more": "+{count} more",
+        "moreLabel": "{count, plural, one {{count} more stock job} other {{count} more stock jobs}}"
       },
       "states": {
-        "onHand": "On hand",
-        "onOrder": "On order",
-        "needsRecount": "Needs recount",
-        "heldForBuyer": "Held for buyer",
-        "loadingBranch": "Loading stock for {branch}…",
-        "selectBranch": "Choose a working branch to manage stock.",
-        "noBalances": "No matching items in this branch.",
-        "noActivity": "No stock movements match the current filter."
+        "needsRecount": "Needs recount"
       },
       "lots": {
         "tile": "Expired",
@@ -982,6 +982,9 @@
         "cardReceiver": "They can't be sold. A stock lead will write them off or fix the date. Please keep them off the shelf.",
         "review": "{count, plural, one {Review # lot} other {Review # lots}}",
         "more": "Showing the first 50 lots. The rest appear as these are cleared.",
+        "moreRows": "+{count} more",
+        "showLots": "{count, plural, one {Show # lot} other {Show # lots}}",
+        "showLess": "Show less",
         "tableLabel": "Expired lots",
         "item": "Item",
         "lot": "Lot",
@@ -1011,15 +1014,16 @@
         "writeOff": "{count, plural, one {Write off # lot} other {Write off # lots}} · {units, plural, one {# unit} other {# units}}",
         "nothingWritable": "Nothing here can be written off now.",
         "tickLots": "Tick the lots to write off",
-        "confirmTitle": "{units, plural, one {Write off # unit?} other {Write off # units?}}",
+        "confirmTitle": "Write off {units, plural, one {# unit} other {# units}} from {count, plural, one {# lot} other {# lots}}?",
         "confirmLead": "They leave stock with the reason Expired. Units not found leave as Lost.",
         "confirmTypedWrong": "{code} looks typed wrong. Check the box before you write it off.",
         "undoHint": "Made a mistake? A lead can undo a write-off from Activity.",
         "back": "Back",
-        "confirm": "{units, plural, one {Write off # unit} other {Write off # units}}",
+        "confirm": "Write off {units, plural, one {# unit} other {# units}} from {count, plural, one {# lot} other {# lots}}",
         "saving": "Writing off…",
         "doneTitle": "{count, plural, one {# lot written off} other {# lots written off}} · {units, plural, one {# unit} other {# units}}",
         "skipped": "{units, plural, one {# held or binned unit stayed in stock.} other {# held or binned units stayed in stock.}}",
+        "stays": "Stays in stock",
         "nothingLeft": "Nothing left to check",
         "nothingLeftBody": "Nothing else has expired at {branch}.",
         "emptyTitle": "Nothing has expired",
@@ -1157,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "This lot expires in {count, plural, one {# day} other {# days}}. Check the date on the box. If it's right, you can still receive it.",
           "alreadyExpired": "This lot has already expired. Check the date on the box."
+        },
+        "off": {
+          "action": "Write off",
+          "submit": "{units, plural, one {Write off # unit} other {Write off # units}}",
+          "title": "Write off lot {code}",
+          "free": "{count, plural, one {# free unit} other {# free units}}",
+          "quantity": "Units to write off",
+          "range": "Enter a whole quantity between 1 and {max}.",
+          "heldStay": "Held units and units in bins stay in stock.",
+          "pickReason": "Choose a reason.",
+          "changed": "This lot changed while you were looking.",
+          "failed": "Couldn't confirm the write-off. Try again.",
+          "done": "{units, plural, one {# unit of {code} written off} other {# units of {code} written off}}",
+          "leadCounts": "A stock lead counts and adjusts lots. If a number looks wrong, tell them.",
+          "dateFixed": "Date fixed · {code}"
+        },
+        "find": {
+          "label": "Find a lot by code",
+          "none": "No lot at this branch starts with “{code}”. Check the capital letters.",
+          "more": "More lots match. Type more of the code.",
+          "tooMany": "Too many lots share “{code}” to search them all. Type more of the code, or choose the item below."
         }
       },
       "mode": {
@@ -1179,7 +1204,7 @@
         "offlineSheet": "Connection lost. You can save once you are back online.",
         "ownerOnly": "Only the owner can change the stock mode.",
         "title": "Stock settings",
-        "description": "{branch} · Owner only · changes apply to new payments at once",
+        "description": "{branch} · Owner only",
         "picker": "When stock is short at checkout",
         "current": "current",
         "blockLocked": "Count the whole {branch} to use Block.",
@@ -1196,6 +1221,20 @@
         "changedElsewhere": "Changed to {state} elsewhere. Choose again.",
         "saved": "{branch}: {state} · applies to new payments now",
         "history": "Stock mode history"
+      },
+      "digest": {
+        "title": "Morning stock digest",
+        "help": "Every day at 08:00, stock leads and buyers at {branch} get an email, and the staff LINE a message, about items at or below their reorder point and lots that are expired or expire within 7 days. Nothing is sent on days with nothing to report.",
+        "audience": "Goes to {count, plural, one {# person} other {# people}}",
+        "noAudience": "No stock lead or buyer at {branch} has an email yet",
+        "emailOff": "Email isn't set up on this site, so nobody gets this report by email.",
+        "savedOn": "{branch}: morning stock digest is on",
+        "savedOff": "{branch}: morning stock digest is off",
+        "allSaved": "{branch}: stock settings saved",
+        "partSaved": "{branch}: your other changes are saved, but the morning stock digest isn't. Try again.",
+        "ruleAndDigestUnsaved": "{branch}: {state} is saved. The recount rule and the morning stock digest weren't saved. Try again.",
+        "linkBranchRefused": "That link is for a branch you can't open; showing {branch}.",
+        "dismiss": "Dismiss"
       },
       "goLive": {
         "open": "Set up stock selling",
@@ -1299,6 +1338,7 @@
         },
         "list": {
           "title": "Counts",
+          "about": "About counts",
           "description": "Count the whole branch, a list of items, one bin or one category. Stock changes only when a lead approves.",
           "start": "Start a count",
           "loading": "Loading counts",
@@ -1376,6 +1416,7 @@
           "viewOnly": "You can view this count. Leads and receivers count.",
           "empty": "No items here.",
           "loadMore": "Load more items",
+          "loadFailed": "Couldn't load more items. What you typed is kept.",
           "countedAt": "Counted {time}",
           "preparingTitle": "Preparing the count",
           "preparing": "Listing the items to count: {count} so far. It opens for counting by itself, and you can leave this page.",
@@ -1394,12 +1435,18 @@
           "label": "Count of {name}",
           "less": "One less {name}",
           "more": "One more {name}",
+          "next": "Next",
+          "done": "Done",
+          "loading": "Loading…",
+          "waiting": "Loading the next items…",
+          "notLoaded": "Next items not loaded yet.",
           "whole": "Enter a whole number, 0 or more.",
           "tooLarge": "That number is too large.",
           "invalidCount": "{count, plural, one {# count not saved} other {# counts not saved}}. Fix the number in the box.",
           "short": "Short {count}",
           "over": "Over {count}",
-          "match": "Matches"
+          "match": "Matches",
+          "barcode": "That looks like a barcode."
         },
         "save": {
           "saving": "Saving…",
@@ -1593,14 +1640,14 @@
           "noChanges": "Every counted line matches the system. Approving changes no stock.",
           "loadMore": "Load more lines",
           "salesLink": "See sales during the count",
-          "colRecount": "Recount",
+          "colSelect": "Select",
           "colItem": "Item",
           "colSystem": "System at count",
           "colCounted": "Counted",
           "colDiff": "Diff",
           "colBy": "Counted by",
           "colReason": "Reason",
-          "pick": "Send {name} back for a recount",
+          "select": "Select {name}",
           "lot": "Lot {code}",
           "foundLot": "found lot {code}",
           "overRuleTag": "Over rule",
@@ -1616,8 +1663,17 @@
           "noteLabel": "Note for {name}",
           "saveNote": "Save note",
           "sendBack": "Send {count, plural, one {# line} other {# lines}} back for recount",
-          "untickFirst": "Send the checked lines back first, or untick them.",
+          "untickFirst": "Choose a reason for the selected lines, send them back, or untick them.",
           "reasonsMissing": "Choose a reason for {count, plural, one {# line} other {# lines}} before approving.",
+          "jumpMissing": "{count} without a reason",
+          "bulkMissing": "One reason for {count, plural, one {the line without one} other {all # lines without one}}",
+          "bulkSelected": "One reason for {count, plural, one {# selected line} other {# selected lines}}",
+          "bulkReplaces": "{count, plural, one {# of {total} already has a reason and will change} other {# of {total} already have a reason and will change}}",
+          "bulkAll": "All {count}",
+          "bulkOpen": "Choose a reason",
+          "bulkSaved": "Reason saved for {count, plural, one {# line} other {# lines}}.",
+          "bulkNone": "None of those lines needed a reason.",
+          "bulkRefused": "{count, plural, one {# line changed meanwhile. Check it, then choose its reason.} other {# lines changed meanwhile. Check them, then choose their reasons.}}",
           "waitingRecount": "Approve opens again when the recount comes back.",
           "approve": "Approve and adjust stock",
           "approveSelf": "Approve as self-approved",
@@ -1761,7 +1817,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, one {# count} other {# counts}} waiting for your approval",
-          "approve": "{kind} · sent {time}. Review the differences, then approve it or send lines back.",
+          "approve": "{kind} · sent {time}",
           "review": "Review",
           "recountTitle": "Recount with you",
           "recount": "{kind}: {count, plural, one {# line was} other {# lines were}} sent back for you to count again.",
@@ -1785,6 +1841,766 @@
           "elsewhere": "This count is open in another tab.",
           "useHere": "Use it here"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "FIFO",
+          "average": "Weighted average"
+        },
+        "methodHelp": {
+          "fifo": "First in, first out. Each sale or service uses the cost of the oldest stock on the shelf, so what's left is valued at your latest prices.",
+          "average": "Weighted average. Each delivery is blended into one average cost per item at each branch, so every unit on the shelf has the same cost."
+        },
+        "since": "{method} · since {date}",
+        "sinceValued": "{method} · since {date} · existing stock valued",
+        "locked": "Locked:",
+        "intro": "Valuation gives every unit in stock a cost, so you can see what your stock is worth at each branch and what each sale or service used.",
+        "oneMethod": "The company uses one cost method for every branch and item. Ask your accountant which one your books use.",
+        "startOpen": "Start valuation…",
+        "ownerStarts": "Valuation has not started. The owner starts it.",
+        "start": {
+          "title": "Start valuation",
+          "description": "Choose the company's cost method.",
+          "methodLabel": "Cost method",
+          "fifoOption": "FIFO (suggested)",
+          "fifoSuggested": "Suggested if your company has never reported stock in its accounts. If it has, use the method from those accounts.",
+          "lockTitle": "You can't undo this",
+          "lockBody": "The method locks for the whole company. Changing it later needs Revenue Department approval.",
+          "reasonLabel": "Reason",
+          "reasonPlaceholder": "Pick one or type",
+          "reasons": {
+            "accountant": "Our accountant confirmed the method",
+            "accounts": "Same method as our accounts"
+          },
+          "reasonRequired": "Enter a reason, for example who confirmed the method.",
+          "submit": "Start with {method}",
+          "confirmTitle": "Lock {method} for the whole company?",
+          "confirmBody": "You can't change the cost method in the app after this. Changing it later needs Revenue Department approval.",
+          "confirmLabel": "Lock {method} and start",
+          "started": "Valuation started with {method}. Existing stock is being valued.",
+          "failed": "Could not start valuation. Try again."
+        },
+        "stopped": {
+          "title": "Valuing existing stock has stopped",
+          "body": "It stopped after {count, plural, one {# item} other {# items}}. Items it hasn't reached have no cost yet and are missing from the totals.",
+          "resume": "Resume",
+          "resumed": "Valuing existing stock has resumed.",
+          "failed": "Could not resume. Try again."
+        },
+        "sections": {
+          "label": "Valuation sections",
+          "value": "Value",
+          "margins": "Margins",
+          "losses": "Losses"
+        },
+        "title": "Valuation",
+        "loading": "Loading stock valuation",
+        "noAccess": {
+          "title": "Cost access required",
+          "body": "Stock costs at {branch} are for the owner, buyers and stock leads. Ask an owner if you need them."
+        },
+        "backfill": {
+          "title": "Valuing existing stock",
+          "body": "{count, plural, one {# item} other {# items}} valued so far. Totals fill in as it runs."
+        },
+        "oversized": {
+          "title": "Some items start without a cost",
+          "body": "{count, plural, one {# item} other {# items}} had a history the app couldn't replay, so their stock starts with no cost. Enter their cost under Needs a cost."
+        },
+        "pendingChange": {
+          "title": "Method change approved",
+          "body": "Changes to {method} on {date}."
+        },
+        "scope": {
+          "label": "Branches",
+          "all": "All branches"
+        },
+        "stats": {
+          "value": "Stock value",
+          "valueInfo": "What the units on hand cost, by the company's method.",
+          "items": "Items in stock",
+          "inTransit": "In transit",
+          "needsCost": "Items needing a cost",
+          "needsCostInfo": "Items with units whose cost is estimated or missing.",
+          "belowZero": "Items below zero",
+          "belowZeroInfo": "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
+          "aboutValue": "About stock value",
+          "aboutNeedsCost": "About items needing a cost",
+          "aboutBelowZero": "About items below zero",
+          "valueSoFar": "Stock value so far"
+        },
+        "partial": {
+          "title": "Totals are incomplete",
+          "all": "There are more than {max, number} items across branches, so these totals count the first {max, number}. Choose one branch for its exact total.",
+          "branch": "This branch has more than {max, number} items, so these totals count the first {max, number}."
+        },
+        "views": {
+          "label": "Valuation views",
+          "items": "Items",
+          "needsCost": "Needs a cost"
+        },
+        "items": {
+          "search": "Search items by name or SKU",
+          "searchPlaceholder": "Item or SKU",
+          "filterLabel": "Filter by cost",
+          "filters": {
+            "all": "All items",
+            "belowZero": "Below zero"
+          },
+          "loading": "Loading valued items",
+          "clear": "Clear filters",
+          "loadMoreHint": "No matches on this page. Load more to keep looking.",
+          "noMatch": "No items match.",
+          "none": "No valued stock yet.",
+          "loadMore": "Load more items",
+          "usedUp": "used up",
+          "columns": {
+            "item": "Item",
+            "branch": "Branch",
+            "onHand": "On hand",
+            "unitCost": "Unit cost",
+            "value": "Value",
+            "flags": "Flags"
+          }
+        },
+        "needsCost": {
+          "intro": "Enter what these units cost. Sold units keep their old cost.",
+          "loading": "Loading costs to enter",
+          "moreOnPage": "Nothing to enter on this page. Load more to keep looking.",
+          "allDone": "Every unit in stock has a cost.",
+          "loadMore": "Load more costs",
+          "enter": "Enter cost",
+          "usedUpMissing": "Used up, still in the average · {quantity} came in with no cost",
+          "usedUpEstimated": "Used up, still in the average · {quantity} came in estimated at {cost}",
+          "returnedMissing": "Returned to supplier, still affects the average · {quantity} came in with no cost",
+          "returnedEstimated": "Returned to supplier, still affects the average · {quantity} came in estimated at {cost}",
+          "someReturned": "Some returned to supplier, still affects the average",
+          "seed": "Stock from before valuation",
+          "merge": "Merged at a method change",
+          "sources": {
+            "opening": "Opening stock",
+            "service_use": "Service use",
+            "sale": "Sale",
+            "room_bill": "Room bill",
+            "taken_back": "Taken back",
+            "return": "Customer return",
+            "purchase_receipt": "PO receipt",
+            "direct_receipt": "Direct receipt",
+            "supplier_return": "Supplier return",
+            "transfer_out": "Transfer out",
+            "transfer_in": "Transfer in"
+          },
+          "aboutIntro": "About costs to enter",
+          "introInfo": "Units with an estimated or missing cost. Under weighted average, also estimates already used up or returned that still count in the average."
+        },
+        "sheet": {
+          "title": "Enter cost",
+          "describeUsedUp": "{item} · {quantity}, used up",
+          "describeReturned": "{item} · {quantity}, returned to supplier",
+          "describeInStock": "{item} · {quantity} in stock",
+          "describeInStockReturned": "{item} · {quantity} in stock, some returned to supplier",
+          "inUseMissing": "No cost yet",
+          "inUseEstimated": "Cost in use: {cost} (estimated)",
+          "per": "Price per",
+          "unitOption": "Unit",
+          "priceLabel": "Price per {per} (THB)",
+          "newValue": "New value {value}",
+          "submit": "Save cost",
+          "cancel": "Cancel",
+          "saving": "Saving",
+          "noteReturned": "Units of this receipt went back to the supplier at its estimate, more than it still had in the average, so entering its cost moves the stock's value the other way.",
+          "noteUsedUp": "These units are used up but their estimate is still part of the average, so the stock's value moves by their share.",
+          "noteAveraged": "The stock's value moves by these units' share of the average, not to what its units in stock would be worth.",
+          "noteInStock": "Only units still in stock change value.",
+          "noteLeft": "Units that already left keep the cost they left at, marked {mark}.",
+          "reasons": {
+            "invoice": "Supplier invoice arrived",
+            "price": "Price confirmed by supplier",
+            "opening": "Opening stock cost found"
+          },
+          "priceRequired": "Enter the price.",
+          "reasonRequired": "Enter where the cost comes from.",
+          "priceFormat": "Enter a valid THB amount with up to 2 decimal places.",
+          "priceMax": "Amount cannot exceed {max}.",
+          "failed": "Could not save the cost. Try again.",
+          "alreadyEntered": "This cost was already entered. The list has updated.",
+          "saved": "Cost entered for {quantity} of {item}.",
+          "reasonChips": "Quick reasons",
+          "close": "Close",
+          "submitCost": "Save {cost}",
+          "submitNext": "Save {cost} and next",
+          "submitNextEmpty": "Save and next",
+          "loadingNext": "Loading the next item…",
+          "skipped": "{count, plural, one {Skipped # row: it already had a cost.} other {Skipped # rows: they already had a cost.}}"
+        },
+        "figures": {
+          "incomplete": "Not complete yet",
+          "notFinal": "Not final, some costs are missing or estimated",
+          "loadFailed": "Couldn’t load",
+          "reload": "Reload the page to try again."
+        }
+      },
+      "costQuality": {
+        "missing": "No cost",
+        "estimated": "Estimated",
+        "showNeedsCost": "Show Needs a cost"
+      },
+      "margins": {
+        "period": "Period",
+        "periods": {
+          "thisMonth": "This month",
+          "lastMonth": "Last month",
+          "last3": "Last 3 months",
+          "last12": "Last 12 months"
+        },
+        "aboutReport": "About margins",
+        "toDate": "{date}, through today",
+        "intro": "Checkout product sales, ex-VAT, net of discounts and returns.",
+        "introAll": "Checkout product sales at all branches, ex-VAT, net of discounts and returns.",
+        "loading": "Loading margins",
+        "notStarted": "Margins appear once valuation has started.",
+        "revenue": "Revenue",
+        "revenueInfo": "What the items sold for, excluding VAT, after line and bill discounts, less returns.",
+        "aboutRevenue": "About revenue",
+        "cost": "Cost",
+        "costInfo": "What the units sold cost by the company's method, less units returned to the shelf.",
+        "aboutCost": "About cost",
+        "margin": "Margin",
+        "marginPercent": "Margin %",
+        "item": "Item",
+        "unitsSold": "Units sold",
+        "rowSummary": "{quantity} sold · revenue {revenue} · cost {cost}",
+        "incomplete": {
+          "title": "Some margins aren't final",
+          "body": "{count, plural, one {# item was} other {# items were}} sold at an estimated cost, or with no cost recorded. Costs entered later apply to stock on hand, not to past sales."
+        },
+        "filling": {
+          "title": "Adding past sales",
+          "body": "Margins for earlier sales are being added. Totals fill in as it runs."
+        },
+        "partial": {
+          "title": "Totals are incomplete",
+          "months": "This period has more than {max, number} item totals by month to add up at once, so these totals cover {date} only. Choose a shorter period.",
+          "month": "{date} has more than {max, number} item totals to add up at once, so these totals count only part of it.",
+          "branch": "Choose one branch to total more."
+        },
+        "empty": "No retail sales in this period.",
+        "more": "Showing the {count, number} items with the most revenue. {n, plural, one {# more item is} other {# more items are}} counted in the totals.",
+        "stalled": {
+          "title": "Adding past sales has stopped",
+          "owner": "Margins for earlier sales stopped filling in, so these totals may leave some out. Resume to carry on where it stopped.",
+          "ask": "Margins for earlier sales stopped filling in, so these totals may leave some out. Ask the owner to resume it here.",
+          "resume": "Resume",
+          "resumed": "Adding past sales again.",
+          "failed": "Couldn't resume. Try again."
+        },
+        "pickups": "Range-priced pickups (a deposit first, the price set at pickup) are not included."
+      },
+      "losses": {
+        "month": "Month",
+        "aboutReport": "About losses",
+        "intro": "Write-offs, shortages and adjustments by reason. Net loss = lost − found.",
+        "loading": "Loading losses",
+        "notStarted": "Losses appear once valuation has started.",
+        "lost": "Lost",
+        "lostInfo": "What the units that left stock cost, by the company's method.",
+        "aboutLost": "About lost stock",
+        "found": "Found",
+        "foundInfo": "What the units counted over or added back are worth.",
+        "aboutFound": "About found stock",
+        "net": "Net loss",
+        "netGain": "Net gain",
+        "netColumn": "Net loss (lost − found)",
+        "movements": "Movements",
+        "reason": "Reason",
+        "branch": "Branch",
+        "noReason": "No reason given",
+        "lostInTransit": "Lost in transit",
+        "movementCount": "{count, plural, one {# movement} other {# movements}}",
+        "lostFound": "Lost {lost} · found {found}",
+        "incomplete": {
+          "title": "Some values aren't final",
+          "body": "{count, plural, one {# movement was} other {# movements were}} valued at an estimated cost, or with no cost recorded. A cost entered later for stock that was found updates its value here."
+        },
+        "partial": {
+          "title": "Totals are incomplete",
+          "branch": "{date} has more stock movements than one report can total, so these totals count only part of the month.",
+          "all": "{date} has more stock movements across branches than one report can total, so these totals count only part of the month. Choose one branch for its full total.",
+          "some": "{date} has more stock movements across branches than one report can total, so these totals count {branch} in full and only part of the rest. Choose one branch for its full total."
+        },
+        "empty": "No stock was lost or found in {date}.",
+        "reconcile": "Each row matches Activity filtered by the same branch, month, type and reason.",
+        "kinds": {
+          "write_off": "Write-off",
+          "adjust": "Adjustment",
+          "count": "Stock count",
+          "lot_adjustment": "Lot adjustment",
+          "transfer_short": "Transfer shortage",
+          "correction": "Correction"
+        },
+        "reasons": {
+          "damaged": "Damaged",
+          "expired": "Expired",
+          "lost": "Lost",
+          "found": "Found",
+          "other": "Other",
+          "unrecorded_use": "Used, not recorded",
+          "entry_error": "Entry error",
+          "verified_count": "Verified count",
+          "count_variance": "Count variance",
+          "verified_lot_count": "Verified lot count",
+          "correction": "Correction",
+          "opening_stock": "Opening stock"
+        }
+      },
+      "compare": {
+        "tab": "All branches",
+        "gridLabel": "Stock at every branch you can read",
+        "filtersLabel": "All branches filters",
+        "filters": {
+          "all": "All items",
+          "low": "Low or out",
+          "out": "Out of stock"
+        },
+        "reorderNote": "Lists items with a reorder point, as Balances does.",
+        "searchLabel": "Search all branches by name or SKU",
+        "searchPlaceholder": "Search item name or SKU…",
+        "itemHeading": "Item & SKU",
+        "incoming": "+{count} incoming",
+        "incomingMore": "+{count}+ incoming",
+        "status": {
+          "negative": "Negative",
+          "out": "Out",
+          "low": "Low",
+          "recount": "Needs recount"
+        },
+        "cellLabel": "{product} at {branch}: {onHand} on hand, {incoming} incoming. Open item.",
+        "loading": "Loading all branches",
+        "empty": "No active items to compare.",
+        "emptySearch": "No active items match “{search}”.",
+        "emptyLow": "No items are at or below their reorder point at your branches.",
+        "emptyOut": "No items with a reorder point are out of stock at your branches.",
+        "emptyMore": "Nothing yet among the items checked so far.",
+        "clearSearch": "Clear search",
+        "keepLooking": "Keep looking",
+        "loadMore": "Load more items",
+        "capped": "Showing {count} branches in name order. Other branches you can read are not shown.",
+        "transitMore": "Some branches have many transfers in transit, so their incoming units may be higher than shown.",
+        "unavailable": "All branches shows only when you have a stock role at two or more branches.",
+        "backToCatalog": "Back to catalog",
+        "sheet": {
+          "at": "At {branch}",
+          "onHand": "On hand",
+          "onOrder": "On open orders",
+          "inTransit": "In transit here",
+          "reorderPoint": "Reorder point",
+          "incomingTotal": "{count} incoming here: open orders plus transfers on the way.",
+          "incomingTotalMore": "{count} incoming here, or more: some transfers on the way are not counted.",
+          "openInBalances": "Open in {branch} Balances",
+          "transferTitle": "Request a transfer",
+          "transferHelp": "Start a draft transfer into {branch} from a branch with spare stock. Nothing moves until it is sent.",
+          "transferFrom": "From {origin} · {spare} spare",
+          "noSpare": "No branch you can send from has stock above its reorder point."
+        }
+      },
+      "words": {
+        "unit": "{count, plural, one {unit} other {units}}",
+        "per": "{price} per {unit}"
+      },
+      "purchasing": {
+        "items": "{count, plural, one {# item} other {# items}}",
+        "actions": "Actions",
+        "dueFilter": "Deliveries due",
+        "opening": "Opening your work",
+        "receive": {
+          "action": "Receive",
+          "actionFor": "Receive {reference}",
+          "lead": "Accepted units go into stock. The rest stays due or is held.",
+          "loading": "Loading the order",
+          "filledIn": "Filled in with what is still due. Count the goods and change what differs.",
+          "clear": "Clear all",
+          "submit": "Receive {quantity}",
+          "submitNone": "Post receipt",
+          "held": "{count, plural, one {# unit held for the buyer} other {# units held for the buyer}}",
+          "busy": "Stock was busy with another update. Your entries are kept. Try again: it never posts twice.",
+          "sendSame": "Send the same delivery again",
+          "sendSameQuantity": "Send the same delivery again: {quantity}",
+          "severalUnanswered": "More than one delivery may have posted. Check Activity before posting again.",
+          "selfReceipt": "You issued this order, so another receiver must post it.",
+          "done": "{quantity} received on {reference}.",
+          "doneNone": "Receipt posted on {reference}. Nothing went into stock."
+        },
+        "request": {
+          "submit": "Submit request",
+          "saveDraft": "Save draft",
+          "submitted": "Request submitted for approval."
+        },
+        "approve": {
+          "action": "Approve",
+          "actionFor": "Approve {reference}",
+          "askedBy": "Requested by {name}.",
+          "askedByFor": "Requested by {name}, needed by {date}.",
+          "someoneElse": "Someone else must approve your request.",
+          "done": "{reference} approved.",
+          "gone": "{reference} no longer waits for approval."
+        },
+        "order": {
+          "create": "Create order",
+          "createFor": "Create order from {reference}",
+          "nothingLeft": "{reference} has nothing left to order.",
+          "lead": "Counts as On order once issued.",
+          "issue": "Issue order",
+          "sendForApproval": "Send for approval",
+          "saveDraft": "Save draft",
+          "lastSupplier": "The last supplier of these items.",
+          "severalSuppliers": "These items last came from {suppliers}. Choose one.",
+          "lastPrice": "Last price {price}",
+          "lastPriceFrom": "Last price {price} from {supplier}",
+          "priceNeeded": "Enter a price or tick Price to be confirmed.",
+          "overLimit": "Above this branch’s direct order limit of {limit}. A different approver must approve the order before it is issued.",
+          "unpricedLimit": "Orders above {limit} need a different approver here, and this one has a line without a price.",
+          "savedTitle": "Draft {reference} saved",
+          "savedBody": "It isn’t issued yet. Trying again uses this draft, so there is never a second order.",
+          "openDraft": "Open draft",
+          "savedNotIssued": "The draft is saved but not issued: {reason}",
+          "issued": "Order issued. You can now print or share it with the supplier.",
+          "sentForApproval": "Order sent to a different approver. It isn’t issued yet.",
+          "amendLead": "Edit due qty, cost, date, or add lines (new revision).",
+          "value": "Received at receipt cost, open units at today’s price.",
+          "valueMore": "A correction takes off value at its receipt’s cost. A supplier return leaves the received value as it is.",
+          "valueAbout": "About the order value",
+          "priceTbc": "Price to be confirmed"
+        },
+        "receipt": {
+          "correctOrReturn": "Correct qty: posting error (reopens due). Return: sent back."
+        },
+        "held": {
+          "accept": "Accept",
+          "acceptFor": "Accept {item}",
+          "acceptTitle": "Accept held goods",
+          "submit": "Accept {quantity}",
+          "submitNone": "Accept",
+          "extra": "Accept extra",
+          "extraFor": "Accept extra {item}",
+          "extraTitle": "Accept extra units",
+          "extraLead": "{item} · {quantity} held beyond the order",
+          "loading": "Checking the order",
+          "gone": "These held goods were already settled.",
+          "more": "More for {item}",
+          "amendNote": "Raises {reference} ({supplier}) by these units in a new revision, then puts them into stock.",
+          "orderNote": "Creates and issues a linked order for these units, then puts them into stock.",
+          "addAndAccept": "Add to order and accept {quantity}",
+          "createAndAccept": "Create order and accept {quantity}",
+          "units": "Units to accept (max {max})",
+          "orderPrice": "At the order’s price: {price}",
+          "noOrderPrice": "The order has no price for this item yet. You can add it to the order later.",
+          "amendOverLimit": "This takes the order above the direct order limit of {limit}. A different approver must amend it, so nothing is accepted here.",
+          "amendUnpriced": "Orders above {limit} need a different approver here, and this one has a line without a price. Nothing is accepted here.",
+          "orderOverLimit": "Above the direct order limit of {limit}. The order goes to a different approver and the units stay held.",
+          "changed": "The order changed while this was open. Check it, then try again.",
+          "supplierNeeded": "Choose who supplied these goods.",
+          "receiverNeeded": "A receiver has to accept these units. Create a linked order for them.",
+          "createLinked": "Create linked order",
+          "done": "{quantity} accepted into stock on {reference}.",
+          "sentForApproval": "{reference} was sent for approval. The units stay held until it is approved.",
+          "openOrder": "Open {reference}"
+        }
+      },
+      "activity": {
+        "correct": "Correct",
+        "correctRow": "Correct {item}",
+        "putBack": "Put back {count, number}",
+        "takeOut": "Take out {count, number}",
+        "takeOutBelowZero": "Take out {count, number}, go below zero",
+        "belowZeroConfirm": "I counted the shelf. Post below zero and recount later.",
+        "correctedMeanwhile": "This movement was corrected in full while the form was open. Check its corrections before posting anything else.",
+        "staffPlaceholder": "Part of a name or email",
+        "looking": "Looking through older movements",
+        "notYet": "No matches in the newest movements yet.",
+        "keepLooking": "Keep looking",
+        "reportsIntro": "Flagged movements awaiting lead review.",
+        "openTransfer": "Open transfer",
+        "openLots": "Open lots",
+        "elsewhere": {
+          "count": "To fix a count, recount the item.",
+          "receipt": "Correct this on its supplier receipt.",
+          "transfer": "A sent transfer can’t be corrected. If it’s still on the way, receive it or close it short first. Then count or adjust the item here, or send the units back with a new transfer.",
+          "transferShort": "A transfer shortage can’t be reversed. If the units turn up, count or adjust the item here.",
+          "takenBack": "This was taken back from a handover. If the stock is wrong, count or adjust the item here.",
+          "appointment": "Correct this on its appointment.",
+          "sale": "Correct this with a return on its sales receipt.",
+          "lots": "Correct this from the item’s lots.",
+          "correction": "This is a correction. To change stock again, adjust or count the item in Balances.",
+          "corrected": "Already corrected in full."
+        }
+      },
+      "products": {
+        "more": "More",
+        "moreHint": "category, VAT, units, price range, variants",
+        "variantsHint": "Archive old variants to keep their history.",
+        "archiveBody": "Hides from new orders; open orders stay receivable.",
+        "archiveHeld": "Some units are held for customers.",
+        "archiveElsewhere": "It may still have stock or open orders at another branch, or be on its way between branches.",
+        "archiveDeliveryHeld": "A delivery of it is held for a decision at a branch.",
+        "archiveRequested": "A purchase request for it is still a draft, waiting for approval or not ordered yet.",
+        "archiveUnissued": "An order not yet issued, or a transfer not yet sent, includes it.",
+        "archiveCounting": "A stock count that is still open includes it.",
+        "archiveUnchecked": "There’s too much history to check, so we’re asking first.",
+        "history": {
+          "stockUnit": "Stock unit",
+          "purchasePack": "Purchase pack",
+          "rangedPrice": "Price range",
+          "termsChanged": "terms changed",
+          "barcode": "Barcode"
+        }
+      },
+      "transfers": {
+        "receive": "Receive",
+        "receiveAll": "Receive all {units}",
+        "receiveSome": "Receive {units}",
+        "receiveLeave": "Receive {units}, leave {count} open",
+        "receiveClose": "Receive {units}, close {count} short",
+        "range": "Enter a whole quantity between 0 and {max}.",
+        "missing": "{count, plural, one {What happened to the # missing unit?} other {What happened to the # missing units?}}",
+        "staysOpen": "{count, plural, one {# unit stays open. A stock lead can close it.} other {# units stay open. A stock lead can close them.}}",
+        "pickCause": "Choose what happened to the missing units.",
+        "cause": {
+          "open": "Still on the way",
+          "lost": "Lost",
+          "damaged": "Damaged",
+          "sentShort": "Sent short"
+        },
+        "shortage": {
+          "lost": "Lost in transit",
+          "damaged": "Damaged in transit",
+          "sentShort": "Sent short"
+        },
+        "confirmReceive": "{units, plural, one {Receive # unit?} other {Receive # units?}}",
+        "confirmShort": "Receive {units} and close {count} short?",
+        "closesNote": "The missing units are recorded as a loss and the transfer closes.",
+        "received": "{units, plural, one {# unit received} other {# units received}}",
+        "receivedShort": "Received {units}, closed {count} short",
+        "createSend": "Create & send",
+        "saveDraft": "Save draft",
+        "buyerSends": "A buyer sends it. Nothing leaves stock until then.",
+        "confirmSend": "{units, plural, one {Send # unit to {branch}?} other {Send # units to {branch}?}}",
+        "sendUnits": "{units, plural, one {Send # unit} other {Send # units}}",
+        "sent": "{units, plural, one {# unit sent to {branch}} other {# units sent to {branch}}}",
+        "notSent": "Draft saved, not sent. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# item} other {# items}} · {units, plural, one {# unit} other {# units}}. Stock leaves {origin} now.",
+        "sendUnknown": "Couldn't confirm the transfer was sent. Try again: it can't be sent twice.",
+        "archivedItem": "That item is archived, so it wasn’t added. Choose another item."
+      },
+      "balances": {
+        "row": {
+          "count": "Count",
+          "writeOff": "Write off",
+          "openLots": "Open lots",
+          "viewLots": "View lots",
+          "movements": "{quantity} on hand. Show the last movements",
+          "transfer": "Transfer",
+          "setReorder": "Set reorder point",
+          "reorder": "Reorder point · {quantity}",
+          "addBack": "Add stock back",
+          "receive": "Receive delivery",
+          "request": "Request more",
+          "activity": "Activity",
+          "order": "Create order",
+          "bins": "Bins"
+        },
+        "movements": {
+          "title": "On hand · {quantity}",
+          "loading": "Loading the last movements",
+          "empty": "No movements yet.",
+          "all": "All activity"
+        },
+        "reorder": {
+          "title": "Reorder point",
+          "label": "Low stock lists this item at or below",
+          "hint": "Leave it empty for no reorder point.",
+          "set": "Set reorder point",
+          "save": "Save {quantity}",
+          "clear": "Clear reorder point",
+          "saving": "Saving",
+          "cancel": "Cancel",
+          "failed": "Couldn't save the reorder point. Try again.",
+          "stale": "Someone changed the reorder point",
+          "staleNone": "It is now empty.",
+          "staleNow": "It is now {quantity}.",
+          "review": "Use the new one"
+        },
+        "count": {
+          "title": "Count stock · {branch}",
+          "hint": "Type what's on the shelf.",
+          "blind": "Blind count",
+          "post": "Post count",
+          "set": "Set {before} → {after}",
+          "confirm": "Confirm {quantity}",
+          "postMany": "Post {count} counts · {changed} differ",
+          "confirmMany": "Confirm {count} counts",
+          "progress": "{entered} of {total} counted · {changed} differ",
+          "lots": "Count these by lot:",
+          "lotsLead": "A stock lead counts these by lot:",
+          "checking": "Checking open counts…",
+          "inRound": "In the open count “{scope}”: count them there",
+          "openRound": "Open that count",
+          "unchecked": "Couldn't check open counts, so stock numbers are hidden.",
+          "stale": "Stock changed while you counted. Use the new balance above, then post.",
+          "failed": "Couldn't post the count. Check the numbers and try again.",
+          "reason": "Why is it different?",
+          "reasonChips": "Quick reasons",
+          "reasonPlaceholder": "Pick one or type",
+          "reasonNeeded": "Say why the count is different.",
+          "postCounts": "{count, plural, one {Post # count} other {Post # counts}}",
+          "progressHidden": "{entered} of {total} counted",
+          "blank": "{count} not counted",
+          "blankFlagged": "{count} not counted stay flagged",
+          "differ": "{changed} differ",
+          "moreWaiting": "{count, plural, one {More items are waiting after this one.} other {More items are waiting after these #.}}",
+          "checkFirst": "Check the difference, then post.",
+          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice.",
+          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again."
+        },
+        "adjust": {
+          "writeOffTitle": "Write off · {branch}",
+          "addTitle": "Add stock back · {branch}",
+          "writeOff": "Write off",
+          "add": "Add back",
+          "writeOffUnits": "Write off {quantity}",
+          "addUnits": "Add back {quantity}",
+          "units": "Units",
+          "unitsNeeded": "Enter how many units.",
+          "exceeds": "Only {quantity} on hand.",
+          "reason": "Reason",
+          "reasons": {
+            "damaged": "Damaged",
+            "expired": "Expired",
+            "lost": "Lost",
+            "other": "Other",
+            "found": "Found"
+          },
+          "reasonNeeded": "Choose a reason.",
+          "note": "Note (optional)",
+          "noteRequired": "What happened?",
+          "noteNeeded": "Say what happened.",
+          "staleTitle": "Stock changed just now",
+          "staleText": "On hand went from {before} to {after}.",
+          "staleReview": "Use the new balance",
+          "staleFirst": "Stock changed. Use the new balance above first.",
+          "lots": "This item is kept by lot. Change the lot instead:",
+          "failed": "Couldn't confirm it saved. Try again.",
+          "unanswered": "No answer came back, so it may have posted. Tap again: it won't post twice.",
+          "inDoubt": "The last try got no answer, so it may have posted. Check the last movements before posting again.",
+          "severalInDoubt": "More than one try may have gone through. Check what was saved before trying again."
+        },
+        "opening": {
+          "record": "Record opening stock",
+          "recordUnits": "Record {quantity} as opening stock",
+          "recordItems": "{count, plural, one {Record opening stock for # item} other {Record opening stock for # items}}",
+          "once": "Opening stock is recorded only once. Use Count instead."
+        },
+        "view": {
+          "receiverOnly": "Only receivers can do that here.",
+          "leadOnly": "Only a stock lead can write off here.",
+          "expiredLead": "Only a stock lead can review expired lots here.",
+          "lotLead": "{item} is kept by lot. A stock lead does this lot by lot.",
+          "nothingToWriteOff": "{item} has nothing on hand to write off.",
+          "wroteOff": "Wrote off {quantity}: {item} · {before} → {after}",
+          "addedBack": "Added back {quantity}: {item} · {before} → {after}",
+          "set": "{item} set {before} → {after}",
+          "confirmed": "{item} confirmed at {quantity}",
+          "counted": "{count, plural, one {# item counted} other {# items counted}}",
+          "countAll": "{count, plural, one {Count # item} other {Count all #}}",
+          "countThese": "{count, plural, one {Count this item} other {Count these #}}",
+          "whoCounts": "Receivers post these counts",
+          "whoCountsLead": "You can start a stock count for these items instead.",
+          "whoCountsAsk": "Ask a receiver at this branch to count them.",
+          "openCounts": "Open Counts",
+          "lotsLead": "A stock lead counts lot-tracked items",
+          "lotsLeadHint": "You can see each item's lots here:",
+          "viewLots": "View lots",
+          "requestAll": "{count, plural, one {Request # item} other {Request all #}}",
+          "requestThese": "{count, plural, one {Request this item} other {Request these #}}",
+          "requestMore": "{count, plural, one {This requests the # item loaded so far. More may be low.} other {This requests the # items loaded so far. More may be low.}}",
+          "covered": "{count, plural, one {# item is left out: open orders already cover it.} other {# items are left out: open orders already cover them.}}",
+          "requested": "Request saved",
+          "openRequest": "Open request",
+          "looking": "Still looking…",
+          "keepLooking": "Keep looking",
+          "noneYet": "Nothing low among the items checked so far.",
+          "reorderSet": "Reorder point for {item} set to {quantity}",
+          "reorderCleared": "Reorder point for {item} cleared",
+          "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
+          "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}"
+        }
+      },
+      "scan": {
+        "button": "Scan a barcode",
+        "camera": {
+          "title": "Scan a barcode",
+          "description": "Hold the barcode inside the frame.",
+          "view": "Camera picture",
+          "starting": "Starting the camera…",
+          "scanning": "Looking for a barcode…",
+          "cancel": "Cancel",
+          "tryAgain": "Try again",
+          "denied": "Camera access was refused. Allow it in the browser’s settings, or type the code.",
+          "noCamera": "No camera was found. Type the code instead.",
+          "insecure": "The camera only works on a secure (https) page.",
+          "inUse": "Another app is using the camera.",
+          "failed": "The camera didn’t start. Type the code instead."
+        },
+        "add": {
+          "title": "Add this barcode to an item",
+          "pick": "Choose the item that has the barcode {code}.",
+          "loading": "Loading…",
+          "failed": "The barcode wasn’t saved. Try again.",
+          "has": "{item} has the barcode {code} now.",
+          "duplicate": "That barcode is already on {item}.",
+          "cancel": "Cancel",
+          "replace": "Replace {before} with {after}",
+          "confirm": "Add {code}"
+        },
+        "noMatch": "No item has the code {code}.",
+        "addAction": "Add this barcode to an item",
+        "pickOne": "{count, plural, one {# item uses} other {# items use}} this code. Pick one.",
+        "notOnOrder": "{item} isn’t on this order.",
+        "chooseOrder": "{item} is on more than one open order. Choose the order first.",
+        "noOpenOrder": "{item} isn’t on an open order.",
+        "full": "This delivery has no room for another line.",
+        "closeFirst": "Close this window before scanning.",
+        "findLabel": "Scan or type a barcode or SKU",
+        "findPlaceholder": "Barcode or SKU",
+        "lookupFailed": "The code couldn’t be looked up. Try again.",
+        "label": "Barcode",
+        "hint": "Type it, or scan it from the packet.",
+        "checkDigit": "The last digit doesn’t fit this barcode. Check the number. You can still save it.",
+        "looksLikeBarcode": "That looks like a barcode.",
+        "found": "Found {item}.",
+        "doubt": "No item has this code. Check {box}: it now says {number}.",
+        "putBack": "Put back {number}",
+        "clearBox": "Clear it",
+        "intoText": "Scanned into {field}.",
+        "findInstead": "Find the item instead",
+        "takeOut": "Take it out"
+      },
+      "search": {
+        "heading": "Stock",
+        "onHand": "{count} on hand",
+        "onOrder": "{count} on order",
+        "failed": "Stock search didn’t load."
+      },
+      "recount": {
+        "loading": "Loading count…",
+        "failed": "The count didn’t load. Try again."
+      },
+      "sheet": {
+        "loading": "Opening…",
+        "failedTitle": "This didn't open",
+        "failed": "The connection may have dropped. Check it and try again.",
+        "retry": "Try again",
+        "reload": "Reload page"
       }
     },
     "calendar": {
@@ -1858,6 +2674,622 @@
       "chooseAmount": "Choose an amount first",
       "voidPlain": "Void {amount}",
       "refundPlain": "Hold to refund"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "Ask AI is for owners",
+        "ownersOnlyBody": "Ask an owner to run these jobs.",
+        "subtitle": "Every change shows a card first, and you can undo it.",
+        "ownerOnly": "Owner only",
+        "tasks": "Tasks",
+        "panes": "Ask AI sections",
+        "pane": {
+          "cards": "Cards",
+          "recent": "Recent changes",
+          "chat": "Chat"
+        },
+        "cardsLabel": "Change cards",
+        "loading": "Loading…",
+        "fromMenu": "From the Tasks menu (no AI)",
+        "empty": {
+          "title": "What do you need done?",
+          "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
+          "cta": "Open Tasks"
+        },
+        "dismiss": "Dismiss"
+      },
+      "tasks": {
+        "title": "Tasks",
+        "subtitle": "Rare jobs for your role. Picking one makes the same card, without the AI.",
+        "loading": "Loading tasks…",
+        "none": "No tasks are available for your role.",
+        "back": "Back",
+        "prepare": "Prepare card",
+        "editing": "Edit · {title}",
+        "tagCan": "Undo has limits",
+        "tagOwner": "Owner"
+      },
+      "taskInfo": {
+        "unknown": {
+          "title": "Task",
+          "description": "A task this page does not know yet.",
+          "domain": "Ask AI"
+        },
+        "resume_waiting_email": {
+          "title": "Resume waiting email",
+          "description": "After maintenance, restart inbound emails that are waiting.",
+          "domain": "Inbox"
+        },
+        "create_coupon": {
+          "title": "Create a coupon",
+          "description": "A code guests type at booking, with a % or ฿ discount. It goes live when you confirm.",
+          "domain": "Marketing"
+        },
+        "change_coupon": {
+          "title": "Change a coupon",
+          "description": "Pause, resume, extend or end a coupon today.",
+          "domain": "Marketing"
+        },
+        "record_ad_spend": {
+          "title": "Record ad spend",
+          "description": "What a campaign’s ads cost, so its results show the cost per booking.",
+          "domain": "Marketing"
+        },
+        "make_tracking_link": {
+          "title": "Make a tracking link",
+          "description": "A short link for a campaign that opens the booking page, a villa or the spa menu.",
+          "domain": "Marketing"
+        },
+        "clear_duplicate_sku": {
+          "title": "Clear a duplicate SKU",
+          "description": "When variants share a SKU, keep it on one and clear it from the others.",
+          "domain": "Stock"
+        },
+        "change_cost_method": {
+          "title": "Change the stock cost method",
+          "description": "After Revenue Department approval, move to FIFO or weighted average from the 1st of a coming month.",
+          "domain": "Stock"
+        },
+        "request_stock": {
+          "title": "Request stock",
+          "description": "One item, sent for approval. It orders nothing.",
+          "domain": "Stock"
+        },
+        "set_reorder_point": {
+          "title": "Set a reorder point",
+          "description": "At or below it, the item shows as low on stock.",
+          "domain": "Stock"
+        },
+        "draft_transfer": {
+          "title": "Draft a transfer",
+          "description": "A draft only. Stock moves when someone sends it.",
+          "domain": "Stock"
+        },
+        "teach_answer": {
+          "title": "Teach an answer",
+          "description": "Save a fact so guest chat can answer it.",
+          "domain": "Guest chat"
+        },
+        "block_villa_dates": {
+          "title": "Block villa dates",
+          "description": "Keep a villa from being booked on some nights.",
+          "domain": "Villas"
+        },
+        "record_time_off": {
+          "title": "Record time off",
+          "description": "Leave or a few hours away, so the person isn’t booked then.",
+          "domain": "Team"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "This restarts inbound emails that are waiting after maintenance. The next card shows how many are waiting, and it only runs if inbound email is on and maintenance is off."
+        },
+        "marketing": {
+          "optional": "{label} (optional)",
+          "loading": "Loading…",
+          "chooseCampaign": "Choose a campaign",
+          "noCampaign": "No campaign",
+          "noCampaigns": "No campaigns yet. Create one on the Campaigns page first."
+        },
+        "createCoupon": {
+          "codeHint": "3 to 32 letters, numbers or hyphens. Guests type it at booking.",
+          "unit": "Discount in percent or baht",
+          "readsAsBaht": "Over 100 with % reads as {amount}, as in the coupon builder.",
+          "lastDayHint": "Leave it empty for no end."
+        },
+        "changeCoupon": {
+          "search": "Find a coupon",
+          "searchPlaceholder": "Code or campaign, e.g. SONGKRAN",
+          "none": "No coupon matches.",
+          "action": "Change {code}",
+          "pause": "Pause",
+          "resume": "Resume",
+          "extend": "Extend {days} days",
+          "endToday": "End today",
+          "stayEnded": "Its stay dates ended, so Extend is off.",
+          "noActions": "Nothing to change on this coupon here. Open it on the Coupons page.",
+          "summary": "{value} · last booking day {date}"
+        },
+        "adSpend": {
+          "amount": "Amount (฿)",
+          "dates": "Dates",
+          "ranges": {
+            "yesterday": "Yesterday",
+            "last7": "Last 7 days",
+            "lastWeek": "Last week",
+            "thisMonth": "This month",
+            "custom": "Custom"
+          },
+          "notePlaceholder": "e.g. Meta ads"
+        },
+        "trackingLink": {
+          "namePlaceholder": "e.g. Instagram bio · Songkran",
+          "shortLink": "Short link: {value} (the card shows the final one)",
+          "shortLinkLater": "The short link is made from the name.",
+          "chooseVilla": "Choose a villa",
+          "villaDraft": "{name} (not on the website)",
+          "villaHidden": "This villa isn’t on the website yet, so the link is saved as a draft.",
+          "noCoupon": "No coupon"
+        },
+        "duplicateSku": {
+          "searchLabel": "SKU or product name",
+          "searchPlaceholder": "e.g. ROB-019",
+          "searchHint": "Shows the variants that share a SKU.",
+          "searching": "Searching…",
+          "none": "No duplicate SKU found.",
+          "pickKeep": "Which variant keeps the SKU?",
+          "shared": "{count} variants share {code}",
+          "sharedMany": "More than {count} variants share {code}",
+          "keeps": "Keeps the SKU",
+          "clears": "Will be cleared",
+          "archived": "Archived",
+          "archivedCannotKeep": "An archived variant can't keep the SKU.",
+          "more": "More variants share this SKU. One card clears it from up to {max}; prepare another card for the rest."
+        },
+        "costMethod": {
+          "intro": "Use this only after the Revenue Department has approved the change. From the start date every item in stock is valued by the new method. You can undo it until then; once it starts, it stays.",
+          "method": "New method",
+          "start": "Starts on",
+          "startHint": "The 1st of a month that has not started yet, in resort time.",
+          "approvalRef": "Approval reference",
+          "approvalRefHint": "As written on the Revenue Department's approval. You type it again to confirm.",
+          "reason": "Reason",
+          "reasonPlaceholder": "e.g. Approved to move to weighted average",
+          "choose": "Choose…"
+        },
+        "stock": {
+          "chooseBranch": "Choose a branch",
+          "needs": {
+            "requester": "You need the stock requester role at this branch.",
+            "lead": "You need the stock lead role at this branch."
+          },
+          "searchPlaceholder": "Name or SKU",
+          "pick": "Pick the item",
+          "none": "No item matches.",
+          "change": "Change",
+          "onHand": "{count} on hand"
+        },
+        "teachAnswer": {
+          "intro": "Guest chat answers from this at once. Write only what is true.",
+          "titlePlaceholder": "e.g. Pool heating",
+          "termsHint": "Words a guest would ask with, in English.",
+          "noQuestion": "No question"
+        },
+        "blockDates": {
+          "chooseVilla": "Choose a villa",
+          "lastHint": "The villa is free for check-in the next day. The same day as the first for one night.",
+          "reasonPlaceholder": "e.g. Owner stay"
+        },
+        "timeOff": {
+          "chooseStaff": "Choose a person",
+          "startTime": "Starts at",
+          "endTime": "Ends at",
+          "timesHint": "Leave both times empty for whole days.",
+          "reasonPlaceholder": "e.g. Annual leave"
+        }
+      },
+      "ops": {
+        "create": "Create",
+        "update": "Update",
+        "delete": "Delete",
+        "run": "Run"
+      },
+      "rows": {
+        "unknown": "Detail",
+        "inboundEmail": "Inbound email",
+        "waitingEmails": "Waiting emails",
+        "maintenance": "Maintenance",
+        "resumedEmails": "Emails resumed",
+        "couponCode": "Coupon code",
+        "discount": "Discount",
+        "appliesTo": "Applies to",
+        "couponEnds": "Last booking day",
+        "campaign": "Campaign",
+        "couponStatus": "Coupon status",
+        "couponUsed": "Bookings with it",
+        "adSpend": "Ad spend",
+        "spendFrom": "From",
+        "spendTo": "To",
+        "spendNote": "Note",
+        "spendEntry": "Spend entry",
+        "linkName": "Link name",
+        "shortLink": "Short link",
+        "linkOpens": "Opens",
+        "villaPage": "Which villa",
+        "linkCoupon": "Suggested coupon",
+        "linkStatus": "Link status",
+        "whyDraft": "Why a draft",
+        "campaignStatus": "Campaign status",
+        "reason": "Reason",
+        "skuKeptBy": "Keeps the SKU",
+        "variant": "Variant",
+        "sku": "SKU",
+        "skusCleared": "SKUs cleared",
+        "skusRestored": "SKUs put back",
+        "costMethod": "Cost method",
+        "startsOn": "Starts on",
+        "approvalRef": "Approval reference",
+        "costChange": "Method change",
+        "cancelsChangeTo": "Cancels the change to",
+        "plannedStart": "Was to start on",
+        "staysOn": "Stays on",
+        "stockBranch": "Branch",
+        "stockItem": "Item",
+        "requestedUnits": "Units",
+        "needBy": "Needed by",
+        "requestNote": "Note",
+        "requestGoes": "Goes to",
+        "stockRequest": "Request",
+        "requestState": "Request status",
+        "reorderPoint": "Reorder point",
+        "transferFrom": "From branch",
+        "transferTo": "To branch",
+        "transferUnits": "Units",
+        "transferState": "Transfer status",
+        "transferDraft": "Transfer",
+        "factTitle": "Title",
+        "factAnswer": "Answer",
+        "factSearchTerms": "English search words",
+        "villaScope": "Villa",
+        "resolvesQuestion": "Answers the question",
+        "factStatus": "Fact status",
+        "questionState": "Question",
+        "blockVilla": "Villa",
+        "firstNight": "First night blocked",
+        "lastNight": "Last night blocked",
+        "openAgain": "Open again for check-in",
+        "nightsBlocked": "Nights",
+        "blockState": "Date block",
+        "staffMember": "Staff member",
+        "firstDay": "First day off",
+        "lastDay": "Last day off",
+        "hours": "Hours",
+        "appointmentsInWay": "Booked appointments in the way",
+        "timeOffState": "Time off"
+      },
+      "values": {
+        "none": "none",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Weighted average"
+        },
+        "state": {
+          "on": "On",
+          "off": "Off"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "Running",
+            "off": "Not running"
+          },
+          "costChange": {
+            "on": "Waiting to start",
+            "off": "Cancelled"
+          }
+        },
+        "choice": {
+          "stays": "Villa stays",
+          "spa": "Spa treatments",
+          "both": "Stays and spa",
+          "noEnd": "No end",
+          "none": "None",
+          "draft": "Draft",
+          "active": "Live",
+          "paused": "Paused",
+          "archived": "Archived",
+          "recorded": "Recorded",
+          "deleted": "Deleted",
+          "bookingPage": "Booking page",
+          "villaPage": "A villa page",
+          "spaMenu": "Spa menu",
+          "noPublishRight": "Your Marketing access saves drafts only",
+          "villaHidden": "The villa isn’t on the website yet",
+          "ended": "Ended",
+          "noOtherApprover": "No other approver yet",
+          "forApproval": "A stock approver",
+          "awaitingApproval": "Waiting for approval",
+          "draftNotSent": "Draft, not sent",
+          "cancelled": "Cancelled",
+          "allVillas": "All villas",
+          "approved": "Answering guests",
+          "answered": "Answered",
+          "reopened": "Open again",
+          "blocked": "Blocked",
+          "removed": "Removed",
+          "allDay": "All day"
+        }
+      },
+      "badges": {
+        "high": "High impact",
+        "expires": "Expires in {minutes} min",
+        "working": "Working…",
+        "done": "Done",
+        "undone": "Undone",
+        "putBack": "Put back",
+        "redone": "Redone",
+        "cancelled": "Cancelled",
+        "expired": "Expired",
+        "replaced": "Replaced",
+        "changed": "Changed",
+        "failed": "Failed"
+      },
+      "card": {
+        "rows": {
+          "from": "From",
+          "to": "To",
+          "copy": "Copy {value}",
+          "copied": "Link copied",
+          "copyFailed": "Couldn’t copy. Select the link and copy it by hand."
+        },
+        "runsAsYou": "Runs as you (Owner)",
+        "runsAsOther": "Runs as {name} (Owner)",
+        "titles": {
+          "undo": "Undo · {title}",
+          "undoDone": "Undone · {title}",
+          "redo": "Redo · {title}",
+          "redoDone": "Redone · {title}"
+        },
+        "typedLabel": "Type to confirm: {field}",
+        "typedMatches": "Matches. Confirm is on.",
+        "cancelReasonLabel": "Reason (optional)",
+        "cancelReasonPlaceholder": "e.g. wrong variant",
+        "actions": {
+          "edit": "Edit",
+          "cancel": "Cancel",
+          "confirm": "Confirm",
+          "confirmUndo": "Confirm undo",
+          "confirmRedo": "Confirm redo",
+          "keepCard": "Keep card",
+          "confirmCancel": "Confirm cancel",
+          "undo": "Undo",
+          "askAgain": "Ask again",
+          "redo": "Redo"
+        },
+        "someoneElse": "another owner",
+        "waitingFor": "Waiting for {name} to confirm",
+        "running": "It keeps going if you leave this page."
+      },
+      "receipt": {
+        "confirmed": "Confirmed {time} by {by}",
+        "cancelled": "Cancelled {time} by {by}",
+        "you": "you"
+      },
+      "banners": {
+        "stale": "This changed after the card was made. Nothing was run.",
+        "expired": "This card expired at {time}. Nothing was run.",
+        "replaced": "Replaced by a newer card. Nothing was run.",
+        "cancelReason": "Reason: {reason}",
+        "failed": "Something went wrong. Nothing was run.",
+        "failedPartial": "This stopped before it finished. Part of it may have run."
+      },
+      "undoLine": {
+        "nothingRun": "Nothing was run",
+        "undone": "Undone. Nothing else to do.",
+        "undoRecorded": "The undo is also recorded and can be undone",
+        "reverse": "Can be undone",
+        "reverseDone": "Undo works while nobody else has changed this",
+        "untilFirst": "Undo until {date} · Cannot be undone after it starts",
+        "until": "Undo until {date}",
+        "checkRecent": "Check Recent changes before trying again.",
+        "afterRun": "Undo is available when it finishes",
+        "redo": "Puts the change back while nothing has changed since",
+        "redoRecorded": "The redo is also recorded and can be undone",
+        "putBackByRedo": "Undone, then put back by a redo",
+        "putBackByUndo": "Undone, then put back by an undo",
+        "byTask": {
+          "create_coupon": "Undo archives it (its code stays reserved), or pauses it if already used",
+          "change_coupon": "Undo puts it back while nobody has changed it since",
+          "record_ad_spend": "Undo deletes this spend entry",
+          "make_tracking_link": "Undo available for 10 min, until someone opens the link",
+          "request_stock": "Undo takes it back while it still waits",
+          "set_reorder_point": "Undo puts it back while nobody has changed it since",
+          "draft_transfer": "Undo cancels the draft while it is unchanged"
+        }
+      },
+      "irreversible": {
+        "resume_waiting_email": "No undo needed: this only restarts waiting emails."
+      },
+      "reasons": {
+        "default": "Nothing was changed. Try again.",
+        "not_authorized": "Only owners can do this.",
+        "inbound_off": "Inbound email is switched off.",
+        "maintenance_on": "Maintenance is on. Try again when it ends.",
+        "changed_since": "This changed after the change was made. Check it by hand before trying again.",
+        "window_passed": "The 30-day undo window has passed.",
+        "already_undone": "This was already undone.",
+        "rate_limited": "Too many cards just now. Wait a little and try again.",
+        "not_asker": "Only the person who asked for this change can confirm it.",
+        "typed_mismatch": "That does not match. Type it exactly as shown on the card.",
+        "not_pending": "This card was already decided, so it can't be edited.",
+        "invalid_args": "Those details are not valid. Check them and try again.",
+        "stalled": "It stopped making progress.",
+        "progress_lost": "Its progress record was lost.",
+        "digest_mismatch": "The card no longer matches what was prepared.",
+        "not_found": "That change could not be found.",
+        "irreversible": "This change cannot be undone.",
+        "not_allowed": "Only the person who made this change, or an owner, can undo it.",
+        "not_done": "This change did not run, so there is nothing to undo.",
+        "unknown_task": "This task is not available.",
+        "not_offered_to_ai": "The AI cannot prepare this task.",
+        "invalid_reason": "Keep the reason to 500 characters or fewer.",
+        "not_authenticated": "Your session has ended. Sign in again.",
+        "coupon_code_taken": "That coupon code is taken. Choose another code.",
+        "invalid_coupon_code": "Use 3 to 32 letters, numbers or hyphens for the code.",
+        "invalid_coupon_benefit": "Enter a discount: a percentage from 1 to 100, or a baht amount.",
+        "coupon_end_past": "Choose a last booking day from today on.",
+        "invalid_coupon_targets": "Choose what the coupon applies to.",
+        "invalid_date_range": "Check the dates: the end must be on or after the start.",
+        "campaign_not_found": "That campaign is gone. Choose another campaign.",
+        "coupon_not_found": "That coupon is gone. Choose another coupon.",
+        "link_not_found": "That link is gone.",
+        "coupon_archived": "Archived coupons can’t change. Create a new coupon instead.",
+        "coupon_not_live": "This coupon isn’t live, so there is nothing to pause.",
+        "coupon_not_paused": "This coupon isn’t paused, so there is nothing to resume.",
+        "coupon_changed": "Someone changed this coupon just now. Check it and try again.",
+        "coupon_no_end": "This coupon has no last booking day to extend.",
+        "coupon_stay_ended": "Its stay dates have ended, so more booking days would sell nothing. Create a new coupon instead.",
+        "coupon_not_started": "This coupon hasn’t opened yet, so it can’t end today.",
+        "coupon_already_ended": "This coupon has already closed.",
+        "invalid_spend": "Check the amount and the dates: a positive amount, from the first day to the last.",
+        "link_opened": "Someone already opened this link, so it stays live. Pause or archive it instead.",
+        "link_stays_live": "This link can’t go back to draft. Pause or archive it instead.",
+        "slug_taken": "Every short link made from this name is taken. Use another name.",
+        "villa_not_public": "This villa isn’t on the website yet, so its link can only be a draft.",
+        "property_not_found": "That villa wasn’t found. Choose a villa from the list.",
+        "invalid_transition": "That change isn’t possible from its current status.",
+        "stale_link": "Someone changed this link just now. Check it and try again.",
+        "window_closed": "The time to undo this has passed.",
+        "campaign_archived": "This campaign is archived. Choose an open campaign.",
+        "link_archived": "Archived links can’t change. Make a new link instead.",
+        "sku_conflict_changed": "These variants no longer share this SKU. Search it again.",
+        "sku_taken": "Another variant has this SKU now, so it can't be put back. Change one of them by hand.",
+        "sku_keeper_archived": "The variant that keeps the SKU is archived. Choose an active variant to keep it.",
+        "sku_too_many_holders": "Too many variants share this SKU to check it safely. Change it on the Products screen.",
+        "PRODUCT_SEARCH_NOT_READY": "Product search is still being prepared. Try again later.",
+        "valuation_not_started": "Stock valuation has not started, so there is no cost method to change yet.",
+        "cost_start_passed": "That month has already started. Pick a later month.",
+        "cost_start_not_month_start": "A new cost method starts on the 1st of a month.",
+        "cost_change_pending": "A cost method change is already waiting to start. Undo it first, or wait until it starts.",
+        "same_cost_method": "The company already uses this method from that month.",
+        "cost_change_started": "This change has already started, so it can no longer be undone.",
+        "typed_not_given": "Write it in the chat yourself first. The AI only uses a value you gave it.",
+        "cost_start_too_far": "A new cost method can start at most 12 months ahead. Pick a month within the next 12.",
+        "undo_chain_too_long": "This change was undone and put back too many times. Make it again by hand instead.",
+        "reorder_point_unchanged": "The reorder point is already this number.",
+        "STOCK_FORBIDDEN": "You don’t have the stock role this needs at this branch.",
+        "STOCK_NOT_REQUESTER": "Only the person who asked for this stock can take the request back.",
+        "ITEM_NOT_AVAILABLE": "That item is no longer active. Choose another.",
+        "ITEM_INACTIVE": "That item is no longer active. Choose another.",
+        "ITEM_NOT_FOUND": "That item is no longer active. Choose another.",
+        "STALE_REORDER_POINT": "The reorder point changed just now. Check it and try again.",
+        "INVALID_QUANTITY": "Enter a whole number of units that fits.",
+        "INVALID_STOCK_QUANTITY": "Enter a whole number of units that fits.",
+        "DATE_IN_PAST": "Choose a date from today on.",
+        "INVALID_TRANSFER_BRANCHES": "Choose two different active branches.",
+        "INVALID_TRANSFER_ITEM": "That item can’t be transferred. Choose another.",
+        "duplicate_fact": "A fact with this title already exists for that villa or for all villas. Change it on the Business facts screen.",
+        "too_many_facts": "There are too many facts to check for a duplicate. Add this one on the Business facts screen.",
+        "villa_inactive": "Choose a villa that is active.",
+        "question_closed": "That question was already answered or ignored.",
+        "question_other_villa": "That question is about another villa. Save it for that villa or for all villas.",
+        "dates_have_stay": "Those nights overlap a booked stay.",
+        "dates_have_block": "Those nights overlap another date block.",
+        "dates_have_import": "Those nights are taken on a connected calendar.",
+        "dates_unchecked": "There are too many blocks to check here. Use the calendar.",
+        "range_too_long": "That is more than a year. Check the dates, or choose a shorter time.",
+        "staff_has_appointments": "Reassign or cancel the appointments in that time first."
+      },
+      "errors": {
+        "generic": "Could not do that. Check your connection and try again."
+      },
+      "recent": {
+        "title": "Recent changes",
+        "subtitle": "Last 30 days · Ask AI and Tasks menu",
+        "loading": "Loading…",
+        "empty": "Nothing yet. Changes made here are listed for 30 days.",
+        "loadMore": "Show more",
+        "byYou": "by you",
+        "byOther": "by {name}",
+        "undoLabel": "Undo {title}",
+        "status": {
+          "done": "Done",
+          "undone": "Undone",
+          "putBack": "Put back",
+          "noUndo": "No undo",
+          "cancelled": "Cancelled",
+          "expired": "Expired",
+          "stale": "Changed",
+          "failed": "Failed",
+          "working": "Working…",
+          "waiting": "Waiting for you",
+          "waitingOther": "Waiting"
+        },
+        "showUndo": "Show the undo",
+        "showRedo": "Show the redo"
+      },
+      "noUndo": {
+        "clear_duplicate_sku": "Too many variants share this SKU. This change cannot be undone.",
+        "default": "Cannot be undone",
+        "resume_waiting_email": "No undo needed"
+      },
+      "when": {
+        "yesterday": "Yesterday {time}"
+      },
+      "chat": {
+        "label": "Ask AI",
+        "you": "You",
+        "conversation": "Conversation",
+        "inputLabel": "Message to Ask AI",
+        "placeholder": "Ask in your own words, e.g. “undo that”",
+        "send": "Send",
+        "disclaimer": "AI can make mistakes. Check the card before you confirm.",
+        "typing": "Ask AI is replying…",
+        "empty": {
+          "title": "What do you need done?",
+          "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
+        },
+        "starters": {
+          "clear_duplicate_sku": "Clear a duplicate SKU",
+          "label": "Ideas to start with",
+          "resume_waiting_email": "Resume the emails waiting after maintenance",
+          "undo": "Undo my last change",
+          "change_cost_method": "Change the stock cost method from next month"
+        },
+        "choicesLabel": "Quick replies",
+        "chats": "Chats",
+        "chatsTitle": "Your chats",
+        "chatsSubtitle": "Only you can see your chats.",
+        "chatsEmpty": "No chats yet.",
+        "olderChats": "Show older chats",
+        "newChat": "New chat",
+        "untitled": "New chat",
+        "replying": "Replying…",
+        "newCard": "New card: {title}",
+        "outside": {
+          "title": "Not in a chat",
+          "body": "Cards made outside a chat that are still waiting or running. Confirm or cancel them here."
+        },
+        "notices": {
+          "unavailable": "AI is unavailable. Use the Tasks menu.",
+          "off": "The AI chat is turned off. Use the Tasks menu.",
+          "noAccess": "You no longer have access to Ask AI, so nothing was prepared.",
+          "cardReady": "The card is ready. Check it, then confirm or cancel."
+        },
+        "reasons": {
+          "rate_limited": "Too many messages this hour. Try again later.",
+          "turn_pending": "Wait for the reply to your last message.",
+          "invalid_message": "Write a message of up to 2,000 characters.",
+          "ask_ai_off": "The AI chat is turned off. Use the Tasks menu.",
+          "not_found": "This chat is gone. Start a new one."
+        }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "Those nights overlap a booked stay: {from} to {to}.",
+        "dates_have_block": "Those nights overlap another date block: {from} to {to}.",
+        "dates_have_import": "Taken on a connected calendar: {from} to {to}.",
+        "staff_has_appointments": "{count, plural, one {# booked appointment is in the way. Reassign or cancel it first.} other {# booked appointments are in the way. Reassign or cancel them first.}}"
+      }
     }
   }
 }

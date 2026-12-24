@@ -112,7 +112,9 @@ it('supplies branch reorder points to both request lookups without changing stoc
   await expect(manager.mutation(stock.setReorderPoint, { ...args, branchId: otherBranchId }))
     .rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
   await expect(manager.mutation(stock.setReorderPoint, { ...args, quantity: 1.5 })).rejects.toThrow();
-  await manager.mutation(stock.setReorderPoint, args);
+  // It answers with the revision it wrote, and with null when the point already was that: only a write can be undone.
+  await expect(manager.mutation(stock.setReorderPoint, args)).resolves.toBe(1);
+  await expect(manager.mutation(stock.setReorderPoint, args)).resolves.toBeNull();
   const ordinary = await cashier.query(stock.listBalances, { branchId, search: 'robe', paginationOpts });
   expect(ordinary.page[0]).toMatchObject({ variantId, onHand: 0, onOrder: 0 });
   expect(ordinary.page[0]).not.toHaveProperty('reorderPoint');
@@ -136,7 +138,7 @@ it('supplies branch reorder points to both request lookups without changing stoc
   expect(await t.run(ctx => ctx.db.query('stockMovements').first())).toBeNull();
 });
 
-it('keeps configured low balances within the selected branch and separate from out-of-stock items', async () => {
+it('keeps configured low balances within the selected branch, out of stock and below zero included', async () => {
   const { t, owner, manager, managerId, branchId, otherBranchId, variantId } = await fixture();
   await owner.mutation(stock.setGrant, {
     branchId: otherBranchId, staffGrantId: managerId, roles: { ...emptyStockRoles, lead: true }, expectedRevision: 0,
@@ -149,7 +151,12 @@ it('keeps configured low balances within the selected branch and separate from o
   await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'opening', delta: 8, sourceKey: 'low-stock-opening', actor: 'manager' }));
   await expect(low(branchId)).resolves.toMatchObject({ page: [{ variantId, onHand: 8, reorderPoint: 8 }] });
   await expect(low(otherBranchId)).resolves.toMatchObject({ page: [] });
+  // Out of stock and below zero stay on the list: it is everything at or below the reorder point.
   await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'adjust', delta: -8, sourceKey: 'low-stock-empty', actor: 'manager' }));
+  await expect(low(branchId)).resolves.toMatchObject({ page: [{ variantId, onHand: 0, reorderPoint: 8 }] });
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'sale', delta: -2, sourceKey: 'low-stock-oversold', actor: 'cashier', allowNegative: true }));
+  await expect(low(branchId)).resolves.toMatchObject({ page: [{ variantId, onHand: -2, reorderPoint: 8 }] });
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'adjust', delta: 11, sourceKey: 'low-stock-refilled', actor: 'manager' }));
   await expect(low(branchId)).resolves.toMatchObject({ page: [] });
   await expect(manager.query(stock.listBalances, { branchId, lowOnly: true, recountOnly: true, paginationOpts }))
     .rejects.toMatchObject({ data: { code: 'STOCK_FILTER_CONFLICT' } });
@@ -232,7 +239,8 @@ it('clears a blank imported SKU from the pending range during backfill', async (
 
 it('finds a pre-backfill SKU in branch item pickers and filters archived variants and products', async () => {
   const { t, manager, branchId, otherBranchId, productId, variantId } = await fixture();
-  await t.run(ctx => ctx.db.patch(variantId, { sku: ' ＲＯＢ-０１９ ', normalizedSku: undefined, searchText: undefined }));
+  // An empty search text, not a missing one: a code is also looked up there, and convex-test cannot search a missing field.
+  await t.run(ctx => ctx.db.patch(variantId, { sku: ' ＲＯＢ-０１９ ', normalizedSku: undefined, searchText: '' }));
   await manager.mutation(stock.setReorderPoint, { branchId, variantId, quantity: 2, expectedRevision: 0 });
   const picker = { branchId, search: 'Rob-019', paginationOpts, includeReorderPoint: true };
   await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject({
@@ -479,6 +487,8 @@ it('rejects movement, operation, and report IDs from another authorized branch',
   const move = await manager.query(stock.getOperation, { branchId, operationId });
   const movementId = move.lines[0].movementId;
   const reportId = await manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Wrong shelf', operationKey: 'report' });
+  await expect(manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Wrong item', operationKey: 'report' }))
+    .rejects.toMatchObject({ data: { code: 'STOCK_KEY_CONFLICT' } });
   const rejected = { branchId: otherBranchId, movementId };
   await expect(manager.query(stock.getMovement, rejected)).rejects.toMatchObject({ data: { code: 'STOCK_MOVEMENT_NOT_FOUND' } });
   await expect(manager.query(stock.getOperation, { branchId: otherBranchId, operationId })).rejects.toMatchObject({ data: { code: 'STOCK_OPERATION_NOT_FOUND' } });
@@ -519,10 +529,10 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
   const firstPage = await manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: null },
   });
-  expect(firstPage).toMatchObject({ page: [], isDone: false });
+  expect(firstPage).toMatchObject({ page: [{ _id: rows.legacyActor }] });
   await expect(manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: firstPage.continueCursor },
-  })).resolves.toMatchObject({ page: [{ _id: rows.legacyActor }] });
+  })).resolves.toMatchObject({ page: [], isDone: true });
   const blank = await manager.query(stock.listActivity, { branchId, actor: ' ', reasonCode: '', paginationOpts });
   expect(blank.page.map(row => row.actorLabel)).toEqual(['Kamon@example.com', 'KAMON@example.com', 'Staff member']);
   expect(JSON.stringify(blank)).not.toContain(token);
@@ -534,7 +544,7 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
 });
 
 it('intersects movement facets and records a one-submit negative correction in the branch review history', async () => {
-  const { t, manager, cashier, branchId, otherBranchId, variantId } = await fixture();
+  const { t, owner, manager, cashier, cashierId, branchId, otherBranchId, variantId } = await fixture();
   const opening = await manager.mutation(stock.postOperation, {
     branchId, kind: 'opening', reasonCode: 'opening_stock', operationKey: 'opening-once',
     lines: [{ variantId, quantity: 24, expectedRevision: 0 }],
@@ -547,10 +557,15 @@ it('intersects movement facets and records a one-submit negative correction in t
   const filters = { branchId, variantId, kind: 'opening' as const, reasonCode: 'opening_stock', paginationOpts };
   await expect(manager.query(stock.listActivity, filters)).resolves.toMatchObject({ page: [{ _id: movementId }] });
   await expect(manager.query(stock.listActivity, { ...filters, kind: 'sale' })).resolves.toMatchObject({ page: [] });
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({ openReportCount: 0 });
-  await expect(manager.query(stock.access, { branchId: otherBranchId })).resolves.toMatchObject({ openReportCount: 0, lead: false });
+  await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(0);
+  // Only the branch's stock leads are told how many reports wait.
+  await expect(manager.query(stock.access, { branchId: otherBranchId })).resolves.toMatchObject({ lead: false });
+  await expect(manager.query(stock.openReportCount, { branchId: otherBranchId })).rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
+  // Activity asks before it knows the role, so someone with another stock role there gets no number, not a refusal.
+  await owner.mutation(stock.setGrant, { branchId, staffGrantId: cashierId, roles: { ...emptyStockRoles, receiver: true }, expectedRevision: 0 });
+  await expect(cashier.query(stock.openReportCount, { branchId })).resolves.toBeNull();
   const problemId = await manager.mutation(stock.reportProblem, { branchId, movementId, reason: 'Opening quantity differs', operationKey: 'one-report' });
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({ openReportCount: 1 });
+  await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(1);
   await expect(manager.query(stock.listReports, { branchId, paginationOpts })).resolves.toMatchObject({
     page: [{ _id: problemId, movement: { itemLabel: 'Handwoven Robe · Medium', kind: 'opening', delta: 24 } }],
   });
@@ -567,7 +582,7 @@ it('intersects movement facets and records a one-submit negative correction in t
   expect(corrected).toMatchObject({ physicalCount: 0, lines: [{ after: -6 }] });
   const reconciliations = await manager.query(stock.listReports, { branchId, status: 'resolved', paginationOpts });
   expect(reconciliations.page).toMatchObject([{ movementId, requestedQuantity: 24, correctionId: result.operationId }]);
-  await expect(manager.query(stock.access, { branchId })).resolves.toMatchObject({ openReportCount: 1 });
+  await expect(manager.query(stock.openReportCount, { branchId })).resolves.toBe(1);
 });
 
 it('detects a normalized duplicate active label when an existing variant was omitted', async () => {

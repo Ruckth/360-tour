@@ -3,7 +3,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { staffMutation, staffQuery } from '../auth/model';
 import { identityPhone, maskContact, phoneLookupDigits, phoneMatchDigits } from '../shared/phone';
-import { assertCustomerCanLink, requireCompanyScope } from './private/customerAccess';
+import { assertCustomerCanLink, requireCustomerSection } from './private/customerAccess';
 import { appendRecordHistory } from '../audit/model';
 
 /**
@@ -84,7 +84,7 @@ export const customerConversations = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const rows = await ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q => q.eq('customerId', customerId)).order('desc').take(CONVERSATIONS + 1);
 		return { items: rows.slice(0, CONVERSATIONS).map(chatView), more: rows.length > CONVERSATIONS };
 	}
@@ -98,7 +98,7 @@ export const conversationChoices = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), query: v.optional(v.string()) },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return [];
 		const typed = args.query?.trim().slice(0, 100) ?? '';
@@ -124,7 +124,7 @@ export const conversationCustomer = staffQuery({
 	capability: 'customers',
 	args: { conversationId: v.id('conversations') },
 	handler: async (ctx, { conversationId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const chat = await ctx.db.get(conversationId);
 		if (!chat) return null;
 		const customer = chat.customerId ? await ctx.db.get(chat.customerId) : null;
@@ -142,7 +142,7 @@ export const linkConversation = staffMutation({
 	capability: 'customers',
 	args: { conversationId: v.id('conversations'), customerId: v.id('customers'), expected: linkArg },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const chat = await ctx.db.get(args.conversationId);
 		if (!chat) throw new ConvexError('Chat not found');
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
@@ -161,7 +161,7 @@ export const confirmChatSuggestion = staffMutation({
 	capability: 'customers',
 	args: { conversationId: v.id('conversations'), customerId: v.id('customers') },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const chat = await ctx.db.get(args.conversationId);
 		if (!chat) throw new ConvexError('Chat not found');
 		const suggested = await phoneSuggestion(ctx, chat);
@@ -176,7 +176,7 @@ export const unlinkConversation = staffMutation({
 	capability: 'customers',
 	args: { conversationId: v.id('conversations'), expected: linkArg },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const chat = await ctx.db.get(args.conversationId);
 		if (!chat) throw new ConvexError('Chat not found');
 		expectLink(chat, args.expected, 'chat');
@@ -193,7 +193,7 @@ export const chatSuggestions = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'chats');
 		const customer = await ctx.db.get(customerId);
 		if (!customer?.phone || customer.archivedAt || customer.mergedInto) return [];
 		const chats = new Map<string, Doc<'conversations'>>();

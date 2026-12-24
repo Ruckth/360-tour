@@ -12,27 +12,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
 import { countDifference, parseCount, type CountLine } from "./count-display";
+import { focusNextEntry } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
 import { STOCK_MAX_QUANTITY } from "./stock-format";
 import type { CountAutosave, CountConflict } from "./use-count-autosave";
-
-/** Moves focus to the next count box on the page (Enter after typing a total). */
-function focusNextEntry(from: HTMLInputElement) {
-  const boxes = [...document.querySelectorAll<HTMLInputElement>("input[data-count-entry]")];
-  const next = boxes[boxes.indexOf(from) + 1];
-  next?.focus();
-  next?.select();
-}
 
 /**
  * − [count] + for one line, every button 44 px. Empty means not counted; 0 is a count. A typed
  * total saves about a second after the last change; a bad value stays in the box with the error
  * under it and is never saved.
  */
-export function CountEntry({ t, line, label, autosave, blind, autoFocus = false }: {
+export function CountEntry({ t, line, label, autosave, blind, onNext = focusNextEntry }: {
   t: CountCopy; line: CountLine; label: string; autosave: CountAutosave; blind: boolean;
-  /** A scanned item's box takes the focus, ready to count. */
-  autoFocus?: boolean;
+  /** Enter after typing a total: on to the next box. */
+  onNext?: (from: HTMLInputElement) => unknown;
 }) {
   const id = useId();
   // Only the sheet holding the round keeps what is typed: until the lock answers, nothing typed would be kept.
@@ -53,7 +46,7 @@ export function CountEntry({ t, line, label, autosave, blind, autoFocus = false 
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     event.preventDefault();
     void autosave.flush();
-    focusNextEntry(event.currentTarget);
+    onNext(event.currentTarget);
   }
 
   return (
@@ -70,6 +63,9 @@ export function CountEntry({ t, line, label, autosave, blind, autoFocus = false 
         <Input
           id={id}
           data-count-entry=""
+          data-line={line._id}
+          data-counted={autosave.countedOf(line) ?? ""}
+          data-scan-name={label}
           inputMode="numeric"
           enterKeyHint="next"
           autoComplete="off"
@@ -79,7 +75,6 @@ export function CountEntry({ t, line, label, autosave, blind, autoFocus = false 
           placeholder="–"
           value={text}
           disabled={disabled}
-          autoFocus={autoFocus}
           onChange={(event) => autosave.edit(line, event.target.value)}
           onBlur={() => autosave.settle(line._id)}
           onKeyDown={onKeyDown}

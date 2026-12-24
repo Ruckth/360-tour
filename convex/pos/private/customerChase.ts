@@ -6,7 +6,7 @@ import { ReadBudgetExceeded } from '../../lib/readBudget';
 import { closeTask, currentTask, dueFields, MAX_FOLLOW_UPS, openTasks, outreachTask, syncChase, taskDue, writeTask, type OutreachItem, type Tasks } from './followUpModel';
 import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/orderMath';
-import { resortMidnight, resortTodayIso } from '../../shared/time';
+import { resortDateLabel, resortMidnight, resortTodayIso } from '../../shared/time';
 import { ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from './customerLedger';
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { chaseRow } from './customerChaseQueue';
@@ -266,7 +266,7 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 			const dueNow = outreach ? taskDue(task, outreach.from) : item.kind === 'manual' ? taskDue(task, task.due ?? today) : (item.kind === 'balance' ? row?.balanceDue : row?.expiringDue) ?? today;
 			if (until <= today || until <= dueNow) throw new ConvexError('Choose a date after the current due date.');
 			// Outreach is useful only until its last day (the review window, the occasion, the return offer's 30 days).
-			if (outreach && until > outreach.until) throw new ConvexError(`Choose ${resortDateText(outreach.until)} or earlier: it isn't useful after that.`);
+			if (outreach && until > outreach.until) throw new ConvexError(`Choose ${resortDateLabel(outreach.until)} or earlier: it isn't useful after that.`);
 			patch = { ...patch, status: 'snoozed', snoozeUntil: until };
 			break;
 		}
@@ -326,10 +326,6 @@ function outreachReason(item: OutreachItem) {
 	return about ? `${reason} · ${about}` : reason;
 }
 
-/** "5 Dec 2026", for refusals. */
-function resortDateText(date: string) {
-	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
 
 /**
  * A customer's To chase items for the screen, earliest due first. No instrument or grant id: a

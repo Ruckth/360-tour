@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -14,9 +14,12 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDate } from "@/shared/format/dates";
 import { orderLotsForCounting, sheetSystemNumber, type CountLine } from "./count-display";
+import { focusNextEntry } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
+import { CountNextBar } from "./CountNextBar";
 import { CountEntry } from "./CountSheetParts";
 import type { CountAutosave } from "./use-count-autosave";
+import { useOpeningGuard } from "./use-opening-guard";
 
 /** A found lot shown at once, until the sheet's lines catch up with the new line. */
 function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants">, label: string, code: string, expiresAt: number): CountLine {
@@ -35,10 +38,13 @@ function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants
  * counting; those lock once saved. Each lot takes a count only when `canEdit` says so (a recount, new
  * stock during review).
  */
-export function CountLotsScreen({ t, branchId, sessionId, variantId, label, lines, blind, canEdit, canAddLots, autosave, foundFirst = false, onDone, onClose }: {
+export function CountLotsScreen({ t, branchId, sessionId, variantId, label, lines, blind, canEdit, canAddLots, autosave, foundFirst = false, scanMarker, onDone, onClose }: {
   t: CountCopy; branchId: Id<"branches">; sessionId: Id<"stockCountSessions">; variantId: Id<"productVariants">; label: string;
   lines: CountLine[] | undefined; blind: boolean; canEdit: (line: CountLine) => boolean; canAddLots: boolean; autosave: CountAutosave;
-  foundFirst?: boolean; onDone: () => void; onClose: () => void;
+  foundFirst?: boolean;
+  /** Marks this window as one where a scan still finds an item (`useScanTarget`). */
+  scanMarker?: ReactNode;
+  onDone: () => void; onClose: () => void;
 }) {
   const addFoundLot = useMutation(api.commerce.stockCount.addFoundLot);
   const [found, setFound] = useState<CountLine[]>([]);
@@ -57,6 +63,8 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
   const counted = all.filter((line) => autosave.hasCount(line)).length;
   const empty = all.filter((line) => canEdit(line) && autosave.textOf(line).trim() === "");
   const matchable = blind ? [] : empty.filter((line) => (sheetSystemNumber(line, blind) ?? -1) >= 0);
+  // One tap fills every lot's count: the second half of a double tap on the button that opened this must not.
+  const justOpened = useOpeningGuard(matchable.length > 0);
 
   function matchAll() {
     for (const line of matchable) autosave.match(line, sheetSystemNumber(line, blind)!);
@@ -102,9 +110,10 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
       }
     >
       <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-4 sm:px-6" data-testid="count-lots">
+        {scanMarker}
         {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
         {editable && matchable.length ? (
-          <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={matchAll}>
+          <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { if (!justOpened()) matchAll(); }}>
             {empty.length === all.length ? t("lots.allMatch") : t("lots.remainingMatch")}
           </Button>
         ) : null}
@@ -158,7 +167,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             <div className="grid gap-1.5">
               <label htmlFor="found-lot-expiry" className="text-sm font-medium">{t("lots.expiry")}</label>
               <DatePicker
-                id="found-lot-expiry" value={expiry} placeholder={t("lots.pickDate")}
+                yearSelect id="found-lot-expiry" value={expiry} placeholder={t("lots.pickDate")}
                 onValueChange={(value) => { setExpiry(value); setErrors({ ...errors, expiry: undefined }); }}
                 aria-invalid={errors.expiry ? true : undefined} aria-describedby={errors.expiry ? "found-lot-expiry-error" : undefined}
                 className="min-h-11"
@@ -180,6 +189,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             {t("lots.found")}
           </Button>
         ) : null}
+        <CountNextBar t={t} onNext={(from) => { void autosave.flush(); focusNextEntry(from); }} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
         <span className="text-sm text-muted-foreground" role="status">{t("lots.progress", { count: counted, total: all.length })}</span>

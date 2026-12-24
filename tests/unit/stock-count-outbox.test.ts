@@ -34,6 +34,8 @@ const storageEvent = (key: string) => act(async () => window.dispatchEvent(Objec
 const setLocks = (value: unknown) => Object.defineProperty(window.navigator, "locks", { configurable: true, value });
 
 const mock = vi.hoisted(() => ({ mutations: new Map<string, ReturnType<typeof vi.fn>>(), query: null as unknown as ReturnType<typeof vi.fn> }));
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: FunctionReference<"mutation">) => mutation(ref),
   useConvex: () => ({ query: mock.query }),
@@ -193,6 +195,37 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+/** How the version before `clear` read a kept entry, word for word: what it accepts it sends, an empty text as 0. */
+const readBeforeClear = (value: unknown) => {
+  const entry = value as Partial<OutboxEntry> | null;
+  return typeof entry?.lineId === "string" && typeof entry.text === "string" && typeof entry.key === "string"
+    && Number.isSafeInteger(entry.base) && Number.isSafeInteger(entry.seq);
+};
+
+describe("a count taken back, kept on the phone", () => {
+  const takenBack = { lineId: lineId("line_a"), text: "", base: 1, key: "k_clear", seq: 2, clear: true as const };
+  const typed = { lineId: lineId("line_b"), text: "4", base: 0, key: "k_typed", seq: 1 };
+
+  it("is left out by a tab of the version before, which keeps the other counts", () => {
+    saveOutbox(sessionId, null, [typed, takenBack]);
+    expect(record()!.entries.filter(readBeforeClear)).toEqual([typed]);
+    expect(stored()).toEqual([typed, takenBack]);
+  });
+
+  it("goes out as taken back, in this form and in the one kept before", async () => {
+    for (const text of [null, ""]) {
+      const server = fakeServer();
+      server.rows.set("line_a", { rev: 1, qty: 1 });
+      localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), entries: [{ ...takenBack, text }] }));
+      expect(stored()).toEqual([takenBack]);
+      await reopen();
+      await wait();
+      expect(server.calls[0]).toEqual([expect.objectContaining({ lineId: "line_a", clientKey: "k_clear", clear: true })]);
+      await leave();
+    }
+  });
 });
 
 describe("count outbox", () => {

@@ -1,15 +1,15 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
-import { EmptyState, pluralize, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
+import { ChevronLeft, ChevronRight, Tags, UserRoundPlus } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { EmptyState, pluralize, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { DirectoryFilters } from "./DirectoryFilters";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { TagList } from "@/components/ui/tag-chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import Link from "@/platform/link";
@@ -19,7 +19,12 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";
-import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, TOUCH, viewPath, type DirectorySort, type ValueView } from "./customer-ui";
+import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type DirectorySort, type ValueView } from "./customer-ui";
+import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
+import { CustomerSearch } from "./CustomerSearch";
+import { DirectoryFilterBar, SortMenu } from "./DirectoryFilterBar";
+import { FILTER_SCAN, filterSource, SEARCH_CHECKED } from "convex/shared/customerFilters";
+import type { DirectoryFilters as ServerFilters } from "convex/shared/customerFilters";
 import { resortDateLabel, stayStatusLabel } from "./customer-value";
 import { TierBadge } from "./TierBadge";
 import { clearReviewPage, LinkReview } from "./LinkReview";
@@ -27,7 +32,12 @@ import { ChaseQueue, clearChasePage } from "./ChaseQueue";
 import { chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
 import { spendQualifiers } from "./customer-value";
 import { useListReturn } from "./useListReturn";
+import { useKeptQuery, useKeptQueryStatus } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useCustomerLens } from "./use-customer-lens";
+import { MANAGE_TAGS_PATH } from "./TagPicker";
+import { CustomerQuickView } from "./CustomerQuickView";
+import { withSearch } from "@/platform/href";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -66,38 +76,64 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
  * The Customers directory: saved views, search, sorts, and one page of customers at a time.
  * In house, Arriving, Lapsed and VIP list customers by their value row; Needs review lists stays to link.
  */
-type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort };
+type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort; filters?: UrlFilters; qv?: string };
 
-export function CustomersDirectory({ view: requested, ...props }: DirectoryProps) {
+const sameFilters = (a: UrlFilters | undefined, b: UrlFilters | undefined) => filtersKey(a) === filtersKey(b);
+
+export function CustomersDirectory({ view: requested, filters: requestedFilters, ...props }: DirectoryProps) {
   const router = useRouter();
   // A failed count or access read only drops it from the view options; the directory keeps working.
-  const { data: reviewCount } = useQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
-  const access = useQueryStatus(api.pos.customerValue.customerValueAccess, {});
-  const finance = Boolean(access.data?.finance);
+  const { data: reviewCount } = useKeptQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
+  const access = useCustomerLens();
+  const finance = Boolean(access.lens?.finance);
   // VIP shows only once finance access is confirmed; until then the page is All, so All is selected and no
   // query is sent that the server would refuse. Without access, a shared VIP link goes to All.
   const view = requested === "vip" && !finance ? undefined : requested;
   const noVip = requested === "vip" && access.status !== "pending" && !finance;
   useEffect(() => { if (noVip) router.replace(viewPath("all"), { onlyWhileOn: "/admin/customers" }); }, [noVip, router]);
+  // Filters the lens forbids never apply: until the lens loads, a filtered list waits; then a URL that
+  // carries one (an old or shared link) is cleaned, not refused. A failed lens read drops every gated one.
+  const tagsView = Boolean(access.lens?.tagsView);
+  const tagList = useKeptQueryStatus(api.pos.customerTags.listTags, tagsView && requestedFilters?.tags?.length ? {} : "skip");
+  const activeTags = tagList.status === "success" ? new Set(tagList.data.map((tag) => tag._id)) : undefined;
+  const filters = requestedFilters && access.status !== "pending" ? allowedFilters(access.lens, requestedFilters, activeTags) : requestedFilters;
+  // URL tags wait for the tag list too, so a removed or archived tag is cleaned before any query is sent.
+  const checkingTags = tagsView && Boolean(requestedFilters?.tags?.length) && tagList.status === "pending";
+  const checkingFilters = hasUrlFilters(requestedFilters) && (access.status === "pending" || checkingTags);
+  const cleanHref = !checkingFilters && requestedFilters && !sameFilters(filters, requestedFilters)
+    ? withFilters(props.archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : props.sort), filters) : null;
+  useEffect(() => { if (cleanHref) router.replace(cleanHref, { onlyWhileOn: "/admin/customers" }); }, [cleanHref, router]);
   const owner = useStaffAccess().email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
-  return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} owner={owner} reviewCount={reviewCount} finance={finance} checkingVip={checkingVip} />;
+  return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} filters={hasUrlFilters(filters) ? filters : undefined} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={tagsView}
+    money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters} />;
 }
 
-function Directory({ archived, review = false, chase, view, sort, owner, reviewCount, finance, checkingVip }: DirectoryProps & {
+/** The customer whose quick view this tab opened with a push (not a refresh or link); lasts across the profile and back. */
+let pushedQuickView: string | null = null;
+
+function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
   finance: boolean;
+  tagsView: boolean;
+  money: boolean;
+  consent: boolean;
+  /** The lens allows the quick view: a row click opens the panel instead of the page. */
+  quickView: boolean;
   checkingVip: boolean;
+  /** Filters wait for the lens: no list is asked for yet. */
+  paused: boolean;
 }) {
+  const router = useRouter();
   const createButton = useRef<HTMLButtonElement>(null);
-  const searchBox = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const listSection = useRef<HTMLElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view and sort.
   const today = useResortBusinessDate();
   const [restored] = useState(() => {
     const state = readDirectoryState(owner, today);
-    return state?.archived === archived && state.view === view && state.sort === sort ? state : null;
+    return state?.archived === archived && state.view === view && state.sort === sort && (state.filters ?? "") === filtersKey(filters) ? state : null;
   });
   const canSearch = !chase && !review && (!view || archived);
   const [query, setQuery] = useState(restored?.search ?? "");
@@ -106,52 +142,109 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
   const typed = canSearch && query.trim().length >= 2 ? query.trim() : "";
   const debouncedSearch = useDebounced(typed);
   const search = canSearch ? debouncedSearch : "";
-  const scope = `${archived}:${view ?? ""}:${sort ?? ""}:${today}`;
+  const scope = `${archived}:${view ?? ""}:${sort ?? ""}:${today}:${filtersKey(filters)}`;
   const key = `${scope}:${search}`;
   const [paging, setPaging] = useState(() => ({ key: `${scope}:${restored?.search ?? ""}`, cursors: restored?.cursors ?? [null] }));
   // A new search or view starts at page one, so clearing a search never lands back on an old page.
   if (paging.key !== key) setPaging({ key, cursors: [null] });
   const cursors = paging.cursors;
-  const hintId = useId();
+  const savedFilters = filtersKey(filters);
   useEffect(() => {
-    if (!chase && !review && !checkingVip) saveDirectoryState({ owner, archived, search, cursors, view, sort, today });
-  }, [owner, archived, search, cursors, view, sort, today, chase, review, checkingVip]);
+    if (!chase && !review && !checkingVip && !paused) saveDirectoryState({ owner, archived, search, cursors, view, sort, today, ...(savedFilters ? { filters: savedFilters } : {}) });
+  }, [owner, archived, search, cursors, view, sort, today, chase, review, checkingVip, paused, savedFilters]);
+  // Grouped suggestions for what is typed (they wait for the same pause as the list).
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestions = useQueryStatus(api.pos.customerSearch.customerSuggest, suggesting && search ? { query: search } : "skip");
+  const suggestionsPending = suggesting && Boolean(search) && suggestions.status === "pending";
+  const filterable = !chase && !review;
+  const tagList = useKeptQueryStatus(api.pos.customerTags.listTags, tagsView && filterable ? {} : "skip");
+  const serverFilter = serverFilters(filters, today);
   // A value view lists its own index; a search uses search order, so a sort applies to the unsearched All view only.
   const source: Source = view ? { kind: "value", view }
     : !archived && sort && !search ? { kind: "value", view: sort === "spend" ? "bySpend" : "byLastStay" }
     : { kind: "search", query: search, archived };
+  // Switching between the customer lists keeps the filters; To chase and Needs review are their own queues.
   const views = [
-    { value: "all", label: "All customers", href: directoryPath(false) },
-    ...VALUE_OPTIONS.map((item) => ({ ...item, href: viewPath(item.value) })),
+    { value: "all", label: "All customers", href: withFilters(directoryPath(false), filters) },
+    ...VALUE_OPTIONS.map((item) => ({ ...item, href: withFilters(viewPath(item.value), filters) })),
     { value: "chase", label: "To chase", href: chasePath() },
-    ...(finance ? [{ value: "vip", label: "VIP", href: viewPath("vip") }] : []),
-    { value: "archived", label: "Archived", href: directoryPath(true) },
+    ...(finance ? [{ value: "vip", label: "VIP", href: withFilters(viewPath("vip"), filters) }] : []),
+    { value: "archived", label: "Archived", href: withFilters(directoryPath(true), filters) },
     { value: "review", label: reviewLabel(reviewCount), href: REVIEW_PATH },
   ];
   const currentView = review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all";
   const viewLabel = views.find((item) => item.value === currentView)?.label;
   // Where staff are, in words, for the context line and the profile's way back.
-  const listHref = chase ? chasePath(chase) : review ? REVIEW_PATH : archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : sort);
-  const sorted = currentView === "all" && !search ? SORT_TEXT[sort ?? "newest"] : null;
+  const baseHref = archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : sort);
+  const listHref = chase ? chasePath(chase) : review ? REVIEW_PATH : withFilters(baseHref, filters);
+  // A tag filter on a newest-first list reads the tags' links, so it lists the most recently tagged first.
+  const listScope = archived ? "archived" : view ?? (sort === "spend" ? "bySpend" : sort === "lastStay" ? "byLastStay" : "all");
+  const tagOrder = !search && filterSource(listScope, serverFilter) === "tags";
+  const sorted = tagOrder ? "Most recently tagged first" : currentView === "all" && !search ? SORT_TEXT[sort ?? "newest"] : null;
   // Never the search text itself: it can be a phone number or email, and the label shows on the profile.
-  const listLabel = canSearch && search ? `${archived ? "Archived" : "Customers"} · search results`
+  const baseLabel = canSearch && search ? `${archived ? "Archived" : "Customers"} · search results`
     : currentView === "all" ? (sort ? `All customers · ${sort === "spend" ? "by spend" : "by last stay"}` : "Customers")
     : viewLabel ?? "Customers";
+  const listLabel = filters && filterable ? `${baseLabel} · filtered` : baseLabel;
+  const setFilters = (next: UrlFilters) => router.replace(withFilters(baseHref, next));
+  const sortOptions = [{ value: "newest", label: "Newest first" }, ...DIRECTORY_SORTS.filter((value) => value !== "spend" || money).map((value) => ({ value, label: value === "spend" ? "Lifetime spend" : "Last stay" }))];
   function clearSearch() {
     setQuery("");
-    searchBox.current?.querySelector("input")?.focus();
+    searchInput.current?.focus();
   }
+  // A suggestion opens its customer, remembered as opened from this list (the breadcrumb comes back here).
+  function openCustomer(customerId: string) {
+    saveOrigin({ owner, today, href: listHref, label: listLabel, row: customerId, index: 0, target: customerPath(customerId) });
+    router.push(customerPath(customerId));
+  }
+  // "/" focuses the search box from anywhere on the page, except while typing in another field.
+  useEffect(() => {
+    if (!canSearch) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']")) return;
+      event.preventDefault();
+      searchInput.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [canSearch]);
+  // The quick view: ?qv=<id> keeps it open on refresh; a plain row click opens it, a ⌘/Ctrl or middle click
+  // opens the profile (the row stays a real link). Closing returns to the same list URL.
+  // The panel opens with a push, so Close goes Back over that entry rather than adding a duplicate list
+  // entry; a panel that came from a refresh or a shared link has nothing to go back to, so it replaces.
+  const openQuick = (customerId: string) => {
+    pushedQuickView = customerId;
+    router.push(withSearch(listHref, `qv=${customerId}`), { scroll: false });
+  };
+  const closeQuick = () => {
+    if (pushedQuickView !== null && pushedQuickView === qv) {
+      pushedQuickView = null;
+      window.history.back();
+    } else router.replace(listHref, { scroll: false });
+  };
+  // Once the panel is closed (even by Back) nothing is left to go back over.
+  useEffect(() => { if (!qv) pushedQuickView = null; }, [qv]);
+  const remember = useRef<(id: string) => void>(() => undefined);
+  const onSuggestOpen = useCallback((open: boolean) => setSuggesting(open), []);
 
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-4 sm:px-6">
       <div className="flex items-start gap-2">
         {canSearch ? (
-          <div ref={searchBox} className="grid min-w-0 flex-1 gap-1 [&>div]:min-w-0 [&_input]:h-11">
-            <SearchBox value={query} onChange={setQuery} label="Search customers by name, phone or email" placeholder="Search customers" maxLength={200} describedBy={query.trim().length === 1 ? hintId : undefined} />
-            {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
+          <div className="min-w-0 flex-1">
+            <CustomerSearch value={query} onChange={setQuery} open={suggesting} onOpenChange={onSuggestOpen} search={search} suggestions={suggestions.data} inputRef={searchInput}
+              hint={query.trim().length === 1 ? "Type at least 2 characters to search." : null} onCustomer={openCustomer}
+              onTag={(tagId) => { setQuery(""); setFilters({ ...filters, tags: [...new Set([...(filters?.tags ?? []), tagId])] }); }} />
           </div>
         ) : <h2 className="flex min-h-11 min-w-0 flex-1 items-center font-semibold">{viewLabel}</h2>}
-        <DirectoryFilters views={views} currentView={currentView} canSort={currentView === "all" && !search} sort={sort} chase={chase} />
+        <DirectoryFilters views={views} currentView={currentView} chase={chase} />
+        {tagsView ? (
+          <ButtonLink href={MANAGE_TAGS_PATH} variant="outline" className="h-11 w-11 px-0" title="Manage tags" aria-label="Manage tags">
+            <Tags aria-hidden className="size-5" />
+          </ButtonLink>
+        ) : null}
         <Button ref={createButton} className="h-11 max-sm:w-11 max-sm:px-0" title="New customer" onClick={() => setCreating(canSearch ? query.trim() : "")}>
           <UserRoundPlus aria-hidden className="size-5" /><span className="max-sm:sr-only">New customer</span>
         </Button>
@@ -165,12 +258,19 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
           </Link>
         ))}
       </nav>
+      {filterable ? <DirectoryFilterBar filters={filters ?? {}} onChange={setFilters} tags={tagList.data} tagsView={tagsView} money={money} consent={consent} /> : null}
       {/* The list's scope in words: the view's own heading already names the other views. */}
-      {canSearch || chase ? (
-        <p className="-mt-2 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{chase ? `Reason: ${FILTER_LABELS[chase]}` : search ? `${viewLabel} matching “${search}”` : viewLabel}</span>
-          {chase ? " · earliest due first" : sorted ? ` · ${sorted}` : ""}
-        </p>
+      {canSearch || chase || (filters && filterable) ? (
+        <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">{chase ? `Reason: ${FILTER_LABELS[chase]}` : search ? `${viewLabel} matching “${search}”` : viewLabel}</span>
+            {chase ? " · earliest due first" : sorted ? ` · ${sorted}` : ""}
+          </p>
+          {currentView === "all" && !search ? (
+            <SortMenu value={sort ?? "newest"} options={sortOptions} disabled={tagOrder} note={tagOrder ? "A tag filter lists the most recently tagged first." : undefined}
+              onChange={(chosen) => router.replace(withFilters(viewPath("all", DIRECTORY_SORTS.find((value) => value === chosen)), filters))} />
+          ) : null}
+        </div>
       ) : null}
       {chase ? (
         <InlineErrorBoundary resetKey={chase} message="Couldn't load To chase." renderFallback={(retry) => <Failure message="Couldn't load To chase. Check your connection and try again." retry={() => { clearChasePage(); retry(); }} />}>
@@ -194,18 +294,28 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
               // Not keyed by the search: the last results stay on screen, marked busy, while a new search loads.
               key={scope}
               source={source}
-              stale={typed !== search}
+              stale={typed !== search || suggestionsPending}
+              filters={serverFilter}
+              paused={paused}
               restore={!checkingVip}
               fallback={listSection}
               today={today}
               origin={{ href: listHref, label: listLabel }}
+              quickView={quickView}
+              selected={qv}
+              onQuickView={openQuick}
+              rememberRef={remember}
               cursors={cursors}
               onCursors={(next) => setPaging({ key, cursors: next })}
               empty={
-                view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
+                filters ? (
+                  <EmptyState action={<Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
+                    {search.length >= 2 ? `No ${archived ? "archived " : ""}customers match “${search}” and these filters.` : "No customers match these filters."}
+                  </EmptyState>
+                ) : view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
                   <EmptyState action={<Button variant="outline" onClick={clearSearch}>Clear search</Button>}>
                     {`No ${archived ? "archived " : ""}customers match “${search}”.`}
-                    {looksLikePhone(search) ? " Enter the full phone number." : ""}
+                    {looksLikePhone(search) ? " Try the full phone number, or its last 4 to 6 digits." : ""}
                   </EmptyState>
                 ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
                   <EmptyState>
@@ -217,6 +327,11 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
           </InlineErrorBoundary>
         </section>
       )}
+      {quickView && qv && !chase && !review ? (
+        <CustomerQuickView key={qv} customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
+          // The row; when it is gone (archived or merged from the panel), the list itself.
+          returnFocus={() => [...document.querySelectorAll<HTMLElement>("[data-return-id]")].find((row) => row.dataset.returnId === qv)?.querySelector<HTMLElement>("[data-return-focus]") ?? listSection.current} />
+      ) : null}
       <Dialog open={creating !== null} onOpenChange={(open) => { if (!open) setCreating(null); }}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); createButton.current?.focus(); }}>
           {creating !== null ? (
@@ -234,13 +349,15 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ source, stale, restore, fallback, today, origin, cursors, onCursors, empty }: {
+function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, selected, onQuickView, rememberRef, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
-  const searched = useQuery(api.pos.customers.listCustomers, source.kind === "search" ? { query: source.query, archived: source.archived, today, paginationOpts } : "skip");
-  const valued = useQuery(api.pos.customerValue.listCustomerValues, source.kind === "value" ? { view: source.view, today, paginationOpts } : "skip");
+  // Filters only when set, so an unfiltered list asks exactly what it always did.
+  const filterArgs = filters ? { filters } : {};
+  const searched = useKeptQuery(api.pos.customers.listCustomers, !paused && source.kind === "search" ? { query: source.query, archived: source.archived, today, ...filterArgs, paginationOpts } : "skip");
+  const valued = useKeptQuery(api.pos.customerValue.listCustomerValues, !paused && source.kind === "value" ? { view: source.view, today, ...filterArgs, paginationOpts } : "skip");
   const result: Result | undefined = source.kind === "search" ? searched : valued;
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
@@ -256,21 +373,32 @@ function CustomerTable({ source, stale, restore, fallback, today, origin, cursor
 
   const loading = result === undefined;
   const back = useListReturn({ ...origin, ids: !restore || loading || stale ? undefined : shown?.page.map((row) => row._id), container: region, fallback });
+  useEffect(() => { rememberRef.current = back.remember; });
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
   // One live region, kept in every state (skeleton, empty, list), announcing the result once it is in.
   const status = <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>;
   if (shown === undefined || (loading && shown.page.length === 0)) return <>{status}<SkeletonRows label="Loading customers" rows={6} /></>;
   const first = cursors.length === 1;
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
-  if (shown.page.length === 0 && first && !hasNext) return <>{status}{empty}</>;
+  // Said, never hidden: a filtered page stopped at its read ceiling, or a search checked only its first hits.
+  const capped = "capped" in shown && shown.capped;
+  const searchLimited = "searchLimited" in shown && shown.searchLimited;
+  // A capped page with no rows says so in the list itself (below), not twice.
+  const notes = searchLimited || (capped && shown.page.length > 0) ? (
+    <p className="border-b border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
+      {searchLimited ? `Checked the first ${SEARCH_CHECKED} matches for this search against the filters. Narrow the search to check the rest.` : "Showing the first matches. Narrow the filters to see the rest, or go to the next page."}
+    </p>
+  ) : null;
+  if (shown.page.length === 0 && first && !hasNext) return <>{status}{notes}{empty}</>;
   return (<>
     {/* Outside the list: an inert region is hidden from screen readers, and this must be heard. */}
     {status}
+    {notes}
     {/* While the next page or search loads, the old rows stay visible but can't be used. */}
     <div ref={region} role="group" tabIndex={-1} aria-busy={loading || stale} aria-label="Customer list" inert={loading || stale} className={cn("outline-none", (loading || stale) && "opacity-60")} onClickCapture={restore ? back.onClickCapture : undefined}>
       {shown.page.length === 0 ? (
         // Archived name pages are filtered after reading, so a page can be empty with more after it.
-        <EmptyState>{hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
+        <EmptyState>{capped ? `Checked the first ${FILTER_SCAN} customers — none matched yet. Next page continues.` : hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
       ) : (
         <table className={STACKED_TABLE.table}>
           <thead className={STACKED_TABLE.head}>
@@ -283,7 +411,7 @@ function CustomerTable({ source, stale, restore, fallback, today, origin, cursor
             </tr>
           </thead>
           <tbody className={STACKED_TABLE.body}>
-            {shown.page.map((row) => <CustomerRow key={row._id} row={row} today={today} />)}
+            {shown.page.map((row) => <CustomerRow key={row._id} row={row} today={today} selected={row._id === selected} onQuickView={quickView ? onQuickView : undefined} />)}
           </tbody>
         </table>
       )}
@@ -307,25 +435,36 @@ function CustomerTable({ source, stale, restore, fallback, today, origin, cursor
  * at lg it is a real table row, which Safari won't position (WebKit 240961), so the name and a
  * chevron cell are the links and the overlay never applies.
  */
-function CustomerRow({ row, today }: { row: Row; today: string }) {
+function CustomerRow({ row, today, selected, onQuickView }: { row: Row; today: string; selected: boolean; onQuickView?: (customerId: string) => void }) {
   // Before the first calculation lands (or before the customer has a value row at all) there is nothing to
   // show yet, not ฿0 and no stay. Merged profiles have no value of their own.
   const value = row.value?.counted ? row.value : null;
   const counting = !row.mergedInto && !value;
   const status = stayStatusLabel(value, today);
   const qualifiers = value ? spendQualifiers(value) : [];
+  // A plain click opens the quick view; ⌘/Ctrl/Shift/middle click and "open in new tab" keep the real link.
+  const quick = onQuickView ? {
+    "data-quick-view": "",
+    onClick: (event: React.MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      onQuickView(row._id);
+    },
+  } : {};
   return (
-    <tr data-return-id={row._id} className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
+    <tr data-return-id={row._id} data-selected={selected || undefined} className={cn(STACKED_TABLE.row, selected && "bg-muted/60", "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
       <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-3")}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link data-return-focus href={customerPath(row._id)} className="inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-[''] sm:pointer-coarse:min-h-11">{row.name}</Link>
+              <Link data-return-focus {...quick} href={customerPath(row._id)} className="inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-[''] sm:pointer-coarse:min-h-11">{row.name}</Link>
               <TierBadge tier={value?.tier} />
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
             <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{contactLabel(row.contact)}</p>
+            {/* Two tags and "+N" (Customers redesign PR 2). */}
+            <TagList tags={row.tags ?? []} max={2} className="mt-1" />
             {/* In the Customer cell, so it stays visible when the row stacks on a phone. */}
             {counting || value?.updating ? <p className="text-xs text-muted-foreground">Updating…</p> : null}
             {row.mergedInto ? <Link data-return-link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 max-lg:relative max-lg:z-10", TOUCH)}>Open kept customer</Link> : null}
@@ -351,7 +490,7 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
         {/* Not a tab stop: the name link before it goes to the same place. */}
-        <Link data-return-link href={customerPath(row._id)} aria-label={`Open ${row.name}`} tabIndex={-1} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        <Link data-return-link {...quick} href={customerPath(row._id)} aria-label={`Open ${row.name}`} tabIndex={-1} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <ChevronRight aria-hidden className="size-4" />
         </Link>
       </td>

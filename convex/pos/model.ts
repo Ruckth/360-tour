@@ -19,7 +19,7 @@ export {
 } from './private/directPanels';
 export { profitFees } from './private/profitFees';
 export { profitReceiptReader } from './private/profitReceipt';
-export { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
+export { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, pageSize, requireCustomerSection, withoutStayCounts, withoutTagNames } from './private/customerAccess';
 export { customerTiers, markBookingPayersStale, markCustomerValueStale, markOrderValueStale } from './private/customerValueQueue';
 export { markChaseStale, markOrderChaseStale } from './private/customerChaseQueue';
 export { schedulePointsSource } from './private/loyaltyQueue';

@@ -19,6 +19,7 @@ import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSplatRouteImport } from './routes/admin.$'
+import { Route as AdminAskAiRouteImport } from './routes/admin.ask-ai'
 import { Route as AdminChatsRouteImport } from './routes/admin.chats'
 import { Route as AdminHotelRouteImport } from './routes/admin.hotel'
 import { Route as AdminLeadsRouteImport } from './routes/admin.leads'
@@ -48,6 +49,7 @@ import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$local
 import { Route as AdminCheckoutIndexRouteImport } from './routes/admin.checkout.index'
 import { Route as AdminCustomersIndexRouteImport } from './routes/admin.customers.index'
 import { Route as AdminCustomersIdRouteImport } from './routes/admin.customers.$id'
+import { Route as AdminCustomersTagsRouteImport } from './routes/admin.customers.tags'
 import { Route as AdminHotelIndexRouteImport } from './routes/admin.hotel.index'
 import { Route as AdminHotelStayAddonsRouteImport } from './routes/admin.hotel.stay-addons'
 import { Route as AdminMarketingIndexRouteImport } from './routes/admin.marketing.index'
@@ -67,6 +69,7 @@ import { Route as AdminStockActivityRouteImport } from './routes/admin.stock.act
 import { Route as AdminStockBalancesRouteImport } from './routes/admin.stock.balances'
 import { Route as AdminStockExpansionRouteImport } from './routes/admin.stock.expansion'
 import { Route as AdminStockProductsRouteImport } from './routes/admin.stock.products'
+import { Route as AdminStockValuationRouteImport } from './routes/admin.stock.valuation'
 import { Route as ApiAdminConfigStatusRouteImport } from './routes/api.admin.config-status'
 import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal.villa-cache'
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
@@ -149,6 +152,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
 const AdminSplatRoute = AdminSplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAskAiRoute = AdminAskAiRouteImport.update({
+  id: '/ask-ai',
+  path: '/ask-ai',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminChatsRoute = AdminChatsRouteImport.update({
@@ -304,6 +312,11 @@ const AdminCustomersIdRoute = AdminCustomersIdRouteImport.update({
   path: '/customers/$id',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminCustomersTagsRoute = AdminCustomersTagsRouteImport.update({
+  id: '/customers/tags',
+  path: '/customers/tags',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminHotelIndexRoute = AdminHotelIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -398,6 +411,11 @@ const AdminStockExpansionRoute = AdminStockExpansionRouteImport.update({
 const AdminStockProductsRoute = AdminStockProductsRouteImport.update({
   id: '/products',
   path: '/products',
+  getParentRoute: () => AdminStockRoute,
+} as any)
+const AdminStockValuationRoute = AdminStockValuationRouteImport.update({
+  id: '/valuation',
+  path: '/valuation',
   getParentRoute: () => AdminStockRoute,
 } as any)
 const ApiAdminConfigStatusRoute = ApiAdminConfigStatusRouteImport.update({
@@ -600,6 +618,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
+  '/admin/ask-ai': typeof AdminAskAiRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
@@ -628,6 +647,7 @@ export interface FileRoutesByFullPath {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -641,6 +661,7 @@ export interface FileRoutesByFullPath {
   '/admin/stock/balances': typeof AdminStockBalancesRoute
   '/admin/stock/expansion': typeof AdminStockExpansionRoute
   '/admin/stock/products': typeof AdminStockProductsRoute
+  '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
@@ -691,6 +712,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
+  '/admin/ask-ai': typeof AdminAskAiRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/leads': typeof AdminLeadsRoute
   '/admin/questions': typeof AdminQuestionsRoute
@@ -714,6 +736,7 @@ export interface FileRoutesByTo {
   '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -727,6 +750,7 @@ export interface FileRoutesByTo {
   '/admin/stock/balances': typeof AdminStockBalancesRoute
   '/admin/stock/expansion': typeof AdminStockExpansionRoute
   '/admin/stock/products': typeof AdminStockProductsRoute
+  '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
@@ -780,6 +804,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
+  '/admin/ask-ai': typeof AdminAskAiRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
@@ -808,6 +833,7 @@ export interface FileRoutesById {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -821,6 +847,7 @@ export interface FileRoutesById {
   '/admin/stock/balances': typeof AdminStockBalancesRoute
   '/admin/stock/expansion': typeof AdminStockExpansionRoute
   '/admin/stock/products': typeof AdminStockProductsRoute
+  '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
@@ -875,6 +902,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/sitemap.xml'
     | '/admin/$'
+    | '/admin/ask-ai'
     | '/admin/chats'
     | '/admin/hotel'
     | '/admin/leads'
@@ -903,6 +931,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -916,6 +945,7 @@ export interface FileRouteTypes {
     | '/admin/stock/balances'
     | '/admin/stock/expansion'
     | '/admin/stock/products'
+    | '/admin/stock/valuation'
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
@@ -966,6 +996,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/sitemap.xml'
     | '/admin/$'
+    | '/admin/ask-ai'
     | '/admin/chats'
     | '/admin/leads'
     | '/admin/questions'
@@ -989,6 +1020,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment'
     | '/{-$locale}'
     | '/admin/customers/$id'
+    | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -1002,6 +1034,7 @@ export interface FileRouteTypes {
     | '/admin/stock/balances'
     | '/admin/stock/expansion'
     | '/admin/stock/products'
+    | '/admin/stock/valuation'
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
@@ -1054,6 +1087,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/sitemap.xml'
     | '/admin/$'
+    | '/admin/ask-ai'
     | '/admin/chats'
     | '/admin/hotel'
     | '/admin/leads'
@@ -1082,6 +1116,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -1095,6 +1130,7 @@ export interface FileRouteTypes {
     | '/admin/stock/balances'
     | '/admin/stock/expansion'
     | '/admin/stock/products'
+    | '/admin/stock/valuation'
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
@@ -1241,6 +1277,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/admin/$'
       preLoaderRoute: typeof AdminSplatRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/ask-ai': {
+      id: '/admin/ask-ai'
+      path: '/ask-ai'
+      fullPath: '/admin/ask-ai'
+      preLoaderRoute: typeof AdminAskAiRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/chats': {
@@ -1446,6 +1489,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCustomersIdRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/customers/tags': {
+      id: '/admin/customers/tags'
+      path: '/customers/tags'
+      fullPath: '/admin/customers/tags'
+      preLoaderRoute: typeof AdminCustomersTagsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/hotel/': {
       id: '/admin/hotel/'
       path: '/'
@@ -1577,6 +1627,13 @@ declare module '@tanstack/react-router' {
       path: '/products'
       fullPath: '/admin/stock/products'
       preLoaderRoute: typeof AdminStockProductsRouteImport
+      parentRoute: typeof AdminStockRoute
+    }
+    '/admin/stock/valuation': {
+      id: '/admin/stock/valuation'
+      path: '/valuation'
+      fullPath: '/admin/stock/valuation'
+      preLoaderRoute: typeof AdminStockValuationRouteImport
       parentRoute: typeof AdminStockRoute
     }
     '/api/admin/config-status': {
@@ -1882,6 +1939,7 @@ interface AdminStockRouteChildren {
   AdminStockBalancesRoute: typeof AdminStockBalancesRoute
   AdminStockExpansionRoute: typeof AdminStockExpansionRoute
   AdminStockProductsRoute: typeof AdminStockProductsRoute
+  AdminStockValuationRoute: typeof AdminStockValuationRoute
   AdminStockIndexRoute: typeof AdminStockIndexRoute
   AdminStockCountsIdRoute: typeof AdminStockCountsIdRoute
   AdminStockCountsIndexRoute: typeof AdminStockCountsIndexRoute
@@ -1896,6 +1954,7 @@ const AdminStockRouteChildren: AdminStockRouteChildren = {
   AdminStockBalancesRoute: AdminStockBalancesRoute,
   AdminStockExpansionRoute: AdminStockExpansionRoute,
   AdminStockProductsRoute: AdminStockProductsRoute,
+  AdminStockValuationRoute: AdminStockValuationRoute,
   AdminStockIndexRoute: AdminStockIndexRoute,
   AdminStockCountsIdRoute: AdminStockCountsIdRoute,
   AdminStockCountsIndexRoute: AdminStockCountsIndexRoute,
@@ -1911,6 +1970,7 @@ const AdminStockRouteWithChildren = AdminStockRoute._addFileChildren(
 
 interface AdminRouteChildren {
   AdminSplatRoute: typeof AdminSplatRoute
+  AdminAskAiRoute: typeof AdminAskAiRoute
   AdminChatsRoute: typeof AdminChatsRoute
   AdminHotelRoute: typeof AdminHotelRouteWithChildren
   AdminLeadsRoute: typeof AdminLeadsRoute
@@ -1923,6 +1983,7 @@ interface AdminRouteChildren {
   AdminTransfersRoute: typeof AdminTransfersRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCustomersIdRoute: typeof AdminCustomersIdRoute
+  AdminCustomersTagsRoute: typeof AdminCustomersTagsRoute
   AdminPropertiesIdRoute: typeof AdminPropertiesIdRoute
   AdminReceiptOrderIdRoute: typeof AdminReceiptOrderIdRoute
   AdminCheckoutIndexRoute: typeof AdminCheckoutIndexRoute
@@ -1933,6 +1994,7 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminSplatRoute: AdminSplatRoute,
+  AdminAskAiRoute: AdminAskAiRoute,
   AdminChatsRoute: AdminChatsRoute,
   AdminHotelRoute: AdminHotelRouteWithChildren,
   AdminLeadsRoute: AdminLeadsRoute,
@@ -1945,6 +2007,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTransfersRoute: AdminTransfersRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCustomersIdRoute: AdminCustomersIdRoute,
+  AdminCustomersTagsRoute: AdminCustomersTagsRoute,
   AdminPropertiesIdRoute: AdminPropertiesIdRoute,
   AdminReceiptOrderIdRoute: AdminReceiptOrderIdRoute,
   AdminCheckoutIndexRoute: AdminCheckoutIndexRoute,

@@ -8,7 +8,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { stayMoney } from './shared/stayMoney';
-import { readMarketingReport } from './marketing/reportRead';
+import { readMarketingReport, readReportSales } from './marketing/reportRead';
 import { ReadBudget } from './lib/readBudget';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -829,4 +829,36 @@ it('does not spend a booking lookup on every non-converting raw visit', async ()
 	});
 	const report = await s.t.run(ctx => readMarketingReport(ctx, { from: '2026-11-09', to: '2026-11-09', basis: 'cohort' }, new ReadBudget(16_000, 100)));
 	expect(report).toMatchObject({ convertedSessions: [], sales: [], truncated: false });
+});
+
+it('readReportSales returns the same cohort sales without session, skips unused scans, and fits a tighter budget', async () => {
+	const s = await setup();
+	const last = await s.t.run(async ctx => {
+		const campaignId = await ctx.db.insert('marketingCampaigns', { name: 'IG', source: 'instagram', medium: 'social', status: 'active', createdAt: now, updatedAt: now, updatedByEmail: email });
+		const linkId = await ctx.db.insert('marketingLinks', { slug: 'ig-sale', name: 'IG sale', campaignId, destination: { kind: 'home' }, entry: 'link', status: 'active', opens: 0, createdAt: now, updatedAt: now, updatedByEmail: email });
+		return { linkId, campaignId, slug: 'ig-sale', campaignName: 'IG', source: 'instagram', medium: 'social', entry: 'link' as const };
+	});
+	// Include a legacy booking with a sessionId and no session snapshot.
+	const sessionId = await s.t.run(ctx => ctx.db.insert('marketingSessions', { visitorKey: 'legacy-visit', linkId: last.linkId, campaignId: last.campaignId, startedAt: now, landingPath: '/' }));
+	const bookingId = await s.booking({ marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, last, capturedAt: now } });
+	await s.payment(bookingId, 100000, now);
+	const args = { from: '2026-11-09', to: '2026-11-09' };
+	const fullBudget = new ReadBudget();
+	const full = await s.t.run(ctx => readMarketingReport(ctx, { ...args, basis: 'cohort' }, fullBudget));
+	const leanBudget = new ReadBudget();
+	const lean = await s.t.run(ctx => readReportSales(ctx, args, leanBudget));
+
+	expect(lean.truncated).toBe(false);
+	expect(lean.sales).toEqual(full.sales.map(sale => {
+		const copy = { ...sale };
+		delete copy.session;
+		return copy;
+	}));
+	expect(leanBudget.ranges).toBeLessThan(fullBudget.ranges);
+	// At a budget that cuts short the full read, the lean sales read still finishes cleanly.
+	const tightFull = await s.t.run(ctx => readMarketingReport(ctx, { ...args, basis: 'cohort' }, new ReadBudget(16_000, leanBudget.ranges)));
+	const tightLean = await s.t.run(ctx => readReportSales(ctx, args, new ReadBudget(16_000, leanBudget.ranges)));
+	expect(tightFull.truncated).toBe(true);
+	expect(tightLean.truncated).toBe(false);
+	expect(tightLean.sales).toHaveLength(full.sales.length);
 });

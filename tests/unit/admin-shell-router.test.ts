@@ -3,7 +3,7 @@
 // another page loads, the page on screen stays mounted as it is, acts on its own URL, and focus is
 // never stranded on <body>.
 import type { Window as HappyDOMWindow } from 'happy-dom';
-import { act, createElement, useEffect, type ReactNode } from 'react';
+import { act, createElement, useEffect, type ComponentProps, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getFunctionName, type FunctionReference } from 'convex/server';
@@ -14,6 +14,8 @@ import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 import { branchStorageKeys } from '@/components/admin/branch/branch-selection';
 import { StockBalancesView } from '@/components/stock/StockBalancesView';
 import { parseUrlSearch, stringifyUrlSearch } from '@/platform/search';
+import { IntlProvider } from 'use-intl';
+import commerce from '../../messages/commerce/en.json';
 import { KOH_SAMUI, PHUKET } from './admin-shell-convex';
 
 /** The manager's branches; null for the default (Koh Samui only). */
@@ -41,12 +43,17 @@ vi.mock('convex/react', async (importOriginal) => {
       if (name === 'pos/staffApprovals:recentExpired') return [];
       if (name === 'auth/staffAccess:myAccess' && access.branches) return staffAccessFor('manager', 'staff@example.com', access.branches);
       // The real Stock balances page: a stock reader with nothing in stock.
-      if (name === 'commerce/stock:access') return { read: true, receiver: stock.receiver, canManageGrants: false, recountCount: 0 };
+      if (name === 'commerce/stock:access') return { read: true, receiver: stock.receiver, canManageGrants: false };
       if (name === 'commerce/stock:selectedBalances') return stock.lookup;
+      // A stock reader at one branch only: no All branches tab.
+      if (name === 'commerce/stockCompare:branches') return { branches: [], capped: false };
       // Expired lots still loading: the card stays out of these router checks.
       if (name === 'commerce/stockLots:expiredLotsReview') return undefined;
       return shell.useQuery(ref, args);
     },
+    // The balances rows wait for the expired lots above them: none here.
+    useQueries: (requests: Record<string, unknown>) =>
+      (requests.expired ? { expired: { canWriteOff: false, more: false, lots: [] } } : shell.useQueries()),
   };
 });
 
@@ -99,8 +106,11 @@ function DirtyBalancesPage() {
 /** What /admin/stock/balances renders: the stand-in above, or the real page. */
 let balancesView: () => ReturnType<typeof createElement> | null = BalancesPage;
 
+/** The admin route supplies the Commerce messages (CommerceMessages); here, English. */
+const intl = { locale: 'en', messages: commerce, timeZone: 'Asia/Bangkok', children: null } satisfies ComponentProps<typeof IntlProvider>;
+
 function shellRouter(entries: string[], index = entries.length - 1) {
-  const root = createRootRoute({ component: () => createElement(Outlet) });
+  const root = createRootRoute({ component: () => createElement(IntlProvider, intl, createElement(Outlet)) });
   const admin = createRoute({ getParentRoute: () => root, path: '/admin', component: () => createElement(AdminShell, null, createElement(Outlet)) });
   const page = (path: string, text: string) =>
     createRoute({ getParentRoute: () => admin, path, loader: slow, component: () => createElement('p', null, text) });
@@ -626,4 +636,58 @@ it('sets data-hotel-pages only when the desktop sidebar is expanded and omits it
   await act(async () => expand.click());
   await wait(0);
   expect(document.querySelector('[data-hotel-pages]')).not.toBeNull();
+});
+
+// A morning stock digest link names its branch: the tab works there, the device default stays, the filter stays.
+it('opens a digest link in the branch it names, keeping the filter and the device default', async () => {
+  access.branches = [KOH_SAMUI, PHUKET];
+  const keys = branchStorageKeys('staff@example.com');
+  // A lead at both branches who last worked in Koh Samui on this device, opening the link in a new tab.
+  localStorage.setItem(keys.device, KOH_SAMUI.id);
+  balancesView = StockBalancesView;
+  const router = await open([`/admin/stock/balances?view=low-stock&branch=${PHUKET.id}&openExternalBrowser=1`], 'Balances');
+  await settle(router);
+
+  // LINE's openExternalBrowser goes with the branch param.
+  expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
+  expect(stockTab('Low stock').getAttribute('aria-selected')).toBe('true');
+  expect(hasText('No items are at or below their reorder point at Phuket.')).toBe(true);
+  expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
+  expect(localStorage.getItem(keys.device)).toBe(KOH_SAMUI.id);
+  expect(router.history.length).toBe(1);
+  expect(hasText("That link is for a branch you can't open")).toBe(false);
+});
+
+it('says once that a digest link is for a branch this person may not open, and drops it from the URL', async () => {
+  const keys = inKohSamui();
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?view=low-stock&branch=branch_elsewhere'], 'Balances');
+  await settle(router);
+
+  expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
+  expect(hasText('No items are at or below their reorder point at Koh Samui.')).toBe(true);
+  expect(sessionStorage.getItem(keys.session)).toBe(KOH_SAMUI.id);
+  const notice = () => [...document.querySelectorAll('[role="status"]')].find((element) => element.textContent?.includes("That link is for a branch you can't open"));
+  expect(notice()?.textContent).toContain("That link is for a branch you can't open; showing Koh Samui.");
+  await act(async () => button('Dismiss').click());
+  expect(notice()).toBeUndefined();
+});
+
+it('keeps the refused-link notice on the page the link opened, not the pages after it', async () => {
+  inKohSamui();
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?view=low-stock&branch=branch_elsewhere'], 'Balances');
+  await settle(router);
+  const noticeShown = () => hasText("That link is for a branch you can't open");
+  expect(noticeShown()).toBe(true);
+
+  await act(async () => {
+    void router.navigate({ href: '/admin/staff/calendar' });
+  });
+  await settle(router);
+  expect(hasText('Staff calendar page')).toBe(true);
+  expect(noticeShown()).toBe(false);
+  // Back on the page it opened, it has been said.
+  expect(await step(router, 'back')).toBe('/admin/stock/balances?view=low-stock');
+  expect(noticeShown()).toBe(false);
 });

@@ -6,6 +6,7 @@ import type { MutationCtx } from '../../auth/model';
 import { assertBookingRevision } from '../../shared/bookingMoney';
 import { roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
+import { resortDateLabel, resortTodayIso } from '../../shared/time';
 import { writeBooking } from '../private/money';
 import { THAI_QR_STRIPE_REFUND } from '../private/stayCorrections';
 import {
@@ -105,7 +106,7 @@ function refundNote(kind: GatewayEvent['kind'], amount: number, counted: number,
 const appendNote = (note: string | undefined, more: string) => note ? `${note} ${more}` : more;
 
 /** A day in Thailand (UTC+7, no daylight saving), for staff notes. */
-const bangkokDay = (ms: number) => new Date(ms + 7 * 60 * 60_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const bangkokDay = (ms: number) => resortDateLabel(resortTodayIso(ms));
 
 /** What staff can do when Stripe refunded a Thai QR payment that the stay's refunds could not count yet. */
 async function ledgerBehindNote(ctx: MutationCtx, bookingId: Id<'bookings'>, error: unknown, chargeId: string) {

@@ -49,7 +49,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
   if (isLoading) {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-5xl items-center justify-center px-4 pt-24" role="status">
-        <Spinner className="size-6 text-gold motion-reduce:animate-none" aria-hidden />
+        <Spinner className="size-6 text-gold" aria-hidden />
         <span className="sr-only">{t("loading")}</span>
       </div>
     );

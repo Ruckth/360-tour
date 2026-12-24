@@ -1,5 +1,6 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import { TAGS_PER_CUSTOMER } from "convex/shared/customerTags";
 import { pluralize } from "@/components/admin/admin-bulk";
 import { formatDate, formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
@@ -54,7 +55,7 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
       return { title, detail: `${event.property} · ${stayDates(event)}`, amount: null };
     }
     case "profile":
-      return { title: profileTitle(event), detail: event.change === "merged" && event.movedOrders !== null ? movedText(event.movedOrders, event.movedStays) : "", amount: null };
+      return { title: profileTitle(event), detail: profileDetail(event), amount: null };
     case "chat":
       return { title: `${CHANNELS[event.channel]} chat started`, detail: [event.name, "Linked by staff"].filter(Boolean).join(" · "), amount: null };
   }
@@ -69,7 +70,18 @@ function profileTitle(event: Extract<TimelineEvent, { kind: "profile" }>) {
   const here = event.from ?? "this profile";
   if (event.change === "merge_started") return other ? (other.into ? `Merge into ${other.name} started` : `Merge of ${other.name} into ${here} started`) : "Merge started";
   if (event.change === "merged") return other ? (other.into ? `Merged into ${other.name}` : `${other.name} merged into ${here}`) : "Merge finished";
+  // Tags (Customers redesign PR 2): the tag's name as it was then.
+  const tag = event.tags?.[0];
+  if (event.change === "tag_added") return tag ? `Tag ${tag} added` : "Tag added";
+  if (event.change === "tag_removed") return tag ? `Tag ${tag} removed` : "Tag removed";
+  if (event.change === "tags_not_moved") return `${pluralize(event.tags?.length ?? 0, "tag")} not moved by the merge`;
   return PROFILE_CHANGES[event.change] ?? "Profile changed";
+}
+
+function profileDetail(event: Extract<TimelineEvent, { kind: "profile" }>) {
+  if (event.change === "merged" && event.movedOrders !== null) return movedText(event.movedOrders, event.movedStays);
+  if (event.change === "tags_not_moved") return `${event.tags?.join(", ") ?? ""} · the kept customer already had ${TAGS_PER_CUSTOMER} tags`;
+  return "";
 }
 
 function movedText(orders: number, stays: number | null) {

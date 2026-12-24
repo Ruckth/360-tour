@@ -33,13 +33,18 @@ const state = vi.hoisted(() => ({
   staysError: false,
   bookingCustomer: undefined as unknown,
   value: undefined as unknown,
-  valueAccess: undefined as unknown,
+  /** pos/customers:customerLens: undefined while it loads (build loaded lenses with ownerLens). */
+  lens: undefined as unknown,
+  /** pos/customerSearch:customerSuggest: the search box's grouped suggestions (none by default). */
+  suggest: { customers: [], tags: [], records: [] } as unknown,
   valuePage: undefined as unknown,
   valueArgs: [] as unknown[],
   unpaid: undefined as unknown,
   balances: undefined as unknown,
   timeline: undefined as unknown,
   chase: undefined as unknown,
+  /** pos/customerFollowUps:customerChase: one customer's To chase card. */
+  profileChase: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
@@ -47,7 +52,8 @@ vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
     const name = getFunctionName(query);
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
-    if (name === "pos/customerValue:customerValueAccess") return [key, state.valueAccess];
+    if (name === "pos/customers:customerLens") return [key, state.lens];
+    if (name === "pos/customerSearch:customerSuggest") return [key, state.suggest];
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -69,6 +75,7 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customerHistory:customerBalances") return state.balances;
     if (name === "pos/customerHistory:customerTimeline") return state.timeline;
     if (name === "pos/customerFollowUps:chaseQueue") return state.chase;
+    if (name === "pos/customerFollowUps:customerChase") return state.profileChase;
     if (name === "pos/customerValue:customerValue") return state.value;
     if (name === "pos/customerValue:listCustomerValues") {
       state.valueArgs.push(args);
@@ -124,23 +131,25 @@ vi.mock("@/platform/navigation", () => ({
 
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
+import { parseProfileTab, parseQuickView, type ProfileTab } from "@/components/admin/customers/customer-ui";
 import { stayTiming } from "@/components/admin/customers/customer-stays";
 import { BookingGuestCustomer } from "@/components/admin/customers/GuestCustomer";
 import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
+import { customerLens } from "convex/shared/customerLens";
+import { staffCapabilities } from "convex/shared/staffTypes";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import type { StaffAccessView } from "@/components/admin/admin-access";
 
 const phoneContact = { kind: "phone", last4: "4821" };
+/** A full lens as the server builds it for an owner, with service finance unless `finance` is false. */
+const ownerLens = ({ finance = true, approve = true } = {}) =>
+  customerLens({ role: "owner", companyScope: true, capabilities: { ...staffCapabilities("owner"), approve }, finance });
 const value = (extra: Record<string, unknown> = {}) => ({ counted: true, tierSpend: 8640000, tier: "gold", tierAt: null, lifecycle: "active", stays: 2, autoStays: 0, lastStay: "2026-11-14", lastVisit: "2026-11-14", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false, vip: null, ...extra });
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, value: value(), ...extra });
 const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
 const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false };
 const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), openBills: 1, moreOpenBills: false, partial: noPartial };
-/** A Money card tile's value and hint, read by its label (dt). */
-const tile = (label: string) => {
-  const dt = [...document.querySelectorAll("dt")].find((el) => el.textContent === label);
-  const values = dt ? [...dt.parentElement!.querySelectorAll("dd")].map((dd) => dd.textContent) : [];
-  return { value: values[0], hint: values[1] };
-};
 const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const unpaidBill = (id: string, due: number, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Order #${id}`, due, currency: "THB", state: "due", updatedAt: Date.UTC(2026, 10, 20), ...extra });
@@ -149,12 +158,23 @@ const noBalances = { items: [], summary: { voucherBalance: 0, sessions: 0, instr
 const noHistory = { events: [], next: null, partial: false };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeProgress: null };
 
+/** The profile's tab for the test, as the route's ?tab= gives it (the default is Transactions). */
+let profileTab: ProfileTab | undefined;
+const profileElement = () => createElement(CustomerProfile, { customerId: "cust_1", tab: profileTab });
+const stat = (label: string) => [...document.querySelectorAll('[aria-label="Customer numbers"] dt')].find((el) => el.textContent === label)?.nextElementSibling?.textContent;
+const statSub = (label: string) => [...document.querySelectorAll('[aria-label="Customer numbers"] dt')].find((el) => el.textContent === label)?.nextElementSibling?.nextElementSibling?.textContent;
+const alertLines = () => [...document.querySelectorAll('[aria-label="Needs attention"] p')].map((el) => el.textContent);
+const PROFILE_TABS_SELECTOR = '[aria-label="Customer profile"] [role="tab"]';
+const tabNames = () => [...document.querySelectorAll(PROFILE_TABS_SELECTOR)].map((el) => el.textContent?.replace(/, \d+ due$/, "").trim());
+const openTab = (name: string) => act(async () => [...document.querySelectorAll<HTMLElement>(PROFILE_TABS_SELECTOR)].find((el) => el.textContent?.startsWith(name))!.click());
+
 let root: Root;
 beforeEach(() => {
+  profileTab = undefined;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, lens: undefined, suggest: { customers: [], tags: [], records: [] }, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined, profileChase: undefined });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -195,6 +215,19 @@ describe("Customers directory", () => {
     await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
   };
+
+  it("shows two tags and +N on a row, and links Manage tags only for viewers whose lens shows tags", async () => {
+    const tags = [{ _id: "t1", name: "Honeymoon", color: "rose" }, { _id: "t2", name: "Sea view", color: "blue" }, { _id: "t3", name: "Vegan", color: "green" }];
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { tags }), row("cust_2", "Daniel Weber", { tags: [] })], isDone: true, continueCursor: "" });
+    await render();
+    expect(document.querySelector('a[aria-label="Manage tags"]')).toBeNull();
+    const cell = link("Nicha Sutham")!.closest("td")!;
+    expect([...cell.querySelectorAll('ul[aria-label="Tags"] li')].map((li) => li.textContent)).toEqual(["Honeymoon", "Sea view", "+1 more: Vegan"]);
+    expect(link("Daniel Weber")!.closest("td")!.querySelector('ul[aria-label="Tags"]')).toBeNull();
+    state.lens = ownerLens();
+    await render();
+    expect(document.querySelector('a[aria-label="Manage tags"]')?.getAttribute("href")).toBe("/admin/customers/tags");
+  });
 
   it("lists masked contacts, tier, stay status, last stay and spend, each row linking to its opaque profile", async () => {
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, value: value({ tier: "none", lastStay: null, spend: 0, updating: true }) })], isDone: true, continueCursor: "" });
@@ -273,7 +306,7 @@ describe("Customers directory", () => {
     expect(button("Add “Zed” as new customer")).toBeUndefined();
     expect(buttons("New customer")).toHaveLength(1);
     await search("0812");
-    expect(text()).toContain("Enter the full phone number");
+    expect(text()).toContain("Try the full phone number, or its last 4 to 6 digits.");
     await act(async () => button("Clear search")!.click());
     expect(searchInput().value).toBe("");
     expect(document.activeElement).toBe(searchInput());
@@ -404,7 +437,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     await search("081.234.5678");
-    expect(text()).toContain("Enter the full phone number");
+    expect(text()).toContain("Try the full phone number, or its last 4 to 6 digits.");
     await openNewCustomer();
     expect(document.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("081.234.5678");
     expect(document.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("");
@@ -531,7 +564,8 @@ describe("Stay timing", () => {
 });
 
 describe("Customer stays", () => {
-  const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  beforeEach(() => { profileTab = "details"; state.lens = ownerLens(); });
+  const render = () => act(async () => root.render(profileElement()));
   const section = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h3")?.textContent === "Stays")!;
 
   it("shows staying now, upcoming soonest first and past from their own ranges, with labelled actions", async () => {
@@ -557,7 +591,7 @@ describe("Customer stays", () => {
     const unlink = returns(UNLINK, changed("change_1"));
     const undo = returns(UNDO, { state: st("cust_1", "auto") });
     await render();
-    const rerender = () => root.render(createElement(CustomerProfile, { customerId: "cust_1" }));
+    const rerender = () => root.render(profileElement());
     await clickThen(() => [...section().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Unlink stay: Pool Villa")), () => { state.stays = state.stays.slice(1); }, rerender);
     expect(unlink).toHaveBeenCalledWith({ bookingId: "b_next", expected: st("cust_1", "auto") });
     expect(toastText()).toMatch(/Stay at Pool Villa \(.+\) unlinked\./);
@@ -587,7 +621,7 @@ describe("Customer stays", () => {
     state.suggestions = [other];
     const link = returns(LINK, changed("change_2"));
     await render();
-    await act(async () => button("Link a stay…")!.click());
+    await act(async () => button("Link a stay")!.click());
     let dialog = document.querySelector('[role="dialog"]')!;
     const move = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Move here…")!;
     await act(async () => move.click());
@@ -599,7 +633,7 @@ describe("Customer stays", () => {
     await act(async () => (document.activeElement as HTMLButtonElement).click());
     dialog = document.querySelector('[role="dialog"]')!;
     await clickThen(() => [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Move stay"),
-      () => { state.stays = [{ ...other, state: st("cust_1", "staff") }]; }, () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+      () => { state.stays = [{ ...other, state: st("cust_1", "staff") }]; }, () => root.render(profileElement()));
     await settle();
     expect(link).toHaveBeenCalledWith({ bookingId: "b_other", customerId: "cust_1", expected: st("cust_other", "auto") });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -613,7 +647,7 @@ describe("Customer stays", () => {
     state.stays = [stay("b_free_row", addDaysIso(today, 30), addDaysIso(today, 31))];
     state.mutations.set(LINK, vi.fn(async () => { throw new Error("Uncaught Error: This stay’s customer changed. Review it again.\n"); }));
     await render();
-    await act(async () => button("Link a stay…")!.click());
+    await act(async () => button("Link a stay")!.click());
     const dialog = document.querySelector('[role="dialog"]')!;
     await act(async () => [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Link")!.click());
     expect([...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent)).toEqual(["This stay’s customer changed. Review it again."]);
@@ -635,8 +669,8 @@ describe("Customer stays", () => {
     returns(LINK, changed("change_9"));
     const undo = returns(UNDO, { state: st(null) });
     await render();
-    const rerender = () => root.render(createElement(CustomerProfile, { customerId: "cust_1" }));
-    await act(async () => button("Link a stay…")!.click());
+    const rerender = () => root.render(profileElement());
+    await act(async () => button("Link a stay")!.click());
     await clickThen(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Link"), () => { state.stays = [{ ...free, state: st("cust_1", "staff") }, kept]; }, rerender);
     await settle();
     expect(document.activeElement?.closest("li")?.querySelector("a")?.getAttribute("href")).toBe("/admin/hotel?booking=b_free");
@@ -647,34 +681,166 @@ describe("Customer stays", () => {
 
   it("returns focus to Link a stay when its dialog is dismissed", async () => {
     await render();
-    await act(async () => button("Link a stay…")!.click());
+    await act(async () => button("Link a stay")!.click());
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     await pressEscape();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement?.textContent).toBe("Link a stay…");
+    expect(document.activeElement?.textContent).toBe("Link a stay");
   });
 
-  it("contains a Stays failure to its own card, with a retry, while Money and the timeline still show", async () => {
+  it("contains a Stays failure to its own section, with a retry, while the other tabs still show", async () => {
     state.staysError = true;
     await render();
     expect(text()).toContain("Couldn't load this customer's stays.");
-    expect(tile("POS spend").value).toBe("฿86,400");
+    // The rest of the page, and the tab strip, still work.
+    expect(tabNames()).toEqual(["Transactions", "Balances", "Activity", "Details"]);
+    expect(text()).toContain("Notes");
   });
 
   it("offers no Link a stay on archived or merged profiles; a merged one keeps its stays read-only", async () => {
     state.profile = { ...profile, archivedAt: 1 };
     await render();
-    expect(button("Link a stay…")).toBeUndefined();
+    expect(button("Link a stay")).toBeUndefined();
     state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept" };
     state.stays = [stay("b_old", "2025-01-01", "2025-01-03")];
     await render();
-    expect(button("Link a stay…")).toBeUndefined();
+    expect(button("Link a stay")).toBeUndefined();
     expect(button("Unlink")).toBeUndefined();
     expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_old");
     state.stays = [];
     await render();
     expect(section().textContent).toContain("No stays on this profile.");
     expect(section().textContent).not.toContain("moved");
+  });
+});
+
+describe("Customer quick view", () => {
+  const rows = () => state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
+  const render = (qv?: string) => act(async () => root.render(createElement(CustomersDirectory, { archived: false, qv })));
+  const panel = () => document.querySelector<HTMLElement>('[data-testid="customer-quick-view"]');
+  const click = (el: Element, init: MouseEventInit = {}) => {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
+    act(() => { el.dispatchEvent(event); });
+    return event;
+  };
+  beforeEach(() => { state.lens = ownerLens(); state.value = value(); rows(); });
+
+  it("reads ?tab= and ?qv= as the route does, dropping anything else", () => {
+    expect(parseProfileTab("balances")).toBe("balances");
+    expect(parseProfileTab("money")).toBeUndefined();
+    expect(parseProfileTab(["details"])).toBeUndefined();
+    expect(parseQuickView("jd7abc123def456")).toBe("jd7abc123def456");
+    expect(parseQuickView("../etc")).toBeUndefined();
+    expect(parseQuickView(7)).toBeUndefined();
+  });
+
+  it("opens from a plain row click in the URL, while the row stays a real link", async () => {
+    await render();
+    const name = link("Nicha Sutham")!;
+    expect(name.getAttribute("href")).toBe("/admin/customers/cust_1");
+    const event = click(name);
+    expect(event.defaultPrevented).toBe(true);
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
+    // The chevron cell link does the same.
+    state.push.mockClear();
+    expect(click(document.querySelector('a[aria-label="Open Nicha Sutham"]')!).defaultPrevented).toBe(true);
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
+  });
+
+  it("leaves ⌘-click, Ctrl-click, Shift-click and middle click to the browser, and a lens without quick view opens the page", async () => {
+    await render();
+    const name = link("Nicha Sutham")!;
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }]) {
+      expect(click(name, init).defaultPrevented).toBe(false);
+    }
+    expect(state.push).not.toHaveBeenCalledWith(expect.stringContaining("qv="));
+    state.lens = { ...ownerLens(), quickView: false };
+    await render();
+    state.push.mockClear();
+    expect(link("Nicha Sutham")!.hasAttribute("data-quick-view")).toBe(false);
+    click(link("Nicha Sutham")!);
+    expect(state.push).not.toHaveBeenCalledWith(expect.stringContaining("qv="));
+  });
+
+  it("shows the same header, numbers and tabs in a modal panel, closes on Esc and puts focus back on the row", async () => {
+    await render();
+    const row1 = link("Nicha Sutham")!;
+    row1.focus();
+    await render("cust_1");
+    expect(panel()).not.toBeNull();
+    expect(panel()!.getAttribute("role")).toBe("dialog");
+    expect(panel()!.textContent).toContain("Nicha Sutham");
+    expect(stat("Lifetime spend")).toBe("฿86,400");
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Transactions");
+    expect(link("Open full profile")?.getAttribute("href")).toBe("/admin/customers/cust_1");
+    await pressEscape();
+    // Closing asks the URL to drop ?qv= (the directory's own address, filters kept).
+    expect(state.push).toHaveBeenCalledWith("/admin/customers", { scroll: false });
+    await render();
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(link("Nicha Sutham"));
+  });
+
+  it("closes with Back when this tab pushed the panel, and replaces when it came from a refresh or a link", async () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    await render();
+    click(link("Nicha Sutham")!);
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
+    state.push.mockClear();
+    await render("cust_1");
+    await pressEscape();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(state.push).not.toHaveBeenCalled();
+    // After Back the URL has no ?qv=; a panel opened from a link has no entry of ours to go back over.
+    await render();
+    back.mockClear();
+    await render("cust_2");
+    await pressEscape();
+    expect(back).not.toHaveBeenCalled();
+    expect(state.push).toHaveBeenCalledWith("/admin/customers", { scroll: false });
+    back.mockRestore();
+  });
+
+  it("names the panel after the customer and starts focus on Close", async () => {
+    await render("cust_1");
+    const heading = panel()!.querySelector("h2")!;
+    expect(panel()!.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(heading.textContent).toBe("Nicha Sutham");
+    expect(document.activeElement?.getAttribute("data-slot")).toBe("dialog-close");
+  });
+
+  it("puts focus on the list when the customer's row is gone after the panel closes", async () => {
+    await render();
+    await render("cust_1");
+    state.pages.set(null, { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
+    await render("cust_1");
+    await pressEscape();
+    await render();
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.activeElement).toBe(document.querySelector('section[aria-label="Customers"]'));
+  });
+
+  it("keeps the panel's tabs to itself and opens the full profile with the list remembered", async () => {
+    await render("cust_2");
+    await openTab("Details");
+    expect(panel()!.textContent).toContain("Notes");
+    click(link("Open full profile")!);
+    expect(JSON.parse(sessionStorage.getItem("admin:customers:origin")!)).toMatchObject({ href: "/admin/customers", row: "cust_2", target: "/admin/customers/cust_2" });
+  });
+
+  it("draws only what the lens allows: no amounts or Balances without money and due", async () => {
+    state.lens = { ...ownerLens(), money: false, due: false, adjustCredit: false, finance: false };
+    await render("cust_1");
+    expect(stat("Lifetime spend")).toBeUndefined();
+    expect(stat("Stays")).toBeDefined();
+    expect(tabNames()).toEqual(["Transactions", "Activity", "Details"]);
+  });
+
+  it("ignores ?qv= for a lens without quick view", async () => {
+    state.lens = { ...ownerLens(), quickView: false };
+    await render("cust_1");
+    expect(panel()).toBeNull();
   });
 });
 
@@ -948,8 +1114,39 @@ describe("Needs review", () => {
 });
 
 describe("Customer profile", () => {
-  const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  // The money tests live on Balances; the others pick their tab.
+  beforeEach(() => { state.lens = ownerLens(); profileTab = "balances"; });
+  const menuItem = async (label: string) => {
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === label)!.click());
+  };
+  const render = () => act(async () => root.render(profileElement()));
   const checkoutLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("a")].filter((a) => a.textContent?.includes("Open checkout"));
+
+  it("offers Adjust credit on Balances by the lens, and draws nothing the lens gates before it loads", async () => {
+    await render();
+    expect(button("Adjust credit")).toBeDefined();
+    state.lens = ownerLens({ approve: false });
+    await render();
+    expect(button("Adjust credit")).toBeUndefined();
+    state.lens = undefined;
+    await render();
+    expect(text()).toContain("Nicha Sutham");
+    expect(tabNames()).toEqual([]);
+  });
+
+  it("hides Adjust credit from a viewer who can't approve, whether the lens has loaded or not", async () => {
+    state.lens = ownerLens({ approve: false });
+    await render();
+    expect(text()).toContain("Nicha Sutham");
+    expect(button("Adjust credit")).toBeUndefined();
+    state.lens = undefined;
+    const access = { email: "desk@example.com", role: "cashier", companyScope: false, branches: [], pendingInvitation: null, marketingInvitation: null, marketingRole: null,
+      cashierRules: { revision: 0 }, capabilities: { ...staffCapabilities("cashier"), marketing: false, staffPay: false } } as unknown as StaffAccessView;
+    await act(async () => root.render(createElement(StaffAccessProvider, { access }, profileElement())));
+    expect(text()).toContain("Nicha Sutham");
+    expect(button("Adjust credit")).toBeUndefined();
+  });
 
   it("masks contact until Show contact, then offers call and email links", async () => {
     await render();
@@ -966,18 +1163,20 @@ describe("Customer profile", () => {
 
   it("phone Contact reveals the number and focuses the call link", async () => {
     await render();
-    await act(async () => button("Contact")!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Contact"]')!.click());
     expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
   });
 
-  it("shows POS spend, what open bills owe and balances, and with one bill lets staff open it or start a new one", async () => {
+  it("shows lifetime spend, what open bills owe and credit in one strip, with Collect on the unpaid line, and lets staff open a bill or start a new one", async () => {
+    state.value = value();
     await render();
-    expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
-    expect(tile("Unpaid")).toMatchObject({ value: "฿8,500", hint: "Across 1 open bill" });
-    expect(tile("Balances")).toEqual({ value: "None", hint: "No packages, vouchers or credit that can be used now" });
+    expect(stat("Lifetime spend")).toBe("฿86,400");
+    expect(stat("Unpaid")).toBe("฿8,500");
+    expect(stat("Credit & vouchers")).toBe("None");
+    expect(alertLines()).toEqual(["฿8,500 unpaid · Across 1 open bill"]);
     expect(notes()).toEqual([]);
     expect(checkoutLinks()).toEqual([]);
-    await act(async () => buttons("Open checkout…")[0].click());
+    await act(async () => button("Collect")!.click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=order_open", "/admin/checkout?customer=cust_1"]);
     expect(dialog.textContent).toContain("Start a new bill");
@@ -989,11 +1188,12 @@ describe("Customer profile", () => {
     expect(button("Open checkout")?.disabled).toBe(true);
     state.bills = { page: [], isDone: true, continueCursor: "" };
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [] };
-    state.money = { ...money, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
+    state.value = { ...value(), partial: true };
     await render();
     expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
-    expect(notes()).toEqual(["A merge into this profile is still moving orders.", "POS spend counts only the latest 100 receipts."]);
-    expect(tile("Unpaid")).toEqual({ value: "฿0", hint: "No open bills" });
+    expect(notes()).toEqual(["Counts the latest 100 receipts, stays and visits only."]);
+    expect(stat("Unpaid")).toBe("฿0");
+    expect(alertLines()).toEqual([]);
     expect(buttons("Choose open bill")).toEqual([]);
   });
 
@@ -1006,12 +1206,12 @@ describe("Customer profile", () => {
 
   it("lists every open bill with Checkout's bill total in its own currency, and counts 20+", async () => {
     state.bills = { page: [bill("o1"), bill("o2", "SGD")], isDone: true, continueCursor: "" };
-    state.money = { ...money, openBills: 20, moreOpenBills: true, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true } };
+    state.value = { ...value(), partial: true, otherCurrency: true };
     await render();
     state.unpaid = { ...oneUnpaid, moreBills: true, otherCurrency: true };
     await render();
-    expect(tile("Unpaid").hint).toBe("Across 1 open bill (latest 20)");
-    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted.", "Only the latest 20 open bills are added up."]);
+    expect(alertLines()).toEqual(["฿8,500 unpaid · Across 1 open bill (latest 20)"]);
+    expect(notes()).toEqual(["Counts the latest 100 receipts, stays and visits only.", "Money in other currencies isn't counted.", "Only the latest 20 open bills are added up."]);
     await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
@@ -1030,7 +1230,8 @@ describe("Customer profile", () => {
     };
     state.balances = { ...noBalances, summary: { voucherBalance: 170000, sessions: 6, instruments: 4, expiringSoon: 1, incomplete: false } };
     await render();
-    expect(tile("Unpaid")).toMatchObject({ value: "฿12,500", hint: "Across 2 open bills, 5 more to check" });
+    expect(stat("Unpaid")).toBe("฿12,500");
+    expect(alertLines()).toEqual(["฿12,500 unpaid · Across 2 open bills, 5 more to check"]);
     const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Open bills"] a')];
     expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((id) => `/admin/checkout?order=${id}`));
     expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout",
@@ -1042,13 +1243,15 @@ describe("Customer profile", () => {
       "1 bill has an item that changed since it was added (a stay, appointment, product or package). Update it in Checkout; until then it isn't added up.",
       "1 bill couldn't be checked here, so it isn't added up.",
     ]);
-    expect(tile("Balances")).toEqual({ value: "฿1,700 in vouchers · 6 sessions", hint: "1 ends within 30 days" });
+    expect(stat("Credit & vouchers")).toBe("฿1,700");
+    expect(statSub("Credit & vouchers")).toBe("in vouchers · 6 sessions");
   });
 
   it("shows a foreign-only open bill in its own currency, never ฿0", async () => {
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, otherCurrency: true, bills: [unpaidBill("o_usd", 12000, { currency: "USD" })] };
     await render();
-    expect(tile("Unpaid")).toEqual({ value: "$120", hint: "Across 1 open bill" });
+    expect(stat("Unpaid")).toBe("$120");
+    expect(alertLines()).toEqual(["$120 unpaid · Across 1 open bill"]);
     expect(text()).not.toContain("Across 0 open bills");
     expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Order #o_usd$120", "/admin/checkout?order=o_usd"]]);
     expect(notes()).toEqual([]);
@@ -1058,7 +1261,8 @@ describe("Customer profile", () => {
     state.unpaid = { ...oneUnpaid, total: 1250000, counted: 2, otherCurrency: true, checkPayment: 1,
       bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o_usd", 18650, { currency: "USD" }), unpaidBill("o_eur", 5000, { currency: "EUR" }), unpaidBill("o_chk", 99000, { state: "checkPayment", currency: "USD" })] };
     await render();
-    expect(tile("Unpaid")).toEqual({ value: "4 open bills", hint: "฿12,500 · €50 · $186.50, 1 more to check" });
+    expect(stat("Unpaid")).toBe("4 open bills");
+    expect(alertLines()).toEqual(["4 open bills · ฿12,500 · €50 · $186.50, 1 more to check"]);
     expect(notes()).toContain("Bills in different currencies are shown separately, never added together.");
     expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o_usd", "o_eur", "o_chk"].map((id) => `/admin/checkout?order=${id}`));
   });
@@ -1066,25 +1270,31 @@ describe("Customer profile", () => {
   it("keeps a foreign bill's amount when another bill awaits review", async () => {
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, otherCurrency: true, reviewRows: 1, bills: [unpaidBill("o_usd", 12000, { currency: "USD" }), unpaidBill("o_rev", 50000, { state: "reviewRows" })] };
     await render();
-    expect(tile("Unpaid")).toEqual({ value: "$120", hint: "Across 1 open bill, 1 more to check" });
+    expect(alertLines()).toEqual(["$120 unpaid · Across 1 open bill, 1 more to check"]);
   });
 
   it("says how many bills need checking instead of ฿0 when none can be added up", async () => {
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, checkPayment: 1, bills: [unpaidBill("o3", 99000, { state: "checkPayment" })] };
     await render();
-    expect(tile("Unpaid")).toMatchObject({ value: "To check", hint: "1 open bill needs checking in Checkout" });
+    expect(stat("Unpaid")).toBe("To check");
+    expect(alertLines()).toEqual(["1 open bill needs checking in Checkout"]);
   });
 
   it("says recorded credit can't be used at Checkout yet", async () => {
     state.balances = { ...noBalances, summary: { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false } };
     await render();
-    expect(tile("Balances")).toEqual({ value: "฿700 credit", hint: "Recorded credit. It can't be used at Checkout yet." });
+    expect(stat("Credit & vouchers")).toBe("฿700");
+    expect(statSub("Credit & vouchers")).toBe("credit");
+    await openTab("Balances");
+    expect(text()).toContain("Recorded credit can't be used at Checkout yet.");
   });
 
   it("says when Balances may be more than shown", async () => {
     state.balances = { ...noBalances, summary: { voucherBalance: 5000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: true }, partial: true };
     await render();
-    expect(tile("Balances")).toEqual({ value: "฿50 in vouchers", hint: "May be more: not every package or voucher could be read" });
+    expect(stat("Credit & vouchers")).toBe("฿50");
+    await openTab("Balances");
+    expect(text()).toContain("May be more: not every package or voucher could be read");
   });
 
   it("doesn't offer a new bill for an archived customer", async () => {
@@ -1109,7 +1319,7 @@ describe("Customer profile", () => {
     await render();
     const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
     await act(async () => more.click());
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Merge into another profile…");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Merge into another profile");
     expect(item).toBeDefined();
     await act(async () => item!.click());
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -1149,18 +1359,10 @@ describe("Customer profile", () => {
     expect(document.activeElement).toBe(document.querySelector('[aria-label="More customer actions"]'));
   });
 
-  it("returns focus to the ⋯ menu after Edit opened from it on a phone", async () => {
-    // Phones (below 640px) get Edit in the ⋯ menu instead of a header button.
-    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
-      matches: /640px|40rem/.test(query), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
-      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
-    }));
+  it("returns focus to the ⋯ menu after Edit opened from it closes", async () => {
     await render();
     const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
-    await act(async () => more.click());
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Edit profile");
-    expect(item).toBeDefined();
-    await act(async () => item!.click());
+    await menuItem("Edit profile");
     expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Edit profile");
     await act(async () => button("Cancel")!.click());
     await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
@@ -1194,12 +1396,12 @@ describe("Customer profile", () => {
 
   it("edits in a dialog with Cancel and Save; Notes opens titled Notes, starting on the notes field", async () => {
     await render();
-    await act(async () => button("Add notes")!.click());
+    await menuItem("Notes…");
     expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Notes");
     expect(document.activeElement?.id).toBe("customer-edit-notes");
     await act(async () => button("Cancel")!.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    await act(async () => button("Edit profile")!.click());
+    await menuItem("Edit profile");
     const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
     await type(name, "Nicha S.");
     await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
@@ -1212,7 +1414,7 @@ describe("Customer profile", () => {
     await render();
     state.mutations.set("pos/customers:updateCustomer", vi.fn(async () => { throw new Error("This customer changed."); }));
     await render();
-    await act(async () => button("Edit profile")!.click());
+    await menuItem("Edit profile");
     const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
     await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("changed");
@@ -1221,9 +1423,10 @@ describe("Customer profile", () => {
   });
 
   it("starts the merge search with this customer's name and masks candidates' contacts", async () => {
+    profileTab = "details";
     state.candidates = [{ _id: "cust_2", name: "Nicha Sutham", phone: "+66 81 999 1234", email: undefined, revision: 0, archivedAt: undefined, mergedInto: undefined }];
     await render();
-    await act(async () => button("Merge into another profile…")!.click());
+    await act(async () => button("Merge into another profile")!.click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Choose the profile to keep");
     expect(dialog.textContent).not.toContain("is archived");
@@ -1233,6 +1436,7 @@ describe("Customer profile", () => {
   });
 
   it("keeps history behind Show history", async () => {
+    profileTab = "details";
     await render();
     expect(document.querySelector('[aria-label="Customer history"]')).toBeNull();
     await act(async () => button("Show history")!.click());
@@ -1293,23 +1497,89 @@ describe("Customer profile", () => {
 
   it("shows the VIP breadcrumb only with current finance access", async () => {
     sessionStorage.setItem("admin:customers:origin", JSON.stringify({ owner: "", today, href: "/admin/customers?view=vip", label: "VIP", row: "cust_1", index: 0 }));
-    state.valueAccess = { finance: false };
+    state.lens = ownerLens({ finance: false });
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a[href*="vip"]')).toBeNull();
-    state.valueAccess = { finance: true };
+    state.lens = ownerLens({ finance: true });
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a[href*="vip"]')?.textContent?.trim()).toBe("VIP");
   });
 
-  it("jumps to each profile section and focuses it", async () => {
+  it("opens on Transactions and switches tabs, keeping ?tab= in the route's hands", async () => {
+    profileTab = undefined;
     await render();
-    const jumps = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Profile sections"] a')];
-    expect(jumps.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Money", "#money"], ["To chase", "#chase"], ["Value", "#value"], ["Stays", "#stays"], ["Activity", "#activity"], ["Benefits", "#packages"], ["Consent", "#consent"], ["History", "#history"]]);
-    for (const jump of jumps) {
-      const id = jump.getAttribute("href")!.slice(1);
-      await act(async () => jump.click());
-      expect(document.activeElement?.id).toBe(id);
-    }
+    expect(tabNames()).toEqual(["Transactions", "Balances", "Activity", "Details"]);
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Transactions");
+    // Uncontrolled, as the quick view is: a tab press shows that tab.
+    await openTab("Details");
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Details");
+    expect(document.querySelector('[role="tabpanel"]')?.textContent).toContain("Notes");
+    await openTab("Activity");
+    expect(document.querySelector('[role="tabpanel"]')?.textContent).toContain("To chase");
+  });
+
+  it("leaves out the tabs, stats and sections a lens without money, balances or contact removes, never disabled", async () => {
+    state.value = value();
+    state.lens = { ...ownerLens(), money: false, due: false, adjustCredit: false, finance: false, contact: false, consent: false, chats: false, merge: false };
+    profileTab = "details";
+    await render();
+    // Stays still opens Transactions, but Balances is gone, and so are the amounts and what is due.
+    expect(tabNames()).toEqual(["Transactions", "Activity", "Details"]);
+    expect(stat("Lifetime spend")).toBeUndefined();
+    expect(stat("Unpaid")).toBeUndefined();
+    expect(stat("Credit & vouchers")).toBeUndefined();
+    expect(stat("Stays")).toBe("2");
+    expect(alertLines()).toEqual([]);
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][disabled]')).toBeNull();
+    expect(text()).not.toContain("Consent");
+    expect(text()).not.toContain("Duplicates");
+    expect(text()).not.toContain("Notes");
+    // A tab the lens removed falls back to the first one the viewer has.
+    profileTab = "balances";
+    await render();
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Transactions");
+  });
+
+  it("shows Follow-up due as one line that opens Activity, and the tab says how many are due", async () => {
+    const item = { key: "manual:1", kind: "manual", reason: "Confirm airport transfer", due: "2026-12-20", dueState: "today", amount: null, date: null, count: 1, billId: null, owner: null, mine: true, snoozedUntil: null, lastOutcome: null, channels: null };
+    state.profileChase = { counted: true, updating: false, partial: false, more: 0, moreCapped: false, items: [item] };
+    profileTab = undefined;
+    await render();
+    expect(alertLines()).toContain("Follow-up due today: Confirm airport transfer");
+    expect(tabNames()).toContain("Activity");
+    await act(async () => button("Open")!.click());
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toContain("Activity");
+  });
+
+  it("opens Balances and scrolls to the ledger from View ledger in To chase, and from an old #packages link", async () => {
+    const item = { key: "expiring", kind: "expiring", reason: "Spa package", due: "2026-12-20", dueState: "today", amount: null, date: "2026-12-30", count: 1, billId: null, owner: null, mine: true, snoozedUntil: null, lastOutcome: null, channels: null, followUpId: null, revision: null };
+    state.profileChase = { counted: true, updating: false, partial: false, more: 0, moreCapped: false, items: [item] };
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
+    // As the route does: the tab lives in the URL, so a tab change comes back as a new `tab`.
+    const routed = (): ReturnType<typeof profileElement> => createElement(CustomerProfile, { customerId: "cust_1", tab: profileTab, onTab: (next) => { profileTab = next; root.render(routed()); } });
+    profileTab = "activity";
+    await act(async () => root.render(routed()));
+    await act(async () => button("View ledger")!.click());
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Balances");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect((scroll.mock.contexts[0] as HTMLElement).id).toBe("packages");
+    scroll.mockClear();
+    // The queue's link is /admin/customers/<id>#packages: the page opens Balances and scrolls once it has drawn.
+    window.location.hash = "#packages";
+    profileTab = undefined;
+    await act(async () => root.render(createElement("div")));
+    await render();
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Balances");
+    expect(scroll).toHaveBeenCalled();
+    window.location.hash = "";
+    scroll.mockRestore();
+  });
+
+  it("draws nothing gated before the lens loads, and no ⋯ menu for a lens that can't edit", async () => {
+    state.lens = { ...ownerLens(), edit: false, merge: false };
+    profileTab = undefined;
+    await render();
+    expect(document.querySelector('button[aria-label="More customer actions"]')).toBeNull();
   });
 
   it("returns to the archived view it came from", async () => {
@@ -1323,7 +1593,11 @@ describe("Customer value", () => {
   const summary = { counted: true, tierSpend: 8640000, tier: "gold", tierAt: Date.UTC(2026, 8, 1), lifecycle: "active", stays: 3, autoStays: 2, lastStay: "2026-11-14", lastVisit: "2026-11-20", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false };
   const finance = { vip: true, score: 77, revenueScore: 63, retentionScore: 95, marginScore: 93, marginBps: 7600, marginCoverageBps: 1400, serviceRevenue: 1200000, coveredRevenue: 1200000, serviceCost: 288000 };
   const card = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h2")?.textContent === "Value")!;
-  const renderProfile = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  const renderProfile = () => {
+    profileTab = "details";
+    state.lens ??= ownerLens();
+    return act(async () => root.render(profileElement()));
+  };
 
   it("shows everyone the tier, lifecycle, last stay and spend in plain words, with no score, margin or VIP", async () => {
     state.value = { ...summary, finance: null };
@@ -1353,16 +1627,25 @@ describe("Customer value", () => {
     expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100", "Doesn't count"]);
   });
 
-  it("puts the tier card in the profile header for a guest with a tier, without VIP, and none without a tier", async () => {
+  it("shows the tier badge, and VIP to finance, in the header and the tier card with Value, without VIP, only for a guest with a tier", async () => {
     const header = () => [...document.querySelectorAll("header")].find((el) => el.textContent?.includes("Nicha Sutham"))!;
     state.value = { ...summary, finance };
     await renderProfile();
-    expect(header().querySelector('[data-testid="tier-card"]')?.getAttribute("data-tier")).toBe("gold");
-    expect(header().textContent).toContain("฿113,600 to Platinum");
-    expect(header().innerHTML).not.toMatch(/vip/i);
+    expect(header().textContent).toContain("Gold");
+    expect(header().textContent).toContain("VIP");
+    const tierCard = document.querySelector('[data-testid="tier-card"]')!;
+    expect(tierCard.getAttribute("data-tier")).toBe("gold");
+    expect(tierCard.textContent).toContain("฿113,600 to Platinum");
+    expect(tierCard.innerHTML).not.toMatch(/vip/i);
+    // Without Finance access the header never says VIP.
+    state.lens = ownerLens({ finance: false });
+    state.value = { ...summary, finance: null };
+    await renderProfile();
+    expect(header().textContent).not.toContain("VIP");
     state.value = { ...summary, tier: "none", tierSpend: 0, spend: 0, finance: null };
     await renderProfile();
     expect(document.querySelector('[data-testid="tier-card"]')).toBeNull();
+    expect(header().textContent).not.toContain("Gold");
   });
 
   it("says Updating… while the value is being counted, and shows no result before the first count", async () => {
@@ -1402,7 +1685,7 @@ describe("Customer value", () => {
     const renderVip = () => act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
     await renderVip();
     expect(state.valueArgs).toEqual([]);
-    state.valueAccess = { finance: true };
+    state.lens = ownerLens({ finance: true });
     await renderVip();
     expect(state.valueArgs.at(-1)).toMatchObject({ view: "vip", paginationOpts: { cursor: "vip-page-2" } });
     expect(document.activeElement).toBe(link("Nicha Sutham"));
@@ -1428,7 +1711,7 @@ describe("Customer value", () => {
   });
 
   it("sends a shared VIP link to All when this person has no finance access, so a view stays selected", async () => {
-    state.valueAccess = { finance: false };
+    state.lens = ownerLens({ finance: false });
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
     expect(state.push).toHaveBeenCalledWith("/admin/customers", { onlyWhileOn: "/admin/customers" });
@@ -1468,7 +1751,7 @@ describe("Customer value", () => {
     await openFilters();
     expect(viewOptions().map(viewLabel)).not.toContain("VIP");
     await act(async () => button("Done")!.click());
-    state.valueAccess = { finance: true };
+    state.lens = ownerLens({ finance: true });
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "arriving" })));
     expect(text()).toContain("No customers arrive today.");
@@ -1477,26 +1760,34 @@ describe("Customer value", () => {
     expect(state.push).toHaveBeenCalledWith("/admin/customers?view=vip");
   });
 
-  it("sorts All by last stay or spend from the URL, and a search uses search order", async () => {
+  it("sorts All by last stay or spend from the Sort menu, and a search uses search order", async () => {
     vi.useFakeTimers();
+    state.lens = ownerLens();
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
-    expect(document.querySelector('[role="combobox"]')).toBeNull();
-    await openFilters();
-    const select = document.querySelector<HTMLButtonElement>('[role="dialog"] button[role="combobox"]')!;
-    expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
-    await chooseOption(select, "Lifetime spend");
+    const sortButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Sort:"));
+    expect(sortButton()?.textContent).toBe("Sort: Newest first");
+    await act(async () => sortButton()!.click());
+    const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    expect(choices.map((el) => el.textContent)).toEqual(["Newest first", "Last stay", "Lifetime spend"]);
+    await act(async () => choices.find((el) => el.textContent === "Lifetime spend")!.click());
     expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
     state.valuePage = { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
     expect(state.valueArgs.at(-1)).toMatchObject({ view: "bySpend" });
     expect(link("Daniel Weber")).toBeDefined();
-    await act(async () => button("Done")!.click());
+    expect(sortButton()?.textContent).toBe("Sort: Lifetime spend");
     await type(searchInput(), "Nicha");
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(state.listArgs.at(-1)).toMatchObject({ query: "Nicha", archived: false });
-    await openFilters();
-    expect(document.querySelector('[role="dialog"] [role="combobox"]')).toBeNull();
+    expect(sortButton()).toBeUndefined();
+    // Lifetime spend needs money: a viewer without it isn't offered it.
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    state.lens = { ...ownerLens(), money: false };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    await act(async () => sortButton()!.click());
+    expect([...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map((el) => el.textContent)).toEqual(["Newest first", "Last stay"]);
   });
 
   it("shows the tier badge, without VIP, on the booking's customer card", async () => {

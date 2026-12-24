@@ -161,6 +161,8 @@ const LABELS: Record<string, string> = {
   terms: "Terms",
   // Stock settings, per branch.
   sellMode: "Stock mode",
+  countRecountUnits: "Recount rule",
+  morningDigest: "Morning stock digest",
 };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const KINDS: Record<string, string> = {
@@ -181,6 +183,8 @@ const KINDS: Record<string, string> = {
   status_changed: "Status changed",
   version_added: "New version saved",
   sell_mode_changed: "Stock mode changed",
+  count_rule_changed: "Recount rule changed",
+  morning_digest_changed: "Morning stock digest changed",
   supplies: "Supplies used changed",
   unarchived: "Restored",
 };
@@ -211,6 +215,7 @@ function display(value: unknown, field: string): string {
   if (field === "weekday" && typeof value === "number") return DAYS[value] ?? "Unknown weekday";
   if (field === "eligibleKinds" && typeof value === "string") return COUPON_ITEMS[value] ?? value;
   if (field === "sellMode" && typeof value === "string") return SELL_MODES[value] ?? value;
+  if (field === "morningDigest" && typeof value === "boolean") return value ? "On" : "Off";
   if ((field === "start" || field === "end") && typeof value === "number")
     return `${staffDateTime(value)} (Bangkok)`;
   if (typeof value === "boolean") return value ? "Yes" : "No";

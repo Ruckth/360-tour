@@ -26,6 +26,7 @@ import { TENDER_METHODS, formatReceiptNumber, roundMoney, type TenderMethod } fr
 import { newAttemptKey } from "./pay-desk";
 import type { CheckoutActions, Customer, OrderView } from "./types";
 import { useCustomerPage } from "./customer-page";
+import { customerContactText } from "./CustomerForm";
 import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput, TENDER_LABELS } from "./checkout-ui";
 import { useSendApproval } from "./ApprovalRequest";
@@ -371,7 +372,7 @@ function PayerChoice({ selected, onSelect }: { selected: Customer | null | undef
           ? "Keeps the current customer"
           : selected === null
             ? "No named customer"
-            : `Reviewed: ${selected.name} · ${selected.phone || selected.email || "No contact details"}`}
+            : `Reviewed: ${selected.name} · ${customerContactText(selected, "")}`}
       </p>
       <Input id="corrected-payer" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find by name, phone or email" />
       <div className="flex flex-wrap gap-2">
@@ -384,7 +385,7 @@ function PayerChoice({ selected, onSelect }: { selected: Customer | null | undef
             {page.results.filter((c) => !c.archivedAt && !c.mergedInto).map((c) => (
               <li key={c._id}>
                 <Button type="button" variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" onClick={() => onSelect(c)}>
-                  {c.name} · {c.phone || c.email || "No contact details"}
+                  {c.name} · {customerContactText(c, "")}
                 </Button>
               </li>
             ))}

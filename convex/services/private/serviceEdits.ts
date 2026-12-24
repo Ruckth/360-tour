@@ -3,11 +3,16 @@ import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { catalogueFields } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
+import { scheduleServicePagesInvalidation } from '../../catalog/model';
 import { logService, validateService } from './administration';
 import { serviceOptions } from '../../shared/serviceOptions';
+import { publicService } from './serviceCatalog';
 
 type Service = Doc<'services'>;
 type ServicePatch = Partial<Omit<Service, '_id' | '_creationTime' | 'createdAt' | 'updatedAt' | 'revision'>>;
+
+/** What the public service pages show of a service: nothing once it is archived. */
+const shownToGuests = (service: Service) => JSON.stringify(service.status === 'active' ? publicService(service) : null);
 
 export async function prepareServiceEdit(
   ctx: MutationCtx, before: Service, patch: ServicePatch, actor: string, kind = 'updated',
@@ -20,10 +25,12 @@ export async function prepareServiceEdit(
     }),
     apply: async ({ revisionAfter, recordedAt }: { revisionAfter: number; recordedAt: number }) => {
       const changes = { ...patch, revision: revisionAfter, updatedAt: recordedAt };
+      const after = { ...before, ...changes };
       // Service and its existing editor history.
       reserveWrites(ctx, 2);
       await ctx.db.patch(before._id, changes);
-      await logService(ctx, before, { ...before, ...changes }, actor, kind);
+      await logService(ctx, before, after, actor, kind);
+      if (shownToGuests(before) !== shownToGuests(after)) await scheduleServicePagesInvalidation(ctx);
       return [];
     },
   };

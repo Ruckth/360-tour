@@ -113,14 +113,14 @@ export const httpAction: HttpActionBuilder = handler => rawHttpAction((ctx, requ
 );
 // Auth-owned plain ctx implementations. Registrations stay in users.ts/staffAccess.ts.
 export { requireAdmin, requireOwner } from './private/adminAuth';
-export { accessForIdentity, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffCapabilities, staffInvitationExpiry, validStaffEmail, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
+export { accessForIdentity, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
 
 export { manualReduction } from '../shared/staffDiscount';
-export { hasBranchStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
+export { branchesWithStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
 export { stockGrantRoles } from './validators';
 export { createGuestToken, hashGuestToken, requireGuestToken } from './private/guestSession';
 
 export { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
-export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
+export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingAccessForStaff, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
 export { eligibleChatAssignee, listChatAssignees } from './private/chatAssignees';
 export { claimPartner, createPartnerInviteRecord, PARTNER_INVITE_TTL_MS, partnerAccessSummary, partnerInvitePreview, partnerStatus, revokePartnerInviteRecords, unlinkPartnerAccountRecords, type PartnerContext } from './private/partnerAccess';

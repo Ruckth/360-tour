@@ -6,7 +6,7 @@ export async function settle(page: Page) {
     () =>
       !Array.from(
         document.querySelectorAll(
-          '[aria-busy="true"],.animate-pulse,[role="status"],.animate-spin',
+          '[aria-busy="true"],.animate-pulse,[role="status"],[class*="animate-spin"]',
         ),
       ).some((el) => {
         const r = el.getBoundingClientRect();
@@ -17,7 +17,7 @@ export async function settle(page: Page) {
           r.bottom > 0 &&
           r.top < innerHeight &&
           style.visibility !== "hidden" &&
-          (el.matches('[aria-busy="true"],.animate-pulse,.animate-spin') ||
+          (el.matches('[aria-busy="true"],.animate-pulse,[class*="animate-spin"]') ||
             /loading/i.test(
               el.getAttribute("aria-label") ?? el.textContent ?? "",
             ))

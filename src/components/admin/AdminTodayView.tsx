@@ -20,7 +20,9 @@ import { customerPath } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
+import { TodayMarketingLine } from "./share/TodayMarketingLine";
+import { TodayStockLine } from "./TodayStockLine";
 
 const DAY_MS = 86_400_000;
 
@@ -65,8 +67,8 @@ export function AdminTodayView() {
   const today = useResortBusinessDate();
   const now = useNow();
   const start = resortMidnight(today);
-  const stayResult = useQueryStatus(api.bookings.admin.listForAdmin, canOpenHotel ? todayBookingArgs(today) : "skip");
-  const scheduleResult = useQueryStatus(api.services.admin.listSchedule, canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip");
+  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, canOpenHotel ? todayBookingArgs(today) : "skip");
+  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip");
   const hotelFailed = stayResult.status === "error";
   const spaFailed = scheduleResult.status === "error";
   const stays = stayResult.data;
@@ -94,6 +96,8 @@ export function AdminTodayView() {
           {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
         </div>
       </div>
+      <TodayStockLine today={today} />
+      {access.capabilities.marketing ? <TodayMarketingLine today={today} /> : null}
       {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="rounded-xl border p-4 text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
       {/* Hotel leads at full width so Chats and Spa share the next row instead of each leaving half
           a row empty; desktop fits all three tiles on one row. DOM order matches the visual order. */}

@@ -154,7 +154,7 @@ function businessFields(value: unknown, previous?: unknown): string {
   if (previous && typeof previous === "object") for (const key of ["phone", "email", "notes"]) {
     if (key in previous && !Object.hasOwn(record, key)) record[key] = null;
   }
-  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved", movedBookings: "Stays moved" };
+  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved", movedBookings: "Stays moved", tag: "Tag" };
   const fields = Object.entries(labels).filter(([key]) => Object.hasOwn(record, key)).map(([key, label]) => `${label}: ${record[key] === null || record[key] === undefined || record[key] === "" ? "Cleared" : typeof record[key] === "boolean" ? record[key] ? "Yes" : "No" : String(record[key])}`);
   for (const [key, label] of [["source", "Source"], ["destination", "Kept customer"]]) {
     const details = businessFields(record[key]);
@@ -183,7 +183,7 @@ export function MergeCustomer({ source, pending, onMerge }: { source: CustomerDe
     <h3 className="font-semibold">Choose the profile to keep</h3>
     <p className="text-sm">“{source.name}” will be archived and its orders moved to the profile you choose. Names and contact matches do not prove these are the same person.</p>
     <Input aria-label="Find customer to keep" value={query} onChange={e => { setQuery(e.target.value); setDestinationId(null); }} placeholder="Name, exact phone or email" disabled={pending} />
-    <ul className="grid max-h-48 gap-1 overflow-y-auto">{page.results.filter(c => c._id !== source._id && !c.mergedInto).map(c => <li key={c._id}><Button className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" variant={destinationId === c._id ? "secondary" : "outline"} aria-pressed={destinationId === c._id} disabled={pending} onClick={() => setDestinationId(c._id)}>{c.name} · {contactLabel(maskContact(c.phone, c.email))}</Button></li>)}</ul>
+    <ul className="grid max-h-48 gap-1 overflow-y-auto">{page.results.filter(c => c._id !== source._id && !c.mergedInto).map(c => <li key={c._id}><Button className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" variant={destinationId === c._id ? "secondary" : "outline"} aria-pressed={destinationId === c._id} disabled={pending} onClick={() => setDestinationId(c._id)}>{c.name} · {contactLabel(c.contact ?? maskContact(c.phone, c.email))}</Button></li>)}</ul>
     {page.status === "LoadingFirstPage" ? <Spinner label="Finding customers" /> : null}<More page={page} label="Load more merge candidates" />
     {destinationId ? <InlineErrorBoundary resetKey={destinationId} message="Couldn't load the kept customer. Retry before reviewing the merge."><MergeReview key={destinationId} source={source} destinationId={destinationId} pending={pending} onMerge={onMerge} /></InlineErrorBoundary> : null}
   </div>;

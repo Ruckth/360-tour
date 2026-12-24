@@ -1,20 +1,20 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
-import { internalMutation, readStockPolicy, staffMutation, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../audit/model';
+import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
 import { COUNT_RECOUNT_DEFAULT } from '../shared/commerce/stockCount';
 import {
   addFoundLotToCount, addItemToCount, cancelCountRound, COUNT_MAX_QUANTITY, findCountLine, listCountRounds,
-  previewCountRound, readCountHeader, readCountItemLines, readCountLines, readCountStartOptions, resolveCountLine,
+  previewCountRound, readCountHeader, readCountItemLines, readItemsInOpenCount, readCountLines, readCountStartOptions, resolveCountLine,
   retryPreparingRound, saveCountEntries, sendCountRound, startCountRound,
 } from './private/stockCount';
 import { prepareCountPage as prepareCountRoundPage } from './private/stockCountPrepare';
 import { postCountPage as postCountRoundPage } from './private/stockCountPosting';
 import {
-  approveCountRound, readCountPostedChanges, readCountPostingNotes, readCountReview, readCountReviewLines, readCountSalesWindow,
+  approveCountRound, readCountPostedChanges, readCountPostingNotes, readCountApproval, readCountReview, readCountReviewLines, readCountSalesWindow,
   retryPostingRound, sendLinesBack, setLineReasons,
 } from './private/stockCountReview';
+import { readPolicyForSave, writeStockPolicy } from './private/stockAccess';
 import { stockError } from './private/stockLedger';
 import { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from './stockValidators';
 
@@ -23,6 +23,8 @@ const round = { branchId: v.id('branches'), sessionId: v.id('stockCountSessions'
 const countEntry = v.object({
   lineId: v.id('stockCountLines'), quantity: v.number(), mode: countEntryMode, clientKey: v.string(), expectedRevision: v.number(),
   matchSystem: v.optional(v.boolean()),
+  /** Takes the counter's own count back to not counted (`quantity` 0). */
+  clear: v.optional(v.boolean()),
 });
 
 /** Count rounds at the branch, newest first. Any stock role. */
@@ -51,6 +53,16 @@ export const countItemLines = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...round, variantId: v.id('productVariants') },
   handler: (ctx, args) => readCountItemLines(ctx, ctx.staff, args),
+});
+
+/** The items of a quick count that the branch's open round already holds. Receivers only, as the quick count itself. */
+export const itemsInOpenCount = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { branchId: v.id('branches'), variantIds: v.array(v.id('productVariants')) },
+  returns: v.union(v.null(), v.object({
+    sessionId: v.id('stockCountSessions'), scopeLabel: v.string(), variantIds: v.array(v.id('productVariants')),
+  })),
+  handler: (ctx, { branchId, variantIds }) => readItemsInOpenCount(ctx, ctx.staff, branchId, variantIds),
 });
 
 export const findCountItem = staffQuery({
@@ -146,18 +158,13 @@ export const setCountRule = staffMutation({
     if (!Number.isSafeInteger(units) || units < 1 || units > COUNT_MAX_QUANTITY) {
       stockError('INVALID_COUNT_RULE', 'Enter a whole number of units from 1 to 1,000,000.');
     }
-    const current = await readStockPolicy(ctx, branchId);
-    if ((current?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
+    const current = await readPolicyForSave(ctx, branchId, expectedRevision);
     const before = current?.countRecountUnits ?? COUNT_RECOUNT_DEFAULT;
     if (before === units) return expectedRevision;
-    const values = { countRecountUnits: units, revision: expectedRevision + 1, changedBy: ctx.staff.tokenIdentifier, changedAt: Date.now() };
-    if (current) await ctx.db.patch(current._id, values);
-    else await ctx.db.insert('stockBranchPolicies', { ...values, branchId, directOrder: false, directReceipt: false });
-    await appendRecordHistory(ctx, {
-      entityType: 'stockBranchPolicy', entityId: branchId, actor: ctx.staff.email, kind: 'count_rule_changed',
-      before: { countRecountUnits: before }, after: { countRecountUnits: units },
+    return await writeStockPolicy(ctx, {
+      branchId, current, actor: ctx.staff, values: { countRecountUnits: units },
+      history: { kind: 'count_rule_changed', before: { countRecountUnits: before }, after: { countRecountUnits: units } },
     });
-    return values.revision;
   },
 });
 
@@ -175,6 +182,13 @@ export const countReview = staffQuery({
   capability: 'checkout', scope: selected,
   args: round,
   handler: (ctx, args) => readCountReview(ctx, ctx.staff, args),
+});
+
+/** For the Counts list's card: whether this person may approve the round (`countReview`'s own rule). */
+export const countApproval = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: round,
+  handler: (ctx, args) => readCountApproval(ctx, ctx.staff, args),
 });
 
 /** Changed lines with their system numbers, first counts and live stock after posting, paged. */

@@ -323,6 +323,9 @@ export async function creditMoney(
   return orderCreditMoney(ctx, credit.orderId ? await creditSource(ctx, credit.orderId) : null);
 }
 
+/** The history reason when a paid order row moved money between this sale and another (Review reads it). */
+export const UNLINKED_REVIEW = "A paid order row was unlinked, moving money between this sale and another; review again before approving.";
+
 export async function appendCreditChange(
   ctx: MutationCtx,
   row: Doc<"affiliateCredits">,
@@ -424,7 +427,7 @@ export async function syncAffiliateCredit(
     actor,
     reopened ? "review_required" : state !== old.state ? "reversed" : "amount_changed",
     reopened
-      ? "A paid order row was unlinked, moving money between this sale and another; review again before approving."
+      ? UNLINKED_REVIEW
       : undefined,
   );
   return old._id;
@@ -641,7 +644,7 @@ async function updateProgrammeCredit(
     args.actor,
     kind,
     reopen
-      ? "A paid order row was unlinked, moving money between this sale and another; review again before approving."
+      ? UNLINKED_REVIEW
       : overLimit ? "The expected commission is above the approval limit; review before approving."
       : stage !== from ? `${from} → ${stage}` : undefined,
   );

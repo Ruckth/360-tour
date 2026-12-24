@@ -1,4 +1,4 @@
-import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ScanLine } from "lucide-react";
@@ -22,16 +22,24 @@ import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
   groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber, type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
+import { entryOf } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
 import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
 import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
+import { CountLinePager, useCountLinePages } from "./CountLinePager";
 import { CountLotsScreen } from "./CountLotsScreen";
+import { CountNextBar, NextWaitNotice } from "./CountNextBar";
+import { useNextWait } from "./use-next-wait";
 import { CountReviewView } from "./CountReviewView";
 import { RoundHeading, roundKind } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
+import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
+import { ScanButton } from "./scan/ScanButton";
+import { useLatest } from "./scan/use-latest";
+import { useScanParticipant } from "./scan/scan-run";
+import { useScanTarget, type ScanDoubt, type ScanRead } from "./scan/use-scan-target";
 import { SendForReviewSheet } from "./SendForReviewSheet";
-import { STOCK_PAGE_SIZE } from "./stock-format";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
 
 type Filter = "all" | "pending" | "counted" | "different" | "recount";
@@ -42,7 +50,7 @@ type FindResult =
   | { kind: "error"; text: string }
   | { kind: "notInCount"; variantId: Variant; label: string }
   | { kind: "noLots"; variantId: Variant; label: string; text: string }
-  | { kind: "choose"; options: { variantId: Variant; label: string }[] };
+  | { kind: "choose"; options: { variantId: Variant; label: string; lots?: boolean; inCount: boolean }[] };
 
 /**
  * Stock › Counts › one round. On a phone this is the count sheet. Once sent, a lead gets the review (and can
@@ -165,17 +173,14 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const [lotsOpen, setLotsOpen] = useState<{ variantId: Id<"productVariants">; label: string; foundFirst?: boolean } | null>(null);
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [find, setFind] = useState<{ code: string; result: FindResult } | null>(null);
+  const [find, setFind] = useState<{ code: string; result: FindResult; doubt?: ScanDoubt } | null>(null);
   // A scanned item, pinned above the list with all its lines, wherever it sits in the sheet.
   const [pinned, setPinned] = useState<Variant | null>(null);
   const canEdit = (line: CountLine) => lineTakesCount(header, line);
   const blind = header.blind;
   const status = filter === "recount" ? "recount" as const : filter === "pending" ? "pending" as const : filter === "counted" || filter === "different" ? "counted" as const : undefined;
-  const lines = usePaginatedQuery(
-    api.commerce.stockCount.countLines,
-    header.state === "preparing" ? "skip" : { branchId, sessionId, ...(status ? { status } : {}) },
-    { initialNumItems: STOCK_PAGE_SIZE },
-  );
+  const listKey = status ?? "all";
+  const [lines, setLines] = useCountLinePages(listKey);
   const itemLines = (variantId: Variant | null | undefined) => variantId ? { branchId, sessionId, variantId } : "skip" as const;
   const pinnedLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(pinned));
   // The lot screen counts from every line of its item, not only the rows the filter loaded.
@@ -185,7 +190,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   // is a server error. Offline, counts kept on the phone survive leaving and send when this count is open
   // again, so it asks only if the phone couldn't keep them (storage refused them).
   useUnsavedGuard(autosave.conflicts.length > 0 || (autosave.status.pending > 0 && (autosave.online || !autosave.durable)));
-  const sticky = useStickyLines(lines.results, `${status ?? "all"}`);
+  const sticky = useStickyLines(lines.results, listKey);
   // A recount opens on the lines this person may count; lines sent back to another counter stay off it.
   const mineOnly = filter === "recount";
   const rows = mineOnly ? sticky.filter((line) => line.canCount !== false) : sticky;
@@ -196,6 +201,90 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
     .filter((item) => item.variantId !== pinnedItem?.variantId);
   const query = search.trim().toLowerCase();
   const shown = query ? items.filter((item) => item.lines.some((line) => [line.label, line.sku, line.barcode].some((text) => text?.toLowerCase().includes(query)))) : items;
+  // Also after a failed or reloading page: a box further down may still be to come.
+  const unfinished = !query && lines.status !== "Exhausted";
+  const nextWait = useNextWait({ status: lines.status, shown: shown.length, unfinished, offline, load: lines.loadMore });
+  const nextBox = nextWait.next;
+  const convex = useConvex();
+  const lookups = useLatest();
+  // The found item whose box should get the focus once its lines are here.
+  const [wanted, setWanted] = useState<Variant | null>(null);
+
+  /** Shows a found item: its lots, or its box pinned above the list. `from`: the count box the scan was read in. */
+  function showItem(variantId: Variant, label: string, lots?: boolean, from?: HTMLInputElement | null) {
+    setSearch("");
+    setFind(null);
+    setWanted(null);
+    // The same item again: back to the box being counted.
+    if (from?.isConnected && from.closest(`[data-variant="${variantId}"]`)) {
+      from.focus();
+      from.select();
+      return;
+    }
+    if (lots) return setLotsOpen({ variantId, label });
+    closeLots(variantId);
+    setPinned(variantId);
+    setWanted(variantId);
+  }
+
+  /** Closes the lots of any other item: what was found is on the page behind them. */
+  function closeLots(keep?: Variant) {
+    if (!lotsOpen || lotsOpen.variantId === keep) return;
+    void autosave.flush();
+    setLotsOpen(null);
+  }
+
+  /** Looks a typed or scanned code up. Only the newest lookup answers: an older one never moves the focus. */
+  async function lookUp(code: string, from?: HTMLInputElement | null, doubt?: ScanDoubt) {
+    setFind(null);
+    setWanted(null);
+    const answer = await lookups.run(() => convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId, code }));
+    if (!answer) return;
+    if ("error" in answer) {
+      closeLots();
+      return setFind({ code, result: { kind: "error", text: countError(t, answer.error).text } });
+    }
+    const result = answer.value;
+    if (result.kind === "match") return showItem(result.variantId, result.label, result.lots, from);
+    closeLots();
+    setFind({ code, result, doubt: result.kind === "none" ? doubt : undefined });
+  }
+
+  // The number typed next must never go to another item: the box in focus is left before the lookup starts.
+  function scanned(code: string, read: ScanRead) {
+    const from = entryOf(read.from ?? document.activeElement);
+    from?.blur();
+    nextWait.cancel();
+    setSearch("");
+    void lookUp(code, from, read.doubt);
+  }
+  const scan = useScanTarget({
+    onScan: scanned,
+    known: async (code) => (await convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId, code })).kind !== "none",
+  });
+  useScanParticipant((field) => field?.dataset.line
+    ? autosave.mark(field.dataset.line as Id<"stockCountLines">, field.dataset.counted ? Number(field.dataset.counted) : undefined)
+    : undefined);
+
+  useEffect(() => {
+    if (!wanted) return;
+    // After a closing lots screen has handed the focus back.
+    const timer = window.setTimeout(() => {
+      const box = document.querySelector<HTMLInputElement>(`[data-testid="count-pinned"] [data-variant="${wanted}"] input[data-count-entry]:not(:disabled)`);
+      // No box once its lines are here: nothing this person can count on it now.
+      if (!box) return pinnedLines && autosave.lock === "owner" ? setWanted(null) : undefined;
+      const active = document.activeElement;
+      // Someone typing elsewhere meanwhile keeps the focus.
+      if (!(active instanceof HTMLInputElement) || active.closest("[data-scan-find]")) {
+        box.focus();
+        box.select();
+        box.scrollIntoView?.({ block: "center" });
+      }
+      setWanted(null);
+    });
+    return () => window.clearTimeout(timer);
+  }, [wanted, pinnedLines, autosave.lock]);
+
   const labelOf = (lineId: Id<"stockCountLines">) => [...sticky, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 
   if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
@@ -243,7 +332,9 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   }
 
   return (
-    <div className="grid gap-4" data-testid="count-sheet">
+    // A count box taken by hand ends a lookup still on its way: the person has chosen where to count.
+    <div className="grid gap-4" data-testid="count-sheet" onFocus={(event) => { if (entryOf(event.target)) { lookups.cancel(); setWanted(null); } }}>
+      {scan.marker}
       <RoundHeading
         t={t} title={title} subtitle={roundKind(t, header)} state={header.state}
         menu={(
@@ -299,13 +390,10 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       </div>
 
       <FindBox
-        t={t} branchId={branchId} header={header} search={search} onSearch={setSearch} find={find} onFind={setFind}
-        onMatch={(variantId, label, lots) => {
-          setSearch("");
-          setFind(null);
-          if (lots) setLotsOpen({ variantId, label });
-          else setPinned(variantId);
-        }}
+        t={t} branchId={branchId} header={header} search={search} find={find} onFind={setFind}
+        onSearch={(value) => { lookups.cancel(); setSearch(value); }}
+        onLookUp={(code) => void lookUp(code)} onScanned={(code) => scanned(code, { from: null })}
+        onMatch={showItem}
         onFoundLot={(variantId, label) => { setFind(null); setLotsOpen({ variantId, label, foundFirst: true }); }}
       />
 
@@ -314,7 +402,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           <ul>
             <ItemRow
               key={pinnedItem.variantId} t={t} item={pinnedItem} now={now} blind={blind} canEdit={canEdit} autosave={autosave}
-              onOpenLots={() => openItem(pinnedItem)} autoFocus
+              onOpenLots={() => openItem(pinnedItem)} onNext={nextBox}
             />
           </ul>
         </Card>
@@ -337,26 +425,31 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
         ))}
       </div>
 
-      <Card className="overflow-hidden">
-        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 && (query || lines.status === "Exhausted") ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {shown.map((item) => (
-              <ItemRow key={item.variantId} t={t} item={item} now={now} blind={blind} canEdit={canEdit} autosave={autosave} onOpenLots={() => openItem(item)} />
-            ))}
-          </ul>
-        )}
-      </Card>
-      {lines.status === "CanLoadMore" || lines.status === "LoadingMore" ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-center" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
-          {t("sheet.loadMore")}
-        </Button>
-      ) : null}
+      {lines.status === "Failed" && shown.length === 0 && !query ? null : (
+        <Card className="overflow-hidden">
+          {/* Rows already here stay while the list loads again: the box being typed in never goes away. */}
+          {lines.status === "LoadingFirstPage" && sticky.length === 0 ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 && (query || lines.status === "Exhausted") ? (
+            <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {shown.map((item) => (
+                <ItemRow
+                  key={item.variantId} t={t} item={item} now={now} blind={blind} canEdit={canEdit} autosave={autosave}
+                  onOpenLots={() => openItem(item)} onNext={nextBox}
+                />
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+      {nextWait.loading ? <NextWaitNotice t={t} wait={nextWait.loading} /> : null}
+      <CountLinePager
+        t={t} branchId={branchId} sessionId={sessionId} status={status} listKey={listKey} rows={shown.length} ahead={!query} onPages={setLines}
+      />
 
       {/* Sticky inside the page, so it never covers the admin sidebar on a wide screen. */}
       {header.permissions.canSend && !nothingForYou ? (
-        <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
+        <div className="sticky bottom-[var(--admin-tab-bar,0px)] z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span>
               : offline ? <span className="text-sm text-muted-foreground">{t("offline.sendBlocked")}</span> : null}
@@ -372,12 +465,13 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
       {lotsOpen ? (
         <CountLotsScreen
-          t={t} branchId={branchId} sessionId={sessionId} variantId={lotsOpen.variantId} label={lotsOpen.label}
+          key={lotsOpen.variantId} scanMarker={scan.marker} t={t} branchId={branchId} sessionId={sessionId} variantId={lotsOpen.variantId} label={lotsOpen.label}
           lines={lotLines} blind={blind} canEdit={canEdit} canAddLots={editable && header.state === "counting"}
           autosave={autosave} foundFirst={lotsOpen.foundFirst}
           onDone={() => nextItem(lotsOpen.variantId)} onClose={() => { void autosave.flush(); setLotsOpen(null); }}
         />
       ) : null}
+      {editable && !lotsOpen ? <CountNextBar t={t} more={unfinished} wait={nextWait.wait} onNext={(from) => { void autosave.flush(); nextBox(from); }} /> : null}
       {sending ? <SendForReviewSheet t={t} branchId={branchId} branchName={branchName} header={header} autosave={autosave} onClose={() => setSending(false)} /> : null}
       {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={sessionId} onClose={() => setCancelling(false)} /> : null}
       {/* "Back online · 5 counts sent", above the send bar. */}
@@ -410,9 +504,9 @@ function readOnlyText(t: CountCopy, header: CountHeader) {
   return null;
 }
 
-function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus = false }: {
+function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, onNext }: {
   t: CountCopy; item: CountItem; now: number; blind: boolean; canEdit: (line: CountLine) => boolean; autosave: CountAutosave; onOpenLots: () => void;
-  autoFocus?: boolean;
+  onNext: (from: HTMLInputElement) => unknown;
 }) {
   const line = item.lines[0];
   const fresh = item.lines.some(isNewStockPending);
@@ -457,7 +551,7 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus
           {tags}
         </span>
       </div>
-      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} autoFocus={autoFocus} /> : (
+      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} onNext={onNext} /> : (
         <span className="grid justify-items-end gap-0.5">
           <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>
           {/* A count typed here that the round no longer took. */}
@@ -505,30 +599,23 @@ function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branch
   );
 }
 
-/** Find or scan: filters the loaded rows as you type; Enter (or a scanner) looks the code up on the server. */
-function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch, onFoundLot }: {
+/** Find or scan: filters the loaded rows as you type; Enter (or a scan) looks the code up on the server. */
+function FindBox({ t, branchId, header, search, onSearch, onLookUp, onScanned, find, onFind, onMatch, onFoundLot }: {
   t: CountCopy; branchId: Id<"branches">; header: CountHeader; search: string; onSearch: (value: string) => void;
-  find: { code: string; result: FindResult } | null; onFind: (value: { code: string; result: FindResult } | null) => void;
+  onLookUp: (code: string) => void; onScanned: (code: string) => void;
+  find: { code: string; result: FindResult; doubt?: ScanDoubt } | null; onFind: (value: { code: string; result: FindResult } | null) => void;
   onMatch: (variantId: Id<"productVariants">, label: string, lots?: boolean) => void; onFoundLot: (variantId: Id<"productVariants">, label: string) => void;
 }) {
-  const convex = useConvex();
   const addCountItem = useMutation(api.commerce.stockCount.addCountItem);
   const [busy, setBusy] = useState(false);
+  const answered = useRef<HTMLDivElement>(null);
+  // A scan can come from far down the list: what it says is brought into view.
+  useEffect(() => { answered.current?.scrollIntoView?.({ block: "nearest" }); }, [find]);
 
-  async function lookUp(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     const code = search.trim();
-    if (!code || busy) return;
-    setBusy(true);
-    try {
-      const result = await convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId: header._id, code });
-      if (result.kind === "match") onMatch(result.variantId, result.label, result.lots);
-      else onFind({ code, result });
-    } catch (error) {
-      onFind({ code, result: { kind: "error", text: countError(t, error).text } });
-    } finally {
-      setBusy(false);
-    }
+    if (code) onLookUp(code);
   }
 
   async function add(variantId: Id<"productVariants">, label: string) {
@@ -547,23 +634,26 @@ function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch,
   const result = find?.result;
   return (
     <div className="grid gap-2">
-      <form onSubmit={(event) => void lookUp(event)} className="relative" role="search">
-        <ScanLine aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          enterKeyHint="search"
-          autoComplete="off"
-          aria-label={t("find.label")}
-          placeholder={t("find.placeholder")}
-          value={search}
-          onChange={(event) => { onSearch(event.target.value); if (find) onFind(null); }}
-          className="min-h-11 pl-9 text-base"
-        />
-      </form>
+      <div className="flex items-center gap-2" data-scan-find="">
+        <form onSubmit={submit} className="relative min-w-0 flex-1" role="search">
+          <ScanLine aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            aria-label={t("find.label")}
+            placeholder={t("find.placeholder")}
+            value={search}
+            onChange={(event) => { onSearch(event.target.value); if (find) onFind(null); }}
+            className="min-h-11 pl-9 text-base"
+          />
+        </form>
+        <ScanButton onCode={onScanned} />
+      </div>
       {result ? (
-        <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-find">
+        <div ref={answered} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-find">
           {result.kind === "none" ? (
-            <p>{t("find.none", { code: find!.code })}</p>
+            <NoBarcodeMatch branchId={branchId} code={find!.code} doubt={find!.doubt} text={t("find.none", { code: find!.code })} onAdded={() => onLookUp(find!.code)} />
           ) : result.kind === "error" ? (
             <p className="text-destructive">{result.text}</p>
           ) : result.kind === "notInCount" ? (
@@ -584,7 +674,12 @@ function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch,
               <ul className="grid gap-1">
                 {result.options.map((option) => (
                   <li key={option.variantId}>
-                    <Button type="button" variant="outline" className="min-h-11 w-full justify-start whitespace-normal text-start" onClick={() => onMatch(option.variantId, option.label)}>
+                    <Button
+                      type="button" variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal text-start"
+                      onClick={() => option.inCount
+                        ? onMatch(option.variantId, option.label, option.lots)
+                        : onFind({ code: find!.code, result: { kind: "notInCount", variantId: option.variantId, label: option.label } })}
+                    >
                       {option.label}
                     </Button>
                   </li>

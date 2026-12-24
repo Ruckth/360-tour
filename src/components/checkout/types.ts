@@ -1,7 +1,9 @@
 import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { commerceRefusalCodes, editReasons, stockReasons } from "convex/shared/commerce/reasons";
+import type { commerceRefusalCodes, editReasons, stockReasons, systemEditReasons } from "convex/shared/commerce/reasons";
+import type { CostMethod } from "convex/shared/commerce/stockCost";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { MaskedContact } from "convex/shared/phone";
 
 /** The checkout's shapes: the Convex functions' own, from convex/pos/ and convex/pos/customers.ts. */
 
@@ -27,6 +29,8 @@ export type LinkCandidate = NonNullable<FunctionReturnType<Pos["linkCandidates"]
 export type OrderLink = OrderView["links"][number];
 export type CatalogItem = FunctionArgs<Pos["addItem"]>["item"];
 export type Customer = FunctionReturnType<Customers["searchCustomers"]>[number];
+/** A Checkout search result: a cashier's phone-ending matches carry a masked `contact` instead of the phone and email. */
+export type BrowsedCustomer = Customer & { contact?: MaskedContact };
 export type NewCustomer = FunctionArgs<Customers["createCustomer"]>;
 export type CustomerDetail = NonNullable<FunctionReturnType<Customers["getCustomer"]>>;
 /** A ?customer= payer waiting for the sale's first item: their name, or why they can't be linked. */
@@ -345,7 +349,7 @@ type TargetTables = {
 export type AdjustTarget = { [T in Adjustment["targetType"]]: { targetType: T; targetId: Id<TargetTables[T]> } }[Adjustment["targetType"]];
 type AdjustTargetType = AdjustTarget["targetType"];
 export type AdjustKind = Adjustment["kind"];
-export type EditReason = (typeof editReasons)[number];
+export type EditReason = (typeof editReasons)[number] | (typeof systemEditReasons)[number];
 export type StockReason = (typeof stockReasons)[number];
 type GuestConsent = NonNullable<Adjustment["consent"]>;
 /** One typed input per edit kind; Take back and payment fixes keep their own commands. */
@@ -378,6 +382,9 @@ type GuestFactArgs = {
   stockAdjusted: object; roomCharge: { room: string }; takenBack: object; published: object;
   /** Settings › Checkout rules (D20); staff only, never on a guest item. */
   rulesChanged: object; paymentsSwitched: object; checkoutPaused: object; checkoutResumed: object;
+  /** Stock › Valuation: started with a cost method, moved to another from a date, or that move cancelled before it started. */
+  valuationStarted: { method: CostMethod }; valuationMethodChanged: { method: CostMethod; date: number };
+  valuationMethodChangeCancelled: { method: CostMethod; date: number };
   /** A change the row's writer didn't describe in guest words. */
   updated: object;
 };

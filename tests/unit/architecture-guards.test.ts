@@ -402,6 +402,7 @@ it.each([
 // Manual operator commands and staged commerce endpoints each need a documented reason.
 const functionReferenceAllowlist: Record<string, string> = {
   "auth/owners:listOwners": "Deployment CLI enumerates company owner grants.",
+  "pos/customers:customerMoney": "Staged: POS spend and paid-order count for a customer; the profile strip now reads Lifetime spend from customerValue, so no screen shows this yet (owner decision: remove it or add a POS spend line).",
   "auth/owners:revokeOwner": "Deployment CLI revokes an owner while retaining another owner grant.",
   "pos/onlinePayments:closeRecovery": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen closes an online bill payment after its hold.",
   "pos/onlinePayments:issues": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen lists online bill payments and refunds that need a person.",
@@ -410,9 +411,13 @@ const functionReferenceAllowlist: Record<string, string> = {
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:seed": "Operator command: convex/maintenance/aiEval.ts usage comments.",
+  "maintenance/staffAssistantEval:evalCase": "Operator command: scripts/staff-assistant-eval.ts runs it (usage in convex/maintenance/staffAssistantEval.ts).",
   "messaging/staffInbox:resumePendingEmail": "Deployment operator resumes pending inbound mail after maintenance using the DEPLOYMENT.md recovery runbook.",
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
+  "commerce/stockValuation:changeMethod": "Operator command: records a cost method change the Revenue Department approved (no button by design).",
+  "commerce/stockValuation:cancelMethodChange": "Operator command: takes back a waiting cost method change and its merge before it starts (no button by design).",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
+  "pos/customerValue:customerValueAccess": "Compatibility for the prior frontend bundle, which reads finance from it before the customer lens (pos/customers:customerLens). Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
   "services/pay/levels:forStaff": "Staged for the owner’s staff profile view.",

@@ -6,14 +6,17 @@ import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ExternalLink, Flag, PackagePlus, Pencil, RotateCcw, Undo2 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { PurchasingForm } from "./PurchasingForm";
+import { PostWarning } from "./PostWarning";
+import { useKeptPost } from "./use-kept-post";
 import { STOCK_TABLE } from "./stock-table";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import {
   Callout,
   EditorSheet,
   NoticeBar,
-  SheetForm,
   useNotice,
 } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
@@ -29,9 +32,7 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
-import { CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./SupplierReceiptAdjustmentSheets";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
-import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { formatMoney } from "@/shared/format";
 import {
   CORRECTION_REASON_CHIPS,
@@ -49,7 +50,7 @@ import {
 } from "./stock-format";
 import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { OrderEditorSheet } from "./StockPurchasingHubView";
+import { CorrectReceiptLineSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./lazy-sheets";
 
 type ReceiptDetailResult = FunctionReturnType<typeof api.commerce.purchasing.receipt>;
 type ReceiptRow = ReceiptDetailResult["receipt"];
@@ -57,6 +58,7 @@ type ReceiptLineRow = ReceiptDetailResult["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
 
 export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) {
+  const t = useTranslations("Commerce.stock.purchasing.receipt");
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -217,12 +219,12 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
         <div className="flex flex-wrap gap-2">
           {permissions.receiver && (receipt.orderId || permissions.directReceipt) && lines.length > 0 ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setReceivingMissing(true)}>
+            <Button type="button" variant="outline" size="sm" {...nearby(ReceiveDeliverySheet)} onClick={() => setReceivingMissing(true)}>
               <PackagePlus aria-hidden className="size-3.5" />
               Receive missing units
             </Button>
           ) : null}
-          {permissions.receiver || permissions.lead ? (
+          {permissions.receiver ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setEditMetaOpen(true)}>
               <Pencil aria-hidden className="size-3.5" />
               Edit ref / note
@@ -345,7 +347,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={event => openAdjustment(event.currentTarget, () => setCorrectingLineId(line._id))}
+                            {...nearby(CorrectReceiptLineSheet)} onClick={event => openAdjustment(event.currentTarget, () => setCorrectingLineId(line._id))}
                             title="We counted or posted wrong"
                           >
                             <RotateCcw aria-hidden className="size-3.5" />
@@ -355,7 +357,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={event => openAdjustment(event.currentTarget, () => setReturningLineId(line._id))}
+                            {...nearby(ReturnToSupplierSheet)} onClick={event => openAdjustment(event.currentTarget, () => setReturningLineId(line._id))}
                             title="Goods go back to the supplier"
                           >
                             <Undo2 aria-hidden className="size-3.5" />
@@ -383,10 +385,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
               </tbody>
             </table>
             {permissions.lead && lines.some((line) => line.eligible > 0) ? (
-              <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-                <strong className="text-foreground">Correct qty</strong>: we counted or posted wrong; the units become due again.{" "}
-                <strong className="text-foreground">Return</strong>: goods go back to the supplier (damaged, wrong or expired); accepted quantities stay.
-              </p>
+              <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{t("correctOrReturn")}</p>
             ) : null}
           </Card>
 
@@ -455,7 +454,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={event => openAdjustment(event.currentTarget, () => setReversingAdjustment(adj))}
+                            {...nearby(ReverseReturnSheet)} onClick={event => openAdjustment(event.currentTarget, () => setReversingAdjustment(adj))}
                           >
                             Reverse return
                           </Button>
@@ -468,7 +467,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => setReplacementReturn({ ...adj, quantity: adj.replacement?.remaining ?? 0 })}
+                            {...nearby(OrderEditorSheet)} onClick={() => setReplacementReturn({ ...adj, quantity: adj.replacement?.remaining ?? 0 })}
                           >
                             Replacement order
                           </Button>
@@ -535,6 +534,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {correctingLine ? (
         <CorrectReceiptLineSheet
+          branchId={receipt.branchId}
           line={correctingLine}
           onClose={() => closeAdjustment(() => setCorrectingLineId(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -556,6 +556,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {returningLine ? (
         <ReturnToSupplierSheet
+          branchId={receipt.branchId}
           line={returningLine}
           onClose={() => closeAdjustment(() => setReturningLineId(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -593,6 +594,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {reversingAdjustment ? (
         <ReverseReturnSheet
+          branchId={receipt.branchId}
           adjustment={reversingAdjustment}
           onClose={() => closeAdjustment(() => setReversingAdjustment(null))}
           onCloseAutoFocus={restoreAdjustmentFocus}
@@ -745,7 +747,7 @@ function EditReceiptDetailsSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save changes">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Save changes">
         {isStale ? (
           <StockStaleBanner
             title="Receipt changed while editing"
@@ -781,7 +783,7 @@ function EditReceiptDetailsSheet({
             </div>
           </Callout>
         ) : null}
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }
@@ -806,32 +808,25 @@ function ReportReceiptLineProblemSheet({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [opKey, setOpKey] = useState(() => createOperationKey("gr-report"));
+  const posting = useKeptPost({ prefix: "gr-report", entry: [reason], saving, setSaving });
 
   const { requestClose } = useStockDirtyGuard(reason.trim() !== "", onClose, saving);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (posting.resend()) return;
     if (!reason.trim()) {
       setError("Describe the problem so the branch stock lead can review it.");
       document.getElementById("gr-report-reason")?.focus();
       return;
     }
-    setSaving(true);
-    try {
-      await reportProblem({
-        branchId,
-        movementId,
-        reason: reason.trim(),
-        operationKey: opKey,
-      });
-      onSubmitted();
-    } catch (cause) {
-      setError(parseStockError(cause, "Could not submit problem report. Try again.").message);
-      setOpKey(createOperationKey("gr-report"));
-      setSaving(false);
-    }
+    const args = { branchId, movementId, reason: reason.trim() };
+    await posting.send({
+      post: (operationKey) => reportProblem({ ...args, operationKey }),
+      done: onSubmitted,
+      refused: (cause) => setError(parseStockError(cause, "Could not submit problem report. Try again.").message),
+    });
   }
 
   return (
@@ -847,7 +842,8 @@ function ReportReceiptLineProblemSheet({
         </>
       }
     >
-      <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Submit report">
+      <PurchasingForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Submit report"
+        footerSummary={posting.warning ? <PostWarning>{posting.warning}</PostWarning> : undefined}>
         {movement?.reports.length ? (
           <ul className="grid gap-2 text-sm" aria-label="Your earlier reports for this line">
             {movement.reports.map(report => (
@@ -865,14 +861,11 @@ function ReportReceiptLineProblemSheet({
           id="gr-report-reason"
           label="What looks wrong?"
           value={reason}
-          onChange={(val) => {
-            setReason(val);
-            setOpKey(createOperationKey("gr-report"));
-          }}
+          onChange={setReason}
           chips={CORRECTION_REASON_CHIPS}
           placeholder="Describe the quantity, SKU, or delivery discrepancy…"
         />
-      </SheetForm>
+      </PurchasingForm>
     </EditorSheet>
   );
 }

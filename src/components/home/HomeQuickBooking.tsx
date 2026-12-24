@@ -1,7 +1,7 @@
 import { ClientOnly, useHydrated } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
-import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
+import { useRouter } from "@/platform/navigation";
 import { lazy, Suspense, useCallback, useId, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import type { BookingRangePickerHandle } from "@/components/booking/BookingDatePicker";
@@ -11,7 +11,7 @@ import { finishGuestPerformanceClock, startGuestPerformanceClock } from "@/lib/m
 import { HomeSolidBookButton } from "@/components/home/HomeSolidBookButton";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { ButtonLink } from "@/components/ui/button";
-import { buildChatHref } from "@/lib/chat/navigation";
+import { useChatHref } from "@/lib/chat/use-chat-href";
 import { resort } from "@/lib/data/resort-config";
 
 const LazyBookingRangePicker = lazy(() => import("@/components/booking/BookingDatePicker").then((module) => ({ default: module.BookingRangePicker })));
@@ -45,8 +45,7 @@ export function HomeQuickBooking() {
   const activeLocale = useLocale();
   const locale = isLocale(activeLocale) ? activeLocale : defaultLocale;
   const router = useRouter();
-  const pathname = usePathname();
-  const search = useSearchParams();
+  const chatHref = useChatHref();
   const today = todayIsoResort();
   const bookingHref = localizeHref("/booking", locale);
   const [checkIn, setCheckIn] = useState("");
@@ -140,7 +139,7 @@ export function HomeQuickBooking() {
           </HomeSolidBookButton>
           <span id={launcherDescriptionId} hidden>{resort.name}</span>
           <ButtonLink
-            href={buildChatHref({ locale, pathname, search })}
+            href={chatHref}
             data-testid="chat-launcher-link"
             aria-label={chatT("open")}
             aria-describedby={launcherDescriptionId}

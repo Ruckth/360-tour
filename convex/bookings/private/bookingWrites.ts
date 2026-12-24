@@ -23,6 +23,7 @@ import { currentStayRangeOffer } from './stayRange';
 import { applyGuestRule } from './guestLinks';
 import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { refuse } from '../../shared/refuse';
+import type { HeardFrom } from '../../shared/heardFrom';
 
 /** A supported site language, or nothing (pages then fall back to English). */
 export function guestLocaleOf(locale: string | undefined) {
@@ -63,6 +64,8 @@ export type BookingInput = StayInput & {
 	marketing?: MarketingCapture;
 	/** What the guest agreed to online; only guest-facing callers pass it (bookingTerms.ts). */
 	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
+	/** Staff New booking only: how the guest said they heard of us (shared/heardFrom). */
+	heardFrom?: HeardFrom;
 };
 
 /** Server-only policy: callers must authenticate the admin before enabling any relaxation. */
@@ -135,7 +138,7 @@ export async function loadProperty(
 
 /** Throws unless [checkIn, checkOut) is free of other confirmed bookings and blocked nights. */
 export async function assertStayFree(
-	ctx: QueryCtx | MutationCtx,
+	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
 	checkIn: string,
 	checkOut: string,
@@ -260,6 +263,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		source: input.source,
 		...(marketingAttribution ? { marketingAttribution } : {}),
 		...(input.chatSessionId ? { chatSessionId: input.chatSessionId } : {}),
+		...(input.source === 'admin' && input.heardFrom ? { heardFrom: input.heardFrom } : {}),
 		checkIn: input.checkIn,
 		checkOut: input.checkOut,
 		guests: input.guests,

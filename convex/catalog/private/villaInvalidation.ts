@@ -27,21 +27,26 @@ function deliveryConfig() {
   }
 }
 
-export function villaInvalidationEnabled() {
-  return deliveryConfig() !== null;
+/** What a committed edit changed on public pages: villas by slug, or the service list. */
+type Invalidation = { slugs: string[]; services?: boolean };
+
+async function schedule(ctx: MutationCtx, change: Invalidation) {
+  if (deliveryConfig() === null) return;
+  await ctx.scheduler.runAfter(0, internal.catalog.properties.deliverVillaInvalidation, { ...change, attempt: 0 });
 }
 
-export async function scheduleVillaInvalidation(ctx: MutationCtx, ...slugs: string[]) {
-  if (!villaInvalidationEnabled()) return;
-  await ctx.scheduler.runAfter(0, internal.catalog.properties.deliverVillaInvalidation, {
-    slugs: [...new Set(slugs)],
-    attempt: 0,
-  });
+export function scheduleVillaInvalidation(ctx: MutationCtx, ...slugs: string[]) {
+  return schedule(ctx, { slugs: [...new Set(slugs)] });
+}
+
+/** After a service edit guests can see. */
+export function scheduleServicePagesInvalidation(ctx: MutationCtx) {
+  return schedule(ctx, { slugs: [], services: true });
 }
 
 export async function deliverVillaCacheInvalidation(
   ctx: ActionCtx,
-  { slugs, attempt }: { slugs: string[]; attempt: number },
+  { slugs, services, attempt }: Invalidation & { attempt: number },
 ): Promise<void> {
   const config = deliveryConfig();
   if (!config) return;
@@ -54,7 +59,7 @@ export async function deliverVillaCacheInvalidation(
     const response = await fetch(config.endpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ slugs }),
+      body: JSON.stringify(services ? { services } : { slugs }),
       redirect: 'error',
       signal: AbortSignal.timeout(DELIVER_TIMEOUT_MS),
     });
@@ -72,6 +77,7 @@ export async function deliverVillaCacheInvalidation(
   }
   await ctx.scheduler.runAfter(RETRY_DELAYS[attempt], internal.catalog.properties.deliverVillaInvalidation, {
     slugs,
+    ...(services ? { services } : {}),
     attempt: attempt + 1,
   });
 }

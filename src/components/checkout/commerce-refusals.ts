@@ -157,6 +157,11 @@ export function guestFactText(fact: GuestFact, { t, money, date }: CommerceCopy)
       return t(key, { date: date(lastUsableAt(fact.date)) });
     case "roomCharge":
       return t(key, { room: fact.room });
+    case "valuationStarted":
+      return t(key, { method: t(`stock.valuation.methods.${fact.method}`) });
+    case "valuationMethodChanged":
+    case "valuationMethodChangeCancelled":
+      return t(key, { method: t(`stock.valuation.methods.${fact.method}`), date: date(fact.date) });
     default:
       return t(key);
   }

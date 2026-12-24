@@ -46,6 +46,8 @@ export const staffAccessMyAccessResult = v.object({
     /** Staff pay (Pay tab, profiles): the owner, while STAFF_PAY_ENABLED is on. */
     staffPay: v.optional(v.boolean()),
   }),
+  /** The branches where this person holds any stock role. */
+  stockBranchIds: v.optional(v.array(v.id('branches'))),
   cashierRules: resolvedCashierRulesValidator,
   marketingInvitation: v.union(v.null(), v.object({ role: marketingRole, expiresAt: v.number() })),
   marketingRole: v.union(v.null(), v.literal('admin'), marketingRole),

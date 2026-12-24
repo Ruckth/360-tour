@@ -95,14 +95,17 @@ async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'
 	}
 }
 
-export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[] }> {
+export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number; owed: number }> {
 	const budget = readBudget(ctx);
 	budget.range();
 	const lines = await orderLines(ctx, order._id);
 	for (const line of lines) budget.document(line);
 	// The stays this bill charges: its header's, and every stay row's (an attached stay leaves the header unset).
 	const stays = [...new Set([order.bookingId, ...lines.map(line => line.bookingId)].filter((id): id is Id<'bookings'> => Boolean(id)))];
-	return { ...await billState(ctx, order, lines, reads, settings, budget), stays };
+	// `total`: the bill's total as Checkout shows it (receiptTotals), before deposits and payments in progress.
+	// `owed`: what is left after deposits paid elsewhere, before a payment in progress (receiptTotals due).
+	const totals = receiptTotals(order, lines);
+	return { ...await billState(ctx, order, lines, reads, settings, budget), stays, total: totals.total, owed: totals.due };
 }
 
 async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], reads: OrderReads, settings: BillSettings, budget: ReturnType<typeof readBudget>): Promise<{ due: number; state: BillState }> {
@@ -153,6 +156,12 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 	return { due: still, state: budget.exhausted ? 'unchecked' : paying ? 'paying' : 'due' };
 }
 
+/** What every bill's checks read once per call, for `actor` (planned at manager level) on the resort date `today`. */
+export async function billSettings(ctx: QueryCtx, actor: StaffActor, today: string): Promise<BillSettings> {
+	const commerce = await readCommerceSettings(ctx);
+	return { commerce, cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts', actor, today };
+}
+
 /** Open bills priced for Unpaid; more makes it partial ("20+ open bills"). */
 export const UNPAID_BILLS = 20;
 
@@ -167,16 +176,16 @@ export const blockedBill = (bill: Pick<UnpaidBill, 'state'>) => bill.state !== '
  * The customer's latest 20 open bills, each priced and checked as Checkout would (openBillDue), for
  * `actor` (planned at manager level) on the resort date `today`. One reader for the Money card's Unpaid
  * and the To chase balance. Reads: one range of at most 21 bills, the commerce settings, then each
- * bill's reads within the read budget (a bill past it is `unchecked`).
+ * bill's reads within the read budget (a bill past it is `unchecked`). `include`: which of those bills
+ * to price (Checkout's quick view keeps the ones the viewer's till may open); the rest are left out unread.
  */
-export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, actor: StaffActor, today: string) {
+export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, actor: StaffActor, today: string, include: (order: Doc<'orders'>) => boolean = () => true) {
 	const open = await ctx.db.query('orders')
 		.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
-	const commerce = await readCommerceSettings(ctx);
-	const settings = { commerce, cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts', actor, today };
+	const settings = await billSettings(ctx, actor, today);
 	const reads = countedReads(ctx);
 	const bills: UnpaidBill[] = [];
-	for (const order of open.slice(0, UNPAID_BILLS)) {
+	for (const order of open.slice(0, UNPAID_BILLS).filter(include)) {
 		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
 		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays });
 	}

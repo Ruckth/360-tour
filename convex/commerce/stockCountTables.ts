@@ -56,6 +56,8 @@ export const stockCountTables = {
     status: countLineStatus,
     snapshotOnHand: v.number(),
     countedQty: v.optional(v.number()), countedAt: v.optional(v.number()),
+    /** When the earliest save that is part of `countedQty` was made: an addition keeps it, a new count moves it. */
+    countedFrom: v.optional(v.number()),
     /** Who saved the current count, shown at review and kept in the first count when a line goes back. */
     countedByLabel: v.optional(v.string()),
     systemAtCount: v.optional(v.number()), diff: v.optional(v.number()),
@@ -86,6 +88,8 @@ export const stockCountTables = {
     .index('by_sessionId_and_variantId_and_lotId', ['sessionId', 'variantId', 'lotId'])
     /** Changed lines; those still without a reason (`reasonCode` unset) for the approval check. */
     .index('by_sessionId_and_changed_and_reasonCode', ['sessionId', 'changed', 'reasonCode'])
+    /** The review's pages, in the count's own order: a line stays on its page when it gets a reason. */
+    .index('by_sessionId_and_changed', ['sessionId', 'changed'])
     .index('by_sessionId_and_barcode', ['sessionId', 'barcode'])
     /** A counter's own counted lines (`countedByLabel` is set only while a line holds a count). */
     .index('by_sessionId_and_countedByLabel', ['sessionId', 'countedByLabel'])
@@ -104,6 +108,8 @@ export const stockCountTables = {
     recountRound: v.number(), at: v.number(),
     /** Saved with "matches the system": `quantity` is the live balance the save recorded. */
     matchSystem: v.optional(v.boolean()),
+    /** The save that took the line's count back (`clear`); `quantity` and `countedQty` are 0. */
+    cleared: v.optional(v.boolean()),
   }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey']),
 
   /**

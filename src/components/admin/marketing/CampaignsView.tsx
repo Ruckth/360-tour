@@ -1,10 +1,12 @@
 import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
-import { Archive, CircleStop, Megaphone, Pause, Pencil, Play, Plus, Send, Undo2 } from "lucide-react";
+import { Archive, ChevronRight, CircleStop, MapPin, Megaphone, Pause, Pencil, Play, Plus, ReceiptText, Send, Undo2 } from "lucide-react";
 import Link from "@/platform/link";
-import { useId, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { InfoTip } from "@/components/ui/info-tip";
+import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Row } from "@/components/ui/layout/row";
@@ -34,6 +36,9 @@ import {
   type RowAction,
 } from "./MarketingBits";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
+import { CreateSheetForm, type CreateMode } from "./CreateSheetForm";
+import { PartialResults, ResultsCell, ResultsHeading, resultsHref, type ListResultsState } from "./ListResults";
+import { SpendDialog, type SpendDialogProps } from "./SpendDialog";
 import { parseWhole, wholeText } from "./coupon-form";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { CAMPAIGN_STATUS, COUPON_STATE, LINK_STATUS, benefitLabel, countLabel, couponState } from "./marketing-format";
@@ -46,6 +51,12 @@ const PRESETS = [
   { name: "Instagram · Always on", source: "instagram", medium: "social" },
   { name: "LINE · Rich menu", source: "line", medium: "messaging" },
 ] as const;
+
+/** A preset's mark: the app's own brand mark where there is one, a map pin for Google Maps. */
+function PresetMark({ source }: { source: string }) {
+  if (source === "facebook" || source === "instagram" || source === "line") return <ContactAppBrandIcon app={source} className="size-4" iconClassName="size-3" />;
+  return <MapPin aria-hidden className="size-4 text-muted-foreground" />;
+}
 
 const SOURCE_SUGGESTIONS = ["facebook", "instagram", "google", "line", "tiktok", "print", "email", "partner"];
 const MEDIUM_SUGGESTIONS = ["social", "paid_social", "cpc", "organic", "messaging", "referral", "qr", "email", "affiliate"];
@@ -73,6 +84,10 @@ type CampaignsViewProps = {
   history?: (campaignId: Id<"marketingCampaigns">) => ReactNode;
   /** Renders a saved campaign's Spend section (MarketingScreens passes CampaignSpendSection). */
   spend?: (campaign: CampaignRow) => ReactNode;
+  /** Bookings and net per campaign over the last 30 days (`undefined` while loading, `null` if it failed). */
+  results?: ListResultsState;
+  /** Saves spend from a row's "Add spend"; left out, the menu doesn't offer it. */
+  onSaveSpend?: SpendDialogProps["onSave"];
 };
 
 /** The status changes a campaign can make from where it is. */
@@ -109,12 +124,16 @@ const STATUS_COPY: Record<CampaignStatus, (name: string) => { title: string; des
   draft: (name) => ({ title: name, description: "", done: name }),
 };
 
-export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEditor, links, coupons, today, linksHref, couponHref, actions, history, spend }: CampaignsViewProps) {
+export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEditor, links, coupons, today, linksHref, couponHref, actions, history, spend, results, onSaveSpend }: CampaignsViewProps) {
   const access = useMarketingAccess();
   const { notice, show, clear } = useNotice();
   const toast = useToast();
   const { pending, run } = useConfirmedChange<Id<"marketingCampaigns">>(show);
   const sheet = useEditorSheet<{ campaign?: CampaignRow; preset?: (typeof PRESETS)[number] }>();
+  const [spendFor, setSpendFor] = useState<CampaignRow | null>(null);
+  const [switching, setSwitching] = useState<Id<"marketingCampaigns"> | null>(null);
+  // Set at once, before the disabled buttons render: a double tap starts one change, not two.
+  const inFlight = useRef(false);
   const editing = sheet.editing;
   const [localTab, setLocalTab] = useState<CampaignTab>("all");
   const [localQuery, setLocalQuery] = useState("");
@@ -143,35 +162,72 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
   const openNew = (preset?: (typeof PRESETS)[number]) => { if (access.capabilities.draft) sheet.open({ preset }); };
   const openEdit = (campaign: CampaignRow) => sheet.open({ campaign });
 
+  /** Undo puts back the status the campaign had, only while this change is still its latest. */
+  function offerUndo(campaign: CampaignRow, done: string, back: CampaignStatus, changedAt: number | undefined, failed: string) {
+    clear();
+    toast.show(done, { label: "Undo", run: async () => {
+      try {
+        await actions.setCampaignStatus({ campaignId: campaign._id, status: back, ...(changedAt !== undefined && { expectedUpdatedAt: changedAt }) });
+      } catch (error) {
+        throw new Error(errorText(error, failed));
+      }
+    } });
+  }
+
   async function changeStatus(campaign: CampaignRow, status: CampaignStatus, destructive = false) {
     if (!access.capabilities.publish) return;
     const copy = STATUS_COPY[status](campaign.name);
-    const pausing = status === "paused" && campaign.status === "active";
-    const changedAt = await run(
+    // Start, Pause and Resume go straight through with Undo; End, Archive and Unarchive still ask.
+    const quick = status === "active" || (status === "paused" && campaign.status === "active");
+    if (quick) {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setSwitching(campaign._id);
+      try {
+        const changedAt = await actions.setCampaignStatus({ campaignId: campaign._id, status, expectedUpdatedAt: campaign.updatedAt });
+        offerUndo(campaign, copy.done, campaign.status, changedAt ?? undefined, campaign.status === "draft" ? "Couldn’t undo. Pause the campaign instead." : "Couldn’t undo that.");
+      } catch (error) {
+        show(errorText(error, "Couldn’t change the campaign."), "danger");
+      } finally {
+        inFlight.current = false;
+        setSwitching(null);
+      }
+      return;
+    }
+    await run(
       campaign._id,
       { title: copy.title, description: copy.description, confirmLabel: status === "ended" ? "End campaign" : "Confirm", destructive },
-      () => actions.setCampaignStatus({ campaignId: campaign._id, status, ...(pausing && { expectedUpdatedAt: campaign.updatedAt }) }),
-      pausing ? null : copy.done,
+      () => actions.setCampaignStatus({ campaignId: campaign._id, status }),
+      copy.done,
       "Couldn’t change the campaign.",
     );
-    if (typeof changedAt === "number" && pausing) {
-      toast.show(copy.done, { label: "Undo", run: async () => {
-        try {
-          await actions.setCampaignStatus({ campaignId: campaign._id, status: "active", expectedUpdatedAt: changedAt });
-        } catch (error) {
-          throw new Error(errorText(error, "Couldn’t resume the campaign."));
-        }
-      } });
-    }
   }
 
+  /** After the New campaign form: a campaign created and started offers Undo (back to draft). */
+  function created(message: string, made?: CampaignCreated) {
+    if (!made?.started) {
+      show(message);
+      return;
+    }
+    clear();
+    toast.show(`${made.name} started`, { label: "Undo", run: async () => {
+      try {
+        await actions.setCampaignStatus({ campaignId: made.campaignId, status: "draft" });
+      } catch (error) {
+        throw new Error(errorText(error, "Couldn’t undo. Pause the campaign instead."));
+      }
+    } });
+  }
+
+  const busy = (campaign: CampaignRow) => pending === campaign._id || switching === campaign._id;
   const menu = (campaign: CampaignRow): RowAction[] => [
     { label: canEditMarketing(access, campaign) ? "Edit" : "View details", icon: Pencil, onSelect: () => openEdit(campaign) },
+    ...(access.capabilities.spend && onSaveSpend && campaign.status !== "archived" ? [{ label: "Add spend", icon: ReceiptText, onSelect: () => setSpendFor(campaign) }] : []),
     ...(access.capabilities.publish ? nextStatuses(campaign.status) : []).map(({ status, label, icon, destructive }) => ({
       label,
       icon,
       destructive,
-      disabled: pending === campaign._id,
+      disabled: busy(campaign),
       onSelect: () => void changeStatus(campaign, status, destructive),
     })),
   ];
@@ -184,8 +240,9 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
       <Toast {...toast} />
       <section className="min-w-0 border border-border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <p className="hidden min-w-60 flex-1 text-sm text-muted-foreground sm:block">
-            Each campaign groups the links and coupons for one push, and sets the source and medium its visits report as.
+          <p className="hidden min-w-60 flex-1 items-center gap-1 text-sm text-muted-foreground sm:flex">
+            One campaign per push: its links, coupons and spend.
+            <InfoTip label="About campaigns">It also sets the source and medium its visits report as.</InfoTip>
           </p>
           {all.length ? (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
@@ -298,8 +355,12 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                           <th scope="col" className="hidden px-4 py-3 text-right lg:table-cell">
                             Budget
                           </th>
-                          <th scope="col" className="px-4 py-3 text-right">
+                          {/* With Bookings · Net · 30 d the tablet table has room for one count less: Opens, like Budget, from lg (rows keep it). */}
+                          <th scope="col" className="hidden px-4 py-3 text-right lg:table-cell">
                             Opens
+                          </th>
+                          <th scope="col" className="px-4 py-3 text-right">
+                            <ResultsHeading results={results} className="justify-end" />
                           </th>
                           <th scope="col" className="py-3 pe-3">
                             <span className="sr-only">Actions</span>
@@ -328,7 +389,10 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                             <td className="hidden whitespace-nowrap px-4 py-3 text-right tabular-nums lg:table-cell">
                               {campaign.budget !== undefined ? formatMoney(campaign.budget) : <span className="text-muted-foreground">—</span>}
                             </td>
-                            <td className="px-4 py-3 text-right font-semibold tabular-nums">{countLabel(campaign.opens, campaign.countsCapped)}</td>
+                            <td className="hidden px-4 py-3 text-right font-semibold tabular-nums lg:table-cell">{countLabel(campaign.opens, campaign.countsCapped)}</td>
+                            <td className="px-4 py-2 text-right">
+                              <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} today={today} />
+                            </td>
                             <td className="py-2 pe-3 text-right">
                               <RowMenu label={`Actions for ${campaign.name}`} actions={menu(campaign)} className="size-9" />
                             </td>
@@ -337,6 +401,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                       </tbody>
                     </table>
                   </div>
+                  <PartialResults results={results} className="flex border-b border-border px-4 py-2 md:hidden" />
                   <ul className="divide-y divide-border md:hidden">
                     {shown.map((campaign) => (
                       <Row
@@ -363,6 +428,13 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                             </span>
                           </span>
                         </>}
+                        // A link of its own: controls sit above the row's tap target, the body doesn't.
+                        controls={
+                          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                            Bookings · Net · 30 d
+                            <ResultsCell results={results} kind="campaign" id={campaign._id} name={campaign.name} today={today} align="start" className="ms-auto" />
+                          </span>
+                        }
                       />
                     ))}
                   </ul>
@@ -376,9 +448,13 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                 <Button type="button" size="sm" variant="outline" disabled={listing.page + 1 === listing.pageCount} onClick={() => listing.setPage(listing.page + 1)}>Next</Button>
               </nav>
             ) : null}
-            <p className="border-t border-border px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-              Opens count visits to the campaign’s short links, bots excluded. Paid bookings, spend and ROAS are on the Dashboard.
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+              <span>Opens count visits to its short links, bots excluded.</span>
+              <Link href={resultsHref("campaign", today)} className="inline-flex min-h-9 items-center gap-0.5 font-semibold text-foreground underline-offset-2 hover:underline">
+                Results by campaign
+                <ChevronRight aria-hidden className="size-3.5" />
+              </Link>
+            </div>
           </>
         )}
       </section>
@@ -392,7 +468,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
               <SheetTitle>{selectedOption?.name ?? selectedCampaign?.name ?? "New campaign"}</SheetTitle>
               {selectedCampaign ? <StatusBadge {...CAMPAIGN_STATUS[selectedOption?.status ?? selectedCampaign.status]} /> : null}
             </div>
-            <SheetDescription>{editing?.campaign ? "Edit the details, or change its status." : "It starts as a draft."}</SheetDescription>
+            <SheetDescription>{editing?.campaign ? "Edit the details, or change its status." : access.capabilities.publish ? "Start it now, or save a draft." : "It starts as a draft."}</SheetDescription>
           </>
         }
       >
@@ -408,25 +484,42 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
             today={today}
             linksHref={linksHref}
             couponHref={couponHref}
-            pending={pending !== null}
+            pending={pending !== null || switching !== null}
             actions={actions}
             history={history}
             spend={spend}
             onStatus={changeStatus}
-            onDone={(message) => {
+            onDone={(message, made) => {
               sheet.done();
-              show(message);
+              created(message, made);
             }}
             onCancel={() => void sheet.close()}
             onDirtyChange={sheet.setDirty}
           />
         ) : null}
       </EditorSheet>
+      {onSaveSpend ? (
+        <SpendDialog
+          open={spendFor !== null}
+          onOpenChange={(open) => {
+            if (!open) setSpendFor(null);
+          }}
+          campaigns={spendFor ? [{ id: spendFor._id, name: spendFor.name }] : []}
+          defaults={spendFor ? { campaignId: spendFor._id } : undefined}
+          onSave={async (draft) => {
+            await onSaveSpend(draft);
+            show(`Added spend to ${spendFor?.name ?? "the campaign"}`);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
 type Form = { name: string; source: string; medium: string; startsOn: string; endsOn: string; budget: string; notes: string };
+
+/** What the list needs after a new campaign is saved, to say so and offer Undo. */
+export type CampaignCreated = { campaignId: Id<"marketingCampaigns">; name: string; started: boolean };
 
 type CampaignEditorProps = {
   campaign?: CampaignRow;
@@ -442,7 +535,8 @@ type CampaignEditorProps = {
   history?: CampaignsViewProps["history"];
   spend?: CampaignsViewProps["spend"];
   onStatus: (campaign: CampaignRow, status: CampaignStatus, destructive?: boolean) => Promise<void>;
-  onDone: (message: string) => void;
+  /** After a save. A new campaign also reports what was made, so the list can offer Undo. */
+  onDone: (message: string, created?: CampaignCreated) => void;
   onCancel: () => void;
   /** Reports unsaved edits, so the sheet can ask before closing. */
   onDirtyChange?: (dirty: boolean) => void;
@@ -469,6 +563,7 @@ export function CampaignEditor({
   const access = useMarketingAccess();
   const canEdit = canEditMarketing(access, campaign);
   const id = useId();
+  const [mode, setMode] = useState<CreateMode>("draft");
   const { form, set, submitted, saving, saveError, submit } = useEditorForm<Form>(
     () => ({
       name: campaign?.name ?? preset?.name ?? "",
@@ -495,10 +590,13 @@ export function CampaignEditor({
   const firstError = (Object.keys(errors) as (keyof typeof errors)[]).find((key) => errors[key]);
   const shown = (key: keyof typeof errors) => (submitted ? errors[key] : "");
 
-  const save = (event: FormEvent) =>
-    submit(event, firstError && `${id}-${firstError}`, async () => {
+  const save = (event: FormEvent, how: CreateMode = "draft") => {
+    setMode(how);
+    const start = !campaign && how === "live";
+    return submit(event, firstError && `${id}-${firstError}`, async () => {
       if (!canEdit) return;
-      await actions.saveCampaign({
+      const name = form.name.trim();
+      const campaignId = await actions.saveCampaign({
         campaignId: campaign?._id,
         name: form.name.trim(),
         source: form.source.trim().toLowerCase(),
@@ -507,9 +605,16 @@ export function CampaignEditor({
         endsOn: form.endsOn || undefined,
         ...(access.capabilities.spend ? { budget: budget === undefined || Number.isNaN(budget) ? undefined : budget } : {}),
         notes: form.notes.trim() || undefined,
+        ...(start ? { start: true } : {}),
       });
-      onDone(campaign ? `Saved ${form.name.trim()}` : `Created ${form.name.trim()} as a draft`);
+      onDone(campaign ? `Saved ${name}` : start ? `${name} started` : `Created ${name} as a draft`, campaign ? undefined : { campaignId, name, started: start });
     }, "Couldn’t save the campaign.");
+  };
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
+    set("name", preset.name);
+    set("source", preset.source);
+    set("medium", preset.medium);
+  };
 
   const campaignLinks = campaign ? (links ?? []).filter((link) => link.campaignId === campaign._id) : [];
   const campaignCoupons = campaign ? (coupons ?? []).filter((coupon) => coupon.campaignId === campaign._id) : [];
@@ -519,13 +624,34 @@ export function CampaignEditor({
     "aria-describedby": `${id}-${key}-error ${id}-${key}-hint`,
   });
 
-  return (
-    <SheetForm readOnly={!canEdit} onSubmit={save} onCancel={onCancel} saving={saving} error={saveError} submitLabel={campaign ? "Save" : "Create campaign"}>
+  const fields = (
+    <>
       {!canEdit ? <p className="text-sm text-muted-foreground">Read-only. {access.capabilities.draft ? "Your role can edit drafts only." : "Your role can inspect campaign details."}</p> : null}
       <fieldset disabled={!canEdit} className="grid min-w-0 gap-6">
-      {campaign && access.capabilities.publish ? (
+      {!campaign && canEdit ? (
+        <div className="grid gap-2">
+          <p className="text-sm font-medium text-foreground">Start from</p>
+          <div role="group" aria-label="Presets" className="flex flex-wrap gap-2">
+            {PRESETS.map((item) => (
+              <Button
+                key={item.name}
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-pressed={form.name === item.name && form.source === item.source && form.medium === item.medium}
+                onClick={() => applyPreset(item)}
+                className="aria-pressed:border-foreground/50 aria-pressed:bg-muted max-sm:min-h-11"
+              >
+                <PresetMark source={item.source} />
+                {item.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {campaign ? (
         <div className="flex flex-wrap gap-2">
-          {nextStatuses(campaign.status).map(({ status, label, icon: Icon, destructive }) => (
+          {(access.capabilities.publish ? nextStatuses(campaign.status) : []).map(({ status, label, icon: Icon, destructive }) => (
             <Button
               key={status}
               type="button"
@@ -539,6 +665,10 @@ export function CampaignEditor({
               {label}
             </Button>
           ))}
+          <Link href={resultsHref("campaign", today, campaign._id)} className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
+            Results
+            <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+          </Link>
         </div>
       ) : null}
 
@@ -682,6 +812,26 @@ export function CampaignEditor({
           {history?.(campaign._id)}
         </>
       ) : null}
+    </>
+  );
+
+  if (!campaign && canEdit) {
+    return (
+      <CreateSheetForm
+        onSubmit={(event, how) => void save(event, how)}
+        onCancel={onCancel}
+        saving={saving ? mode : null}
+        error={saveError}
+        liveLabel={access.capabilities.publish ? "Create & start" : undefined}
+        liveIcon={<Play aria-hidden className="size-4" />}
+      >
+        {fields}
+      </CreateSheetForm>
+    );
+  }
+  return (
+    <SheetForm readOnly={!canEdit} onSubmit={(event) => void save(event)} onCancel={onCancel} saving={saving} error={saveError} submitLabel="Save">
+      {fields}
     </SheetForm>
   );
 }

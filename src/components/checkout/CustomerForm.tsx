@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
-import { customerPhoneError, looksLikePhone } from "convex/shared/phone";
+import { customerPhoneError, looksLikePhone, type MaskedContact } from "convex/shared/phone";
+import { contactLabel } from "@/components/admin/customers/customer-ui";
 import type { Customer, CustomerId, NewCustomer } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { InlineErrorBoundary } from "./ErrorBoundary";
@@ -17,7 +18,7 @@ export type PickFn = (customerId: CustomerId) => Promise<string | null>;
 export type CreateFn = (details: NewCustomer, saved?: CustomerId) => Promise<CreateOutcome>;
 export type SavedCustomer = { customerId: CustomerId; name: string };
 /**
- * Suggestions for the typed contact: `phone` as typed digits (at least four) and `email` (text@text),
+ * Suggestions for the typed contact: `phone` as typed digits (at least seven) and `email` (text@text),
  * each "" when not typed. `onPick` uses a match instead of adding a new profile.
  */
 export type MatchesProps = { phone: string; email: string; disabled: boolean; onPick: (id: CustomerId) => void };
@@ -68,7 +69,8 @@ export function CustomerForm({
   // Phone matches the stored digits however it was typed ("081.234.5678"); phone and email are both checked.
   const digits = (form.phone ?? "").replace(/\D/g, "");
   const typedEmail = (form.email ?? "").trim();
-  const phone = useDeferredValue(digits.length >= 4 ? digits : "");
+  // Seven or more: fewer digits would be a phone-ending search, matching customers who share the last digits.
+  const phone = useDeferredValue(digits.length >= 7 ? digits : "");
   const email = useDeferredValue(/.+@.+/.test(typedEmail) ? typedEmail : "");
   const set = (key: keyof NewCustomer) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
 
@@ -193,11 +195,19 @@ export function ArchivedMatches({ query, disabled, onOpen }: { query: string; di
   );
 }
 
-export function CustomerLabel({ customer }: { customer: Pick<Customer, "name" | "phone" | "email"> }) {
+type ContactParts = Pick<Customer, "phone" | "email"> & { contact?: MaskedContact };
+
+/** A masked contact ("Phone ending 4821") when the search masked it, otherwise the phone and email. */
+export function customerContactText(customer: ContactParts, join = " · ") {
+  if (customer.contact) return contactLabel(customer.contact);
+  return (join ? [customer.phone, customer.email].filter(Boolean).join(join) : customer.phone || customer.email) || "No contact details";
+}
+
+export function CustomerLabel({ customer }: { customer: Pick<Customer, "name"> & ContactParts }) {
   return (
     <span className="min-w-0">
       <span className="block truncate text-sm font-semibold">{customer.name}</span>
-      <span className="block truncate text-xs text-muted-foreground">{[customer.phone, customer.email].filter(Boolean).join(" · ") || "No contact details"}</span>
+      <span className="block truncate text-xs text-muted-foreground">{customerContactText(customer)}</span>
     </span>
   );
 }

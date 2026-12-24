@@ -7,6 +7,7 @@ import { v, type Infer } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { lineCouponBase, type LineKind, type PricedLine } from './orderMath';
 import { validateMarketingSlug } from './marketingSlugs';
+import { resortDateLabel } from './time';
 import { evaluateOffer, MAX_QUOTE_SUBTOTAL, normalizeCouponCode, type CouponProblem, type CouponRules } from './offers';
 import { COUPON_CURRENCY, couponCover, couponCovers, couponCoversText, isCouponLineCovered, type CouponCover } from './guestCouponScope';
 
@@ -176,16 +177,14 @@ export function parseCouponInput(raw: string, siteOrigin: string): CouponInput {
 }
 
 const money = (baht: number) => `฿${(baht / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-const day = (iso: string) =>
-	new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
 /** Staff-facing explanation, used for ConvexError messages and by the checkout UI. */
 export function posCouponMessage(problem: PosCouponProblem): string {
 	switch (problem.code) {
 		case 'not_found': return 'No coupon has this code. Check the spelling.';
 		case 'not_active': return 'This coupon is paused or not published yet.';
-		case 'not_started': return `This coupon starts on ${day(problem.startsOn)}.`;
-		case 'expired': return `This coupon ended on ${day(problem.endedOn)}.`;
+		case 'not_started': return `This coupon starts on ${resortDateLabel(problem.startsOn)}.`;
+		case 'expired': return `This coupon ended on ${resortDateLabel(problem.endedOn)}.`;
 		case 'sold_out': return 'This coupon has no uses left.';
 		case 'budget_used': return 'This coupon has used up its discount budget.';
 		case 'wrong_property': return 'This coupon does not cover this villa.';

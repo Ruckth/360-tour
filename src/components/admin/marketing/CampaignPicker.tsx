@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ExpandableContent } from "@/components/ui/expandable";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,6 +12,7 @@ const NEW_CAMPAIGN = "__new";
 /**
  * A campaign select whose last option, "+ New campaign", opens a name field in place. The new
  * campaign is saved with `saveCampaign` (as a draft, like the Campaigns page) and selected.
+ * `startCreating` opens with that field showing, e.g. when there are no campaigns to choose yet.
  */
 export function CampaignPicker({
   id,
@@ -23,6 +25,7 @@ export function CampaignPicker({
   invalid,
   describedBy,
   placeholder = "Choose a campaign",
+  startCreating = false,
 }: {
   id: string;
   value: string;
@@ -36,9 +39,14 @@ export function CampaignPicker({
   invalid?: boolean;
   describedBy?: string;
   placeholder?: string;
+  startCreating?: boolean;
 }) {
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState(defaults.name);
+  const [creating, setCreating] = useState(() => startCreating && !!onCreate);
+  // Follows the suggested name (say, the link being made) until it is typed over.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const name = typedName ?? defaults.name;
+  // Opened by choosing "+ New campaign": focus the name. Opened from the start: leave focus where the form put it.
+  const [chosen, setChosen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // A campaign made here is listed at once, before the campaign list catches up with it.
@@ -75,7 +83,8 @@ export function CampaignPicker({
           if (!next) return;
           if (next === NEW_CAMPAIGN) {
             setCreating(true);
-            setName(defaults.name);
+            setChosen(true);
+            setTypedName(null);
             setError("");
           } else {
             setCreating(false);
@@ -100,7 +109,7 @@ export function CampaignPicker({
           ) : null}
         </SelectContent>
       </Select>
-      {creating ? (
+      <ExpandableContent open={creating}>
         <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3">
           <label htmlFor={`${id}-new`} className="text-xs font-medium text-muted-foreground">
             New campaign name · reports as {defaults.source} · {defaults.medium}
@@ -109,7 +118,7 @@ export function CampaignPicker({
             <Input
               id={`${id}-new`}
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => setTypedName(event.target.value)}
               onKeyDown={(event) => {
                 // Inside another form, Enter creates the campaign instead of submitting that form.
                 if (event.key === "Enter") {
@@ -118,7 +127,7 @@ export function CampaignPicker({
                 }
               }}
               autoComplete="off"
-              autoFocus
+              autoFocus={chosen}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${id}-new-error` : undefined}
             />
@@ -133,7 +142,7 @@ export function CampaignPicker({
             </p>
           ) : null}
         </div>
-      ) : null}
+      </ExpandableContent>
     </div>
   );
 }

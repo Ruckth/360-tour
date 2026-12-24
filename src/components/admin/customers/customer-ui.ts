@@ -25,6 +25,14 @@ export function viewPath(view: ValueView | "all", sort?: DirectorySort): AppHref
 /** Stays whose guest contact matched more than one customer (Customers › Needs review). */
 export const REVIEW_PATH: AppHref = "/admin/customers?view=review";
 
+/** The profile's tabs; `?tab=` keeps one in the URL (default Transactions). */
+const PROFILE_TABS = ["transactions", "balances", "activity", "details"] as const;
+export type ProfileTab = (typeof PROFILE_TABS)[number];
+export const parseProfileTab = (value: unknown): ProfileTab | undefined => PROFILE_TABS.includes(value as ProfileTab) ? value as ProfileTab : undefined;
+
+/** `?qv=`: the customer whose quick view is open, an opaque Convex id (anything else is dropped). */
+export const parseQuickView = (value: unknown): string | undefined => typeof value === "string" && /^[a-z0-9]{8,64}$/.test(value) ? value : undefined;
+
 /** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
 export const TOUCH = "pointer-coarse:min-h-11";
 
@@ -47,7 +55,7 @@ export function initials(name: string) {
  * saved together. Keep searches and their cursors in tab memory because either can contain private
  * contact information. Unsearched cursors can survive a reload in session storage.
  */
-export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string };
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string; filters?: string };
 
 const KEY = "admin:customers:directory";
 let searchState: DirectoryState | null = null;
@@ -85,7 +93,7 @@ const ORIGIN_KEY = "admin:customers:origin";
 export function readOrigin(owner: string, today: string): ListOrigin | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(ORIGIN_KEY) ?? "null") as ListOrigin | null;
-    if (!value || value.owner !== owner || value.today !== today || typeof value.href !== "string" || !/^\/admin\/customers(?:\?[a-zA-Z=&]+)?$/.test(value.href)) return null;
+    if (!value || value.owner !== owner || value.today !== today || typeof value.href !== "string" || !/^\/admin\/customers(?:\?[\w=&,-]+)?$/.test(value.href)) return null;
     return value;
   } catch {
     return null;

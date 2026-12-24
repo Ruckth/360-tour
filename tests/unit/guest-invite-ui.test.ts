@@ -414,7 +414,7 @@ describe("staff: the customer profile", () => {
       friend({ initial: "N", what: "Pool Villa · 2 nights", stayOn: "2026-11-20" }),
       friend({ initial: "D", what: "Pool Villa · 3 nights", step: "credit", rewardState: "added" }),
     ], { credit: { given: 50_000, waiting: 50_000, used: 20_000, latestAt: 1, validMonths: 12, usableAt: ["spa"] } }),
-    inviter: { _id: "inviter1", code: "MALI42", status: "active", creditOwed: 0 }, invitedBy: "Somchai", releaseDays: 7, canManage: true, ...over,
+    inviter: { _id: "inviter1", code: "MALI42", status: "active", creditOwed: 0 }, invitedBy: "Somchai", releaseDays: 7, canManage: true, linkLive: true, ...over,
   });
   const operations = (on: boolean, marketing = true) => ({
     email: "desk@example.com", role: on ? "manager" : "cashier", companyScope: true, branches: [], pendingInvitation: null,
@@ -457,6 +457,27 @@ describe("staff: the customer profile", () => {
     expect(owed.textContent).toBe("Owed from next invite credit: ฿300");
     expect(owed.className).toContain("text-muted-foreground");
     expect(testId("customer-invites")!.textContent).toContain("Code MALI42 is paused: Checking.");
+  });
+
+  it("offers the guest's invite link and QR only while the link opens", async () => {
+    backend.results.set("marketing/invites:forCustomer", forCustomer());
+    await show(createElement(CustomerInvites, { customerId: "c1" as never, name: "Mali Srisuk" }));
+    expect(testId("invite-share")?.textContent).toContain("/i/MALI42");
+    expect($$("button").map((button) => button.getAttribute("aria-label"))).toContain("Show QR code for Mali’s invite link");
+    expect(testId("invite-link-off")).toBeNull();
+
+    // Invites switched off or the profile archived: /i/MALI42 shows nothing, so there is nothing to copy.
+    backend.results.set("marketing/invites:forCustomer", forCustomer({ linkLive: false }));
+    await show(createElement(CustomerInvites, { customerId: "c1" as never, name: "Mali Srisuk" }));
+    expect(testId("invite-share")).toBeNull();
+    expect(testId("invite-link-off")?.textContent).toContain("Mali’s invite link doesn’t open now");
+
+    // A paused code says so instead.
+    backend.results.set("marketing/invites:forCustomer", forCustomer({ inviter: { _id: "inviter1", code: "MALI42", status: "paused", creditOwed: 0 }, linkLive: false }));
+    await show(createElement(CustomerInvites, { customerId: "c1" as never, name: "Mali Srisuk" }));
+    expect(testId("invite-share")).toBeNull();
+    expect(testId("invite-link-off")).toBeNull();
+    expect(testId("customer-invites")!.textContent).toContain("Code MALI42 is paused.");
   });
 
   it("asks for nothing without the operations capability", async () => {

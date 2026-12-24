@@ -23,7 +23,12 @@ it("allows the server-rendered tour intro and keeps every renderer dependency in
 });
 
 const script = fileURLToPath(new URL("../../scripts/bench/start-route-js-size.mjs", import.meta.url));
-const routeIds = ["/{-$locale}/", "/{-$locale}/rooms/$id", "/admin/properties/$id", "/admin/checkout/"];
+const stockRouteIds = [
+  "/admin/stock/balances", "/admin/stock/counts/", "/admin/stock/counts/$id", "/admin/stock/activity", "/admin/stock/valuation",
+  "/admin/stock/products", "/admin/stock/purchasing/", "/admin/stock/purchasing/orders/$id", "/admin/stock/purchasing/requests/$id",
+  "/admin/stock/purchasing/receipts/$id", "/admin/stock/expansion",
+];
+const routeIds = ["/{-$locale}/", "/{-$locale}/rooms/$id", "/admin/properties/$id", "/admin/checkout/", ...stockRouteIds];
 const roomId = "/{-$locale}/rooms/$id";
 const canary = "[villas] runtime cache read failed";
 

@@ -10,6 +10,7 @@ import { staffTime } from "@/shared/format/dates";
 import { newStockText, type CountHeader } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import type { CountAutosave } from "./use-count-autosave";
+import { useOpeningGuard } from "./use-opening-guard";
 
 /**
  * Send for review. Counts lock once sent. A whole-branch count needs every line, or goes as a
@@ -57,6 +58,8 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
   const left = Math.max(0, totals.lines - totals.counted);
   const newStock = totals.newStock;
   const blocked = offline || unsaved > 0 || invalid > 0 || !checked;
+  // Sending locks the counts: the second half of a double tap on the button that opened this must not send.
+  const justOpened = useOpeningGuard(!blocked);
   // A whole-branch count sent in full: every line counted, nothing new uncounted, not cut at the cap.
   // The server's refusal wins over totals that may be a moment old.
   const refused = failure?.code === "COUNT_NEW_STOCK" || failure?.code === "COUNT_NOT_FINISHED" ? failure : null;
@@ -138,7 +141,7 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
     <>
       {partial ? null : <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t("send.keepCounting")}</Button>}
       {sendAs ? (
-        <Button type="button" variant={partial ? "outline" : "default"} className="min-h-11" disabled={busy || blocked} onClick={() => void send(partial)}>
+        <Button type="button" variant={partial ? "outline" : "default"} className="min-h-11" disabled={busy || blocked} onClick={() => { if (!justOpened()) void send(partial); }}>
           {busy ? <Spinner label={sendAs.label} className="text-current" /> : null}
           {sendAs.label}
         </Button>

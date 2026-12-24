@@ -14,12 +14,13 @@ import { Label } from "@/components/ui/label";
 import { durationList, formatOptionPrice, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
 import { useCountBump } from "@/hooks/use-count-bump";
-import { MAX_PRICE, catalogKey } from "convex/shared/orderMath";
+import { MAX_PRICE } from "convex/shared/orderMath";
 import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from "convex/shared/stayAddOns";
 import type { Catalog, CatalogItem, OrderId, OrderLine, StayAddOnCatalogItem, TripStay } from "./types";
 import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
+import { tileKeys } from "./waiting-items";
 
 const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
@@ -134,6 +135,7 @@ function searchTiles<T extends { name: string }>(tabs: { services: T[]; rooms: T
 export function CatalogPane({
   catalog,
   lines,
+  waiting,
   linesLoading = false,
   onAdd,
   orderId = null,
@@ -147,6 +149,8 @@ export function CatalogPane({
 }: {
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
+  /** Items tapped but not saved yet, by tile (waiting-items.ts): the badge counts them at once. */
+  waiting?: ReadonlyMap<string, number>;
   /** The order's lines haven't loaded yet: their counts aren't known, so no badge bumps from them. */
   linesLoading?: boolean;
   onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
@@ -197,15 +201,10 @@ export function CatalogPane({
 
   // How many of each tile are on the order, shown as a badge.
   const onOrder = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const line of lines) {
-      const baseKey = catalogKey(line, { includeDuration: false });
-      const exactKey = catalogKey(line);
-      const keys = baseKey && exactKey && baseKey !== exactKey ? [baseKey, exactKey] : exactKey ? [exactKey] : [];
-      for (const each of keys) counts.set(each, (counts.get(each) ?? 0) + line.qty);
-    }
+    const counts = new Map(waiting);
+    for (const line of lines) for (const key of tileKeys(line)) counts.set(key, (counts.get(key) ?? 0) + line.qty);
     return counts;
-  }, [lines]);
+  }, [lines, waiting]);
 
   // A new tab or search shows a fresh set of tiles. A picker left open would mount already open and
   // pull focus out of the search box while staff type; close it.

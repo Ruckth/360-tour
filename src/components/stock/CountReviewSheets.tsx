@@ -14,6 +14,7 @@ import { countError, type CountCopy } from "./count-errors";
 import { approvesAsPartial, type CountReview, type CountReviewLine, type CountSaleRow } from "./count-review";
 import { lineName, signed } from "./CountRoundParts";
 import { createOperationKey, STOCK_PAGE_SIZE } from "./stock-format";
+import { useOpeningGuard } from "./use-opening-guard";
 
 const ANYONE = "anyone";
 /** Changes listed in the confirm step before "+ N more". */
@@ -34,6 +35,8 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
   const options = useQuery(api.commerce.stockCount.countStartOptions, { branchId });
   const [assignee, setAssignee] = useState<string>(ANYONE);
   const [busy, setBusy] = useState(false);
+  // Both sheets here act on one tap: the second half of a double tap on the button that opened them isn't one.
+  const justOpened = useOpeningGuard(true);
   const [failure, setFailure] = useState<string | null>(null);
   // Once sent, the review moves the focus to the recount; the sheet doesn't take it back to the button.
   const done = useRef(false);
@@ -89,7 +92,7 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
       </div>
       <SheetFooter>
         <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("sendBack.keep")}</Button>
-        <Button type="button" className="min-h-11" disabled={busy} onClick={() => void submit()}>
+        <Button type="button" className="min-h-11" disabled={busy} onClick={() => { if (!justOpened()) void submit(); }}>
           {busy ? <Spinner label={t("sendBack.confirm")} className="text-current" /> : null}
           {t("sendBack.confirm")}
         </Button>
@@ -110,6 +113,7 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
   // One key per payload: a retry after a lost answer approves once; a changed round gets a new key.
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const justOpened = useOpeningGuard(true);
   const [failure, setFailure] = useState<string | null>(null);
   // Once approved, the review moves the focus to posting; the sheet doesn't take it back to the button.
   const done = useRef(false);
@@ -167,7 +171,7 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
       </div>
       <SheetFooter>
         <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("approve.back")}</Button>
-        <Button type="button" className="min-h-11" disabled={busy} onClick={() => void submit()}>
+        <Button type="button" className="min-h-11" disabled={busy} onClick={() => { if (!justOpened()) void submit(); }}>
           {busy ? <Spinner label={t("approve.confirm")} className="text-current" /> : null}
           {partial ? t("approve.confirmPartial") : self ? t("approve.confirmSelf") : t("approve.confirm")}
         </Button>

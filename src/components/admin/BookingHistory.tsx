@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { MONEY_METHOD_LABELS, PAYMENT_ORIGIN_LABELS, staffLabel } from "./admin-bookings-shared";
 import { STATUS_LABELS } from "./labels";
 import { formatMoney } from "@/shared/format";
+import { heardFromLabel } from "./heard-from";
 
 const PAGE = 10;
 
@@ -27,6 +28,7 @@ const KIND_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
   reopened: "Reopened",
   terms_accepted: "Guest agreed to the booking terms",
+  heard_from: "Heard from changed",
   deleted: "Deleted",
 };
 
@@ -39,7 +41,7 @@ const FIELD_LABELS: Record<string, string> = {
   cancelReason: "Cancellation reason", confirmationCode: "Reference", guestEmailsOff: "Guest emails off",
   providerRefundWaived: "Provider refund waived", amount: "Amount", method: "Method", origin: "Source", context: "Refund of", notifiedGuest: "Guest emailed",
   keptPaid: "Payment kept", archivedVillaReason: "Archived villa reason", legacy: "Recorded before itemised payments",
-  effectiveAt: "Received on", note: "Note", termsAcceptance: "Terms agreed", cancellationException: "Cancellation policy exception", paymentKept: "Payment kept", receiptNumber: "Receipt",
+  effectiveAt: "Received on", note: "Note", heardFrom: "Heard from", termsAcceptance: "Terms agreed", cancellationException: "Cancellation policy exception", paymentKept: "Payment kept", receiptNumber: "Receipt",
 };
 
 const MONEY_FIELDS = new Set(["subtotal", "discountAmount", "total", "amountPaid", "amountRefunded", "amount", "keptPaid", "providerRefundWaived"]);
@@ -64,6 +66,7 @@ function show(field: string, value: unknown, currency: string, villaName: (id: s
     if (field === "method") return MONEY_METHOD_LABELS[value] ?? value;
     if (field === "origin") return PAYMENT_ORIGIN_LABELS[value] ?? value;
     if (field === "context") return value === "credit" ? "Credit on a live stay" : "Cancelled stay";
+    if (field === "heardFrom") return heardFromLabel(value);
     return value;
   }
   if (field === "termsAcceptance" && typeof value === "object" && "version" in value) {
@@ -87,7 +90,7 @@ function rows(kind: string, before: unknown, after: unknown): Row[] {
   const a = (after && typeof after === "object" ? after : {}) as Record<string, unknown>;
   if (kind === "created" || kind === "deleted") {
     const snapshot = kind === "created" ? a : b;
-    return ["checkIn", "checkOut", "guests", "guestName", "total", "status", "paymentStatus"]
+    return ["checkIn", "checkOut", "guests", "guestName", "total", "status", "paymentStatus", "heardFrom"]
       .filter((field) => field in snapshot)
       .map((field) => ({ field, before: null, after: snapshot[field], changed: false }));
   }

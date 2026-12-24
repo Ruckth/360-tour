@@ -1,25 +1,27 @@
 import { internal } from '../_generated/api';
-import { reserveWrites } from '../lib/readBudget';
+import { readOnce, reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
-import { DAY_MS } from '../shared/time';
+import { stockExpiryWindowValidator, type StockExpiryWindow } from '../shared/commerce/stock';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
+import { EXPIRY_COUNT_CAP, expiryWindowEnd, lotsInExpiryWindow } from './private/stockExpiry';
 import {
   activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking,
   saleLotHint, stockAvailability, stockText, stockUnits,
 } from './private/stockAvailability';
 import { invalidateLotExpiry, isPlaceholderLot, readLotMovement } from './private/stockExpansionLedger';
-import { readStockLevel, writeStockMovement } from './private/stockLedger';
+import { movementFingerprint, readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
 import {
-  closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, sendStockTransfer, transferLines,
+  closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, receiveStockTransferShort, sendStockTransfer, transferLines,
+  transferReference,
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
 import { appendRecordHistory } from '../audit/model';
@@ -45,7 +47,7 @@ const transferEventView = v.object({
 function transferSummary(transfer: Doc<'stockTransfers'>) {
   const { _id, originId, destinationId, state, createdAt, sentAt, closedAt } = transfer;
   return { _id, originId, destinationId, state, createdAt, sentAt, closedAt,
-    reference: 'TR-' + _id.slice(-10).toUpperCase(), revision: transfer.revision ?? 0 };
+    reference: transferReference(_id), revision: transfer.revision ?? 0 };
 }
 
 function eventView(event: Doc<'stockTransferEvents'>) {
@@ -92,6 +94,24 @@ export const receiveTransfer = staffMutation({
   handler: (ctx, args) => receiveStockTransfer(ctx, ctx.staff, args.transferId, args.requestId, args.lines),
 });
 
+/**
+ * Receives what arrived and closes the rest short, in one transaction. Needs both roles the two steps need: receiver
+ * to receive, lead to close. `short` is what the sheet said is missing after this receipt; anything else is refused.
+ */
+export const receiveTransferShort = staffMutation({
+  capability: 'checkout',
+  scope: 'selectedBranch',
+  args: {
+    transferId, requestId: v.string(), reason: v.string(),
+    lines: v.array(v.object({
+      lineId: v.id('stockTransferLines'), quantity: v.number(), allocations: v.optional(v.array(lotAllocation)),
+    })),
+    short: v.array(v.object({ lineId: v.id('stockTransferLines'), quantity: v.number() })),
+  },
+  returns: v.object({ receiptId: v.id('stockTransferEvents'), shortageId: v.id('stockTransferEvents') }),
+  handler: (ctx, { transferId, requestId, ...input }) => receiveStockTransferShort(ctx, ctx.staff, transferId, requestId, input),
+});
+
 export const closeTransferShort = staffMutation({
   capability: 'checkout',
   scope: 'selectedBranch',
@@ -125,9 +145,10 @@ export const listTransfers = staffQuery({
         : query.withIndex('by_destinationId', q => q.eq('destinationId', args.branchId));
     const page = await range
       .order('desc').paginate(stockPage(args.paginationOpts));
+    const branchOf = readOnce((id: Id<'branches'>) => ctx.db.get(id));
     return { ...page, page: await Promise.all(page.page.map(async transfer => ({
       ...transferSummary(transfer),
-      otherBranch: (await ctx.db.get(args.direction === 'origin' ? transfer.destinationId : transfer.originId))?.name ?? '',
+      otherBranch: (await branchOf(args.direction === 'origin' ? transfer.destinationId : transfer.originId))?.name ?? '',
     }))) };
   },
 });
@@ -456,9 +477,6 @@ export const findCountLot = staffQuery({
   },
 });
 
-/** Tab counts stop at 101 rows; the list shows "100+" past 100. */
-const expiryCountCap = 100;
-
 /**
  * The lot the till's own allocator takes next for a paid sale of this item (past the checkout hold), or none when its
  * stock can't be read cleanly. Needs the item's holds and bins too: both take units out of a lot's free count.
@@ -478,17 +496,20 @@ export const branchExpiryCounts = staffQuery({
   capability: 'checkout',
   scope: 'selectedBranch',
   args: { branchId: scope.branchId },
-  returns: v.object({ expired: v.number(), week: v.number(), month: v.number() }),
+  returns: v.object({
+    expired: v.number(), week: v.number(), month: v.number(),
+    /** The person may correct lot dates here, as on the item's own lots. */
+    canCorrect: v.boolean(),
+  }),
   handler: async (ctx, { branchId }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const now = Date.now();
-    // Index ranges only: each count reads at most 101 rows.
-    const count = async (from: number, to: number) => (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt',
-      q => q.eq('branchId', branchId).eq('inStock', true).gte('expiresAt', from).lte('expiresAt', to)).take(expiryCountCap + 1)).length;
-    const [expired, week, month] = await Promise.all([
-      count(Number.MIN_SAFE_INTEGER, now), count(now + 1, now + 7 * DAY_MS), count(now + 1, now + 30 * DAY_MS),
-    ]);
-    return { expired, week, month };
+    // Index ranges only: each read takes at most EXPIRY_COUNT_CAP + 1 rows.
+    const rows = (window: StockExpiryWindow) => lotsInExpiryWindow(ctx, branchId, window, now).take(EXPIRY_COUNT_CAP + 1);
+    const [expiredRows, monthRows] = await Promise.all([rows('expired'), rows('month')]);
+    // The month's rows come soonest first, so the week is the front of them: the same number as its own read.
+    const week = monthRows.filter(row => row.expiresAt <= expiryWindowEnd('week', now)).length;
+    return { expired: expiredRows.length, week, month: monthRows.length, canCorrect: access.lead || ctx.staff.role === 'owner' };
   },
 });
 
@@ -497,16 +518,12 @@ export const branchExpiry = staffQuery({
   scope: 'selectedBranch',
   args: {
     branchId: scope.branchId, paginationOpts: paginationOptsValidator,
-    window: v.union(v.literal('expired'), v.literal('week'), v.literal('month')),
+    window: stockExpiryWindowValidator,
   },
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const now = Date.now();
-    const page = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt', q => {
-      const range = q.eq('branchId', args.branchId).eq('inStock', true);
-      return args.window === 'expired' ? range.lte('expiresAt', now)
-        : range.gt('expiresAt', now).lte('expiresAt', now + (args.window === 'week' ? 7 : 30) * DAY_MS);
-    }).paginate(stockPage(args.paginationOpts));
+    const page = await lotsInExpiryWindow(ctx, args.branchId, args.window, now).paginate(stockPage(args.paginationOpts));
     // One availability read per item on the page (at most 25), shared by its rows. A row expiring inside the checkout
     // hold can never sell first, so the expired tab reads no item stock.
     const nextLots = new Map<Id<'productVariants'>, Promise<Id<'stockLots'> | undefined>>();
@@ -515,9 +532,10 @@ export const branchExpiry = staffQuery({
         nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
       }
     }
+    const itemOf = readOnce((id: Id<'productVariants'>) => ctx.db.get(id));
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
-      const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);
-      return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
+      const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), itemOf(row.variantId), nextLots.get(row.variantId)]);
+      return { _id: row._id, lotId: row.lotId, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
         code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
         /** The placeholder lot for units returned before tracking: no real code or date. */
         unidentified: isPlaceholderLot(lot?.code) };
@@ -534,8 +552,11 @@ export const branchReservations = staffQuery({
     const page = await ctx.db.query('stockReservations').withIndex('by_branchId_and_state_and_expiresAt',
       q => q.eq('branchId', args.branchId).eq('state', 'active').gt('expiresAt', Date.now()))
       .paginate(stockPage(args.paginationOpts));
+    // An order holds several rows (one a line), and an item is often in several orders.
+    const itemOf = readOnce((id: Id<'productVariants'>) => ctx.db.get(id));
+    const orderOf = readOnce((id: Id<'orders'>) => ctx.db.get(id));
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
-      const [item, order] = await Promise.all([ctx.db.get(row.variantId), row.orderId ? ctx.db.get(row.orderId) : null]);
+      const [item, order] = await Promise.all([itemOf(row.variantId), row.orderId ? orderOf(row.orderId) : null]);
       return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
         quantity: row.quantity, expiresAt: row.expiresAt, checkout: row.checkout === true,
         orderId: order && canReadCheckoutOrder(ctx.staff, order) ? order._id : undefined };
@@ -557,7 +578,8 @@ export const adjustLot = staffMutation({
     return writeStockMovement(ctx, {
       branchId: args.branchId, variantId: args.variantId, kind: 'lot_adjustment',
       delta: change.kind === 'add' ? quantity : -quantity,
-      sourceKey: await lotOperationKey('adjust', ctx.staff.tokenIdentifier, args.branchId, requestId), actor: ctx.staff.tokenIdentifier, reason,
+      sourceKey: await lotOperationKey('adjust', ctx.staff.tokenIdentifier, args.branchId, requestId), actor: ctx.staff.tokenIdentifier,
+      actorLabel: ctx.staff.email, reason,
       lotReceipt: change.kind === 'add' ? change.lot : undefined,
       lotAllocations: change.kind === 'remove' ? [{ lotId: change.lotId, quantity }] : undefined,
     });
@@ -641,6 +663,27 @@ export const finishLotCountSession = staffMutation({
   },
 });
 
+/**
+ * Whether this count of one lot leaves nothing to recount: every lot with units here has been counted since Needs
+ * recount was last raised, and no unit sits outside a lot. A flag without a time takes any recorded count of each
+ * lot. An item with more than `maxActiveLots` lots in stock keeps the flag.
+ */
+async function completesRecount(
+  ctx: MutationCtx, args: { branchId: Id<'branches'>; variantId: Id<'productVariants'>; lotId: Id<'stockLots'> },
+  quantity: number, delta: number, now: number,
+) {
+  const level = await readStockLevel(ctx, args.branchId, args.variantId);
+  if (!level?.needsRecount || level.onHand + delta < 0) return false;
+  const rows = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt',
+    q => q.eq('branchId', args.branchId).eq('variantId', args.variantId).eq('inStock', true)).take(maxActiveLots + 1);
+  if (rows.length > maxActiveLots) return false;
+  const others = rows.filter(row => row.lotId !== args.lotId && row.onHand > 0);
+  const since = level.recountSince;
+  return (since === undefined || now > since && others.every(row => (row.countedAt ?? 0) > since)) &&
+    others.every(row => row.countedAt !== undefined) &&
+    others.reduce((sum, row) => sum + row.onHand, quantity) === level.onHand + delta;
+}
+
 export const countLot = staffMutation({
   capability: 'checkout',
   scope: 'selectedBranch',
@@ -669,16 +712,23 @@ export const countLot = staffMutation({
       }
       if ((position?.onHand ?? 0) !== expected || (position?.revision ?? 0) !== args.expectedRevision) expansionError('STOCK_COUNT_CHANGED', 'The lot balance changed. Count it again.');
     }
-    const result = await writeStockMovement(ctx, {
-      branchId: args.branchId, variantId: args.variantId, kind: 'count', delta,
+    const movement = {
+      branchId: args.branchId, variantId: args.variantId, kind: 'count' as const, delta,
       sourceKey, actor: ctx.staff.tokenIdentifier, actorLabel: ctx.staff.email, reason, reasonCode: 'verified_lot_count',
       sourceRef: JSON.stringify([args.lotId, expected, quantity, args.expectedRevision,
         ...(args.sessionId ? [args.sessionId] : [])]),
       lotAllocations: delta ? [{ lotId: args.lotId, quantity: Math.abs(delta) }] : undefined,
-    });
+    };
+    const now = Date.now();
+    // Whether the first attempt cleared Needs recount is part of its fingerprint, so a retry sends what was sent.
+    const clearRecount = previous ? previous.fingerprint === await movementFingerprint({ ...movement, clearRecount: true })
+      : await completesRecount(ctx, args, quantity, delta, now);
+    const result = await writeStockMovement(ctx, { ...movement, ...(clearRecount ? { clearRecount } : {}) });
+    // Only the first attempt is the count: a retry must not move its time past a later reason to recount.
+    const position = previous ? null : await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId',
+      q => q.eq('branchId', args.branchId).eq('lotId', args.lotId)).unique();
+    if (position) await ctx.db.patch(position._id, { countedAt: now });
     if (session && !previous) {
-      const position = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId',
-        q => q.eq('branchId', args.branchId).eq('lotId', args.lotId)).unique();
       const lots = session.lots.filter(lot => lot.lotId !== args.lotId);
       if (lots.length >= maxActiveLots) expansionError('STOCK_LOT_LIMIT', 'The count session has reached its lot limit.');
       await ctx.db.patch(session._id, { lots: [...lots, {

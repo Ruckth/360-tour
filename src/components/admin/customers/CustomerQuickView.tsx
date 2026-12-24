@@ -1,0 +1,103 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { ExternalLink } from "lucide-react";
+import { useId, useState } from "react";
+import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import type { CustomerId } from "@/components/checkout/types";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import Link from "@/platform/link";
+import { cn } from "@/lib/utils";
+import { Failure } from "./customer-parts";
+import { customerPath, TOUCH, type ProfileTab } from "./customer-ui";
+import { ProfileView } from "./ProfileView";
+import { DeskQuickView } from "./DeskQuickView";
+import { useCustomerLens } from "./use-customer-lens";
+import { useResortBusinessDate } from "@/shared/format/dates";
+
+/** The customer read the quick view and its profile share (skipped in desk mode, which never reads the profile). */
+const useCustomerDetail = (customerId: CustomerId, skip = false) => useQuery(api.pos.customers.getCustomer, skip ? "skip" : { customerId });
+
+/**
+ * A customer's quick view (Customers redesign PR 5): the profile's header, numbers, alert lines and tabs
+ * in a side panel on desktop and a bottom sheet on a phone. It is a modal dialog, so focus is trapped,
+ * Esc closes it, and focus goes back to `returnFocus` (the row that opened it). The full page is one
+ * link away and keeps `?tab=`'s default; nothing here is a second copy of the profile.
+ * `mode="desk"` (PR 6): Checkout's trimmed front-desk view, fed only by pos.customers.customerQuickView.
+ * "Open full profile" shows only to viewers whose lens opens the Customers pages (`directory`).
+ */
+export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus, mode = "profile", onOpenBill }: {
+  customerId: string;
+  onClose: () => void;
+  /** `profile`: the Customers directory's panel. `desk`: Checkout's front-desk view. */
+  mode?: "profile" | "desk";
+  /** Desk mode: opens one of the customer's open bills in Checkout. */
+  onOpenBill?: (orderId: Id<"orders">) => void;
+  /** Called when "Open full profile" is used by a plain click, so the page remembers the list it came from. */
+  onOpenFull?: () => void;
+  /** The element to focus once the panel has closed; defaults to the element focused when it opened. */
+  returnFocus?: () => HTMLElement | null | undefined;
+}) {
+  const [tab, setTab] = useState<ProfileTab | undefined>(undefined);
+  const headingId = useId();
+  const desk = mode === "desk";
+  // Desk mode: a merged profile's kept customer opens in place.
+  const [shown, setShown] = useState(customerId);
+  const today = useResortBusinessDate();
+  const { lens, status } = useCustomerLens();
+  const profile = useCustomerDetail(customerId as CustomerId, desk);
+  const quick = useQuery(api.pos.customers.customerQuickView, desk && lens?.quickView ? { customerId: shown as CustomerId, today } : "skip");
+  // Named for the customer once loaded (their h2); until then, and if not found, by a plain title.
+  const named = Boolean(desk ? quick : profile);
+  // The profile panel is only reached from the Customers pages, so it keeps the link while the lens loads.
+  const full = desk ? Boolean(lens?.directory) : lens ? lens.directory : true;
+  const target = desk ? shown : customerId;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        panel
+        data-testid="customer-quick-view"
+        aria-labelledby={named ? headingId : undefined}
+        className="md:w-[34rem] max-md:max-h-[92dvh] max-md:p-4 md:p-5"
+        // First focus goes to Close, not to the first control inside (Show contact).
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          document.querySelector<HTMLElement>('[data-testid="customer-quick-view"] [data-slot="dialog-close"]')?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          const target = returnFocus?.();
+          if (!target) return;
+          event.preventDefault();
+          target.focus({ preventScroll: true });
+        }}
+      >
+        {named ? null : <DialogTitle className="sr-only">Customer quick view</DialogTitle>}
+        <DialogDescription className="sr-only">{desk
+          ? "A summary of this customer for the front desk: stays and visits, open bills and usable balances."
+          : "A summary of this customer with tabs for transactions, balances, activity and details."}</DialogDescription>
+        <div className="flex min-h-9 items-center gap-3 pr-10">
+          <span className="admin-eyebrow">Quick view</span>
+          {full ? (
+            <Link href={customerPath(target)} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) onOpenFull?.(); }}
+              className={cn("ml-auto inline-flex items-center gap-1 rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>
+              Open full profile <ExternalLink aria-hidden className="size-3.5" />
+            </Link>
+          ) : null}
+        </div>
+        <InlineErrorBoundary resetKey={target} message="Couldn't load this customer." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load this customer. Try again." retry={retry} />}>
+          {!desk ? <QuickProfile profile={profile} headingId={headingId} tab={tab} onTab={setTab} />
+            : lens ? <DeskQuickView key={shown} view={quick} headingId={headingId} lens={lens} onOpenBill={onOpenBill} onOpenCustomer={setShown} />
+            : status === "error" ? <Failure className="p-0" message="Couldn't check what you can see here. Close this and try again." retry={() => window.location.reload()} />
+            : <SkeletonRows label="Loading customer" rows={4} />}
+        </InlineErrorBoundary>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function QuickProfile({ profile, headingId, tab, onTab }: { profile: ReturnType<typeof useCustomerDetail>; headingId: string; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void }) {
+  if (profile === undefined) return <SkeletonRows label="Loading customer" rows={5} />;
+  if (profile === null) return <EmptyState compact>Customer not found. It may have been removed.</EmptyState>;
+  return <ProfileView profile={profile} mode="drawer" tab={tab} onTab={onTab} headingId={headingId} />;
+}

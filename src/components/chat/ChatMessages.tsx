@@ -1,4 +1,4 @@
-import { Fragment, forwardRef, type CSSProperties } from "react";
+import { Fragment, forwardRef, useEffect, useState, type CSSProperties } from "react";
 import { ChatBookingCard } from "@/components/chat/ChatBookingCard";
 import { ChatTypingBubble } from "@/components/chat/ChatTypingBubble";
 import { ChatVillaTourCard } from "@/components/chat/ChatVillaTourCard";
@@ -15,6 +15,7 @@ import type {
   ChatSuggestion,
 } from "@/components/chat/chat-types";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "use-intl";
 
 export function SuggestionChips({
   suggestions,
@@ -74,6 +75,17 @@ function renderMessage(content: string) {
       {lineIndex < lines.length - 1 ? <br /> : null}
     </span>
   ));
+}
+
+/** Says a message is still on its way, but only once that takes a second (a weak signal), so a normal send never flickers. */
+function SendingNote() {
+  const t = useTranslations("Chat");
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return slow ? <p role="status" className="mt-1 text-right text-xs text-muted-foreground">{t("sending")}</p> : null;
 }
 
 export const ChatMessages = forwardRef<
@@ -155,6 +167,7 @@ export const ChatMessages = forwardRef<
         return (
           <Fragment key={`${message.role}-${index}`}>
             <ChatBubble
+              data-chat-role={message.role}
               variant={message.role === "user" ? "sent" : "received"}
               className={
                 hasActionCard ? "w-full max-w-[96%] md:max-w-[85%]" : undefined
@@ -166,9 +179,11 @@ export const ChatMessages = forwardRef<
               <div className={cn("min-w-0", hasActionCard && "flex-1")}>
                 <ChatBubbleMessage
                   variant={message.role === "user" ? "sent" : "received"}
+                  className={message.sending ? "opacity-60" : undefined}
                 >
                   {renderMessage(message.content)}
                 </ChatBubbleMessage>
+                {message.sending ? <SendingNote /> : null}
                 {actionCard.type === "booking" ? (
                   <ChatBookingCard context={actionCard.context} />
                 ) : null}

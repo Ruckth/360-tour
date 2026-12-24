@@ -10,7 +10,7 @@ import { describePack, formatUnits, packOf, parsePackQuantity, unitName, type Pa
  * Ids: `${id}` packs or quantity, `${id}-loose`, `${id}-hint`, `${id}-total`, `${id}-err`.
  */
 export function PackQuantityField({
-  id, label, line, value, onChange, error, hint, max, disabled, placeholder, className,
+  id, label, line, value, onChange, error, hint, max, disabled, placeholder, className, name, sayName = false,
 }: {
   id: string;
   label: ReactNode;
@@ -25,19 +25,26 @@ export function PackQuantityField({
   /** Unpacked lines only. */
   placeholder?: string;
   className?: string;
+  /** The item the box counts: what a scan message calls it. */
+  name?: string;
+  /** Say `name` in the box's accessible name too, where nothing else around the box does. */
+  sayName?: boolean;
 }) {
   const pack = packOf(line);
   const parsed = pack ? parsePackQuantity(value, line, { allowZero: true }) : undefined;
   const total = parsed?.ok ? parsed.value ?? 0 : 0;
   const over = max !== undefined && total > max;
   const describedBy = [error && `${id}-err`, hint && `${id}-hint`, pack && `${id}-total`].filter(Boolean).join(" ") || undefined;
-  const input = { disabled, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy } as const;
+  const input = { disabled, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy, "data-scan-name": name } as const;
+  // The words on screen stay as they are; the box's own name also says which item it is.
+  const item = sayName && name ? <span className="sr-only">: {name}</span> : null;
+  const named = (words: string) => (sayName && name ? `${name}: ${words}` : words);
   const hintText = hint ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p> : null;
 
   if (!pack) {
     return (
       <div className={cn("grid gap-1.5", className)}>
-        <Label htmlFor={id}>{label}</Label>
+        <Label htmlFor={id}>{label}{item}</Label>
         <NumberField id={id} value={value.quantityText} placeholder={placeholder ?? "0"} {...input}
           onChange={event => onChange({ quantityText: event.target.value })} />
         {hintText}
@@ -48,16 +55,16 @@ export function PackQuantityField({
   const unit = unitName(line);
   return (
     <fieldset className={cn("grid min-w-0 gap-1.5", className)}>
-      <legend className="mb-1.5 text-sm font-medium leading-none text-foreground">{label}</legend>
+      <legend className="mb-1.5 text-sm font-medium leading-none text-foreground">{label}{item}</legend>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-foreground">
         <div className="w-20">
-          <NumberField id={id} aria-label={`${pack.label}, ${formatUnits(pack.size, line)} each`} placeholder="0" value={value.quantityText}
+          <NumberField id={id} aria-label={named(`${pack.label}, ${formatUnits(pack.size, line)} each`)} placeholder="0" value={value.quantityText}
             {...input} onChange={event => onChange({ quantityText: event.target.value })} />
         </div>
         <label htmlFor={id} className="break-words">× {pack.label}</label>
         <span aria-hidden className="text-muted-foreground">+</span>
         <div className="w-20">
-          <NumberField id={`${id}-loose`} aria-label={`Loose ${unit}`} placeholder="0" value={value.looseText ?? ""}
+          <NumberField id={`${id}-loose`} aria-label={named(`Loose ${unit}`)} placeholder="0" value={value.looseText ?? ""}
             {...input} onChange={event => onChange({ looseText: event.target.value })} />
         </div>
         <label htmlFor={`${id}-loose`} className="break-words">{unit}</label>

@@ -1,6 +1,7 @@
 import { AnswerEvidenceReview } from "./ChatQualityPanel";
 import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
+import { InsertedNote, InsertFlash, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
 import { adminReplyCounterText, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { buildContactEmailDraftHref } from "@/lib/contact-links";
 import Link from "@/platform/link";
@@ -49,10 +50,17 @@ import type {
 import { sourceLabel } from "@/components/admin/labels";
 import { TONES, type Tone } from "@/components/admin/status-tones";
 import { ChatCustomer } from "@/components/admin/customers/ChatCustomer";
+import type { SendingReply } from "@/components/admin/useAdminReplyComposer";
 import { cn } from "@/lib/utils";
 
 export function chronologicalTranscriptMessages<T>(newestFirst: readonly T[]): T[] {
   return [...newestFirst].reverse();
+}
+
+/** Whether the transcript already shows this reply: a staff message with its text, newer than what was on screen at Send. */
+export function replyArrived(reply: SendingReply, messages: readonly Pick<AdminMessage, "_id" | "role" | "source" | "content">[]) {
+  const seen = messages.findIndex((message) => message._id === reply.after);
+  return messages.slice(seen + 1).some((message) => message.role !== "user" && message.source !== undefined && message.content === reply.content);
 }
 
 /** Contact details behind info; app handles can also identify the guest in the header. */
@@ -210,6 +218,7 @@ export function AdminSessionDetail({
   onReplyDraftChange,
   onSendReply,
   replyPending,
+  sendingReply,
   replyError,
   replyStatus,
   replyWindow,
@@ -242,7 +251,10 @@ export function AdminSessionDetail({
   replyDraft: string;
   onReplyDraftChange: (value: string) => void;
   onSendReply: () => Promise<void>;
+  /** A reply is on its way: Send waits for it, typing the next one does not. */
   replyPending: boolean;
+  /** That reply, shown under the transcript as "Sending…" until the transcript has it. */
+  sendingReply?: SendingReply | null;
   replyError: string | null;
   replyStatus: string | null;
   replyWindow?: ChannelReplyWindow;
@@ -273,7 +285,10 @@ export function AdminSessionDetail({
   const pendingOlderScrollRef = useRef<{ height: number; top: number } | null>(null);
   const nearBottomRef = useRef(true);
   const lastLoadRequestCountRef = useRef<number | null>(null);
+  const outgoing = sendingReply && !replyArrived(sendingReply, messages) ? sendingReply : null;
   const smsGuard = useSmsComposerGuard(selectedSession, replyDraft);
+  const replyInputRef = useRef<HTMLTextAreaElement>(null);
+  const replyInsert = useReplyInsert({ inputRef: replyInputRef, draft: replyDraft, onDraftChange: onReplyDraftChange, max: MAX_ADMIN_REPLY_LENGTH });
 
   const requestOlderMessages = useCallback(() => {
     const node = transcriptScrollRef.current;
@@ -339,6 +354,15 @@ export function AdminSessionDetail({
     previousMessageCountRef.current = messages.length;
     previousLatestMessageIdRef.current = latestMessageId;
   }, [messages, selectedSession?._id]);
+
+  // Staff's own reply always comes into view, wherever they were reading.
+  const outgoingId = outgoing?.requestId;
+  useLayoutEffect(() => {
+    const node = transcriptScrollRef.current;
+    if (!outgoingId || !node) return;
+    node.scrollTop = node.scrollHeight;
+    nearBottomRef.current = true;
+  }, [outgoingId]);
 
   if (!selectedSession) {
     return (
@@ -506,7 +530,17 @@ export function AdminSessionDetail({
                 </ChatBubble>
               );
             })}
-            {!loadingTranscript && messages.length === 0 ? (
+            {outgoing ? (
+              <ChatBubble data-author="staff" data-testid="sending-reply" className={compact ? "max-w-[92%]" : "max-w-[78%]"} variant="sent">
+                <div className="min-w-0 text-right">
+                  <ChatBubbleMessage data-sentence-budget="ignore" className={cn("whitespace-pre-wrap text-left opacity-60 shadow-sm", BUBBLE_SURFACE.staff)} variant="sent">
+                    {outgoing.content}
+                  </ChatBubbleMessage>
+                  <span className="mt-1 block text-xs text-muted-foreground">Sending…</span>
+                </div>
+              </ChatBubble>
+            ) : null}
+            {!loadingTranscript && messages.length === 0 && !outgoing ? (
               <div className="rounded-lg border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
                 {delivery
                   ? `No transcript message is stored yet. Latest ${sourceLabel(session.channel)} event: ${delivery.label}.`
@@ -557,27 +591,39 @@ export function AdminSessionDetail({
             <label className="sr-only" htmlFor={replyInputId}>
               Reply via {sourceLabel(session.channel)}
             </label>
-            <div className="flex items-end gap-2">
-              <ChatInput
-                id={replyInputId}
-                aria-label="Type an admin reply"
-                aria-describedby={replyHintId}
-                // A 3:1 field edge and a solid focus ring, 44px tall at every size.
-                className="min-h-11 border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11"
-                value={replyDraft}
-                onChange={(event) => onReplyDraftChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  } else if (event.key === "Escape") {
-                    event.currentTarget.blur();
-                  }
-                }}
-                maxLength={MAX_ADMIN_REPLY_LENGTH}
-                disabled={replyPending || loadingTranscript || !replyWindow}
-                placeholder={`Reply on ${sourceLabel(session.channel)}…`}
+            {/* One row; with very large text the reply box takes its own line rather than squeeze. */}
+            <div className="flex flex-wrap items-end gap-2">
+              <ReplyInsertMenu
+                channel={session.channel}
+                disabled={loadingTranscript || !replyWindow}
+                finalFocus={replyInputRef}
+                onInsert={replyInsert.insert}
               />
+              {/* The reply box, with a gold edge that fades once after Insert adds something. */}
+              <div className="relative flex min-w-0 flex-[1_1_8rem]">
+                <ChatInput
+                  ref={replyInputRef}
+                  id={replyInputId}
+                  aria-label="Type an admin reply"
+                  aria-describedby={replyHintId}
+                  // A 3:1 field edge and a solid focus ring, 44px tall at every size.
+                  className="min-h-11 border-input py-2 leading-6 focus-visible:ring-ring max-md:rounded-xl md:min-h-11"
+                  value={replyDraft}
+                  onChange={(event) => onReplyDraftChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    } else if (event.key === "Escape") {
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  maxLength={MAX_ADMIN_REPLY_LENGTH}
+                  disabled={loadingTranscript || !replyWindow}
+                  placeholder={`Reply on ${sourceLabel(session.channel)}…`}
+                />
+                <InsertFlash flash={replyInsert.flash} className="max-md:rounded-xl md:rounded-lg" />
+              </div>
               <Button
                 type="submit"
                 className="min-h-11 max-md:rounded-xl disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
@@ -592,6 +638,7 @@ export function AdminSessionDetail({
                 Send
               </Button>
             </div>
+            <InsertedNote note={replyInsert.note} />
             <div id={replyHintId}>
               {session.channel === "email" && (
                 <p className="mt-2 text-xs text-muted-foreground">

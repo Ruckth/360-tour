@@ -33,6 +33,9 @@ import { resumeMode } from "./pay-desk";
 import { shownRequest } from "./staff-approvals";
 import { headerDue } from "./order-due";
 import type { Run } from "./useOrderWrites";
+import { NOTHING_WAITING, type AddingRow, type TrackTap, type WaitingBill } from "./waiting-items";
+import { CheckoutPhoto } from "./CheckoutPhoto";
+import { Row } from "@/components/ui/layout/row";
 
 /** Warm the new panel before its first payment, including when the till later loses its connection. */
 function preloadPayDesk() {
@@ -80,6 +83,8 @@ export function OrderPanel({
   catalog,
   run,
   busy = false,
+  waitingBill = NOTHING_WAITING,
+  onTap,
   onPaid,
   onClose,
   initialPay,
@@ -100,8 +105,11 @@ export function OrderPanel({
   title: string;
   catalog: Catalog | undefined;
   run: Run;
-  /** Order writes are still saving (the coupon field waits for them). */
+  /** Order writes are still saving (the coupon field waits for them, and the amounts are marked as updating). */
   busy?: boolean;
+  /** Items and quantities tapped but not saved yet: shown at once, without amounts. */
+  waitingBill?: WaitingBill;
+  onTap?: TrackTap;
   onPaid: (orderId: OrderId) => void;
   onClose?: () => void;
   /** Open on this tender's panel instead of the rows (the phone's "Cash ฿X"). */
@@ -127,7 +135,7 @@ export function OrderPanel({
   const editingLine = lines.some((line) => line._id === expanded);
   const totals = view?.totals ?? EMPTY_TOTALS;
   const orderId = view?.order._id;
-  const itemCount = lines.reduce((n, line) => n + line.qty, 0);
+  const itemCount = lines.reduce((n, line) => n + line.qty, waitingBill.count);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
   // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
@@ -186,7 +194,7 @@ export function OrderPanel({
     box.addEventListener("scroll", update, { passive: true });
     update();
     return () => { observer.disconnect(); box.removeEventListener("scroll", update); };
-  }, [paying, lines.length]);
+  }, [paying, lines.length, waitingBill.rows.length]);
 
   async function openPayment(mode: TenderMethod | "split" | "none") {
     if (payLockedRef.current || !await confirmDiscard() || payLockedRef.current) return;
@@ -343,7 +351,7 @@ export function OrderPanel({
             ? "min-h-[calc(min(14rem,28dvh)+1.5rem)] [@media(max-height:36rem)]:min-h-[calc(max(3rem,14dvh)+1.5rem)]"
             : "min-h-[min(14rem,28dvh)] [@media(max-height:36rem)]:min-h-[max(3rem,14dvh)]")}>
           <div ref={itemsRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto" inert={rowsLocked || undefined}>
-            {lines.length === 0 ? (
+            {lines.length === 0 && waitingBill.rows.length === 0 ? (
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
                 <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
                   {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}
@@ -356,6 +364,8 @@ export function OrderPanel({
                   return <OrderLineRow
                     key={line._id}
                     line={line}
+                    waitingQty={waitingBill.steps.get(line._id)}
+                    onTap={onTap}
                     canEditProductQuantity={Boolean(view?.order.stockBranchId && !recollection)}
                     catalog={catalog}
                     sellers={view?.sellers}
@@ -374,6 +384,7 @@ export function OrderPanel({
                     ) : null}
                   />;
                 })}
+                {waitingBill.rows.map((row) => <AddingItem key={row.id} row={row} />)}
               </ul>
             )}
             {commissionProbe}
@@ -390,7 +401,7 @@ export function OrderPanel({
             {lines.length ? <>
               {view ? <OrderCoupon view={view} run={run} busy={busy} open={couponOpen} onOpenChange={setCouponOpen} hideAdd={editingLine} /> : null}
               {view ? <OrderMembershipPanel key={view.order.customerId} orderId={orderId} customerId={view.order.customerId} membership={membership} run={run} disabled={busy || attemptActive || offline} refreshDisabled={busy || rowsLocked || offline} className="mb-2" /> : null}
-              <dl className="space-y-1 text-sm">
+              <dl className={cn("space-y-1 text-sm", busy && "opacity-50")}>
                 <TotalRow label="Subtotal" value={formatMoney(totals.subtotal)} />
                 {staffDiscount ? <TotalRow label="Discounts" value={formatMoney(-staffDiscount)} /> : null}
                 {totals.member ? <TotalRow label="Member discount" value={formatMoney(-totals.member)} /> : null}
@@ -408,9 +419,9 @@ export function OrderPanel({
                 {totals.deposit ? <TotalRow label="Paid in advance" value={formatMoney(-totals.deposit)} /> : null}
               </dl>
               <div className="mt-2 mb-3 flex flex-wrap items-baseline justify-between gap-x-2 border-t border-border/70 pt-2 [@media(max-height:32rem)]:mb-2 [@media(max-height:32rem)]:pt-1">
-                <span className="text-xs text-muted-foreground whitespace-nowrap">Balance due</span>
+                <span className="text-xs text-muted-foreground whitespace-nowrap">Balance due{busy ? " · updating…" : ""}</span>
                 {/* Never wider than the panel: shrinks with it, and wraps under "Balance due" if it must. */}
-                <span className="ml-auto min-w-0 text-right text-[min(2.5rem,11cqi)] leading-none font-semibold lining-nums font-sans tabular-nums [overflow-wrap:anywhere] [@media(max-height:32rem)]:text-[min(1.875rem,10cqi)]" data-testid="order-due">{formatMoney(totals.due)}</span>
+                <span aria-busy={busy || undefined} className={cn("ml-auto min-w-0 text-right text-[min(2.5rem,11cqi)] leading-none font-semibold lining-nums font-sans tabular-nums [overflow-wrap:anywhere] [@media(max-height:32rem)]:text-[min(1.875rem,10cqi)]", busy && "opacity-40")} data-testid="order-due">{formatMoney(totals.due)}</span>
               </div>
               {stale ? (
                 <p role="status" className="mb-2 text-xs text-amber-800 dark:text-amber-300">
@@ -458,6 +469,20 @@ export function OrderPanel({
         </>
       )}
     </div>
+  );
+}
+
+/** A tapped item the server has not saved yet: its name at once, its price only once it is on the bill. */
+function AddingItem({ row }: { row: AddingRow }) {
+  return (
+    <Row
+      onClick={() => {}}
+      disabled
+      leading={<CheckoutPhoto src={row.imageUrl} kind={row.kind} className="size-11 sm:size-12" />}
+      title={<span className="block text-[15px]">{row.name}{row.qty > 1 ? ` ×${row.qty}` : ""}</span>}
+      subtitle={row.detail}
+      meta={<span className="text-xs text-muted-foreground">Adding…</span>}
+    />
   );
 }
 

@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useTranslations } from "use-intl";
 import {
   Callout,
   EditorSheet,
@@ -27,6 +28,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
+import { formatNumber } from "@/shared/format";
 import {
   createOperationKey,
   parseOptionalSatang,
@@ -34,6 +36,8 @@ import {
   parseWholeQuantity,
   STOCK_MAX_LINES,
 } from "./stock-format";
+import { useKeptThroughScan } from "./scan/scan-run";
+import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
@@ -75,6 +79,7 @@ export function OpeningStockSheet({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const t = useTranslations("Commerce.stock.balances.opening");
   // Freeze ordered opening targets at launch (capped at STOCK_MAX_LINES)
   const [initialItems] = useState<BalanceRow[]>(() => {
     const source = items && items.length > 0 ? items : item ? [item] : [];
@@ -110,6 +115,8 @@ export function OpeningStockSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [operationKey, setOperationKey] = useState(() => createOperationKey("stock-open"));
+  // A barcode scanned into the sheet isn't a change to the entry: its attempt stands.
+  useKeptThroughScan(operationKey, setOperationKey, saving);
 
   const dirty =
     note.trim() !== "" ||
@@ -327,6 +334,7 @@ export function OpeningStockSheet({
           </DialogHeader>
 
           <form noValidate onSubmit={handleSubmit} className="grid gap-4">
+            <SheetScanCheck branchId={branchId} />
             {singleIneligible && singleLive ? (
               <Callout
                 tone="warning"
@@ -340,7 +348,7 @@ export function OpeningStockSheet({
                   ) : undefined
                 }
               >
-                {singleItem.productName} now has <strong>{singleLive.onHand}</strong> on hand at {branchName}. Opening stock can only be recorded once; use Count or Adjust instead.
+                {singleItem.productName} now has <strong>{singleLive.onHand}</strong> on hand at {branchName}. {t("once")}
               </Callout>
             ) : staleItems.length > 0 ? (
               <StockStaleBanner
@@ -365,6 +373,7 @@ export function OpeningStockSheet({
                 <Label htmlFor="opening-qty">Opening quantity</Label>
                 <NumberField
                   id="opening-qty"
+                  data-scan-name={`${singleItem.productName} · ${singleItem.label}`}
                   value={singleDraft.qtyText}
                   disabled={singleIneligible}
                   aria-invalid={singleErr.qty ? true : undefined}
@@ -418,6 +427,7 @@ export function OpeningStockSheet({
                     aria-describedby={singleErr.lotExpiry ? "opening-expiry-error" : undefined}
                     onValueChange={(val) => patchDraft(singleItem.variantId, { lotExpiry: val }, "lotExpiry")}
                     clearable
+                    yearSelect
                     placeholder="Select expiry date"
                   />
                   <FieldError id="opening-expiry-error">{singleErr.lotExpiry}</FieldError>
@@ -448,7 +458,7 @@ export function OpeningStockSheet({
               </Button>
               <Button type="submit" disabled={saving || singleIneligible}>
                 {saving ? <Spinner label="Saving" className="text-current" /> : null}
-                Post opening stock
+                {singlePreviewAfter === undefined ? t("record") : t("recordUnits", { quantity: formatNumber(singlePreviewAfter) })}
               </Button>
             </DialogFooter>
           </form>
@@ -485,13 +495,14 @@ export function OpeningStockSheet({
         saving={saving}
         error={error}
         compact
-        submitLabel={`Post opening stock (${targetItems.length})`}
+        submitLabel={t("recordItems", { count: targetItems.length })}
         footerSummary={
           <span className="tabular-nums">
             {filledCount} of {targetItems.length} entered
           </span>
         }
       >
+        <SheetScanCheck branchId={branchId} />
         {ineligibleItems.length > 0 ? (
           <Callout
             tone="warning"
@@ -616,6 +627,7 @@ export function OpeningStockSheet({
                               value={draft.lotExpiry}
                               onValueChange={(val) => patchDraft(row.variantId, { lotExpiry: val }, "lotExpiry")}
                               clearable
+                              yearSelect
                               placeholder="Expiry date"
                             />
                             <FieldError id={`opening-expiry-err-${row.variantId}`}>{rowErr.lotExpiry}</FieldError>
@@ -627,6 +639,7 @@ export function OpeningStockSheet({
                       <Label htmlFor={`opening-qty-${row.variantId}`} className="mb-1 block text-xs sm:hidden">Opening qty</Label>
                       <NumberField
                         id={`opening-qty-${row.variantId}`}
+                        data-scan-name={`${row.productName} · ${row.label}`}
                         aria-label={`Opening quantity for ${row.productName} ${row.label}`}
                         value={draft.qtyText}
                         disabled={isIneligible}

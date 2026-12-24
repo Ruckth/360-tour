@@ -12,6 +12,9 @@ import { historyChanges } from "@/components/admin/RecordHistoryPanel";
 import { StockModeChip } from "@/components/stock/StockModeChip";
 import { StockSectionShell } from "@/components/stock/StockSectionNav";
 import { StockSettingsSheet, type StockModeAccess } from "@/components/stock/StockSettingsSheet";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const branchId = "branch_1" as Id<"branches">;
 const samui = { id: branchId, key: "samui", name: "Koh Samui", slug: "koh-samui", state: "active" };
@@ -19,6 +22,7 @@ const mock = vi.hoisted(() => ({
   access: undefined as unknown,
   accessThrows: false,
   accessArgs: [] as unknown[],
+  audience: undefined as { emailConfigured: boolean; count: number } | undefined,
   branch: null as unknown,
   connection: { hasEverConnected: true, isWebSocketConnected: true },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
@@ -26,6 +30,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args !== "skip" && getFunctionName(ref) === getFunctionName(api.commerce.stockDigest.audience)) return mock.audience;
     if (args === "skip" || getFunctionName(ref) !== getFunctionName(api.commerce.stock.access)) return undefined;
     mock.accessArgs.push(args);
     if (mock.accessThrows) throw new Error("access failed");
@@ -76,7 +81,7 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 const access = (over: Partial<StockModeAccess & { read: boolean }> = {}): StockModeAccess & { read: boolean } => ({
-  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, countRecountUnits: 4, ...over,
+  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, countRecountUnits: 4, morningDigest: true, ...over,
 });
 
 beforeEach(() => {
@@ -84,6 +89,7 @@ beforeEach(() => {
   mock.access = undefined;
   mock.accessThrows = false;
   mock.accessArgs = [];
+  mock.audience = undefined;
   mock.branch = samui;
   mock.connection = { hasEverConnected: true, isWebSocketConnected: true };
   mock.mutations.clear();
@@ -400,10 +406,130 @@ describe("stock settings sheet", () => {
   });
 });
 
+describe("morning stock digest switch", () => {
+  const onSaved = vi.fn();
+  const onClose = vi.fn();
+  const sheet = (over: Partial<StockModeAccess> = {}) =>
+    render(createElement(StockSettingsSheet, { branchId, branchName: "Koh Samui", access: { ...access(), ...over }, offline: false, onClose, onSaved }));
+  const digestSwitch = () => document.querySelector<HTMLInputElement>("#stock-digest")!;
+  const setMorningDigest = () => mutationNamed(api.commerce.stockDigest.setMorningDigest);
+
+  beforeEach(() => {
+    onSaved.mockReset();
+    onClose.mockReset();
+  });
+
+  it("shows the branch's switch, on by default, with what it sends and when", async () => {
+    await sheet();
+    expect(digestSwitch().getAttribute("role")).toBe("switch");
+    expect(digestSwitch().checked).toBe(true);
+    const label = document.querySelector("#stock-digest-label")!;
+    expect(label.textContent).toBe("Morning stock digest");
+    expect(label.closest("h3")).not.toBeNull();
+    expect(label.closest("section")!.getAttribute("aria-labelledby")).toBe("stock-digest-label");
+    expect(document.querySelector("#stock-digest-help")!.textContent).toBe(
+      "Every day at 08:00, stock leads and buyers at Koh Samui get an email, and the staff LINE a message, about items at or below their reorder point and lots that are expired or expire within 7 days. Nothing is sent on days with nothing to report.",
+    );
+    expect(digestSwitch().getAttribute("aria-describedby")).toBe("stock-digest-help");
+    expect(button("Save")!.disabled).toBe(true);
+  });
+
+  it("says how many people get the email, or that nobody can", async () => {
+    mock.audience = { emailConfigured: true, count: 3 };
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Goes to 3 people");
+    expect(digestSwitch().getAttribute("aria-describedby")).toBe("stock-digest-help stock-digest-audience");
+    mock.audience = { emailConfigured: true, count: 1 };
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Goes to 1 person");
+    mock.audience = { emailConfigured: true, count: 0 };
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("No stock lead or buyer at Koh Samui has an email yet");
+    // A site without email set up says so, rather than counting people who would get nothing.
+    mock.audience = { emailConfigured: false, count: 0 };
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Email isn't set up on this site, so nobody gets this report by email.");
+  });
+
+  it("shows the switch off for a branch that turned it off", async () => {
+    await sheet({ morningDigest: false });
+    expect(digestSwitch().checked).toBe(false);
+  });
+
+  it("turns it off with the revision it read, and says so", async () => {
+    setMorningDigest().mockResolvedValue(4);
+    await sheet();
+    await click(digestSwitch());
+    expect(digestSwitch().checked).toBe(false);
+    await click(button("Save")!);
+    expect(setMorningDigest()).toHaveBeenCalledWith({ branchId, enabled: false, expectedRevision: 3 });
+    expect(setStockMode()).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalledWith("Koh Samui: morning stock digest is off");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("saves after the mode, on the revision the mode save returned", async () => {
+    setStockMode().mockResolvedValue(4);
+    setMorningDigest().mockResolvedValue(5);
+    await sheet({ blockUnlocked: true, morningDigest: false });
+    await click(modeItem("Block"));
+    await click(digestSwitch());
+    await click(button("Save")!);
+    expect(setMorningDigest()).toHaveBeenCalledWith({ branchId, enabled: true, expectedRevision: 4 });
+    expect(onSaved).toHaveBeenCalledWith("Koh Samui: stock settings saved");
+  });
+
+  it("says the other changes stuck when only the digest save fails", async () => {
+    setStockMode().mockResolvedValue(4);
+    setMorningDigest().mockRejectedValue(new Error("offline"));
+    await sheet({ blockUnlocked: true });
+    await click(modeItem("Block"));
+    await click(digestSwitch());
+    await click(button("Save")!);
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Koh Samui: your other changes are saved, but the morning stock digest isn't. Try again.");
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("names the recount rule and the digest when both fail after the mode saved", async () => {
+    setStockMode().mockResolvedValue(4);
+    mutationNamed(api.commerce.stockCount.setCountRule).mockRejectedValue(new Error("offline"));
+    await sheet({ blockUnlocked: true });
+    await click(modeItem("Block"));
+    await act(async () => type(document.querySelector<HTMLInputElement>("#count-rule")!, "6"));
+    await click(digestSwitch());
+    await click(button("Save")!);
+    expect(setMorningDigest()).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "Koh Samui: Block is saved. The recount rule and the morning stock digest weren't saved. Try again.",
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("follows a change made elsewhere when the owner hasn't touched the switch", async () => {
+    await sheet();
+    await sheet({ morningDigest: false, policyRevision: 4 });
+    expect(digestSwitch().checked).toBe(false);
+    expect(button("Save")!.disabled).toBe(true);
+  });
+
+  it("reads the change in history as On and Off", () => {
+    expect(historyChanges({ before: { morningDigest: true }, after: { morningDigest: false } })).toEqual([
+      { field: "morningDigest", label: "Morning stock digest", before: "On", after: "Off" },
+    ]);
+  });
+});
+
 describe("stock mode history", () => {
   it("reads a mode change in words", () => {
     expect(historyChanges({ before: { sellMode: "warn" }, after: { sellMode: "off" } })).toEqual([
       { field: "sellMode", label: "Stock mode", before: "Warn", after: "Off" },
+    ]);
+  });
+
+  it("names the recount rule", () => {
+    expect(historyChanges({ before: { countRecountUnits: 4 }, after: { countRecountUnits: 6 } })).toEqual([
+      { field: "countRecountUnits", label: "Recount rule", before: "4", after: "6" },
     ]);
   });
 });

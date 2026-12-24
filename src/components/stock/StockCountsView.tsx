@@ -1,5 +1,6 @@
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ClipboardList, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
@@ -9,39 +10,52 @@ import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { InfoTip } from "@/components/ui/info-tip";
 import Link from "@/platform/link";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
-import { CountListCards, CountStaleCard } from "./CountListCards";
-import { StartCountSheet } from "./StartCountSheet";
+import { CountStaleCard, CountWaitingCard, useWaitingCount } from "./CountListCards";
+import { CancelCountSheet } from "./CountSheetParts";
 import { STOCK_PAGE_SIZE } from "./stock-format";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { useMayReadStock } from "./use-may-read-stock";
+import { nearby, StartCountSheet } from "./lazy-sheets";
 
 /**
- * Stock › Counts: the branch's open round and its history. Leads start a round here; anyone with a
- * stock role can see the list. The first whole-branch count is what unlocks Block mode.
+ * Stock › Counts: what waits for this person on top, then the branch's open round and its history. Leads start a
+ * round here; anyone with a stock role can see the list. The first whole-branch count is what unlocks Block mode.
  */
 export function StockCountsView() {
   const t = useTranslations("Commerce.stock.count") as unknown as CountCopy;
   const { current: branch } = useAdminBranch();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const canRead = Boolean(access && (access.read || access.canStartCount));
+  // The list is asked alongside `access` when the account already says it will be allowed (a role here, or the owner).
+  const mayRead = useMayReadStock(branch?.id, access);
+  const owner = useStaffAccess().role === "owner";
   const rounds = usePaginatedQuery(
     api.commerce.stockCount.listCounts,
-    branch && canRead ? { branchId: branch.id } : "skip",
+    branch && (access ? canRead : mayRead || owner) ? { branchId: branch.id } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
   const [starting, setStarting] = useState(false);
+  // Held here, not on a card: the card goes as soon as its round is cancelled.
+  const [cancelling, setCancelling] = useState<Id<"stockCountSessions"> | null>(null);
+  const waiting = useWaitingCount({ branchId: branch?.id, rounds: rounds.results, lead: Boolean(access?.canStartCount) });
 
   if (!branch) return null;
   if (access === undefined) return <SkeletonRows label={t("list.loading")} rows={3} />;
   if (!canRead) return <Callout tone="warning" title={t("list.noAccessTitle")}>{t("list.noAccess", { branch: branch.name })}</Callout>;
 
-  const open = rounds.results.filter((round) => isOpenState(round.state));
+  const anyOpen = rounds.results.some((round) => isOpenState(round.state));
+  // The round that waits for this person has its card on top: no second row, nor a reminder about the same round.
+  const open = rounds.results.filter((round) => isOpenState(round.state) && round._id !== waiting?.round._id);
   const history = rounds.results.filter((round) => !isOpenState(round.state));
   const viewOnly = !access.canCount && !access.canStartCount;
   const start = access.canStartCount ? (
-    <Button type="button" className="min-h-11" onClick={() => setStarting(true)}>
+    // A branch has one open round at a time, so starting isn't the next step while there is one.
+    <Button type="button" variant={anyOpen ? "outline" : "default"} className="min-h-11" {...nearby(StartCountSheet)} onClick={() => setStarting(true)}>
       <Plus aria-hidden className="size-4" />
       {t("list.start")}
     </Button>
@@ -49,17 +63,17 @@ export function StockCountsView() {
 
   return (
     <div className="grid gap-5" data-testid="stock-counts">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="font-serif text-xl font-semibold text-foreground">{t("list.title")}</h2>
-          <p className="text-sm text-muted-foreground">{t("list.description")}</p>
+          <InfoTip label={t("list.about")}>{t("list.description")}</InfoTip>
         </div>
         {start}
       </div>
 
       {viewOnly ? <Callout role="status">{t("list.viewOnly")}</Callout> : null}
-      <CountListCards t={t} branchId={branch.id} rounds={rounds.results} lead={access.canStartCount} />
-      {access.canStartCount ? <CountStaleCard t={t} branchId={branch.id} branchName={branch.name} rounds={rounds.results} /> : null}
+      {waiting ? <CountWaitingCard t={t} branchName={branch.name} waiting={waiting} onCancel={setCancelling} /> : null}
+      {access.canStartCount ? <CountStaleCard t={t} branchName={branch.name} rounds={open} onCancel={setCancelling} /> : null}
       {access.lastFullCountAt !== null ? (
         <p className="text-sm text-muted-foreground" data-testid="last-full-count">
           {t("list.lastFull", { branch: branch.name, date: staffDate(access.lastFullCountAt) })}
@@ -96,6 +110,8 @@ export function StockCountsView() {
           ) : null}
         </>
       )}
+
+      {cancelling ? <CancelCountSheet t={t} branchId={branch.id} sessionId={cancelling} onClose={() => setCancelling(null)} /> : null}
 
       {starting ? (
         <StartCountSheet

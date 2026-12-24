@@ -175,7 +175,7 @@ export async function archiveStaffRecord(ctx: MutationCtx, staff: Doc<'staff'>, 
 }
 
 /** Booked appointments that would fall inside the time off. */
-export async function timeOffConflicts(ctx: MutationCtx, staffId: Id<'staff'>, start: number, end: number) {
+export async function timeOffConflicts(ctx: Pick<QueryCtx, 'db'>, staffId: Id<'staff'>, start: number, end: number) {
 	const conflicts: Array<{ appointmentId: Id<'appointments'>; start: number }> = [];
 	const from = Math.max(start, Date.now());
 	// An appointment still in progress can overlap leave that already ended.
@@ -187,6 +187,18 @@ export async function timeOffConflicts(ctx: MutationCtx, staffId: Id<'staff'>, s
 		if (appointment.blockedUntil > from && blocksTime(appointment)) conflicts.push({ appointmentId: appointment._id, start: appointment.start });
 	}
 	return conflicts;
+}
+
+/** Saves one person's time off with its history. The caller has checked the range, label and appointment conflicts. */
+export async function createTimeOff(ctx: MutationCtx, adminEmail: string, person: Doc<'staff'>, { start, end, label }: { start: number; end: number; label: string }) {
+	const timeOffId = await ctx.db.insert('staffTimeOff', { staffId: person._id, start, end, label, createdByAdminEmail: adminEmail });
+	await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: timeOffId, actor: adminEmail, kind: 'created', effectiveAt: start, after: { staffId: person._id, staffName: person.name, start, end, label } });
+	return timeOffId;
+}
+
+export async function deleteTimeOff(ctx: MutationCtx, adminEmail: string, row: Doc<'staffTimeOff'>) {
+	await ctx.db.delete(row._id);
+	await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: row._id, actor: adminEmail, kind: 'removed', effectiveAt: row.start, before: timeOffSnapshot(row) });
 }
 
 export async function assertTimeOffFits(ctx: MutationCtx, staffId: Id<'staff'>, start: number, end: number) {

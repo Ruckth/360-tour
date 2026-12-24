@@ -20,48 +20,79 @@ const openSearch = () => window.dispatchEvent(new Event(OPEN_ADMIN_SEARCH));
 /** Marks the phone tab bar's Menu, where focus returns after a panel opened from the phone menu. */
 export const ADMIN_MENU = "data-admin-menu";
 
-type TileProps = { icon: LucideIcon; label: string; current?: boolean; className?: string };
-
-const tile = (current: boolean | undefined, className?: string) =>
-  cn(
-    "flex flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-    current
-      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-    className,
-  );
-
 const COUNT_BADGE = "rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-4 text-white";
 
-function TileBody({ icon: Icon, label, fullLabel, badge }: TileProps & { fullLabel?: string; badge?: WaitingBadge | null }) {
+/** Phone tab bar motion: 320ms, switched off for people who ask for less motion. */
+const TAB_MOTION = "duration-[320ms] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none";
+/** The current tab (or Menu, on pages it holds) grows by this much more than the others. */
+const CURRENT_GROW = 2.4;
+
+/** A phone tab: a full-height tap target that shares the row; the current one grows to make room for its pill. */
+const phoneTab = (current: boolean) =>
+  cn(
+    "group/tab flex min-h-14 min-w-0 basis-0 items-center justify-center outline-none transition-[flex-grow]",
+    TAB_MOTION,
+    current ? "grow-[2.4]" : "grow",
+  );
+
+/** The icon alone; the current tab's pill is dark and carries its label. A phone narrower than 360px trims the pill's padding. */
+const phonePill = (current: boolean) =>
+  cn(
+    "flex h-11 max-w-full items-center rounded-full px-3 transition-[background-color,color] max-[359px]:px-2.5 group-focus-visible/tab:ring-2 group-focus-visible/tab:ring-sidebar-ring",
+    TAB_MOTION,
+    current
+      ? "bg-sidebar-primary text-sidebar-primary-foreground"
+      : "text-sidebar-foreground/75 group-hover/tab:bg-sidebar-accent/60 group-hover/tab:text-sidebar-accent-foreground",
+  );
+
+type PhoneTabProps = { icon: LucideIcon; label: string; current: boolean; fullLabel?: string; badge?: WaitingBadge | null };
+
+/**
+ * A tab's pill. The label is always in the DOM, collapsed to no width on the other tabs, so every
+ * tab keeps its visible-label-based accessible name. Its width and fade animate with CSS only.
+ */
+function PhoneTabBody({ icon: Icon, label, fullLabel, badge, current }: PhoneTabProps) {
   return (
-    <>
-      <span className="relative">
+    <span data-pill={current ? "current" : undefined} className={phonePill(current)}>
+      <span className="relative flex shrink-0">
         <Icon aria-hidden="true" className="size-5" />
-        {badge ? <span aria-hidden="true" data-testid="nav-waiting-badge" className={cn("absolute -top-1.5 left-3 min-w-5", COUNT_BADGE)}>{badge.text}</span> : null}
+        {badge ? (
+          current ? (
+            <span aria-hidden="true" data-testid="nav-waiting-badge" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-sidebar-primary" />
+          ) : (
+            <span aria-hidden="true" data-testid="nav-waiting-badge" className={cn("absolute -top-1.5 left-3 min-w-5", COUNT_BADGE)}>{badge.text}</span>
+          )
+        ) : null}
       </span>
-      <span className="px-0.5 text-center leading-4">
-        {label}
-        {/* The visible short name stays first in the accessible name (WCAG 2.5.3). */}
-        {fullLabel && fullLabel !== label ? <span className="sr-only"> ({fullLabel})</span> : null}
-        {badge ? <span className="sr-only">, {badge.label}</span> : null}
+      <span
+        className={cn(
+          "grid min-w-0 transition-[grid-template-columns,opacity]",
+          TAB_MOTION,
+          current ? "grid-cols-[minmax(0,1fr)] opacity-100" : "grid-cols-[minmax(0,0fr)] opacity-0",
+        )}
+      >
+        <span className="overflow-hidden whitespace-nowrap text-[13px] leading-4 font-semibold">
+          <span className="block pl-2">
+            {label}
+            {/* The visible short name stays first in the accessible name (WCAG 2.5.3). */}
+            {fullLabel && fullLabel !== label ? <span className="sr-only"> ({fullLabel})</span> : null}
+            {badge ? <span className="sr-only">, {badge.label}</span> : null}
+          </span>
+        </span>
       </span>
-    </>
+    </span>
   );
 }
 
-function SectionTile({ item, current, className }: { item: AdminNavItem; current: boolean; className?: string }) {
+function SectionTab({ item, current }: { item: AdminNavItem; current: boolean }) {
   const label = item.shortLabel ?? item.label;
   const waiting = useWaitingChatsBadge();
   return (
-    <Link href={item.href} aria-current={current ? "page" : undefined} title={item.label} className={tile(current, className)}>
-      <TileBody icon={item.icon} label={label} fullLabel={item.label} badge={item.href === "/admin/chats" ? waiting : null} />
+    <Link href={item.href} aria-current={current ? "page" : undefined} title={item.label} className={phoneTab(current)}>
+      <PhoneTabBody icon={item.icon} label={label} fullLabel={item.label} badge={item.href === "/admin/chats" ? waiting : null} current={current} />
     </Link>
   );
 }
-
-/** Tab bar columns: its sections plus Menu. */
-const TAB_COLUMNS: Record<number, string> = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" };
 
 /** A rail button: the icon alone, named by its tooltip (hover or keyboard focus) and its accessible name. */
 const railTile = (current?: boolean) =>
@@ -163,26 +194,32 @@ export function AdminTabBar() {
   // Phones only: on iPads the rail holds the bell, and this bar is hidden.
   const phone = useIsMobile();
   const waiting = phone && approvals?.state === "ready" && approvals.count > 0;
-  const columns = TAB_COLUMNS[sections.length + 1] ?? "grid-cols-5";
+  // Menu's column and its bell share one width: both rows use the same padding, gap and grow rules,
+  // and the bell row's filler holds the other tabs' share, gaps included.
+  const total = sections.length + CURRENT_GROW;
+  const filler = { flexGrow: total - (inMenu ? CURRENT_GROW : 1), flexBasis: `${(sections.length - 1) * 0.25}rem` };
   return (
     <div data-admin-chrome="" className="pointer-events-none sticky bottom-0 z-30 mt-auto shrink-0 md:hidden">
       {waiting ? (
-        <div data-approvals-float="" className={cn("grid h-14 items-start px-1", columns)}>
-          <div className="pointer-events-auto justify-self-center">
-            {/* Closing the panel returns focus to Menu, which stays when the bell goes. */}
-            <ApprovalsNavButton look="float" side="top" onOpen={() => document.querySelector<HTMLElement>(`[${ADMIN_MENU}]`)} />
+        <div data-approvals-float="" className="flex h-14 items-start gap-1 px-1">
+          <div className={cn("flex min-w-0 basis-0 justify-center transition-[flex-grow]", TAB_MOTION, inMenu ? "grow-[2.4]" : "grow")}>
+            <div className="pointer-events-auto">
+              {/* Closing the panel returns focus to Menu, which stays when the bell goes. */}
+              <ApprovalsNavButton look="float" side="top" onOpen={() => document.querySelector<HTMLElement>(`[${ADMIN_MENU}]`)} />
+            </div>
           </div>
+          <div aria-hidden="true" className={cn("flex transition-[flex-grow]", TAB_MOTION)} style={filler} />
         </div>
       ) : null}
       <nav
         aria-label="Admin sections"
-        className={cn("pointer-events-auto grid gap-1 border-t border-border bg-sidebar/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sidebar-foreground backdrop-blur", columns)}
+        className="pointer-events-auto flex gap-1 border-t border-border bg-sidebar/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sidebar-foreground backdrop-blur"
       >
-        <button type="button" {...{ [ADMIN_MENU]: "" }} onClick={() => setOpenMobile(true)} className={tile(inMenu, "min-h-14")}>
-          <TileBody icon={Menu} label="Menu" />
+        <button type="button" {...{ [ADMIN_MENU]: "" }} onClick={() => setOpenMobile(true)} className={phoneTab(inMenu)}>
+          <PhoneTabBody icon={Menu} label="Menu" current={inMenu} />
         </button>
         {sections.map((item) => (
-          <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14" />
+          <SectionTab key={item.href} item={item} current={item.href === current} />
         ))}
       </nav>
     </div>

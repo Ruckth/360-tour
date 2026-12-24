@@ -129,6 +129,20 @@ export function formatDate(value: string | number, options: FormatDateOptions = 
   return options.locale ? formatted : enGbShortMonths(formatted);
 }
 
+/**
+ * A span of whole calendar months (`YYYY-MM`) in `locale`: "Oct – Dec 2026", or one month as "December 2026" (the Thai
+ * calendar in Thai), as the stock reports name their period.
+ */
+export function formatMonthSpan(from: string, to: string, locale: string): string {
+  if (from === to) return formatDate(`${from}-01`, { style: "monthYear", locale });
+  const start = parseIsoUtcDate(`${from}-01`);
+  const end = parseIsoUtcDate(`${to}-01`);
+  if (!start || !end) return `${from} – ${to}`;
+  const formatter = getDateFormatter(calendarIntlLocale(locale), { month: "short", year: "numeric", timeZone: "UTC" });
+  const text = typeof formatter.formatRange === "function" ? formatter.formatRange(start, end) : `${formatter.format(start)} – ${formatter.format(end)}`;
+  return text.replace(/\bSept\b/g, "Sep");
+}
+
 /** Newer ICU writes September as "Sept" in en-GB; admin text and ranges use "Sep". */
 function enGbShortMonths(text: string) {
   return text.replace(/\bSept\b/, "Sep");
@@ -368,6 +382,17 @@ export function getCalendarFormatters(
   locale: string,
 ): NonNullable<DayPickerProps["formatters"]> {
   return getFormatters(locale);
+}
+
+/** Month and year names for a calendar caption that offers them as lists (Buddhist years for Thai). */
+export function getCalendarListFormatters(locale: string) {
+  const intlLocale = calendarIntlLocale(locale);
+  const month = new Intl.DateTimeFormat(intlLocale, { month: "long" });
+  const year = new Intl.DateTimeFormat(intlLocale, { year: "numeric" });
+  return {
+    formatMonthDropdown: (value: Date) => month.format(value),
+    formatYearDropdown: (value: Date) => year.format(value),
+  };
 }
 
 /** Calendar values are local date parts, never UTC timestamps. */

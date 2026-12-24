@@ -13,6 +13,7 @@ const calls = vi.hoisted(() => ({ add: vi.fn(), results: vi.fn() }));
 
 vi.mock("convex/react", () => ({
   useQuery: () => [{ branchId: "branch_1", name: "สมุย" }],
+  useQueries: () => ({}),
   usePaginatedQuery: (ref: FunctionReference<"query">) => ({
     results: getFunctionName(ref) === getFunctionName(api.pos.retail.browse) ? calls.results() : [],
     status: "Exhausted",

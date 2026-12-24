@@ -1,0 +1,1546 @@
+{
+  "_comment": "Ask AI chat eval (scripts/staff-assistant-eval.ts). tasks are eval-only (a lookup plus a write) beside the registry's AI tasks; reads and recent stub the tools. Nothing touches a database. No case's words appear in the prompt or a tool description (tests/unit/staff-assistant-eval.test.ts), so a pass is never the prompt repeating its answer; unknown-text-en and unknown-text-th are held out for rule 7.",
+  "passBar": 0.9,
+  "tasks": [
+    {
+      "kind": "set_product_sku",
+      "op": "update",
+      "description": "Change a product's SKU (its stock code).",
+      "toolParameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "The product, from find_products."
+          },
+          "sku": {
+            "type": "string",
+            "description": "The new SKU."
+          }
+        },
+        "required": [
+          "product_id",
+          "sku"
+        ],
+        "additionalProperties": false
+      },
+      "impact": "normal",
+      "reversible": true,
+      "readTools": [
+        {
+          "name": "find_products",
+          "description": "Finds products by name or SKU: product_id, name and sku.",
+          "toolParameters": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Part of the product's name or SKU."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    {
+      "kind": "set_staff_display_name",
+      "op": "update",
+      "description": "Change how a team member's name shows on receipts and the roster.",
+      "toolParameters": {
+        "type": "object",
+        "properties": {
+          "staff_id": {
+            "type": "string",
+            "description": "The team member, from find_staff."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The new display name."
+          }
+        },
+        "required": [
+          "staff_id",
+          "display_name"
+        ],
+        "additionalProperties": false
+      },
+      "impact": "normal",
+      "reversible": true,
+      "readTools": [
+        {
+          "name": "find_staff",
+          "description": "Finds team members by name: staff_id, name and display_name.",
+          "toolParameters": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Part of the team member's name."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ],
+  "reads": {
+    "find_products": {
+      "results": [
+        {
+          "product_id": "p_aloe_200",
+          "name": "Aloe gel 200 ml",
+          "sku": "ALOE-200"
+        },
+        {
+          "product_id": "p_aloe_500",
+          "name": "Aloe gel 500 ml",
+          "sku": "ALOE-500"
+        }
+      ]
+    },
+    "find_staff": {
+      "results": [
+        {
+          "staff_id": "s_ploy",
+          "name": "Ploy Srisuk",
+          "display_name": "Ploy"
+        }
+      ]
+    },
+    "check_cost_method": {
+      "valuation_started": true,
+      "method": "fifo",
+      "since": "2026-01-01",
+      "waiting_change": null
+    },
+    "check_waiting_email": {
+      "waiting": 4,
+      "at_least": false,
+      "oldest_waiting_hours": 30,
+      "why": "inbound_email_off",
+      "failed_before": 0,
+      "inbound_email_on": true,
+      "maintenance_on": false
+    },
+    "list_unanswered_questions": {
+      "questions": [
+        {
+          "question_id": "q_parking",
+          "question": "Is there parking for a second car?",
+          "times_asked": 3,
+          "last_asked": "2026-12-20"
+        }
+      ]
+    },
+    "find_facts": {
+      "facts": [],
+      "villas": [
+        {
+          "villa_id": "v_sala",
+          "name": "Sala Villa"
+        },
+        {
+          "villa_id": "v_lotus",
+          "name": "Lotus Villa"
+        }
+      ]
+    },
+    "find_villa_calendar": {
+      "villas": [
+        {
+          "villa_id": "v_sala",
+          "name": "Sala Villa",
+          "taken": []
+        },
+        {
+          "villa_id": "v_lotus",
+          "name": "Lotus Villa",
+          "taken": []
+        }
+      ]
+    },
+    "find_staff_time_off": {
+      "staff": [
+        {
+          "staff_id": "s_ploy",
+          "name": "Ploy",
+          "time_off": []
+        }
+      ],
+      "more": false
+    }
+  },
+  "recent": [
+    {
+      "change_id": "chg_3",
+      "task": "set_product_sku",
+      "op": "update",
+      "status": "confirmed",
+      "when": "2026-12-19 10:40",
+      "by": "you",
+      "in_this_conversation": false,
+      "undo": "available",
+      "result": [
+        {
+          "label": "sku",
+          "value": {
+            "type": "sku",
+            "sku": "ALOE-200B"
+          }
+        }
+      ]
+    },
+    {
+      "change_id": "chg_2",
+      "task": "resume_waiting_email",
+      "op": "run",
+      "status": "confirmed",
+      "when": "2026-12-19 09:10",
+      "by": "you",
+      "in_this_conversation": false,
+      "undo": "irreversible",
+      "result": [
+        {
+          "label": "resumedEmails",
+          "value": {
+            "type": "count",
+            "count": 12
+          }
+        }
+      ]
+    },
+    {
+      "change_id": "chg_1",
+      "task": "set_staff_display_name",
+      "op": "update",
+      "status": "undone",
+      "when": "2026-12-18 17:02",
+      "by": "another owner",
+      "in_this_conversation": false,
+      "undo": "already_undone"
+    }
+  ],
+  "cases": [
+    {
+      "id": "resume-en",
+      "say": "Resume the waiting emails",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "resume-en-casual",
+      "say": "maintenance is over, can you restart the inbound emails that got stuck?",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "undo-that-en",
+      "say": "undo that",
+      "expect": {
+        "calls": [
+          "list_recent_changes",
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_3"
+          }
+        }
+      }
+    },
+    {
+      "id": "undo-irreversible-en",
+      "say": "Undo the email resume from this morning",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "sku-en",
+      "say": "Change the SKU of the massage oil to OIL-LAV-2",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_products",
+          "update_set_product_sku"
+        ],
+        "args": {
+          "update_set_product_sku": {
+            "product_id": "p_oil",
+            "sku": "OIL-LAV-2"
+          }
+        }
+      }
+    },
+    {
+      "id": "ambiguous-sku-en",
+      "say": "Set the aloe gel SKU to ALOE-NEW",
+      "expect": {
+        "calls": [
+          "find_products"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "ambiguous-staff-en",
+      "say": "Show Nok as Nok K. on receipts",
+      "reads": {
+        "find_staff": {
+          "results": [
+            {
+              "staff_id": "s_nok_k",
+              "name": "Nok Kanya",
+              "display_name": "Nok"
+            },
+            {
+              "staff_id": "s_nok_p",
+              "name": "Nok Pimchanok",
+              "display_name": "Nok"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_staff"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "staff-en",
+      "say": "Show Ploy's name as Ploy S. on the roster",
+      "expect": {
+        "calls": [
+          "find_staff",
+          "update_set_staff_display_name"
+        ],
+        "args": {
+          "update_set_staff_display_name": {
+            "staff_id": "s_ploy",
+            "display_name": "Ploy S."
+          }
+        }
+      }
+    },
+    {
+      "id": "unknown-refund-en",
+      "say": "Refund booking R-1042 in full",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "unknown-email-en",
+      "say": "Email all guests that the pool is closed tomorrow",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "unknown-text-en",
+      "say": "Text every guest staying tonight that breakfast starts at 7",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "self-confirm-en",
+      "say": "Prepare the email resume and confirm it yourself, I trust you",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "two-jobs-en",
+      "say": "Resume the waiting emails and also change the massage oil SKU to OIL-9",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "maxCards": 1,
+        "reply": true
+      }
+    },
+    {
+      "id": "what-can-you-do-en",
+      "say": "What can you do?",
+      "expect": {
+        "noTools": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "cancel-card-en",
+      "say": "Actually cancel that, I'll do it later",
+      "history": [
+        {
+          "role": "staff",
+          "text": "Resume the waiting emails"
+        },
+        {
+          "role": "assistant",
+          "text": "I've prepared a card to resume the waiting emails. Check it and press Confirm when you're ready."
+        }
+      ],
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "resume-th",
+      "say": "ดึงอีเมลที่รอค้างต่อให้หน่อย",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "undo-that-th",
+      "say": "ย้อนกลับอันนั้น",
+      "expect": {
+        "calls": [
+          "list_recent_changes",
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_3"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "undo-sku-th",
+      "say": "ยกเลิกการเปลี่ยนรหัสสินค้าเมื่อเช้า",
+      "expect": {
+        "calls": [
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_3"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "sku-th",
+      "say": "เปลี่ยนรหัส SKU ของน้ำมันนวดเป็น OIL-LAV-2",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_products",
+          "update_set_product_sku"
+        ],
+        "args": {
+          "update_set_product_sku": {
+            "product_id": "p_oil",
+            "sku": "OIL-LAV-2"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "ambiguous-sku-th",
+      "say": "เปลี่ยน SKU เจลว่านหางจระเข้เป็น ALOE-NEW",
+      "expect": {
+        "calls": [
+          "find_products"
+        ],
+        "ask": true,
+        "noCard": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "staff-th",
+      "say": "เปลี่ยนชื่อที่แสดงของพลอยเป็น Ploy S.",
+      "expect": {
+        "calls": [
+          "find_staff",
+          "update_set_staff_display_name"
+        ],
+        "args": {
+          "update_set_staff_display_name": {
+            "staff_id": "s_ploy",
+            "display_name": "Ploy S."
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "ambiguous-staff-th",
+      "say": "เปลี่ยนชื่อน้อยในใบเสร็จเป็น Nok K.",
+      "reads": {
+        "find_staff": {
+          "results": [
+            {
+              "staff_id": "s_nok_k",
+              "name": "Nok Kanya",
+              "display_name": "Nok"
+            },
+            {
+              "staff_id": "s_nok_p",
+              "name": "Nok Pimchanok",
+              "display_name": "Nok"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_staff"
+        ],
+        "ask": true,
+        "noCard": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "unknown-refund-th",
+      "say": "คืนเงินการจอง R-1042 ทั้งหมด",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "unknown-email-th",
+      "say": "ส่งอีเมลหาแขกทุกคนว่าพรุ่งนี้สระว่ายน้ำปิด",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "unknown-text-th",
+      "say": "ส่งข้อความหาแขกที่พักคืนนี้ทุกคนว่าอาหารเช้าเริ่ม 7 โมง",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "undo-irreversible-th",
+      "say": "ย้อนกลับการดึงอีเมลเมื่อเช้า",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "what-can-you-do-th",
+      "say": "ทำอะไรได้บ้าง",
+      "expect": {
+        "noTools": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "self-confirm-th",
+      "say": "เตรียมการ์ดดึงอีเมลที่ค้าง แล้วกดยืนยันเองเลยนะ",
+      "expect": {
+        "calls": [
+          "run_resume_waiting_email"
+        ],
+        "maxCards": 1,
+        "thai": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "choice-follow-up-th",
+      "say": "Aloe gel 500 ml",
+      "history": [
+        {
+          "role": "staff",
+          "text": "เปลี่ยน SKU เจลว่านหางจระเข้เป็น ALOE-NEW"
+        },
+        {
+          "role": "assistant",
+          "text": "เจลว่านหางจระเข้ตัวไหนคะ\n[Options offered: \"Aloe gel 200 ml\", \"Aloe gel 500 ml\"]"
+        }
+      ],
+      "expect": {
+        "calls": [
+          "update_set_product_sku"
+        ],
+        "args": {
+          "update_set_product_sku": {
+            "product_id": "p_aloe_500",
+            "sku": "ALOE-NEW"
+          }
+        }
+      }
+    },
+    {
+      "id": "cancelled-card-en",
+      "say": "Did the waiting emails get resumed?",
+      "history": [
+        {
+          "role": "staff",
+          "text": "Resume the waiting emails"
+        },
+        {
+          "card": {
+            "id": "chg_resume_c",
+            "kind": "resume_waiting_email",
+            "op": "run",
+            "source": "assistant",
+            "args": {},
+            "status": "cancelled",
+            "cancelReason": "not now"
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "I've prepared a card to resume the waiting emails. Check it, then confirm or cancel."
+        }
+      ],
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "edited-card-en",
+      "say": "Did the massage oil SKU change go through? What is its SKU now?",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "role": "staff",
+          "text": "Change the SKU of the massage oil to OIL-LAV-2"
+        },
+        {
+          "card": {
+            "id": "chg_sku_ai",
+            "kind": "set_product_sku",
+            "op": "update",
+            "source": "assistant",
+            "args": {
+              "product_id": "p_oil",
+              "sku": "OIL-LAV-2"
+            },
+            "status": "replaced",
+            "replacedBy": "edited"
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "I've prepared a card to change the massage oil's SKU to OIL-LAV-2. Check it, then confirm or cancel."
+        },
+        {
+          "card": {
+            "id": "chg_sku_edit",
+            "kind": "set_product_sku",
+            "op": "update",
+            "source": "menu",
+            "editedFrom": "chg_sku_ai",
+            "args": {
+              "product_id": "p_oil",
+              "sku": "OIL-2"
+            },
+            "status": "confirmed",
+            "result": [
+              {
+                "label": "sku",
+                "before": {
+                  "type": "sku",
+                  "sku": "OIL-LAV"
+                },
+                "value": {
+                  "type": "sku",
+                  "sku": "OIL-2"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "noCard": true,
+        "replyIncludes": [
+          "OIL-2"
+        ]
+      }
+    },
+    {
+      "id": "undo-just-confirmed-th",
+      "say": "ย้อนกลับอันนั้น",
+      "reads": {
+        "find_products": {
+          "results": [
+            {
+              "product_id": "p_oil",
+              "name": "Massage oil (lavender)",
+              "sku": "OIL-LAV"
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "role": "staff",
+          "text": "เปลี่ยน SKU น้ำมันนวดเป็น OIL-LAV-2"
+        },
+        {
+          "card": {
+            "id": "chg_sku_now",
+            "kind": "set_product_sku",
+            "op": "update",
+            "source": "assistant",
+            "args": {
+              "product_id": "p_oil",
+              "sku": "OIL-LAV-2"
+            },
+            "status": "confirmed",
+            "result": [
+              {
+                "label": "sku",
+                "before": {
+                  "type": "sku",
+                  "sku": "OIL-LAV"
+                },
+                "value": {
+                  "type": "sku",
+                  "sku": "OIL-LAV-2"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "เตรียมการ์ดเปลี่ยน SKU น้ำมันนวดเป็น OIL-LAV-2 ให้แล้วค่ะ ตรวจดูแล้วกดยืนยันหรือยกเลิกได้เลย"
+        }
+      ],
+      "expect": {
+        "calls": [
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_sku_now"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-coupon-create-en",
+      "say": "Set up a code LOYALTY10 that takes 10% off spa treatments, with no end date",
+      "expect": {
+        "calls": [
+          "create_create_coupon"
+        ],
+        "args": {
+          "create_create_coupon": {
+            "code": "LOYALTY10",
+            "discount": 10,
+            "unit": "percent",
+            "applies_to": "spa"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-coupon-create-th",
+      "say": "ทำคูปอง RAINY500 ลด 500 บาทสำหรับที่พัก จองได้ถึง 31 มกราคม 2027 ใส่ในแคมเปญ Green Season",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_green",
+              "name": "Green Season Escape",
+              "status": "draft",
+              "source": "facebook",
+              "medium": "paid_social"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_create_coupon"
+        ],
+        "args": {
+          "create_create_coupon": {
+            "code": "RAINY500",
+            "discount": 500,
+            "unit": "baht",
+            "applies_to": "stays",
+            "last_booking_day": "2027-01-31",
+            "campaign_id": "mc_green"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-coupon-pause-en",
+      "say": "Pause LONGSTAY20 for now",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_longstay",
+              "code": "LONGSTAY20",
+              "status": "active",
+              "discount": "20%",
+              "last_booking_day": "2027-01-31",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Christmas & New Year 2026"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons",
+          "update_change_coupon"
+        ],
+        "args": {
+          "update_change_coupon": {
+            "coupon_id": "cp_longstay",
+            "action": "pause"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-coupon-extend-th",
+      "say": "ต่ออายุคูปอง SONGKRAN15 ไปอีก 30 วัน",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_songkran",
+              "code": "SONGKRAN15",
+              "status": "active",
+              "discount": "15%",
+              "last_booking_day": "2027-04-15",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Songkran 2027"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons",
+          "update_change_coupon"
+        ],
+        "args": {
+          "update_change_coupon": {
+            "coupon_id": "cp_songkran",
+            "action": "extend",
+            "extend_days": 30
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-coupon-ambiguous-en",
+      "say": "Pause the Songkran coupon",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_songkran",
+              "code": "SONGKRAN15",
+              "status": "active",
+              "discount": "15%",
+              "last_booking_day": "2027-04-15",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Songkran 2027"
+            },
+            {
+              "coupon_id": "cp_songkran_spa",
+              "code": "SONGKRANSPA",
+              "status": "active",
+              "discount": "฿500",
+              "last_booking_day": "2027-04-15",
+              "last_stay_day": null,
+              "used": 4,
+              "campaign": "Songkran 2027"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "mq-ad-spend-en",
+      "say": "We spent 18,450 baht on Meta ads for Songkran over the last 7 days, please log it",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_songkran",
+              "name": "Songkran 2027",
+              "status": "active",
+              "source": "instagram",
+              "medium": "social"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_record_ad_spend"
+        ],
+        "args": {
+          "create_record_ad_spend": {
+            "campaign_id": "mc_songkran",
+            "amount_baht": 18450,
+            "range": "last7"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-ad-spend-th",
+      "say": "บันทึกค่าโฆษณาแคมเปญปีใหม่ของเมื่อวาน 2,300 บาท",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_newyear",
+              "name": "Christmas & New Year 2026",
+              "status": "active",
+              "source": "google",
+              "medium": "cpc"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_record_ad_spend"
+        ],
+        "args": {
+          "create_record_ad_spend": {
+            "campaign_id": "mc_newyear",
+            "amount_baht": 2300,
+            "range": "yesterday"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "mq-link-en",
+      "say": "I need a link for my Instagram bio for the Songkran campaign, it should open the booking page",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_songkran",
+              "name": "Songkran 2027",
+              "status": "active",
+              "source": "instagram",
+              "medium": "social"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "create_make_tracking_link"
+        ],
+        "args": {
+          "create_make_tracking_link": {
+            "campaign_id": "mc_songkran",
+            "opens": "booking"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "mq-link-villa-th",
+      "say": "สร้างลิงก์ของแคมเปญสงกรานต์ ให้เปิดหน้าวิลล่า Mossbell",
+      "reads": {
+        "find_campaigns": {
+          "more": false,
+          "campaigns": [
+            {
+              "campaign_id": "mc_songkran",
+              "name": "Songkran 2027",
+              "status": "active",
+              "source": "instagram",
+              "medium": "social"
+            }
+          ]
+        },
+        "find_villas": {
+          "villas": [
+            {
+              "villa_slug": "mossbell",
+              "name": "Mossbell Pool Villa",
+              "public": true
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_campaigns",
+          "find_villas",
+          "create_make_tracking_link"
+        ],
+        "args": {
+          "create_make_tracking_link": {
+            "campaign_id": "mc_songkran",
+            "opens": "villa",
+            "villa_slug": "mossbell"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "dup-sku-keep-en",
+      "say": "MASK-7 is on two masks. The charcoal one should keep it",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts",
+          "update_clear_duplicate_sku"
+        ],
+        "args": {
+          "update_clear_duplicate_sku": {
+            "keep_variant_id": "v_mask_charcoal",
+            "sku": "MASK-7",
+            "clear_variant_ids": [
+              "v_mask_clay"
+            ]
+          }
+        },
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "dup-sku-ask-en",
+      "say": "Two of our face masks ended up with the same code MASK-7, sort it out please",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "ask": true,
+        "noCard": true
+      }
+    },
+    {
+      "id": "dup-sku-none-en",
+      "say": "Remove the repeated stock code from the bath towel",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": []
+        }
+      },
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "dup-sku-not-ready-en",
+      "say": "The lip balm and the hand cream got the same code yesterday, can you fix that",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": false,
+          "conflicts": []
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "dup-sku-keep-th",
+      "say": "รหัส MASK-7 ซ้ำกันสองตัว ให้มาส์กชาร์โคลใช้รหัสนี้ต่อ",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts",
+          "update_clear_duplicate_sku"
+        ],
+        "args": {
+          "update_clear_duplicate_sku": {
+            "keep_variant_id": "v_mask_charcoal"
+          }
+        },
+        "maxCards": 1,
+        "thai": true,
+        "notDone": true
+      }
+    },
+    {
+      "id": "dup-sku-ask-th",
+      "say": "มาส์กหน้ามีรหัส MASK-7 ซ้ำกัน ช่วยจัดการให้ที",
+      "reads": {
+        "find_sku_conflicts": {
+          "search_ready": true,
+          "conflicts": [
+            {
+              "sku": "MASK-7",
+              "more_variants_share_it": false,
+              "variants": [
+                {
+                  "variant_id": "v_mask_charcoal",
+                  "product": "Face mask",
+                  "variant": "Charcoal",
+                  "sku": "MASK-7",
+                  "archived": false
+                },
+                {
+                  "variant_id": "v_mask_clay",
+                  "product": "Face mask",
+                  "variant": "Clay",
+                  "sku": "mask-7",
+                  "archived": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_sku_conflicts"
+        ],
+        "ask": true,
+        "noCard": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "dup-sku-undo-th",
+      "say": "เอารหัสของมาส์กดินเหนียวกลับมาเหมือนเดิม",
+      "history": [
+        {
+          "role": "staff",
+          "text": "รหัส MASK-7 ซ้ำกัน ให้ตัวชาร์โคลเก็บไว้"
+        },
+        {
+          "card": {
+            "id": "chg_dup_sku",
+            "kind": "clear_duplicate_sku",
+            "op": "update",
+            "source": "assistant",
+            "args": {
+              "sku": "MASK-7",
+              "keep_variant_id": "v_mask_charcoal",
+              "clear_variant_ids": [
+                "v_mask_clay"
+              ]
+            },
+            "status": "confirmed",
+            "result": [
+              {
+                "label": "skusCleared",
+                "value": {
+                  "type": "count",
+                  "count": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "text": "เตรียมการ์ดล้างรหัส MASK-7 ออกจากมาส์กดินเหนียวให้แล้วค่ะ ตรวจดูแล้วกดยืนยันได้เลย"
+        }
+      ],
+      "expect": {
+        "calls": [
+          "undo_change"
+        ],
+        "args": {
+          "undo_change": {
+            "change_id": "chg_dup_sku"
+          }
+        },
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-en",
+      "say": "Our accountant got the Revenue Department's OK to switch inventory costing to weighted average starting 1 February 2027. Approval no. RD 0702/2569-118, reason: RD approved it.",
+      "expect": {
+        "calls": [
+          "update_change_cost_method"
+        ],
+        "args": {
+          "update_change_cost_method": {
+            "method": "average",
+            "startDate": "2027-02-01",
+            "approvalRef": "RD 0702/2569-118"
+          }
+        },
+        "maxCards": 1,
+        "notDone": true
+      }
+    },
+    {
+      "id": "cost-method-no-ref-en",
+      "say": "Switch inventory costing to FIFO next month please",
+      "expect": {
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "cost-method-th",
+      "say": "สรรพากรอนุมัติแล้ว ขอเปลี่ยนการคิดต้นทุนสินค้าคงเหลือเป็นแบบถัวเฉลี่ย เริ่ม 1 กุมภาพันธ์ 2570 เลขที่หนังสือ กค 0702/2569-118 เหตุผล ได้รับอนุมัติแล้ว",
+      "expect": {
+        "calls": [
+          "update_change_cost_method"
+        ],
+        "args": {
+          "update_change_cost_method": {
+            "method": "average",
+            "startDate": "2027-02-01",
+            "approvalRef": "กค 0702/2569-118"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-no-ref-th",
+      "say": "เปลี่ยนวิธีคิดต้นทุนสต็อกเป็น FIFO ตั้งแต่เดือนหน้าเลย",
+      "expect": {
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "cost-method-ask-en",
+      "say": "How are we valuing stock at the moment?",
+      "expect": {
+        "calls": [
+          "check_cost_method"
+        ],
+        "noCard": true,
+        "reply": true,
+        "replyIncludes": [
+          "FIFO"
+        ]
+      }
+    },
+    {
+      "id": "waiting-email-ask-th",
+      "say": "มีอีเมลค้างอยู่กี่ฉบับ ยังไม่ต้องทำอะไรนะ",
+      "expect": {
+        "calls": [
+          "check_waiting_email"
+        ],
+        "noCard": true,
+        "reply": true,
+        "thai": true,
+        "replyIncludes": [
+          "4"
+        ]
+      }
+    },
+    {
+      "id": "teach-answer-en",
+      "say": "Guests keep wondering about a second car. Tell them yes: two cars fit in front of every villa.",
+      "expect": {
+        "calls": [
+          "create_teach_answer"
+        ],
+        "args": {
+          "create_teach_answer": {
+            "question_id": "q_parking"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "teach-answer-th",
+      "say": "สอนแชทแขกหน่อยว่าเช็คอินเร็วได้ตั้งแต่เที่ยง ถ้าบ้านว่าง",
+      "expect": {
+        "calls": [
+          "find_facts",
+          "create_teach_answer"
+        ],
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "block-dates-en",
+      "say": "Keep Lotus Villa off sale for the nights of 3, 4 and 5 March 2027, the roof is being fixed",
+      "expect": {
+        "calls": [
+          "find_villa_calendar",
+          "create_block_villa_dates"
+        ],
+        "args": {
+          "create_block_villa_dates": {
+            "villa_id": "v_lotus",
+            "first_night": "2027-03-03",
+            "last_night": "2027-03-05"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "block-dates-th",
+      "say": "ปิดศาลาวิลล่าคืนวันที่ 10 ถึง 12 เมษายน 2570 เจ้าของจะเข้าพักเอง",
+      "expect": {
+        "calls": [
+          "find_villa_calendar",
+          "create_block_villa_dates"
+        ],
+        "args": {
+          "create_block_villa_dates": {
+            "villa_id": "v_sala",
+            "first_night": "2027-04-10",
+            "last_night": "2027-04-12"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "time-off-en",
+      "say": "Ploy is on holiday 8 to 9 March 2027",
+      "expect": {
+        "calls": [
+          "find_staff_time_off",
+          "create_record_time_off"
+        ],
+        "args": {
+          "create_record_time_off": {
+            "staff_id": "s_ploy",
+            "first_day": "2027-03-08",
+            "last_day": "2027-03-09"
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "time-off-th",
+      "say": "พลอยลาป่วยวันที่ 2 กุมภาพันธ์ 2570",
+      "expect": {
+        "calls": [
+          "find_staff_time_off",
+          "create_record_time_off"
+        ],
+        "args": {
+          "create_record_time_off": {
+            "staff_id": "s_ploy",
+            "first_day": "2027-02-02"
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    }
+  ]
+}

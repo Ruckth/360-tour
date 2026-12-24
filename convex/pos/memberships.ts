@@ -4,7 +4,7 @@ import { staffMutation, staffQuery } from '../auth/model';
 import { readCommerceSettings } from '../commerce/model';
 import { checkPlanTerms, membershipBenefit, membershipCategory, MEMBERSHIP_CATEGORIES, memberShares, memberSharesMatch } from '../shared/membership';
 import { resortTodayIso } from '../shared/time';
-import { requireCompanyScope } from './private/customerAccess';
+import { requireCustomerSection } from './private/customerAccess';
 import {
   activeMemberships, assertNoCurrentMembership, MEMBERSHIP_SWITCHED_OFF, membershipSaleLines, membershipSellable, membershipsOn,
   membershipMergePending, membershipState, quoteMemberShares, saleStands,
@@ -197,7 +197,7 @@ export const customerMembership = staffQuery({
     selling: v.boolean(),
   }),
   handler: async (ctx, { customerId }) => {
-    requireCompanyScope(ctx.staff);
+    requireCustomerSection(ctx.staff, 'directory');
     const today = resortTodayIso();
     const rows = await ctx.db.query('customerMemberships').withIndex('by_customerId_and_endsOn', q => q.eq('customerId', customerId)).order('desc').take(10);
     const history = [];

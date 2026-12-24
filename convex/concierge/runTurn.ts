@@ -4,10 +4,11 @@ import { handoffAcceptedReply } from '../shared/handoffCopy';
 import { internalQuery, type ActionCtx } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
-import { generateConciergeReply, withReplyOutcome, type ConciergeReply } from './generation';
+import { generateConciergeReply, withReplyOutcome, type ConciergeReply, type ConciergeThought, type GenerateConciergeReplyArgs } from './generation';
 import { checkingDraft } from './staffDraft';
+import { tappedAnswer } from './quickAnswer';
 import { committedReply, proposalReply, toolFailureReply } from '../shared/conciergeCopy';
 import { presentStoredToolResult, storedProposalIsCurrent } from './tools/presentation';
 import { localizedGreetingReply } from '../shared/conciergeCopy';
@@ -27,6 +28,36 @@ export const load = internalQuery({
     return { event, session, callbackHours, burstText: await burstText(ctx, event) };
   },
 });
+/** What generation needs to know about an event, the same for a claimed turn and an early draft. */
+export function turnArgs(event: Doc<'channelEvents'>, session: Doc<'conversations'>, burstText?: string): GenerateConciergeReplyArgs {
+  return {
+    sessionId: session._id, userMessage: event.messageText ?? '', replyToMessageId: event.userMessageId,
+    propertySlug: event.propertySlug, locale: eventReplyLocale(event), channel: event.channel, siteUrl: readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com',
+    bookingFlow: session.channel !== 'web', turnId: event.eventKey, ...(burstText ? { burstText } : {}),
+  };
+}
+
+export const draftState = internalQuery({
+  args: { eventId: v.id('channelEvents'), claimToken: v.string() },
+  handler: async (ctx, { eventId, claimToken }) => {
+    const event = await ctx.db.get(eventId);
+    return event?.status === 'processing' && event.claimToken === claimToken ? event.draft ?? null : null;
+  },
+});
+
+/** Past this, a draft still running has stalled and the turn asks the AI itself. */
+const DRAFT_WAIT_MS = 8_000;
+const DRAFT_POLL_MS = 100;
+
+/** The draft begun while the guest could still be typing (messaging/earlyDraft): usually done by now, otherwise nearly. */
+async function earlyDraft(ctx: ActionCtx, args: TurnClaim, draft: Doc<'channelEvents'>['draft']): Promise<ConciergeThought | undefined> {
+  for (const until = Date.now() + DRAFT_WAIT_MS; draft?.state === 'thinking' && Date.now() < until;) {
+    await new Promise(resolve => setTimeout(resolve, DRAFT_POLL_MS));
+    draft = await ctx.runQuery(internal.concierge.runTurn.draftState, args) ?? undefined;
+  }
+  return draft?.state === 'ready' && draft.json ? JSON.parse(draft.json) as ConciergeThought : undefined;
+}
+
 type TurnClaim = { eventId: Id<'channelEvents'>; claimToken: string };
 
 /** The one internal generation entry point for both web and every social channel. */
@@ -59,9 +90,8 @@ async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
       return done({ response: toolFailureReply(event.messageText ?? ''), model: 'tool_recovery', outcome: 'needs_staff' });
     }
     if (event.eventType === 'follow') return done({ response: localizedGreetingReply(locale), model: 'follow', outcome: 'answered' });
-    return done(withReplyOutcome(await generateConciergeReply(ctx, {
-      sessionId: session._id, userMessage: event.messageText ?? '', replyToMessageId: event.userMessageId,
-      propertySlug: event.propertySlug, locale, channel: event.channel, siteUrl: readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com',
-      bookingFlow: session.channel !== 'web', turnId: event.eventKey, durableTurn: args, ...(burstText ? { burstText } : {}),
-    }, session)));
+    const tapped = await tappedAnswer(ctx, event);
+    if (tapped) return done(tapped);
+    const thought = await earlyDraft(ctx, args, event.draft);
+    return done(withReplyOutcome(await generateConciergeReply(ctx, { ...turnArgs(event, session, burstText), durableTurn: args, ...(thought ? { thought } : {}) }, session)));
 }

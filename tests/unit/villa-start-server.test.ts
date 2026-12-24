@@ -397,10 +397,16 @@ describe("Start villa recovery policy", () => {
 
   it("uses a previously loaded catalog when the villa's first detail read fails", async () => {
     query.mockResolvedValueOnce(catalog).mockRejectedValue(offline);
-    await start.getStartVillaCatalog("en");
+    expect(await start.getStartVillaCatalog("en")).not.toHaveProperty("recovery");
     await expect(read("extra-99")).resolves.toEqual({ villa: expect.objectContaining({ id: "extra-99" }) });
     await expect(read("unknown")).rejects.toBeInstanceOf(start.VillaUnavailableError);
     expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it("says when the catalog is saved or empty because the backend is down", async () => {
+    query.mockRejectedValue(offline);
+    expect(await start.getStartVillaCatalog("en")).toEqual({ source: "db", villas: [], recovery: "read-error" });
+    expect(await start.getStartVillaCatalog("en")).toEqual({ source: "db", villas: [], recovery: "backoff" });
   });
 
   it("keeps an authoritative miss when a stale catalog still lists the villa during an outage", async () => {

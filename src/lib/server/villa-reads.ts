@@ -271,8 +271,8 @@ export function createVillaReader(source: VillaSource, options: VillaReaderOptio
     },
   });
 
-  const loadList = perRequest(async () => {
-    const { value: list, superseded } = await readTracked("list", (url, local) => source.list(url, local));
+  const loadList = perRequest(async (trace: VillaReadTrace = {}) => {
+    const { value: list, superseded } = await readTracked("list", (url, local) => source.list(url, local), lastGood, trace);
     if (list && !superseded) markList(list);
     return list;
   });
@@ -282,8 +282,9 @@ export function createVillaReader(source: VillaSource, options: VillaReaderOptio
     return villas.map(({ slug }) => slug);
   }
 
-  async function getCatalog(locale: string): Promise<VillaCatalog> {
-    return catalogFrom(await loadList(), getPublicMessages(locale), normalizePublicLocale(locale));
+  /** `trace.recovery` is set when saved data, or nothing, answered during an outage. */
+  async function getCatalog(locale: string, trace?: VillaReadTrace): Promise<VillaCatalog> {
+    return catalogFrom(await loadList(trace), getPublicMessages(locale), normalizePublicLocale(locale));
   }
 
   // A sitemap failure must not put villa detail reads into backoff.

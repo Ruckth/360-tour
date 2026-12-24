@@ -5,7 +5,7 @@ import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { act, createElement, useState, type ReactNode } from "react";
+import { act, createElement, Fragment, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PackedLotEditor } from "@/components/checkout/PackedLotEditor";
@@ -20,11 +20,13 @@ import { PurchaseOrderPrintDialog } from "@/components/stock/PurchaseOrderPrintV
 import { OrderEditorSheet, RequestEditorSheet } from "@/components/stock/PurchasingEditorSheets";
 import { purchasingDetailHref, validatePurchasingSearch } from "@/components/stock/purchasing-location";
 import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
+import { useScanTarget } from "@/components/stock/scan/use-scan-target";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ServiceSuppliesEditor, useServiceSupplies } from "@/components/admin/ServiceSuppliesEditor";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockAdjustSheet } from "@/components/stock/StockBalanceSheets";
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
+import { CreateTransferSheet } from "@/components/stock/CreateTransferSheet";
 import { LotDetailPanel } from "@/components/stock/StockLotDetailPanel";
 import { StockExpansionView } from "@/components/stock/StockExpansionView";
 import {
@@ -46,6 +48,9 @@ import { StockSectionShell } from "@/components/stock/StockSectionNav";
 import { StockVariantPickerDialog } from "@/components/stock/StockVariantPicker";
 import type { StockLineDraft } from "@/components/stock/stock-types";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
@@ -77,14 +82,18 @@ const mockConvex = vi.hoisted(() => ({
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+/** What the Balances rows wait for besides their own list, answered with nothing to show. */
+const aboveBalances: Record<string, unknown> = { "commerce/stockCompare:branches": { branches: [] } };
 vi.mock("convex/react", () => ({
   useConvex: () => ({
     query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)),
   }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
-    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args),
+    args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args) ?? aboveBalances[getFunctionName(ref)],
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
-    mockConvex.queries(requests),
+    ({ ...mockConvex.queries(requests), ...(requests.expired && { expired: { canWriteOff: false, more: false, lots: [] } }) }),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
   useMutation: (ref: FunctionReference<"mutation">) => {
@@ -279,6 +288,8 @@ describe("Stock UI components and workflow regressions", () => {
     }
     const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
     await act(async () => root.render(createElement(Host)));
+    // The "New bin" name posts no stock: a person's Enter saves it.
+    expect(document.querySelector("form")!.hasAttribute("data-enter-submits")).toBe(true);
     const [, to] = document.querySelectorAll<HTMLButtonElement>('button[role="combobox"]');
     await chooseOption(to, "A");
     await act(async () => {
@@ -353,7 +364,10 @@ describe("Stock UI components and workflow regressions", () => {
     const section = document.querySelector('[aria-label="Movements from same source"]');
     expect(section?.previousElementSibling?.contains(button("Correct movement"))).toBe(true);
     await act(async () => button("Correct movement").click());
-    await act(async () => button("Use all reversible units").click());
+    // The full quantity is already filled in, and the last button says what posting does.
+    expect(document.querySelector<HTMLInputElement>("#corr-qty")!.value).toBe("24");
+    expect(document.querySelector('button[type="submit"]')?.textContent).toBe("Take out 24, go below zero");
+    expect(document.body.textContent).toContain("I counted the shelf. Post below zero and recount later.");
     await act(async () => {
       setInputValue(document.querySelector<HTMLInputElement>("#corr-physical-count")!, "0");
       setInputValue(document.querySelector<HTMLInputElement>("#corr-reason")!, "Wrong opening count");
@@ -408,6 +422,7 @@ describe("Stock UI components and workflow regressions", () => {
     mockConvex.query.mockImplementation((name) => {
       if (name === getFunctionName(api.commerce.stock.access)) return { read: true, canManageProducts: true, receiver, directReceipt: receiver };
       if (name === getFunctionName(api.commerce.stock.getProduct)) return { product, variants };
+      if (name === getFunctionName(api.commerce.stock.listCategories)) return [];
       if (name === getFunctionName(api.commerce.stock.selectedBalances)) {
         return [{
           variantId: "var_2", productName: product.name, label: "500 ml", sku: "OIL-500",
@@ -439,7 +454,7 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => button("Massage Oil")?.click());
     expect(document.querySelector('[aria-label="Status for 250 ml · OIL-250, row 1"]')).not.toBeNull();
     expect(document.querySelectorAll('button[aria-expanded="false"]')).not.toHaveLength(0);
-    expect(document.body.textContent).toContain("Archive saved variants to preserve their stock and purchase history.");
+    expect(document.body.textContent).toContain("Archive old variants to keep their history.");
     const name = document.querySelector<HTMLInputElement>("#prod-name");
     expect(name).not.toBeNull();
     await act(async () => { if (name) setInputValue(name, "Organic Massage Oil"); });
@@ -624,7 +639,7 @@ describe("Stock UI components and workflow regressions", () => {
 
   it("StockSectionShell leaves branch context to the header and exposes the active page and branch recovery", async () => {
     mockNav.segment = "purchasing";
-    await act(async () => root.render(createElement(StockSectionShell, null, "Active stock view")));
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, "Active stock view"))));
 
     const nav = document.querySelector('nav[aria-label="Stock pages"]');
     expect(nav).toBeTruthy();
@@ -633,6 +648,7 @@ describe("Stock UI components and workflow regressions", () => {
       "Balances",
       "Counts",
       "Activity",
+      "Valuation",
       "Products",
       "Purchasing",
       "Transfers & Lots",
@@ -642,9 +658,26 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).toContain("Active stock view");
 
     mockBranch.current = null;
-    await act(async () => root.render(createElement(StockSectionShell, null, "Should hide")));
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, "Should hide"))));
     expect(document.body.textContent).toContain("Select a working branch");
     expect(document.body.textContent).not.toContain("Should hide");
+  });
+
+  it("StockSectionShell takes a scan out of a quantity box on any Stock page, one with no scan target included", async () => {
+    mockNav.segment = "expansion";
+    await act(async () => root.render(wrap(createElement(StockSectionShell, null, createElement("input", { id: "shell-qty", inputMode: "numeric", defaultValue: "4" })))));
+    const box = document.getElementById("shell-qty") as HTMLInputElement;
+    await act(async () => box.focus());
+    let clock = 90_000;
+    for (const key of [..."8850000000024", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += 10) });
+      await act(async () => {
+        box.dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(box, box.value + key);
+      });
+    }
+    expect(box.value).toBe("4");
   });
 
   it("routes tracked item Count and Adjust to the branch-authorized lot item", async () => {
@@ -755,6 +788,7 @@ describe("Stock UI components and workflow regressions", () => {
             branchId: "branch_1" as Id<"branches">,
             branchName: "Koh Samui",
             item: baseItem,
+            direction: "remove",
             liveItem: baseItem,
             onClose,
             onSuccess,
@@ -776,10 +810,9 @@ describe("Stock UI components and workflow regressions", () => {
       document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(postOp).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Choose an adjustment reason.");
+    expect(document.body.textContent).toContain("Only 3 on hand.");
     await act(async () => reason.click());
     expect(hasDirtyUnsavedGuard()).toBe(true);
-    expect(document.body.textContent).toContain("Removing 10 exceeds On hand (3).");
     expect(qtyInput.value).toBe("10");
     expect(noteInput.value).toBe("Broken bottle");
 
@@ -808,6 +841,7 @@ describe("Stock UI components and workflow regressions", () => {
             branchId: "branch_1" as Id<"branches">,
             branchName: "Koh Samui",
             item: baseItem,
+            direction: "remove",
             liveItem: staleItem,
             onClose,
             onSuccess,
@@ -815,7 +849,7 @@ describe("Stock UI components and workflow regressions", () => {
         ),
       ),
     );
-    expect(document.body.textContent).toContain("Stock balance changed while editing");
+    expect(document.body.textContent).toContain("Stock changed just now");
     expect(qtyInput.value).toBe("2");
 
     await act(async () => {
@@ -833,7 +867,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(qtyInput.value).toBe("2");
 
     // Explicit review accepts revision 2 and submits with expectedRevision: 2
-    const reviewBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Review updated balance"));
+    const reviewBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Use the new balance"));
     await act(async () => reviewBtn!.click());
     await act(async () => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -897,64 +931,396 @@ describe("Stock UI components and workflow regressions", () => {
     expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/activity?returnTo=%2Fadmin%2Fstock%2Fbalances");
   });
 
-  it("fills the outstanding transfer quantities and points to a line that exceeds its live cap", async () => {
-    const transfer = { _id: "transfer1", state: "inTransit", createdAt: 1, otherBranch: "Samui", reference: "TR-1" };
-    const lines = [
-      { _id: "robe", productName: "Robe", label: "Blue", quantity: 7, received: 3, lots: [] },
-      { _id: "soap", productName: "Soap", label: "Small", quantity: 2, received: 0, lots: [] },
-      { _id: "bag", productName: "Bag", label: "Red", quantity: 1, received: 1, lots: [] },
-    ];
-    mockConvex.query.mockImplementation(name => {
-      if (name === "commerce/stock:access") return { read: true, receiver: true };
-      if (name === "commerce/stockExpansion:transferDetail") return { transfer, lines, permissions: { receive: true } };
-    });
-    mockConvex.paginated.mockImplementation(name => ({
-      results: name === "commerce/stockExpansion:listTransfers" ? [transfer] : [],
-      status: "Exhausted", loadMore: vi.fn(),
-    }));
-    const click = async (label: string) => {
-      const button = [...document.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
-      expect(button).toBeDefined();
-      await act(async () => button!.click());
+  describe("receiving a transfer", () => {
+    const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
+    const click = async (label: string, scope?: ParentNode) => {
+      expect(button(label, scope), label).toBeDefined();
+      await act(async () => button(label, scope)!.click());
     };
-    const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer);
-    mockNav.searchParams = new URLSearchParams("direction=destination&status=inTransit");
-    await act(async () => root.render(wrap(createElement(StockExpansionView))));
-    await click("Open");
-    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/expansion?direction=destination&status=inTransit&transferId=transfer1", { scroll: false });
-    mockNav.searchParams.set("transferId", "transfer1");
-    await act(async () => root.render(wrap(createElement(StockExpansionView))));
-    await click("Fill all remaining");
-    const robe = document.querySelector<HTMLInputElement>("#tr-recv-robe")!;
-    expect(robe.value).toBe("4");
-    expect(document.querySelector<HTMLInputElement>("#tr-recv-soap")?.value).toBe("2");
-    expect(document.querySelector("#tr-recv-bag")).toBeNull();
-    expect(receive).not.toHaveBeenCalled();
-    await act(async () => setInputValue(robe, "5"));
-    await click("Post transfer receipt");
-    expect(robe.getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(robe.getAttribute("aria-describedby")!)?.textContent).toContain("Robe Blue");
-    expect(document.activeElement).toBe(robe);
-    expect(receive).not.toHaveBeenCalled();
-    await click("Fill all remaining");
-    lines[0].received = lines[0].quantity;
-    await act(async () => root.render(wrap(createElement(StockExpansionView))));
-    await click("Post transfer receipt");
-    expect(document.activeElement).toBe(robe);
-    expect(document.getElementById(robe.getAttribute("aria-describedby")!)?.textContent).toContain("Already fully received");
-    expect(receive).not.toHaveBeenCalled();
-    await click("Fill all remaining");
-    expect(document.querySelector("#tr-recv-robe")).toBeNull();
-    receive.mockRejectedValueOnce(new Error("Connection interrupted"));
-    await click("Post transfer receipt");
-    transfer.state = "received";
-    lines[1].received = lines[1].quantity;
-    await act(async () => root.render(wrap(createElement(StockExpansionView))));
-    await click("Verify posted receipt");
-    expect(receive.mock.calls[0][0].requestId).toBe(receive.mock.calls[1][0].requestId);
-    expect(receive).toHaveBeenCalledWith(expect.objectContaining({ lines: [
-      { lineId: "soap", quantity: 2, allocations: undefined },
-    ] }));
+    const confirmWith = (label: string) => click(label, document.querySelector('[role="alertdialog"]')!);
+    const show = () => act(async () => root.render(wrap(createElement(StockExpansionView))));
+    function incoming(permissions: object, roles: object) {
+      const transfer = { _id: "transfer1", state: "inTransit", createdAt: 1, otherBranch: "Samui", reference: "TR-1" };
+      const lines = [
+        { _id: "robe", productName: "Robe", label: "Blue", quantity: 7, received: 3, lots: [] },
+        { _id: "soap", productName: "Soap", label: "Small", quantity: 2, received: 0, lots: [] },
+        { _id: "bag", productName: "Bag", label: "Red", quantity: 1, received: 1, lots: [] },
+      ];
+      mockConvex.query.mockImplementation(name => {
+        if (name === "commerce/stock:access") return { read: true, ...roles };
+        if (name === "commerce/stockExpansion:transferDetail") return { transfer, lines, origin: "Samui", destination: "Phuket", permissions };
+      });
+      mockConvex.paginated.mockImplementation(name => ({
+        results: name === "commerce/stockExpansion:listTransfers" ? [transfer] : [], status: "Exhausted", loadMore: vi.fn(),
+      }));
+      return { transfer, lines };
+    }
+    const robe = () => document.querySelector<HTMLInputElement>("#tr-recv-robe")!;
+
+    it("starts every box at what is still on the way, points at a wrong one, and checks a receipt whose answer was lost with the same key", async () => {
+      const { transfer, lines } = incoming({ receive: true }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer);
+      mockNav.searchParams = new URLSearchParams("direction=destination&status=inTransit");
+      await show();
+      await click("Receive");
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/expansion?direction=destination&status=inTransit&transferId=transfer1", { scroll: false });
+      mockNav.searchParams.set("transferId", "transfer1");
+      await show();
+      expect(robe().value).toBe("4");
+      expect(document.querySelector<HTMLInputElement>("#tr-recv-soap")?.value).toBe("2");
+      expect(document.querySelector("#tr-recv-bag")).toBeNull();
+      expect(button("Receive all 6")).toBeDefined();
+
+      await act(async () => setInputValue(robe(), "5"));
+      const submit = document.querySelector<HTMLButtonElement>('button[form="transfer-receipt"]')!;
+      const send = () => act(async () => { document.querySelector("#transfer-receipt")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      expect(submit.textContent).toBe("Receive");
+      await send();
+      expect(robe().getAttribute("aria-invalid")).toBe("true");
+      expect(document.getElementById(robe().getAttribute("aria-describedby")!)?.textContent).toContain("Robe Blue");
+      expect(document.activeElement).toBe(robe());
+      // Someone else received the rest of the robes meanwhile.
+      lines[0].received = lines[0].quantity;
+      await show();
+      await send();
+      expect(document.getElementById(robe().getAttribute("aria-describedby")!)?.textContent).toContain("Already fully received");
+      expect(receive).not.toHaveBeenCalled();
+      await act(async () => setInputValue(robe(), ""));
+      expect(robe()).toBeNull();
+
+      receive.mockRejectedValueOnce(new Error("Connection interrupted"));
+      await click("Receive all 2");
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("Samui → Phuket");
+      expect(receive).not.toHaveBeenCalled();
+      await confirmWith("Receive 2");
+      transfer.state = "received";
+      lines[1].received = lines[1].quantity;
+      await show();
+      await click("Verify posted receipt");
+      expect(receive.mock.calls).toHaveLength(2);
+      expect(receive.mock.calls[0]).toEqual(receive.mock.calls[1]);
+      expect(receive.mock.calls[0][0]).toMatchObject({ transferId: "transfer1", lines: [{ lineId: "soap", quantity: 2, allocations: undefined }] });
+      // Nothing is left to do: the sheet closes.
+      expect(mockNav.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?direction=destination&status=inTransit", { scroll: false, ignoreBlocker: true });
+    });
+
+    it("warns before a changed receipt goes out on top of one whose answer was lost", async () => {
+      incoming({ receive: true }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer)
+        .mockRejectedValueOnce(new Error("Lost response"))
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { data: { code: "TRANSFER_QUANTITY_EXCEEDED", message: "Not that many on the way." } }))
+        .mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      expect(document.body.textContent).not.toContain("may have posted");
+      await confirmWith("Receive 3");
+      expect(document.body.textContent).toContain("it won't post twice");
+
+      await act(async () => setInputValue(robe(), "2"));
+      expect(document.body.textContent).toContain("Check the last movements before posting again.");
+      await click("Receive 4, leave 2 open");
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("it may have posted");
+      expect(receive).toHaveBeenCalledTimes(1);
+      await confirmWith("Receive 4");
+      expect(receive.mock.calls[1][0].requestId).not.toBe(receive.mock.calls[0][0].requestId);
+      // The changed one was refused, which says nothing about the first.
+      expect(document.body.textContent).toContain("Not that many on the way.");
+      expect(document.body.textContent).toContain("it may have posted");
+      await click("Receive 4, leave 2 open");
+      await confirmWith("Receive 4");
+      expect(document.body.textContent).not.toContain("may have posted");
+    });
+
+    it("keeps an unanswered receipt when its resend is turned away before the server looks for it", async () => {
+      incoming({ receive: true }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer)
+        .mockRejectedValueOnce(new Error("Lost response"))
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { data: { code: "MAINTENANCE", message: "Back in a minute." } }))
+        .mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await click("Receive 3, leave 3 open");
+      expect(document.body.textContent).toContain("Back in a minute.");
+      expect(document.body.textContent).toContain("it won't post twice");
+      await click("Receive 3, leave 3 open");
+      expect(receive).toHaveBeenCalledTimes(3);
+      expect(new Set(receive.mock.calls.map(([call]) => call.requestId)).size).toBe(1);
+    });
+
+    /** Robe 1 and soap 2 go out as "Receive 3", and nothing comes back. */
+    async function loseReceiptOfThree(permissions: object, ...answers: Error[]) {
+      const data = incoming({ receive: true, ...permissions }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer).mockRejectedValueOnce(new Error("Lost response"));
+      for (const answer of answers) receive.mockRejectedValueOnce(answer);
+      receive.mockResolvedValue("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "1"));
+      return { ...data, receive };
+    }
+
+    it("sends a receipt again under its own key after another one went out in between", async () => {
+      const { receive } = await loseReceiptOfThree({}, new Error("Lost response"));
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      expect(document.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Could not receive");
+      await act(async () => setInputValue(robe(), "2"));
+      await click("Receive 4, leave 2 open");
+      await confirmWith("Receive 4");
+      expect(document.body.textContent).toContain("More than one try may have gone through.");
+      await act(async () => setInputValue(robe(), "1"));
+      await click("Receive 3, leave 3 open");
+      // The one in between may be in, so this one could add to it.
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("More than one try may have gone through.");
+      expect(receive).toHaveBeenCalledTimes(2);
+      await confirmWith("Receive 3");
+      const keys = receive.mock.calls.map(([call]) => call.requestId);
+      expect(keys).toHaveLength(3);
+      expect(keys[2]).toBe(keys[0]);
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+
+    it("asks before leaving while an untouched receipt is still posting", async () => {
+      incoming({ receive: true }, { receiver: true });
+      let answer!: (value: string) => void;
+      getMutationSpy(api.commerce.stockExpansion.receiveTransfer).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      expect(hasDirtyUnsavedGuard()).toBe(false);
+      await click("Receive all 6");
+      await confirmWith("Receive 6");
+      expect(hasDirtyUnsavedGuard()).toBe(true);
+      await act(async () => answer("event"));
+      expect(hasDirtyUnsavedGuard()).toBe(false);
+    });
+
+    it("doesn't say a receipt the database turned away may have posted", async () => {
+      const { receive } = await loseReceiptOfThree({});
+      receive.mockReset();
+      receive.mockRejectedValueOnce(new Error("OptimisticConcurrencyControlFailure")).mockResolvedValue("event");
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await act(async () => setInputValue(robe(), "2"));
+      expect(document.body.textContent).not.toContain("may have posted");
+    });
+
+    it("checks the receipt that was lost, not what the boxes say now, once the transfer is closed", async () => {
+      const { receive, transfer } = await loseReceiptOfThree({});
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await act(async () => setInputValue(robe(), "2"));
+      transfer.state = "received";
+      await show();
+      await click("Verify posted receipt");
+      expect(receive.mock.calls[1]).toEqual(receive.mock.calls[0]);
+    });
+
+    it("keeps the warning up while a lead closes the rest short", async () => {
+      await loseReceiptOfThree({ closeShort: true });
+      await act(async () => document.querySelector<HTMLInputElement>('input[name="transfer-missing"][value="open"]')!.click());
+      await click("Receive 3, leave 3 open");
+      await confirmWith("Receive 3");
+      await click("Close short");
+      expect(document.body.textContent).toContain("Check the last movements before posting again.");
+      expect(document.body.textContent).not.toContain("Tap again");
+    });
+
+    it("asks a lead what happened to missing units, then receives and closes the rest in one post", async () => {
+      incoming({ receive: true, closeShort: true }, { receiver: true, lead: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer);
+      const short = getMutationSpy(api.commerce.stockExpansion.receiveTransferShort).mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({});
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      expect(document.querySelector('input[name="transfer-missing"]')).toBeNull();
+      await act(async () => setInputValue(robe(), "2"));
+      expect(document.body.textContent).toContain("What happened to the 2 missing units?");
+      expect(document.querySelector('input[name="transfer-missing"]:checked')).toBeNull();
+      await click("Receive 4");
+      expect(document.body.textContent).toContain("Choose what happened to the missing units.");
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+
+      const pick = (value: string) => act(async () => document.querySelector<HTMLInputElement>(`input[name="transfer-missing"][value="${value}"]`)!.click());
+      await pick("open");
+      expect(button("Receive 4, leave 2 open")).toBeDefined();
+      await pick("lost");
+      await click("Receive 4, close 2 short");
+      await confirmWith("Receive 4, close 2 short");
+      expect(receive).not.toHaveBeenCalled();
+      // The answer was lost: the same details go again with the same key, and without asking twice.
+      await click("Receive 4, close 2 short");
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(short.mock.calls).toHaveLength(2);
+      expect(short.mock.calls[0]).toEqual(short.mock.calls[1]);
+      expect(short.mock.calls[0][0]).toMatchObject({
+        reason: "Lost in transit", short: [{ lineId: "robe", quantity: 2 }],
+        lines: [{ lineId: "robe", quantity: 2 }, { lineId: "soap", quantity: 2 }],
+      });
+    });
+
+    it("closes everything short through the shortage alone when nothing arrived", async () => {
+      incoming({ receive: true, closeShort: true }, { receiver: true, lead: true });
+      const close = getMutationSpy(api.commerce.stockExpansion.closeTransferShort).mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "0"));
+      await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#tr-recv-soap")!, "0"));
+      await act(async () => document.querySelector<HTMLInputElement>('input[name="transfer-missing"][value="open"]')!.click());
+      await click("Receive 0, leave 6 open");
+      expect(document.body.textContent).toContain("Enter at least one received quantity.");
+      await act(async () => document.querySelector<HTMLInputElement>('input[name="transfer-missing"][value="sentShort"]')!.click());
+      await click("Receive 0, close 6 short");
+      await confirmWith("Receive 0, close 6 short");
+      expect(close).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        reason: "Sent short", reviewed: [{ lineId: "robe", quantity: 4 }, { lineId: "soap", quantity: 2 }],
+      }));
+    });
+
+    it("lets a receiver who does not lead only leave the rest open", async () => {
+      incoming({ receive: true, closeShort: false }, { receiver: true });
+      const receive = getMutationSpy(api.commerce.stockExpansion.receiveTransfer).mockResolvedValueOnce("event");
+      mockNav.searchParams = new URLSearchParams("transferId=transfer1");
+      await show();
+      await act(async () => setInputValue(robe(), "3"));
+      expect(document.querySelector('input[name="transfer-missing"]')).toBeNull();
+      expect(document.body.textContent).toContain("1 unit stays open. A stock lead can close it.");
+      await click("Receive 5, leave 1 open");
+      await confirmWith("Receive 5");
+      expect(receive).toHaveBeenCalledOnce();
+      expect(getMutationSpy(api.commerce.stockExpansion.receiveTransferShort)).not.toHaveBeenCalled();
+    });
+
+    it("opens on Incoming for someone who receives while a transfer is on its way, and Outgoing stays a choice", async () => {
+      const { transfer } = incoming({ receive: true }, { receiver: true });
+      await show();
+      expect([...document.querySelectorAll('[role="tab"][aria-selected="true"]')].map(tab => tab.textContent)).toContain("Incoming");
+      expect(button("Receive")).toBeDefined();
+      expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:listTransfers", { branchId: "branch_1", direction: "destination", state: "inTransit" });
+      const outgoing = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === "Outgoing")!;
+      await act(async () => outgoing.click());
+      expect(mockNav.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?direction=origin", { scroll: false });
+      expect(transfer.state).toBe("inTransit");
+    });
+
+    it("stays on Outgoing for someone who can't receive, and when nothing is on its way", async () => {
+      incoming({}, { requester: true, buyer: true });
+      await show();
+      expect(mockConvex.paginated).not.toHaveBeenCalledWith("commerce/stockExpansion:listTransfers", expect.objectContaining({ direction: "destination" }));
+      incoming({}, { receiver: true });
+      mockConvex.paginated.mockImplementation(() => ({ results: [], status: "Exhausted", loadMore: vi.fn() }));
+      await act(async () => root.render(null));
+      await show();
+      expect([...document.querySelectorAll('[role="tab"][aria-selected="true"]')].map(tab => tab.textContent)).toContain("Outgoing");
+    });
+  });
+
+  describe("creating a transfer", () => {
+    const originId = "branch_1" as Id<"branches">;
+    const phuket = "branch_2" as Id<"branches">;
+    const soap: StockLineDraft = { variantId: "soap" as Id<"productVariants">, productName: "Soap", variantLabel: "Small", sku: "S", onHand: 30, quantityText: "24" };
+    const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
+    const dialog = () => document.querySelector('[role="alertdialog"]');
+    async function open(roles: object) {
+      localStorage.clear();
+      mockConvex.query.mockImplementation(name => name === "commerce/stock:access" ? { read: true, requester: true, ...roles } : undefined);
+      const onCreated = vi.fn();
+      await act(async () => root.render(wrap(createElement(CreateTransferSheet, {
+        originId, originName: "Koh Samui", destinations: [{ id: phuket, name: "Phuket" }], initialLines: [soap], onClose: vi.fn(), onCreated,
+      }))));
+      return onCreated;
+    }
+
+    it("creates and sends after one question, and keeps one draft when the send is refused", async () => {
+      const onCreated = await open({ buyer: true });
+      const create = getMutationSpy(api.commerce.stockExpansion.createTransfer).mockResolvedValue("transfer1");
+      const edit = getMutationSpy(api.commerce.stockExpansion.editTransfer).mockResolvedValue("transfer1");
+      const send = getMutationSpy(api.commerce.stockExpansion.sendTransfer)
+        .mockRejectedValueOnce(Object.assign(new Error("refused"), { data: { code: "INSUFFICIENT_STOCK", message: "S has 20 dispatchable units." } })).mockResolvedValue("transfer1");
+      await act(async () => button("Create & send")!.click());
+      expect(dialog()?.textContent).toContain("Send 24 units to Phuket?");
+      expect(dialog()?.textContent).toContain("Koh Samui → Phuket · 1 item · 24 units. Stock leaves Koh Samui now.");
+      expect(create).not.toHaveBeenCalled();
+      await act(async () => button("Send 24 units", dialog()!)!.click());
+      expect(document.body.textContent).toContain("Draft saved, not sent. S has 20 dispatchable units.");
+      expect(onCreated).not.toHaveBeenCalled();
+
+      await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#transfer-line-qty-soap")!, "20"));
+      await act(async () => button("Create & send")!.click());
+      await act(async () => button("Send 20 units", dialog()!)!.click());
+      expect(create).toHaveBeenCalledOnce();
+      expect(edit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ transferId: "transfer1", revision: 0, lines: [{ variantId: "soap", quantity: 20 }] }));
+      expect(send.mock.calls.map(([args]) => args)).toEqual([{ transferId: "transfer1", revision: 0 }, { transferId: "transfer1", revision: 1 }]);
+      expect(onCreated).toHaveBeenCalledExactlyOnceWith("transfer1", { units: 20, branch: "Phuket" });
+      expect(localStorage.getItem("stock-transfer-to:branch_1")).toBe("branch_2");
+    });
+
+    it("sends the create again with its key when its answer was lost", async () => {
+      await open({ buyer: true });
+      const create = getMutationSpy(api.commerce.stockExpansion.createTransfer).mockRejectedValueOnce(new Error("Lost response")).mockResolvedValue("transfer1");
+      getMutationSpy(api.commerce.stockExpansion.sendTransfer).mockResolvedValue("transfer1");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await act(async () => button("Create & send")!.click());
+        await act(async () => button("Send 24 units", dialog()!)!.click());
+      }
+      expect(create.mock.calls).toHaveLength(2);
+      expect(create.mock.calls[0]).toEqual(create.mock.calls[1]);
+    });
+
+    it("doesn't say a transfer stayed when the answer to the send was lost, and sends that one again", async () => {
+      const onCreated = await open({ buyer: true });
+      const create = getMutationSpy(api.commerce.stockExpansion.createTransfer).mockResolvedValue("transfer1");
+      const send = getMutationSpy(api.commerce.stockExpansion.sendTransfer).mockRejectedValueOnce(new Error("Lost response")).mockResolvedValue("transfer1");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await act(async () => button("Create & send")!.click());
+        await act(async () => button("Send 24 units", dialog()!)!.click());
+        if (!attempt) {
+          expect(document.body.textContent).toContain("Couldn't confirm the transfer was sent.");
+          expect(document.body.textContent).not.toContain("not sent");
+        }
+      }
+      expect(create).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+      expect(onCreated).toHaveBeenCalledOnce();
+    });
+
+    it("saves a draft without sending, and makes only a draft for someone who can't send", async () => {
+      const send = getMutationSpy(api.commerce.stockExpansion.sendTransfer);
+      getMutationSpy(api.commerce.stockExpansion.createTransfer).mockResolvedValue("transfer1");
+      let onCreated = await open({ buyer: true });
+      await act(async () => button("Save draft")!.click());
+      expect(onCreated).toHaveBeenCalledExactlyOnceWith("transfer1", undefined);
+      await act(async () => root.render(null));
+      onCreated = await open({ buyer: false });
+      expect(button("Create & send")).toBeUndefined();
+      expect(document.body.textContent).toContain("A buyer sends it.");
+      await act(async () => button("Create transfer draft")!.click());
+      expect(dialog()).toBeNull();
+      expect(onCreated).toHaveBeenCalledExactlyOnceWith("transfer1", undefined);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("opens with the item a link names, once", async () => {
+      localStorage.clear();
+      mockBranch.extraBranches = [{ id: phuket, key: "phuket", name: "Phuket", slug: "phuket", state: "active" }];
+      const row = {
+        variantId: "soap", productId: "p", productName: "Soap", label: "Small", sku: "S", status: "active", price: 1, onHand: 30, onOrder: 0,
+        revision: 1, needsRecount: false, lotTracked: false, hasBalance: true,
+      };
+      mockConvex.query.mockImplementation(name => name === "commerce/stock:access" ? { read: true, requester: true }
+        : name === "commerce/stock:selectedBalances" ? [row] : undefined);
+      mockNav.searchParams = new URLSearchParams("view=transfers&newTransferVariantId=soap");
+      await act(async () => root.render(wrap(createElement(StockExpansionView))));
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/expansion?view=transfers", { scroll: false, onlyWhileOn: "/admin/stock/expansion" });
+      expect(document.querySelector<HTMLInputElement>("#transfer-line-qty-soap")?.value).toBe("1");
+      mockNav.searchParams = new URLSearchParams("view=transfers");
+      await act(async () => root.render(wrap(createElement(StockExpansionView))));
+      await act(async () => button("Cancel")!.click());
+      expect(document.querySelector("#transfer-note")).toBeNull();
+    });
   });
 
   it("replays a recorded shortage with the same request key after a dropped response", async () => {
@@ -1030,7 +1396,121 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.querySelector<HTMLInputElement>("#transfer-note")?.value).toBe("");
   });
 
-  it("previews signed lot count changes and clears the count before switching to removal", async () => {
+  // Adding to a lot checks no revision: only the request's key keeps a lost answer from adding the units twice.
+  it("keeps the key of an unanswered add to a lot through a scan into its quantity", async () => {
+    const branchId = mockBranch.current!.id;
+    mockConvex.query.mockImplementation(name => {
+      if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, onHand: 23, held: 0, expired: 0, sellable: 23, lots: [] };
+      if (name === "commerce/stockExpansion:readLotCountSession") return null;
+    });
+    const post = getMutationSpy(api.commerce.stockExpansion.adjustLot).mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue("op_1");
+    const variant = {
+      variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+      label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 23, onOrder: 0,
+      revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+    };
+    function Scanning() {
+      const scan = useScanTarget({});
+      return createElement(Fragment, null, scan.marker, createElement(LotDetailPanel, { branchId, variant, onSuccess: vi.fn() }));
+    }
+    await act(async () => root.render(wrap(createElement(Scanning))));
+    await act(async () => document.querySelector("summary")!.click());
+    const field = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
+    await act(async () => setInputValue(field("lot-qty"), "3"));
+    await act(async () => setInputValue(field("lot-reason"), "Found on the shelf"));
+    await act(async () => setInputValue(field("lot-code"), "L-9"));
+    await act(async () => field("lot-exp").click());
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="gridcell"] button')].find(day => !day.disabled)!.click());
+    const save = () => act(async () => [...document.querySelectorAll("button")].find(item => item.textContent === "Save lot adjustment")!.click());
+    await save();
+    expect(post).toHaveBeenCalledTimes(1);
+
+    let clock = 40_000;
+    await act(async () => field("lot-qty").focus());
+    for (const key of [..."8850000000017", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += 10) });
+      await act(async () => {
+        field("lot-qty").dispatchEvent(event);
+        if (!event.defaultPrevented && key.length === 1) setInputValue(field("lot-qty"), field("lot-qty").value + key);
+      });
+    }
+    expect(field("lot-qty").value).toBe("3");
+    await save();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][0]).toEqual(post.mock.calls[0][0]);
+  });
+
+  // A lot's boxes are on the page itself, one tap from posting, and a scanner can stop in the middle of a code.
+  describe("a scan that stopped, into a lot quantity box", () => {
+    const code = "8850000000017";
+    let known = true;
+    let clock = 40_000;
+    const field = () => document.querySelector<HTMLInputElement>("#lot-qty")!;
+    const note = () => document.querySelector('[data-testid="sheet-scan-note"]');
+    const press = (key: string, gap: number) => act(async () => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: (clock += gap) });
+      field().dispatchEvent(event);
+      if (!event.defaultPrevented && key.length === 1) setInputValue(field(), field().value + key);
+    });
+    async function stalled(before: number, stall: number) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => field().focus());
+      for (const key of code.slice(0, before)) await press(key, 10);
+      await act(async () => { vi.advanceTimersByTime(stall); });
+      clock += stall;
+      for (const key of [...code.slice(before), "Enter"]) await press(key, 10);
+      for (let turn = 0; turn < 3; turn += 1) {
+        for (let i = 0; i < 6; i += 1) await act(async () => {});
+        await act(async () => { vi.advanceTimersByTime(2000); });
+      }
+      vi.useRealTimers();
+    }
+    async function open(mode: "add" | "count") {
+      mockConvex.query.mockImplementation((name, args) => {
+        if (name === "commerce/stockScan:find") return known && (args as { code: string }).code === code ? [{}] : [];
+        if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, onHand: 10, held: 0, expired: 0, sellable: 10, lots: [] };
+        if (name === "commerce/stockExpansion:readLotCountSession") return null;
+      });
+      const variant = {
+        variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+        label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 10, onOrder: 0,
+        revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+      };
+      function Page() {
+        const scan = useScanTarget({});
+        return createElement(Fragment, null, scan.marker, createElement(LotDetailPanel, { branchId: mockBranch.current!.id, variant, onSuccess: vi.fn() }));
+      }
+      await act(async () => root.render(wrap(createElement(Page))));
+      await act(async () => document.querySelector("summary")!.click());
+      await act(async () => document.querySelector<HTMLInputElement>(`input[value="${mode}"]`)!.click());
+      await act(async () => setInputValue(field(), "3"));
+    }
+
+    it.each(["count", "add"] as const)("leaves the %s box as it was", async (mode) => {
+      known = true;
+      await open(mode);
+      for (const [before, stall] of [[1, 500], [1, 1200], [5, 1200], [1, 4000]] as const) {
+        await stalled(before, stall);
+        expect(field().value, `${before} digits, ${stall} ms`).toBe("3");
+        // A page, not a window: nothing to close.
+        expect(note()).toBeNull();
+      }
+    });
+
+    it("names the box when no item matches, and clears it on a tap", async () => {
+      known = false;
+      await open("count");
+      await stalled(1, 1200);
+      expect(field().value).toBe("38");
+      expect(note()!.textContent).toContain("it now says 38.");
+      await act(async () => note()!.querySelector("button")!.click());
+      expect(field().value).toBe("3");
+    });
+  });
+
+  it("previews signed lot count changes and clears the count before switching to adding", async () => {
     const branchId = mockBranch.current!.id;
     const lot = { lotId: "track-10", code: "Batch", onHand: 10, available: 10, reserved: 0, revision: 1, expired: false, expiresAt: Date.now() + 60_000 };
     mockConvex.query.mockImplementation(name => {
@@ -1055,9 +1535,64 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).toContain("Reviewed on hand 10 · Counted 7 · Adjustment -3");
     await act(async () => setInputValue(count, "10"));
     expect(document.body.textContent).toContain("Reviewed on hand 10 · Counted 10 · Adjustment 0");
-    await act(async () => document.querySelector<HTMLInputElement>('input[value="remove"]')!.click());
+    expect(document.querySelector('input[value="remove"]')).toBeNull();
+    await act(async () => document.querySelector<HTMLInputElement>('input[value="add"]')!.click());
     expect(document.querySelector<HTMLInputElement>("#lot-qty")?.value).toBe("");
     expect(document.body.textContent).not.toContain("Reviewed on hand 10");
+  });
+
+  it("writes off units of one lot with a reason nobody picked for them, once, and hands the page what to undo", async () => {
+    const branchId = mockBranch.current!.id;
+    // Expired: nothing is sellable, and 6 of the 10 are free to write off.
+    const lot = { lotId: "track-10", code: "Batch", onHand: 10, available: 0, reserved: 3, assigned: 1, revision: 4, expired: true, expiresAt: 1 };
+    const access = { tracking: true, canAdjust: true, onHand: 10, held: 3, assigned: 1, expired: 6, sellable: 0, lots: [lot] };
+    mockConvex.query.mockImplementation(name => name === "commerce/stockExpansion:lotBalances" ? access : name === "commerce/stockExpansion:readLotCountSession" ? null : undefined);
+    const post = getMutationSpy(api.commerce.stockLots.writeOffLotUnits)
+      .mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({ operationId: "op1", movementId: "m1" });
+    const variant = {
+      variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+      label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 10, onOrder: 0,
+      revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+    };
+    const onSuccess = vi.fn();
+    const show = () => act(async () => root.render(wrap(createElement(LotDetailPanel, { branchId, variant, onSuccess }))));
+    const button = (text: string) => [...document.querySelectorAll("button")].find(item => item.textContent?.trim() === text)!;
+    await show();
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Write off lot Batch"]')!.click());
+    expect(document.body.textContent).toContain("6 free units");
+    expect(document.querySelector('input[name="lot-off-reason"]:checked')).toBeNull();
+    await act(async () => button("Write off 1 unit").click());
+    expect(document.body.textContent).toContain("Choose a reason.");
+    expect(post).not.toHaveBeenCalled();
+    await act(async () => document.querySelector<HTMLInputElement>('input[name="lot-off-reason"][value="damaged"]')!.click());
+    await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#lot-off-qty")!, "7"));
+    await act(async () => button("Write off").click());
+    expect(document.body.textContent).toContain("Enter a whole quantity between 1 and 6.");
+
+    // The lot moves: the sheet asks for another look before it posts.
+    Object.assign(lot, { onHand: 9, revision: 5 });
+    access.lots = [{ ...lot }];
+    await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#lot-off-qty")!, "2"));
+    await show();
+    expect(button("Write off 2 units").disabled).toBe(true);
+    await act(async () => button("Reload and check again").click());
+
+    await act(async () => button("Write off 2 units").click());
+    // It did post: the lot moved because of it, and the retry only collects the answer.
+    access.lots = [{ ...lot, onHand: 7, revision: 6 }];
+    await show();
+    await act(async () => button("Write off 2 units").click());
+    expect(post.mock.calls).toHaveLength(2);
+    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+    expect(post.mock.calls[0][0]).toMatchObject({ branchId, lotId: "track-10", expectedRevision: 5, quantity: 2, reasonCode: "damaged" });
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith("2 units of Batch written off", expect.objectContaining({ operationId: "op1", movementId: "m1" }));
+
+    // Someone who doesn't lead sees who counts instead of a form.
+    access.canAdjust = false;
+    await show();
+    expect(document.querySelector('[aria-label="Write off lot Batch"]')).toBeNull();
+    expect(document.querySelector("#lot-qty")).toBeNull();
+    expect(document.body.textContent).toContain("A stock lead counts and adjusts lots.");
   });
 
   it("opens the lot correction and the lot history from the lot table, and reports a saved correction", async () => {
@@ -1261,6 +1796,46 @@ describe("Stock UI components and workflow regressions", () => {
       .toContain("Par 15 − on hand 6 − on order 2");
   });
 
+  describe("a purchase request link opened without Requester access", () => {
+    const spaOil = {
+      variantId: "var_1", productId: "prod_1", productName: "Spa Oil", label: "250 ml", sku: "OIL-250", status: "active", price: 15000,
+      onHand: 6, onOrder: 2, reorderPoint: 12, reorderPointRevision: 3, revision: 3, needsRecount: false, lotTracked: false, hasBalance: true,
+    };
+    const openLink = async (roles: { buyer: boolean; directOrder: boolean }) => {
+      mockNav.segment = "purchasing";
+      mockNav.searchParams = new URLSearchParams("tab=requests&new=1&variants=var_1");
+      mockConvex.query.mockImplementation((name) => {
+        if (name === getFunctionName(api.commerce.stock.access)) {
+          return { read: true, requester: false, approver: false, receiver: false, lead: true, directReceipt: false, branchName: "Koh Samui", policy: { separateReceiving: false, directOrderLimit: null }, ...roles };
+        }
+        if (name === getFunctionName(api.commerce.stock.selectedBalances)) return [spaOil];
+        return undefined;
+      });
+      await act(async () => root.render(wrap(createElement(StockPurchasingHubView))));
+    };
+
+    it("opens a new purchase order for the same items when the buyer may order directly", async () => {
+      await openLink({ buyer: true, directOrder: true });
+      // On the Orders tab, in the same write that drops the one-shot flags.
+      expect(mockNav.replace).toHaveBeenCalledTimes(1);
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=orders", { onlyWhileOn: "/admin/stock/purchasing" });
+      expect(document.body.textContent).toContain("Create purchase order · Koh Samui");
+      expect(document.body.textContent).toContain("Spa Oil");
+      expect(document.body.textContent).not.toContain("Request stock · Koh Samui");
+      expect(document.body.textContent).not.toContain("needs Requester access");
+    });
+
+    it("says what to do instead of failing when they can't order either", async () => {
+      await openLink({ buyer: true, directOrder: false });
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=requests", { onlyWhileOn: "/admin/stock/purchasing" });
+      expect(document.body.textContent).not.toContain("Create purchase order · Koh Samui");
+      expect(document.body.textContent).not.toContain("Request stock · Koh Samui");
+      expect(document.body.textContent).toContain(
+        "Starting a purchase request at Koh Samui needs Requester access. Ask the owner to add it, or pass the list to someone who has it.",
+      );
+    });
+  });
+
   it("shows the requester note and branch stock context while reviewing an approval", async () => {
     mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.request) ? {
       request: {
@@ -1306,7 +1881,6 @@ describe("Stock UI components and workflow regressions", () => {
     expect(textarea?.value).toBe(note);
     expect(textarea?.maxLength).toBe(2_000);
     expect(document.getElementById("pr-note-count")?.textContent).toContain(`${note.length} / 2000`);
-    await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(submit).not.toHaveBeenCalled();
     expect(document.getElementById("pr-need-by")?.getAttribute("aria-invalid")).toBe("true");
@@ -1355,7 +1929,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(submitRequest).toHaveBeenCalledTimes(1);
     const firstSubmitKey = submitRequest.mock.calls[0][0].operationKey;
     expect(document.body.textContent).toContain("Draft PR-0001 saved");
-    expect(document.body.textContent).toContain("Retry submit for approval");
+    expect(document.querySelector("form button[type=submit]")?.textContent).toBe("Submit request");
     expect(onSaved).not.toHaveBeenCalled();
 
     // Retry submit without editing: does NOT call saveRequest again and reuses exact submit operationKey
@@ -1370,7 +1944,7 @@ describe("Stock UI components and workflow regressions", () => {
       expectedRevision: 1,
       operationKey: firstSubmitKey,
     });
-    expect(onSaved).toHaveBeenCalledWith("req_1");
+    expect(onSaved).toHaveBeenCalledWith("req_1", { submitted: true }, ["var_1"]);
   });
 
   it("distinguishes loading from an empty order picker and preserves the receipt draft across pages", async () => {
@@ -1565,7 +2139,7 @@ describe("Stock UI components and workflow regressions", () => {
         lines: [expect.objectContaining({ orderLineId: "pol_1", accepted: 3, holdId: "hold_7" })],
       }),
     );
-    expect(onPosted).toHaveBeenCalledWith("rec_1");
+    expect(onPosted).toHaveBeenCalledWith("rec_1", { quantity: "3 units" });
 
     // Direct mode: proactive open PO warning + undercount + OCC retry preserves exact operationKey
     const occError = new Error("OptimisticConcurrencyControlFailure: documents read from or written to changed");
@@ -1656,6 +2230,6 @@ describe("Stock UI components and workflow regressions", () => {
     });
     expect(receiveDirect).toHaveBeenCalledTimes(4);
     expect(receiveDirect.mock.calls[3][0].operationKey).toBe(originalKey);
-    expect(onPosted).toHaveBeenCalledWith("rec_2");
+    expect(onPosted).toHaveBeenCalledWith("rec_2", { quantity: "2 units" });
   });
 });

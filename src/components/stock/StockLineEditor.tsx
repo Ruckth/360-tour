@@ -37,6 +37,7 @@ export function StockLineEditor({
   idPrefix = "stock-line",
   renderLineBadge,
   renderLineExtra,
+  nameBoxes = false,
 }: {
   lines: readonly StockLineDraft[];
   maxLines?: number;
@@ -53,6 +54,8 @@ export function StockLineEditor({
   idPrefix?: string;
   renderLineBadge?: (line: StockLineDraft, index: number) => ReactNode;
   renderLineExtra?: (line: StockLineDraft, index: number) => ReactNode;
+  /** Each quantity box's accessible name says its item, for a sheet where a scan moves to a box. */
+  nameBoxes?: boolean;
 }) {
   const atCap = lines.length >= maxLines;
 
@@ -150,6 +153,8 @@ export function StockLineEditor({
                 <div className={cn("grid gap-3", showUnitCost ? "sm:grid-cols-2" : "sm:max-w-xs")}>
                   <PackQuantityField
                     id={qtyId}
+                    name={`${line.productName} · ${line.variantLabel}`}
+                    sayName={nameBoxes}
                     label={quantityLabel + (line.maxQuantity !== undefined ? ` (max ${formatUnits(line.maxQuantity, line)})`
                       : !packOf(line) && line.stockUnit ? ` (${line.stockUnit})` : "")}
                     line={line}

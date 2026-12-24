@@ -15,7 +15,7 @@ import {
   usePickerValue,
   type PickerValueProps,
 } from "./picker-field";
-import { dateToIso, dateValueProblem, isoToDate, formatPickerDate, getCalendarFormatters } from "@/shared/format/dates";
+import { dateToIso, dateValueProblem, isoToDate, formatPickerDate, getCalendarFormatters, getCalendarListFormatters } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 export type DatePickerProps = PickerValueProps & {
@@ -26,6 +26,8 @@ export type DatePickerProps = PickerValueProps & {
   max?: string;
   disabledDates?: Matcher | Matcher[];
   clearable?: boolean;
+  /** Adds a year list to the calendar's caption, for dates that can be years away (an expiry date). */
+  yearSelect?: boolean;
   weekStartsOn?: DayPickerProps["weekStartsOn"];
   triggerLabel?: ReactNode;
   variant?: ComponentProps<typeof Button>["variant"];
@@ -37,10 +39,29 @@ export type DatePickerProps = PickerValueProps & {
   "aria-describedby"?: string;
 };
 
+/** The caption's year list: two years back to ten ahead of today and the current value, within `min` and `max`. */
+function yearChoices(locale: string, selected: Date | undefined, min?: string, max?: string) {
+  const thisYear = new Date().getFullYear();
+  const shown = selected?.getFullYear() ?? thisYear;
+  const from = new Date(Math.min(shown, thisYear) - 2, 0, 1);
+  const to = new Date(Math.max(shown, thisYear) + 10, 11, 1);
+  const first = isoToDate(min ?? "");
+  const last = isoToDate(max ?? "");
+  const yearName = new Intl.DisplayNames(locale, { type: "dateTimeField" }).of("year") ?? "Year";
+  return {
+    captionLayout: "dropdown-years" as const,
+    startMonth: first && first > from ? first : from,
+    endMonth: last && last < to ? last : to,
+    labels: { labelYearDropdown: () => yearName },
+    formatters: getCalendarListFormatters(locale),
+  };
+}
+
 export function DatePicker({
   locale = "en",
   placeholder = "Select date",
   clearable = false,
+  yearSelect = false,
   min,
   max,
   disabledDates,
@@ -56,6 +77,7 @@ export function DatePicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const selected = isoToDate(field.value);
   const formatters = useMemo(() => getCalendarFormatters(locale), [locale]);
+  const years = yearSelect ? yearChoices(locale, selected, min, max) : undefined;
   const disabled: Matcher[] = [
     ...(min && isoToDate(min) ? [{ before: isoToDate(min)! }] : []),
     ...(max && isoToDate(max) ? [{ after: isoToDate(max)! }] : []),
@@ -109,7 +131,8 @@ export function DatePicker({
             defaultMonth={selected ?? isoToDate(min ?? "")}
             disabled={disabled}
             weekStartsOn={weekStartsOn}
-            formatters={formatters}
+            {...years}
+            formatters={years ? { ...formatters, ...years.formatters } : formatters}
             initialFocus
             onSelect={(date) => {
               const value = dateToIso(date);

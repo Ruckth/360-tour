@@ -13,6 +13,19 @@ export function resortTodayIso(now = Date.now()): string {
 
 export const DAY_MS = 86_400_000;
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "5 Dec 2026" for a resort calendar date (YYYY-MM-DD). `weekday` adds the day ("Sat 5 Dec 2026"); `year: false` drops the year. */
+export function resortDateLabel(iso: string, { weekday = false, year = true }: { weekday?: boolean; year?: boolean } = {}): string {
+	// Fixed English names: the same words on every host, whatever its locale data.
+	const [y, m, d] = iso.split('-').map(Number);
+	const parts = [String(d), MONTHS[m - 1]];
+	if (weekday) parts.unshift(WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
+	if (year) parts.push(String(y));
+	return parts.join(' ');
+}
+
 export function resortLocalParts(instant: number): { date: string; time: string; weekday: number } {
 	const local = new Date(instant + RESORT_OFFSET_MS);
 	const pad = (n: number) => String(n).padStart(2, '0');

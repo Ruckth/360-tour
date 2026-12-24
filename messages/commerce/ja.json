@@ -532,6 +532,7 @@
         "guestRequest": "お客様の依頼",
         "staffMistake": "スタッフのミス",
         "priceChange": "価格変更",
+        "cancelledBeforeStart": "開始前に取り消し",
         "other": "その他"
       },
       "stockReasons": {
@@ -584,7 +585,10 @@
         "rulesChanged": "会計ルールを変更",
         "paymentsSwitched": "新しい支払い方式に切り替え",
         "checkoutPaused": "会計を一時停止",
-        "checkoutResumed": "会計を再開"
+        "checkoutResumed": "会計を再開",
+        "valuationStarted": "在庫評価を開始：{method}",
+        "valuationMethodChanged": "{date}から在庫評価の方法を{method}に変更",
+        "valuationMethodChangeCancelled": "{date}からの在庫評価方法の{method}への変更を取り消し"
       },
       "showStaff": "スタッフ表示",
       "close": "閉じる",
@@ -942,37 +946,33 @@
       "tillRetired": "レジを廃止しました"
     },
     "stock": {
-      "title": "在庫",
-      "nav": {
-        "balances": "在庫残高",
-        "activity": "入出庫履歴",
-        "products": "商品",
-        "purchasing": "発注・仕入",
-        "expansion": "移動・ロット"
+      "undo": {
+        "action": "元に戻す",
+        "alreadyCorrected": "すでに訂正されています。何も記録していません。",
+        "notUndoable": "ここでは元に戻せません。アクティビティで開いてください。",
+        "changed": "在庫が変わったため、元に戻していません。もう一度お試しください。",
+        "changedSince": "その後に変更されたため、元に戻していません。",
+        "notAllowed": "元に戻せるのは、この店舗の在庫リーダーだけです。",
+        "failed": "元に戻せたか確認できませんでした。もう一度お試しください。"
       },
-      "actions": {
-        "receive": "入庫",
-        "count": "棚卸",
-        "adjust": "調整",
-        "requestStock": "補充申請",
-        "createOrder": "発注作成",
-        "issueOrder": "発注確定",
-        "printOrder": "発注書印刷",
-        "reportProblem": "問題を報告",
-        "correctQuantity": "数量を訂正",
-        "returnToSupplier": "仕入先へ返品",
-        "closeRemainder": "残数を締切る",
-        "deleteDraft": "下書きを削除"
+      "today": {
+        "recount": "{count, plural, other {再棚卸が必要な商品 {total}件}}",
+        "expiredLots": "{count, plural, other {確認が必要な期限切れロット {total}件}}",
+        "lowStock": "{count, plural, other {在庫が少ない商品 {total}件}}",
+        "deliveriesDue": "{count, plural, other {到着予定の納品 {total}件}}",
+        "transfersArriving": "{count, plural, other {こちらへ移動中の在庫 {total}件}}",
+        "requestsToApprove": "{count, plural, other {承認待ちの依頼 {total}件}}",
+        "requestsToOrder": "{count, plural, other {発注が必要な承認済み依頼 {total}件}}",
+        "heldDeliveries": "対応が必要な保留品 {total}件",
+        "countsToReview": "{count, plural, other {確認待ちの棚卸 {total}件}}",
+        "label": "在庫の作業",
+        "lowStockUnknown": "在庫少の品を確認",
+        "deliveriesDueTheirs": "{count, plural, other {到着予定の納品 {total}件（別の受領担当者が対応）}}",
+        "more": "他{count}件",
+        "moreLabel": "{count, plural, other {ほかの在庫タスク{count}件}}"
       },
       "states": {
-        "onHand": "実在庫",
-        "onOrder": "発注残",
-        "needsRecount": "再棚卸が必要",
-        "heldForBuyer": "バイヤー確認待ち",
-        "loadingBranch": "{branch} の在庫を読み込み中…",
-        "selectBranch": "在庫を管理する拠点を選択してください。",
-        "noBalances": "この拠点に一致する商品はありません。",
-        "noActivity": "条件に一致する在庫履歴はありません。"
+        "needsRecount": "再棚卸が必要"
       },
       "lots": {
         "tile": "期限切れ",
@@ -982,6 +982,9 @@
         "cardReceiver": "販売できません。在庫リーダーが廃棄するか日付を直します。棚から下げておいてください。",
         "review": "{count, plural, other {# ロットを確認}}",
         "more": "最初の 50 ロットを表示しています。残りはこれらを処理すると表示されます。",
+        "moreRows": "他 {count} 件",
+        "showLots": "{count, plural, other {# ロットを表示}}",
+        "showLess": "閉じる",
         "tableLabel": "期限切れのロット",
         "item": "商品",
         "lot": "ロット",
@@ -1011,15 +1014,16 @@
         "writeOff": "{count, plural, other {# ロットを廃棄}} · {units, plural, other {# 個}}",
         "nothingWritable": "今ここで廃棄できるものはありません。",
         "tickLots": "廃棄するロットにチェックを入れてください",
-        "confirmTitle": "{units, plural, other {# 個を廃棄しますか？}}",
+        "confirmTitle": "{count, plural, other {# ロット}}の {units, plural, other {# 個}}を廃棄しますか？",
         "confirmLead": "理由「期限切れ」で在庫から出庫します。見つからない分は紛失として出庫します。",
         "confirmTypedWrong": "{code} は入力ミスのようです。廃棄する前に箱を確認してください。",
         "undoHint": "間違えましたか？リーダーはアクティビティから廃棄を取り消せます。",
         "back": "戻る",
-        "confirm": "{units, plural, other {# 個を廃棄}}",
+        "confirm": "{count, plural, other {# ロット}}の {units, plural, other {# 個}}を廃棄",
         "saving": "廃棄しています…",
         "doneTitle": "{count, plural, other {# ロットを廃棄しました}} · {units, plural, other {# 個}}",
         "skipped": "{units, plural, other {取り置き中または棚番の # 個は在庫に残りました。}}",
+        "stays": "在庫に残る分",
         "nothingLeft": "確認するものはもうありません",
         "nothingLeftBody": "{branch} では他に期限切れはありません。",
         "emptyTitle": "期限切れはありません",
@@ -1157,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "このロットはあと{count, plural, other {#日}}で期限切れになります。箱の日付を確認してください。正しければ、そのまま入荷できます。",
           "alreadyExpired": "このロットはすでに期限切れです。箱の日付を確認してください。"
+        },
+        "off": {
+          "action": "廃棄処理",
+          "submit": "{units, plural, other {# 個を廃棄}}",
+          "title": "ロット {code} を廃棄処理",
+          "free": "{count, plural, other {処理できる在庫 #点}}",
+          "quantity": "廃棄処理する数",
+          "range": "1〜{max}の整数を入力してください。",
+          "heldStay": "取り置き分と棚割り済みの分は在庫に残ります。",
+          "pickReason": "理由を選んでください。",
+          "changed": "確認中にこのロットが変わりました。",
+          "failed": "廃棄処理を確認できませんでした。もう一度お試しください。",
+          "done": "{units, plural, other {{code} を#点廃棄処理しました}}",
+          "leadCounts": "ロットの棚卸と調整は在庫責任者が行います。数字がおかしいときは知らせてください。",
+          "dateFixed": "日付を修正しました · {code}"
+        },
+        "find": {
+          "label": "コードでロットを探す",
+          "none": "この支店に「{code}」で始まるロットはありません。大文字と小文字を確認してください。",
+          "more": "ほかにも一致するロットがあります。コードをさらに入力してください。",
+          "tooMany": "「{code}」で始まるロットが多すぎて、すべては検索できません。コードをさらに入力するか、下で商品を選んでください。"
         }
       },
       "mode": {
@@ -1179,7 +1204,7 @@
         "offlineSheet": "接続が切れました。オンラインに戻ると保存できます。",
         "ownerOnly": "在庫モードを変更できるのはオーナーのみです。",
         "title": "在庫設定",
-        "description": "{branch} · オーナーのみ · 新しい支払いにすぐ適用",
+        "description": "{branch} · オーナーのみ",
         "picker": "会計時に在庫が足りないとき",
         "current": "現在",
         "blockLocked": "ブロックを使うには {branch} 全体を棚卸ししてください。",
@@ -1196,6 +1221,20 @@
         "changedElsewhere": "別の場所で {state} に変更されました。もう一度選んでください。",
         "saved": "{branch}: {state} · 新しい支払いに適用されました",
         "history": "在庫モードの履歴"
+      },
+      "digest": {
+        "title": "朝の在庫ダイジェスト",
+        "help": "毎日08:00に、{branch}の在庫責任者とバイヤーにメールが、スタッフのLINEにメッセージが届きます。発注点以下の商品と、期限切れまたは7日以内に期限が切れるロットをお知らせします。知らせることがない日は何も送りません。",
+        "audience": "{count, plural, other {#人}}に届きます",
+        "noAudience": "{branch}の在庫責任者とバイヤーには、まだメールアドレスがありません",
+        "emailOff": "このサイトではメールが設定されていないため、このレポートはメールで届きません。",
+        "savedOn": "{branch}: 朝の在庫ダイジェストをオンにしました",
+        "savedOff": "{branch}: 朝の在庫ダイジェストをオフにしました",
+        "allSaved": "{branch}: 在庫設定を保存しました",
+        "partSaved": "{branch}: ほかの変更は保存しましたが、朝の在庫ダイジェストは保存できませんでした。もう一度お試しください。",
+        "ruleAndDigestUnsaved": "{branch}: {state}は保存しました。再カウント基準と朝の在庫ダイジェストは保存できませんでした。もう一度お試しください。",
+        "linkBranchRefused": "そのリンクは開けない店舗のものです。{branch}を表示しています。",
+        "dismiss": "閉じる"
       },
       "goLive": {
         "open": "在庫販売を設定",
@@ -1299,6 +1338,7 @@
         },
         "list": {
           "title": "棚卸",
+          "about": "棚卸について",
           "description": "店舗全体、商品リスト、保管場所ひとつ、またはカテゴリひとつを棚卸します。在庫は在庫責任者が承認したときだけ変わります。",
           "start": "棚卸を開始",
           "loading": "棚卸を読み込み中",
@@ -1376,6 +1416,7 @@
           "viewOnly": "この棚卸を閲覧できます。カウントは在庫責任者と入荷担当が行います。",
           "empty": "ここには商品がありません。",
           "loadMore": "さらに商品を読み込む",
+          "loadFailed": "商品をさらに読み込めませんでした。入力した内容は残っています。",
           "countedAt": "カウント {time}",
           "preparingTitle": "棚卸を準備中",
           "preparing": "カウントする商品を一覧にしています: これまでに{count}件。準備ができると自動で開くので、このページを離れても大丈夫です。",
@@ -1394,12 +1435,18 @@
           "label": "{name}のカウント数",
           "less": "{name}を1つ減らす",
           "more": "{name}を1つ増やす",
+          "next": "次へ",
+          "done": "完了",
+          "loading": "読み込み中…",
+          "waiting": "次の品目を読み込み中…",
+          "notLoaded": "次の品目はまだ読み込めていません。",
           "whole": "0以上の整数を入力してください。",
           "tooLarge": "数が大きすぎます。",
           "invalidCount": "{count}件のカウントが保存されていません。欄の数を直してください。",
           "short": "不足 {count}",
           "over": "過剰 {count}",
-          "match": "一致"
+          "match": "一致",
+          "barcode": "バーコードのようです。"
         },
         "save": {
           "saving": "保存中…",
@@ -1593,14 +1640,14 @@
           "noChanges": "カウントしたすべての行がシステムと一致しています。承認しても在庫は変わりません。",
           "loadMore": "さらに行を読み込む",
           "salesLink": "棚卸中の販売を見る",
-          "colRecount": "再カウント",
+          "colSelect": "選択",
           "colItem": "商品",
           "colSystem": "カウント時のシステム",
           "colCounted": "カウント",
           "colDiff": "差",
           "colBy": "担当",
           "colReason": "理由",
-          "pick": "{name}を再カウントに差し戻す",
+          "select": "{name}を選択",
           "lot": "ロット {code}",
           "foundLot": "見つけたロット {code}",
           "overRuleTag": "基準超え",
@@ -1616,8 +1663,17 @@
           "noteLabel": "{name}のメモ",
           "saveNote": "メモを保存",
           "sendBack": "{count, plural, other {#行}}を再カウントに差し戻す",
-          "untickFirst": "チェックした行を先に差し戻すか、チェックを外してください。",
+          "untickFirst": "選択した行の理由を選ぶか、差し戻すか、チェックを外してください。",
           "reasonsMissing": "承認する前に{count, plural, other {#行}}の理由を選んでください。",
+          "jumpMissing": "理由なし {count}件",
+          "bulkMissing": "理由のない{count, plural, other {#行すべて}}に同じ理由を付ける",
+          "bulkSelected": "選択した{count, plural, other {#行}}に同じ理由を付ける",
+          "bulkReplaces": "{total}件中{count}件は理由が入力済みで、置き換わります",
+          "bulkAll": "すべて · {count}",
+          "bulkOpen": "理由を選ぶ",
+          "bulkSaved": "{count, plural, other {#行}}の理由を保存しました。",
+          "bulkNone": "理由が必要な行はありませんでした。",
+          "bulkRefused": "その間に{count, plural, other {#行}}が変更されました。確認してから理由を選んでください。",
           "waitingRecount": "再カウントが戻ると、再び承認できます。",
           "approve": "承認して在庫を調整",
           "approveSelf": "自己承認する",
@@ -1761,7 +1817,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, other {#件の棚卸}}があなたの承認を待っています",
-          "approve": "{kind} · {time}に送信。差異を確認して、承認するか行を差し戻してください。",
+          "approve": "{kind} · {time}に送信",
           "review": "確認",
           "recountTitle": "あなたの再カウント",
           "recount": "{kind}: {count, plural, other {#行}}があなたの再カウント用に差し戻されました。",
@@ -1785,6 +1841,766 @@
           "elsewhere": "この棚卸は別のタブで開いています。",
           "useHere": "ここで使う"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "先入先出法（FIFO）",
+          "average": "加重平均法"
+        },
+        "methodHelp": {
+          "fifo": "先入先出法。販売や施術のたびに棚にある最も古い在庫の原価を使うため、残りの在庫は最新の仕入価格で評価されます。",
+          "average": "加重平均法。入荷のたびに支店ごと・品目ごとの1つの平均原価にまとめるため、棚の在庫はすべて同じ原価になります。"
+        },
+        "since": "{method} · {date}から",
+        "sinceValued": "{method} · {date}から · 既存在庫の評価済み",
+        "locked": "ロック中：",
+        "intro": "在庫評価では、在庫の1点ごとに原価を付けます。支店ごとの在庫金額や、販売・施術ごとに使った原価がわかります。",
+        "oneMethod": "会社全体で、すべての支店と品目に1つの原価計算方法を使います。帳簿でどちらを使っているか会計担当者に確認してください。",
+        "startOpen": "在庫評価を開始…",
+        "ownerStarts": "在庫評価はまだ開始されていません。開始するのはオーナーです。",
+        "start": {
+          "title": "在庫評価を開始",
+          "description": "会社の原価計算方法を選んでください。",
+          "methodLabel": "原価計算方法",
+          "fifoOption": "FIFO（推奨）",
+          "fifoSuggested": "会社がこれまで帳簿に在庫を計上したことがない場合はこちらがおすすめです。計上したことがある場合は、その帳簿と同じ方法を使ってください。",
+          "lockTitle": "元に戻せません",
+          "lockBody": "この方法は会社全体で固定されます。後で変更するにはタイ歳入局（Revenue Department）の承認が必要です。",
+          "reasonLabel": "理由",
+          "reasonPlaceholder": "選択または入力",
+          "reasons": {
+            "accountant": "会計担当者が方法を確認済み",
+            "accounts": "帳簿と同じ方法"
+          },
+          "reasonRequired": "理由を入力してください（例：方法を確認した人）。",
+          "submit": "{method}で開始",
+          "confirmTitle": "会社全体で{method}に固定しますか？",
+          "confirmBody": "この後、アプリで原価計算方法を変更することはできません。後で変更するにはタイ歳入局（Revenue Department）の承認が必要です。",
+          "confirmLabel": "{method}に固定して開始",
+          "started": "{method}で在庫評価を開始しました。既存の在庫を評価しています。",
+          "failed": "在庫評価を開始できませんでした。もう一度お試しください。"
+        },
+        "stopped": {
+          "title": "既存在庫の評価が停止しました",
+          "body": "{count, plural, other {#品目}}を評価したところで停止しました。まだ評価されていない品目には原価がなく、合計に含まれていません。",
+          "resume": "再開",
+          "resumed": "既存在庫の評価を再開しました。",
+          "failed": "再開できませんでした。もう一度お試しください。"
+        },
+        "sections": {
+          "label": "評価のセクション",
+          "value": "評価額",
+          "margins": "粗利",
+          "losses": "ロス"
+        },
+        "title": "在庫評価",
+        "loading": "在庫評価を読み込み中",
+        "noAccess": {
+          "title": "原価を見る権限が必要です",
+          "body": "{branch}の在庫原価は、オーナー、仕入担当、在庫リーダーのみ閲覧できます。必要な場合はオーナーにお尋ねください。"
+        },
+        "backfill": {
+          "title": "既存在庫を評価中",
+          "body": "ここまでに{count, plural, other {#品目}}を評価しました。処理が進むにつれて合計が埋まっていきます。"
+        },
+        "oversized": {
+          "title": "原価なしで始まる品目があります",
+          "body": "{count, plural, other {#品目}}は、アプリが再計算できない履歴を持っていたため、在庫が原価なしで始まります。「原価が必要」で原価を入力してください。"
+        },
+        "pendingChange": {
+          "title": "方法の変更が承認されました",
+          "body": "{date}に{method}へ変更されます。"
+        },
+        "scope": {
+          "label": "店舗",
+          "all": "全店舗"
+        },
+        "stats": {
+          "value": "在庫評価額",
+          "valueInfo": "手持ちの在庫にかかった原価を、会社の方法で計算した金額です。",
+          "items": "在庫のある品目",
+          "inTransit": "輸送中",
+          "needsCost": "原価が必要な品目",
+          "needsCostInfo": "原価が見積りまたは未入力の在庫がある品目です。",
+          "belowZero": "マイナス在庫の品目",
+          "belowZeroInfo": "記録上の在庫より多く販売または使用された品目です。次の入荷から原価を引き継ぎます。",
+          "aboutValue": "在庫評価額について",
+          "aboutNeedsCost": "原価が必要な品目について",
+          "aboutBelowZero": "マイナス在庫の品目について",
+          "valueSoFar": "現時点の在庫評価額"
+        },
+        "partial": {
+          "title": "合計が不完全です",
+          "all": "全店舗で{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。正確な合計を見るには店舗を1つ選んでください。",
+          "branch": "この店舗は{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。"
+        },
+        "views": {
+          "label": "評価の表示",
+          "items": "品目",
+          "needsCost": "原価が必要"
+        },
+        "items": {
+          "search": "品名またはSKUで品目を検索",
+          "searchPlaceholder": "品目またはSKU",
+          "filterLabel": "原価で絞り込む",
+          "filters": {
+            "all": "すべての品目",
+            "belowZero": "マイナス在庫"
+          },
+          "loading": "評価済みの品目を読み込み中",
+          "clear": "絞り込みを解除",
+          "loadMoreHint": "このページには該当がありません。続けて探すには、さらに読み込んでください。",
+          "noMatch": "該当する品目がありません。",
+          "none": "評価済みの在庫はまだありません。",
+          "loadMore": "品目をさらに読み込む",
+          "usedUp": "使用済み",
+          "columns": {
+            "item": "品目",
+            "branch": "店舗",
+            "onHand": "手持ち",
+            "unitCost": "単価原価",
+            "value": "評価額",
+            "flags": "フラグ"
+          }
+        },
+        "needsCost": {
+          "intro": "これらの原価を入力してください。販売済みの分は元の原価のままです。",
+          "loading": "入力する原価を読み込み中",
+          "moreOnPage": "このページに入力するものはありません。続けて探すには、さらに読み込んでください。",
+          "allDone": "在庫のすべてに原価があります。",
+          "loadMore": "原価をさらに読み込む",
+          "enter": "原価を入力",
+          "usedUpMissing": "使用済み、平均には含まれたまま · {quantity}が原価なしで入庫",
+          "usedUpEstimated": "使用済み、平均には含まれたまま · {quantity}が見積り{cost}で入庫",
+          "returnedMissing": "仕入先に返品済み、平均には影響したまま · {quantity}が原価なしで入庫",
+          "returnedEstimated": "仕入先に返品済み、平均には影響したまま · {quantity}が見積り{cost}で入庫",
+          "someReturned": "一部を仕入先に返品済み、平均には影響したまま",
+          "seed": "評価開始前の在庫",
+          "merge": "方法の変更時に統合",
+          "sources": {
+            "opening": "開始在庫",
+            "service_use": "施術での使用",
+            "sale": "販売",
+            "room_bill": "客室付け",
+            "taken_back": "引き取り",
+            "return": "顧客返品",
+            "purchase_receipt": "発注の入荷",
+            "direct_receipt": "直接入荷",
+            "supplier_return": "仕入先への返品",
+            "transfer_out": "移動（出庫）",
+            "transfer_in": "移動（入庫）"
+          },
+          "aboutIntro": "入力する原価について",
+          "introInfo": "原価が見積りまたは未入力の在庫です。加重平均法では、すでに使い切った・返品した見積りのうち平均になお含まれるものも対象です。"
+        },
+        "sheet": {
+          "title": "原価を入力",
+          "describeUsedUp": "{item} · {quantity}、使用済み",
+          "describeReturned": "{item} · {quantity}、仕入先に返品済み",
+          "describeInStock": "{item} · 在庫{quantity}",
+          "describeInStockReturned": "{item} · 在庫{quantity}、一部は仕入先に返品済み",
+          "inUseMissing": "原価はまだありません",
+          "inUseEstimated": "使用中の原価：{cost}（見積り）",
+          "per": "価格の単位",
+          "unitOption": "単位",
+          "priceLabel": "{per}あたりの価格（THB）",
+          "newValue": "新しい評価額 {value}",
+          "submit": "原価を保存",
+          "cancel": "キャンセル",
+          "saving": "保存中",
+          "noteReturned": "この入荷の在庫は、平均に残っていた分を超えて、見積りの金額で仕入先に返品されています。そのため原価を入力すると、在庫評価額は逆の方向に動きます。",
+          "noteUsedUp": "この在庫は使い切っていますが、見積りがまだ平均に含まれているため、在庫評価額はその持ち分だけ変わります。",
+          "noteAveraged": "在庫評価額は、これらの在庫が平均に占める持ち分だけ変わります。手持ちの在庫の価値に置き換わるわけではありません。",
+          "noteInStock": "価値が変わるのは、まだ在庫にある分だけです。",
+          "noteLeft": "すでに出庫した分は、出庫時の原価のまま「{mark}」と表示されます。",
+          "reasons": {
+            "invoice": "仕入先の請求書が届いた",
+            "price": "仕入先が価格を確認した",
+            "opening": "開始在庫の原価が見つかった"
+          },
+          "priceRequired": "価格を入力してください。",
+          "reasonRequired": "原価の出どころを入力してください。",
+          "priceFormat": "小数点以下2桁までの有効なTHBの金額を入力してください。",
+          "priceMax": "金額は{max}を超えられません。",
+          "failed": "原価を保存できませんでした。もう一度お試しください。",
+          "alreadyEntered": "この原価はすでに入力されています。一覧を更新しました。",
+          "saved": "{item}の{quantity}分の原価を入力しました。",
+          "reasonChips": "よく使う理由",
+          "close": "閉じる",
+          "submitCost": "{cost}を保存",
+          "submitNext": "{cost}を保存して次へ",
+          "submitNextEmpty": "保存して次へ",
+          "loadingNext": "次の商品を読み込み中…",
+          "skipped": "{count, plural, other {#件をスキップしました。すでに原価が入力されています。}}"
+        },
+        "figures": {
+          "incomplete": "集計中",
+          "notFinal": "未確定（原価なし・見積りあり）",
+          "loadFailed": "読み込めませんでした",
+          "reload": "ページを再読み込みしてもう一度お試しください。"
+        }
+      },
+      "costQuality": {
+        "missing": "原価なし",
+        "estimated": "見積り",
+        "showNeedsCost": "原価が必要な品目を表示"
+      },
+      "margins": {
+        "period": "期間",
+        "periods": {
+          "thisMonth": "今月",
+          "lastMonth": "先月",
+          "last3": "過去3か月",
+          "last12": "過去12か月"
+        },
+        "aboutReport": "粗利について",
+        "toDate": "{date}（本日まで）",
+        "intro": "レジでの商品販売。税抜、値引き・返品後の金額です。",
+        "introAll": "全店舗のレジでの商品販売。税抜、値引き・返品後の金額です。",
+        "loading": "粗利を読み込み中",
+        "notStarted": "在庫評価を開始すると粗利が表示されます。",
+        "revenue": "売上",
+        "revenueInfo": "品目の販売額。税抜、明細と会計の値引き後、返品を差し引いた額です。",
+        "aboutRevenue": "売上について",
+        "cost": "原価",
+        "costInfo": "販売した数量の原価（会社の評価方法による）。棚に戻した数量は差し引きます。",
+        "aboutCost": "原価について",
+        "margin": "粗利",
+        "marginPercent": "粗利率",
+        "item": "品目",
+        "unitsSold": "販売数量",
+        "rowSummary": "{quantity}販売 · 売上 {revenue} · 原価 {cost}",
+        "incomplete": {
+          "title": "確定していない粗利があります",
+          "body": "{count, plural, other {#品目}}が見積り原価、または原価の記録なしで販売されています。後から入力した原価は手元の在庫に適用され、過去の販売には適用されません。"
+        },
+        "filling": {
+          "title": "過去の販売を追加中",
+          "body": "以前の販売の粗利を追加しています。進むにつれて合計が埋まります。"
+        },
+        "partial": {
+          "title": "合計は一部のみです",
+          "months": "この期間は品目別・月別の合計が{max, number}件を超え一度に集計できないため、合計は{date}のみです。期間を短くしてください。",
+          "month": "{date}は品目別の合計が{max, number}件を超え一度に集計できないため、合計はその一部のみです。",
+          "branch": "さらに集計するには店舗を1つ選んでください。"
+        },
+        "empty": "この期間に物販はありません。",
+        "more": "売上の多い{count, number}品目を表示しています。ほかの{n, plural, other {#品目}}も合計に含まれます。",
+        "stalled": {
+          "title": "過去の販売の追加が停止しました",
+          "owner": "以前の販売の粗利が追加されなくなったため、この合計には一部の販売が含まれていない可能性があります。再開すると停止した所から続けます。",
+          "ask": "以前の販売の粗利が追加されなくなったため、この合計には一部の販売が含まれていない可能性があります。オーナーにこの画面で再開するよう依頼してください。",
+          "resume": "再開",
+          "resumed": "過去の販売の追加を再開しました。",
+          "failed": "再開できませんでした。もう一度お試しください。"
+        },
+        "pickups": "価格幅のある受け取り（先に手付金、受け取り時に価格確定）は含まれません。"
+      },
+      "losses": {
+        "month": "月",
+        "aboutReport": "ロスについて",
+        "intro": "廃棄・不足・調整を理由別に表示します。純ロス = ロス − 発見。",
+        "loading": "ロスを読み込み中",
+        "notStarted": "在庫評価を開始するとロスが表示されます。",
+        "lost": "ロス",
+        "lostInfo": "在庫から出た数量の原価（会社の評価方法による）。",
+        "aboutLost": "ロスについて",
+        "found": "発見",
+        "foundInfo": "棚卸で多かった数量や戻し入れた数量の評価額。",
+        "aboutFound": "発見した在庫について",
+        "net": "純ロス",
+        "netGain": "純増",
+        "netColumn": "純ロス（ロス − 発見）",
+        "movements": "入出庫",
+        "reason": "理由",
+        "branch": "店舗",
+        "noReason": "理由なし",
+        "lostInTransit": "輸送中に紛失",
+        "movementCount": "{count, plural, other {#件}}",
+        "lostFound": "ロス {lost} · 発見 {found}",
+        "incomplete": {
+          "title": "確定していない金額があります",
+          "body": "{count, plural, other {#件}}の入出庫が見積り原価、または原価の記録なしで評価されています。発見した在庫に後から原価を入力すると、ここでの金額が更新されます。"
+        },
+        "partial": {
+          "title": "合計は一部のみです",
+          "branch": "{date}は入出庫が多く1つのレポートで合計しきれないため、合計は月の一部のみです。",
+          "all": "{date}は全店舗の入出庫が多く1つのレポートで合計しきれないため、合計は月の一部のみです。完全な合計を見るには店舗を1つ選んでください。",
+          "some": "{date}は全店舗の入出庫が多く1つのレポートで合計しきれないため、合計は{branch}のみ完全で、他は一部のみです。完全な合計を見るには店舗を1つ選んでください。"
+        },
+        "empty": "{date}に在庫のロスや発見はありません。",
+        "reconcile": "各行は、同じ店舗・月・種類・理由で絞り込んだアクティビティと一致します。",
+        "kinds": {
+          "write_off": "廃棄",
+          "adjust": "調整",
+          "count": "棚卸",
+          "lot_adjustment": "ロット調整",
+          "transfer_short": "移動の不足",
+          "correction": "訂正"
+        },
+        "reasons": {
+          "damaged": "破損",
+          "expired": "期限切れ",
+          "lost": "紛失",
+          "found": "発見",
+          "other": "その他",
+          "unrecorded_use": "使用済み・未記録",
+          "entry_error": "入力ミス",
+          "verified_count": "確認済みの棚卸",
+          "count_variance": "棚卸差異",
+          "verified_lot_count": "確認済みのロット棚卸",
+          "correction": "訂正",
+          "opening_stock": "期首在庫"
+        }
+      },
+      "compare": {
+        "tab": "全店舗",
+        "gridLabel": "閲覧できるすべての店舗の在庫",
+        "filtersLabel": "全店舗の絞り込み",
+        "filters": {
+          "all": "すべての商品",
+          "low": "少ない・なし",
+          "out": "在庫切れ"
+        },
+        "reorderNote": "在庫一覧と同じく、発注点が設定された商品を表示します。",
+        "searchLabel": "名前またはSKUで全店舗を検索",
+        "searchPlaceholder": "商品名またはSKUを検索…",
+        "itemHeading": "商品とSKU",
+        "incoming": "+{count} 入荷予定",
+        "incomingMore": "+{count}+ 入荷予定",
+        "status": {
+          "negative": "マイナス",
+          "out": "なし",
+          "low": "少ない",
+          "recount": "再棚卸が必要"
+        },
+        "cellLabel": "{product}、{branch}：在庫 {onHand}、入荷予定 {incoming}。商品を開く。",
+        "loading": "全店舗を読み込み中",
+        "empty": "比較できる有効な商品がありません。",
+        "emptySearch": "「{search}」に一致する有効な商品はありません。",
+        "emptyLow": "お客様の店舗に、発注点以下の商品はありません。",
+        "emptyOut": "お客様の店舗に、発注点が設定された在庫切れの商品はありません。",
+        "emptyMore": "これまでに確認した商品には該当がありません。",
+        "clearSearch": "検索をクリア",
+        "keepLooking": "さらに探す",
+        "loadMore": "さらに商品を読み込む",
+        "capped": "名前順に {count} 店舗を表示しています。閲覧できる他の店舗は表示されていません。",
+        "transitMore": "輸送中の移動が多い店舗があるため、入荷予定の数は表示より多い場合があります。",
+        "unavailable": "「全店舗」は、2店舗以上で在庫の権限がある場合にのみ表示されます。",
+        "backToCatalog": "カタログに戻る",
+        "sheet": {
+          "at": "{branch}",
+          "onHand": "在庫",
+          "onOrder": "未入荷の発注",
+          "inTransit": "ここへ輸送中",
+          "reorderPoint": "発注点",
+          "incomingTotal": "ここへの入荷予定 {count}：未入荷の発注と輸送中の移動の合計。",
+          "incomingTotalMore": "ここへの入荷予定 {count} 以上：輸送中の移動の一部は数えていません。",
+          "openInBalances": "{branch} の在庫一覧で開く",
+          "transferTitle": "移動をリクエスト",
+          "transferHelp": "余剰のある店舗から {branch} への移動の下書きを作成します。送信するまで在庫は動きません。",
+          "transferFrom": "{origin} から · 余剰 {spare}",
+          "noSpare": "送信できる店舗のうち、発注点を超える在庫がある店舗はありません。"
+        }
+      },
+      "words": {
+        "unit": "{count, plural, other {個}}",
+        "per": "{unit}あたり{price}"
+      },
+      "purchasing": {
+        "items": "{count, plural, other {#点}}",
+        "actions": "操作",
+        "dueFilter": "到着予定の納品",
+        "opening": "あなたの作業を開いています",
+        "receive": {
+          "action": "入荷",
+          "actionFor": "{reference}を入荷",
+          "lead": "受け入れた分が在庫に入ります。残りは未納のままか、保留になります。",
+          "loading": "発注書を読み込み中",
+          "filledIn": "未納の数量を入力済みです。現物を数えて、違うところを直してください。",
+          "clear": "すべて消去",
+          "submit": "{quantity}を入荷",
+          "submitNone": "入荷を記録",
+          "held": "{count, plural, other {バイヤー確認のため#個を保留}}",
+          "busy": "在庫が別の更新で混み合っていました。入力内容は残っています。もう一度お試しください。二重に記録されることはありません。",
+          "sendSame": "同じ納品をもう一度送信",
+          "sendSameQuantity": "同じ納品をもう一度送信: {quantity}",
+          "severalUnanswered": "複数の納品が登録された可能性があります。もう一度登録する前に入出庫履歴を確認してください。",
+          "selfReceipt": "この発注書を発行したのはあなたです。入荷は別の担当者が記録してください。",
+          "done": "{reference}で{quantity}を入荷しました。",
+          "doneNone": "{reference}の入荷を記録しました。在庫に入ったものはありません。"
+        },
+        "request": {
+          "submit": "依頼を提出",
+          "saveDraft": "下書きを保存",
+          "submitted": "承認のため依頼を提出しました。"
+        },
+        "approve": {
+          "action": "承認",
+          "actionFor": "{reference}を承認",
+          "askedBy": "依頼者: {name}",
+          "askedByFor": "依頼者: {name}、希望日: {date}",
+          "someoneElse": "自分の依頼は、別の人の承認が必要です。",
+          "done": "{reference}を承認しました。",
+          "gone": "{reference}は承認待ちではなくなりました。"
+        },
+        "order": {
+          "create": "発注書を作成",
+          "createFor": "{reference}から発注書を作成",
+          "nothingLeft": "{reference}に発注が残っている商品はありません。",
+          "lead": "発行すると発注済みとして数えます。",
+          "issue": "発注書を発行",
+          "sendForApproval": "承認に回す",
+          "saveDraft": "下書きを保存",
+          "lastSupplier": "これらの商品の前回の仕入先です。",
+          "severalSuppliers": "前回の仕入先は{suppliers}です。1社を選んでください。",
+          "lastPrice": "前回の価格 {price}",
+          "lastPriceFrom": "前回の価格 {price}（{supplier}）",
+          "priceNeeded": "価格を入力するか、「価格は後で確定」を選んでください。",
+          "overLimit": "この店舗の直接発注の上限{limit}を超えています。発行の前に別の承認者の承認が必要です。",
+          "unpricedLimit": "この店舗では{limit}を超える発注に別の承認者が必要で、この発注書には価格のない行があります。",
+          "savedTitle": "下書き{reference}を保存しました",
+          "savedBody": "まだ発行していません。もう一度試すとこの下書きを使うので、発注書が2つになることはありません。",
+          "openDraft": "下書きを開く",
+          "savedNotIssued": "下書きは保存しましたが、発行できませんでした: {reason}",
+          "issued": "発注書を発行しました。印刷や仕入先への共有ができます。",
+          "sentForApproval": "発注書を別の承認者に送りました。まだ発行していません。",
+          "amendLead": "未納の数量、原価、日付を変更するか、行を追加します（新しい改訂）。",
+          "value": "入荷済みは入荷時の原価、未納分は現在の価格で計算します。",
+          "valueMore": "訂正すると、その入荷の原価で金額を差し引きます。仕入先への返品では、入荷済みの金額は変わりません。",
+          "valueAbout": "発注金額について",
+          "priceTbc": "価格は後で確定"
+        },
+        "receipt": {
+          "correctOrReturn": "数量の訂正: 記録ミス（未納に戻ります）。返品: 現物を送り返した場合。"
+        },
+        "held": {
+          "accept": "受け入れる",
+          "acceptFor": "{item}を受け入れる",
+          "acceptTitle": "保留品を受け入れる",
+          "submit": "{quantity}を受け入れる",
+          "submitNone": "受け入れる",
+          "extra": "超過分を受け入れる",
+          "extraFor": "{item}の超過分を受け入れる",
+          "extraTitle": "超過分を受け入れる",
+          "extraLead": "{item} · 発注を超えた{quantity}を保留中",
+          "loading": "発注書を確認中",
+          "gone": "この保留品はすでに対応済みです。",
+          "more": "{item}のその他の操作",
+          "amendNote": "{reference}（{supplier}）をこの数量だけ増やして改訂し、在庫に入れます。",
+          "orderNote": "この数量の関連発注書を作成して発行し、在庫に入れます。",
+          "addAndAccept": "発注書に追加して{quantity}を受け入れる",
+          "createAndAccept": "発注書を作成して{quantity}を受け入れる",
+          "units": "受け入れる数量（最大{max}）",
+          "orderPrice": "発注書の価格: {price}",
+          "noOrderPrice": "発注書にこの商品の価格がまだありません。後で追加できます。",
+          "amendOverLimit": "直接発注の上限{limit}を超えます。別の承認者が変更する必要があるため、ここでは受け入れません。",
+          "amendUnpriced": "この店舗では{limit}を超える発注に別の承認者が必要で、この発注書には価格のない行があります。ここでは受け入れません。",
+          "orderOverLimit": "直接発注の上限{limit}を超えています。発注書は別の承認者に送られ、商品は保留のままです。",
+          "changed": "開いている間に発注書が変わりました。確認してからもう一度お試しください。",
+          "supplierNeeded": "この商品を納品した仕入先を選んでください。",
+          "receiverNeeded": "この数量は受け入れ担当者が受け入れる必要があります。関連する発注を作成してください。",
+          "createLinked": "関連発注書を作成",
+          "done": "{reference}で{quantity}を在庫に入れました。",
+          "sentForApproval": "{reference}を承認に回しました。承認されるまで商品は保留のままです。",
+          "openOrder": "{reference}を開く"
+        }
+      },
+      "activity": {
+        "correct": "訂正",
+        "correctRow": "{item}を訂正",
+        "putBack": "{count, number}個を在庫に戻す",
+        "takeOut": "{count, number}個を在庫から減らす",
+        "takeOutBelowZero": "{count, number}個減らしてマイナスにする",
+        "belowZeroConfirm": "棚を数えました。マイナスで記録し、後で数え直します。",
+        "correctedMeanwhile": "フォームを開いている間に、この移動はすべて訂正されました。ほかに登録する前に、訂正の内容を確認してください。",
+        "staffPlaceholder": "名前やメールの一部",
+        "looking": "過去の入出庫を検索しています",
+        "notYet": "新しい入出庫にはまだ一致するものがありません。",
+        "keepLooking": "さらに探す",
+        "reportsIntro": "責任者の確認待ちの報告済み入出庫です。",
+        "openTransfer": "移動を開く",
+        "openLots": "ロットを開く",
+        "elsewhere": {
+          "count": "カウントを直すには、商品を数え直してください。",
+          "receipt": "仕入先の入荷記録で訂正してください。",
+          "transfer": "発送済みの移動は訂正できません。まだ輸送中の場合は、先に受け取るか、不足として締めてください。その後ここで商品を数えるか調整するか、新しい移動で返送してください。",
+          "transferShort": "移動の不足分は取り消せません。商品が見つかったら、ここで数えるか調整してください。",
+          "takenBack": "これは引き渡し分から回収したものです。在庫が合わない場合は、ここで数えるか調整してください。",
+          "appointment": "予約の画面で訂正してください。",
+          "sale": "販売レシートの返品で訂正してください。",
+          "lots": "商品のロットから訂正してください。",
+          "correction": "これは訂正です。在庫をさらに変えるには、在庫一覧で商品を調整するか数えてください。",
+          "corrected": "すでに全数訂正済みです。"
+        }
+      },
+      "products": {
+        "more": "その他",
+        "moreHint": "カテゴリ、VAT、単位、価格帯、バリエーション",
+        "variantsHint": "古いバリエーションはアーカイブすると履歴が残ります。",
+        "archiveBody": "新しい発注には表示されません。発注済みの分は入荷できます。",
+        "archiveHeld": "お客様用に確保されている在庫があります。",
+        "archiveElsewhere": "他の支店に在庫や未入荷の発注があるか、支店間で移動中の可能性があります。",
+        "archiveDeliveryHeld": "この商品の入荷が、ある支店で判断待ちになっています。",
+        "archiveRequested": "この商品の購入依頼が、下書き、承認待ち、または未発注のままです。",
+        "archiveUnissued": "未発行の発注、または未送付の移動にこの商品が含まれています。",
+        "archiveCounting": "まだ開いている棚卸にこの商品が含まれています。",
+        "archiveUnchecked": "履歴が多すぎて確認しきれないため、先に確認しています。",
+        "history": {
+          "stockUnit": "在庫単位",
+          "purchasePack": "仕入れパック",
+          "rangedPrice": "価格帯",
+          "termsChanged": "条件を変更",
+          "barcode": "バーコード"
+        }
+      },
+      "transfers": {
+        "receive": "受け取る",
+        "receiveAll": "{units}点すべて受け取る",
+        "receiveSome": "{units}点受け取る",
+        "receiveLeave": "{units}点受け取り、{count}点は未着のまま",
+        "receiveClose": "{units}点受け取り、{count}点不足で締める",
+        "range": "0〜{max}の整数を入力してください。",
+        "missing": "{count, plural, other {届いていない#点はどうなりましたか？}}",
+        "staysOpen": "{count, plural, other {#点は未着のままです。在庫責任者が締められます。}}",
+        "pickCause": "届いていない分がどうなったか選んでください。",
+        "cause": {
+          "open": "まだ輸送中",
+          "lost": "紛失",
+          "damaged": "破損",
+          "sentShort": "発送数が不足"
+        },
+        "shortage": {
+          "lost": "輸送中に紛失",
+          "damaged": "輸送中に破損",
+          "sentShort": "発送数が不足"
+        },
+        "confirmReceive": "{units, plural, other {#点を受け取りますか？}}",
+        "confirmShort": "{units}点を受け取り、{count}点不足で締めますか？",
+        "closesNote": "届いていない分は損失として記録され、この移動は完了します。",
+        "received": "{units, plural, other {#点を受け取りました}}",
+        "receivedShort": "{units}点を受け取り、{count}点不足で締めました",
+        "createSend": "作成して発送",
+        "saveDraft": "下書きを保存",
+        "buyerSends": "発送は購買担当が行います。それまで在庫は減りません。",
+        "confirmSend": "{units, plural, other {{branch}へ#点を発送しますか？}}",
+        "sendUnits": "{units, plural, other {#点を発送}}",
+        "sent": "{units, plural, other {{branch}へ#点を発送しました}}",
+        "notSent": "下書きは保存しましたが、発送していません。{reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, other {#品目}} · {units, plural, other {#点}}。在庫は今すぐ{origin}から出ます。",
+        "sendUnknown": "発送を確認できませんでした。もう一度お試しください。二重に発送されることはありません。",
+        "archivedItem": "この商品はアーカイブ済みのため、追加されませんでした。別の商品を選んでください。"
+      },
+      "balances": {
+        "row": {
+          "count": "数える",
+          "writeOff": "廃棄",
+          "openLots": "ロットを開く",
+          "viewLots": "ロットを見る",
+          "movements": "在庫 {quantity}。最近の入出庫を表示",
+          "transfer": "移動",
+          "setReorder": "発注点を設定",
+          "reorder": "発注点 · {quantity}",
+          "addBack": "在庫に戻す",
+          "receive": "納品を受け取る",
+          "request": "追加を依頼",
+          "activity": "履歴",
+          "order": "発注書を作成",
+          "bins": "保管場所"
+        },
+        "movements": {
+          "title": "在庫 · {quantity}",
+          "loading": "最近の入出庫を読み込み中",
+          "empty": "入出庫はまだありません。",
+          "all": "すべての履歴"
+        },
+        "reorder": {
+          "title": "発注点",
+          "label": "この数以下で在庫不足に表示",
+          "hint": "発注点を使わない場合は空欄にします。",
+          "set": "発注点を設定",
+          "save": "{quantity} で保存",
+          "clear": "発注点を消す",
+          "saving": "保存中",
+          "cancel": "キャンセル",
+          "failed": "発注点を保存できませんでした。もう一度お試しください。",
+          "stale": "ほかの人が発注点を変更しました",
+          "staleNone": "現在は空欄です。",
+          "staleNow": "現在は {quantity} です。",
+          "review": "新しい値を使う"
+        },
+        "count": {
+          "title": "在庫を数える · {branch}",
+          "hint": "棚にある数を入力します。",
+          "blind": "ブラインド棚卸し",
+          "post": "数を記録",
+          "set": "{before} → {after} に変更",
+          "confirm": "{quantity} で確定",
+          "postMany": "{count} 件を記録 · 差異 {changed} 件",
+          "confirmMany": "{count} 件を確定",
+          "progress": "{total} 件中 {entered} 件入力済み · 差異 {changed} 件",
+          "lots": "ロットごとに数えます：",
+          "lotsLead": "在庫責任者がロットごとに数えます：",
+          "checking": "実施中の棚卸を確認しています…",
+          "inRound": "進行中の棚卸し「{scope}」に含まれています。そちらで数えてください",
+          "openRound": "その棚卸しを開く",
+          "unchecked": "実施中の棚卸を確認できなかったため、在庫数は表示していません。",
+          "stale": "数えている間に在庫が変わりました。上の新しい在庫数を使ってから記録してください。",
+          "failed": "数を記録できませんでした。数字を確認して、もう一度お試しください。",
+          "reason": "差異の理由",
+          "reasonChips": "理由の候補",
+          "reasonPlaceholder": "選ぶか入力",
+          "reasonNeeded": "差異の理由を入力してください。",
+          "postCounts": "{count}件のカウントを登録",
+          "progressHidden": "{total}件中{entered}件カウント済み",
+          "blank": "未カウント{count}件",
+          "blankFlagged": "未カウント{count}件は要再カウントのまま",
+          "differ": "差異 {changed} 件",
+          "moreWaiting": "この{count}件の後にも、まだ品目があります。",
+          "checkFirst": "差異を確認してから登録してください。",
+          "unanswered": "応答がありません。登録済みの可能性があります。もう一度タップしても二重登録はされません。",
+          "inDoubt": "前回の応答がなく、登録済みの可能性があります。もう一度登録する前に、直近の変動を確認してください。"
+        },
+        "adjust": {
+          "writeOffTitle": "廃棄 · {branch}",
+          "addTitle": "在庫に戻す · {branch}",
+          "writeOff": "廃棄",
+          "add": "戻す",
+          "writeOffUnits": "{quantity} を廃棄",
+          "addUnits": "{quantity} を戻す",
+          "units": "数量",
+          "unitsNeeded": "数量を入力してください。",
+          "exceeds": "在庫は {quantity} だけです。",
+          "reason": "理由",
+          "reasons": {
+            "damaged": "破損",
+            "expired": "期限切れ",
+            "lost": "紛失",
+            "other": "その他",
+            "found": "発見"
+          },
+          "reasonNeeded": "理由を選んでください。",
+          "note": "メモ（任意）",
+          "noteRequired": "何がありましたか？",
+          "noteNeeded": "何があったか入力してください。",
+          "staleTitle": "在庫が変わりました",
+          "staleText": "在庫が {before} から {after} になりました。",
+          "staleReview": "新しい在庫数を使う",
+          "staleFirst": "在庫が変わりました。先に上の新しい在庫数を使ってください。",
+          "lots": "この商品はロットで管理しています。ロットを変更してください：",
+          "failed": "保存を確認できませんでした。もう一度お試しください。",
+          "unanswered": "応答がありません。登録済みの可能性があります。もう一度タップしても二重登録はされません。",
+          "inDoubt": "前回の応答がなく、登録済みの可能性があります。もう一度登録する前に、直近の変動を確認してください。",
+          "severalInDoubt": "複数回分が登録された可能性があります。やり直す前に、何が保存されたか確認してください。"
+        },
+        "opening": {
+          "record": "開始在庫を記録",
+          "recordUnits": "{quantity} を開始在庫として記録",
+          "recordItems": "{count, plural, other {# 件の開始在庫を記録}}",
+          "once": "開始在庫の記録は一度だけです。代わりに「数える」を使ってください。"
+        },
+        "view": {
+          "receiverOnly": "ここでは入荷担当だけが行えます。",
+          "leadOnly": "ここで廃棄できるのは在庫責任者だけです。",
+          "expiredLead": "ここで期限切れロットを確認できるのは在庫責任者だけです。",
+          "lotLead": "{item} はロットで管理しています。在庫責任者がロットごとに行います。",
+          "nothingToWriteOff": "{item} は廃棄できる在庫がありません。",
+          "wroteOff": "{quantity} を廃棄：{item} · {before} → {after}",
+          "addedBack": "{quantity} を戻しました：{item} · {before} → {after}",
+          "set": "{item} を {before} → {after} に変更",
+          "confirmed": "{item} を {quantity} で確定",
+          "counted": "{count, plural, other {# 件を数えました}}",
+          "countAll": "{count, plural, other {全 # 件を数える}}",
+          "countThese": "{count, plural, other {この # 件を数える}}",
+          "whoCounts": "この数は入荷担当が記録します",
+          "whoCountsLead": "代わりに、これらの商品の棚卸しを始められます。",
+          "whoCountsAsk": "この店舗の入荷担当に数えてもらってください。",
+          "openCounts": "棚卸しを開く",
+          "lotsLead": "ロット管理の商品は在庫責任者が数えます",
+          "lotsLeadHint": "商品ごとのロットはここで見られます：",
+          "viewLots": "ロットを見る",
+          "requestAll": "{count, plural, other {全 # 件を依頼}}",
+          "requestThese": "{count, plural, other {この # 件を依頼}}",
+          "requestMore": "{count, plural, other {読み込み済みの # 件を依頼します。ほかにも不足している商品があるかもしれません。}}",
+          "covered": "{count, plural, other {# 件は発注済みの分で足りるため除いています。}}",
+          "requested": "依頼を保存しました",
+          "openRequest": "依頼を開く",
+          "looking": "検索中…",
+          "keepLooking": "続けて探す",
+          "noneYet": "確認した範囲に在庫不足の商品はありません。",
+          "reorderSet": "{item} の発注点を {quantity} にしました",
+          "reorderCleared": "{item} の発注点を消しました",
+          "requestNext": "残り{count}件を依頼",
+          "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。"
+        }
+      },
+      "scan": {
+        "button": "バーコードを読み取る",
+        "camera": {
+          "title": "バーコードを読み取る",
+          "description": "バーコードを枠の中に入れてください。",
+          "view": "カメラの映像",
+          "starting": "カメラを起動しています…",
+          "scanning": "バーコードを探しています…",
+          "cancel": "キャンセル",
+          "tryAgain": "もう一度",
+          "denied": "カメラの使用が拒否されました。ブラウザの設定で許可するか、コードを入力してください。",
+          "noCamera": "カメラが見つかりません。コードを入力してください。",
+          "insecure": "カメラは安全な (https) ページでのみ使えます。",
+          "inUse": "別のアプリがカメラを使用しています。",
+          "failed": "カメラを起動できませんでした。コードを入力してください。"
+        },
+        "add": {
+          "title": "このバーコードを商品に登録",
+          "pick": "バーコード {code} の商品を選んでください。",
+          "loading": "読み込み中…",
+          "failed": "バーコードは保存されていません。もう一度お試しください。",
+          "has": "{item} の現在のバーコードは {code} です。",
+          "duplicate": "このバーコードはすでに {item} に登録されています。",
+          "cancel": "キャンセル",
+          "replace": "{before} を {after} に置き換える",
+          "confirm": "{code} を登録"
+        },
+        "noMatch": "コード {code} の商品はありません。",
+        "addAction": "このバーコードを商品に登録",
+        "pickOne": "このコードを使う商品が {count} 件あります。1 つ選んでください。",
+        "notOnOrder": "{item} はこの発注にありません。",
+        "chooseOrder": "{item} は複数の未完了の発注にあります。先に発注を選んでください。",
+        "noOpenOrder": "{item} は未完了の発注にありません。",
+        "full": "この入荷にはこれ以上行を追加できません。",
+        "closeFirst": "読み取る前にこの画面を閉じてください。",
+        "findLabel": "バーコードまたは SKU を読み取るか入力",
+        "findPlaceholder": "バーコードまたは SKU",
+        "lookupFailed": "コードを検索できませんでした。もう一度お試しください。",
+        "label": "バーコード",
+        "hint": "入力するか、パッケージから読み取ります。",
+        "checkDigit": "末尾の数字がこのバーコードと合いません。番号を確認してください。このまま保存もできます。",
+        "looksLikeBarcode": "バーコードのようです。",
+        "found": "{item}が見つかりました。",
+        "doubt": "このコードの商品はありません。{box}を確認してください。現在は {number} です。",
+        "putBack": "{number} に戻す",
+        "clearBox": "消去",
+        "intoText": "「{field}」にスキャンされました。",
+        "findInstead": "代わりに商品を探す",
+        "takeOut": "取り除く"
+      },
+      "search": {
+        "heading": "在庫",
+        "onHand": "在庫 {count}",
+        "onOrder": "発注中 {count}",
+        "failed": "在庫の検索を読み込めませんでした。"
+      },
+      "recount": {
+        "loading": "カウントを読み込み中…",
+        "failed": "カウントを読み込めませんでした。もう一度お試しください。"
+      },
+      "sheet": {
+        "loading": "開いています…",
+        "failedTitle": "開けませんでした",
+        "failed": "接続が切れた可能性があります。確認して、もう一度お試しください。",
+        "retry": "もう一度試す",
+        "reload": "ページを再読み込み"
       }
     },
     "calendar": {
@@ -1858,6 +2674,622 @@
       "chooseAmount": "先に金額を選んでください",
       "voidPlain": "{amount} を取り消す",
       "refundPlain": "長押しで返金"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "AIに依頼はオーナー専用です",
+        "ownersOnlyBody": "これらの作業はオーナーに依頼してください。",
+        "subtitle": "変更はまずカードで表示され、元に戻すこともできます。",
+        "ownerOnly": "オーナー専用",
+        "tasks": "作業",
+        "panes": "AIに依頼のセクション",
+        "pane": {
+          "cards": "カード",
+          "recent": "最近の変更",
+          "chat": "チャット"
+        },
+        "cardsLabel": "変更カード",
+        "loading": "読み込み中…",
+        "fromMenu": "作業メニューから（AIなし）",
+        "empty": {
+          "title": "何をしますか？",
+          "body": "専用の画面がない、まれな作業用です。作業から選ぶと、変更内容を示すカードが表示され、確認するまで何も実行されません。",
+          "cta": "作業を開く"
+        },
+        "dismiss": "閉じる"
+      },
+      "tasks": {
+        "title": "作業",
+        "subtitle": "お持ちの役割向けのまれな作業です。選ぶと、AIなしで同じカードが作られます。",
+        "loading": "作業を読み込み中…",
+        "none": "お持ちの役割で使える作業はありません。",
+        "back": "戻る",
+        "prepare": "カードを作成",
+        "editing": "編集 · {title}",
+        "tagCan": "取り消しには制限あり",
+        "tagOwner": "オーナー"
+      },
+      "taskInfo": {
+        "unknown": {
+          "title": "作業",
+          "description": "このページがまだ知らない作業です。",
+          "domain": "AIに依頼"
+        },
+        "resume_waiting_email": {
+          "title": "待機中のメールを再開",
+          "description": "メンテナンス後、待機中の受信メールを再開します。",
+          "domain": "受信トレイ"
+        },
+        "create_coupon": {
+          "title": "クーポンを作成",
+          "description": "ゲストが予約時に入力するコード。% または ฿ の割引。確定するとすぐ公開されます。",
+          "domain": "マーケティング"
+        },
+        "change_coupon": {
+          "title": "クーポンを変更",
+          "description": "クーポンを一時停止、再開、延長、または今日で終了します。",
+          "domain": "マーケティング"
+        },
+        "record_ad_spend": {
+          "title": "広告費を記録",
+          "description": "キャンペーンの広告にかかった費用。結果に予約あたりのコストが表示されます。",
+          "domain": "マーケティング"
+        },
+        "make_tracking_link": {
+          "title": "トラッキングリンクを作成",
+          "description": "キャンペーン用の短縮リンク。予約ページ、ヴィラ、スパメニューのいずれかを開きます。",
+          "domain": "マーケティング"
+        },
+        "clear_duplicate_sku": {
+          "title": "重複したSKUを解除",
+          "description": "複数のバリエーションが同じSKUを使っているとき、1つに残して他から外します。",
+          "domain": "在庫"
+        },
+        "change_cost_method": {
+          "title": "在庫評価方法を変更",
+          "description": "歳入局（Revenue Department）の承認後、今後の月の1日から先入先出法（FIFO）または加重平均に切り替えます。",
+          "domain": "在庫"
+        },
+        "request_stock": {
+          "title": "在庫を申請",
+          "description": "商品1点を承認に回します。発注はしません。",
+          "domain": "在庫"
+        },
+        "set_reorder_point": {
+          "title": "発注点を設定",
+          "description": "この数以下になると在庫少と表示されます。",
+          "domain": "在庫"
+        },
+        "draft_transfer": {
+          "title": "移動の下書き",
+          "description": "下書きのみです。発送すると在庫が動きます。",
+          "domain": "在庫"
+        },
+        "teach_answer": {
+          "title": "回答を教える",
+          "description": "事実を保存して、ゲストチャットが答えられるようにします。",
+          "domain": "ゲストチャット"
+        },
+        "block_villa_dates": {
+          "title": "ヴィラの日程をブロック",
+          "description": "指定した夜はヴィラを予約できないようにします。",
+          "domain": "ヴィラ"
+        },
+        "record_time_off": {
+          "title": "休みを記録",
+          "description": "休暇や数時間の不在を登録し、その間は予約されないようにします。",
+          "domain": "チーム"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "メンテナンス後に待機している受信メールを再開します。次のカードに待機数が表示され、受信メールがオンでメンテナンスがオフのときだけ実行されます。"
+        },
+        "marketing": {
+          "optional": "{label}(任意)",
+          "loading": "読み込み中…",
+          "chooseCampaign": "キャンペーンを選択",
+          "noCampaign": "キャンペーンなし",
+          "noCampaigns": "キャンペーンがまだありません。先にキャンペーンページで作成してください。"
+        },
+        "createCoupon": {
+          "codeHint": "英字、数字、ハイフンで 3〜32 文字。ゲストが予約時に入力します。",
+          "unit": "割引はパーセントまたはバーツ",
+          "readsAsBaht": "% で 100 を超える値はクーポン作成画面と同じく {amount} として扱われます。",
+          "lastDayHint": "終了日なしなら空欄のままにします。"
+        },
+        "changeCoupon": {
+          "search": "クーポンを検索",
+          "searchPlaceholder": "コードまたはキャンペーン(例: SONGKRAN)",
+          "none": "一致するクーポンはありません。",
+          "action": "{code} を変更",
+          "pause": "一時停止",
+          "resume": "再開",
+          "extend": "{days} 日延長",
+          "endToday": "今日で終了",
+          "stayEnded": "宿泊期間が終了しているため、延長はできません。",
+          "noActions": "このクーポンはここで変更できることがありません。クーポンページで開いてください。",
+          "summary": "{value} · 予約最終日 {date}"
+        },
+        "adSpend": {
+          "amount": "金額(฿)",
+          "dates": "期間",
+          "ranges": {
+            "yesterday": "昨日",
+            "last7": "過去 7 日間",
+            "lastWeek": "先週",
+            "thisMonth": "今月",
+            "custom": "日付を指定"
+          },
+          "notePlaceholder": "例: Meta 広告"
+        },
+        "trackingLink": {
+          "namePlaceholder": "例: Instagram プロフィール · ソンクラーン",
+          "shortLink": "短縮リンク: {value}(確定したリンクはカードに表示されます)",
+          "shortLinkLater": "短縮リンクは名前から作られます。",
+          "chooseVilla": "ヴィラを選択",
+          "villaDraft": "{name}(ウェブサイト未掲載)",
+          "villaHidden": "このヴィラはまだウェブサイトに掲載されていないため、リンクは下書きとして保存されます。",
+          "noCoupon": "クーポンなし"
+        },
+        "duplicateSku": {
+          "searchLabel": "SKUまたは商品名",
+          "searchPlaceholder": "例：ROB-019",
+          "searchHint": "同じSKUを使っているバリエーションを表示します。",
+          "searching": "検索中…",
+          "none": "重複したSKUは見つかりませんでした。",
+          "pickKeep": "SKUを残すバリエーションはどれですか？",
+          "shared": "{count}件のバリエーションが{code}を使用",
+          "sharedMany": "{count}件を超えるバリエーションが{code}を使用",
+          "keeps": "SKUを残す",
+          "clears": "SKUを解除予定",
+          "archived": "アーカイブ済み",
+          "archivedCannotKeep": "アーカイブ済みのバリエーションにはSKUを残せません。",
+          "more": "このSKUを使うバリエーションがほかにもあります。1枚のカードで解除できるのは最大{max}件です。残りは別のカードを作成してください。"
+        },
+        "costMethod": {
+          "intro": "歳入局が変更を承認した後にのみ使ってください。開始日から、在庫のすべての品目が新しい方法で評価されます。それまでは元に戻せますが、開始後は戻せません。",
+          "method": "新しい方法",
+          "start": "開始日",
+          "startHint": "まだ始まっていない月の1日（リゾート時間）。",
+          "approvalRef": "承認番号",
+          "approvalRefHint": "歳入局の承認書に記載のとおりに入力します。確認のためにもう一度入力します。",
+          "reason": "理由",
+          "reasonPlaceholder": "例：加重平均への変更が承認された",
+          "choose": "選択…"
+        },
+        "stock": {
+          "chooseBranch": "店舗を選択",
+          "needs": {
+            "requester": "この店舗の在庫申請者の権限が必要です。",
+            "lead": "この店舗の在庫リーダーの権限が必要です。"
+          },
+          "searchPlaceholder": "名前またはSKU",
+          "pick": "商品を選択",
+          "none": "該当する商品はありません。",
+          "change": "変更",
+          "onHand": "在庫 {count}"
+        },
+        "teachAnswer": {
+          "intro": "ゲストチャットはすぐにこれを使って答えます。事実だけを書いてください。",
+          "titlePlaceholder": "例：プールの加温",
+          "termsHint": "ゲストが質問で使いそうな英単語。",
+          "noQuestion": "質問なし"
+        },
+        "blockDates": {
+          "chooseVilla": "ヴィラを選ぶ",
+          "lastHint": "翌日からチェックインできます。1泊なら最初の夜と同じ日です。",
+          "reasonPlaceholder": "例：オーナー滞在"
+        },
+        "timeOff": {
+          "chooseStaff": "スタッフを選ぶ",
+          "startTime": "開始時刻",
+          "endTime": "終了時刻",
+          "timesHint": "終日の場合は両方の時刻を空欄にします。",
+          "reasonPlaceholder": "例：年次休暇"
+        }
+      },
+      "ops": {
+        "create": "作成",
+        "update": "更新",
+        "delete": "削除",
+        "run": "実行"
+      },
+      "rows": {
+        "unknown": "詳細",
+        "inboundEmail": "受信メール",
+        "waitingEmails": "待機中のメール",
+        "maintenance": "メンテナンス",
+        "resumedEmails": "再開したメール",
+        "couponCode": "クーポンコード",
+        "discount": "割引",
+        "appliesTo": "対象",
+        "couponEnds": "予約最終日",
+        "campaign": "キャンペーン",
+        "couponStatus": "クーポンの状態",
+        "couponUsed": "利用された予約",
+        "adSpend": "広告費",
+        "spendFrom": "開始日",
+        "spendTo": "終了日",
+        "spendNote": "メモ",
+        "spendEntry": "費用の記録",
+        "linkName": "リンク名",
+        "shortLink": "短縮リンク",
+        "linkOpens": "リンク先",
+        "villaPage": "どのヴィラ",
+        "linkCoupon": "おすすめクーポン",
+        "linkStatus": "リンクの状態",
+        "whyDraft": "下書きの理由",
+        "campaignStatus": "キャンペーンの状態",
+        "reason": "理由",
+        "skuKeptBy": "SKUを残す",
+        "variant": "バリエーション",
+        "sku": "SKUコード",
+        "skusCleared": "解除したSKU",
+        "skusRestored": "戻したSKU",
+        "costMethod": "原価計算方法",
+        "startsOn": "開始日",
+        "approvalRef": "承認番号",
+        "costChange": "方法の変更",
+        "cancelsChangeTo": "取り消す変更先",
+        "plannedStart": "予定していた開始日",
+        "staysOn": "引き続き使用",
+        "stockBranch": "店舗",
+        "stockItem": "商品",
+        "requestedUnits": "数量",
+        "needBy": "必要日",
+        "requestNote": "メモ",
+        "requestGoes": "送信先",
+        "stockRequest": "購入申請",
+        "requestState": "申請の状態",
+        "reorderPoint": "発注点",
+        "transferFrom": "移動元の店舗",
+        "transferTo": "移動先の店舗",
+        "transferUnits": "数量",
+        "transferState": "移動の状態",
+        "transferDraft": "移動",
+        "factTitle": "タイトル",
+        "factAnswer": "回答",
+        "factSearchTerms": "英語の検索語",
+        "villaScope": "ヴィラ",
+        "resolvesQuestion": "回答する質問",
+        "factStatus": "事実の状態",
+        "questionState": "質問",
+        "blockVilla": "ヴィラ",
+        "firstNight": "ブロックする最初の夜",
+        "lastNight": "ブロックする最後の夜",
+        "openAgain": "チェックイン再開日",
+        "nightsBlocked": "泊数",
+        "blockState": "日程ブロック",
+        "staffMember": "スタッフ",
+        "firstDay": "休みの初日",
+        "lastDay": "休みの最終日",
+        "hours": "時間",
+        "appointmentsInWay": "重なる予約",
+        "timeOffState": "休み"
+      },
+      "values": {
+        "none": "なし",
+        "method": {
+          "fifo": "先入先出法（FIFO）",
+          "average": "加重平均"
+        },
+        "state": {
+          "on": "オン",
+          "off": "オフ"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "実施中",
+            "off": "実施していません"
+          },
+          "costChange": {
+            "on": "開始待ち",
+            "off": "取り消し済み"
+          }
+        },
+        "choice": {
+          "stays": "ヴィラ宿泊",
+          "spa": "スパトリートメント",
+          "both": "宿泊とスパ",
+          "noEnd": "終了日なし",
+          "none": "なし",
+          "draft": "下書き",
+          "active": "公開中",
+          "paused": "一時停止中",
+          "archived": "アーカイブ済み",
+          "recorded": "記録済み",
+          "deleted": "削除済み",
+          "bookingPage": "予約ページ",
+          "villaPage": "ヴィラのページ",
+          "spaMenu": "スパメニュー",
+          "noPublishRight": "あなたのマーケティング権限では下書きのみ保存できます",
+          "villaHidden": "このヴィラはまだウェブサイトに掲載されていません",
+          "ended": "終了",
+          "noOtherApprover": "ほかの承認者がまだいません",
+          "forApproval": "在庫の承認者",
+          "awaitingApproval": "承認待ち",
+          "draftNotSent": "下書き（未発送）",
+          "cancelled": "キャンセル済み",
+          "allVillas": "すべてのヴィラ",
+          "approved": "ゲストへの回答に使用中",
+          "answered": "回答済み",
+          "reopened": "未回答に戻す",
+          "blocked": "ブロック中",
+          "removed": "解除",
+          "allDay": "終日"
+        }
+      },
+      "badges": {
+        "high": "影響大",
+        "expires": "あと{minutes}分で期限切れ",
+        "working": "実行中…",
+        "done": "完了",
+        "undone": "元に戻しました",
+        "putBack": "再適用済み",
+        "redone": "やり直し済み",
+        "cancelled": "キャンセル済み",
+        "expired": "期限切れ",
+        "replaced": "置き換え済み",
+        "changed": "変更あり",
+        "failed": "失敗"
+      },
+      "card": {
+        "rows": {
+          "from": "変更前",
+          "to": "変更後",
+          "copy": "{value} をコピー",
+          "copied": "リンクをコピーしました",
+          "copyFailed": "コピーできませんでした。リンクを選択して手動でコピーしてください。"
+        },
+        "runsAsYou": "あなた（オーナー）として実行",
+        "runsAsOther": "{name}（オーナー）として実行",
+        "titles": {
+          "undo": "元に戻す · {title}",
+          "undoDone": "元に戻しました · {title}",
+          "redo": "やり直す · {title}",
+          "redoDone": "やり直しました · {title}"
+        },
+        "typedLabel": "確認のため入力：{field}",
+        "typedMatches": "一致しました。確認できます。",
+        "cancelReasonLabel": "理由（任意）",
+        "cancelReasonPlaceholder": "例：バリエーションの間違い",
+        "actions": {
+          "edit": "編集",
+          "cancel": "キャンセル",
+          "confirm": "確認",
+          "confirmUndo": "元に戻すを確認",
+          "confirmRedo": "やり直すを確認",
+          "keepCard": "カードを残す",
+          "confirmCancel": "キャンセルを確認",
+          "undo": "元に戻す",
+          "askAgain": "もう一度依頼",
+          "redo": "やり直す"
+        },
+        "someoneElse": "別のオーナー",
+        "waitingFor": "{name}さんの確認待ち",
+        "running": "このページを離れても処理は続きます。"
+      },
+      "receipt": {
+        "confirmed": "{time}に{by}が確認しました",
+        "cancelled": "{time}に{by}がキャンセルしました",
+        "you": "あなた"
+      },
+      "banners": {
+        "stale": "カード作成後に内容が変わりました。何も実行されていません。",
+        "expired": "このカードは{time}に期限切れになりました。何も実行されていません。",
+        "replaced": "新しいカードに置き換えられました。何も実行されていません。",
+        "cancelReason": "理由：{reason}",
+        "failed": "問題が発生しました。何も実行されていません。",
+        "failedPartial": "完了する前に停止しました。一部が実行された可能性があります。"
+      },
+      "undoLine": {
+        "nothingRun": "何も実行されていません",
+        "undone": "元に戻しました。ほかにすることはありません。",
+        "undoRecorded": "元に戻す操作も記録され、さらに元に戻せます",
+        "reverse": "元に戻せます",
+        "reverseDone": "ほかの人が変更していない間は元に戻せます",
+        "untilFirst": "{date}まで元に戻せます · 開始後は元に戻せません",
+        "until": "{date}まで元に戻せます",
+        "checkRecent": "やり直す前に「最近の変更」を確認してください。",
+        "afterRun": "完了後に元に戻せます",
+        "redo": "その後に何も変更されていない間は、変更をもう一度適用します",
+        "redoRecorded": "やり直す操作も記録され、元に戻せます",
+        "putBackByRedo": "元に戻した後、やり直しで再適用しました",
+        "putBackByUndo": "元に戻した後、元に戻す操作で再適用しました",
+        "byTask": {
+          "create_coupon": "元に戻すとアーカイブし（コードは予約されたまま）、使用済みなら一時停止します",
+          "change_coupon": "その後誰も変更していなければ元に戻せます",
+          "record_ad_spend": "元に戻すとこの費用の記録を削除します",
+          "make_tracking_link": "10 分間、誰かがリンクを開くまで元に戻せます",
+          "request_stock": "承認前なら取り消せます",
+          "set_reorder_point": "その後だれも変更していなければ元に戻せます",
+          "draft_transfer": "下書きが未変更なら、元に戻すと取り消されます"
+        }
+      },
+      "irreversible": {
+        "resume_waiting_email": "元に戻す必要はありません。待機中のメールを再開するだけです。"
+      },
+      "reasons": {
+        "default": "何も変更されていません。もう一度お試しください。",
+        "not_authorized": "オーナーのみ実行できます。",
+        "inbound_off": "受信メールがオフになっています。",
+        "maintenance_on": "メンテナンス中です。終了してからもう一度お試しください。",
+        "changed_since": "変更後に内容が変わりました。手作業で確認してからやり直してください。",
+        "window_passed": "元に戻せる30日を過ぎています。",
+        "already_undone": "すでに元に戻されています。",
+        "rate_limited": "カードが多すぎます。少し待ってからもう一度お試しください。",
+        "not_asker": "この変更を依頼した本人だけが確認できます。",
+        "typed_mismatch": "一致しません。カードに表示されているとおりに入力してください。",
+        "not_pending": "このカードはすでに処理済みのため、編集できません。",
+        "invalid_args": "入力内容が正しくありません。確認してもう一度お試しください。",
+        "stalled": "処理が進まなくなりました。",
+        "progress_lost": "進行状況の記録が失われました。",
+        "digest_mismatch": "カードが準備した内容と一致しなくなりました。",
+        "not_found": "この変更が見つかりません。",
+        "irreversible": "この変更は元に戻せません。",
+        "not_allowed": "この変更を行った本人かオーナーだけが元に戻せます。",
+        "not_done": "この変更は実行されていないため、元に戻すものはありません。",
+        "unknown_task": "このタスクは利用できません。",
+        "not_offered_to_ai": "AIはこのタスクを準備できません。",
+        "invalid_reason": "理由は500文字以内にしてください。",
+        "not_authenticated": "セッションが終了しました。もう一度サインインしてください。",
+        "coupon_code_taken": "このクーポンコードは使用済みです。別のコードを選んでください。",
+        "invalid_coupon_code": "コードは英字、数字、ハイフンで 3〜32 文字にしてください。",
+        "invalid_coupon_benefit": "割引を入力してください: 1〜100 のパーセント、またはバーツの金額。",
+        "coupon_end_past": "予約最終日は今日以降を選んでください。",
+        "invalid_coupon_targets": "クーポンの対象を選んでください。",
+        "invalid_date_range": "日付を確認してください: 終了日は開始日と同じかそれ以降にします。",
+        "campaign_not_found": "このキャンペーンはもうありません。別のキャンペーンを選んでください。",
+        "coupon_not_found": "このクーポンはもうありません。別のクーポンを選んでください。",
+        "link_not_found": "このリンクはもうありません。",
+        "coupon_archived": "アーカイブ済みのクーポンは変更できません。新しいクーポンを作成してください。",
+        "coupon_not_live": "このクーポンは公開中ではないため、一時停止するものがありません。",
+        "coupon_not_paused": "このクーポンは一時停止中ではないため、再開するものがありません。",
+        "coupon_changed": "誰かが今このクーポンを変更しました。確認してからもう一度お試しください。",
+        "coupon_no_end": "このクーポンには延長できる予約最終日がありません。",
+        "coupon_stay_ended": "宿泊期間が終了しているため、予約日を延ばしても販売につながりません。新しいクーポンを作成してください。",
+        "coupon_not_started": "このクーポンはまだ開始していないため、今日で終了できません。",
+        "coupon_already_ended": "このクーポンはすでに終了しています。",
+        "invalid_spend": "金額と日付を確認してください: 0 より大きい金額で、初日から最終日まで。",
+        "link_opened": "このリンクはすでに開かれたため、公開のままです。代わりに一時停止またはアーカイブしてください。",
+        "link_stays_live": "このリンクは下書きに戻せません。代わりに一時停止またはアーカイブしてください。",
+        "slug_taken": "この名前から作れる短縮リンクはすべて使用済みです。別の名前にしてください。",
+        "villa_not_public": "このヴィラはまだウェブサイトに掲載されていないため、リンクは下書きにしかできません。",
+        "property_not_found": "このヴィラが見つかりません。一覧からヴィラを選んでください。",
+        "invalid_transition": "現在の状態からはこの変更はできません。",
+        "stale_link": "誰かが今このリンクを変更しました。確認してからもう一度お試しください。",
+        "window_closed": "元に戻せる時間を過ぎました。",
+        "campaign_archived": "このキャンペーンはアーカイブ済みです。アーカイブされていないキャンペーンを選んでください。",
+        "link_archived": "アーカイブ済みのリンクは変更できません。新しいリンクを作成してください。",
+        "sku_conflict_changed": "これらのバリエーションはもうこのSKUを共有していません。もう一度検索してください。",
+        "sku_taken": "別のバリエーションが現在このSKUを使っているため、戻せません。どちらかを手動で変更してください。",
+        "sku_keeper_archived": "SKUを残すバリエーションはアーカイブ済みです。有効なバリエーションを選んでください。",
+        "sku_too_many_holders": "このSKUを共有するバリエーションが多すぎて、安全に確認できません。商品画面で変更してください。",
+        "PRODUCT_SEARCH_NOT_READY": "商品検索はまだ準備中です。しばらくしてからもう一度お試しください。",
+        "valuation_not_started": "在庫評価がまだ始まっていないため、変更する原価計算方法がありません。",
+        "cost_start_passed": "その月はすでに始まっています。もっと先の月を選んでください。",
+        "cost_start_not_month_start": "新しい原価計算方法は月の1日に始まります。",
+        "cost_change_pending": "開始待ちの原価計算方法の変更がすでにあります。先にそれを元に戻すか、開始まで待ってください。",
+        "same_cost_method": "その月からはすでにこの方法を使っています。",
+        "cost_change_started": "この変更はすでに始まっているため、元に戻せません。",
+        "typed_not_given": "先にチャットでこの値をご自身で入力してください。AI はあなたが伝えた値しか使いません。",
+        "cost_start_too_far": "新しい原価計算方法は最大12か月先までしか開始できません。今後12か月以内の月を選んでください。",
+        "undo_chain_too_long": "この変更は取り消しとやり直しが多すぎます。代わりに手動で行ってください。",
+        "reorder_point_unchanged": "発注点はすでにこの数です。",
+        "STOCK_FORBIDDEN": "この店舗で必要な在庫の権限がありません。",
+        "STOCK_NOT_REQUESTER": "この申請を取り下げられるのは、申請した本人だけです。",
+        "ITEM_NOT_AVAILABLE": "この商品は無効になっています。別の商品を選んでください。",
+        "ITEM_INACTIVE": "この商品は無効になっています。別の商品を選んでください。",
+        "ITEM_NOT_FOUND": "この商品は無効になっています。別の商品を選んでください。",
+        "STALE_REORDER_POINT": "発注点が変更されました。確認してやり直してください。",
+        "INVALID_QUANTITY": "範囲内の整数を入力してください。",
+        "INVALID_STOCK_QUANTITY": "範囲内の整数を入力してください。",
+        "DATE_IN_PAST": "今日以降の日付を選んでください。",
+        "INVALID_TRANSFER_BRANCHES": "異なる2つの営業中の店舗を選んでください。",
+        "INVALID_TRANSFER_ITEM": "この商品は移動できません。別の商品を選んでください。",
+        "duplicate_fact": "同じ対象に同じタイトルの事実がすでにあります。ビジネス情報の画面で変更してください。",
+        "too_many_facts": "件数が多く重複を確認できません。ビジネス情報の画面で追加してください。",
+        "villa_inactive": "公開中のヴィラを選んでください。",
+        "question_closed": "その質問はすでに回答済みか無視されています。",
+        "question_other_villa": "その質問は別のヴィラのものです。そのヴィラかすべてのヴィラに保存してください。",
+        "dates_have_stay": "その夜は予約済みの滞在と重なっています。",
+        "dates_have_block": "その夜は別のブロックと重なっています。",
+        "dates_have_import": "その夜は連携カレンダーで埋まっています。",
+        "dates_unchecked": "件数が多くここでは確認できません。カレンダーを使ってください。",
+        "range_too_long": "1年を超えています。日付を確認するか、短い期間を選んでください。",
+        "staff_has_appointments": "先にその時間の予約を振り替えるかキャンセルしてください。"
+      },
+      "errors": {
+        "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
+      },
+      "recent": {
+        "title": "最近の変更",
+        "subtitle": "過去30日 · AIに依頼と作業メニュー",
+        "loading": "読み込み中…",
+        "empty": "まだありません。ここで行った変更は30日間表示されます。",
+        "loadMore": "さらに表示",
+        "byYou": "あなた",
+        "byOther": "{name}",
+        "undoLabel": "{title}を元に戻す",
+        "status": {
+          "done": "完了",
+          "undone": "元に戻し済み",
+          "putBack": "再適用済み",
+          "noUndo": "元に戻せない",
+          "cancelled": "キャンセル済み",
+          "expired": "期限切れ",
+          "stale": "変更あり",
+          "failed": "失敗",
+          "working": "実行中…",
+          "waiting": "確認待ち",
+          "waitingOther": "待機中"
+        },
+        "showUndo": "元に戻した内容を表示",
+        "showRedo": "やり直した内容を表示"
+      },
+      "noUndo": {
+        "clear_duplicate_sku": "このSKUを共有するバリエーションが多すぎるため、この変更は元に戻せません。",
+        "default": "元に戻せません",
+        "resume_waiting_email": "元に戻す必要はありません"
+      },
+      "when": {
+        "yesterday": "昨日 {time}"
+      },
+      "chat": {
+        "label": "AIに依頼",
+        "you": "あなた",
+        "conversation": "会話",
+        "inputLabel": "AIに依頼へのメッセージ",
+        "placeholder": "普段の言葉で依頼できます（例：「さっきのを元に戻して」）",
+        "send": "送信",
+        "disclaimer": "AIは間違えることがあります。確定する前にカードの内容を確認してください。",
+        "typing": "AIに依頼が返信中…",
+        "empty": {
+          "title": "何をしますか？",
+          "body": "普段の言葉で依頼するか、作業から選んでください。AIはカードを用意するだけで、確認するまで何も実行されません。"
+        },
+        "starters": {
+          "clear_duplicate_sku": "重複したSKUを解除",
+          "label": "はじめの例",
+          "resume_waiting_email": "メンテナンス後に待機中のメールを再開して",
+          "undo": "最後の変更を元に戻して",
+          "change_cost_method": "来月から在庫評価方法を変更"
+        },
+        "choicesLabel": "クイック返信",
+        "chats": "チャット一覧",
+        "chatsTitle": "あなたのチャット",
+        "chatsSubtitle": "チャットはあなたにしか見えません。",
+        "chatsEmpty": "まだチャットはありません。",
+        "olderChats": "以前のチャットを表示",
+        "newChat": "新しいチャット",
+        "untitled": "新しいチャット",
+        "replying": "返信中…",
+        "newCard": "新しいカード：{title}",
+        "outside": {
+          "title": "チャット外",
+          "body": "チャットの外で作成され、まだ確認待ちまたは実行中のカードです。ここで確定またはキャンセルできます。"
+        },
+        "notices": {
+          "unavailable": "AIは利用できません。作業メニューを使ってください。",
+          "off": "AIチャットはオフです。作業メニューを使ってください。",
+          "noAccess": "AIに依頼の権限がなくなったため、何も用意していません。",
+          "cardReady": "カードの準備ができました。内容を確認し、確定またはキャンセルしてください。"
+        },
+        "reasons": {
+          "rate_limited": "この1時間のメッセージが多すぎます。しばらくしてからお試しください。",
+          "turn_pending": "前のメッセージへの返信をお待ちください。",
+          "invalid_message": "メッセージは2,000文字以内で入力してください。",
+          "ask_ai_off": "AIチャットはオフです。作業メニューを使ってください。",
+          "not_found": "このチャットはもうありません。新しいチャットを始めてください。"
+        }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "予約済みの滞在と重なります：{from}～{to}の夜。",
+        "dates_have_block": "別のブロックと重なります：{from}～{to}の夜。",
+        "dates_have_import": "連携カレンダーで埋まっています：{from}～{to}の夜。",
+        "staff_has_appointments": "{count} 件の予約が重なっています。先に振り替えるかキャンセルしてください。"
+      }
     }
   }
 }

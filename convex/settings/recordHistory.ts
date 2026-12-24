@@ -2,7 +2,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { authenticatedQuery, requireAdmin, requireMarketingPermission, requireOwner, requireStaff } from '../auth/model';
 import { canReadStockPolicyHistory, stockCountHistoryAccess } from '../commerce/model';
-import { canSeeCustomerStays, requireCompanyScope, withoutStayCounts } from '../pos/model';
+import { canSeeCustomerStays, canSeeCustomerTags, requireCustomerSection, withoutStayCounts, withoutTagNames } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
 import { refuse } from '../shared/refuse';
 
@@ -24,7 +24,10 @@ export const list = authenticatedQuery({
   else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments', 'staffPayProgramme', 'staffPayPlan', 'staffPayRequest', 'staffPayMonth', 'commissionSource'].includes(args.entityType)) await requireOwner(ctx);
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.
   // Follow-ups and chat or review customer links (Customers Phase 4a), and occasions (4b), are Customers data too.
-  else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCompanyScope(await requireStaff(ctx, 'customers'));
+  else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCustomerSection(await requireStaff(ctx, 'customers'), 'directory');
+  // A customer tag's own history (created, renamed, archived, merged), with who did it: whoever shapes the
+  // tag list (the lens's tagsManage). Front desk sees tags since PR 6, but not who changed the list.
+  else if (args.entityType === 'customerTag') requireCustomerSection(await requireStaff(ctx, 'checkout'), 'tagsManage');
   // Stock mode reasons and actors: the owner, or a stock role at that branch.
   else if (args.entityType === 'stockBranchPolicy') {
    if (!await canReadStockPolicyHistory(ctx, await requireStaff(ctx, 'checkout'), args.entityId)) refuse('not_authorized', 'Not authorized');
@@ -37,7 +40,10 @@ export const list = authenticatedQuery({
   }
   else await requireAdmin(ctx);
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
-  const hideStays = args.entityType === 'customer' && !canSeeCustomerStays(await requireStaff(ctx, 'operations'));
+  const viewer = args.entityType === 'customer' ? await requireStaff(ctx, 'operations') : null;
+  const hideStays = viewer !== null && !canSeeCustomerStays(viewer);
+  // Tag rows name tags, which are Customers data (the lens's tagsView).
+  const hideTags = viewer !== null && !canSeeCustomerTags(viewer);
   if (!Number.isInteger(args.paginationOpts.numItems) || args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 100) refuse('refused', 'Page size must be 1–100');
   const entityId = args.entityId;
   const page = entityId === undefined
@@ -48,7 +54,10 @@ export const list = authenticatedQuery({
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', args.entityType).eq('entityId', entityId))
     .order('desc').paginate(args.paginationOpts);
   if (!countPayloads) return { ...page, page: page.page.map(row => ({ ...row, before: undefined, after: undefined })) };
-  if (hideStays) return { ...page, page: page.page.map(row => ({ ...row, before: withoutStayCounts(row.before), after: withoutStayCounts(row.after) })) };
+  if (hideStays || hideTags) return { ...page, page: page.page.map(row => {
+   const shown = hideTags ? withoutTagNames(row) : row;
+   return hideStays ? { ...shown, before: withoutStayCounts(shown.before), after: withoutStayCounts(shown.after) } : shown;
+  }) };
   if (fullDetail) return page;
   return { ...page, page: page.page.map(row => ({
    ...row, actor: 'Staff', reason: undefined,

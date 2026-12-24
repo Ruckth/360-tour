@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/tanstack-react-start/server";
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { SECRET_ROUTE_HEADERS, secretLinkRequest } from "./guest/secret-route";
+import { isSharedPageRequest } from "./shared-pages";
 
 const siteRequests = createMiddleware().server(async ({ next, request, handlerType }) => {
   if (handlerType === "router") {
@@ -25,7 +26,8 @@ export const startInstance = createStart(() => {
    * ordinary page whose query points at a secret page loads again without it. Every other page and every
    * server function keeps Clerk. The browser SDK still loads on the secret-link pages and finds any
    * session itself, so they must not call Clerk's server `auth()`. Their private headers are set around
-   * the whole server entry (server.ts).
+   * the whole server entry (server.ts). A shared public page (shared-pages.ts) skips it too: one copy
+   * serves every visitor, so it holds no sign-in state and the browser SDK finds the session there as well.
    */
   const clerkUnlessSecretLink = createMiddleware().server(async (args) => {
     if (args.handlerType !== "router") return clerk.options.server!(args);
@@ -34,7 +36,7 @@ export const startInstance = createStart(() => {
     if (request.action === "skip-clerk") return args.next();
     if (request.action === "not-found") return new Response("404", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
     if (request.action === "strip") return new Response(null, { status: 307, headers: { ...SECRET_ROUTE_HEADERS, location: request.location } });
-    return clerk.options.server!(args);
+    return isSharedPageRequest(args.request) ? args.next() : clerk.options.server!(args);
   });
   return {
     requestMiddleware: [

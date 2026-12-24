@@ -90,7 +90,9 @@ export function useToast(ms = 8000) {
  * page's own bottom bar, marked `data-admin-bottom-bar`), bottom right on wider screens. An
  * optional action (Undo) sits after the text; ✕ appears with it. The live region is always
  * mounted so screen readers announce each message. Errors stay inline where they happen, unless the
- * place they came from may be gone (`fail`).
+ * place they came from may be gone (`fail`). Each new message slides up and fades in (200 ms, in
+ * CSS: Motion here would load on every page with a toast, Checkout included); it appears at once with
+ * reduced motion, and leaves at once.
  */
 export function Toast({
   current,
@@ -132,7 +134,7 @@ export function Toast({
       {current ? (
         <div
           key={current.id}
-          className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
+          className="pointer-events-auto motion-safe:animate-[toast-in_200ms_cubic-bezier(0.23,1,0.32,1)] flex w-full max-w-md items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
         >
           <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
           {action && (!error || action.retryOnError) ? (

@@ -117,6 +117,8 @@ it("keeps every existing line edit, No booking, and Clear order behind its confi
   expect(line(massage.name)!.net).toBe(Math.round(listPrice * 0.9 * 100) / 100);
   await press(within(row(massage.name)!, "Remove")); await tick();
   expect(line(massage.name)!.discount).toBeUndefined();
+  // Removing it is saved work, so leaving the row must not ask about unsaved changes.
+  expect(row(massage.name)!.querySelector<HTMLInputElement>('input[aria-label="Discount"]')!.value).toBe("");
 
   // A zero custom price is still a custom price: editable and restorable.
   await press(within(row(massage.name)!, `Price ฿${(listPrice / 100).toLocaleString("en-US")}`));
@@ -128,6 +130,7 @@ it("keeps every existing line edit, No booking, and Clear order behind its confi
   await press(within(row(massage.name)!, "Edit"));
   expect(row(massage.name)!.querySelector<HTMLInputElement>('input[id^="price-"]')!.value).toBe("0");
   await press(within(row(massage.name)!, "Cancel"));
+  expect(document.querySelector('[role="alertdialog"]'), "nothing is unsaved").toBeNull();
   await press(within(row(massage.name)!, "Restore")); await tick();
   expect(line(massage.name)!.priceOverride).toBeUndefined();
   expect(line(massage.name)!.net).toBe(listPrice);

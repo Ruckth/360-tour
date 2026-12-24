@@ -13,12 +13,23 @@ const state = vi.hoisted(() => ({
   balances: undefined as unknown,
   options: undefined as unknown,
   adjust: vi.fn<(args: unknown) => Promise<{ balance: number }>>(async () => ({ balance: 120000 })),
+  transactions: new Map<string, unknown>(),
+  transactionArgs: [] as unknown[],
+  timelineArgs: [] as unknown[],
+  payments: undefined as unknown,
+  paymentArgs: [] as unknown[],
+  lens: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (ref: FunctionReference<"query">, args: { cursor?: string | null }) => {
+  useQuery: (ref: FunctionReference<"query">, args: { cursor?: string | null; kind?: string | null }) => {
     const name = getFunctionName(ref);
+    if (name === "pos/customerHistory:customerTransactions") {
+      state.transactionArgs.push(args);
+      return state.transactions.get(`${args.kind ?? "all"}:${args.cursor ?? ""}`);
+    }
     if (name === "pos/customerHistory:customerTimeline") {
+      state.timelineArgs.push(args);
       state.cursors.push(args.cursor ?? null);
       return state.pages.get(args.cursor ?? null);
     }
@@ -27,10 +38,23 @@ vi.mock("convex/react", () => ({
     return undefined;
   },
   useMutation: () => state.adjust,
+  // useQueryStatus (the lens) reads through useQueries.
+  useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) =>
+    Object.fromEntries(Object.entries(requests).map(([key, request]) => {
+      const name = getFunctionName(request.query);
+      if (name === "pos/customers:customerLens") return [key, state.lens];
+      if (name === "pos/customerHistory:customerTransactionPayments") {
+        state.paymentArgs.push(request.args);
+        return [key, state.payments];
+      }
+      return [key, undefined];
+    })),
 }));
 
 import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
+import { CustomerTransactions } from "@/components/admin/customers/CustomerTransactions";
+import type { TransactionRow } from "@/components/admin/customers/customer-transactions";
 import { balancesHint, balancesText, eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
 import { readCreditDraft } from "@/components/admin/customers/CreditAdjust";
 import { stillToCharge } from "@/components/checkout/pay-desk-rules";
@@ -54,7 +78,7 @@ const ledgerItem = (extra: Partial<LedgerItem>) => ({
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  Object.assign(state, { pages: new Map(), cursors: [], balances: undefined });
+  Object.assign(state, { pages: new Map(), cursors: [], balances: undefined, transactions: new Map(), transactionArgs: [], timelineArgs: [], payments: undefined, paymentArgs: [], lens: undefined });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -125,11 +149,141 @@ describe("Timeline", () => {
     expect(eventText({ ...merge, from: null }).title).toBe("Mia A merged into this profile");
   });
 
+  it("words tag changes with the tag's name, and names tags a merge couldn't move", () => {
+    const row = { kind: "profile" as const, key: "t1", at: at(1), from: null, other: null, movedOrders: null, movedStays: null };
+    expect(eventText({ ...row, change: "tag_added", tags: ["Honeymoon"] })).toEqual({ title: "Tag Honeymoon added", detail: "", amount: null });
+    expect(eventText({ ...row, change: "tag_removed", tags: ["Honeymoon"] }).title).toBe("Tag Honeymoon removed");
+    expect(eventText({ ...row, change: "tags_not_moved", tags: ["Vegan", "Allergy"] })).toEqual({
+      title: "2 tags not moved by the merge", detail: "Vegan, Allergy · the kept customer already had 20 tags", amount: null,
+    });
+  });
+
   it("words stay link changes by who made them", () => {
     const link = { kind: "link" as const, key: "c1", at: at(1), from: null, bookingId: "b1" as Id<"bookings">, property: "Pool Villa", checkIn: "2026-11-03", checkOut: "2026-11-05" };
     expect(eventText({ ...link, change: "linked", linkedHere: true, source: "auto" }).title).toBe("Stay linked from matching contact");
     expect(eventText({ ...link, change: "merged", linkedHere: true, source: "staff" }).title).toBe("Stay moved here by a merge");
     expect(eventText({ ...link, change: "unlinked", linkedHere: false, source: "staff" }).title).toBe("Stay unlinked");
+  });
+});
+
+describe("Transactions", () => {
+  const head = (key: string, day: number) => ({ key, at: at(day), from: null });
+  const money = { currency: "THB", inSpend: true, onBill: null };
+  const rows: TransactionRow[] = [
+    { kind: "stay", ...head("b9", 25), ...money, amount: 900000, paid: 270000, status: "deposit", bookingId: "b9" as Id<"bookings">, property: "Pool Villa", checkIn: "2026-11-25", checkOut: "2026-11-28", nights: 3, bookingStatus: "confirmed", stayStatus: null },
+    { kind: "bill", ...head("o5", 18), ...money, inSpend: false, amount: 850000, paid: 0, status: "unpaid", orderId: "o5" as Id<"orders">, title: "Order #5", due: 850000, billState: "due", inUnpaid: true },
+    { kind: "stay", ...head("b2", 10), ...money, amount: null, paid: null, status: "onBill", onBill: { orderId: "o3" as Id<"orders">, title: "Receipt R-000003" }, bookingId: "b2" as Id<"bookings">, property: "Ocean Suite", checkIn: "2026-11-10", checkOut: "2026-11-12", nights: 2, bookingStatus: "confirmed", stayStatus: "checked_out" },
+    { kind: "receipt", ...head("o3", 9), ...money, amount: 320000, paid: 240000, status: "partRefunded", orderId: "o3" as Id<"orders">, title: "Receipt R-000003", voided: false, noMoneyReceived: false, refunded: 80000 },
+    { kind: "credit", ...head("e1", 2), change: "issue", label: "Credit · Main", before: 0, after: 200000, reason: null },
+  ];
+  /** The same rows as the server sends them to a viewer without money: no amount, paid or refunded fields. */
+  const trimmed = rows.map((row) => {
+    const copy: Record<string, unknown> = { ...row };
+    delete copy.amount;
+    delete copy.paid;
+    delete copy.refunded;
+    return copy as TransactionRow;
+  });
+  const render = (canSeeMoney: boolean) => act(async () => root.render(createElement(CustomerTransactions, { customerId, money: canSeeMoney })));
+  const headers = () => [...document.querySelectorAll("th")].map((th) => th.textContent);
+  const cells = (label: string) => [...document.querySelectorAll(`td[data-label="${label}"]`)].map((td) => td.textContent);
+
+  it("shows Amount and Paid, statuses, the bill a stay is on, and opens a row's payments when asked", async () => {
+    state.transactions.set("all:", { rows, next: null, partial: false });
+    await render(true);
+    expect(headers()).toEqual(["Date", "What", "Amount", "Paid", "Status"]);
+    // A credit row shows what it added, not a dash.
+    expect(cells("Amount")).toEqual(["฿9,000", "฿8,500", "—", "฿3,200", "+฿2,000"]);
+    expect(cells("Paid")).toEqual(["฿2,700", "฿0", "—", "฿2,400", "—"]);
+    expect(cells("Status")).toEqual(["Part paid", "Unpaid", "On bill", "฿800 refunded", "—"]);
+    // Part paid is amber, unpaid red; one date format in every row ("9 Jan", never a weekday or a time).
+    const pills = [...document.querySelectorAll('td[data-label="Status"]')].map((td) => td.firstElementChild?.className ?? "");
+    expect(pills[0]).toContain("amber");
+    expect(pills[1]).toContain("red");
+    for (const date of cells("Date")) expect(date).toMatch(/^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/);
+    expect(cells("What")[2]).toContain("On Receipt R-000003");
+    expect(cells("What")[4]).toContain("Credit bought · ฿0 → ฿2,000 left");
+    // Ledger rows open nothing; money rows open their payments, read only once opened.
+    const toggles = [...document.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+    expect(toggles).toHaveLength(4);
+    expect(state.paymentArgs).toHaveLength(0);
+    state.payments = { payments: [{ key: "p1", at: at(3), type: "payment", method: "promptpay", amount: 270000, refunded: 0, cancelled: false, onBill: null, note: null }], more: false };
+    await act(async () => toggles[0].click());
+    expect(toggles[0].getAttribute("aria-expanded")).toBe("true");
+    expect(state.paymentArgs.at(-1)).toEqual({ customerId, kind: "stay", id: "b9" });
+    expect(document.querySelector('ul[aria-label^="Payments and refunds"]')?.textContent).toContain("PromptPay");
+    expect(document.querySelector('ul[aria-label^="Payments and refunds"]')?.textContent).toContain("฿2,700");
+    await act(async () => toggles[0].click());
+    expect(document.querySelector('ul[aria-label^="Payments and refunds"]')).toBeNull();
+  });
+
+  it("filters by kind from the first page, and pages with the filter's own cursors", async () => {
+    state.transactions.set("all:", { rows, next: "c1", partial: false });
+    state.transactions.set("unpaid:", { rows: [rows[1]], next: null, partial: true });
+    await render(true);
+    const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label)!;
+    expect([...document.querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(["All", "Stays", "Spa", "Bills", "Packages", "Unpaid"]);
+    await act(async () => button("Older")!.click());
+    expect(state.transactionArgs.at(-1)).toMatchObject({ cursor: "c1", kind: null });
+    await act(async () => tab("Unpaid").click());
+    expect(state.transactionArgs.at(-1)).toMatchObject({ cursor: null, kind: "unpaid" });
+    expect(tab("Unpaid").getAttribute("aria-selected")).toBe("true");
+    expect(cells("What")).toHaveLength(1);
+    expect(document.body.textContent).toContain("some transactions or amounts on this page may be missing");
+  });
+
+  it("hides Amount and Paid for a viewer without money, and an open bill shows what is due", async () => {
+    state.transactions.set("all:", { rows: trimmed, next: null, partial: false });
+    await render(false);
+    expect(headers()).toEqual(["Date", "What", "Status"]);
+    expect(document.querySelector('td[data-label="Amount"], td[data-label="Paid"]')).toBeNull();
+    expect(cells("Status")).toEqual(["Part paid", "Due ฿8,500", "On bill", "Part refunded", "—"]);
+    expect(document.querySelectorAll("button[aria-expanded]")).toHaveLength(0);
+    expect(document.body.textContent).toContain("Amounts are hidden for your role. Open bills show what is due.");
+  });
+
+  it("notes amounts in other currencies, and says when there is nothing yet", async () => {
+    state.transactions.set("all:", { rows: [{ ...rows[3], currency: "USD", inSpend: false, amount: 5000, paid: 5000, status: "paid" }], next: null, partial: false });
+    await render(true);
+    expect(cells("Amount")).toEqual(["$50"]);
+    expect(document.body.textContent).toContain("are not added to lifetime spend");
+    state.transactions.set("all:", { rows: [], next: null, partial: false });
+    await render(true);
+    expect(document.body.textContent).toContain("No transactions yet.");
+  });
+
+  it("keeps a refused payments read inside its row, and words deposits and voided bills", async () => {
+    state.transactions.set("all:", {
+      rows: [
+        { ...rows[1], amount: 350000, paid: 0, due: 350000, deposits: 500000 } as TransactionRow,
+        { ...rows[0], status: "billVoided", paid: 0 } as TransactionRow,
+      ],
+      next: null, partial: false,
+    });
+    await render(true);
+    expect(cells("What")[0]).toContain("Open bill · after ฿5,000 in deposits");
+    expect(cells("Status")).toEqual(["Unpaid", "Bill voided"]);
+    state.payments = new Error("This row isn't on this customer any more. Reload the profile.");
+    await act(async () => document.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load the payments for this row");
+    // The rest of the card stays.
+    expect(cells("What")).toHaveLength(2);
+  });
+
+  it("shows Activity apart from Transactions: profile changes, stay links and chats, no money rows", async () => {
+    state.pages.set(null, { events: [merged], next: null, partial: false });
+    await act(async () => root.render(createElement(CustomerTimeline, { customerId, only: "activity", title: "Activity" })));
+    expect(state.timelineArgs.at(-1)).toEqual({ customerId, cursor: null, only: "activity" });
+    expect(document.querySelector("h3")?.textContent).toBe("Activity");
+    expect(document.body.textContent).toContain("Mia old merged into this profile");
+    expect(document.querySelector("table")).toBeNull();
+  });
+
+  it("hides the money columns when the lens has no money", async () => {
+    state.lens = { money: false };
+    state.transactions.set("all:", { rows, next: null, partial: false });
+    await render(false);
+    expect(headers()).toEqual(["Date", "What", "Status"]);
   });
 });
 

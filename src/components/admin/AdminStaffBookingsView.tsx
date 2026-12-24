@@ -57,6 +57,7 @@ import {
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
 import { DAY_MS, RESORT_TIME_ZONE, resortTodayIso, resortMidnight } from "convex/shared/time";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/shared/format/dates";
 import { appointmentServiceLabel } from "@/lib/service-options";
@@ -220,7 +221,7 @@ function StaffCalendar() {
     }
   }, [linkKey, targetDay]);
 
-  const data = useQuery(api.services.admin.listSchedule, openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS });
+  const data = useKeptQuery(api.services.admin.listSchedule, openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS });
 
   const staffById = useMemo(() => new Map((data?.staff ?? []).map((s) => [s._id as string, s])), [data?.staff]);
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);

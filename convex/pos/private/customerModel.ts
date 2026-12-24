@@ -1,13 +1,15 @@
 import { mergeGuestBinding } from './guestIdentity';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../shared/phone';
+import { customerPhoneError, looksLikePhone, maskContact, phoneEndingQuery, phoneLast4, phoneLookupDigits } from '../../shared/phone';
+import { stream } from 'convex-helpers/server/stream';
+import schema from '../../schema';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
 import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
-import { canSeeCustomerStays, pageSize } from './customerAccess';
+import { canSeeCustomerStays, canSeeCustomerTags, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
 import { scheduleCustomerPoints } from './loyaltyQueue';
@@ -15,6 +17,7 @@ import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
 import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
 import { MEMBERSHIP_MERGE_BATCH, moveMemberships } from './membershipModel';
+import { moveTags } from './customerTagModel';
 import { appendRecordHistory } from '../../audit/model';
 
 /**
@@ -74,10 +77,13 @@ export function cleanCustomer(input: { name: string; phone?: string; email?: str
 	if (phoneError) throw new ConvexError(phoneError);
 	const email = text(input.email, 'Email', EMAIL_MAX);
 	if (email) assertValidEmail(email);
+	const phoneDigits = phone?.replace(/\D/g, '') || undefined;
 	return {
 		name,
 		phone,
-		phoneDigits: phone?.replace(/\D/g, '') || undefined,
+		phoneDigits,
+		// The only writer of phoneDigits, so the ending always matches it (Customers redesign PR 3).
+		phoneLast4: phoneLast4(phoneDigits),
 		email,
 		emailNormalized: email?.toLowerCase(),
 		notes: text(input.notes, 'Notes', NOTES_MAX)
@@ -89,11 +95,39 @@ export function customerCard(customer: Doc<'customers'>) {
 		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto };
 }
 
+/** A card with the contact masked as the directory shows it (shared/phone maskContact): no full phone or email. */
+export function maskedCustomerCard(customer: Doc<'customers'>) {
+	return { ...customerCard(customer), phone: undefined, email: undefined, contact: maskContact(customer.phone, customer.email) };
+}
+
+/** Rows a 5- or 6-digit ending may read past for one page (customers sharing the last 4 digits). */
+export const ENDING_SCAN = 200;
+
+/**
+ * Customers whose phone ends in 4–6 typed digits: the last 4 are one index range (customers.phoneLast4);
+ * a longer ending is then checked against the stored digits, within ENDING_SCAN rows a page.
+ */
+async function customersByEnding(ctx: QueryCtx, ending: string, archived: boolean, paginationOpts: PaginationOptions) {
+	if (ending.length === 4) {
+		return await ctx.db.query('customers').withIndex('by_phoneLast4_and_archivedAt', q => {
+			const last4 = q.eq('phoneLast4', ending);
+			return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
+		}).order('desc').paginate(paginationOpts);
+	}
+	const result = await stream(ctx.db, schema).query('customers').withIndex('by_phoneLast4_and_archivedAt', q => {
+		const last4 = q.eq('phoneLast4', ending.slice(-4));
+		return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
+	}).order('desc').filterWith(async customer => Boolean(customer.phoneDigits?.endsWith(ending)))
+		// endCursor keeps a reactive page's range fixed (usePaginatedQuery); splitCursor and pageStatus let it split a page that hit the row limit.
+		.paginate({ numItems: paginationOpts.numItems, cursor: paginationOpts.cursor, endCursor: paginationOpts.endCursor, maximumRowsRead: ENDING_SCAN });
+	return { page: result.page, isDone: result.isDone, continueCursor: result.continueCursor, splitCursor: result.splitCursor, pageStatus: result.pageStatus };
+}
+
 /**
  * Active or archived customers for a search, newest first: all of them for an empty search, exact
- * phone or email matches, or name matches. Archive state is part of each index range, except for
- * archived name matches: the search index filters only on equal values, so that page is filtered
- * after reading and can be empty while `isDone` is false.
+ * phone or email matches, phone endings (4–6 digits), or name matches. Archive state is part of each
+ * index range, except for archived name matches: the search index filters only on equal values, so
+ * that page is filtered after reading and can be empty while `isDone` is false.
  */
 export async function findCustomers(ctx: QueryCtx, query: string, archived: boolean, paginationOpts: PaginationOptions) {
 	pageSize(paginationOpts.numItems);
@@ -110,6 +144,9 @@ export async function findCustomers(ctx: QueryCtx, query: string, archived: bool
 			return archived ? email.gt('archivedAt', 0) : email.eq('archivedAt', undefined);
 		}).order('desc').paginate(paginationOpts);
 	}
+	// "4821": the phone's last digits. Profiles saved before phoneLast4 are found once the fill job ran.
+	const ending = phoneEndingQuery(raw);
+	if (ending) return await customersByEnding(ctx, ending, archived, paginationOpts);
 	if (looksLikePhone(raw) && digits.length >= 4) {
 		// A phone can be stored in more than one digit form, so this is one bounded page of exact matches.
 		const forms = await Promise.all(phoneLookupDigits(raw).map(form => customers.withIndex('by_phoneDigits_and_archivedAt', q => {
@@ -145,8 +182,12 @@ export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
  * whatever kind is present. Checkout's other merges keep their owner/manager access.
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
-    if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
-    const [stay, service, points, consent, credit, source, membership, account, preferences, dataRequest] = await Promise.all([
+    const staff = await requireStaff(ctx, 'operations');
+    if (canSeeCustomerStays(staff)) return;
+    // Tags move for whoever may see them (the lens's tagsView: every desk role since PR 6). Their
+    // tags_not_moved history names tags, which such a viewer may read.
+    const tagsMove = canSeeCustomerTags(staff);
+    const [stay, service, points, consent, credit, source, membership, account, preferences, dataRequest, tag] = await Promise.all([
         ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', sourceId)).first(),
         ctx.db.query('pointsHoldings').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
@@ -160,8 +201,10 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestStayPreferences').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('guestDataRequests').withIndex('by_customerId_and_requestedAt', q => q.eq('customerId', sourceId)).first(),
+        // Tags need the same access as seeing them (the lens's tagsView): checked only for staff without it.
+        tagsMove ? null : ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', sourceId)).first(),
     ]);
-    if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
+    if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || tag || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
     // Appointment, preference and data-request ownership follow merged aliases without rewriting historical rows.
     // Check the same ownership chain before a branch-scoped merge can move it again.
     const owners = new Set([sourceId]);
@@ -210,6 +253,8 @@ const mergeStages = {
     consent: moveConsent,
     credit: (ctx, job, remaining) => moveCredit(ctx, job, Math.min(remaining, CREDIT_MERGE_BATCH)),
     memberships: (ctx, job, remaining) => moveMemberships(ctx, job, Math.min(remaining, MEMBERSHIP_MERGE_BATCH)),
+    // Customer tags (Customers redesign PR 2): joined to the kept customer's within its 20 cap.
+    tags: moveTags,
 } satisfies Record<MergeStage, (ctx: MutationCtx, job: MergeJob, remaining: number) => Promise<{ moved: number; done: boolean }>>;
 const stageOrder = Object.keys(mergeStages) as MergeStage[];
 

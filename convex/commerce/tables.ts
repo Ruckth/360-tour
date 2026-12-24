@@ -1,11 +1,14 @@
 import { purchasePack } from '../shared/commerce/stock';
 import { rangedPriceValidator } from '../shared/rangedPrice';
+import { recordOrigin } from '../shared/staffTasks';
 import { purchasingTables } from './purchasingTables';
 import { stockExpansionTables } from './stockExpansionTables';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { stockCoreTables } from './stockCoreTables';
 import { stockCountTables } from './stockCountTables';
+import { stockMarginTables } from './stockMarginTables';
+import { stockValuationTables } from './stockValuationTables';
 import {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTargets,
   benefitBalances, benefitBucket, benefitPause, catalogueStatus, commerceSaleSource,
@@ -42,6 +45,8 @@ const adjustmentLogFields = {
   fingerprint: v.string(),
   recordedAt: v.number(),
   businessDate: v.string(),
+  /** Set when the edit came through another front door, e.g. an Ask AI card ({ via: 'askAi', changeId }). */
+  origin: v.optional(recordOrigin),
 };
 
 export const commerceTables = {
@@ -49,6 +54,8 @@ export const commerceTables = {
   ...stockExpansionTables,
   ...stockCoreTables,
   ...stockCountTables,
+  ...stockValuationTables,
+  ...stockMarginTables,
 
   productCategories: defineTable({
     name: v.string(), parentId: v.optional(v.id('productCategories')), sort: v.number(),
@@ -91,11 +98,14 @@ export const commerceTables = {
   }).index('by_productId', ['productId'])
     .index('by_normalizedSku_and_sku', ['normalizedSku', 'sku'])
     .index('by_active_product', ['status', 'productStatus'])
+    .index('by_barcode', ['barcode'])
     .searchIndex('search_stock', { searchField: 'searchText', filterFields: ['status', 'productStatus'] }),
 
   stockLevels: defineTable({
     branchId: v.id('branches'), productId: v.id('products'), variantId: v.id('productVariants'),
     onHand: v.number(), revision: v.number(), needsRecount: v.optional(v.boolean()),
+    /** When something last raised Needs recount: lot counts from before it don't clear the flag. */
+    recountSince: v.optional(v.number()),
   })
     .index('by_variantId_and_branchId', ['variantId', 'branchId'])
     .index('by_branchId_and_needsRecount', ['branchId', 'needsRecount']),

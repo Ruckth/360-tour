@@ -3,7 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarX2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TONES } from "@/components/admin/status-tones";
@@ -55,16 +55,29 @@ function LotsFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** What the page puts on Review to have its sheet fetched; passed in, as the sheet itself imports this file. */
+type ReviewNear = { onPointerEnter?: () => void; onFocus?: () => void };
+
 /** Loads the expired lots for the Balances card. */
-export function ExpiredLotsSection({ branchId, onReview }: { branchId: Id<"branches">; onReview: () => void }) {
+export function ExpiredLotsSection({ branchId, onReview, reviewNear }: { branchId: Id<"branches">; onReview: () => void; reviewNear?: ReviewNear }) {
   const review = useQuery(api.commerce.stockLots.expiredLotsReview, { branchId });
-  return review ? <ExpiredLotsCard review={review} onReview={onReview} /> : null;
+  return review ? <ExpiredLotsCard review={review} onReview={onReview} reviewNear={reviewNear} /> : null;
 }
 
-/** Balances card for expired lots that still hold stock. Leads get Review; everyone else only sees the list. */
-export function ExpiredLotsCard({ review, onReview }: { review: ExpiredLotsReview; onReview: () => void }) {
+/** Rows of the table on a wide screen before "+N more". */
+const ROWS_SHOWN = 5;
+
+/**
+ * Balances card for expired lots that still hold stock. Leads get Review, which lists the lots; everyone else can only
+ * look them up here. On a phone it is one line, so the search stays in reach: a lead's lots are in the review, and
+ * others open the list.
+ */
+export function ExpiredLotsCard({ review, onReview, reviewNear }: { review: ExpiredLotsReview; onReview: () => void; reviewNear?: ReviewNear }) {
   const t = useTranslations("Commerce.stock.lots");
-  const count = review.lots.length;
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const { lots, canWriteOff } = review;
+  const count = lots.length;
   if (count === 0) {
     return (
       <Card data-testid="expired-lots-tile" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
@@ -75,44 +88,70 @@ export function ExpiredLotsCard({ review, onReview }: { review: ExpiredLotsRevie
       </Card>
     );
   }
+  const hidden = count - ROWS_SHOWN;
   return (
-    <Card data-testid="expired-lots-card" className={cn("grid gap-3 px-4 py-3", TONES.warning.border)}>
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <CalendarX2 aria-hidden className={cn("mt-0.5 size-4 shrink-0", TONES.warning.text)} />
-        <div className="min-w-0 flex-1 basis-60">
-          <p className="font-medium text-foreground">{t("cardTitle", { count })}</p>
-          <p className="text-sm text-muted-foreground">{review.canWriteOff ? t("cardLead") : t("cardReceiver")}</p>
+    <Card data-testid="expired-lots-card" className={cn("grid gap-3 px-4 py-3 max-sm:gap-2 max-sm:py-2", TONES.warning.border)}>
+      <div className="flex items-center gap-x-3 sm:items-start">
+        <CalendarX2 aria-hidden className={cn("size-4 shrink-0 sm:mt-0.5", TONES.warning.text)} />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">
+            <span className="sm:hidden">{t("tile")} <span className="font-mono tabular-nums">{count}</span></span>
+            <span className="max-sm:hidden">{t("cardTitle", { count })}</span>
+          </p>
+          <p className="text-sm text-muted-foreground max-sm:hidden">{canWriteOff ? t("cardLead") : t("cardReceiver")}</p>
         </div>
-        {review.canWriteOff ? (
-          <Button type="button" size="sm" className="min-h-11 sm:min-h-9" onClick={onReview}>
-            {t("review", { count })}
+        {canWriteOff ? (
+          <Button type="button" size="sm" className="min-h-11 sm:min-h-9" {...reviewNear} onClick={onReview}>{t("review", { count })}</Button>
+        ) : (
+          <Button type="button" size="sm" variant="outline" className="min-h-11 sm:hidden" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+            {open ? t("showLess") : t("showLots", { count })}
           </Button>
-        ) : null}
+        )}
       </div>
-      {/* Scrolls inside the card on a phone instead of widening the page. */}
-      <div role="region" aria-label={t("tableLabel")} tabIndex={0} className="-mx-4 overflow-x-auto px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <table className="w-full min-w-[22rem] text-left text-sm">
-          <thead className="admin-eyebrow border-b border-border">
-            <tr>
-              <th scope="col" className="py-1.5 pr-3">{t("item")}</th>
-              <th scope="col" className="py-1.5 pr-3">{t("lot")}</th>
-              <th scope="col" className="py-1.5 pr-3">{t("expired")}</th>
-              <th scope="col" className="py-1.5 text-right">{t("onHand")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {review.lots.map((lot) => (
-              <tr key={lot.lotId} className="border-b border-border/60 last:border-0">
-                <td className="py-1.5 pr-3">{itemName(lot)}</td>
-                <td className="py-1.5 pr-3"><ExpiredLotCode lot={lot} /></td>
-                <td className="py-1.5 pr-3 whitespace-nowrap">{lot.unidentified ? "—" : staffDate(lot.expiresAt)}</td>
-                <td className="py-1.5 text-right font-mono tabular-nums">{lot.onHand}</td>
-              </tr>
+      {canWriteOff ? null : (
+        <>
+          <p className="text-sm text-muted-foreground sm:hidden">{t("cardReceiver")}</p>
+          <ul id={listId} hidden={!open} aria-label={t("tableLabel")} className="divide-y divide-border/60 border-t border-border/60 text-sm sm:hidden">
+            {lots.map((lot) => (
+              <li key={lot.lotId} className="flex items-center justify-between gap-3 py-2">
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="[overflow-wrap:anywhere]">{itemName(lot)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    <ExpiredLotCode lot={lot} />{lot.unidentified ? null : <> · {t("expiredOn", { date: staffDate(lot.expiresAt) })}</>}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono tabular-nums"><span className="sr-only">{t("onHand")} </span>{lot.onHand}</span>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
-      {review.more ? <p className="text-xs text-muted-foreground">{t("more")}</p> : null}
+          </ul>
+        </>
+      )}
+      <table aria-label={t("tableLabel")} className="w-full text-left text-sm max-sm:hidden">
+        <thead className="admin-eyebrow border-b border-border">
+          <tr>
+            <th scope="col" className="py-1.5 pr-3">{t("item")}</th>
+            <th scope="col" className="py-1.5 pr-3">{t("lot")}</th>
+            <th scope="col" className="py-1.5 pr-3">{t("expired")}</th>
+            <th scope="col" className="py-1.5 text-right">{t("onHand")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(open ? lots : lots.slice(0, ROWS_SHOWN)).map((lot) => (
+            <tr key={lot.lotId} className="border-b border-border/60 last:border-0">
+              <td className="py-1.5 pr-3">{itemName(lot)}</td>
+              <td className="py-1.5 pr-3"><ExpiredLotCode lot={lot} /></td>
+              <td className="py-1.5 pr-3 whitespace-nowrap">{lot.unidentified ? "—" : staffDate(lot.expiresAt)}</td>
+              <td className="py-1.5 text-right font-mono tabular-nums">{lot.onHand}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {hidden > 0 ? (
+        <Button type="button" size="sm" variant="ghost" className="justify-self-start max-sm:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t("showLess") : t("moreRows", { count: hidden })}
+        </Button>
+      ) : null}
+      {review.more ? <p className={cn("text-xs text-muted-foreground", !open && "max-sm:hidden")}>{t("more")}</p> : null}
     </Card>
   );
 }

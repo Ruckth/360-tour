@@ -1,5 +1,5 @@
 import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href";
-import { isLowStock } from "convex/shared/commerce/stock";
+import { EXPIRY_WINDOW_DAYS, isLowStock } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
 import { DAY_MS, resortDay, resortMidnight } from "convex/shared/time";
 import type { Tone } from "@/components/admin/status-tones";
@@ -18,9 +18,6 @@ import type {
 
 export const STOCK_MAX_LINES = 50;
 export const STOCK_PAGE_SIZE = 25;
-/** Receiving warns about a lot that expires within this many days (the expiry list's 30-day window). */
-const LOT_SHORT_DATE_DAYS = 30;
-
 /**
  * Receiving check for a picked lot expiry (YYYY-MM-DD, stored as that day's resort midnight): already expired, which the
  * server refuses, or short dated, which staff may still receive after checking the box.
@@ -31,7 +28,8 @@ export function lotExpiryCheck(date: string, now = Date.now()): { kind: "expired
   if (!Number.isFinite(expiresAt)) return null;
   if (expiresAt <= now) return { kind: "expired" };
   const days = Math.round((expiresAt - resortDay(now)) / DAY_MS);
-  return days <= LOT_SHORT_DATE_DAYS ? { kind: "short", days } : null;
+  // Short dated: within the expiry list's 30-day window.
+  return days <= EXPIRY_WINDOW_DAYS.month ? { kind: "short", days } : null;
 }
 export const STOCK_MAX_QUANTITY = 1_000_000;
 
@@ -107,23 +105,43 @@ export function stripSearchParams(
   return withSearch(pathname, next);
 }
 
-/** Parse a user-entered THB unit cost string into integer satang (or undefined when blank). */
-export function parseOptionalSatang(raw: string): { ok: true; value: number | undefined } | { ok: false; error: string } {
+/**
+ * Parse a user-entered THB unit cost string into integer satang (or undefined when blank). A refusal carries English
+ * `error` text and a `code` for screens that word it themselves ("format": not an amount, "max": above the limit).
+ */
+export function parseOptionalSatang(raw: string): { ok: true; value: number | undefined } | { ok: false; error: string; code: "format" | "max" } {
   const trimmed = raw.trim().replaceAll(",", "");
   if (!trimmed) return { ok: true, value: undefined };
   if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) {
-    return { ok: false, error: "Enter a valid THB amount with up to 2 decimal places." };
+    return { ok: false, error: "Enter a valid THB amount with up to 2 decimal places.", code: "format" };
   }
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    return { ok: false, error: "Amount must be zero or more." };
+    return { ok: false, error: "Amount must be zero or more.", code: "format" };
   }
-  const satang = bahtToSatang(parsed);
+  // Compared before converting: a barcode typed here is past what satang can hold, and converting it throws.
+  const satang = parsed > MAX_MONEY ? parsed : bahtToSatang(parsed);
   if (satang > MAX_MONEY) {
-    return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.` };
+    return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.`, code: "max" };
   }
   return { ok: true, value: satang };
 }
+
+/**
+ * An amount on the receive sheet. Eight or more digits with no decimal point is a code a scanner or a paste left there,
+ * not an amount.
+ */
+export function parseReceiptAmount(raw: string): ReturnType<typeof parseOptionalSatang> {
+  if (/^\d{8,}$/.test(raw.trim())) return { ok: false, error: barcodeLine, code: "format" };
+  return parseOptionalSatang(raw);
+}
+
+/** A quantity has at most seven characters (the stock cap is 1,000,000). Longer is a barcode a scanner typed in. */
+export const QUANTITY_MAX_CHARS = 7;
+let barcodeLine = "That looks like a barcode.";
+/** The Stock pages put the line in the reader's language. */
+export const setBarcodeQuantityLine = (line: string) => { barcodeLine = line; };
+export const barcodeQuantityLine = () => barcodeLine;
 
 /** Parse a whole-number quantity string. */
 export function parseWholeQuantity(
@@ -136,6 +154,7 @@ export function parseWholeQuantity(
     if (allowBlank) return { ok: true, value: undefined };
     return { ok: false, error: `${label} is required.` };
   }
+  if (trimmed.length > QUANTITY_MAX_CHARS) return { ok: false, error: barcodeLine };
   if (!/^\d+$/.test(trimmed)) {
     return { ok: false, error: `${label} must be a whole number.` };
   }
@@ -223,6 +242,20 @@ export function parseStockError(error: unknown, fallback: string): { message: st
   return { message: errorText(error, fallback), payload: null };
 }
 
+/** The item a `DUPLICATE_STOCK_BARCODE` refusal says has the barcode, else undefined. */
+export function barcodeHolder(cause: unknown): string | undefined {
+  const refusal = parseStockError(cause, "").payload as { code?: string; item?: string } | null;
+  return refusal?.code === "DUPLICATE_STOCK_BARCODE" ? refusal.item : undefined;
+}
+
+/** With a code the server refused it, so nothing posted. Without one there was no answer, and it may have. */
+export const refusedByServer = (cause: unknown) => Boolean(parseStockError(cause, "").payload?.code);
+
+/** Codes a caller is turned away with before the server looks at the operation key. */
+const DOOR_REFUSALS = new Set(["MAINTENANCE", "not_authenticated", "not_authorized", "STOCK_FORBIDDEN", "BRANCH_FORBIDDEN", "INVALID_TRANSFER_BRANCHES", "TRANSFER_CLOSURE_BRANCH"]);
+/** Such a refusal of a resend says nothing about whether the first try posted. */
+export const refusedAtTheDoor = (cause: unknown) => DOOR_REFUSALS.has(String(parseStockError(cause, "").payload?.code));
+
 export const REQUEST_STATUS_META: Record<PurchaseRequestStatus, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },
   awaiting_approval: { label: "Awaiting approval", tone: "warning" },
@@ -292,6 +325,16 @@ export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone
   lot_adjustment: { label: "Lot adjustment", tone: "warning" },
 };
 
+/** A movement's document reference (a receipt or order number), when it has one worth showing. */
+export function movementReference({ sourceId, sourceRef }: { sourceId?: string; sourceRef?: string }) {
+  return sourceRef && sourceRef !== sourceId && !sourceRef.startsWith("[") ? sourceRef : undefined;
+}
+
+/** Where a movement came from: its document reference (a receipt or order number), else what kind of movement it is. */
+export function operationLabel(movement: { kind: StockMovementKind; sourceId?: string; sourceRef?: string }) {
+  return movementReference(movement) ?? MOVEMENT_KIND_META[movement.kind].label;
+}
+
 /** The visit behind a service use or its reversal (a correction with the same reason), for links back to the appointment. */
 export function serviceUseAppointment(movement: { kind: StockMovementKind; sourceId?: string; reasonCode?: string }) {
   return movement.kind === "service_use" || movement.reasonCode === "service_use" ? movement.sourceId : undefined;
@@ -339,8 +382,8 @@ export const COUNT_VARIANCE_CHIPS = [
   "Supplier miscount",
 ] as const;
 
+/** Opening balances have their own form (Balances › Opening stock), so they are not a reason to receive. */
 export const DIRECT_RECEIPT_REASON_CHIPS = [
-  "Opening stock",
   "Urgent local purchase",
   "Unplanned supplier drop-off",
   "Wrong-item follow-up",

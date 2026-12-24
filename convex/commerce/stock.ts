@@ -12,14 +12,20 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { adminQuery, internalMutation, staffMutation, staffQuery, type StaffActor, readStockGrant, readStockPolicy, stockGrantRoles } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
 import { budgetPage } from '../lib/readBudget';
-import { isLowStock } from '../shared/commerce/stock';
+import { reorderAlert } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
-import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
-import { listBranchStockGrants, purchasingPolicyPatch, readStockAccess, requireStockAccess, sellModeOf, type StockPermission } from './private/stockAccess';
+import { catalogueFields, recordCatalogueEdit, SKU_REPAIR_ACTOR } from './private/adjustments';
+import { clearDuplicateSku } from './private/skuRepair';
+import {
+  canReadStockCost, listBranchStockGrants, purchasingPolicyPatch, readPolicyForSave, readStockAccess, requireStockAccess, sellModeOf, writeStockPolicy,
+  type StockPermission,
+} from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
-import { appendRecordHistory } from '../audit/model';
-import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
-import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
+import { BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode, sameBarcode } from '../shared/commerce/barcode';
+import { duplicateBarcode, findVariantsByBarcode, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
+import { activeStockVariants, byCodeOrder, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
+import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
+import { writeReorderPoint } from './private/reorderPoint';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
 import { PURCHASING_MAX_QUANTITY } from './purchasingTables';
@@ -29,7 +35,9 @@ import { canReadCheckoutOrder } from '../pos/model';
 import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
 import { supplyItem } from './private/serviceUse';
-import { refuseItemsInOpenCount } from './private/stockCount';
+import { availableApproval } from './private/purchasingCore';
+import { anyOpenCountHolds, refuseItemsInOpenCount } from './private/stockCount';
+import { costInput, enteredValue } from '../shared/commerce/stockCost';
 
 const branchIdArg = { branchId: v.id('branches') };
 const operationLine = v.object(stockOperationLine);
@@ -54,24 +62,6 @@ export const access = staffQuery({
   args: branchIdArg,
   handler: async (ctx, { branchId }) => {
     const [{ branch, ...access }, { stockGoLive }] = await Promise.all([readStockAccess(ctx, ctx.staff, branchId), readCommerceSettings(ctx)]);
-    let recountCount = 0;
-    let openReportCount = 0;
-    let lastVerifiedCountAt: number | null = null;
-    if (access.read) {
-      const [recountRows, lastCount, openReports] = await Promise.all([
-        stockRead(ctx, () => ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
-          q.eq('branchId', branchId).eq('needsRecount', true)).take(101)),
-        stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
-          q.eq('branchId', branchId).eq('kind', 'count')).order('desc').first()),
-        access.lead
-          ? stockRead(ctx, () => ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
-            q.eq('branchId', branchId).eq('status', 'open')).take(101))
-          : Promise.resolve([]),
-      ]);
-      recountCount = recountRows.length;
-      lastVerifiedCountAt = lastCount?.createdAt ?? null;
-      openReportCount = openReports.length;
-    }
     return {
       ...access,
       canManageGrants: ctx.staff.capabilities.manageTeam,
@@ -79,22 +69,50 @@ export const access = staffQuery({
       branchName: branch.name,
       actorEmail: ctx.staff.email,
       canChangeMode: ctx.staff.capabilities.manageTeam,
+      /** Unit costs and stock value: the owner, buyers and stock leads. */
+      canReadCost: canReadStockCost(ctx.staff, access),
       /** Stocktake rounds: leads start them; leads and receivers count. The owner may do both. */
       canStartCount: access.lead || ctx.staff.role === 'owner',
       canCount: access.lead || access.receiver || ctx.staff.role === 'owner',
       /** Set once the owner started stock selling (goLive); until then the owner sees the checklist button. */
       stockGoLive: stockGoLive ? { at: stockGoLive.at } : null,
-      recountCount,
-      openReportCount,
-      lastVerifiedCountAt,
     };
   },
 });
 
-function readReorderPoint(ctx: QueryCtx | MutationCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
-  return stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
-    q.eq('branchId', branchId).eq('variantId', variantId)).unique());
-}
+/**
+ * What Balances shows about counting: items flagged "Needs recount" (read to 101) and when a count last posted. Its own
+ * query, so the other pages neither read it with `access` nor reload when a flag changes.
+ */
+export const recountSummary = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: branchIdArg,
+  handler: async (ctx, { branchId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const [recountRows, lastCount] = await Promise.all([
+      stockRead(ctx, () => ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
+        q.eq('branchId', branchId).eq('needsRecount', true)).take(101)),
+      stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
+        q.eq('branchId', branchId).eq('kind', 'count')).order('desc').first()),
+    ]);
+    return { recountCount: recountRows.length, lastVerifiedCountAt: lastCount?.createdAt ?? null };
+  },
+});
+
+/**
+ * Open problem reports for Activity's "Needs review" tab (read to 101), which only stock leads have. The page asks
+ * before it knows the role, so another stock role gets null rather than a refusal.
+ */
+export const openReportCount = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: branchIdArg,
+  handler: async (ctx, { branchId }) => {
+    if (!(await requireStockAccess(ctx, ctx.staff, branchId, 'read')).lead) return null;
+    const reports = await stockRead(ctx, () => ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
+      q.eq('branchId', branchId).eq('status', 'open')).take(101));
+    return reports.length;
+  },
+});
 
 export const setReorderPoint = staffMutation({
   capability: 'checkout', scope: selected,
@@ -102,24 +120,9 @@ export const setReorderPoint = staffMutation({
     ...branchIdArg, variantId: v.id('productVariants'),
     quantity: v.union(v.number(), v.null()), expectedRevision: v.number(),
   },
-  returns: v.null(),
-  handler: async (ctx, { branchId, variantId, quantity, expectedRevision }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
-    if (quantity !== null) stockQuantity(quantity, 'Reorder point', 0, PURCHASING_MAX_QUANTITY);
-    const variant = await ctx.db.get(variantId);
-    const product = variant && await ctx.db.get(variant.productId);
-    if (variant?.status !== 'active' || product?.status !== 'active') {
-      stockError('ITEM_NOT_AVAILABLE', 'Choose an active stock item.');
-    }
-    const current = await readReorderPoint(ctx, branchId, variantId);
-    if ((current?.quantity ?? null) === quantity) return null;
-    const revision = current?.revision ?? 0;
-    if (revision !== expectedRevision) stockError('STALE_REORDER_POINT', 'The reorder point changed. Review the latest value and try again.');
-    const patch = { quantity: quantity ?? undefined, revision: revision + 1, changedAt: Date.now(), changedBy: ctx.staff.email };
-    if (current) await ctx.db.patch(current._id, patch);
-    else await ctx.db.insert('stockReorderPoints', { branchId, variantId, ...patch });
-    return null;
-  },
+  // The revision this call wrote, or null when the point already was that and nothing changed.
+  returns: v.union(v.number(), v.null()),
+  handler: (ctx, args) => writeReorderPoint(ctx, ctx.staff, args),
 });
 
 async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant: Doc<'productVariants'>,
@@ -127,10 +130,9 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     balance?: Doc<'stockLevels'>; includeReorderPoint?: boolean; reorderPoint?: Doc<'stockReorderPoints'>;
   } = {},
 ) {
-  const [balance, incoming, product, reorderPoint] = await Promise.all([
+  const [balance, onOrder, product, reorderPoint] = await Promise.all([
     loaded ?? readStockLevel(ctx, branchId, variant._id),
-    stockRead(ctx, () => ctx.db.query('stockIncoming').withIndex('by_branch_variant', q =>
-      q.eq('branchId', branchId).eq('variantId', variant._id)).unique()),
+    readIncomingUnits(ctx, branchId, variant._id),
     variant.productName ? null : stockRead(ctx, () => ctx.db.get(variant.productId)),
     loadedPoint ?? (includeReorderPoint ? readReorderPoint(ctx, branchId, variant._id) : null),
   ]);
@@ -139,7 +141,7 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     variantId: variant._id, productId: variant.productId,
     productName: variant.productName ?? product?.name ?? variant.label, label: variant.label, sku: variant.sku,
     status: productStatus === 'active' ? variant.status : productStatus,
-    price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: balance?.onHand ?? 0, onOrder: incoming?.quantity ?? 0,
+    price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: balance?.onHand ?? 0, onOrder,
     revision: balance?.revision ?? 0, needsRecount: balance?.needsRecount ?? false, hasBalance: balance !== null,
     ...(variant.stockUnit ? { stockUnit: variant.stockUnit } : {}),
     ...(variant.purchasePack ? { purchasePack: variant.purchasePack } : {}),
@@ -149,23 +151,6 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
       ...(reorderPoint.quantity === undefined ? {} : { reorderPoint: reorderPoint.quantity }),
     } : {}),
   };
-}
-
-async function activeStockVariants(ctx: QueryCtx, term: string | undefined, options: ReturnType<typeof stockPage>) {
-  const match = term ? await findStockSku(ctx, term) : undefined;
-  const product = match?.status === 'active' ? await stockRead(ctx, () => ctx.db.get(match.productId)) : null;
-  if (match && product?.status === 'active') {
-    const page = options.cursor ? [] : [{ ...match, productName: product.name, productStatus: product.status }];
-    return { page, isDone: true, continueCursor: '' };
-  }
-  const result = budgetPage(ctx, term
-    ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
-      q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
-    : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
-      // Legacy variants sort before the active prefix until search fields are backfilled.
-      q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
-  // An exact SKU on an inactive product can linger in the search index until its fields are refreshed.
-  return match ? { ...result, page: result.page.filter(variant => variant._id !== match._id) } : result;
 }
 
 // Service recipes are common to all branches. Editing one never grants access to branch balances.
@@ -197,7 +182,8 @@ export const listBalances = staffQuery({
       const page = await Promise.all(result.page.map(async reorderPoint => {
         if (reorderPoint.quantity === undefined) return null;
         const balance = await readStockLevel(ctx, branchId, reorderPoint.variantId);
-        if (!balance || !isLowStock(balance.onHand, reorderPoint.quantity)) return null;
+        // Low stock lists every item at or below its reorder point: low, out and below zero (its badge tells which).
+        if (!balance || reorderAlert(balance.onHand, reorderPoint.quantity) === null) return null;
         const variant = await stockRead(ctx, () => ctx.db.get(reorderPoint.variantId));
         if (!variant) return null;
         const row = await stockBalanceRow(ctx, branchId, variant, { balance, reorderPoint });
@@ -242,6 +228,8 @@ const activityFacet = {
 };
 const activityDates = { from: v.optional(v.number()), to: v.optional(v.number()) };
 
+const CORRECTABLE_KINDS: Doc<'stockMovements'>['kind'][] = ['opening', 'adjust', 'write_off', 'return'];
+
 async function activityRow(ctx: QueryCtx, movement: Doc<'stockMovements'>) {
   const variant = movement.itemLabel ? null : await stockRead(ctx, () => ctx.db.get(movement.variantId));
   const name = variant?.productName ?? (variant ? (await stockRead(ctx, () => ctx.db.get(variant.productId)))?.name : undefined);
@@ -250,11 +238,27 @@ async function activityRow(ctx: QueryCtx, movement: Doc<'stockMovements'>) {
     sku: movement.sku ?? variant?.sku, actorLabel: stockActorLabel(movement.actor, movement.actorLabel) ?? 'Staff member' };
 }
 
+/**
+ * Rows one step of a filtered Activity list looks at; the screen asks for more steps until its page is full or the list
+ * ends. Twice the screen's page at most: a longer page is split by the client, which reads the same rows again.
+ */
+const ACTIVITY_SCAN = 50;
+
+/** Units postCorrection can still put back on this movement; 0 for the kinds it refuses. */
+async function reversibleUnits(ctx: QueryCtx, movement: Doc<'stockMovements'>) {
+  if (!CORRECTABLE_KINDS.includes(movement.kind) || !movement.delta) return 0;
+  const correction = await stockRead(ctx, () => ctx.db.query('stockCorrections').withIndex('by_original', q => q.eq('originalMovementId', movement._id)).unique());
+  return Math.max(0, Math.abs(movement.delta) - (correction?.reversed ?? 0));
+}
+
 export const listActivity = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, ...activityFacet, ...activityDates, ...paged },
   handler: async (ctx, { branchId, variantId, kind, actor, reasonCode, from, to, paginationOpts }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const listRows = (rows: Doc<'stockMovements'>[]) => Promise.all(rows.map(async row => ({
+      ...await activityRow(ctx, row), reversibleQuantity: access.lead ? await reversibleUnits(ctx, row) || undefined : undefined,
+    })));
     const actorFilter = normalizeStockFilter(actor, 400, 'Staff member');
     const reasonFilter = normalizeStockFilter(reasonCode, 60, 'Reason code');
     const lower = stockQuantity(from ?? 0, 'Start time');
@@ -265,13 +269,20 @@ export const listActivity = staffQuery({
       : kind ? query.withIndex('by_branch_and_kind_and_date', q =>
         q.eq('branchId', branchId).eq('kind', kind).gte('createdAt', lower).lte('createdAt', upper))
       : query.withIndex('by_branch_and_date', q => q.eq('branchId', branchId).gte('createdAt', lower).lte('createdAt', upper));
-    // The indexed range includes historical rows whose search keys were never populated.
-    const result = budgetPage(ctx, await range.order('desc').paginate(stockPage(paginationOpts)));
-    const matching = result.page.filter(row =>
-      (!kind || row.kind === kind) &&
-      (!actorFilter || normalizeStockFilter(stockActorLabel(row.actor, row.actorLabel), 400, 'Staff member') === actorFilter) &&
-      (!reasonFilter || row.reasonCode?.normalize('NFKC').toLowerCase().trim() === reasonFilter));
-    return { ...result, page: await Promise.all(matching.map(row => activityRow(ctx, row))) };
+    const options = stockPage(paginationOpts);
+    if (!actorFilter && !reasonFilter && !(variantId && kind)) {
+      const result = budgetPage(ctx, await range.order('desc').paginate(options));
+      return { ...result, page: await listRows(result.page) };
+    }
+    // Matched after reading, on a page of the index itself: only a native page keeps its end when rows arrive, and
+    // splits where its rows are. The row limit leaves such a page room to grow before it splits.
+    const result = budgetPage(ctx, await range.order('desc').paginate({
+      ...options, numItems: ACTIVITY_SCAN, maximumRowsRead: 2 * ACTIVITY_SCAN, maximumBytesRead: 512 * 1024,
+    }));
+    // Checked on each row's shown label, so historical rows whose search keys were never populated match too.
+    return { ...result, page: await listRows(result.page.filter(row => (!kind || row.kind === kind) &&
+      (!actorFilter || Boolean(normalizeStockFilter(stockActorLabel(row.actor, row.actorLabel), 400, 'Staff member')?.includes(actorFilter))) &&
+      (!reasonFilter || row.reasonCode?.normalize('NFKC').toLowerCase().trim() === reasonFilter))) };
   },
 });
 
@@ -281,11 +292,11 @@ export const getMovement = staffQuery({
   handler: async (ctx, { branchId, movementId }) => {
     const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const movement = await requireBranchMovement(ctx, branchId, movementId);
-    const [item, reports, correction] = await Promise.all([
+    const [item, reports, reversibleQuantity] = await Promise.all([
       activityRow(ctx, movement),
       stockRead(ctx, () => ctx.db.query('stockProblemReports').withIndex('by_movement_actor', q =>
         q.eq('movementId', movementId).eq('actor', ctx.staff.tokenIdentifier)).order('desc').take(5)),
-      stockRead(ctx, () => ctx.db.query('stockCorrections').withIndex('by_original', q => q.eq('originalMovementId', movementId)).unique()),
+      reversibleUnits(ctx, movement),
     ]);
     const raw = movement.sourceId ?? movement.sourceKey.split(':')[1];
     const orderId = raw && ctx.db.normalizeId('orders', raw);
@@ -294,10 +305,10 @@ export const getMovement = staffQuery({
     const sourceOrderId = orderId || returned?.orderId;
     const order = sourceOrderId ? await stockRead(ctx, () => ctx.db.get(sourceOrderId)) : null;
     const sellingBranch = orderSellingBranch(order);
-    const correctable = ['opening', 'adjust', 'write_off', 'return'].includes(movement.kind) && movement.delta !== 0;
     return {
-      ...item, canCorrect: access.lead && correctable && Math.abs(movement.delta) > (correction?.reversed ?? 0),
-      reversibleQuantity: correctable ? Math.max(0, Math.abs(movement.delta) - (correction?.reversed ?? 0)) : 0,
+      ...item, canCorrect: access.lead && reversibleQuantity > 0, reversibleQuantity,
+      /** A kind this sheet corrects; with nothing left to put back it was already corrected in full. */
+      correctableKind: CORRECTABLE_KINDS.includes(movement.kind),
       operationId: raw ? ctx.db.normalizeId('stockOperations', raw) ?? undefined : undefined,
       receiptId: raw ? ctx.db.normalizeId('supplierReceipts', raw) ?? undefined : undefined,
       orderId: order && (!sellingBranch || sellingBranch === branchId) && canReadCheckoutOrder(ctx.staff, order) ? order._id : undefined,
@@ -313,7 +324,7 @@ export const getOperation = staffQuery({
     const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const operation = await stockRead(ctx, () => ctx.db.get(operationId));
     if (!operation || operation.branchId !== branchId) stockError('STOCK_OPERATION_NOT_FOUND', 'This operation was not found in the selected branch.');
-    const canReadCost = access.buyer || access.lead;
+    const canReadCost = canReadStockCost(ctx.staff, access);
     return {
       ...operation,
       actor: undefined,
@@ -387,12 +398,14 @@ export const postOperation = staffMutation({
     const lines = [];
     for (const [index, line] of preview.lines.entries()) {
       const damagedStock = kind === 'adjust' && line.delta < 0 && ['damaged', 'expired', 'lost'].includes(header.reasonCode ?? '');
+      const unitCost = input.lines[index].unitCost;
       const movement = await writeStockMovement(ctx, {
         ...header, variantId: line.variantId, delta: line.delta, kind: damagedStock ? 'write_off' : kind,
         sourceKey: `stock:${operationId}:${line.variantId}`,
         sourceId: operationId, sourceRef: operationId, clearRecount: kind === 'count', lotReceipt: input.lines[index].lotReceipt,
+        // Stock valuation: inbound units at the line's entered cost.
+        ...costInput(enteredValue(unitCost, line.delta)),
       });
-      const unitCost = input.lines[index].unitCost;
       lines.push({ ...line, movementId: movement.movementId, ...(unitCost !== undefined ? { unitCost } : {}) });
     }
     await ctx.db.patch(operationId, { lines });
@@ -537,11 +550,6 @@ export const resolveReport = staffMutation({
   },
 });
 
-async function requireProductEditor(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
-  await requireStockAccess(ctx, actor, branchId, 'lead');
-  if (!actor.capabilities.operations) stockError('STOCK_CATALOG_FORBIDDEN', 'Product editing requires operations access.');
-}
-
 export const listCategories = staffQuery({
   capability: 'checkout', scope: selected,
   args: branchIdArg,
@@ -567,12 +575,22 @@ export const listProducts = staffQuery({
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const term = stockSearchTerm(search);
     const options = stockPage(paginationOpts);
+    // What the code finds by SKU or barcode goes first; a barcode never hides what matches by name.
+    let first: Doc<'products'>[] = [];
+    let skuProductId: Id<'products'> | undefined;
     if (term) {
       const match = await findStockSku(ctx, term);
+      skuProductId = match?.productId;
       const product = match && await stockRead(ctx, () => ctx.db.get(match.productId));
-      if (product && (!status || product.status === status)) {
-        return await withProductCategories(ctx, { page: options.cursor ? [] : [product], isDone: true, continueCursor: '' });
+      const bySku = product && (!status || product.status === status) ? [product] : [];
+      const coded = looksLikeBarcode(term) ? await findVariantsByBarcode(ctx, term) : [];
+      const ids = [...new Set(coded.filter(variant => status === 'archived' || variant.status !== 'archived').map(variant => variant.productId))];
+      const byBarcode = (await Promise.all(ids.map(id => stockRead(ctx, () => ctx.db.get(id)))))
+        .filter(row => row !== null).filter(row => (status ? row.status === status : row.status !== 'archived'));
+      if (bySku.length && !byBarcode.length) {
+        return await withProductCategories(ctx, { page: options.cursor ? [] : bySku, isDone: true, continueCursor: '' });
       }
+      first = byCodeOrder(term, bySku, byBarcode, row => row._id);
     }
     const result = budgetPage(ctx, term
       ? await ctx.db.query('products').withSearchIndex('search_name', q => {
@@ -580,7 +598,10 @@ export const listProducts = staffQuery({
         return status ? result.eq('status', status) : result;
       }).paginate(options)
       : await ctx.db.query('products').withIndex('by_status_and_sort', q => q.eq('status', status ?? 'active')).paginate(options));
-    return await withProductCategories(ctx, result);
+    if (!first.length) return await withProductCategories(ctx, result);
+    const listed = new Set([...first.map(row => row._id), skuProductId]);
+    const page = result.page.filter(row => !listed.has(row._id));
+    return await withProductCategories(ctx, { ...result, page: options.cursor ? page : [...first, ...page] });
   },
 });
 
@@ -601,6 +622,123 @@ export const getProduct = staffQuery({
   },
 });
 
+/** Item and branch pairs checked before a product counts as unused. Past this the archive asks. */
+const ARCHIVE_PLACES = 100;
+const ARCHIVE_TRANSFERS = 10;
+/** Draft-phase orders and draft transfers, at all branches together, whose lines are read before the archive asks. */
+const ARCHIVE_DRAFTS = 12;
+
+/** A request in one of these can still be sent or approved. An approved one waits while units are left to order. */
+const UNSETTLED_REQUESTS: ReadonlySet<Doc<'purchaseRequestLines'>['requestStatus']> = new Set(['draft', 'needs_changes', 'awaiting_approval']);
+
+/** The product's variants at every branch, since products are shared by all of them; null when too many to check. */
+async function productPlaces(ctx: QueryCtx, productId: Id<'products'>) {
+  const [variants, branches] = await Promise.all([
+    stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_productId', q => q.eq('productId', productId)).take(STOCK_LINE_LIMIT + 1)),
+    stockRead(ctx, () => ctx.db.query('branches').take(ARCHIVE_PLACES + 1)),
+  ]);
+  if (variants.length > STOCK_LINE_LIMIT || variants.length * branches.length > ARCHIVE_PLACES) return null;
+  return { variants, branches, places: branches.flatMap(branch => variants.map(variant => ({ branchId: branch._id, variantId: variant._id }))) };
+}
+
+/**
+ * Whether archiving the product hides stock (or a balance below zero), a customer hold, an open order or a transfer on
+ * its way, at any branch. True when there is too much to check.
+ */
+async function productInUse(ctx: QueryCtx, productId: Id<'products'>): Promise<boolean> {
+  const scope = await productPlaces(ctx, productId);
+  if (!scope) return true;
+  const { variants, branches, places } = scope;
+  const levels = await Promise.all(variants.map(variant => stockRead(ctx, () => ctx.db.query('stockLevels')
+    .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variant._id)).take(ARCHIVE_PLACES + 1))));
+  if (levels.some(rows => rows.some(row => row.onHand !== 0))) return true;
+  // A hold is taken from a balance, so only branches with a balance row can have one; units on order come from open order lines.
+  const [holds, orders] = await Promise.all([
+    Promise.all(levels.flat().map(level => stockRead(ctx, () => ctx.db.query('stockReservations').withIndex('by_branchId_and_variantId_and_state_and_expiresAt',
+      q => q.eq('branchId', level.branchId).eq('variantId', level.variantId).eq('state', 'active')).first()))),
+    Promise.all(places.map(({ branchId, variantId }) => stockRead(ctx, () => ctx.db.query('purchaseOrderLines').withIndex('by_branchId_and_variantId_and_open',
+      q => q.eq('branchId', branchId).eq('variantId', variantId).eq('open', true)).first()))),
+  ]);
+  if (holds.some(Boolean) || orders.some(Boolean)) return true;
+  const transfers = (await Promise.all(branches.map(branch => stockRead(ctx, () => ctx.db.query('stockTransfers')
+    .withIndex('by_destinationId_and_state', q => q.eq('destinationId', branch._id).eq('state', 'inTransit')).take(ARCHIVE_TRANSFERS + 1))))).flat();
+  if (transfers.length > ARCHIVE_TRANSFERS) return true;
+  const ids = new Set(variants.map(variant => variant._id));
+  const lines = await Promise.all(transfers.map(transfer => stockRead(ctx, () => ctx.db.query('stockTransferLines')
+    .withIndex('by_transferId', q => q.eq('transferId', transfer._id)).take(ARCHIVE_PLACES + 1))));
+  return lines.some(rows => rows.length > ARCHIVE_PLACES || rows.some(line => ids.has(line.variantId)));
+}
+
+/**
+ * Work still waiting on the product at any branch: a delivery held for a decision, a purchase request still to be
+ * sent, approved or ordered, or an open count that can still put units on it. `unchecked` means there is too much to
+ * check, and `waiting` is then true as well.
+ */
+async function productWaiting(ctx: QueryCtx, productId: Id<'products'>) {
+  const scope = await productPlaces(ctx, productId);
+  if (!scope) return { waiting: true, heldDelivery: false, requested: false, counting: false, unchecked: true };
+  const [deliveries, requests, counting] = await Promise.all([
+    Promise.all(scope.places.map(({ branchId, variantId }) => stockRead(ctx, () => ctx.db.query('purchaseHolds')
+      .withIndex('by_branchId_and_status_and_variantId', q => q.eq('branchId', branchId).eq('status', 'open').eq('variantId', variantId)).first()))),
+    Promise.all(scope.places.map(({ branchId, variantId }) => stockRead(ctx, () => ctx.db.query('purchaseRequestLines')
+      .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId).eq('variantId', variantId)).order('desc').take(ARCHIVE_PLACES + 1)))),
+    anyOpenCountHolds(ctx, scope.variants.map(variant => variant._id)),
+  ]);
+  const heldDelivery = deliveries.some(Boolean);
+  const requested = requests.some(lines => lines.some(line => UNSETTLED_REQUESTS.has(line.requestStatus) || availableApproval(line) > 0));
+  // More request lines than one read takes: an older one could still be waiting.
+  const unchecked = !requested && requests.some(lines => lines.length > ARCHIVE_PLACES);
+  return { waiting: heldDelivery || requested || counting || unchecked, heldDelivery, requested, counting, unchecked };
+}
+
+/**
+ * Whether an order or a transfer that hasn't been issued yet has the product: a saved draft, or an order waiting for
+ * approval. Their lines aren't open, so no other check sees them. `unchecked` means there are too many to read.
+ */
+async function productUnissued(ctx: QueryCtx, productId: Id<'products'>) {
+  const scope = await productPlaces(ctx, productId);
+  if (!scope) return { unissued: false, unchecked: true };
+  const { variants, branches } = scope;
+  // Deleted orders are in their own phase, so the draft phase never holds them.
+  const [orders, transfers] = await Promise.all([
+    Promise.all(branches.map(branch => stockRead(ctx, () => ctx.db.query('purchaseOrders')
+      .withIndex('by_branchId_and_phase_and_updatedAt', q => q.eq('branchId', branch._id).eq('phase', 'draft')).take(ARCHIVE_DRAFTS + 1)))),
+    Promise.all(branches.map(branch => stockRead(ctx, () => ctx.db.query('stockTransfers')
+      .withIndex('by_destinationId_and_state', q => q.eq('destinationId', branch._id).eq('state', 'draft')).take(ARCHIVE_DRAFTS + 1)))),
+  ]);
+  const drafts = { orders: orders.flat(), transfers: transfers.flat() };
+  if (drafts.orders.length + drafts.transfers.length > ARCHIVE_DRAFTS) return { unissued: false, unchecked: true };
+  const lines = await Promise.all([
+    ...drafts.orders.map(order => stockRead(ctx, () => ctx.db.query('purchaseOrderLines')
+      .withIndex('by_orderId_and_sort', q => q.eq('orderId', order._id)).take(ARCHIVE_PLACES + 1))),
+    ...drafts.transfers.map(transfer => stockRead(ctx, () => ctx.db.query('stockTransferLines')
+      .withIndex('by_transferId', q => q.eq('transferId', transfer._id)).take(ARCHIVE_PLACES + 1))),
+  ]);
+  const ids = new Set(variants.map(variant => variant._id));
+  const unissued = lines.some(rows => rows.some(line => ids.has(line.variantId)));
+  return { unissued, unchecked: !unissued && lines.some(rows => rows.length > ARCHIVE_PLACES) };
+}
+
+/** Asked beside `productArchiveImpact`, as its own query: each check reads once per item and branch. */
+export const productArchiveWaiting = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...branchIdArg, productId: v.id('products') },
+  handler: async (ctx, { branchId, productId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    return await productWaiting(ctx, productId);
+  },
+});
+
+/** A third query for the same reason: it reads each branch's drafts and then their lines. */
+export const productArchiveUnissued = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...branchIdArg, productId: v.id('products') },
+  handler: async (ctx, { branchId, productId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    return await productUnissued(ctx, productId);
+  },
+});
+
 export const productArchiveImpact = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, productId: v.id('products') },
@@ -610,17 +748,22 @@ export const productArchiveImpact = staffQuery({
       q => q.eq('productId', productId)).take(STOCK_LINE_LIMIT + 1));
     const visible = variants.slice(0, STOCK_LINE_LIMIT);
     const rows = await Promise.all(visible.map(async variant => {
-      const [balance, lines] = await Promise.all([
+      const [balance, hold, lines] = await Promise.all([
         stockBalanceRow(ctx, branchId, variant),
+        stockRead(ctx, () => ctx.db.query('stockReservations').withIndex('by_branchId_and_variantId_and_state_and_expiresAt',
+          q => q.eq('branchId', branchId).eq('variantId', variant._id).eq('state', 'active')).first()),
         stockRead(ctx, () => ctx.db.query('purchaseOrderLines').withIndex('by_branchId_and_variantId_and_open',
           q => q.eq('branchId', branchId).eq('variantId', variant._id).eq('open', true)).take(21)),
       ]);
-      return { balance, lines };
+      return { balance, hold, lines };
     }));
     return {
       onHand: rows.reduce((total, row) => total + row.balance.onHand, 0),
       onOrder: rows.reduce((total, row) => total + row.balance.onOrder, 0),
       hasStock: rows.some(row => row.balance.onHand !== 0),
+      hasReservations: rows.some(row => row.hold !== null),
+      /** Something at this or another branch still uses it, so the screen asks before archiving. */
+      inUse: await productInUse(ctx, productId),
       openOrders: new Set(rows.flatMap(row => row.lines.map(line => line.orderId))).size,
       partialOrders: rows.some(row => row.lines.length > 20),
       partialVariants: variants.length > STOCK_LINE_LIMIT,
@@ -662,12 +805,14 @@ export const productHistory = staffQuery({
 
 const productVariantInput = v.object({
   variantId: v.optional(v.id('productVariants')), label: v.string(), sku: v.optional(v.string()),
+  /** Missing keeps the saved barcode (older clients); null or empty clears it. */
+  barcode: v.optional(v.union(v.string(), v.null())),
   stockUnit: v.optional(v.union(v.string(), v.null())), purchasePack: v.optional(v.union(purchasePack, v.null())),
   price: v.number(), rangedPrice: v.optional(rangedPriceValidator), status: v.optional(catalogueStatus),
 });
 
 type ProductEdit = Pick<Doc<'products'>, 'categoryId' | 'name' | 'status' | 'vatProfile' | 'minPrice' | 'maxPrice' | 'variantCount'>;
-type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'price' | 'status' | 'rangedPrice' | 'stockUnit' | 'purchasePack'>;
+type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'barcode' | 'price' | 'status' | 'rangedPrice' | 'stockUnit' | 'purchasePack'>;
 
 async function queueVariantSearchRefresh(ctx: MutationCtx, productId: Id<'products'>) {
   await ctx.scheduler.runAfter(0, internal.commerce.stock.backfillVariantSearch, {
@@ -701,6 +846,7 @@ export const saveProduct = staffMutation({
           normalizeStockSku(row.sku ?? '') !== normalizeStockSku(old.sku ?? '') ||
           (row.stockUnit !== undefined && (row.stockUnit ?? undefined) !== old.stockUnit) ||
           (row.purchasePack !== undefined && (row.purchasePack?.size !== old.purchasePack?.size || row.purchasePack?.label !== old.purchasePack?.label)) ||
+          (row.barcode !== undefined && normalizeBarcode(row.barcode) !== normalizeBarcode(old.barcode)) ||
           !sameRangedPrice(row.rangedPrice, old.rangedPrice) || row.price !== old.price || (row.status ?? old.status) !== old.status;
       });
       if (editedVariant) stockError('STOCK_PRODUCT_LIMIT', 'This imported product has over 50 variants. Save the product details without changing its variants.');
@@ -743,8 +889,14 @@ export const saveProduct = staffMutation({
       // Missing fields from older clients preserve the setting. Explicit null clears it.
       const stockUnit = inputVariant.stockUnit === undefined ? oldVariant?.stockUnit : stockText(inputVariant.stockUnit ?? undefined, 'Stock unit', 24);
       const pack = inputVariant.purchasePack === undefined ? oldVariant?.purchasePack : inputVariant.purchasePack;
+      // An unchanged barcode is left exactly as stored, so an old untidy or shared one never blocks another edit.
+      let barcode = oldVariant?.barcode;
+      if (inputVariant.barcode !== undefined && normalizeBarcode(inputVariant.barcode) !== normalizeBarcode(barcode)) {
+        barcode = normalizeBarcode(inputVariant.barcode) || undefined;
+        if ((barcode?.length ?? 0) > BARCODE_MAX_LENGTH) stockError('INVALID_STOCK_TEXT', `Barcode must contain at most ${BARCODE_MAX_LENGTH} characters.`);
+      }
       const fields: VariantEdit = {
-        label, sku, price, status, rangedPrice, stockUnit,
+        label, sku, barcode, price, status, rangedPrice, stockUnit,
         purchasePack: pack ? {
           label: stockText(pack.label, 'Purchase pack', 40, true)!,
           size: stockQuantity(pack.size, 'Units per pack', 2, PURCHASING_MAX_QUANTITY),
@@ -754,12 +906,22 @@ export const saveProduct = staffMutation({
     }
     for (const oldVariant of oldVariants) {
       if (!seen.has(oldVariant._id)) variants.push({ fields: {
-        label: oldVariant.label, sku: oldVariant.sku, price: oldVariant.price, rangedPrice: oldVariant.rangedPrice, status: oldVariant.status,
+        label: oldVariant.label, sku: oldVariant.sku, barcode: oldVariant.barcode, price: oldVariant.price, rangedPrice: oldVariant.rangedPrice, status: oldVariant.status,
       }, oldVariant });
     }
     if (variants.length > STOCK_LINE_LIMIT) stockError('STOCK_PRODUCT_LIMIT', 'Products can have at most 50 variants.');
     const skuKeys = variants.map(row => normalizeStockSku(row.fields.sku ?? '')).filter(Boolean);
     if (new Set(skuKeys).size !== skuKeys.length) stockError('DUPLICATE_STOCK_SKU', 'Use different SKUs for each variant.');
+    // A barcode names one item in use. Only a barcode this save changes, or brings back, is checked (like a SKU).
+    const coded = variants.filter(row => row.fields.status !== 'archived' && normalizeBarcode(row.fields.barcode));
+    const ownVariants = new Set(byId.keys());
+    for (const row of coded) {
+      const barcode = normalizeBarcode(row.fields.barcode);
+      if (row.oldVariant && row.oldVariant.status !== 'archived' && normalizeBarcode(row.oldVariant.barcode) === barcode) continue;
+      const twin = coded.find(other => other !== row && sameBarcode(barcode, other.fields.barcode));
+      if (twin) duplicateBarcode(barcode, `${input.name.trim()} · ${twin.fields.label}`);
+      await requireFreeBarcode(ctx, barcode, ownVariants);
+    }
     const activeVariants = variants.filter(row => row.fields.status === 'active');
     if (new Set(activeVariants.map(row => normalizeStockSku(row.fields.label))).size !== activeVariants.length) {
       stockError('DUPLICATE_STOCK_VARIANT', 'Use different labels for active variants.');
@@ -785,7 +947,7 @@ export const saveProduct = staffMutation({
       });
     }
     for (const [index, { fields: variant, oldVariant }] of variants.entries()) {
-      const search = stockSearchFields(fields, { ...variant, barcode: oldVariant?.barcode });
+      const search = stockSearchFields(fields, variant);
       const variantId = oldVariant?._id ?? await ctx.db.insert('productVariants',
         { ...variant, ...search, productId, optionValueIds: [], revision: 1 });
       const change = changes[index];
@@ -818,6 +980,16 @@ async function changeProductStatus(
   if (status === 'active' && product.status !== 'archived') {
     stockError('STOCK_PRODUCT_NOT_ARCHIVED', 'Only archived products can be restored.');
   }
+  // A barcode another item took while this product was archived would be on two items once it is back.
+  if (status === 'active') {
+    const variants = await stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_productId',
+      q => q.eq('productId', productId)).take(STOCK_LINE_LIMIT + 1));
+    const own = new Set(variants.map(variant => variant._id));
+    for (const variant of variants) {
+      const barcode = normalizeBarcode(variant.barcode);
+      if (variant.status !== 'archived' && barcode) await requireFreeBarcode(ctx, barcode, own);
+    }
+  }
   const fields = { status };
   await recordCatalogueEdit(ctx, actor.email, { targetType: 'product', targetId: productId }, expectedRevision, {
     ...await catalogueFields(product, fields),
@@ -835,8 +1007,19 @@ async function changeProductStatus(
 
 export const archiveProduct = staffMutation({
   capability: 'operations', scope: selected,
-  args: { ...branchIdArg, productId: v.id('products'), expectedRevision: v.number() },
-  handler: (ctx, args) => changeProductStatus(ctx, ctx.staff, args, 'archived'),
+  // `onlyUnused`: the screen archived without asking, so anything that started using the product since then refuses it.
+  args: { ...branchIdArg, productId: v.id('products'), expectedRevision: v.number(), onlyUnused: v.optional(v.boolean()) },
+  handler: async (ctx, { onlyUnused, ...args }) => {
+    await requireProductEditor(ctx, ctx.staff, args.branchId);
+    if (onlyUnused) {
+      const usedNow = await productInUse(ctx, args.productId) || (await productWaiting(ctx, args.productId)).waiting;
+      const drafts = usedNow ? null : await productUnissued(ctx, args.productId);
+      if (!drafts || drafts.unissued || drafts.unchecked) {
+        stockError('STOCK_PRODUCT_IN_USE', 'This product now has stock, holds, open orders, purchase requests or an open count. Check them before archiving.');
+      }
+    }
+    return await changeProductStatus(ctx, ctx.staff, args, 'archived');
+  },
 });
 
 export const restoreProduct = staffMutation({
@@ -851,33 +1034,11 @@ export const clearConflictingSku = internalMutation({
     expectedSku: v.string(), expectedProductRevision: v.number(),
   },
   returns: v.null(),
+  // The same helper as Ask AI's "Clear a duplicate SKU" card, as the system actor with the edit log's own keys.
   handler: async (ctx, { variantId, keepVariantId, expectedSku, expectedProductRevision }) => {
-    const [variant, keep] = await Promise.all([
-      stockRead(ctx, () => ctx.db.get(variantId)), stockRead(ctx, () => ctx.db.get(keepVariantId)),
-    ]);
-    if (!variant || !variant.sku || variant.sku !== expectedSku || !keep?.sku || variantId === keepVariantId ||
-        normalizeStockSku(variant.sku) !== normalizeStockSku(keep.sku)) {
-      stockError('STOCK_SKU_CONFLICT_CHANGED', 'Review both variants and their current SKUs before clearing the duplicate.');
-    }
-    const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
-    if (!product || product.revision !== expectedProductRevision) {
-      stockError('STALE_STOCK_PRODUCT', 'Review the current product revision before clearing its duplicate SKU.');
-    }
-    await recordSkuRepairEdit(ctx, { targetType: 'product', targetId: product._id }, product.revision, {
-      before: {}, after: {},
-      apply: async ({ revisionAfter }) => {
-        await ctx.db.patch(product._id, { revision: revisionAfter });
-        return [];
-      },
-    });
-    await recordSkuRepairEdit(ctx, { targetType: 'variant', targetId: variantId }, variant.revision, {
-      ...await catalogueFields(variant, { sku: undefined }),
-      apply: async ({ revisionAfter }) => {
-        const search = stockSearchFields(product, { ...variant, sku: undefined });
-        await ctx.db.patch(variantId, { sku: undefined, ...search, revision: revisionAfter });
-        return [];
-      },
-    });
+    await clearDuplicateSku(ctx, SKU_REPAIR_ACTOR, {
+      keepVariantId, clearVariantIds: [variantId], expected: [{ variantId, sku: expectedSku, productRevision: expectedProductRevision }],
+    }, { undo: false });
     return null;
   },
 });
@@ -983,8 +1144,7 @@ export const setStockMode = staffMutation({
   returns: v.number(),
   handler: async (ctx, { branchId, sellMode, reason, expectedRevision }) => {
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
-    const current = await readStockPolicy(ctx, branchId);
-    if ((current?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
+    const current = await readPolicyForSave(ctx, branchId, expectedRevision);
     const before = sellModeOf(current);
     if (before === sellMode) return expectedRevision;
     if (sellMode === 'block' && current?.blockUnlockedAt === undefined) {
@@ -993,14 +1153,10 @@ export const setStockMode = staffMutation({
     const why = reason?.trim() || undefined;
     if (why && why.length > STOCK_MODE_REASON_MAX) stockError('reason_too_long', `Keep the reason within ${STOCK_MODE_REASON_MAX} characters.`);
     if (loosensSellMode(before, sellMode) && !why) stockError('reason_required', 'Choose a reason first.');
-    const values = { sellMode, revision: expectedRevision + 1, changedBy: ctx.staff.tokenIdentifier, changedAt: Date.now() };
-    if (current) await ctx.db.patch(current._id, values);
-    else await ctx.db.insert('stockBranchPolicies', { ...values, branchId, directOrder: false, directReceipt: false });
-    await appendRecordHistory(ctx, {
-      entityType: 'stockBranchPolicy', entityId: branchId, actor: ctx.staff.email, kind: 'sell_mode_changed',
-      before: { sellMode: before }, after: { sellMode }, ...(why ? { reason: why } : {}),
+    return await writeStockPolicy(ctx, {
+      branchId, current, actor: ctx.staff, values: { sellMode },
+      history: { kind: 'sell_mode_changed', before: { sellMode: before }, after: { sellMode }, ...(why ? { reason: why } : {}) },
     });
-    return values.revision;
   },
 });
 

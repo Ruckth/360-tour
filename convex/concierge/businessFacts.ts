@@ -52,37 +52,53 @@ export const adminSave = adminMutation({
     propertyId: v.optional(v.id('properties')), status,
     unknownQuestionId: v.optional(v.id('chatUnknownQuestions'))
   },
-  handler: async (ctx, args) => {
-    const admin = ctx.admin;
-    const existing = args.factId ? await ctx.db.get(args.factId) : null;
-    if (args.factId && !existing) refuse('not_found', 'Fact not found');
-    if (existing && args.expectedRevision !== existing.revision) refuse('refused', 'This fact changed. Reload before saving.');
-    if (args.propertyId) {
-      const property = await ctx.db.get(args.propertyId);
-      if (!property || (args.status !== 'archived' && property.status !== 'active')) refuse('refused', 'Choose an active property');
-    }
-    const fields = {
-      title: text(args.title, 'Title', 160), body: text(args.body, 'Fact', 2400),
-      searchText: text(args.searchText, 'English search terms', 1200),
-      source: text(args.source, 'Source', 500), propertyId: args.propertyId,
-      status: args.status, revision: (existing?.revision ?? 0) + 1,
-      updatedAt: Date.now(), updatedByAdminEmail: admin.email
-    };
-    const factId = existing
-      ? (await ctx.db.patch(existing._id, fields), existing._id)
-      : await ctx.db.insert('businessFacts', { ...fields, createdAt: Date.now(), createdByAdminEmail: admin.email });
-    if (args.unknownQuestionId) {
-      const unknown = await ctx.db.get(args.unknownQuestionId);
-      if (!unknown) refuse('not_found', 'Missing-information report not found');
-      if (args.status !== 'approved') refuse('refused', 'Approve the fact before resolving missing information');
-      if (args.propertyId && unknown.propertyId !== args.propertyId) refuse('refused', 'The fact must apply to the reported property');
-      await ctx.db.patch(unknown._id, {
-        status: 'resolved', resolvedFactId: factId, resolvedSource: undefined, resolvedAt: Date.now(), updatedAt: Date.now(), ignoredAt: undefined
-      });
-    }
-    return factId;
-  }
+  handler: async (ctx, args) => saveBusinessFact(ctx, ctx.admin.email, args)
 });
+
+/** The four text fields as they are stored: trimmed, required and within their limits. */
+export function businessFactText(args: { title: string; body: string; searchText: string; source: string }) {
+  return {
+    title: text(args.title, 'Title', 160), body: text(args.body, 'Fact', 2400),
+    searchText: text(args.searchText, 'English search terms', 1200),
+    source: text(args.source, 'Source', 500)
+  };
+}
+
+/** Create or edit a fact, and optionally resolve one missing-information report with it (the screen's save and Ask AI). */
+export async function saveBusinessFact(ctx: MutationCtx, adminEmail: string, args: {
+  factId?: Id<'businessFacts'>; expectedRevision?: number; title: string; body: string; searchText: string; source: string;
+  propertyId?: Id<'properties'>; status: Doc<'businessFacts'>['status']; unknownQuestionId?: Id<'chatUnknownQuestions'>;
+}): Promise<Id<'businessFacts'>> {
+  const existing = args.factId ? await ctx.db.get(args.factId) : null;
+  if (args.factId && !existing) refuse('not_found', 'Fact not found');
+  if (existing && args.expectedRevision !== existing.revision) refuse('refused', 'This fact changed. Reload before saving.');
+  if (args.propertyId) {
+    const property = await ctx.db.get(args.propertyId);
+    if (!property || (args.status !== 'archived' && property.status !== 'active')) refuse('refused', 'Choose an active property');
+  }
+  const fields = {
+    ...businessFactText(args), propertyId: args.propertyId,
+    status: args.status, revision: (existing?.revision ?? 0) + 1,
+    updatedAt: Date.now(), updatedByAdminEmail: adminEmail
+  };
+  const factId = existing
+    ? (await ctx.db.patch(existing._id, fields), existing._id)
+    : await ctx.db.insert('businessFacts', { ...fields, createdAt: Date.now(), createdByAdminEmail: adminEmail });
+  if (args.unknownQuestionId) {
+    const unknown = await ctx.db.get(args.unknownQuestionId);
+    if (!unknown) refuse('not_found', 'Missing-information report not found');
+    if (args.status !== 'approved') refuse('refused', 'Approve the fact before resolving missing information');
+    if (args.propertyId && unknown.propertyId !== args.propertyId) refuse('refused', 'The fact must apply to the reported property');
+    await resolveReportWithFact(ctx, unknown._id, factId);
+  }
+  return factId;
+}
+
+export async function resolveReportWithFact(ctx: MutationCtx, reportId: Id<'chatUnknownQuestions'>, factId: Id<'businessFacts'>) {
+  await ctx.db.patch(reportId, {
+    status: 'resolved', resolvedFactId: factId, resolvedSource: undefined, resolvedAt: Date.now(), updatedAt: Date.now(), ignoredAt: undefined
+  });
+}
 
 /** Session authorization and real property scope are resolved server-side, never from a user ID. */
 export const search = internalQuery({
@@ -97,7 +113,8 @@ export const search = internalQuery({
 /** Read-only search of approved facts; a villa fact overrides the general fact on the same title. */
 export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; propertySlug?: string }) {
     const queryText = text(args.query, 'Search query', 500);
-    const terms = queryText.match(/[\p{L}\p{N}]+/gu)?.filter(term => term.length <= 32).slice(0, 16).join(' ') ?? '';
+    // Marks belong to the letters: Thai vowels and tones, Hindi signs.
+    const terms = queryText.match(/[\p{L}\p{M}\p{N}]+/gu)?.filter(term => term.length <= 32).slice(0, 16).join(' ') ?? '';
     if (!terms) return { facts: [], noMatch: true };
     const slug = args.propertySlug;
     const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
@@ -136,15 +153,14 @@ export const adminSetStatus = adminMutation({
     const existing = await ctx.db.get(args.factId);
     if (!existing) refuse('not_found', 'Fact not found');
     if (args.expectedRevision !== existing.revision) refuse('refused', 'This fact changed. Reload before saving.');
-    await ctx.db.patch(existing._id, {
-      status: args.status,
-      revision: existing.revision + 1,
-      updatedAt: Date.now(),
-      updatedByAdminEmail: admin.email
-    });
-    return { status: args.status, revision: existing.revision + 1 };
+    return await setBusinessFactStatus(ctx, admin.email, existing, args.status);
   }
 });
+
+export async function setBusinessFactStatus(ctx: MutationCtx, adminEmail: string, existing: Doc<'businessFacts'>, next: Doc<'businessFacts'>['status']) {
+  await ctx.db.patch(existing._id, { status: next, revision: existing.revision + 1, updatedAt: Date.now(), updatedByAdminEmail: adminEmail });
+  return { status: next, revision: existing.revision + 1 };
+}
 
 /**
  * Resolve the "new" unknown questions in the given groups by pointing them at one approved fact

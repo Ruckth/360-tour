@@ -1,54 +1,73 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ClipboardCheck, Clock, RotateCcw } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
-import { staffDate, staffTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
-import { CancelCountSheet } from "./CountSheetParts";
 
 /**
- * In-page cards on the Counts list, in place of a notification inbox: "waiting for your approval" for a lead who
- * may approve the open round, and "Recount with you" for a counter with lines sent back to them. A branch has at
- * most one open round, so each card reads one round.
+ * What the open round waits for from this person: an approval they may give, or lines sent back to them. A branch has
+ * at most one open round, so it is about one round.
  */
-export function CountListCards({ t, branchId, rounds, lead }: { t: CountCopy; branchId: Id<"branches">; rounds: CountRoundRow[]; lead: boolean }) {
-  const open = rounds.find((round) => isOpenState(round.state));
-  const round = open ? { branchId, sessionId: open._id } : null;
-  const review = useQueryStatus(api.commerce.stockCount.countReview, round && lead && open?.state === "review" ? round : "skip");
+export function useWaitingCount({ branchId, rounds, lead }: { branchId: Id<"branches"> | undefined; rounds: CountRoundRow[]; lead: boolean }) {
+  const open = branchId ? rounds.find((round) => isOpenState(round.state)) : undefined;
+  const round = branchId && open ? { branchId, sessionId: open._id } : null;
+  const approval = useQueryStatus(api.commerce.stockCount.countApproval, round && lead && open?.state === "review" ? round : "skip");
   // The round's header counts the recount lines this person may count, however many lines the recount holds.
   const recount = useQueryStatus(api.commerce.stockCount.countSession, round && !lead && open?.state === "recount" ? round : "skip");
   if (!open) return null;
-  const href = `/admin/stock/counts/${open._id}` as const;
-  const scope = countScopeText(t, open);
+  if (approval.status === "success" && approval.data.canApprove) return { kind: "approve" as const, round: open };
   const mine = recount.status === "success" ? recount.data.recountForYou?.lines ?? 0 : 0;
-  return (
-    <>
-      {review.status === "success" && review.data.permissions.canApprove ? (
-        <ListCard
-          testId="count-card-approve" icon={<ClipboardCheck aria-hidden className="size-5" />}
-          title={t("cards.approveTitle", { count: 1 })}
-          body={t("cards.approve", { kind: scope, time: open.submittedAt ? staffTime(open.submittedAt) : "" })}
-          action={<ButtonLink href={href} className="min-h-11">{t("cards.review")}</ButtonLink>}
-        />
-      ) : null}
-      {mine > 0 ? (
-        <ListCard
-          testId="count-card-recount" icon={<RotateCcw aria-hidden className="size-5" />}
-          title={t("cards.recountTitle")}
-          body={t("cards.recount", { kind: scope, count: mine })}
-          action={<ButtonLink href={href} className="min-h-11">{t("cards.recountOpen")}</ButtonLink>}
-        />
-      ) : null}
-    </>
+  return mine > 0 ? { kind: "recount" as const, round: open, mine } : null;
+}
+
+type Cancel = (sessionId: Id<"stockCountSessions">) => void;
+
+/**
+ * The card on top of the Counts list for a count that waits for this person, in place of a notification inbox. One
+ * left for approval for a week also says so and can be cancelled from here, as the stale card does for other rounds.
+ */
+export function CountWaitingCard({ t, branchName, waiting, onCancel }: {
+  t: CountCopy; branchName: string; waiting: NonNullable<ReturnType<typeof useWaitingCount>>; onCancel: Cancel;
+}) {
+  const now = useNow();
+  const { round } = waiting;
+  const days = waiting.kind === "approve" ? staleCountDays(round, now) : null;
+  const href = `/admin/stock/counts/${round._id}` as const;
+  const scope = countScopeText(t, round);
+  return waiting.kind === "approve" ? (
+    <ListCard
+      testId="count-card-approve" icon={<ClipboardCheck aria-hidden className="size-5" />}
+      title={t("cards.approveTitle", { count: 1 })}
+      body={(
+        <>
+          {t("cards.approve", { kind: scope, time: round.submittedAt ? staffDateTime(round.submittedAt) : "" })}
+          {days === null ? null : <span className="block">{t("cards.staleTitle", { branch: branchName, count: days })}</span>}
+        </>
+      )}
+      action={(
+        <span className="flex flex-wrap gap-2">
+          <ButtonLink href={href} className="min-h-11">{t("cards.review")}</ButtonLink>
+          {days === null ? null : <Button type="button" variant="outline" className="min-h-11" onClick={() => onCancel(round._id)}>{t("cancel.open")}</Button>}
+        </span>
+      )}
+    />
+  ) : (
+    <ListCard
+      testId="count-card-recount" icon={<RotateCcw aria-hidden className="size-5" />}
+      title={t("cards.recountTitle")}
+      body={t("cards.recount", { kind: scope, count: waiting.mine })}
+      action={<ButtonLink href={href} className="min-h-11">{t("cards.recountOpen")}</ButtonLink>}
+    />
   );
 }
 
-function ListCard({ testId, icon, title, body, action }: { testId: string; icon: ReactNode; title: string; body: string; action: ReactNode }) {
+function ListCard({ testId, icon, title, body, action }: { testId: string; icon: ReactNode; title: string; body: ReactNode; action: ReactNode }) {
   return (
     <Card className="flex flex-wrap items-center gap-3 border-amber-300 bg-amber-50/60 p-4 dark:border-amber-800 dark:bg-amber-950/30" data-testid={testId} role="status">
       <span className="text-amber-700 dark:text-amber-300">{icon}</span>
@@ -77,29 +96,23 @@ function staleCountDays(round: Pick<CountRoundRow, "state" | "lastActivityAt">, 
  * owner): finish it, or cancel it. Worked out on read, in place of a reminder; nothing ever cancels a round
  * on its own.
  */
-export function CountStaleCard({ t, branchId, branchName, rounds }: {
-  t: CountCopy; branchId: Id<"branches">; branchName: string; rounds: CountRoundRow[];
+export function CountStaleCard({ t, branchName, rounds, onCancel }: {
+  t: CountCopy; branchName: string; rounds: CountRoundRow[]; onCancel: Cancel;
 }) {
   const now = useNow();
-  const [cancelling, setCancelling] = useState<Id<"stockCountSessions"> | null>(null);
   const round = rounds.find((row) => staleCountDays(row, now) !== null);
   const days = round ? staleCountDays(round, now)! : 0;
-  return (
-    <>
-      {round ? (
-        <ListCard
-          testId="count-card-stale" icon={<Clock aria-hidden className="size-5" />}
-          title={t("cards.staleTitle", { branch: branchName, count: days })}
-          body={t("cards.stale", { kind: countScopeText(t, round), date: staffDate(round.lastActivityAt), branch: branchName })}
-          action={(
-            <span className="flex flex-wrap gap-2">
-              <ButtonLink href={`/admin/stock/counts/${round._id}`} className="min-h-11">{t("cards.staleOpen")}</ButtonLink>
-              <Button type="button" variant="outline" className="min-h-11" onClick={() => setCancelling(round._id)}>{t("cancel.open")}</Button>
-            </span>
-          )}
-        />
-      ) : null}
-      {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={cancelling} onClose={() => setCancelling(null)} /> : null}
-    </>
-  );
+  return round ? (
+    <ListCard
+      testId="count-card-stale" icon={<Clock aria-hidden className="size-5" />}
+      title={t("cards.staleTitle", { branch: branchName, count: days })}
+      body={t("cards.stale", { kind: countScopeText(t, round), date: staffDate(round.lastActivityAt), branch: branchName })}
+      action={(
+        <span className="flex flex-wrap gap-2">
+          <ButtonLink href={`/admin/stock/counts/${round._id}`} className="min-h-11">{t("cards.staleOpen")}</ButtonLink>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => onCancel(round._id)}>{t("cancel.open")}</Button>
+        </span>
+      )}
+    />
+  ) : null;
 }

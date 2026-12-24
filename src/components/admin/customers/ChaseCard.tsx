@@ -11,6 +11,7 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { AddFollowUpForm, ChaseItemActions } from "./ChaseActions";
+import { ChaseShareAction } from "./ChaseShare";
 import { dueText, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseCardData } from "./customer-chase";
 import { TOUCH } from "./customer-ui";
 
@@ -19,9 +20,11 @@ import { TOUCH } from "./customer-ui";
  * its one next action (Open checkout, View ledger or Log outcome) and its menu, plus Add follow-up.
  * Balances and expiries clear on their own when paid, used or ended.
  */
-export function ChaseCard({ customerId, name, canAdd, className, onSaved, id }: {
+export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, onViewLedger }: {
   customerId: Id<"customers">; name: string; canAdd: boolean; className?: string; onSaved: (message: string) => void;
   id?: string;
+  /** "View ledger" opens Balances on the profile tabs; without it the item links to the page's #packages. */
+  onViewLedger?: () => void;
 }) {
   const today = useResortBusinessDate();
   const chase = useQuery(api.pos.customerFollowUps.customerChase, { customerId, today });
@@ -34,7 +37,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id }: 
         <h3 id={headingId} className="text-lg font-semibold">To chase</h3>
         {canAdd ? <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden className="size-4" /> Add follow-up</Button> : null}
       </div>
-      {chase === undefined ? <SkeletonRows label="Loading To chase" rows={2} /> : <ChaseList data={chase} customerId={customerId} name={name} onSaved={onSaved} />}
+      {chase === undefined ? <SkeletonRows label="Loading To chase" rows={2} /> : <ChaseList data={chase} customerId={customerId} name={name} onSaved={onSaved} onViewLedger={onViewLedger} />}
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); addButton.current?.focus(); }}>
           {adding ? <AddFollowUpForm customerId={customerId} onCancel={() => setAdding(false)} onSaved={(message) => { setAdding(false); onSaved(message); }} /> : null}
@@ -44,7 +47,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id }: 
   );
 }
 
-function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void }) {
+function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void; onViewLedger?: () => void }) {
   // No row yet, or not counted yet: say it is updating rather than "nothing to chase".
   if (!data || (!data.counted && data.items.length === 0)) return <p className="text-sm text-muted-foreground">Updating…</p>;
   return <>
@@ -66,7 +69,9 @@ function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCardData | 
                 {outcome ? <span className="text-xs text-muted-foreground">Last: {outcome}</span> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {action.href ? <Link href={action.href} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{action.label}</Link> : null}
+                {action.label === "View ledger" && onViewLedger ? <Button variant="link" className={cn("h-auto p-0 font-medium", TOUCH)} onClick={onViewLedger}>{action.label}</Button>
+                  : action.href ? <Link href={action.href} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{action.label}</Link> : null}
+                <ChaseShareAction item={item} name={name} onCopied={onSaved} />
                 <ChaseItemActions customerId={customerId} item={item} name={name} onSaved={onSaved} outcomeButton={!action.href} />
               </div>
             </li>

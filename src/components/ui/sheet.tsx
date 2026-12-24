@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
+import { ignoreDialogPress } from "./ignore-dialog-press";
 
 export const Sheet = DialogPrimitive.Root;
 export const SheetTrigger = DialogPrimitive.Trigger;
@@ -31,12 +32,16 @@ export function SheetContent({
   header,
   headerClassName,
   showCloseButton = true,
+  closeLabel,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  onPointerDownOutside,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
+  /** What the × says to a screen reader (default "Close"), for a sheet in another language. */
+  closeLabel?: string;
   /**
    * The first child is the title row beside the ×. Keep header controls in that row
    * because later children span both columns below the × but precede it in tab order.
@@ -69,6 +74,7 @@ export function SheetContent({
         )}
         {...props}
         {...focus}
+        onPointerDownOutside={ignoreDialogPress(onPointerDownOutside)}
       >
         {hasHeader && (
           // The zero minimum keeps a long word in a spanning row from widening the header.
@@ -81,7 +87,7 @@ export function SheetContent({
           >
             {header}
             {showCloseButton ? (
-              <SheetCloseButton className={HEADER_CLOSE} />
+              <SheetCloseButton className={HEADER_CLOSE} label={closeLabel} />
             ) : (
               // Share the slot so desk sheets also size the spacer to 44px.
               <span aria-hidden data-slot="sheet-close" className={cn(CLOSE_SIZE, HEADER_CLOSE)} />
@@ -89,7 +95,7 @@ export function SheetContent({
           </div>
         )}
         {children}
-        {!hasHeader && showCloseButton && <SheetCloseButton className="absolute end-2 top-[max(0.5rem,env(safe-area-inset-top))]" />}
+        {!hasHeader && showCloseButton && <SheetCloseButton className="absolute end-2 top-[max(0.5rem,env(safe-area-inset-top))]" label={closeLabel} />}
       </DialogPrimitive.Content>
     </SheetPortal>
   );
@@ -99,11 +105,11 @@ const CLOSE_SIZE = "size-9 pointer-coarse:size-11";
 // The × extends 8px below row 1, hence the 8px gap above the description on touch.
 const HEADER_CLOSE = "col-start-2 row-start-1 -my-2 -me-2";
 
-function SheetCloseButton({ className }: { className: string }) {
+function SheetCloseButton({ className, label = "Close" }: { className: string; label?: string }) {
   return (
     <DialogPrimitive.Close data-slot="sheet-close" className={cn("inline-flex items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", CLOSE_SIZE, className)}>
       <X className="h-4 w-4" />
-      <span className="sr-only">Close</span>
+      <span className="sr-only">{label}</span>
     </DialogPrimitive.Close>
   );
 }

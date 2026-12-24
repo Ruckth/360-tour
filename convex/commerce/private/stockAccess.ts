@@ -1,9 +1,10 @@
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { QueryCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
-import { requireBranchAccess } from '../../branches/model';
+import { appendRecordHistory } from '../../audit/model';
+import { listBranchesForAccess, requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
 import { COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
@@ -16,10 +17,21 @@ export const emptyStockRoles: StockRoles = {
   requester: false, approver: false, buyer: false, receiver: false, lead: false,
 };
 
+/** The actor's staff grant, which every per-branch stock grant hangs off. */
+export async function readStaffGrantId(ctx: QueryCtx, actor: StaffActor) {
+  return actor.grantId ?? (await ctx.db.query('staffGrants')
+    .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', actor.tokenIdentifier)).unique())?._id;
+}
+
+/** The person's stock roles at a branch, from the one grant read. Says nothing about access to the branch itself. */
+export async function readStockRoles(ctx: QueryCtx, staffGrantId: Id<'staffGrants'> | undefined, branchId: Id<'branches'>) {
+  const grant = staffGrantId ? await stockRead(ctx, () => readStockGrant(ctx, branchId, staffGrantId)) : null;
+  return grant?.roles ?? emptyStockRoles;
+}
+
 export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
   const branch = await requireBranchAccess(ctx, actor, branchId);
-  const staffGrantId = actor.grantId ?? (await ctx.db.query('staffGrants')
-    .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', actor.tokenIdentifier)).unique())?._id;
+  const staffGrantId = await readStaffGrantId(ctx, actor);
   const [grant, policy] = await Promise.all([
     staffGrantId ? readStockGrant(ctx, branchId, staffGrantId) : null,
     stockRead(ctx, () => readStockPolicy(ctx, branchId)),
@@ -35,9 +47,29 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     /** Stocktake recount rule in units and when a whole-branch count last posted. */
     countRecountUnits: policy?.countRecountUnits ?? COUNT_RECOUNT_DEFAULT,
     lastFullCountAt: policy?.lastFullCountAt ?? null,
+    /** Whether the branch gets the 08:00 morning stock digest. */
+    morningDigest: morningDigestOn(policy),
     /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
     policyRevision: policy?.revision ?? 0,
   };
+}
+
+/** Who reads unit costs and stock value at a branch: the owner always, else its buyers and stock leads. */
+export function canReadStockCost(actor: Pick<StaffActor, 'role'>, access: Pick<StockRoles, 'buyer' | 'lead'>) {
+  return actor.role === 'owner' || access.buyer || access.lead;
+}
+
+/**
+ * Stock costs (Stock › Valuation, its margins and losses): cost readers only, and all branches together only for the
+ * owner. Returns the names of the branches the read covers.
+ */
+export async function requireCostReader(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, allBranches?: boolean) {
+  const access = await readStockAccess(ctx, actor, branchId);
+  if (!canReadStockCost(actor, access)) stockError('STOCK_FORBIDDEN', 'Only the owner, buyers and stock leads see stock costs.');
+  if (!allBranches) return new Map([[branchId, access.branch.name]]);
+  if (actor.role !== 'owner') stockError('STOCK_FORBIDDEN', 'Only the owner sees all branches together.');
+  const branches = await listBranchesForAccess(ctx, actor);
+  return new Map(branches.map(branch => [branch._id, branch.name]));
 }
 
 /**
@@ -53,6 +85,35 @@ export async function canReadStockPolicyHistory(ctx: QueryCtx, actor: StaffActor
 /** The branch's checkout stock mode. The only place the default (Warn) lives. */
 export function sellModeOf(policy: Doc<'stockBranchPolicies'> | null): StockSellMode {
   return policy?.sellMode ?? 'warn';
+}
+
+/** Whether the branch gets the morning stock digest. The only place the default (on) lives. */
+export function morningDigestOn(policy: Doc<'stockBranchPolicies'> | null) {
+  return policy?.morningDigest ?? true;
+}
+
+/** The branch's stock policy for a Stock settings save; refused when it moved past the revision the owner's sheet read. */
+export async function readPolicyForSave(ctx: QueryCtx, branchId: Id<'branches'>, expectedRevision: number) {
+  const current = await readStockPolicy(ctx, branchId);
+  if ((current?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
+  return current;
+}
+
+/**
+ * One Stock settings save (stock mode, recount rule or morning digest) on the branch's policy row: the next
+ * revision, who changed it and when, and its history entry. Returns the new revision.
+ */
+export async function writeStockPolicy(ctx: MutationCtx, save: {
+  branchId: Id<'branches'>; current: Doc<'stockBranchPolicies'> | null; actor: StaffActor;
+  values: Partial<Pick<Doc<'stockBranchPolicies'>, 'sellMode' | 'countRecountUnits' | 'morningDigest'>>;
+  history: { kind: string; before: object; after: object; reason?: string };
+}) {
+  const revision = (save.current?.revision ?? 0) + 1;
+  const values = { ...save.values, revision, changedBy: save.actor.tokenIdentifier, changedAt: Date.now() };
+  if (save.current) await ctx.db.patch(save.current._id, values);
+  else await ctx.db.insert('stockBranchPolicies', { ...values, branchId: save.branchId, directOrder: false, directReceipt: false });
+  await appendRecordHistory(ctx, { entityType: 'stockBranchPolicy', entityId: save.branchId, actor: save.actor.email, ...save.history });
+  return revision;
 }
 
 /** Read inside the mutation that relies on it, never from a mode the browser cached. */
@@ -137,6 +198,24 @@ export async function activeLeads(ctx: QueryCtx, branchId: Id<'branches'>) {
     staff: staff.filter(row => activeAtBranch(row, branchId)),
     more: grants.length > LEADS_READ,
   };
+}
+
+/** Lead grants `hasFewerThanTwoLeads` looks at. */
+const LEADS_LOOKED = 10;
+
+/**
+ * Whether the branch certainly has fewer than two active stock leads (`activeLeads`' eligibility), from a short read.
+ * False also where more lead grants than that leave it unknown.
+ */
+export async function hasFewerThanTwoLeads(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_lead', q =>
+    q.eq('branchId', branchId).eq('roles.lead', true)).take(LEADS_LOOKED + 1));
+  let active = 0;
+  for (const grant of grants.slice(0, LEADS_LOOKED)) {
+    const staff = await stockRead(ctx, () => ctx.db.get(grant.staffGrantId));
+    if (activeAtBranch(staff, branchId) && ++active === 2) return false;
+  }
+  return grants.length <= LEADS_LOOKED;
 }
 
 export async function requireStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, permission: StockPermission) {

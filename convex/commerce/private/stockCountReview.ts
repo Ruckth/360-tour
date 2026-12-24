@@ -88,8 +88,9 @@ async function otherLeadMayApprove(ctx: QueryCtx, sessionId: Id<'stockCountSessi
  * The approver rule. The owner may always approve. A lead who counted in the round may not when the branch has
  * two or more active leads (`ownerOnly` when every other lead counted too); with one, they may after confirming,
  * and the round is marked self-approved.
+ * Exported for the test that holds `mayApproveForToday` (stockToday.ts) to the same answer.
  */
-async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
+export async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
   const [counted, leads] = await Promise.all([itemsCountedBy(ctx, session._id, actor), activeLeads(ctx, session.branchId)]);
   const selfApproval = counted.lines > 0;
   const status = session.state !== 'review' ? 'closed' as const
@@ -163,6 +164,16 @@ async function unlockedBlockHere(ctx: QueryCtx, session: Session) {
 
 // ── Reads (leads and the owner) ───────────────────────────────────────────
 
+const mayApprove = ({ status }: Awaited<ReturnType<typeof approvalFor>>) => status === 'ready' || status === 'confirmSelfApproval';
+
+/** Whether this person may approve the round now: all the Counts card asks, without the review's other reads. */
+export async function readCountApproval(ctx: QueryCtx, actor: StaffActor, { branchId, sessionId }: Round) {
+  const access = await requireCountAccess(ctx, actor, branchId, 'canLead');
+  const session = await readCountSession(ctx, branchId, sessionId);
+  requireReviewable(session);
+  return { canApprove: mayApprove(await approvalFor(ctx, session, actor, access)) };
+}
+
 /** The review header: units summary, what blocks approval, the approver's state and posting progress. */
 export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branchId, sessionId }: Round) {
   const access = await requireCountAccess(ctx, actor, branchId, 'canLead');
@@ -208,7 +219,7 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
     },
     permissions: {
       canSendBack: session.state === 'review', canSetReasons: session.state === 'review',
-      canApprove: approval.status === 'ready' || approval.status === 'confirmSelfApproval',
+      canApprove: mayApprove(approval),
       canRetryPosting: stopped,
     },
   };
@@ -238,7 +249,7 @@ export async function readCountReviewLines(ctx: QueryCtx, actor: StaffActor, arg
   await requireCountAccess(ctx, actor, args.branchId, 'canLead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   requireReviewable(session);
-  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed_and_reasonCode', q =>
+  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed', q =>
     q.eq('sessionId', session._id).eq('changed', true)).paginate(stockPage(args.paginationOpts));
   budgetPage(ctx, result);
   const live = session.state === 'review' || session.state === 'recount';
@@ -370,7 +381,7 @@ export async function sendLinesBack(ctx: MutationCtx, actor: StaffActor, args: R
     const firstCount = line.firstCount ?? { qty: line.countedQty!, systemAtCount: line.systemAtCount!, by: line.countedByLabel!, at: line.countedAt! };
     totals = changeTotals(totals, lineTotals(line), lineTotals({ status: 'recount', changed: false, overRule: false, diff: undefined, reasonCode: undefined }));
     await ctx.db.patch(line._id, {
-      status: 'recount', countedQty: undefined, countedAt: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,
+      status: 'recount', countedQty: undefined, countedAt: undefined, countedFrom: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,
       changed: false, overRule: false, reasonCode: undefined, note: undefined, firstCount,
       recountRound, recountAssignee: args.assignee, revision: line.revision + 1,
     });

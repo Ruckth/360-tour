@@ -1,7 +1,8 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check, MoreHorizontal } from "lucide-react";
-import { useCallback, useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { useDialogContainer } from "@/components/ui/use-dialog-container";
 import { cn } from "@/lib/utils";
 
 export type MoreMenuItem = {
@@ -24,6 +25,8 @@ export type MoreMenuProps = {
   /** Accessible name of the trigger. */
   label?: string;
   disabled?: boolean;
+  /** Called as the menu opens, e.g. to fetch what its items open. */
+  onOpen?: () => void;
   align?: "start" | "center" | "end";
   className?: string;
 };
@@ -32,14 +35,10 @@ const itemClass =
   "flex min-h-11 w-full cursor-default items-center rounded-md px-3 text-left text-sm font-medium outline-none select-none data-highlighted:bg-muted data-disabled:pointer-events-none data-disabled:opacity-45";
 
 /** The "⋯ More" overflow menu for rare actions. Renders nothing when every item is hidden. */
-export function MoreMenu({ items, buttonRef, label = "More actions", disabled = false, align = "end", className }: MoreMenuProps) {
+export function MoreMenu({ items, buttonRef, label = "More actions", disabled = false, onOpen, align = "end", className }: MoreMenuProps) {
   // Inside a dialog or sheet the menu renders in it, so the dialog's focus trap and outside-click
   // handling treat it as part of the dialog.
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const triggerRef = useCallback((button: HTMLButtonElement | null) => {
-    if (buttonRef) buttonRef.current = button;
-    setContainer(button?.closest<HTMLElement>('[role="dialog"]') ?? null);
-  }, [buttonRef]);
+  const { container, ref: triggerRef } = useDialogContainer(buttonRef);
   const visible = items.filter((item) => !item.hidden);
   if (visible.length === 0) return null;
   const regular = visible.filter((item) => !item.destructive);
@@ -75,7 +74,7 @@ export function MoreMenu({ items, buttonRef, label = "More actions", disabled = 
   );
 
   return (
-    <Menu.Root>
+    <Menu.Root onOpenChange={(open) => { if (open) onOpen?.(); }}>
       <Menu.Trigger
         ref={triggerRef}
         aria-label={label}

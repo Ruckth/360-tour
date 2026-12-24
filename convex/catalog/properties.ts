@@ -17,7 +17,7 @@ const otaPlatform = v.union(v.literal('booking_com'), v.literal('agoda'), v.lite
 const MAX_NIGHTLY_RATE = 1_000_000_000;
 
 export const deliverVillaInvalidation = internalAction({
-	args: { slugs: v.array(v.string()), attempt: v.number() },
+	args: { slugs: v.array(v.string()), services: v.optional(v.boolean()), attempt: v.number() },
 	handler: deliverVillaCacheInvalidation
 });
 

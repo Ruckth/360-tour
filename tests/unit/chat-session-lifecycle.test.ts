@@ -4,13 +4,17 @@ import { createRoot, type Root } from 'react-dom/client';
 import { jsx } from 'react/jsx-runtime';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { getFunctionName, type FunctionReference } from 'convex/server';
+import type { OptimisticLocalStore } from 'convex/browser';
 import { ConvexError } from 'convex/values';
 import { AIChatPage, AIChatWidget } from '@/components/chat/AIChatWidget';
 import { ChatComposer } from '@/components/chat/ChatComposer';
 import { ChatShell } from '@/components/chat/ChatShell';
 import { useChatSession } from '@/components/chat/useChatSession';
 import { getStoredGuestToken, getStoredSessionId } from '@/components/chat/session/credentials';
+type MutationOptions = { optimisticUpdate?: (store: OptimisticLocalStore, args: never) => void };
 const mocks = vi.hoisted(() => ({
+  // Runs a write's optimistic update on the transcript, as Convex does until the write is answered.
+  optimistic: vi.fn(),
   mutation: vi.fn(), touch: vi.fn(), search: new URLSearchParams(), router: { replace: vi.fn() },
   rows: [] as Array<{ _id: string; role: 'user' | 'assistant'; content: string }>, listeners: new Set<() => void>(),
   session: { aiPaused: false, pendingServiceConfirmation: false, pendingReplyMessageId: undefined as string | undefined },
@@ -18,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('use-intl', () => { const translate = (key: string) => key; return { useLocale: () => 'en', useTranslations: () => translate }; });
 vi.mock('@/platform/navigation', () => ({ usePathname: () => '/chat', useSearchParams: () => mocks.search, useRouter: () => mocks.router }));
-vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), ...(() => { const client = { mutation: (ref: FunctionReference<'mutation'>, args: unknown) => getFunctionName(ref) === 'messaging/chat:touchSession' ? mocks.touch(args) : ['messaging/chat:createSession','messaging/chat:sendMessage','messaging/chat:claimBrowserHandoff','messaging/chat:identifyVisitor'].includes(getFunctionName(ref)) ? mocks.mutation(ref,args) : Promise.resolve(null), query: async () => [] }; return { useConvex: () => client }; })(), useConvexAuth: () => ({ isAuthenticated: !!mocks.account }), useQuery: (ref: FunctionReference<'query'>, args: unknown) => useSyncExternalStore(
+vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), ...(() => { const client = { mutation: (ref: FunctionReference<'mutation'>, args: unknown, options?: MutationOptions) => mocks.optimistic(ref, args, options) ?? getFunctionName(ref) === 'messaging/chat:touchSession' ? mocks.touch(args) : ['messaging/chat:createSession','messaging/chat:sendMessage','messaging/chat:claimBrowserHandoff','messaging/chat:identifyVisitor'].includes(getFunctionName(ref)) ? mocks.mutation(ref,args) : Promise.resolve(null), query: async () => [] }; return { useConvex: () => client }; })(), useConvexAuth: () => ({ isAuthenticated: !!mocks.account }), useQuery: (ref: FunctionReference<'query'>, args: unknown) => useSyncExternalStore(
   listener => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener); },
   () => args === 'skip' ? undefined : getFunctionName(ref) === 'messaging/chat:getMessages' ? mocks.rows : getFunctionName(ref) === 'pos/guestAccount:account' ? mocks.account : mocks.session,
 ), useMutation: () => mocks.mutation }));
@@ -50,7 +54,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); sessionStorage.clear(); vi.clearAllMocks();
   window.history.replaceState(null, '');
   mocks.rows = []; mocks.session = { aiPaused: false, pendingServiceConfirmation: false, pendingReplyMessageId: undefined }; mocks.listeners.clear(); mocks.account = null; mocks.search.delete('handoff'); mocks.search.delete('service');
-  mocks.touch.mockResolvedValue(undefined);
+  mocks.touch.mockResolvedValue(undefined); mocks.optimistic.mockReset();
   mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>) => getFunctionName(ref) === 'messaging/chat:createSession' ? { sessionId: 'session-one', guestToken: 'token-one' } : { eventId: 'event', userMessageId: 'message', duplicate: false });
 });
 afterEach(async () => { await unmount(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
@@ -64,6 +68,27 @@ it('renders connected transcripts only from subscription updates and never store
   expect(chat.messages.map(message => message.content)).toEqual(['Hello', 'Server reply']); expect(chat.isTyping).toBe(false);
   expect(Object.keys(localStorage).some(key => key.startsWith('sv_chat_messages:'))).toBe(false);
   expect(getStoredGuestToken('session-one')).toBe('token-one');
+});
+it('shows the message at once with an empty box, and keeps its text for a retry until the server has it', async () => {
+  mocks.optimistic.mockImplementation((_ref, args: never, options?: MutationOptions) => {
+    options?.optimisticUpdate?.({
+      getQuery: (_query: unknown, key: object) => { expect(key).toEqual({ sessionId: 'session-one', guestToken: 'token-one' }); return mocks.rows; },
+      setQuery: (_query: unknown, _key: unknown, rows: typeof mocks.rows) => { mocks.rows = rows; for (const listener of mocks.listeners) listener(); },
+    } as never, args);
+  });
+  await mount();
+  const answer = deferred<unknown>(); mocks.mutation.mockReturnValueOnce(answer.promise);
+  await act(async () => chat.setInput('Is the pool heated?'));
+  let sending: Promise<void>; await act(async () => { sending = chat.sendMessage(chat.input); });
+  expect(chat.messages).toMatchObject([{ role: 'user', content: 'Is the pool heated?', sending: true }]);
+  expect(chat).toMatchObject({ input: '', isTyping: true });
+  // A reload now would bring the text back under the same identifier, so it cannot arrive twice.
+  const [sent] = sentMessages();
+  expect(JSON.parse(sessionStorage.getItem('sv_chat_draft:v2')!)).toEqual({ text: 'Is the pool heated?', sessionId: 'session-one', clientMessageId: sent.clientMessageId });
+  await publish([{ _id: 'u1', role: 'user', content: 'Is the pool heated?' }], { pendingReplyMessageId: 'u1' });
+  await act(async () => answer.resolve({ eventId: 'event' })); await sending!;
+  expect(chat.messages).toMatchObject([{ id: 'u1' }]); expect(chat.messages[0]).not.toHaveProperty('sending');
+  expect(sessionStorage.getItem('sv_chat_draft:v2')).toBeNull();
 });
 it('keeps the composer available when staff resume AI after an unanswered message', async () => {
   await mount();
@@ -233,6 +258,39 @@ it('announces rate-limit refusal, preserves the draft and offers direct contact 
   expect(last.clientMessageId).toBe(first.clientMessageId);
   expect(chat.input).toBe('');
   expect(document.querySelector('[role=alert]')).toBeNull();
+});
+
+const sentMessages = () => mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messaging/chat:sendMessage').map(([, args]) => args);
+it('sends at once from an open session, without another session check first', async () => {
+  await mount();
+  mocks.touch.mockClear();
+  mocks.touch.mockReturnValue(new Promise(() => undefined)); // A check that never comes back must not hold the message.
+  await act(async () => chat.sendMessage('Hello'));
+  expect(sentMessages()).toMatchObject([{ content: 'Hello', sessionId: 'session-one', guestToken: 'token-one' }]);
+  expect(mocks.touch).not.toHaveBeenCalled();
+  expect(chat.input).toBe('');
+});
+it('opens a new session and sends there when the saved one has ended', async () => {
+  await mount();
+  const ended = new ConvexError({ code: 'INVALID_GUEST_TOKEN', message: 'ended' });
+  mocks.touch.mockRejectedValue(ended);
+  mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>, args: { sessionId?: string }) => {
+    if (getFunctionName(ref) === 'messaging/chat:createSession') return { sessionId: 'session-two', guestToken: 'token-two' };
+    if (args.sessionId === 'session-one') throw ended;
+    return { eventId: 'event', userMessageId: 'message', duplicate: false };
+  });
+  await act(async () => chat.sendMessage('Hello again'));
+  expect(sentMessages().map(args => args.sessionId)).toEqual(['session-one', 'session-two']);
+  expect(getStoredSessionId()).toBe('session-two');
+  expect(chat.sendError).toBeNull();
+  expect(chat.input).toBe('');
+});
+it('names the question only when the guest taps it, never for the same words typed', async () => {
+  await mount();
+  await act(async () => chat.sendMessage({ id: 'guests', text: 'suggestionGuests', source: 'static' }));
+  await act(async () => chat.sendMessage('suggestionGuests'));
+  await act(async () => chat.sendMessage('How many people fit?'));
+  expect(sentMessages().map(args => args.suggestion)).toEqual(['guests', undefined, undefined]);
 });
 
 it('clears a send error when starting a fresh conversation', async () => {

@@ -14,12 +14,13 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView } from "@/components/admin/admin-access";
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
-import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
+import { BranchChooser, BranchLinkRefusedBanner, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
 import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { KeptQueriesProvider } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
@@ -115,7 +116,9 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
   if (!allowed) return <NoAccessCard email={access.email ?? userEmail ?? null} changed={hadAccess} />;
   return (
     <StaffAccessProvider access={access}>
-      <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
+      <KeptQueriesProvider>
+        <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
+      </KeptQueriesProvider>
     </StaffAccessProvider>
   );
 }
@@ -261,6 +264,7 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
         ) : null}
         <BranchRevokedBanner />
         <BranchReturnBanner />
+        <BranchLinkRefusedBanner />
         {access.marketingInvitation ? (
           <div className="flex items-center gap-2 px-4 py-2 text-sm">
             <span>You have a Marketing invitation.</span>

@@ -100,6 +100,11 @@ export function budgetPage<T extends { page: unknown[] }>(ctx: object, result: T
 export const WRITE_BUDGET_DOCUMENTS = 12_000;
 const writes = new WeakMap<object, number>();
 
+/** Writes this invocation has reserved so far, for work that checks its room before starting a unit of work. */
+export function writesReserved(ctx: object) {
+	return writes.get(ctx) ?? 0;
+}
+
 /** Counts `count` upcoming writes for this invocation; throws before the transaction limit is reached. */
 export function reserveWrites(ctx: object, count: number) {
 	const total = (writes.get(ctx) ?? 0) + count;
@@ -107,4 +112,17 @@ export function reserveWrites(ctx: object, count: number) {
 		refuse('refused', 'This batch would write too many documents in one transaction. Use a smaller batch.');
 	}
 	writes.set(ctx, total);
+}
+
+/**
+ * One read per key inside a single function call, for a page whose rows point at the same documents: Convex charges
+ * every `db.get`, repeated or not. Make a new one for each call; nothing is kept between calls.
+ */
+export function readOnce<Key, Value>(read: (key: Key) => Promise<Value>) {
+	const seen = new Map<Key, Promise<Value>>();
+	return (key: Key) => {
+		let value = seen.get(key);
+		if (!value) seen.set(key, value = read(key));
+		return value;
+	};
 }

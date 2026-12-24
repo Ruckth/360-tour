@@ -163,6 +163,7 @@ describe("start admin route helpers and server logic", () => {
     ["/admin/stock/unknown", { to: "/admin/chats", replace: true, statusCode: 307 }],
     ["/admin/stock/balances", null],
     ["/admin/stock/activity", null],
+    ["/admin/stock/valuation", null],
     ["/admin/stock/counts", null],
     ["/admin/stock/counts/round-1", null],
     ["/admin/stock/products", null],

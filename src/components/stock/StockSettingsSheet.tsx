@@ -1,4 +1,4 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { loosensSellMode, STOCK_MODE_REASON_MAX, type StockSellMode } from "convex/shared/commerce/stock";
@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
@@ -27,11 +28,13 @@ export type StockModeAccess = {
   sellMode: StockSellMode; blockUnlocked: boolean; canChangeMode: boolean; policyRevision: number;
   /** Stocktake recount rule: a counted line this many units off needs a recount or a reason. */
   countRecountUnits: number;
+  /** Whether the branch gets the 08:00 morning stock digest. */
+  morningDigest: boolean;
 };
 
 /**
- * The owner's Stock settings for one branch: the checkout stock mode and the stocktake recount rule
- * (whole units; rounds copy it when they start). Block stays disabled until a
+ * The owner's Stock settings for one branch: the checkout stock mode, the stocktake recount rule
+ * (whole units; rounds copy it when they start) and the morning stock digest. Block stays disabled until a
  * whole-branch count unlocks it; loosening (Block → Warn, anything → Off) needs a reason. The save
  * sends the revision the sheet read, so a change made elsewhere meanwhile is refused, not lost; when
  * the live mode moves under the open sheet, the owner's choice is dropped and they choose again.
@@ -55,16 +58,22 @@ export function StockSettingsSheet({
   const commerce = useTranslations("Commerce");
   const t = useTranslations("Commerce.stock.mode");
   const countT = useTranslations("Commerce.stock.count");
+  const digestT = useTranslations("Commerce.stock.digest");
   const setStockMode = useMutation(api.commerce.stock.setStockMode);
   const setCountRule = useMutation(api.commerce.stockCount.setCountRule);
+  const setMorningDigest = useMutation(api.commerce.stockDigest.setMorningDigest);
+  // Who the digest email reaches: the branch's stock leads and buyers with an address.
+  const audience = useQuery(api.commerce.stockDigest.audience, { branchId });
   // What the owner is changing from, and the revision the save sends.
-  const [read, setRead] = useState({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits });
+  const [read, setRead] = useState({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits, digest: access.morningDigest });
   const [choice, setChoice] = useState<StockSellMode>(access.sellMode);
+  const [digest, setDigest] = useState(access.morningDigest);
   const [unitsText, setUnitsText] = useState(String(access.countRecountUnits));
   const units = parseCount(unitsText);
   const unitsValid = units.kind === "value" && units.value >= 1;
   const ruleChanged = unitsValid && units.value !== read.units;
   const modeChanged = choice !== read.mode;
+  const digestChanged = digest !== read.digest;
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
   const [failure, setFailure] = useState<{ message: string; stale: boolean } | null>(null);
@@ -85,9 +94,10 @@ export function StockSettingsSheet({
    * were made against a mode that is gone.
    */
   function catchUp() {
-    setRead({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits });
+    setRead({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits, digest: access.morningDigest });
     if (failure?.stale) setFailure(null);
     if (access.countRecountUnits !== read.units) setUnitsText(String(access.countRecountUnits));
+    if (access.morningDigest !== read.digest) setDigest(access.morningDigest);
     if (access.sellMode === read.mode) return;
     setChoice(access.sellMode);
     setReason("");
@@ -96,7 +106,7 @@ export function StockSettingsSheet({
   }
 
   async function save() {
-    if (saving || offline || !unitsValid || (!modeChanged && !ruleChanged)) return;
+    if (saving || offline || !unitsValid || (!modeChanged && !ruleChanged && !digestChanged)) return;
     const why = reason.trim();
     if (loosening && !why) {
       setMissing(true);
@@ -104,31 +114,58 @@ export function StockSettingsSheet({
     }
     setSaving(true);
     setFailure(null);
-    // Two saves: when the rule's fails after the mode's, say which one stuck.
+    // Up to three saves on the policy row, in order: when a later one fails, say which ones stuck.
     let modeSaved = false;
+    let ruleSaved = false;
     try {
       let revision = read.revision;
+      // The sheet reads its own saves, so the live update isn't taken for someone else's.
+      let saved = read;
       if (modeChanged) {
         revision = await setStockMode({ branchId, sellMode: choice, expectedRevision: revision, ...(loosening ? { reason: why } : {}) });
         modeSaved = true;
-        // The sheet now reads its own save, so the live update isn't taken for someone else's.
-        setRead({ mode: choice, revision, units: read.units });
+        saved = { ...saved, mode: choice, revision };
+        setRead(saved);
       }
       if (ruleChanged) {
         revision = await setCountRule({ branchId, units: units.value, expectedRevision: revision });
-        setRead({ mode: choice, revision, units: units.value });
+        ruleSaved = true;
+        saved = { ...saved, revision, units: units.value };
+        setRead(saved);
       }
-      const count = units.kind === "value" ? units.value : 0;
-      onSaved(modeChanged && ruleChanged ? countT("rule.bothSaved", { branch: branchName, state: t(choice), count })
-        : modeChanged ? t("saved", { branch: branchName, state: t(choice) })
-          : countT("rule.saved", { branch: branchName, count }));
+      if (digestChanged) {
+        revision = await setMorningDigest({ branchId, enabled: digest, expectedRevision: revision });
+        setRead({ ...saved, revision, digest });
+      }
+      onSaved(savedMessage());
       onClose();
     } catch (err) {
       const failed = failureOf(err);
-      setFailure(modeSaved ? { ...failed, message: countT("rule.partSaved", { branch: branchName, state: t(choice), count: read.units }) } : failed);
+      setFailure({ ...failed, message: partSavedMessage(modeSaved, ruleSaved) ?? failed.message });
     } finally {
       setSaving(false);
     }
+  }
+
+  /** The toast after a save: the one change that was made, or all of them. */
+  function savedMessage() {
+    const branch = branchName;
+    const count = units.kind === "value" ? units.value : 0;
+    if (digestChanged && (modeChanged || ruleChanged)) return digestT("allSaved", { branch });
+    if (digestChanged) return digestT(digest ? "savedOn" : "savedOff", { branch });
+    if (modeChanged && ruleChanged) return countT("rule.bothSaved", { branch, state: t(choice), count });
+    if (modeChanged) return t("saved", { branch, state: t(choice) });
+    return countT("rule.saved", { branch, count });
+  }
+
+  /** When a later save failed after an earlier one stuck: what is saved and what isn't. Null when nothing saved. */
+  function partSavedMessage(modeSaved: boolean, ruleSaved: boolean) {
+    const branch = branchName;
+    if (modeSaved && ruleChanged && !ruleSaved) {
+      return digestChanged ? digestT("ruleAndDigestUnsaved", { branch, state: t(choice) })
+        : countT("rule.partSaved", { branch, state: t(choice), count: read.units });
+    }
+    return modeSaved || ruleSaved ? digestT("partSaved", { branch }) : null;
   }
 
   function failureOf(err: unknown) {
@@ -234,13 +271,35 @@ export function StockSettingsSheet({
           <p id="count-rule-help" className="text-sm text-muted-foreground">{countT("rule.help")}</p>
           {unitsValid ? null : <p id="count-rule-error" role="alert" className="text-sm text-destructive">{countT("rule.invalid")}</p>}
         </section>
+        <section className="flex items-start justify-between gap-3" aria-labelledby="stock-digest-label">
+          <div className="grid min-w-0 gap-0.5">
+            <h3 className="text-sm font-semibold">
+              <label id="stock-digest-label" htmlFor="stock-digest">{digestT("title")}</label>
+            </h3>
+            <p id="stock-digest-help" className="text-sm text-muted-foreground">{digestT("help", { branch: branchName })}</p>
+            {audience === undefined ? null : (
+              <p id="stock-digest-audience" className="text-sm text-muted-foreground">
+                {!audience.emailConfigured ? digestT("emailOff")
+                  : audience.count ? digestT("audience", { count: audience.count }) : digestT("noAudience", { branch: branchName })}
+              </p>
+            )}
+          </div>
+          <Switch
+            id="stock-digest"
+            checked={digest}
+            onCheckedChange={(next) => { setDigest(next); setFailure(null); }}
+            disabled={saving}
+            aria-labelledby="stock-digest-label"
+            aria-describedby={audience === undefined ? "stock-digest-help" : "stock-digest-help stock-digest-audience"}
+          />
+        </section>
         <HistoryDisclosure label={t("history")}>
           <RecordHistoryPanel entityType="stockBranchPolicy" entityId={branchId} title={t("history")} />
         </HistoryDisclosure>
       </div>
       <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
         <Button type="button" variant="outline" className="min-h-11" disabled={locked} onClick={onClose}>{t("cancel")}</Button>
-        <Button type="button" className="min-h-11" disabled={saving || offline || !unitsValid || (!modeChanged && !ruleChanged)} onClick={() => void save()}>
+        <Button type="button" className="min-h-11" disabled={saving || offline || !unitsValid || (!modeChanged && !ruleChanged && !digestChanged)} onClick={() => void save()}>
           {saving ? <Spinner label={t("save")} className="text-current" /> : null}
           {t("save")}
         </Button>

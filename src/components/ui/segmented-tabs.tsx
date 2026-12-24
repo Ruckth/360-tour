@@ -26,6 +26,11 @@ type Shared<T extends string> = {
   /** Accessible name of the tab list or nav. */
   label: string;
   className?: string;
+  /**
+   * `line` (default): underlined tabs on a baseline, for a page's sections. `pill`: small rounded tabs on a muted
+   * track, for views inside a section, so the two levels don't read as one strip.
+   */
+  variant?: "line" | "pill";
 };
 
 type TabListProps<T extends string> = Shared<T> & {
@@ -78,6 +83,7 @@ function revealFocused(event: FocusEvent<HTMLElement>) {
 export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProps<T>) {
   const { tabs, value, label, className } = props;
   const fill = props.as !== "nav" && props.fill === true;
+  const pill = props.variant === "pill";
   // A state ref, so the effects run with whichever element mounts: a div (tablist) or a ul (nav).
   const [list, setList] = useState<HTMLElement | null>(null);
   const [overflow, setOverflow] = useState(false);
@@ -108,8 +114,9 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
   // The baseline is an inset shadow, not a border, so the selected tab's underline sits on it
   // without overflowing the scroll box (which would clip the tab's touch area).
   const listClass = cn(
-    "flex min-w-0 max-w-full flex-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-border)]",
-    fill ? "w-full" : "gap-6",
+    "flex min-w-0 max-w-full overflow-x-auto",
+    pill ? "flex-none gap-0.5 rounded-full bg-muted p-0.5" : "flex-1 shadow-[inset_0_-1px_0_var(--color-border)]",
+    fill ? "w-full" : !pill && "gap-6",
     scrolled && overflow
       ? "[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%_-_2rem),transparent)]"
       : overflow
@@ -118,13 +125,19 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
     className,
   );
   const tabClass = (selected: boolean) =>
-    cn(
-      "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-      fill && "flex-1 pt-1",
-      selected
-        ? "border-foreground text-foreground"
-        : "border-transparent text-muted-foreground hover:text-foreground",
-    );
+    pill
+      ? cn(
+        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        fill && "flex-1",
+        selected ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+      )
+      : cn(
+        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        fill && "flex-1 pt-1",
+        selected
+          ? "border-foreground text-foreground"
+          : "border-transparent text-muted-foreground hover:text-foreground",
+      );
   const more = scrollable ? (
     <button type="button" aria-label={props.as === "nav" ? "More pages" : "More tabs"} disabled={!overflow} onClick={() => list?.scrollBy({ left: Math.max(160, list.clientWidth - 80), behavior: "smooth" })} className="flex min-h-11 w-11 shrink-0 items-center justify-center border-b border-border bg-background text-muted-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <ChevronRight aria-hidden className="size-4" />

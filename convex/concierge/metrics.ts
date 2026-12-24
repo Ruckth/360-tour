@@ -124,8 +124,8 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // 7+ consecutive digits (optionally grouped by spaces/dashes/dots/parens): phone-like runs.
 const PHONE_RE = /\+?\d(?:[\d\s().-]{5,}\d)/g;
 
-/** Scrub any residual PII that could appear in a name-ish field. */
-function scrubValue(value: string): string {
+/** Replaces email addresses and phone-like numbers, for logs and for guest text shown to the Ask AI model. */
+export function scrubValue(value: string): string {
   return value.replace(EMAIL_RE, "[redacted-email]").replace(PHONE_RE, "[redacted-number]");
 }
 
@@ -167,6 +167,25 @@ export function conciergeTurnLogLine(input: {
   model?: string;
 }): string {
   return scrubValue(JSON.stringify(serializeConciergeTurnLog(input)));
+}
+
+/**
+ * How long the guest waited for one reply, from their (newest) line to the answer sent: waiting for more lines and
+ * for the turn, working it out, and sending it. Counts and names only.
+ */
+export function replyTimingLogLine(input: {
+  turnId: string; channel: string; model?: string; outcome?: string; draft?: string;
+  arrivedAt: number; claimedAt: number; preparedAt: number; sentAt: number; attempts: number; coalesced: number;
+}): string {
+  const span = (from: number, to: number) => Math.max(0, Math.round(to - from));
+  return scrubValue(JSON.stringify({
+    event: "reply_timing", turnId: sanitizeName(input.turnId), channel: sanitizeName(input.channel),
+    ...(input.model ? { model: sanitizeName(input.model) } : {}), ...(input.outcome ? { outcome: sanitizeName(input.outcome) } : {}),
+    ...(input.draft ? { draft: sanitizeName(input.draft) } : {}),
+    waitMs: span(input.arrivedAt, input.claimedAt), generateMs: span(input.claimedAt, input.preparedAt),
+    deliverMs: span(input.preparedAt, input.sentAt), totalMs: span(input.arrivedAt, input.sentAt),
+    attempts: input.attempts, coalesced: input.coalesced,
+  }));
 }
 
 /** Emit exactly one structured console line for the turn. */

@@ -7,7 +7,7 @@ import { canOpenCustomers } from "../admin-access";
 import { useStaffAccess } from "../staff-access";
 import { chasePath } from "./customer-chase";
 import { TOUCH } from "./customer-ui";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 type Count = FunctionReturnType<typeof api.pos.customerFollowUps.chaseDueCount>;
 
@@ -24,7 +24,7 @@ function chaseDueText(count: Count | undefined) {
 export function ChaseDueLink({ className }: { className?: string }) {
   const allowed = canOpenCustomers(useStaffAccess());
   const today = useResortBusinessDate();
-  const { data: count } = useQueryStatus(api.pos.customerFollowUps.chaseDueCount, allowed ? { today } : "skip");
+  const { data: count } = useKeptQueryStatus(api.pos.customerFollowUps.chaseDueCount, allowed ? { today } : "skip");
   if (!allowed) return null;
   return (
     // The Due now view lists exactly what this counts: operational items due today or overdue, never outreach.

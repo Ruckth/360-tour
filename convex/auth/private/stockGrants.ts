@@ -6,9 +6,10 @@ export function readStockGrant(ctx: QueryCtx, branchId: Id<'branches'>, staffGra
   return ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId).eq('staffGrantId', staffGrantId)).unique();
 }
 
-export async function hasBranchStockRole(ctx: QueryCtx, staffGrantId: Id<'staffGrants'>, branchIds: Id<'branches'>[]) {
+/** The branches, of these, where the person holds any stock role. */
+export async function branchesWithStockRole(ctx: QueryCtx, staffGrantId: Id<'staffGrants'>, branchIds: Id<'branches'>[]) {
   const grants = await Promise.all(branchIds.map(branchId => readStockGrant(ctx, branchId, staffGrantId)));
-  return grants.some(grant => grant && Object.values(grant.roles).some(Boolean));
+  return branchIds.filter((_, index) => Object.values(grants[index]?.roles ?? {}).some(Boolean));
 }
 
 export function readStockPolicy(ctx: QueryCtx, branchId: Id<'branches'>) {

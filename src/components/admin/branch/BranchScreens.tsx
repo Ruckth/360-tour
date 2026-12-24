@@ -1,6 +1,7 @@
 import type { AppHref } from "@/platform/href";
 import { ArrowLeft, ChevronRight, Info, LogOut, MapPin, Shield, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslations } from "use-intl";
 import { SignOutButton } from "@clerk/tanstack-react-start";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useAdminBranch } from "./branch-context";
@@ -100,6 +101,28 @@ export function BranchRevokedBanner() {
           Dismiss
         </Button>
       </div> : null}
+    </div>
+  );
+}
+
+/** Once, after a link named a branch this person can't open: says which branch the page shows instead. */
+export function BranchLinkRefusedBanner() {
+  const { linkRefused, current } = useAdminBranch();
+  return linkRefused && current ? <LinkRefusedNotice branchName={current.name} /> : null;
+}
+
+function LinkRefusedNotice({ branchName }: { branchName: string }) {
+  const t = useTranslations("Commerce.stock.digest");
+  const { dismissLinkRefused } = useAdminBranch();
+  return (
+    <div role="status" className="mx-auto w-full max-w-7xl px-3 pt-4 sm:px-6">
+      <div className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-2 text-sm text-foreground">
+        <Info aria-hidden className="size-4 shrink-0 text-gold-text" />
+        <p className="min-w-0 flex-1 basis-60 wrap-anywhere">{t("linkBranchRefused", { branch: branchName })}</p>
+        <Button type="button" variant="ghost" size="sm" onClick={dismissLinkRefused}>
+          {t("dismiss")}
+        </Button>
+      </div>
     </div>
   );
 }

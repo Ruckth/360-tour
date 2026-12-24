@@ -15,6 +15,9 @@ import { PurchaseRequestDetailView } from "@/components/stock/PurchaseRequestDet
 import type { PackLine, PackText } from "@/components/stock/purchase-pack";
 import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
 import { ReturnToSupplierSheet } from "@/components/stock/SupplierReceiptAdjustmentSheets";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 // Purchase packs: what buyers, approvers and receivers see and type.
 const mockConvex = vi.hoisted(() => ({
@@ -22,6 +25,8 @@ const mockConvex = vi.hoisted(() => ({
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => Promise.resolve(mockConvex.query(getFunctionName(ref), args)) }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : mockConvex.query(getFunctionName(ref), args)),
@@ -105,6 +110,17 @@ describe("purchase pack screens", () => {
     expect(input("#qty-loose")).toBeNull();
   });
 
+  it("names a box after its item when it is given one", async () => {
+    const field = (line: PackLine) => createElement(PackQuantityField, {
+      id: "qty", label: "Accepted quantity", name: "Massage Oil · Standard", sayName: true, line, value: { quantityText: "" }, onChange: () => {},
+    });
+    await render(field({}));
+    expect(input("#qty")?.labels?.[0]?.textContent).toBe("Accepted quantity: Massage Oil · Standard");
+    await render(field({ pack, stockUnit: "ml" }));
+    expect(input("#qty")?.getAttribute("aria-label")).toBe("Massage Oil · Standard: Bottle, 500 ml each");
+    expect(input("#qty-loose")?.getAttribute("aria-label")).toBe("Massage Oil · Standard: Loose ml");
+  });
+
   it("lets an approver approve whole packs and shows what the last price priced", async () => {
     const approve = mutation(api.commerce.purchasing.approvePurchaseRequest).mockResolvedValue({ id: "req_1" });
     mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.request) ? {
@@ -139,10 +155,15 @@ describe("purchase pack screens", () => {
       allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
     }));
     expect(text()).toContain("1,500 ml still due.");
+    // Opening lands on the sheet itself: a first scan must not be typed into a field.
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+    // Opened from the order, it starts at what is due.
+    expect([input("#po-acc-line")?.value, input("#po-acc-line-loose")?.value]).toEqual(["3", ""]);
+    expect(text()).toContain("Receive 1,500 ml");
     await act(async () => { type(input("#po-acc-line"), "3"); type(input("#po-acc-line-loose"), "50"); });
     expect(document.getElementById("po-acc-line-total")?.textContent).toBe("1 × Bottle = 500 ml · Total 1,550 ml");
     expect(text()).toContain("Only 3 × Bottle (1,500 ml) still due. Hold the excess for the buyer below.");
-    expect(text()).toContain("Post receipt (1,550 ml accepted)");
+    expect(text()).toContain("Receive 1,550 ml");
     await submit();
     expect(document.getElementById("po-acc-line-err")?.textContent).toBe("At most 3 × Bottle (1,500 ml) still due on this line. Hold the excess.");
     expect(input("#po-acc-line-loose")?.getAttribute("aria-invalid")).toBe("true");
@@ -155,7 +176,7 @@ describe("purchase pack screens", () => {
       branchId: "branch_1" as Id<"branches">, variantId: "oil" as Id<"productVariants">, item, pack,
       accepted: 1500, rejected: 0, corrected: 0, returned: 0, eligible: 1500,
     };
-    await render(createElement(ReturnToSupplierSheet, { line, onClose: vi.fn(), onDone: vi.fn() }));
+    await render(createElement(ReturnToSupplierSheet, { branchId: "branch_1" as Id<"branches">, line, onClose: vi.fn(), onDone: vi.fn() }));
     expect(text()).toContain("Up to 3 × Bottle (1,500 ml) eligible.");
     expect(document.querySelector("legend")?.textContent).toBe("Quantity leaving stock (max 1,500 ml)");
     await act(async () => {
@@ -187,8 +208,9 @@ describe("purchase pack screens", () => {
 
   it("sets the pack as one sentence with a live example and shows its error beside the fields", async () => {
     const save = mutation(api.commerce.stock.saveProduct);
+    mockConvex.query.mockImplementation((name) => (name === getFunctionName(api.commerce.stock.listCategories) ? [] : undefined));
     await render(createElement(ProductEditorSheet, {
-      branchId: "branch_1" as Id<"branches">, categories: [], onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
+      branchId: "branch_1" as Id<"branches">, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
     }));
     const field = (prefix: string) => input(`[id^="${prefix}"]`);
     await act(async () => {

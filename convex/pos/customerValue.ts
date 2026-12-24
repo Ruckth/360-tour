@@ -1,19 +1,22 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
-import type { QueryCtx } from '../_generated/server';
-import { internalMutation, marketingAccess, staffQuery } from '../auth/model';
+import { internalMutation, staffQuery } from '../auth/model';
 import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
-import { pageSize, requireCompanyScope } from './private/customerAccess';
+import { pageSize, requireCustomerSection } from './private/customerAccess';
+import { readCustomerLens } from './private/customerLensRead';
+import { rowTags, tagReader } from './private/customerTagModel';
 import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
+import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
+import { checkFilters, filteredDirectoryPage } from './private/customerDirectory';
 
 /**
  * Customer value for the Customers pages (company-wide staff, as the rest of Customers): earned
  * tier, lifecycle and stays for everyone; VIP, the score, its components and margin only for staff
- * with company scope and service finance access (marketingAccess `serviceFinance`), enforced here.
+ * with company scope and service finance access (the customer lens's finance), enforced here.
  * Anything that depends on the day is worked out for the caller's resort date (`today`).
  */
 
@@ -33,17 +36,13 @@ function checkDate(today: string) {
 	if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 }
 
-async function canSeeFinance(ctx: QueryCtx, staff: { companyScope: boolean }) {
-	return staff.companyScope && (await marketingAccess(ctx)).capabilities.serviceFinance;
-}
-
 /** Whether this person sees value scores, margin and VIP (for the VIP view and the score panel). */
 export const customerValueAccess = staffQuery({
 	capability: 'customers',
 	args: {},
 	handler: async ctx => {
-		requireCompanyScope(ctx.staff);
-		return { finance: await canSeeFinance(ctx, ctx.staff) };
+		requireCustomerSection(ctx.staff, 'directory');
+		return { finance: (await readCustomerLens(ctx, ctx.staff)).finance };
 	}
 });
 
@@ -52,11 +51,11 @@ export const customerValue = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), today: dateArg },
 	handler: async (ctx, { customerId, today }) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		checkDate(today);
 		const row = await valueRow(ctx, customerId);
 		if (!row) return null;
-		return { ...valueSummary(row, today), finance: row.computedAt > 0 && await canSeeFinance(ctx, ctx.staff) ? valueFinance(row, today) : null };
+		return { ...valueSummary(row, today), finance: row.computedAt > 0 && (await readCustomerLens(ctx, ctx.staff)).finance ? valueFinance(row, today) : null };
 	}
 });
 
@@ -68,17 +67,24 @@ const viewValidator = v.union(v.literal('inHouse'), v.literal('arriving'), v.lit
  * stay until their check-out is recorded), Arriving (held stay checking in today), Lapsed (last
  * visit over a year ago and nothing booked, most recent first), VIP (finance only, highest spend
  * first), and All by last stay or by spend (customers with no stay last). In house scans at most
- * 200 rows a page, so a page can come back short with more after it.
+ * 200 rows a page, so a page can come back short with more after it. The spend sort needs the lens's
+ * money. `filters` (Customers redesign PR 3) keep the view's range and order, checking each row
+ * (pos/private/customerDirectory).
  */
 export const listCustomerValues = staffQuery({
 	capability: 'customers',
-	args: { view: viewValidator, today: dateArg, paginationOpts: paginationOptsValidator },
+	args: { view: viewValidator, today: dateArg, filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
+		requireCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		checkDate(args.today);
-		const finance = await canSeeFinance(ctx, ctx.staff);
-		if (args.view === 'vip' && !finance) throw new ConvexError('The VIP view needs finance access.');
+		const lens = await readCustomerLens(ctx, ctx.staff);
+		const finance = lens.finance;
+		checkFilters(lens, args.filters, args.view);
+		if (hasFilters(args.filters)) {
+			const { numItems, cursor } = args.paginationOpts;
+			return await filteredDirectoryPage(ctx, { scope: args.view, filters: args.filters, today: args.today, lens, vip: finance, paginationOpts: { numItems: Math.min(numItems, VIEW_PAGE), cursor } });
+		}
 		const rows = ctx.db.query('customerMetrics');
 		const { today } = args;
 		const page = { numItems: Math.min(args.paginationOpts.numItems, VIEW_PAGE), cursor: args.paginationOpts.cursor };
@@ -91,6 +97,9 @@ export const listCustomerValues = staffQuery({
 			: args.view === 'byLastStay' ? await rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc').paginate(page)
 			: await rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc').paginate(page);
 		const customers = await Promise.all(result.page.map(row => ctx.db.get(row.customerId)));
+		// The same tags as the search list's rows (pos/customers listCustomers).
+		const readTag = tagReader(ctx);
+		const tags = await Promise.all(result.page.map(row => lens.tagsView ? rowTags(ctx, row.customerId, readTag) : []));
 		return {
 			...result,
 			page: result.page.flatMap((row, i) => {
@@ -98,7 +107,7 @@ export const listCustomerValues = staffQuery({
 				if (!customer) return [];
 				return [{
 					_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: false, mergedInto: null,
-					value: { ...valueSummary(row, today), vip: finance ? row.vip : null },
+					value: { ...valueSummary(row, today), vip: finance ? row.vip : null }, tags: tags[i],
 				}];
 			}),
 		};

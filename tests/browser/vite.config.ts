@@ -35,8 +35,9 @@ export default defineConfig({
           const input = JSON.parse(raw);
           let value: unknown;
           if (input.kind === 'create') {
-            // Return items (W2B·L3) seeds commerce receipts in its own harness.
-            const fixtureModule = await server.ssrLoadModule(input.harness === 'returns' ? '/tests/support/returns-desk-harness.ts' : '/tests/support/checkout-backend.ts');
+            // Return items (W2B·L3) and Stock seed their own databases.
+            const harness = { returns: '/tests/support/returns-desk-harness.ts', stock: '/tests/support/stock-backend.ts' }[String(input.harness)];
+            const fixtureModule = await server.ssrLoadModule(harness ?? '/tests/support/checkout-backend.ts');
             const backend = await fixtureModule.createFixtureBackend(input.options);
             value = crypto.randomUUID(); sessions.set(String(value), backend);
           } else {

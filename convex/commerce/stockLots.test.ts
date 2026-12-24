@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
@@ -480,4 +480,82 @@ it('never changes an arrival date a person corrected', async () => {
   const result = await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
   expect(result).toMatchObject({ updated: 0, isDone: true });
   expect((await t.run(ctx => ctx.db.get(lotId)))!.receivedAt).toBe(corrected);
+});
+
+it('records who adjusted a lot', async () => {
+  const { t, found, variantId } = await setup();
+  await found('L-0500', Date.now() + 30 * day, 2);
+  const movement = await t.run(ctx => ctx.db.query('stockMovements').withIndex('by_variantId_and_createdAt', q => q.eq('variantId', variantId)).first());
+  expect(movement).toMatchObject({ kind: 'lot_adjustment', actorLabel: 'lotowner@example.com', actorSearch: 'lotowner@example.com' });
+});
+
+describe('writing off units of one lot', () => {
+  const write = (lotId: Id<'stockLots'>, branchId: Id<'branches'>, expectedRevision: number, extra: object = {}) =>
+    ({ branchId, lotId, operationKey: 'lot-off-1', expectedRevision, quantity: 1, reasonCode: 'damaged' as const, ...extra });
+
+  it('posts one write-off on that lot with its reason and who did it, once per key', async () => {
+    const { t, owner, receive, balance, branchId, variantId } = await setup();
+    // The other lot expires first: the till would take it, the write-off must not.
+    const first = await receive('L-1', Date.now() + 10 * day, 5);
+    const second = await receive('L-2', Date.now() + 20 * day, 4);
+    const args = write(second, branchId, (await balance(second)).revision!);
+    const result = await owner.mutation(lots.writeOffLotUnits, args);
+    expect(await owner.mutation(lots.writeOffLotUnits, args)).toEqual(result);
+    expect(await balance(first)).toMatchObject({ onHand: 5 });
+    expect(await balance(second)).toMatchObject({ onHand: 3 });
+    const { movement, operation, level } = await t.run(async ctx => ({
+      movement: await ctx.db.get(result.movementId), operation: await ctx.db.get(result.operationId), level: await readStockLevel(ctx, branchId, variantId),
+    }));
+    expect(movement).toMatchObject({ kind: 'write_off', delta: -1, before: 9, after: 8, reasonCode: 'damaged', actorLabel: 'lotowner@example.com', sourceId: result.operationId });
+    expect(operation).toMatchObject({ kind: 'adjust', reasonCode: 'damaged', lines: [{ delta: -1, movementId: result.movementId }] });
+    expect(level?.onHand).toBe(8);
+    await expect(owner.mutation(lots.writeOffLotUnits, { ...args, quantity: 2 })).rejects.toThrow('already used for different details');
+  });
+
+  it('refuses a receiver, a stale lot, no units, Other without words, and another branch\'s lot', async () => {
+    const { t, owner, receiver, receive, balance, branchId } = await setup();
+    const lotId = await receive('L-1', Date.now() + 10 * day, 5);
+    const { revision } = await balance(lotId);
+    const args = write(lotId, branchId, revision!);
+    await expect(receiver.mutation(lots.writeOffLotUnits, args)).rejects.toThrow('required stock permission');
+    await expect(owner.mutation(lots.writeOffLotUnits, { ...args, expectedRevision: revision! - 1 })).rejects.toThrow('Stock changed after your review');
+    await expect(owner.mutation(lots.writeOffLotUnits, { ...args, quantity: 0 })).rejects.toThrow('whole number');
+    await expect(owner.mutation(lots.writeOffLotUnits, { ...args, reasonCode: 'other', reason: '  ' })).rejects.toThrow('Enter a reason');
+    const elsewhere = await t.run(async ctx => {
+      const otherId = await seedTestBranch(ctx, 'phuket');
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'lotowner@example.com')).unique())!;
+      await ctx.db.insert('stockGrants', {
+        staffGrantId: grant._id, branchId: otherId, revision: 1, changedBy: 'seed', changedAt: Date.now(),
+        roles: { requester: true, buyer: true, receiver: true, lead: true, approver: true },
+      });
+      return otherId;
+    });
+    await expect(owner.mutation(lots.writeOffLotUnits, { ...args, branchId: elsewhere })).rejects.toThrow('no stock at the selected branch');
+    expect(await balance(lotId)).toMatchObject({ onHand: 5, revision });
+  });
+
+  it('never takes more than the lot\'s free units: held and binned units stay', async () => {
+    const { owner, receive, balance, holdAndBin, branchId } = await setup();
+    const lotId = await receive('L-1', Date.now() + 10 * day, 6);
+    await receive('L-2', Date.now() + 20 * day, 9);
+    await holdAndBin(lotId, 2, 3);
+    const args = write(lotId, branchId, (await balance(lotId)).revision!);
+    await expect(owner.mutation(lots.writeOffLotUnits, { ...args, quantity: 2 })).rejects.toThrow('Fewer units of this lot are free');
+    await owner.mutation(lots.writeOffLotUnits, args);
+    expect(await balance(lotId)).toMatchObject({ onHand: 5 });
+  });
+
+  it('is undone by the correction path into the same lot, even one it emptied', async () => {
+    const { t, owner, receive, balance, branchId, variantId } = await setup();
+    const lotId = await receive('L-1', Date.now() + 10 * day, 2);
+    await receive('L-2', Date.now() + 5 * day, 3);
+    const { movementId } = await owner.mutation(lots.writeOffLotUnits, write(lotId, branchId, (await balance(lotId)).revision!, { quantity: 2 }));
+    expect(await balance(lotId)).toMatchObject({ onHand: 0, inStock: false });
+    const level = (await t.run(ctx => readStockLevel(ctx, branchId, variantId)))!;
+    await owner.mutation(api.commerce.stock.postCorrection, {
+      branchId, movementId, quantity: 2, expectedRevision: level.revision, reason: 'Undone', operationKey: 'undo-lot-off',
+    });
+    expect(await balance(lotId)).toMatchObject({ onHand: 2, inStock: true });
+    expect((await t.run(ctx => readStockLevel(ctx, branchId, variantId)))!.onHand).toBe(5);
+  });
 });

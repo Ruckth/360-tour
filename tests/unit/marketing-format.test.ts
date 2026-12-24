@@ -14,7 +14,7 @@ import {
 import { nightsBetweenIso } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { formatDateRange } from "@/shared/format";
-import { buildQrCard, qrCardSvg } from "@/components/admin/marketing/qr-card";
+import { buildQrCard, qrCardSvg, wrap } from "@/components/admin/marketing/qr-card";
 import type { CouponRow } from "@/components/admin/marketing/types";
 
 const F1 = {
@@ -154,6 +154,27 @@ describe("QR offer card", () => {
       expect(svg).toContain("Min 2 nights");
       expect(spec.matrix.count).toBeGreaterThanOrEqual(21);
     }
+  });
+
+  it("wraps typed terms between words when they have no \" · \" to break at", () => {
+    const terms = "15% off villas and spa for stays 10–20 April 2027. Minimum 2 nights. One code per booking.";
+    const lines = wrap(terms, 20, 560, 2);
+    expect(lines).toEqual(["15% off villas and spa for stays 10–20 April 2027.", "Minimum 2 nights. One code per booking."]);
+    for (const line of lines) expect(line.length * 20 * 0.55).toBeLessThanOrEqual(560);
+    // The Square post's terms come out as those two lines, not one running under the short link.
+    const spec = buildQrCard({ url: "https://auraliscove.co/songkran15", displayUrl: "auraliscove.co/songkran15", brand: "Auralis Cove", place: "", eyebrow: "", head: "", sub: "", code: "SONGKRAN15", terms, expiry: "" }, "square");
+    expect(qrCardSvg(spec)).toContain('<tspan x="64" y="928">15% off villas and spa for stays 10–20 April 2027.</tspan><tspan x="64" y="956">Minimum 2 nights. One code per booking.</tspan>');
+  });
+
+  it("still breaks at \" · \" first, and marks terms it cuts with …", () => {
+    expect(wrap("Book by 30 Nov 2026 · Stay 1–20 Dec 2026 · Min 2 nights · One code per booking", 20, 560, 2)).toEqual([
+      "Book by 30 Nov 2026 · Stay 1–20 Dec 2026",
+      "Min 2 nights · One code per booking",
+    ]);
+    const cut = wrap(`${"Not valid with other offers or group bookings. ".repeat(4)}Subject to availability.`, 20, 560, 2);
+    expect(cut).toHaveLength(2);
+    expect(cut[1]).toMatch(/…$/);
+    for (const line of cut) expect(line.length * 20 * 0.55).toBeLessThanOrEqual(560);
   });
 
   it("escapes names it prints", () => {

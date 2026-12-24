@@ -42,7 +42,8 @@ for (const [name, size] of Object.entries(SIZES)) {
   test(`new coupon starts with at most 130 words, 14 controls and 1 sentence (${name})`, async ({ page }) => {
     await open(page, size);
     const counts = await census(page);
-    expect(counts.controlsOnPage, "controls on the page").toBeLessThanOrEqual(14);
+    // 14 plus the five amount chips under Discount (10% · 15% · 20% · ฿500 · ฿1,000), which save typing.
+    expect(counts.controlsOnPage, "controls on the page").toBeLessThanOrEqual(19);
     await expect(page.getByRole("radio", { name: "Percent" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("textbox", { name: "Discount", exact: true })).toHaveAttribute("placeholder", "e.g. 20");
     const discountBox = (await page.getByRole("textbox", { name: "Discount", exact: true }).boundingBox())!;
@@ -87,8 +88,9 @@ for (const [name, size] of Object.entries(SIZES)) {
     await expect(page.getByRole("status").filter({ hasText: "SPA20 is live" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "SPA20" })).toBeVisible();
-    // Saved coupons show the quote form without opening the New page disclosure.
-    await expect(page.getByRole("heading", { name: "Test a quote" })).toBeVisible();
+    // A saved coupon's page opens on Results; the quote test is its own tab, read when opened.
+    await expect(page.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: "Test a quote" })).toHaveCount(0);
     if (SHOTS && name !== "ipad") await page.screenshot({ path: `${SHOTS}/after-coupon-published-${name}.png` });
 
     await tap(visible(page, "QR card"));
@@ -219,7 +221,7 @@ test("a failed link publish opens the card on its draft, with Publish", async ({
   await page.getByRole("option", { name: "Songkran spa week" }).click();
   await dialog.getByRole("button", { name: "Publish the card" }).click();
   await expect(dialog.getByRole("alert").first()).toContainText("Saved /spa20 as a draft, but it isn’t live.");
-  await expect(dialog.getByText("This link is a draft")).toBeVisible();
+  await expect(dialog.getByText("Publish to download.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Print" })).toBeDisabled();
 });
 
@@ -311,7 +313,8 @@ test("a valid discount reveals a summary below the stable single-column form", a
   expect(after.x).toBe(before.x);
   expect(after.width).toBe(before.width);
   expect((await summary.boundingBox())!.y).toBeGreaterThanOrEqual(after.y + after.height);
-  await discount.fill("101");
+  // A bare 101 would switch the unit to ฿ (a whole number over 100); a typed % keeps it a percent.
+  await discount.fill("101%");
   await expect(summary).toHaveCount(0);
   await page.setViewportSize(SIZES.phone);
   await discount.fill("20");

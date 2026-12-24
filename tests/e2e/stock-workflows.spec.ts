@@ -3,11 +3,32 @@ import { api } from '../../convex/_generated/api';
 import { branchStorageKeys } from '../../src/components/admin/branch/branch-selection';
 import { signedInBackend } from './backend';
 import { expect, test } from './fixtures';
+import { readingTheSheet } from './opened-sheet';
 import { grantAllStockRoles } from './stock-roles';
 
 const stock = api.commerce.stock;
 const purchasing = api.commerce.purchasing;
 const firstPage = { cursor: null, numItems: 25 };
+
+const isStalePolicy = (error: unknown) => (error as { data?: { code?: unknown } } | null)?.data?.code === 'STALE_STOCK_POLICY';
+
+/**
+ * Turns on direct ordering and receiving in the branch. Specs run in parallel as the same owner on one
+ * branch, so this writes only when something is off: a write by one spec re-runs every Stock query
+ * another spec's page holds, and two writes from the same revision make one of them fail as stale.
+ */
+async function allowDirectPurchasing(owner: Awaited<ReturnType<typeof signedInBackend>>, branchId: Id<'branches'>) {
+  for (let attempt = 1; ; attempt++) {
+    const policy = await owner.query(stock.branchPolicy, { branchId });
+    if (policy?.directOrder && policy.directReceipt) return;
+    try {
+      await owner.mutation(stock.setBranchPolicy, { branchId, directOrder: true, directReceipt: true, expectedRevision: policy?.revision ?? 0 });
+      return;
+    } catch (error) {
+      if (attempt >= 3 || !isStalePolicy(error)) throw error;
+    }
+  }
+}
 
 async function setupStockOwner(page: import('@playwright/test').Page) {
   const owner = await signedInBackend(page);
@@ -17,8 +38,7 @@ async function setupStockOwner(page: import('@playwright/test').Page) {
   const access = await owner.query(api.auth.staffAccess.myAccess);
   if (!access.email) throw new Error('The integration owner must be signed in.');
   await grantAllStockRoles(owner, branchId, access.email);
-  const policy = await owner.query(stock.branchPolicy, { branchId });
-  await owner.mutation(stock.setBranchPolicy, { branchId, directOrder: true, directReceipt: true, expectedRevision: policy?.revision ?? 0 });
+  await allowDirectPurchasing(owner, branchId);
   await page.evaluate(({ storageKey, branchId }) => sessionStorage.setItem(storageKey, branchId), {
     storageKey: branchStorageKeys(access.email).session, branchId,
   });
@@ -50,21 +70,24 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
     await page.setViewportSize(viewport);
     await page.goto(path);
     const nav = page.getByRole('navigation', { name: 'Stock pages' });
-    await expect(nav.getByRole('link')).toHaveCount(6);
+    await expect(nav.getByRole('link')).toHaveCount(7);
     await expect(nav.getByRole('link', { name: 'Purchasing' })).toHaveAttribute('aria-current', 'page');
+    // The links are one row that scrolls sideways; the page itself never does, and the current page is in view.
+    await expect(nav.getByRole('link', { name: 'Purchasing' })).toBeInViewport({ ratio: 1 });
     const pageOverflows = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(pageOverflows).toBe(false);
     const navLinks = nav.getByRole('link');
     await navLinks.first().focus();
-    for (let index = 1; index < 6; index++) {
+    for (let index = 1; index < 7; index++) {
       await page.keyboard.press('Tab');
       await expect(navLinks.nth(index)).toBeFocused();
+      await expect(navLinks.nth(index)).toBeInViewport();
     }
     const links = await nav.getByRole('link').evaluateAll(items => items.map(item => {
       const { x, y, width, height } = item.getBoundingClientRect();
       return { x, y, width, height, tabIndex: (item as HTMLElement).tabIndex };
     }));
-    expect(links.every(link => link.x >= 0 && link.x + link.width <= viewport.width && link.height >= 44 && link.tabIndex === 0)).toBe(true);
+    expect(links.every(link => link.height >= 44 && link.tabIndex === 0)).toBe(true);
     const issue = page.getByRole('button', { name: 'Issue order', exact: true });
     await expect(issue).toBeInViewport({ ratio: 1 });
     await test.info().attach(`stock-layout-${viewport.width}`, { contentType: 'application/json', body: JSON.stringify({ viewport, links, issue: await issue.boundingBox() }) });
@@ -86,7 +109,8 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await form.getByLabel('Accepted now').fill('5');
   await form.getByLabel('Delivery reference / invoice #').fill(`SLIP-${token}`);
   await expect(form.getByLabel('Lot code (required for accepted units)')).toBeVisible();
-  await form.getByRole('button', { name: /Post receipt.*5 units accepted/ }).click();
+  await readingTheSheet(form.getByRole('button', { name: 'Receive 5 units', exact: true }));
+  await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form.getByText(`Enter a lot code for ${name}.`)).toBeVisible();
   await expect(form.getByLabel('Accepted now')).toHaveValue('5');
   await form.getByLabel('Lot code (required for accepted units)').fill(`LOT-${token}`);
@@ -96,7 +120,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   const expiryDay = page.locator(`[data-day="${expires}"] button`);
   if (!await expiryDay.isVisible()) await page.getByRole('button', { name: /next month/i }).click();
   await expiryDay.click();
-  await form.getByRole('button', { name: /Post receipt.*5 units accepted/ }).click();
+  await form.getByRole('button', { name: 'Receive 5 units', exact: true }).click();
   await expect(form).toBeHidden();
   await expect(page.locator('[aria-label="Receipt quantities"]')).toHaveText('Accepted5Rejected0Order due now2');
   await page.getByRole('link', { name: 'Stock movement', exact: true }).click();
@@ -166,25 +190,26 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toBeVisible();
 
-  // 1. Over-on-hand adjust decrease renders inline preview feedback instead of crashing the route
-  await row.getByRole('button', { name: 'Adjust', exact: true }).click();
-  const adjustDialog = page.getByRole('dialog', { name: /Adjust stock/ });
-  await expect(adjustDialog).toBeVisible();
-  const qtyInput = adjustDialog.getByLabel(/Quantity to remove/);
-  const noteInput = adjustDialog.getByLabel(/Note/);
-  await adjustDialog.getByText('Damaged', { exact: true }).click();
-  await expect(adjustDialog.getByRole('radio', { name: 'Damaged', exact: true })).toBeChecked();
+  // 1. Writing off more than is on hand says so in the sheet instead of crashing the route
+  await row.getByRole('button', { name: 'Write off', exact: true }).click();
+  const writeOffDialog = page.getByRole('dialog', { name: /Write off/ });
+  await expect(writeOffDialog).toBeVisible();
+  const qtyInput = writeOffDialog.getByLabel('Units', { exact: true });
+  const noteInput = writeOffDialog.getByLabel(/Note/);
+  await writeOffDialog.getByText('Damaged', { exact: true }).click();
+  await expect(writeOffDialog.getByRole('radio', { name: 'Damaged', exact: true })).toBeChecked();
   await qtyInput.fill('10');
   await noteInput.fill('Damaged on shelf');
-  await expect(adjustDialog.getByRole('alert')).toBeVisible();
+  await expect(writeOffDialog).toContainText('Only 3 on hand.');
   await expect(qtyInput).toHaveValue('10');
   await expect(noteInput).toHaveValue('Damaged on shelf');
 
   // Recover with a valid decrease and verify updated balance
   await qtyInput.fill('2');
-  await expect(adjustDialog).toContainText('3 → 1');
-  await adjustDialog.getByRole('button', { name: 'Save adjustment', exact: true }).click();
-  await expect(adjustDialog).toBeHidden();
+  await expect(writeOffDialog).toContainText('3 → 1');
+  await readingTheSheet(writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }));
+  await writeOffDialog.getByRole('button', { name: 'Write off 2', exact: true }).click();
+  await expect(writeOffDialog).toBeHidden();
   await expect(row).toContainText('1');
 
   // 2. Balances -> Request stock prefills real variant and strips one-shot URL flags so browser Back stays clean
@@ -200,7 +225,8 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
     return url.pathname === '/admin/stock/purchasing' && !url.searchParams.has('new') && !url.searchParams.has('variants');
   }).toBe(true);
 
-  await requestDialog.getByRole('button', { name: 'Save & submit for approval', exact: true }).click();
+  await readingTheSheet(requestDialog.getByRole('button', { name: 'Submit request', exact: true }));
+  await requestDialog.getByRole('button', { name: 'Submit request', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/stock\/purchasing\/requests\//);
   await expect(page.getByText(name)).toBeVisible();
 
@@ -376,7 +402,7 @@ test('Stock sections stay keyboard reachable with an expanded sidebar, icon rail
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/stock\/activity/);
   await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first().click();
-  await expect(local.getByRole('link')).toHaveCount(6);
+  await expect(local.getByRole('link')).toHaveCount(7);
   await expect(local.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
   await page.setViewportSize({ width: 390, height: 844 });
   await local.getByRole('link', { name: 'Balances' }).focus();
@@ -400,7 +426,15 @@ test.describe('Stock touch layouts', () => {
       variants: [{ label: 'Travel size', sku: token, price: 12000, status: 'active' }],
     });
     await page.goto('/admin/stock/products');
-    await page.getByRole('searchbox', { name: 'Search products by name or SKU' }).fill(token);
+    // The list shows the unfiltered first page, which may already hold the new product, until the
+    // search term settles (a debounce) and the list reloads. A row opened before then is thrown away
+    // with the old list. Search for a term nothing matches first: its empty message proves the
+    // filter has been applied, so the list cannot reload again once the real term is typed.
+    const search = page.getByRole('searchbox', { name: 'Search products by name or SKU' });
+    const unmatched = crypto.randomUUID().slice(0, 8);
+    await search.fill(unmatched);
+    await expect(page.getByText(`No active products match “${unmatched}”.`)).toBeVisible();
+    await search.fill(token);
     const product = page.getByRole('row').filter({ hasText: name });
     const menu = product.getByRole('button', { name: `Actions for ${name}` });
 

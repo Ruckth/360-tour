@@ -532,6 +532,7 @@
         "guestRequest": "Wunsch des Gastes",
         "staffMistake": "Fehler des Personals",
         "priceChange": "Preisänderung",
+        "cancelledBeforeStart": "Vor dem Beginn zurückgenommen",
         "other": "Sonstiges"
       },
       "stockReasons": {
@@ -584,7 +585,10 @@
         "rulesChanged": "Kassenregeln geändert",
         "paymentsSwitched": "Zu neuen Zahlungen gewechselt",
         "checkoutPaused": "Kasse pausiert",
-        "checkoutResumed": "Kasse wieder geöffnet"
+        "checkoutResumed": "Kasse wieder geöffnet",
+        "valuationStarted": "Bewertung gestartet ({method})",
+        "valuationMethodChanged": "Bewertungsmethode ab {date} auf {method} umgestellt",
+        "valuationMethodChangeCancelled": "Umstellung der Bewertungsmethode auf {method} ab {date} storniert"
       },
       "showStaff": "Personalansicht",
       "close": "Schließen",
@@ -942,37 +946,33 @@
       "tillRetired": "Kasse abgemeldet"
     },
     "stock": {
-      "title": "Lagerbestand",
-      "nav": {
-        "balances": "Bestände",
-        "activity": "Bewegungen",
-        "products": "Produkte",
-        "purchasing": "Einkauf",
-        "expansion": "Umlagerungen & Chargen"
+      "undo": {
+        "action": "Rückgängig",
+        "alreadyCorrected": "Das wurde bereits korrigiert. Es wurde nichts gebucht.",
+        "notUndoable": "Das lässt sich hier nicht rückgängig machen. Öffnen Sie es unter Aktivität.",
+        "changed": "Der Bestand hat sich gerade geändert. Nichts wurde rückgängig gemacht. Versuchen Sie es erneut.",
+        "changedSince": "Jemand hat das inzwischen geändert. Nichts wurde rückgängig gemacht.",
+        "notAllowed": "Nur eine Lagerleitung an diesem Standort kann das rückgängig machen.",
+        "failed": "Das Rückgängigmachen konnte nicht bestätigt werden. Versuchen Sie es erneut."
       },
-      "actions": {
-        "receive": "Wareneingang",
-        "count": "Zählen",
-        "adjust": "Korrigieren",
-        "requestStock": "Bestand anfordern",
-        "createOrder": "Bestellung anlegen",
-        "issueOrder": "Bestellung ausgeben",
-        "printOrder": "Bestellung drucken",
-        "reportProblem": "Problem melden",
-        "correctQuantity": "Menge korrigieren",
-        "returnToSupplier": "An Lieferant zurücksenden",
-        "closeRemainder": "Restmenge schließen",
-        "deleteDraft": "Entwurf löschen"
+      "today": {
+        "recount": "{count, plural, one {{total} Artikel nachzuzählen} other {{total} Artikel nachzuzählen}}",
+        "expiredLots": "{count, plural, one {{total} abgelaufene Charge zu prüfen} other {{total} abgelaufene Chargen zu prüfen}}",
+        "lowStock": "{count, plural, one {{total} Artikel mit niedrigem Bestand} other {{total} Artikel mit niedrigem Bestand}}",
+        "deliveriesDue": "{count, plural, one {{total} Lieferung fällig} other {{total} Lieferungen fällig}}",
+        "transfersArriving": "{count, plural, one {{total} Umlagerung unterwegs hierher} other {{total} Umlagerungen unterwegs hierher}}",
+        "requestsToApprove": "{count, plural, one {{total} Anforderung zu genehmigen} other {{total} Anforderungen zu genehmigen}}",
+        "requestsToOrder": "{count, plural, one {{total} genehmigte Anforderung zu bestellen} other {{total} genehmigte Anforderungen zu bestellen}}",
+        "heldDeliveries": "Zurückgehaltene Ware: {total} zu klären",
+        "countsToReview": "{count, plural, one {{total} Zählung zu prüfen} other {{total} Zählungen zu prüfen}}",
+        "label": "Offene Lageraufgaben",
+        "lowStockUnknown": "Niedrigen Bestand prüfen",
+        "deliveriesDueTheirs": "{count, plural, one {{total} Lieferung fällig, Annahme durch jemand anderen} other {{total} Lieferungen fällig, Annahme durch jemand anderen}}",
+        "more": "+{count} weitere",
+        "moreLabel": "{count, plural, one {{count} weitere Lageraufgabe} other {{count} weitere Lageraufgaben}}"
       },
       "states": {
-        "onHand": "Auf Lager",
-        "onOrder": "Bestellt",
-        "needsRecount": "Nachzählung nötig",
-        "heldForBuyer": "Zur Prüfung zurückgehalten",
-        "loadingBranch": "Lagerbestand für {branch} wird geladen…",
-        "selectBranch": "Wählen Sie eine Filiale für die Bestandsverwaltung.",
-        "noBalances": "Keine passenden Artikel in dieser Filiale.",
-        "noActivity": "Keine Lagerbewegungen für diesen Filter."
+        "needsRecount": "Nachzählung nötig"
       },
       "lots": {
         "tile": "Abgelaufen",
@@ -982,6 +982,9 @@
         "cardReceiver": "Sie können nicht verkauft werden. Eine Lagerleitung schreibt sie ab oder korrigiert das Datum. Bitte nehmen Sie sie aus dem Regal.",
         "review": "{count, plural, one {# Charge prüfen} other {# Chargen prüfen}}",
         "more": "Die ersten 50 Chargen werden angezeigt. Der Rest erscheint, sobald diese erledigt sind.",
+        "moreRows": "+{count} weitere",
+        "showLots": "{count, plural, one {# Charge anzeigen} other {# Chargen anzeigen}}",
+        "showLess": "Weniger anzeigen",
         "tableLabel": "Abgelaufene Chargen",
         "item": "Artikel",
         "lot": "Charge",
@@ -1011,15 +1014,16 @@
         "writeOff": "{count, plural, one {# Charge abschreiben} other {# Chargen abschreiben}} · {units, plural, one {# Einheit} other {# Einheiten}}",
         "nothingWritable": "Hier kann gerade nichts abgeschrieben werden.",
         "tickLots": "Chargen zum Abschreiben ankreuzen",
-        "confirmTitle": "{units, plural, one {# Einheit abschreiben?} other {# Einheiten abschreiben?}}",
+        "confirmTitle": "{units, plural, one {# Einheit} other {# Einheiten}} aus {count, plural, one {# Charge} other {# Chargen}} abschreiben?",
         "confirmLead": "Sie gehen mit dem Grund „Abgelaufen“ ab. Nicht gefundene Einheiten gehen als Verlust ab.",
         "confirmTypedWrong": "{code} scheint falsch eingegeben. Prüfen Sie die Packung, bevor Sie abschreiben.",
         "undoHint": "Fehler gemacht? Eine Lagerleitung kann eine Abschreibung unter Aktivität rückgängig machen.",
         "back": "Zurück",
-        "confirm": "{units, plural, one {# Einheit abschreiben} other {# Einheiten abschreiben}}",
+        "confirm": "{units, plural, one {# Einheit} other {# Einheiten}} aus {count, plural, one {# Charge} other {# Chargen}} abschreiben",
         "saving": "Wird abgeschrieben…",
         "doneTitle": "{count, plural, one {# Charge abgeschrieben} other {# Chargen abgeschrieben}} · {units, plural, one {# Einheit} other {# Einheiten}}",
         "skipped": "{units, plural, one {# reservierte oder einsortierte Einheit bleibt im Bestand.} other {# reservierte oder einsortierte Einheiten bleiben im Bestand.}}",
+        "stays": "Bleibt im Bestand",
         "nothingLeft": "Nichts mehr zu prüfen",
         "nothingLeftBody": "Sonst ist in {branch} nichts abgelaufen.",
         "emptyTitle": "Nichts ist abgelaufen",
@@ -1157,6 +1161,27 @@
         "receiving": {
           "expiresSoon": "Diese Charge läuft in {count, plural, one {# Tag} other {# Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
           "alreadyExpired": "Diese Charge ist bereits abgelaufen. Prüfen Sie das Datum auf der Packung."
+        },
+        "off": {
+          "action": "Ausbuchen",
+          "submit": "{units, plural, one {# Einheit abschreiben} other {# Einheiten abschreiben}}",
+          "title": "Charge {code} ausbuchen",
+          "free": "{count, plural, one {# freie Einheit} other {# freie Einheiten}}",
+          "quantity": "Auszubuchende Einheiten",
+          "range": "Geben Sie eine ganze Menge zwischen 1 und {max} ein.",
+          "heldStay": "Reservierte Einheiten und Einheiten in Fächern bleiben im Bestand.",
+          "pickReason": "Wählen Sie einen Grund.",
+          "changed": "Diese Charge hat sich gerade geändert.",
+          "failed": "Die Ausbuchung konnte nicht bestätigt werden. Versuchen Sie es erneut.",
+          "done": "{units, plural, one {# Einheit von {code} ausgebucht} other {# Einheiten von {code} ausgebucht}}",
+          "leadCounts": "Die Lagerleitung zählt und korrigiert Chargen. Sagen Sie Bescheid, wenn eine Zahl nicht stimmt.",
+          "dateFixed": "Datum korrigiert · {code}"
+        },
+        "find": {
+          "label": "Charge nach Code suchen",
+          "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Prüfen Sie Groß- und Kleinschreibung.",
+          "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein.",
+          "tooMany": "Zu viele Chargen beginnen mit „{code}“, um alle zu durchsuchen. Geben Sie mehr vom Code ein oder wählen Sie unten den Artikel."
         }
       },
       "mode": {
@@ -1179,7 +1204,7 @@
         "offlineSheet": "Verbindung unterbrochen. Speichern ist möglich, sobald Sie wieder online sind.",
         "ownerOnly": "Nur der Inhaber kann den Lagermodus ändern.",
         "title": "Lagereinstellungen",
-        "description": "{branch} · Nur Inhaber · gilt sofort für neue Zahlungen",
+        "description": "{branch} · Nur Inhaber",
         "picker": "Wenn an der Kasse Bestand fehlt",
         "current": "aktuell",
         "blockLocked": "Zählen Sie den gesamten Standort {branch}, um Sperren zu nutzen.",
@@ -1196,6 +1221,20 @@
         "changedElsewhere": "Anderswo auf {state} geändert. Bitte erneut wählen.",
         "saved": "{branch}: {state} · gilt jetzt für neue Zahlungen",
         "history": "Verlauf des Lagermodus"
+      },
+      "digest": {
+        "title": "Morgendlicher Lagerbericht",
+        "help": "Jeden Tag um 08:00 Uhr erhalten Lagerleitung und Einkauf von {branch} eine E-Mail und das Team-LINE eine Nachricht zu Artikeln, die ihren Meldebestand erreicht oder unterschritten haben, und zu Chargen, die abgelaufen sind oder innerhalb von 7 Tagen ablaufen. An Tagen ohne Meldung wird nichts gesendet.",
+        "audience": "Geht an {count, plural, one {# Person} other {# Personen}}",
+        "noAudience": "Bei {branch} hat noch niemand aus Lagerleitung oder Einkauf eine E-Mail-Adresse",
+        "emailOff": "E-Mail ist auf dieser Website nicht eingerichtet, daher erhält niemand diesen Bericht per E-Mail.",
+        "savedOn": "{branch}: Morgendlicher Lagerbericht ist an",
+        "savedOff": "{branch}: Morgendlicher Lagerbericht ist aus",
+        "allSaved": "{branch}: Lagereinstellungen gespeichert",
+        "partSaved": "{branch}: Ihre anderen Änderungen sind gespeichert, der morgendliche Lagerbericht nicht. Versuchen Sie es erneut.",
+        "ruleAndDigestUnsaved": "{branch}: {state} ist gespeichert. Die Nachzählregel und der morgendliche Lagerbericht wurden nicht gespeichert. Versuchen Sie es erneut.",
+        "linkBranchRefused": "Dieser Link gehört zu einer Filiale, die Sie nicht öffnen können; angezeigt wird {branch}.",
+        "dismiss": "Schließen"
       },
       "goLive": {
         "open": "Lagerverkauf einrichten",
@@ -1299,6 +1338,7 @@
         },
         "list": {
           "title": "Inventuren",
+          "about": "Über Inventuren",
           "description": "Zählen Sie den ganzen Standort, eine Artikelliste, einen Lagerplatz oder eine Kategorie. Der Bestand ändert sich erst, wenn eine Lagerleitung freigibt.",
           "start": "Inventur starten",
           "loading": "Inventuren werden geladen",
@@ -1376,6 +1416,7 @@
           "viewOnly": "Sie können diese Inventur ansehen. Lagerleitungen und Wareneingang zählen.",
           "empty": "Keine Artikel hier.",
           "loadMore": "Weitere Artikel laden",
+          "loadFailed": "Weitere Artikel konnten nicht geladen werden. Ihre Eingaben bleiben erhalten.",
           "countedAt": "Gezählt {time}",
           "preparingTitle": "Inventur wird vorbereitet",
           "preparing": "Die Artikel werden aufgelistet: bisher {count}. Die Zählung öffnet sich von selbst, Sie können die Seite verlassen.",
@@ -1394,12 +1435,18 @@
           "label": "Zählmenge für {name}",
           "less": "Eins weniger {name}",
           "more": "Eins mehr {name}",
+          "next": "Weiter",
+          "done": "Fertig",
+          "loading": "Lädt …",
+          "waiting": "Die nächsten Artikel werden geladen …",
+          "notLoaded": "Nächste Artikel noch nicht geladen.",
           "whole": "Geben Sie eine ganze Zahl ab 0 ein.",
           "tooLarge": "Diese Zahl ist zu groß.",
           "invalidCount": "{count, plural, one {# Zählung nicht gespeichert} other {# Zählungen nicht gespeichert}}. Korrigieren Sie die Zahl im Feld.",
           "short": "Fehlt {count}",
           "over": "Mehr {count}",
-          "match": "Stimmt"
+          "match": "Stimmt",
+          "barcode": "Das sieht nach einem Barcode aus."
         },
         "save": {
           "saving": "Wird gespeichert…",
@@ -1593,14 +1640,14 @@
           "noChanges": "Jede gezählte Zeile stimmt mit dem System überein. Die Freigabe ändert keinen Bestand.",
           "loadMore": "Weitere Zeilen laden",
           "salesLink": "Verkäufe während der Inventur ansehen",
-          "colRecount": "Nachzählen",
+          "colSelect": "Auswählen",
           "colItem": "Artikel",
           "colSystem": "System bei Zählung",
           "colCounted": "Gezählt",
           "colDiff": "Differenz",
           "colBy": "Gezählt von",
           "colReason": "Grund",
-          "pick": "{name} zum Nachzählen zurückschicken",
+          "select": "{name} auswählen",
           "lot": "Charge {code}",
           "foundLot": "gefundene Charge {code}",
           "overRuleTag": "Über Regel",
@@ -1616,8 +1663,17 @@
           "noteLabel": "Notiz zu {name}",
           "saveNote": "Notiz speichern",
           "sendBack": "{count, plural, one {# Zeile} other {# Zeilen}} zum Nachzählen zurückschicken",
-          "untickFirst": "Schicken Sie die markierten Zeilen zuerst zurück oder entfernen Sie die Häkchen.",
+          "untickFirst": "Wählen Sie einen Grund für die ausgewählten Zeilen, schicken Sie sie zurück oder entfernen Sie die Häkchen.",
           "reasonsMissing": "Wählen Sie vor der Freigabe einen Grund für {count, plural, one {# Zeile} other {# Zeilen}}.",
+          "jumpMissing": "{count} ohne Grund",
+          "bulkMissing": "Ein Grund für {count, plural, one {die Zeile ohne Grund} other {alle # Zeilen ohne Grund}}",
+          "bulkSelected": "Ein Grund für {count, plural, one {# ausgewählte Zeile} other {# ausgewählte Zeilen}}",
+          "bulkReplaces": "{count, plural, one {# von {total} hat schon einen Grund, der ersetzt wird} other {# von {total} haben schon einen Grund, der ersetzt wird}}",
+          "bulkAll": "Alle {count}",
+          "bulkOpen": "Grund wählen",
+          "bulkSaved": "Grund für {count, plural, one {# Zeile} other {# Zeilen}} gespeichert.",
+          "bulkNone": "Keine dieser Zeilen brauchte einen Grund.",
+          "bulkRefused": "{count, plural, one {# Zeile hat sich inzwischen geändert. Prüfen Sie sie und wählen Sie dann den Grund.} other {# Zeilen haben sich inzwischen geändert. Prüfen Sie sie und wählen Sie dann die Gründe.}}",
           "waitingRecount": "Die Freigabe ist wieder möglich, wenn die Nachzählung zurückkommt.",
           "approve": "Freigeben und Bestand anpassen",
           "approveSelf": "Selbst freigeben",
@@ -1761,7 +1817,7 @@
         },
         "cards": {
           "approveTitle": "{count, plural, one {# Inventur wartet} other {# Inventuren warten}} auf Ihre Freigabe",
-          "approve": "{kind} · gesendet {time}. Prüfen Sie die Differenzen, dann geben Sie frei oder schicken Zeilen zurück.",
+          "approve": "{kind} · gesendet {time}",
           "review": "Prüfen",
           "recountTitle": "Nachzählung für Sie",
           "recount": "{kind}: {count, plural, one {# Zeile wurde} other {# Zeilen wurden}} zurückgeschickt, damit Sie erneut zählen.",
@@ -1785,6 +1841,766 @@
           "elsewhere": "Diese Inventur ist in einem anderen Tab geöffnet.",
           "useHere": "Hier verwenden"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "FIFO",
+          "average": "Gewichteter Durchschnitt"
+        },
+        "methodHelp": {
+          "fifo": "First in, first out. Jeder Verkauf und jede Behandlung verbraucht die Kosten des ältesten Bestands im Regal, sodass der Rest zu Ihren aktuellen Preisen bewertet ist.",
+          "average": "Gewichteter Durchschnitt. Jede Lieferung fließt in einen Durchschnittspreis pro Artikel und Filiale ein, sodass jede Einheit im Regal dieselben Kosten hat."
+        },
+        "since": "{method} · seit {date}",
+        "sinceValued": "{method} · seit {date} · Bestand bewertet",
+        "locked": "Gesperrt:",
+        "intro": "Die Bewertung gibt jeder Einheit im Bestand einen Einstandspreis. So sehen Sie, was Ihr Bestand in jeder Filiale wert ist und was jeder Verkauf und jede Behandlung verbraucht hat.",
+        "oneMethod": "Das Unternehmen verwendet eine Bewertungsmethode für alle Filialen und Artikel. Fragen Sie Ihre Buchhaltung, welche Methode Ihre Bücher verwenden.",
+        "startOpen": "Bewertung starten…",
+        "ownerStarts": "Die Bewertung wurde noch nicht gestartet. Der Inhaber startet sie.",
+        "start": {
+          "title": "Bewertung starten",
+          "description": "Wählen Sie die Bewertungsmethode des Unternehmens.",
+          "methodLabel": "Bewertungsmethode",
+          "fifoOption": "FIFO (empfohlen)",
+          "fifoSuggested": "Empfohlen, wenn Ihr Unternehmen noch nie Bestände in der Buchhaltung ausgewiesen hat. Falls doch, verwenden Sie die Methode aus dieser Buchhaltung.",
+          "lockTitle": "Das lässt sich nicht rückgängig machen",
+          "lockBody": "Die Methode gilt dann fest für das ganze Unternehmen. Eine spätere Änderung braucht die Genehmigung der thailändischen Steuerbehörde (Revenue Department).",
+          "reasonLabel": "Grund",
+          "reasonPlaceholder": "Auswählen oder eingeben",
+          "reasons": {
+            "accountant": "Unsere Buchhaltung hat die Methode bestätigt",
+            "accounts": "Dieselbe Methode wie in unserer Buchhaltung"
+          },
+          "reasonRequired": "Geben Sie einen Grund ein, zum Beispiel wer die Methode bestätigt hat.",
+          "submit": "Mit {method} starten",
+          "confirmTitle": "{method} für das ganze Unternehmen festlegen?",
+          "confirmBody": "Danach können Sie die Bewertungsmethode in der App nicht mehr ändern. Eine spätere Änderung braucht die Genehmigung der thailändischen Steuerbehörde (Revenue Department).",
+          "confirmLabel": "{method} festlegen und starten",
+          "started": "Bewertung mit {method} gestartet. Der vorhandene Bestand wird bewertet.",
+          "failed": "Die Bewertung konnte nicht gestartet werden. Versuchen Sie es erneut."
+        },
+        "stopped": {
+          "title": "Die Bewertung des vorhandenen Bestands wurde angehalten",
+          "body": "Sie hat nach {count, plural, one {# Artikel} other {# Artikeln}} angehalten. Artikel, die sie noch nicht erreicht hat, haben noch keine Kosten und fehlen in den Summen.",
+          "resume": "Fortsetzen",
+          "resumed": "Die Bewertung des vorhandenen Bestands läuft wieder.",
+          "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
+        },
+        "sections": {
+          "label": "Bereiche der Bewertung",
+          "value": "Wert",
+          "margins": "Margen",
+          "losses": "Verluste"
+        },
+        "title": "Bewertung",
+        "loading": "Bestandsbewertung wird geladen",
+        "noAccess": {
+          "title": "Zugriff auf Kosten erforderlich",
+          "body": "Die Lagerkosten von {branch} sind für Inhaber, Einkäufer und Lagerleiter gedacht. Fragen Sie bei Bedarf einen Inhaber."
+        },
+        "backfill": {
+          "title": "Vorhandener Bestand wird bewertet",
+          "body": "Bisher {count, plural, one {# Artikel} other {# Artikel}} bewertet. Die Summen füllen sich im Laufe der Bewertung."
+        },
+        "oversized": {
+          "title": "Einige Artikel starten ohne Kosten",
+          "body": "{count, plural, one {# Artikel hatte} other {# Artikel hatten}} einen Verlauf, den die App nicht nachrechnen konnte. Ihr Bestand startet daher ohne Kosten. Tragen Sie die Kosten unter Fehlende Kosten ein."
+        },
+        "pendingChange": {
+          "title": "Methodenwechsel genehmigt",
+          "body": "Wechsel zu {method} am {date}."
+        },
+        "scope": {
+          "label": "Filialen",
+          "all": "Alle Filialen"
+        },
+        "stats": {
+          "value": "Bestandswert",
+          "valueInfo": "Was die vorhandenen Einheiten nach der Methode des Unternehmens gekostet haben.",
+          "items": "Artikel im Bestand",
+          "inTransit": "Unterwegs",
+          "needsCost": "Artikel mit fehlenden Kosten",
+          "needsCostInfo": "Artikel mit Einheiten, deren Kosten geschätzt sind oder fehlen.",
+          "belowZero": "Artikel unter null",
+          "belowZeroInfo": "Artikel, von denen mehr Einheiten verkauft oder verbraucht wurden als im Bestand erfasst. Sie übernehmen ihre Kosten von der nächsten Lieferung.",
+          "aboutValue": "Zum Bestandswert",
+          "aboutNeedsCost": "Zu Artikeln mit fehlenden Kosten",
+          "aboutBelowZero": "Zu Artikeln unter null",
+          "valueSoFar": "Bestandswert bisher"
+        },
+        "partial": {
+          "title": "Die Summen sind unvollständig",
+          "all": "Über alle Filialen gibt es mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}. Wählen Sie eine Filiale für ihre genaue Summe.",
+          "branch": "Diese Filiale hat mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}."
+        },
+        "views": {
+          "label": "Ansichten der Bewertung",
+          "items": "Artikel",
+          "needsCost": "Fehlende Kosten"
+        },
+        "items": {
+          "search": "Artikel nach Name oder SKU suchen",
+          "searchPlaceholder": "Artikel oder SKU",
+          "filterLabel": "Nach Kosten filtern",
+          "filters": {
+            "all": "Alle Artikel",
+            "belowZero": "Unter null"
+          },
+          "loading": "Bewertete Artikel werden geladen",
+          "clear": "Filter zurücksetzen",
+          "loadMoreHint": "Keine Treffer auf dieser Seite. Laden Sie mehr, um weiterzusuchen.",
+          "noMatch": "Keine Artikel gefunden.",
+          "none": "Noch kein bewerteter Bestand.",
+          "loadMore": "Weitere Artikel laden",
+          "usedUp": "aufgebraucht",
+          "columns": {
+            "item": "Artikel",
+            "branch": "Filiale",
+            "onHand": "Vorrätig",
+            "unitCost": "Stückkosten",
+            "value": "Wert",
+            "flags": "Hinweise"
+          }
+        },
+        "needsCost": {
+          "intro": "Tragen Sie ein, was diese Einheiten gekostet haben. Verkaufte Einheiten behalten ihre alten Kosten.",
+          "loading": "Einzutragende Kosten werden geladen",
+          "moreOnPage": "Auf dieser Seite gibt es nichts einzutragen. Laden Sie mehr, um weiterzusuchen.",
+          "allDone": "Jede Einheit im Bestand hat Kosten.",
+          "loadMore": "Weitere Kosten laden",
+          "enter": "Kosten eintragen",
+          "usedUpMissing": "Aufgebraucht, zählt noch im Durchschnitt · {quantity} kamen ohne Kosten herein",
+          "usedUpEstimated": "Aufgebraucht, zählt noch im Durchschnitt · {quantity} kamen mit geschätzt {cost} herein",
+          "returnedMissing": "An den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt · {quantity} kamen ohne Kosten herein",
+          "returnedEstimated": "An den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt · {quantity} kamen mit geschätzt {cost} herein",
+          "someReturned": "Teilweise an den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt",
+          "seed": "Bestand von vor der Bewertung",
+          "merge": "Beim Methodenwechsel zusammengeführt",
+          "sources": {
+            "opening": "Anfangsbestand",
+            "service_use": "Verbrauch im Service",
+            "sale": "Verkauf",
+            "room_bill": "Zimmerrechnung",
+            "taken_back": "Zurückgenommen",
+            "return": "Kundenretoure",
+            "purchase_receipt": "Wareneingang zur Bestellung",
+            "direct_receipt": "Direkter Wareneingang",
+            "supplier_return": "Rückgabe an Lieferanten",
+            "transfer_out": "Abgang durch Transfer",
+            "transfer_in": "Zugang durch Transfer"
+          },
+          "aboutIntro": "Über fehlende Kosten",
+          "introInfo": "Einheiten mit geschätzten oder fehlenden Kosten. Beim gewichteten Durchschnitt auch geschätzte Kosten, die bereits verbraucht oder zurückgegeben wurden, aber noch im Durchschnitt zählen."
+        },
+        "sheet": {
+          "title": "Kosten eintragen",
+          "describeUsedUp": "{item} · {quantity}, aufgebraucht",
+          "describeReturned": "{item} · {quantity}, an den Lieferanten zurückgegeben",
+          "describeInStock": "{item} · {quantity} im Bestand",
+          "describeInStockReturned": "{item} · {quantity} im Bestand, teilweise an den Lieferanten zurückgegeben",
+          "inUseMissing": "Noch keine Kosten",
+          "inUseEstimated": "Verwendete Kosten: {cost} (geschätzt)",
+          "per": "Preis pro",
+          "unitOption": "Einheit",
+          "priceLabel": "Preis pro {per} (THB)",
+          "newValue": "Neuer Wert {value}",
+          "submit": "Kosten speichern",
+          "cancel": "Abbrechen",
+          "saving": "Wird gespeichert",
+          "noteReturned": "Einheiten dieses Wareneingangs gingen zu ihrer Schätzung an den Lieferanten zurück, mehr als im Durchschnitt noch übrig war. Das Eintragen der Kosten verschiebt den Bestandswert daher in die andere Richtung.",
+          "noteUsedUp": "Diese Einheiten sind aufgebraucht, ihre Schätzung ist aber noch Teil des Durchschnitts, daher ändert sich der Bestandswert um ihren Anteil.",
+          "noteAveraged": "Der Bestandswert ändert sich um den Anteil dieser Einheiten am Durchschnitt, nicht auf den Wert, den die vorhandenen Einheiten hätten.",
+          "noteInStock": "Nur Einheiten, die noch im Bestand sind, ändern ihren Wert.",
+          "noteLeft": "Einheiten, die bereits gegangen sind, behalten die Kosten, mit denen sie gegangen sind, markiert als {mark}.",
+          "reasons": {
+            "invoice": "Lieferantenrechnung eingetroffen",
+            "price": "Preis vom Lieferanten bestätigt",
+            "opening": "Kosten des Anfangsbestands gefunden"
+          },
+          "priceRequired": "Geben Sie den Preis ein.",
+          "reasonRequired": "Geben Sie an, woher die Kosten stammen.",
+          "priceFormat": "Geben Sie einen gültigen THB-Betrag mit höchstens 2 Nachkommastellen ein.",
+          "priceMax": "Der Betrag darf {max} nicht überschreiten.",
+          "failed": "Die Kosten konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+          "alreadyEntered": "Diese Kosten wurden bereits eingetragen. Die Liste wurde aktualisiert.",
+          "saved": "Kosten für {quantity} von {item} eingetragen.",
+          "reasonChips": "Schnellauswahl für den Grund",
+          "close": "Schließen",
+          "submitCost": "{cost} speichern",
+          "submitNext": "{cost} speichern und weiter",
+          "submitNextEmpty": "Speichern und weiter",
+          "loadingNext": "Nächster Artikel wird geladen…",
+          "skipped": "{count, plural, one {# Zeile übersprungen: Kosten bereits eingetragen.} other {# Zeilen übersprungen: Kosten bereits eingetragen.}}"
+        },
+        "figures": {
+          "incomplete": "Noch nicht vollständig",
+          "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt",
+          "loadFailed": "Laden fehlgeschlagen",
+          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut."
+        }
+      },
+      "costQuality": {
+        "missing": "Keine Kosten",
+        "estimated": "Geschätzt",
+        "showNeedsCost": "Fehlende Kosten anzeigen"
+      },
+      "margins": {
+        "period": "Zeitraum",
+        "periods": {
+          "thisMonth": "Dieser Monat",
+          "lastMonth": "Letzter Monat",
+          "last3": "Letzte 3 Monate",
+          "last12": "Letzte 12 Monate"
+        },
+        "aboutReport": "Über die Margen",
+        "toDate": "{date}, bis heute",
+        "intro": "An der Kasse verkaufte Produkte, ohne MwSt., nach Rabatten und Rückgaben.",
+        "introAll": "An der Kasse verkaufte Produkte aller Filialen, ohne MwSt., nach Rabatten und Rückgaben.",
+        "loading": "Margen werden geladen",
+        "notStarted": "Margen erscheinen, sobald die Bewertung gestartet ist.",
+        "revenue": "Umsatz",
+        "revenueInfo": "Wofür die Artikel verkauft wurden, ohne MwSt., nach Positions- und Belegrabatten, abzüglich Rückgaben.",
+        "aboutRevenue": "Über den Umsatz",
+        "cost": "Kosten",
+        "costInfo": "Was die verkauften Einheiten nach der Methode des Unternehmens gekostet haben, abzüglich der ins Regal zurückgelegten Einheiten.",
+        "aboutCost": "Über die Kosten",
+        "margin": "Marge",
+        "marginPercent": "Marge in %",
+        "item": "Artikel",
+        "unitsSold": "Verkaufte Einheiten",
+        "rowSummary": "{quantity} verkauft · Umsatz {revenue} · Kosten {cost}",
+        "incomplete": {
+          "title": "Einige Margen sind nicht endgültig",
+          "body": "{count, plural, one {# Artikel wurde} other {# Artikel wurden}} zu geschätzten Kosten oder ohne erfasste Kosten verkauft. Später eingegebene Kosten gelten für den Bestand, nicht für frühere Verkäufe."
+        },
+        "filling": {
+          "title": "Frühere Verkäufe werden ergänzt",
+          "body": "Die Margen früherer Verkäufe werden nachgetragen. Die Summen füllen sich dabei."
+        },
+        "partial": {
+          "title": "Summen sind unvollständig",
+          "months": "Dieser Zeitraum hat mehr als {max, number} Artikelsummen nach Monat, um sie auf einmal zu addieren, daher umfassen diese Summen nur {date}. Wählen Sie einen kürzeren Zeitraum.",
+          "month": "{date} hat mehr als {max, number} Artikelsummen, um sie auf einmal zu addieren, daher zählen diese Summen nur einen Teil davon.",
+          "branch": "Wählen Sie eine Filiale, um mehr zu summieren."
+        },
+        "empty": "Keine Einzelhandelsverkäufe in diesem Zeitraum.",
+        "more": "Angezeigt werden die {count, number} Artikel mit dem höchsten Umsatz. {n, plural, one {# weiterer Artikel ist} other {# weitere Artikel sind}} in den Summen enthalten.",
+        "stalled": {
+          "title": "Das Ergänzen früherer Verkäufe wurde angehalten",
+          "owner": "Die Margen früherer Verkäufe werden nicht mehr ergänzt, daher können in diesen Summen Verkäufe fehlen. Setzen Sie dort fort, wo es angehalten hat.",
+          "ask": "Die Margen früherer Verkäufe werden nicht mehr ergänzt, daher können in diesen Summen Verkäufe fehlen. Bitten Sie den Inhaber, es hier fortzusetzen.",
+          "resume": "Fortsetzen",
+          "resumed": "Frühere Verkäufe werden wieder ergänzt.",
+          "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
+        },
+        "pickups": "Abholungen mit Preisspanne (zuerst eine Anzahlung, der Preis wird bei der Abholung festgelegt) sind nicht enthalten."
+      },
+      "losses": {
+        "month": "Monat",
+        "aboutReport": "Über die Verluste",
+        "intro": "Abschreibungen, Fehlmengen und Korrekturen nach Grund. Nettoverlust = verloren − gefunden.",
+        "loading": "Verluste werden geladen",
+        "notStarted": "Verluste erscheinen, sobald die Bewertung gestartet ist.",
+        "lost": "Verloren",
+        "lostInfo": "Was die Einheiten, die den Bestand verlassen haben, nach der Methode des Unternehmens gekostet haben.",
+        "aboutLost": "Über verlorenen Bestand",
+        "found": "Gefunden",
+        "foundInfo": "Was die mehr gezählten oder wieder hinzugefügten Einheiten wert sind.",
+        "aboutFound": "Über gefundenen Bestand",
+        "net": "Nettoverlust",
+        "netGain": "Nettogewinn",
+        "netColumn": "Nettoverlust (verloren − gefunden)",
+        "movements": "Bewegungen",
+        "reason": "Grund",
+        "branch": "Filiale",
+        "noReason": "Kein Grund angegeben",
+        "lostInTransit": "Im Transit verloren",
+        "movementCount": "{count, plural, one {# Bewegung} other {# Bewegungen}}",
+        "lostFound": "Verloren {lost} · gefunden {found}",
+        "incomplete": {
+          "title": "Einige Werte sind nicht endgültig",
+          "body": "{count, plural, one {# Bewegung wurde} other {# Bewegungen wurden}} zu geschätzten Kosten oder ohne erfasste Kosten bewertet. Später eingegebene Kosten für gefundenen Bestand aktualisieren hier seinen Wert."
+        },
+        "partial": {
+          "title": "Summen sind unvollständig",
+          "branch": "Im {date} gibt es mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen nur einen Teil des Monats.",
+          "all": "Im {date} gibt es über alle Filialen mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen nur einen Teil des Monats. Wählen Sie eine Filiale für ihre vollständige Summe.",
+          "some": "Im {date} gibt es über alle Filialen mehr Lagerbewegungen, als ein Bericht summieren kann, daher zählen die Summen {branch} vollständig und vom Rest nur einen Teil. Wählen Sie eine Filiale für ihre vollständige Summe."
+        },
+        "empty": "Im {date} ging kein Bestand verloren und wurde keiner gefunden.",
+        "reconcile": "Jede Zeile stimmt mit Aktivität überein, gefiltert nach derselben Filiale, demselben Monat, derselben Art und demselben Grund.",
+        "kinds": {
+          "write_off": "Abschreibung",
+          "adjust": "Bestandsanpassung",
+          "count": "Inventur",
+          "lot_adjustment": "Chargenanpassung",
+          "transfer_short": "Transferfehlmenge",
+          "correction": "Korrektur"
+        },
+        "reasons": {
+          "damaged": "Beschädigt",
+          "expired": "Abgelaufen",
+          "lost": "Verloren",
+          "found": "Gefunden",
+          "other": "Sonstiges",
+          "unrecorded_use": "Verbraucht, nicht erfasst",
+          "entry_error": "Eingabefehler",
+          "verified_count": "Bestätigte Zählung",
+          "count_variance": "Zähldifferenz",
+          "verified_lot_count": "Bestätigte Chargenzählung",
+          "correction": "Korrektur",
+          "opening_stock": "Anfangsbestand"
+        }
+      },
+      "compare": {
+        "tab": "Alle Filialen",
+        "gridLabel": "Bestand in jeder Filiale, die Sie sehen dürfen",
+        "filtersLabel": "Filter für alle Filialen",
+        "filters": {
+          "all": "Alle Artikel",
+          "low": "Niedrig oder leer",
+          "out": "Nicht vorrätig"
+        },
+        "reorderNote": "Zeigt Artikel mit Meldebestand, wie die Bestandsübersicht.",
+        "searchLabel": "Alle Filialen nach Name oder SKU durchsuchen",
+        "searchPlaceholder": "Artikelname oder SKU suchen…",
+        "itemHeading": "Artikel & SKU",
+        "incoming": "+{count} unterwegs",
+        "incomingMore": "+{count}+ unterwegs",
+        "status": {
+          "negative": "Negativ",
+          "out": "Leer",
+          "low": "Niedrig",
+          "recount": "Nachzählung nötig"
+        },
+        "cellLabel": "{product} in {branch}: {onHand} auf Lager, {incoming} unterwegs. Artikel öffnen.",
+        "loading": "Alle Filialen werden geladen",
+        "empty": "Keine aktiven Artikel zum Vergleichen.",
+        "emptySearch": "Kein aktiver Artikel passt zu „{search}“.",
+        "emptyLow": "In Ihren Filialen liegt kein Artikel auf oder unter dem Meldebestand.",
+        "emptyOut": "In Ihren Filialen ist kein Artikel mit Meldebestand ausverkauft.",
+        "emptyMore": "Bisher nichts unter den geprüften Artikeln.",
+        "clearSearch": "Suche löschen",
+        "keepLooking": "Weitersuchen",
+        "loadMore": "Weitere Artikel laden",
+        "capped": "{count} Filialen in alphabetischer Reihenfolge. Weitere Filialen, die Sie sehen dürfen, werden nicht angezeigt.",
+        "transitMore": "Einige Filialen haben viele Umlagerungen unterwegs, daher kann die Menge unterwegs höher sein als angezeigt.",
+        "unavailable": "„Alle Filialen“ erscheint nur, wenn Sie in mindestens zwei Filialen eine Lagerrolle haben.",
+        "backToCatalog": "Zurück zum Katalog",
+        "sheet": {
+          "at": "In {branch}",
+          "onHand": "Auf Lager",
+          "onOrder": "In offenen Bestellungen",
+          "inTransit": "Hierher unterwegs",
+          "reorderPoint": "Meldebestand",
+          "incomingTotal": "{count} unterwegs hierher: offene Bestellungen plus Umlagerungen auf dem Weg.",
+          "incomingTotalMore": "{count} oder mehr unterwegs hierher: manche Umlagerungen auf dem Weg sind nicht mitgezählt.",
+          "openInBalances": "In der Bestandsübersicht von {branch} öffnen",
+          "transferTitle": "Umlagerung anfragen",
+          "transferHelp": "Entwurf einer Umlagerung nach {branch} aus einer Filiale mit überschüssigem Bestand anlegen. Erst mit dem Absenden wird Ware bewegt.",
+          "transferFrom": "Aus {origin} · {spare} übrig",
+          "noSpare": "Keine Filiale, aus der Sie senden dürfen, hat Bestand über dem Meldebestand."
+        }
+      },
+      "words": {
+        "unit": "{count, plural, one {Einheit} other {Einheiten}}",
+        "per": "{price} pro {unit}"
+      },
+      "purchasing": {
+        "items": "{count, plural, one {# Artikel} other {# Artikel}}",
+        "actions": "Aktionen",
+        "dueFilter": "Fällige Lieferungen",
+        "opening": "Ihre Aufgaben werden geöffnet",
+        "receive": {
+          "action": "Annehmen",
+          "actionFor": "{reference} annehmen",
+          "lead": "Angenommene Einheiten kommen in den Bestand. Der Rest bleibt offen oder wird zurückgehalten.",
+          "loading": "Bestellung wird geladen",
+          "filledIn": "Ausgefüllt mit dem, was noch offen ist. Zählen Sie die Ware und ändern Sie, was abweicht.",
+          "clear": "Alles leeren",
+          "submit": "{quantity} annehmen",
+          "submitNone": "Wareneingang buchen",
+          "held": "{count, plural, one {# Einheit für den Einkauf zurückgehalten} other {# Einheiten für den Einkauf zurückgehalten}}",
+          "busy": "Der Bestand wurde gerade an anderer Stelle geändert. Ihre Eingaben sind noch da. Versuchen Sie es erneut: Es wird nie doppelt gebucht.",
+          "sendSame": "Dieselbe Lieferung erneut senden",
+          "sendSameQuantity": "Dieselbe Lieferung erneut senden: {quantity}",
+          "severalUnanswered": "Vielleicht wurde mehr als eine Lieferung gebucht. Vor erneutem Buchen unter Bewegungen prüfen.",
+          "selfReceipt": "Sie haben diese Bestellung aufgegeben, daher muss jemand anderes den Wareneingang buchen.",
+          "done": "{quantity} zu {reference} angenommen.",
+          "doneNone": "Wareneingang zu {reference} gebucht. Der Bestand hat sich nicht geändert."
+        },
+        "request": {
+          "submit": "Anforderung einreichen",
+          "saveDraft": "Entwurf speichern",
+          "submitted": "Anforderung zur Genehmigung eingereicht."
+        },
+        "approve": {
+          "action": "Genehmigen",
+          "actionFor": "{reference} genehmigen",
+          "askedBy": "Angefordert von {name}.",
+          "askedByFor": "Angefordert von {name}, benötigt bis {date}.",
+          "someoneElse": "Ihre Anforderung muss jemand anderes genehmigen.",
+          "done": "{reference} genehmigt.",
+          "gone": "{reference} wartet nicht mehr auf Genehmigung."
+        },
+        "order": {
+          "create": "Bestellung erstellen",
+          "createFor": "Bestellung aus {reference} erstellen",
+          "nothingLeft": "In {reference} ist nichts mehr zu bestellen.",
+          "lead": "Zählt als bestellt, sobald sie aufgegeben ist.",
+          "issue": "Bestellung aufgeben",
+          "sendForApproval": "Zur Genehmigung senden",
+          "saveDraft": "Entwurf speichern",
+          "lastSupplier": "Der letzte Lieferant dieser Artikel.",
+          "severalSuppliers": "Diese Artikel kamen zuletzt von {suppliers}. Wählen Sie einen Lieferanten.",
+          "lastPrice": "Letzter Preis {price}",
+          "lastPriceFrom": "Letzter Preis {price} von {supplier}",
+          "priceNeeded": "Geben Sie einen Preis ein oder wählen Sie „Preis wird noch bestätigt“.",
+          "overLimit": "Über dem Limit dieser Filiale für Direktbestellungen von {limit}. Eine andere Person muss die Bestellung genehmigen, bevor sie aufgegeben wird.",
+          "unpricedLimit": "Bestellungen über {limit} muss hier eine andere Person genehmigen, und in dieser fehlt bei einer Position der Preis.",
+          "savedTitle": "Entwurf {reference} gespeichert",
+          "savedBody": "Die Bestellung ist noch nicht aufgegeben. Ein neuer Versuch nutzt diesen Entwurf, es entsteht also nie eine zweite Bestellung.",
+          "openDraft": "Entwurf öffnen",
+          "savedNotIssued": "Der Entwurf ist gespeichert, aber nicht aufgegeben: {reason}",
+          "issued": "Bestellung aufgegeben. Sie können sie jetzt drucken oder an den Lieferanten weitergeben.",
+          "sentForApproval": "Bestellung zur Genehmigung an eine andere Person gesendet. Sie ist noch nicht aufgegeben.",
+          "amendLead": "Offene Menge, Kosten oder Datum ändern oder Positionen hinzufügen (neue Revision).",
+          "value": "Erhaltenes zum Einstandspreis des Wareneingangs, offene Einheiten zum heutigen Preis.",
+          "valueMore": "Eine Korrektur zieht den Wert zum Einstandspreis ihres Wareneingangs ab. Eine Rückgabe an den Lieferanten ändert den erhaltenen Wert nicht.",
+          "valueAbout": "Über den Bestellwert",
+          "priceTbc": "Preis wird noch bestätigt"
+        },
+        "receipt": {
+          "correctOrReturn": "Menge korrigieren: Buchungsfehler (wird wieder offen). Rückgabe: zurückgeschickt."
+        },
+        "held": {
+          "accept": "Annehmen",
+          "acceptFor": "{item} annehmen",
+          "acceptTitle": "Zurückgehaltene Ware annehmen",
+          "submit": "{quantity} annehmen",
+          "submitNone": "Annehmen",
+          "extra": "Mehrmenge annehmen",
+          "extraFor": "Mehrmenge von {item} annehmen",
+          "extraTitle": "Mehrmenge annehmen",
+          "extraLead": "{item} · {quantity} über die Bestellung hinaus zurückgehalten",
+          "loading": "Bestellung wird geprüft",
+          "gone": "Diese zurückgehaltene Ware ist bereits geklärt.",
+          "more": "Mehr zu {item}",
+          "amendNote": "Erhöht {reference} ({supplier}) in einer neuen Revision um diese Einheiten und nimmt sie dann in den Bestand auf.",
+          "orderNote": "Erstellt für diese Einheiten eine verknüpfte Bestellung, gibt sie auf und nimmt die Einheiten dann in den Bestand auf.",
+          "addAndAccept": "Bestellung erhöhen und {quantity} annehmen",
+          "createAndAccept": "Bestellung erstellen und {quantity} annehmen",
+          "units": "Anzunehmende Einheiten (max. {max})",
+          "orderPrice": "Zum Preis der Bestellung: {price}",
+          "noOrderPrice": "Die Bestellung hat für diesen Artikel noch keinen Preis. Sie können ihn später ergänzen.",
+          "amendOverLimit": "Damit läge die Bestellung über dem Limit für Direktbestellungen von {limit}. Eine andere Person muss sie ändern, daher wird hier nichts angenommen.",
+          "amendUnpriced": "Bestellungen über {limit} muss hier eine andere Person genehmigen, und in dieser fehlt bei einer Position der Preis. Hier wird nichts angenommen.",
+          "orderOverLimit": "Über dem Limit für Direktbestellungen von {limit}. Die Bestellung geht zur Genehmigung an eine andere Person, die Einheiten bleiben zurückgehalten.",
+          "changed": "Die Bestellung wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
+          "supplierNeeded": "Wählen Sie, wer diese Ware geliefert hat.",
+          "receiverNeeded": "Diese Einheiten muss eine Person mit Wareneingangsrecht annehmen. Legen Sie dafür eine verknüpfte Bestellung an.",
+          "createLinked": "Verknüpfte Bestellung erstellen",
+          "done": "{quantity} auf {reference} in den Bestand aufgenommen.",
+          "sentForApproval": "{reference} wurde zur Genehmigung gesendet. Die Einheiten bleiben bis dahin zurückgehalten.",
+          "openOrder": "{reference} öffnen"
+        }
+      },
+      "activity": {
+        "correct": "Korrigieren",
+        "correctRow": "{item} korrigieren",
+        "putBack": "{count, number} zurückbuchen",
+        "takeOut": "{count, number} ausbuchen",
+        "takeOutBelowZero": "{count, number} ausbuchen, Bestand unter null",
+        "belowZeroConfirm": "Ich habe das Regal gezählt. Unter null buchen und später nachzählen.",
+        "correctedMeanwhile": "Diese Buchung wurde vollständig korrigiert, während das Formular offen war. Prüfen Sie die Korrekturen, bevor Sie etwas anderes buchen.",
+        "staffPlaceholder": "Teil eines Namens oder einer E-Mail",
+        "looking": "Ältere Bewegungen werden durchsucht",
+        "notYet": "Noch keine Treffer in den neuesten Bewegungen.",
+        "keepLooking": "Weitersuchen",
+        "reportsIntro": "Gemeldete Bewegungen, die auf die Prüfung der Bestandsleitung warten.",
+        "openTransfer": "Umlagerung öffnen",
+        "openLots": "Chargen öffnen",
+        "elsewhere": {
+          "count": "Eine Zählung korrigieren Sie, indem Sie den Artikel neu zählen.",
+          "receipt": "Korrigieren Sie dies im Wareneingang.",
+          "transfer": "Eine versendete Umlagerung lässt sich nicht korrigieren. Ist sie noch unterwegs, zuerst empfangen oder mit Fehlmenge abschließen. Danach den Artikel hier zählen oder korrigieren, oder die Einheiten mit einer neuen Umlagerung zurücksenden.",
+          "transferShort": "Eine Fehlmenge aus einer Umlagerung lässt sich nicht zurücknehmen. Wenn die Einheiten auftauchen, zählen oder korrigieren Sie den Artikel hier.",
+          "takenBack": "Das wurde bei einer Übergabe zurückgenommen. Wenn der Bestand nicht stimmt, zählen oder korrigieren Sie den Artikel hier.",
+          "appointment": "Korrigieren Sie dies im Termin.",
+          "sale": "Korrigieren Sie dies mit einer Rückgabe auf dem Verkaufsbeleg.",
+          "lots": "Korrigieren Sie dies in den Chargen des Artikels.",
+          "correction": "Dies ist eine Korrektur. Für eine weitere Änderung den Artikel in der Bestandsübersicht anpassen oder zählen.",
+          "corrected": "Bereits vollständig korrigiert."
+        }
+      },
+      "products": {
+        "more": "Mehr",
+        "moreHint": "Kategorie, MwSt., Einheiten, Preisspanne, Varianten",
+        "variantsHint": "Alte Varianten archivieren, damit ihr Verlauf erhalten bleibt.",
+        "archiveBody": "Erscheint nicht mehr in neuen Bestellungen; offene Bestellungen können weiter angenommen werden.",
+        "archiveHeld": "Einige Einheiten sind für Kunden reserviert.",
+        "archiveElsewhere": "In einer anderen Filiale kann es noch Bestand oder offene Bestellungen geben, oder es ist zwischen Filialen unterwegs.",
+        "archiveDeliveryHeld": "Eine Lieferung davon wartet in einer Filiale auf eine Entscheidung.",
+        "archiveRequested": "Eine Bedarfsanforderung dafür ist noch ein Entwurf, wartet auf Freigabe oder ist noch nicht bestellt.",
+        "archiveUnissued": "Eine noch nicht ausgegebene Bestellung oder noch nicht gesendete Umlagerung enthält es.",
+        "archiveCounting": "Eine noch offene Inventur umfasst es.",
+        "archiveUnchecked": "Der Verlauf ist zu umfangreich, um ihn zu prüfen, daher fragen wir nach.",
+        "history": {
+          "stockUnit": "Bestandseinheit",
+          "purchasePack": "Einkaufsgebinde",
+          "rangedPrice": "Preisspanne",
+          "termsChanged": "Bedingungen geändert",
+          "barcode": "Barcode"
+        }
+      },
+      "transfers": {
+        "receive": "Annehmen",
+        "receiveAll": "Alle {units} annehmen",
+        "receiveSome": "{units} annehmen",
+        "receiveLeave": "{units} annehmen, {count} offen lassen",
+        "receiveClose": "{units} annehmen, {count} als Fehlmenge schließen",
+        "range": "Geben Sie eine ganze Menge zwischen 0 und {max} ein.",
+        "missing": "{count, plural, one {Was ist mit der # fehlenden Einheit passiert?} other {Was ist mit den # fehlenden Einheiten passiert?}}",
+        "staysOpen": "{count, plural, one {# Einheit bleibt offen. Die Lagerleitung kann sie schließen.} other {# Einheiten bleiben offen. Die Lagerleitung kann sie schließen.}}",
+        "pickCause": "Wählen Sie, was mit den fehlenden Einheiten passiert ist.",
+        "cause": {
+          "open": "Noch unterwegs",
+          "lost": "Verloren",
+          "damaged": "Beschädigt",
+          "sentShort": "Zu wenig gesendet"
+        },
+        "shortage": {
+          "lost": "Unterwegs verloren",
+          "damaged": "Unterwegs beschädigt",
+          "sentShort": "Zu wenig gesendet"
+        },
+        "confirmReceive": "{units, plural, one {# Einheit annehmen?} other {# Einheiten annehmen?}}",
+        "confirmShort": "{units} annehmen und {count} als Fehlmenge schließen?",
+        "closesNote": "Die fehlenden Einheiten werden als Verlust erfasst und der Transfer wird geschlossen.",
+        "received": "{units, plural, one {# Einheit angenommen} other {# Einheiten angenommen}}",
+        "receivedShort": "{units} angenommen, {count} als Fehlmenge geschlossen",
+        "createSend": "Erstellen und senden",
+        "saveDraft": "Entwurf speichern",
+        "buyerSends": "Der Einkauf sendet ihn. Bis dahin verlässt nichts das Lager.",
+        "confirmSend": "{units, plural, one {# Einheit an {branch} senden?} other {# Einheiten an {branch} senden?}}",
+        "sendUnits": "{units, plural, one {# Einheit senden} other {# Einheiten senden}}",
+        "sent": "{units, plural, one {# Einheit an {branch} gesendet} other {# Einheiten an {branch} gesendet}}",
+        "notSent": "Entwurf gespeichert, nicht gesendet. {reason}",
+        "route": "{origin} → {branch}",
+        "confirmSendBody": "{origin} → {branch} · {count, plural, one {# Artikel} other {# Artikel}} · {units, plural, one {# Einheit} other {# Einheiten}}. Der Bestand verlässt {origin} jetzt.",
+        "sendUnknown": "Der Versand konnte nicht bestätigt werden. Versuchen Sie es erneut: Er kann nicht doppelt gesendet werden.",
+        "archivedItem": "Dieser Artikel ist archiviert und wurde nicht hinzugefügt. Wählen Sie einen anderen."
+      },
+      "balances": {
+        "row": {
+          "count": "Zählen",
+          "writeOff": "Abschreiben",
+          "openLots": "Chargen öffnen",
+          "viewLots": "Chargen ansehen",
+          "movements": "{quantity} auf Lager. Letzte Bewegungen anzeigen",
+          "transfer": "Umlagern",
+          "setReorder": "Meldebestand festlegen",
+          "reorder": "Meldebestand · {quantity}",
+          "addBack": "Bestand zurückbuchen",
+          "receive": "Lieferung annehmen",
+          "request": "Mehr anfordern",
+          "activity": "Aktivität",
+          "order": "Bestellung anlegen",
+          "bins": "Lagerplätze"
+        },
+        "movements": {
+          "title": "Auf Lager · {quantity}",
+          "loading": "Letzte Bewegungen werden geladen",
+          "empty": "Noch keine Bewegungen.",
+          "all": "Alle Aktivitäten"
+        },
+        "reorder": {
+          "title": "Meldebestand",
+          "label": "Artikel gilt als knapp ab höchstens",
+          "hint": "Leer lassen, wenn es keinen Meldebestand geben soll.",
+          "set": "Meldebestand festlegen",
+          "save": "{quantity} speichern",
+          "clear": "Meldebestand entfernen",
+          "saving": "Wird gespeichert",
+          "cancel": "Abbrechen",
+          "failed": "Der Meldebestand konnte nicht gespeichert werden. Bitte erneut versuchen.",
+          "stale": "Jemand hat den Meldebestand geändert",
+          "staleNone": "Er ist jetzt leer.",
+          "staleNow": "Er beträgt jetzt {quantity}.",
+          "review": "Neuen Wert verwenden"
+        },
+        "count": {
+          "title": "Bestand zählen · {branch}",
+          "hint": "Gib ein, was im Regal liegt.",
+          "blind": "Blindzählung",
+          "post": "Zählung buchen",
+          "set": "{before} → {after} setzen",
+          "confirm": "{quantity} bestätigen",
+          "postMany": "{count} Zählungen buchen · {changed} abweichend",
+          "confirmMany": "{count} Zählungen bestätigen",
+          "progress": "{entered} von {total} gezählt · {changed} abweichend",
+          "lots": "Diese nach Charge zählen:",
+          "lotsLead": "Diese zählt eine Lagerleitung nach Charge:",
+          "checking": "Offene Zählungen werden geprüft…",
+          "inRound": "In der offenen Zählung „{scope}“: bitte dort zählen",
+          "openRound": "Zählung öffnen",
+          "unchecked": "Offene Zählungen ließen sich nicht prüfen, daher sind die Bestandszahlen ausgeblendet.",
+          "stale": "Der Bestand hat sich beim Zählen geändert. Übernimm oben den neuen Bestand und buche dann.",
+          "failed": "Die Zählung konnte nicht gebucht werden. Prüfe die Zahlen und versuche es erneut.",
+          "reason": "Warum weicht es ab?",
+          "reasonChips": "Schnellauswahl",
+          "reasonPlaceholder": "Auswählen oder eingeben",
+          "reasonNeeded": "Gib an, warum die Zählung abweicht.",
+          "postCounts": "{count, plural, one {# Zählung buchen} other {# Zählungen buchen}}",
+          "progressHidden": "{entered} von {total} gezählt",
+          "blank": "{count} nicht gezählt",
+          "blankFlagged": "{count} nicht gezählt, Markierung bleibt",
+          "differ": "{changed} abweichend",
+          "moreWaiting": "{count, plural, one {Nach diesem Artikel warten noch weitere.} other {Nach diesen # warten noch weitere Artikel.}}",
+          "checkFirst": "Erst die Abweichung prüfen, dann buchen.",
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen."
+        },
+        "adjust": {
+          "writeOffTitle": "Abschreiben · {branch}",
+          "addTitle": "Bestand zurückbuchen · {branch}",
+          "writeOff": "Abschreiben",
+          "add": "Zurückbuchen",
+          "writeOffUnits": "{quantity} abschreiben",
+          "addUnits": "{quantity} zurückbuchen",
+          "units": "Einheiten",
+          "unitsNeeded": "Gib die Anzahl der Einheiten ein.",
+          "exceeds": "Nur {quantity} auf Lager.",
+          "reason": "Grund",
+          "reasons": {
+            "damaged": "Beschädigt",
+            "expired": "Abgelaufen",
+            "lost": "Verloren",
+            "other": "Sonstiges",
+            "found": "Gefunden"
+          },
+          "reasonNeeded": "Wähle einen Grund.",
+          "note": "Notiz (optional)",
+          "noteRequired": "Was ist passiert?",
+          "noteNeeded": "Gib an, was passiert ist.",
+          "staleTitle": "Der Bestand hat sich gerade geändert",
+          "staleText": "Der Bestand ging von {before} auf {after}.",
+          "staleReview": "Neuen Bestand verwenden",
+          "staleFirst": "Der Bestand hat sich geändert. Übernimm zuerst oben den neuen Bestand.",
+          "lots": "Dieser Artikel wird nach Charge geführt. Ändere stattdessen die Charge:",
+          "failed": "Speichern nicht bestätigt. Bitte erneut versuchen.",
+          "unanswered": "Keine Antwort erhalten, vielleicht ist es schon gebucht. Erneut tippen: Es wird nicht doppelt gebucht.",
+          "inDoubt": "Der letzte Versuch blieb ohne Antwort, vielleicht wurde gebucht. Vor erneutem Buchen die letzten Bewegungen prüfen.",
+          "severalInDoubt": "Vielleicht wurde mehr als ein Versuch gespeichert. Vor einem neuen Versuch prüfen, was gespeichert ist."
+        },
+        "opening": {
+          "record": "Anfangsbestand erfassen",
+          "recordUnits": "{quantity} als Anfangsbestand erfassen",
+          "recordItems": "{count, plural, one {Anfangsbestand für # Artikel erfassen} other {Anfangsbestand für # Artikel erfassen}}",
+          "once": "Der Anfangsbestand wird nur einmal erfasst. Verwende stattdessen Zählen."
+        },
+        "view": {
+          "receiverOnly": "Das können hier nur Personen, die Ware annehmen.",
+          "leadOnly": "Abschreiben kann hier nur eine Lagerleitung.",
+          "expiredLead": "Abgelaufene Chargen kann hier nur eine Lagerleitung prüfen.",
+          "lotLead": "{item} wird nach Charge geführt. Das erledigt eine Lagerleitung Charge für Charge.",
+          "nothingToWriteOff": "Von {item} ist nichts auf Lager, das abgeschrieben werden kann.",
+          "wroteOff": "{quantity} abgeschrieben: {item} · {before} → {after}",
+          "addedBack": "{quantity} zurückgebucht: {item} · {before} → {after}",
+          "set": "{item}: {before} → {after} gesetzt",
+          "confirmed": "{item} mit {quantity} bestätigt",
+          "counted": "{count, plural, one {# Artikel gezählt} other {# Artikel gezählt}}",
+          "countAll": "{count, plural, one {# Artikel zählen} other {Alle # zählen}}",
+          "countThese": "{count, plural, one {Diesen Artikel zählen} other {Diese # zählen}}",
+          "whoCounts": "Diese Zählungen buchen Personen, die Ware annehmen",
+          "whoCountsLead": "Du kannst für diese Artikel stattdessen eine Bestandszählung starten.",
+          "whoCountsAsk": "Bitte jemanden mit Annahmerolle in dieser Filiale, sie zu zählen.",
+          "openCounts": "Zählungen öffnen",
+          "lotsLead": "Chargengeführte Artikel zählt eine Lagerleitung",
+          "lotsLeadHint": "Hier siehst du die Chargen der Artikel:",
+          "viewLots": "Chargen ansehen",
+          "requestAll": "{count, plural, one {# Artikel anfordern} other {Alle # anfordern}}",
+          "requestThese": "{count, plural, one {Diesen Artikel anfordern} other {Diese # anfordern}}",
+          "requestMore": "{count, plural, one {Angefordert wird der # bisher geladene Artikel. Weitere können knapp sein.} other {Angefordert werden die # bisher geladenen Artikel. Weitere können knapp sein.}}",
+          "covered": "{count, plural, one {# Artikel bleibt weg: Offene Bestellungen decken ihn bereits.} other {# Artikel bleiben weg: Offene Bestellungen decken sie bereits.}}",
+          "requested": "Anforderung gespeichert",
+          "openRequest": "Anforderung öffnen",
+          "looking": "Suche läuft noch…",
+          "keepLooking": "Weitersuchen",
+          "noneYet": "Unter den bisher geprüften Artikeln ist nichts knapp.",
+          "reorderSet": "Meldebestand für {item} auf {quantity} gesetzt",
+          "reorderCleared": "Meldebestand für {item} entfernt",
+          "requestNext": "{count} weitere anfordern",
+          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
+        }
+      },
+      "scan": {
+        "button": "Barcode scannen",
+        "camera": {
+          "title": "Barcode scannen",
+          "description": "Halten Sie den Barcode in den Rahmen.",
+          "view": "Kamerabild",
+          "starting": "Kamera wird gestartet…",
+          "scanning": "Barcode wird gesucht…",
+          "cancel": "Abbrechen",
+          "tryAgain": "Erneut versuchen",
+          "denied": "Der Kamerazugriff wurde verweigert. Erlauben Sie ihn in den Browsereinstellungen oder tippen Sie den Code ein.",
+          "noCamera": "Keine Kamera gefunden. Tippen Sie den Code ein.",
+          "insecure": "Die Kamera funktioniert nur auf einer sicheren Seite (https).",
+          "inUse": "Eine andere App verwendet die Kamera.",
+          "failed": "Die Kamera ist nicht gestartet. Tippen Sie den Code ein."
+        },
+        "add": {
+          "title": "Diesen Barcode einem Artikel zuordnen",
+          "pick": "Wählen Sie den Artikel mit dem Barcode {code}.",
+          "loading": "Wird geladen…",
+          "failed": "Der Barcode wurde nicht gespeichert. Versuchen Sie es erneut.",
+          "has": "{item} hat jetzt den Barcode {code}.",
+          "duplicate": "Dieser Barcode gehört bereits zu {item}.",
+          "cancel": "Abbrechen",
+          "replace": "{before} durch {after} ersetzen",
+          "confirm": "{code} hinzufügen"
+        },
+        "noMatch": "Kein Artikel hat den Code {code}.",
+        "addAction": "Diesen Barcode einem Artikel zuordnen",
+        "pickOne": "{count, plural, one {# Artikel verwendet} other {# Artikel verwenden}} diesen Code. Wählen Sie einen.",
+        "notOnOrder": "{item} steht nicht auf dieser Bestellung.",
+        "chooseOrder": "{item} steht auf mehreren offenen Bestellungen. Wählen Sie zuerst die Bestellung.",
+        "noOpenOrder": "{item} steht auf keiner offenen Bestellung.",
+        "full": "Diese Lieferung hat keinen Platz für eine weitere Position.",
+        "closeFirst": "Schließen Sie vor dem Scannen dieses Fenster.",
+        "findLabel": "Barcode oder SKU scannen oder eingeben",
+        "findPlaceholder": "Barcode oder SKU",
+        "lookupFailed": "Der Code konnte nicht gesucht werden. Versuchen Sie es erneut.",
+        "label": "Barcode",
+        "hint": "Eintippen oder von der Packung scannen.",
+        "checkDigit": "Die letzte Ziffer passt nicht zu diesem Barcode. Prüfen Sie die Nummer. Speichern ist trotzdem möglich.",
+        "looksLikeBarcode": "Das sieht nach einem Barcode aus.",
+        "found": "{item} gefunden.",
+        "doubt": "Kein Artikel hat diesen Code. Prüfen Sie {box}: Dort steht jetzt {number}.",
+        "putBack": "{number} wiederherstellen",
+        "clearBox": "Leeren",
+        "intoText": "In „{field}“ gescannt.",
+        "findInstead": "Stattdessen Artikel suchen",
+        "takeOut": "Entfernen"
+      },
+      "search": {
+        "heading": "Lager",
+        "onHand": "{count} auf Lager",
+        "onOrder": "{count} bestellt",
+        "failed": "Die Lagersuche wurde nicht geladen."
+      },
+      "recount": {
+        "loading": "Zählung wird geladen…",
+        "failed": "Die Zählung wurde nicht geladen. Bitte erneut versuchen."
+      },
+      "sheet": {
+        "loading": "Wird geöffnet…",
+        "failedTitle": "Konnte nicht geöffnet werden",
+        "failed": "Die Verbindung ist möglicherweise unterbrochen. Prüfen Sie sie und versuchen Sie es erneut.",
+        "retry": "Erneut versuchen",
+        "reload": "Seite neu laden"
       }
     },
     "calendar": {
@@ -1858,6 +2674,622 @@
       "chooseAmount": "Zuerst einen Betrag wählen",
       "voidPlain": "{amount} stornieren",
       "refundPlain": "Halten zum Erstatten"
+    },
+    "assistant": {
+      "page": {
+        "ownersOnlyTitle": "KI fragen ist für Inhaber",
+        "ownersOnlyBody": "Bitten Sie einen Inhaber, diese Aufgaben auszuführen.",
+        "subtitle": "Jede Änderung erscheint zuerst als Karte, und Sie können sie rückgängig machen.",
+        "ownerOnly": "Nur Inhaber",
+        "tasks": "Aufgaben",
+        "panes": "Bereiche von „KI fragen“",
+        "pane": {
+          "cards": "Karten",
+          "recent": "Letzte Änderungen",
+          "chat": "Chat"
+        },
+        "cardsLabel": "Änderungskarten",
+        "loading": "Wird geladen…",
+        "fromMenu": "Aus dem Aufgabenmenü (ohne KI)",
+        "empty": {
+          "title": "Was soll erledigt werden?",
+          "body": "Für seltene Aufgaben ohne eigene Seite. Wählen Sie eine unter „Aufgaben“: Eine Karte zeigt genau, was sich ändert, und nichts läuft, bevor Sie bestätigen.",
+          "cta": "Aufgaben öffnen"
+        },
+        "dismiss": "Schließen"
+      },
+      "tasks": {
+        "title": "Aufgaben",
+        "subtitle": "Seltene Aufgaben für Ihre Rolle. Die Auswahl erzeugt dieselbe Karte, ohne KI.",
+        "loading": "Aufgaben werden geladen…",
+        "none": "Für Ihre Rolle sind keine Aufgaben verfügbar.",
+        "back": "Zurück",
+        "prepare": "Karte erstellen",
+        "editing": "Bearbeiten · {title}",
+        "tagCan": "Eingeschränkt rückgängig",
+        "tagOwner": "Inhaber"
+      },
+      "taskInfo": {
+        "unknown": {
+          "title": "Aufgabe",
+          "description": "Eine Aufgabe, die diese Seite noch nicht kennt.",
+          "domain": "KI fragen"
+        },
+        "resume_waiting_email": {
+          "title": "Wartende E-Mails fortsetzen",
+          "description": "Nach der Wartung wartende eingehende E-Mails neu starten.",
+          "domain": "Posteingang"
+        },
+        "create_coupon": {
+          "title": "Gutschein erstellen",
+          "description": "Ein Code, den Gäste bei der Buchung eingeben, mit %- oder ฿-Rabatt. Er ist aktiv, sobald du bestätigst.",
+          "domain": "Werbung"
+        },
+        "change_coupon": {
+          "title": "Gutschein ändern",
+          "description": "Einen Gutschein pausieren, fortsetzen, verlängern oder heute beenden.",
+          "domain": "Werbung"
+        },
+        "record_ad_spend": {
+          "title": "Werbeausgaben erfassen",
+          "description": "Was die Anzeigen einer Kampagne gekostet haben, damit ihre Ergebnisse die Kosten pro Buchung zeigen.",
+          "domain": "Werbung"
+        },
+        "make_tracking_link": {
+          "title": "Tracking-Link erstellen",
+          "description": "Ein Kurzlink für eine Kampagne, der die Buchungsseite, eine Villa oder das Spa-Menü öffnet.",
+          "domain": "Werbung"
+        },
+        "clear_duplicate_sku": {
+          "title": "Doppelte SKU entfernen",
+          "description": "Wenn Varianten dieselbe SKU haben, bleibt sie bei einer und wird bei den anderen entfernt.",
+          "domain": "Bestand"
+        },
+        "change_cost_method": {
+          "title": "Bestandsbewertungsmethode ändern",
+          "description": "Nach Genehmigung durch das Finanzamt (Revenue Department) ab dem 1. eines kommenden Monats auf FIFO oder gewichteten Durchschnitt umstellen.",
+          "domain": "Lager"
+        },
+        "request_stock": {
+          "title": "Ware anfordern",
+          "description": "Ein Artikel, zur Freigabe gesendet. Es wird nichts bestellt.",
+          "domain": "Lager"
+        },
+        "set_reorder_point": {
+          "title": "Meldebestand festlegen",
+          "description": "Ab diesem Wert abwärts gilt der Artikel als knapp.",
+          "domain": "Lager"
+        },
+        "draft_transfer": {
+          "title": "Umlagerung entwerfen",
+          "description": "Nur ein Entwurf. Der Bestand bewegt sich erst beim Versenden.",
+          "domain": "Lager"
+        },
+        "teach_answer": {
+          "title": "Antwort beibringen",
+          "description": "Eine Tatsache speichern, damit der Gästechat antworten kann.",
+          "domain": "Gästechat"
+        },
+        "block_villa_dates": {
+          "title": "Villa-Termine sperren",
+          "description": "Eine Villa für bestimmte Nächte nicht buchbar machen.",
+          "domain": "Villen"
+        },
+        "record_time_off": {
+          "title": "Abwesenheit eintragen",
+          "description": "Urlaub oder ein paar Stunden weg, damit dann nicht gebucht wird.",
+          "domain": "Personal"
+        }
+      },
+      "forms": {
+        "resumeEmail": {
+          "intro": "Das startet eingehende E-Mails neu, die nach der Wartung warten. Die nächste Karte zeigt, wie viele warten, und läuft nur, wenn der E-Mail-Eingang an und die Wartung aus ist."
+        },
+        "marketing": {
+          "optional": "{label} (freiwillig)",
+          "loading": "Wird geladen…",
+          "chooseCampaign": "Kampagne wählen",
+          "noCampaign": "Keine Kampagne",
+          "noCampaigns": "Noch keine Kampagnen. Lege zuerst eine auf der Seite Kampagnen an."
+        },
+        "createCoupon": {
+          "codeHint": "3 bis 32 Buchstaben, Ziffern oder Bindestriche. Gäste geben ihn bei der Buchung ein.",
+          "unit": "Rabatt in Prozent oder Baht",
+          "readsAsBaht": "Über 100 mit % gilt als {amount}, wie im Gutschein-Editor.",
+          "lastDayHint": "Leer lassen für kein Ende."
+        },
+        "changeCoupon": {
+          "search": "Gutschein suchen",
+          "searchPlaceholder": "Code oder Kampagne, z. B. SONGKRAN",
+          "none": "Kein Gutschein passt.",
+          "action": "{code} ändern",
+          "pause": "Pausieren",
+          "resume": "Fortsetzen",
+          "extend": "Um {days} Tage verlängern",
+          "endToday": "Heute beenden",
+          "stayEnded": "Der Aufenthaltszeitraum ist vorbei, daher ist Verlängern aus.",
+          "noActions": "Hier gibt es an diesem Gutschein nichts zu ändern. Öffne ihn auf der Seite Gutscheine.",
+          "summary": "{value} · letzter Buchungstag {date}"
+        },
+        "adSpend": {
+          "amount": "Betrag (฿)",
+          "dates": "Zeitraum",
+          "ranges": {
+            "yesterday": "Gestern",
+            "last7": "Letzte 7 Tage",
+            "lastWeek": "Letzte Woche",
+            "thisMonth": "Dieser Monat",
+            "custom": "Eigene Daten"
+          },
+          "notePlaceholder": "z. B. Meta-Anzeigen"
+        },
+        "trackingLink": {
+          "namePlaceholder": "z. B. Instagram-Bio · Songkran",
+          "shortLink": "Kurzlink: {value} (die Karte zeigt den endgültigen)",
+          "shortLinkLater": "Der Kurzlink wird aus dem Namen gebildet.",
+          "chooseVilla": "Villa wählen",
+          "villaDraft": "{name} (nicht auf der Website)",
+          "villaHidden": "Diese Villa ist noch nicht auf der Website, daher wird der Link als Entwurf gespeichert.",
+          "noCoupon": "Kein Gutschein"
+        },
+        "duplicateSku": {
+          "searchLabel": "SKU oder Produktname",
+          "searchPlaceholder": "z. B. ROB-019",
+          "searchHint": "Zeigt die Varianten, die sich eine SKU teilen.",
+          "searching": "Suche läuft…",
+          "none": "Keine doppelte SKU gefunden.",
+          "pickKeep": "Welche Variante behält die SKU?",
+          "shared": "{count} Varianten haben {code}",
+          "sharedMany": "Mehr als {count} Varianten haben {code}",
+          "keeps": "Behält die SKU",
+          "clears": "Wird entfernt",
+          "archived": "Archiviert",
+          "archivedCannotKeep": "Eine archivierte Variante kann die SKU nicht behalten.",
+          "more": "Weitere Varianten haben diese SKU. Eine Karte entfernt sie bei höchstens {max}; erstelle für den Rest eine weitere Karte."
+        },
+        "costMethod": {
+          "intro": "Nur verwenden, wenn das Revenue Department die Änderung genehmigt hat. Ab dem Startdatum wird jeder Artikel im Bestand nach der neuen Methode bewertet. Bis dahin lässt es sich rückgängig machen; danach bleibt es.",
+          "method": "Neue Methode",
+          "start": "Beginnt am",
+          "startHint": "Der 1. eines Monats, der noch nicht begonnen hat (Resortzeit).",
+          "approvalRef": "Genehmigungsnummer",
+          "approvalRefHint": "Wie auf der Genehmigung des Revenue Department angegeben. Zur Bestätigung tippen Sie sie erneut ein.",
+          "reason": "Grund",
+          "reasonPlaceholder": "z. B. Umstellung auf gewichteten Durchschnitt genehmigt",
+          "choose": "Auswählen…"
+        },
+        "stock": {
+          "chooseBranch": "Standort wählen",
+          "needs": {
+            "requester": "Dafür braucht es die Rolle Lageranforderung an diesem Standort.",
+            "lead": "Dafür braucht es die Rolle Lagerleitung an diesem Standort."
+          },
+          "searchPlaceholder": "Name oder SKU",
+          "pick": "Artikel wählen",
+          "none": "Kein passender Artikel.",
+          "change": "Ändern",
+          "onHand": "{count} auf Lager"
+        },
+        "teachAnswer": {
+          "intro": "Der Gästechat antwortet sofort damit. Schreiben Sie nur, was stimmt.",
+          "titlePlaceholder": "z. B. Poolheizung",
+          "termsHint": "Englische Wörter, mit denen ein Gast fragen würde.",
+          "noQuestion": "Keine Frage"
+        },
+        "blockDates": {
+          "chooseVilla": "Villa wählen",
+          "lastHint": "Am Folgetag ist die Anreise möglich. Bei einer Nacht dasselbe Datum.",
+          "reasonPlaceholder": "z. B. Eigennutzung"
+        },
+        "timeOff": {
+          "chooseStaff": "Person wählen",
+          "startTime": "Beginn",
+          "endTime": "Ende",
+          "timesHint": "Für ganze Tage beide Zeiten leer lassen.",
+          "reasonPlaceholder": "z. B. Jahresurlaub"
+        }
+      },
+      "ops": {
+        "create": "Anlegen",
+        "update": "Ändern",
+        "delete": "Löschen",
+        "run": "Ausführen"
+      },
+      "rows": {
+        "unknown": "Einzelheit",
+        "inboundEmail": "E-Mail-Eingang",
+        "waitingEmails": "Wartende E-Mails",
+        "maintenance": "Wartung",
+        "resumedEmails": "Fortgesetzte E-Mails",
+        "couponCode": "Gutscheincode",
+        "discount": "Rabatt",
+        "appliesTo": "Gilt für",
+        "couponEnds": "Letzter Buchungstag",
+        "campaign": "Kampagne",
+        "couponStatus": "Gutscheinstatus",
+        "couponUsed": "Buchungen damit",
+        "adSpend": "Werbeausgaben",
+        "spendFrom": "Von",
+        "spendTo": "Bis",
+        "spendNote": "Notiz",
+        "spendEntry": "Ausgabeneintrag",
+        "linkName": "Linkname",
+        "shortLink": "Kurzlink",
+        "linkOpens": "Öffnet",
+        "villaPage": "Welche Villa",
+        "linkCoupon": "Vorgeschlagener Gutschein",
+        "linkStatus": "Linkstatus",
+        "whyDraft": "Warum ein Entwurf",
+        "campaignStatus": "Kampagnenstatus",
+        "reason": "Grund",
+        "skuKeptBy": "Behält die SKU",
+        "variant": "Variante",
+        "sku": "SKU-Code",
+        "skusCleared": "Entfernte SKUs",
+        "skusRestored": "Wiederhergestellte SKUs",
+        "costMethod": "Bewertungsmethode",
+        "startsOn": "Beginnt am",
+        "approvalRef": "Genehmigungsnummer",
+        "costChange": "Methodenänderung",
+        "cancelsChangeTo": "Zurückgenommene Umstellung auf",
+        "plannedStart": "Sollte beginnen am",
+        "staysOn": "Bleibt bei",
+        "stockBranch": "Standort",
+        "stockItem": "Artikel",
+        "requestedUnits": "Menge",
+        "needBy": "Benötigt bis",
+        "requestNote": "Notiz",
+        "requestGoes": "Geht an",
+        "stockRequest": "Anforderung",
+        "requestState": "Status der Anforderung",
+        "reorderPoint": "Meldebestand",
+        "transferFrom": "Von Standort",
+        "transferTo": "An Standort",
+        "transferUnits": "Menge",
+        "transferState": "Status der Umlagerung",
+        "transferDraft": "Umlagerung",
+        "factTitle": "Titel",
+        "factAnswer": "Antwort",
+        "factSearchTerms": "Englische Suchwörter",
+        "villaScope": "Unterkunft",
+        "resolvesQuestion": "Beantwortet die Frage",
+        "factStatus": "Status der Tatsache",
+        "questionState": "Frage",
+        "blockVilla": "Unterkunft",
+        "firstNight": "Erste gesperrte Nacht",
+        "lastNight": "Letzte gesperrte Nacht",
+        "openAgain": "Wieder Anreise möglich",
+        "nightsBlocked": "Nächte",
+        "blockState": "Terminsperre",
+        "staffMember": "Mitarbeitende Person",
+        "firstDay": "Erster freier Tag",
+        "lastDay": "Letzter freier Tag",
+        "hours": "Uhrzeit",
+        "appointmentsInWay": "Termine im Weg",
+        "timeOffState": "Abwesenheit"
+      },
+      "values": {
+        "none": "keine",
+        "method": {
+          "fifo": "FIFO",
+          "average": "Gewichteter Durchschnitt"
+        },
+        "state": {
+          "on": "An",
+          "off": "Aus"
+        },
+        "stateBy": {
+          "maintenance": {
+            "on": "Läuft",
+            "off": "Läuft nicht"
+          },
+          "costChange": {
+            "on": "Wartet auf Beginn",
+            "off": "Storniert"
+          }
+        },
+        "choice": {
+          "stays": "Villa-Aufenthalte",
+          "spa": "Spa-Anwendungen",
+          "both": "Aufenthalte und Spa",
+          "noEnd": "Kein Ende",
+          "none": "Keiner",
+          "draft": "Entwurf",
+          "active": "Aktiv",
+          "paused": "Pausiert",
+          "archived": "Archiviert",
+          "recorded": "Erfasst",
+          "deleted": "Gelöscht",
+          "bookingPage": "Buchungsseite",
+          "villaPage": "Eine Villenseite",
+          "spaMenu": "Spa-Menü",
+          "noPublishRight": "Dein Marketing-Zugang speichert nur Entwürfe",
+          "villaHidden": "Die Villa ist noch nicht auf der Website",
+          "ended": "Beendet",
+          "noOtherApprover": "Noch keine andere Freigabeperson",
+          "forApproval": "Eine Freigabeperson für das Lager",
+          "awaitingApproval": "Wartet auf Freigabe",
+          "draftNotSent": "Entwurf, nicht versendet",
+          "cancelled": "Storniert",
+          "allVillas": "Alle Villen",
+          "approved": "Wird für Gäste verwendet",
+          "answered": "Beantwortet",
+          "reopened": "Wieder offen",
+          "blocked": "Gesperrt",
+          "removed": "Entfernt",
+          "allDay": "Ganztägig"
+        }
+      },
+      "badges": {
+        "high": "Große Auswirkung",
+        "expires": "Läuft in {minutes} Min. ab",
+        "working": "Läuft…",
+        "done": "Erledigt",
+        "undone": "Rückgängig gemacht",
+        "putBack": "Wiederhergestellt",
+        "redone": "Wiederholt",
+        "cancelled": "Abgebrochen",
+        "expired": "Abgelaufen",
+        "replaced": "Ersetzt",
+        "changed": "Geändert",
+        "failed": "Fehlgeschlagen"
+      },
+      "card": {
+        "rows": {
+          "from": "Von",
+          "to": "Zu",
+          "copy": "{value} kopieren",
+          "copied": "Link kopiert",
+          "copyFailed": "Kopieren fehlgeschlagen. Markiere den Link und kopiere ihn von Hand."
+        },
+        "runsAsYou": "Läuft als Sie (Inhaber)",
+        "runsAsOther": "Läuft als {name} (Inhaber)",
+        "titles": {
+          "undo": "Rückgängig · {title}",
+          "undoDone": "Rückgängig gemacht · {title}",
+          "redo": "Wiederholen · {title}",
+          "redoDone": "Wiederholt · {title}"
+        },
+        "typedLabel": "Zur Bestätigung eingeben: {field}",
+        "typedMatches": "Stimmt überein. Bestätigen ist aktiv.",
+        "cancelReasonLabel": "Grund (optional)",
+        "cancelReasonPlaceholder": "z. B. falsche Variante",
+        "actions": {
+          "edit": "Bearbeiten",
+          "cancel": "Abbrechen",
+          "confirm": "Bestätigen",
+          "confirmUndo": "Rückgängig bestätigen",
+          "confirmRedo": "Wiederholen bestätigen",
+          "keepCard": "Karte behalten",
+          "confirmCancel": "Abbruch bestätigen",
+          "undo": "Rückgängig",
+          "askAgain": "Neu anfragen",
+          "redo": "Wiederholen"
+        },
+        "someoneElse": "ein anderer Inhaber",
+        "waitingFor": "Wartet auf die Bestätigung von {name}",
+        "running": "Es läuft auch weiter, wenn diese Seite geschlossen wird."
+      },
+      "receipt": {
+        "confirmed": "Bestätigt {time} von {by}",
+        "cancelled": "Abgebrochen {time} von {by}",
+        "you": "Ihnen"
+      },
+      "banners": {
+        "stale": "Das hat sich nach dem Erstellen der Karte geändert. Es wurde nichts ausgeführt.",
+        "expired": "Diese Karte ist um {time} abgelaufen. Es wurde nichts ausgeführt.",
+        "replaced": "Durch eine neuere Karte ersetzt. Es wurde nichts ausgeführt.",
+        "cancelReason": "Grund: {reason}",
+        "failed": "Etwas ist schiefgegangen. Es wurde nichts ausgeführt.",
+        "failedPartial": "Das wurde vor dem Abschluss gestoppt. Ein Teil wurde möglicherweise ausgeführt."
+      },
+      "undoLine": {
+        "nothingRun": "Es wurde nichts ausgeführt",
+        "undone": "Rückgängig gemacht. Nichts weiter zu tun.",
+        "undoRecorded": "Das Rückgängigmachen wird ebenfalls erfasst und lässt sich rückgängig machen",
+        "reverse": "Lässt sich rückgängig machen",
+        "reverseDone": "Rückgängig geht, solange niemand sonst dies geändert hat",
+        "untilFirst": "Rückgängig bis {date} · Nach dem Start nicht mehr möglich",
+        "until": "Rückgängig bis {date}",
+        "checkRecent": "Vor einem neuen Versuch bitte „Letzte Änderungen“ ansehen.",
+        "afterRun": "Rückgängig ist möglich, sobald es fertig ist",
+        "redo": "Stellt die Änderung wieder her, solange sich seitdem nichts geändert hat",
+        "redoRecorded": "Das Wiederholen wird ebenfalls erfasst und lässt sich rückgängig machen",
+        "putBackByRedo": "Rückgängig gemacht, dann durch Wiederholen wiederhergestellt",
+        "putBackByUndo": "Rückgängig gemacht, dann durch Rückgängigmachen wiederhergestellt",
+        "byTask": {
+          "create_coupon": "Rückgängig archiviert ihn (der Code bleibt vergeben) oder pausiert ihn, wenn er schon genutzt wurde",
+          "change_coupon": "Rückgängig stellt ihn wieder her, solange ihn niemand seitdem geändert hat",
+          "record_ad_spend": "Rückgängig löscht diesen Ausgabeneintrag",
+          "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet",
+          "request_stock": "Rücknahme möglich, solange sie wartet",
+          "set_reorder_point": "Rücknahme möglich, solange niemand sie geändert hat",
+          "draft_transfer": "Rücknahme storniert den unveränderten Entwurf"
+        }
+      },
+      "irreversible": {
+        "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
+      },
+      "reasons": {
+        "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
+        "not_authorized": "Das können nur Inhaber.",
+        "inbound_off": "Der E-Mail-Eingang ist ausgeschaltet.",
+        "maintenance_on": "Die Wartung ist an. Versuchen Sie es erneut, wenn sie beendet ist.",
+        "changed_since": "Das hat sich nach der Änderung geändert. Bitte von Hand prüfen, bevor es erneut versucht wird.",
+        "window_passed": "Die 30 Tage zum Rückgängigmachen sind vorbei.",
+        "already_undone": "Das wurde schon rückgängig gemacht.",
+        "rate_limited": "Gerade zu viele Karten. Warten Sie kurz und versuchen Sie es erneut.",
+        "not_asker": "Nur die Person, die diese Änderung angefragt hat, kann sie bestätigen.",
+        "typed_mismatch": "Das stimmt nicht überein. Bitte genau so eingeben, wie es auf der Karte steht.",
+        "not_pending": "Über diese Karte wurde schon entschieden, daher lässt sie sich nicht mehr bearbeiten.",
+        "invalid_args": "Diese Angaben sind ungültig. Bitte prüfen und erneut versuchen.",
+        "stalled": "Es kommt nicht mehr voran.",
+        "progress_lost": "Der Fortschrittsstand ging verloren.",
+        "digest_mismatch": "Die Karte stimmt nicht mehr mit der Vorbereitung überein.",
+        "not_found": "Diese Änderung wurde nicht gefunden.",
+        "irreversible": "Diese Änderung lässt sich nicht rückgängig machen.",
+        "not_allowed": "Nur wer diese Änderung vorgenommen hat, oder ein Inhaber kann sie rückgängig machen.",
+        "not_done": "Diese Änderung wurde nicht ausgeführt, daher gibt es nichts rückgängig zu machen.",
+        "unknown_task": "Diese Aufgabe ist nicht verfügbar.",
+        "not_offered_to_ai": "Die KI kann diese Aufgabe nicht vorbereiten.",
+        "invalid_reason": "Der Grund darf höchstens 500 Zeichen lang sein.",
+        "not_authenticated": "Die Sitzung ist abgelaufen. Bitte erneut anmelden.",
+        "coupon_code_taken": "Dieser Gutscheincode ist vergeben. Wähle einen anderen Code.",
+        "invalid_coupon_code": "Verwende für den Code 3 bis 32 Buchstaben, Ziffern oder Bindestriche.",
+        "invalid_coupon_benefit": "Gib einen Rabatt ein: einen Prozentsatz von 1 bis 100 oder einen Betrag in Baht.",
+        "coupon_end_past": "Wähle einen letzten Buchungstag ab heute.",
+        "invalid_coupon_targets": "Wähle, wofür der Gutschein gilt.",
+        "invalid_date_range": "Prüfe die Daten: Das Ende muss am oder nach dem Beginn liegen.",
+        "campaign_not_found": "Diese Kampagne gibt es nicht mehr. Wähle eine andere Kampagne.",
+        "coupon_not_found": "Diesen Gutschein gibt es nicht mehr. Wähle einen anderen Gutschein.",
+        "link_not_found": "Diesen Link gibt es nicht mehr.",
+        "coupon_archived": "Archivierte Gutscheine lassen sich nicht ändern. Erstelle stattdessen einen neuen Gutschein.",
+        "coupon_not_live": "Dieser Gutschein ist nicht aktiv, es gibt also nichts zu pausieren.",
+        "coupon_not_paused": "Dieser Gutschein ist nicht pausiert, es gibt also nichts fortzusetzen.",
+        "coupon_changed": "Jemand hat diesen Gutschein gerade geändert. Prüfe ihn und versuche es erneut.",
+        "coupon_no_end": "Dieser Gutschein hat keinen letzten Buchungstag zum Verlängern.",
+        "coupon_stay_ended": "Sein Aufenthaltszeitraum ist vorbei, weitere Buchungstage würden nichts verkaufen. Erstelle stattdessen einen neuen Gutschein.",
+        "coupon_not_started": "Dieser Gutschein hat noch nicht begonnen und kann daher nicht heute enden.",
+        "coupon_already_ended": "Dieser Gutschein ist bereits abgelaufen.",
+        "invalid_spend": "Prüfe Betrag und Daten: ein positiver Betrag, vom ersten bis zum letzten Tag.",
+        "link_opened": "Jemand hat diesen Link schon geöffnet, er bleibt also aktiv. Pausiere oder archiviere ihn stattdessen.",
+        "link_stays_live": "Dieser Link kann nicht zum Entwurf zurück. Pausiere oder archiviere ihn stattdessen.",
+        "slug_taken": "Alle Kurzlinks aus diesem Namen sind vergeben. Verwende einen anderen Namen.",
+        "villa_not_public": "Diese Villa ist noch nicht auf der Website, ihr Link kann daher nur ein Entwurf sein.",
+        "property_not_found": "Diese Villa wurde nicht gefunden. Wähle eine Villa aus der Liste.",
+        "invalid_transition": "Diese Änderung ist im aktuellen Status nicht möglich.",
+        "stale_link": "Jemand hat diesen Link gerade geändert. Prüfe ihn und versuche es erneut.",
+        "window_closed": "Die Zeit zum Rückgängigmachen ist abgelaufen.",
+        "campaign_archived": "Diese Kampagne ist archiviert. Wähle eine Kampagne, die nicht archiviert ist.",
+        "link_archived": "Archivierte Links lassen sich nicht ändern. Erstelle stattdessen einen neuen Link.",
+        "sku_conflict_changed": "Diese Varianten teilen sich die SKU nicht mehr. Suche sie erneut.",
+        "sku_taken": "Eine andere Variante hat diese SKU jetzt, daher kann sie nicht wiederhergestellt werden. Ändere eine davon von Hand.",
+        "sku_keeper_archived": "Die Variante, die die SKU behält, ist archiviert. Wähle eine aktive Variante, die sie behält.",
+        "sku_too_many_holders": "Zu viele Varianten teilen diese SKU, um sie sicher zu prüfen. Ändere sie im Bildschirm Produkte.",
+        "PRODUCT_SEARCH_NOT_READY": "Die Produktsuche wird noch vorbereitet. Versuche es später erneut.",
+        "valuation_not_started": "Die Bestandsbewertung hat noch nicht begonnen, daher gibt es noch keine Methode zu ändern.",
+        "cost_start_passed": "Dieser Monat hat bereits begonnen. Wählen Sie einen späteren Monat.",
+        "cost_start_not_month_start": "Eine neue Bewertungsmethode beginnt am 1. eines Monats.",
+        "cost_change_pending": "Eine Methodenänderung wartet bereits auf ihren Beginn. Machen Sie sie zuerst rückgängig oder warten Sie, bis sie beginnt.",
+        "same_cost_method": "Das Unternehmen verwendet diese Methode ab diesem Monat bereits.",
+        "cost_change_started": "Diese Änderung hat bereits begonnen und lässt sich nicht mehr rückgängig machen.",
+        "typed_not_given": "Schreiben Sie den Wert zuerst selbst in den Chat. Die KI verwendet nur Werte, die Sie angegeben haben.",
+        "cost_start_too_far": "Eine neue Methode kann höchstens 12 Monate im Voraus beginnen. Wählen Sie einen Monat innerhalb der nächsten 12.",
+        "undo_chain_too_long": "Diese Änderung wurde zu oft rückgängig gemacht und wiederhergestellt. Nehmen Sie sie stattdessen von Hand vor.",
+        "reorder_point_unchanged": "Der Meldebestand hat bereits diesen Wert.",
+        "STOCK_FORBIDDEN": "Dir fehlt die nötige Lagerrolle an diesem Standort.",
+        "STOCK_NOT_REQUESTER": "Nur wer die Anfrage gestellt hat, kann sie zurücknehmen.",
+        "ITEM_NOT_AVAILABLE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "ITEM_INACTIVE": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "ITEM_NOT_FOUND": "Dieser Artikel ist nicht mehr aktiv. Bitte einen anderen wählen.",
+        "STALE_REORDER_POINT": "Der Meldebestand wurde gerade geändert. Bitte prüfen und erneut versuchen.",
+        "INVALID_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
+        "INVALID_STOCK_QUANTITY": "Bitte eine gültige ganze Menge eingeben.",
+        "DATE_IN_PAST": "Bitte ein Datum ab heute wählen.",
+        "INVALID_TRANSFER_BRANCHES": "Bitte zwei verschiedene aktive Standorte wählen.",
+        "INVALID_TRANSFER_ITEM": "Dieser Artikel kann nicht umgelagert werden. Bitte einen anderen wählen.",
+        "duplicate_fact": "Eine Tatsache mit diesem Titel gibt es für diesen Bereich schon. Ändern Sie sie bei den Geschäftsinfos.",
+        "too_many_facts": "Zu viele Einträge, um Dubletten zu prüfen. Fügen Sie ihn bei den Geschäftsinfos hinzu.",
+        "villa_inactive": "Wählen Sie eine aktive Villa.",
+        "question_closed": "Diese Frage wurde schon beantwortet oder ignoriert.",
+        "question_other_villa": "Die Frage betrifft eine andere Villa. Speichern Sie für diese oder für alle Villen.",
+        "dates_have_stay": "Diese Nächte überschneiden sich mit einer Buchung.",
+        "dates_have_block": "Diese Nächte überschneiden sich mit einer anderen Sperre.",
+        "dates_have_import": "Diese Nächte sind in einem verbundenen Kalender belegt.",
+        "dates_unchecked": "Zu viele Sperren zum Prüfen. Nutzen Sie den Kalender.",
+        "range_too_long": "Das ist mehr als ein Jahr. Prüfen Sie die Daten oder wählen Sie einen kürzeren Zeitraum.",
+        "staff_has_appointments": "Erst die Termine in dieser Zeit verschieben oder absagen."
+      },
+      "errors": {
+        "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
+      },
+      "recent": {
+        "title": "Letzte Änderungen",
+        "subtitle": "Letzte 30 Tage · KI fragen und Aufgabenmenü",
+        "loading": "Wird geladen…",
+        "empty": "Noch nichts. Hier gemachte Änderungen werden 30 Tage lang aufgelistet.",
+        "loadMore": "Mehr anzeigen",
+        "byYou": "von Ihnen",
+        "byOther": "von {name}",
+        "undoLabel": "{title} rückgängig machen",
+        "status": {
+          "done": "Erledigt",
+          "undone": "Rückgängig gemacht",
+          "putBack": "Wiederhergestellt",
+          "noUndo": "Kein Rückgängig",
+          "cancelled": "Abgebrochen",
+          "expired": "Abgelaufen",
+          "stale": "Geändert",
+          "failed": "Fehlgeschlagen",
+          "working": "Läuft…",
+          "waiting": "Wartet auf Sie",
+          "waitingOther": "Wartet"
+        },
+        "showUndo": "Rückgängig-Karte anzeigen",
+        "showRedo": "Wiederholen-Karte anzeigen"
+      },
+      "noUndo": {
+        "clear_duplicate_sku": "Zu viele Varianten teilen diese SKU. Diese Änderung kann nicht rückgängig gemacht werden.",
+        "default": "Nicht rückgängig zu machen",
+        "resume_waiting_email": "Kein Rückgängig nötig"
+      },
+      "when": {
+        "yesterday": "Gestern {time}"
+      },
+      "chat": {
+        "label": "KI fragen",
+        "you": "Sie",
+        "conversation": "Unterhaltung",
+        "inputLabel": "Nachricht an „KI fragen“",
+        "placeholder": "Fragen Sie in eigenen Worten, z. B. „mach das rückgängig“",
+        "send": "Senden",
+        "disclaimer": "KI kann Fehler machen. Prüfen Sie die Karte vor der Bestätigung.",
+        "typing": "„KI fragen“ antwortet…",
+        "empty": {
+          "title": "Was soll erledigt werden?",
+          "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
+        },
+        "starters": {
+          "clear_duplicate_sku": "Doppelte SKU entfernen",
+          "label": "Ideen zum Start",
+          "resume_waiting_email": "Setze die wartenden E-Mails nach der Wartung fort",
+          "undo": "Mach meine letzte Änderung rückgängig",
+          "change_cost_method": "Bestandsbewertungsmethode ab nächstem Monat ändern"
+        },
+        "choicesLabel": "Schnellantworten",
+        "chats": "Chats",
+        "chatsTitle": "Ihre Chats",
+        "chatsSubtitle": "Nur Sie sehen Ihre Chats.",
+        "chatsEmpty": "Noch keine Chats.",
+        "olderChats": "Ältere Chats anzeigen",
+        "newChat": "Neuer Chat",
+        "untitled": "Neuer Chat",
+        "replying": "Antwortet…",
+        "newCard": "Neue Karte: {title}",
+        "outside": {
+          "title": "Nicht in einem Chat",
+          "body": "Karten, die außerhalb eines Chats erstellt wurden und noch warten oder laufen. Bestätigen oder verwerfen Sie sie hier."
+        },
+        "notices": {
+          "unavailable": "Die KI ist nicht verfügbar. Nutzen Sie das Aufgabenmenü.",
+          "off": "Der KI-Chat ist ausgeschaltet. Nutzen Sie das Aufgabenmenü.",
+          "noAccess": "Sie haben keinen Zugriff mehr auf „KI fragen“, daher wurde nichts vorbereitet.",
+          "cardReady": "Die Karte ist bereit. Prüfen Sie sie, dann bestätigen oder verwerfen Sie sie."
+        },
+        "reasons": {
+          "rate_limited": "Zu viele Nachrichten in dieser Stunde. Versuchen Sie es später erneut.",
+          "turn_pending": "Warten Sie auf die Antwort auf Ihre letzte Nachricht.",
+          "invalid_message": "Schreiben Sie eine Nachricht mit höchstens 2.000 Zeichen.",
+          "ask_ai_off": "Der KI-Chat ist ausgeschaltet. Nutzen Sie das Aufgabenmenü.",
+          "not_found": "Diesen Chat gibt es nicht mehr. Starten Sie einen neuen."
+        }
+      },
+      "reasonDetail": {
+        "dates_have_stay": "Überschneidung mit einer Buchung: Nächte {from} bis {to}.",
+        "dates_have_block": "Überschneidung mit einer anderen Sperre: Nächte {from} bis {to}.",
+        "dates_have_import": "In einem verbundenen Kalender belegt: {from} bis {to}.",
+        "staff_has_appointments": "{count, plural, one {# Termin liegt im Weg. Erst verschieben oder absagen.} other {# Termine liegen im Weg. Erst verschieben oder absagen.}}"
+      }
     }
   }
 }

@@ -64,7 +64,7 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
           Add spend
         </Button> : null}
       </div>
-      <p className="text-xs text-muted-foreground">ROAS uses spend for the same dates. Without spend, ROAS is unavailable, never 0×.</p>
+      <p className="text-xs text-muted-foreground">Without spend, ROAS is unavailable, never 0×.</p>
 
       {spend === undefined ? (
         <div role="status" className="grid gap-2">

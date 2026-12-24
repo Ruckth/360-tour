@@ -15,7 +15,7 @@ vi.mock('./concierge/model', async importOriginal => ({
   ...await importOriginal<typeof import('./concierge/model')>(),
   generateConciergeReply: vi.fn(async () => ({ response: 'Fixture reply', model: 'fixture' })),
 }));
-afterEach(() => vi.clearAllMocks());
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
 it('removes all eight former internal registrations rather than forwarding them', async () => {
   const t = createHarness(convexTest);
@@ -102,6 +102,49 @@ it('keeps eval writers guarded, bounded, paused and separate from production adm
   expect(session).toMatchObject({ inboxState: 'needs_staff' });
   expect(session).not.toHaveProperty('staffTask');
   expect(await t.run(ctx => ctx.db.system.query('_scheduled_functions').take(1))).toEqual([]);
+});
+
+it('refuses every eval and AI-EVAL fixture command off a local backend, before any write or model call', async () => {
+  const t = createHarness(convexTest);
+  // Made on the local test backend: a session the turn could write to and fixtures cleanup could remove.
+  const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'whatsapp' });
+  // A removed session would fail the session check instead, so refusing it proves the guard comes first.
+  const goneId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'web' });
+  await t.run(ctx => ctx.db.delete(goneId));
+  await t.mutation(internal.maintenance.aiEval.seed, {});
+  const tables = ['conversations', 'messages', 'staff', 'services', 'businessFacts', 'availability', 'bookings', 'appointments', 'staffTimeOff'] as const;
+  const snapshot = () => t.run(async ctx => Object.fromEntries(await Promise.all(tables.map(async table => [table, await ctx.db.query(table).collect()]))));
+  const before = await snapshot();
+  expect(before.staff.length).toBeGreaterThan(0);
+  const commands = [
+    () => t.mutation(internal.maintenance.chatEval.createSession, { channel: 'web' }),
+    () => t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'user', content: 'Hello' }),
+    () => t.action(internal.maintenance.chatEval.messagingTurn, { sessionId, userMessage: 'book' }),
+    () => t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId: goneId, role: 'user', content: 'Hello' }),
+    () => t.action(internal.maintenance.chatEval.messagingTurn, { sessionId: goneId, userMessage: 'book' }),
+    () => t.mutation(internal.maintenance.chatEval.releaseSession, { sessionId }),
+    () => t.mutation(internal.maintenance.aiEval.seed, {}),
+    () => t.mutation(internal.maintenance.aiEval.cancelTestBookings, {}),
+    () => t.mutation(internal.maintenance.aiEval.cleanup, { confirm: 'AI-EVAL' }),
+  ];
+  // A cloud deployment, look-alike hosts, a malformed URL, an empty one and none at all.
+  for (const url of ['https://happy-otter-123.convex.cloud', 'https://127.0.0.1.example.com', 'http://localhost.example.com', 'not a url', '', undefined]) {
+    vi.stubEnv('CONVEX_CLOUD_URL', url);
+    for (const [index, command] of commands.entries()) {
+      // A ConvexError with a stable code: production keeps its message, where a plain Error would read "Server Error".
+      await expect(command(), `${String(url)} #${index}`).rejects.toMatchObject({
+        data: { code: 'local_backend_only', message: expect.stringMatching(/runs only on a local backend; this deployment is not one/) },
+      });
+    }
+  }
+  expect(generateConciergeReply).not.toHaveBeenCalled();
+  expect(await snapshot()).toEqual(before);
+  expect(await t.run(ctx => ctx.db.system.query('_scheduled_functions').take(1))).toEqual([]);
+  // Each local host form still runs.
+  for (const url of ['http://127.0.0.1:3210', 'http://localhost:3210', 'http://[::1]:3210']) {
+    vi.stubEnv('CONVEX_CLOUD_URL', url);
+    await expect(t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'user', content: url }), url).resolves.toEqual(expect.any(String));
+  }
 });
 
 it('retains tool traces and messaging channel behavior without calling a model', async () => {

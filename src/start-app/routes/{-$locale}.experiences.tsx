@@ -7,19 +7,22 @@ import { experiencesSeo } from "@/lib/data/experiences";
 import { EXPERIENCE_SERVICE_SLUGS, type ExperienceServicesMap } from "@/lib/data/experience-services";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { guestHead, guestLocaleContext, validateGuestLocaleInput } from "../guest/guest-route";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
 export const loadStartExperiencesServerFn = createServerFn({ method: "GET" })
   .validator(validateGuestLocaleInput)
   .handler(async ({ data }) => {
     // Dynamic imports keep server-only Convex reads and the all-locale loader out of browser bundles.
-    const [{ getPublicService }, { getRouteScopedMessages }] = await Promise.all([
+    const [{ readPublicService }, { getRouteScopedMessages }, { setResponseHeader }] = await Promise.all([
       import("@/lib/server/services"),
       import("@/lib/i18n/messages-loader"),
+      import("@tanstack/react-start/server"),
     ]);
-    const entries = await Promise.all(
-      EXPERIENCE_SERVICE_SLUGS.map(async (slug) => [slug, await getPublicService(slug).catch(() => null)] as const),
+    const reads = await Promise.all(
+      EXPERIENCE_SERVICE_SLUGS.map(async (slug) => ({ slug, read: await readPublicService(slug).catch(() => null) })),
     );
-    const services: ExperienceServicesMap = Object.fromEntries(entries);
+    if (reads.every(({ read }) => read)) setResponseHeader(SHARED_ANSWER_HEADER, "services");
+    const services: ExperienceServicesMap = Object.fromEntries(reads.map(({ slug, read }) => [slug, read?.service ?? null]));
     return {
       services,
       messages: getRouteScopedMessages(data.locale, "experiences"),

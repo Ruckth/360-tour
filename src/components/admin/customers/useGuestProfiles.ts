@@ -4,7 +4,7 @@ import type { Tier } from "convex/shared/customerValue";
 import { useMemo } from "react";
 import { canOpenCustomers } from "../admin-access";
 import { useStaffAccess } from "../staff-access";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 /** The server's limit on one Today links request. */
 const MAX_IDS = 200;
@@ -17,6 +17,6 @@ export function useGuestProfiles(bookingIds: readonly Id<"bookings">[] | undefin
   const allowed = canOpenCustomers(useStaffAccess());
   // Args are compared by value, so a fresh slice each render keeps the same subscription.
   const ids = allowed ? bookingIds?.slice(0, MAX_IDS) : undefined;
-  const { data: links } = useQueryStatus(api.bookings.guestLinks.todayCustomerLinks, ids?.length ? { bookingIds: ids } : "skip");
+  const { data: links } = useKeptQueryStatus(api.bookings.guestLinks.todayCustomerLinks, ids?.length ? { bookingIds: ids } : "skip");
   return useMemo(() => new Map((links ?? []).map(link => [link.bookingId as string, { customerId: link.customerId, tier: link.tier }])), [links]);
 }

@@ -50,7 +50,11 @@ export const requestRowValidator = v.object({ ...system('purchaseRequests'), ...
 export const requestLineRowValidator = v.object({ ...system('purchaseRequestLines'), ...requestLinePublic, available: v.number() });
 export const orderRowValidator = v.object({ ...system('purchaseOrders'), ...orderPublic, totalCost: v.optional(v.number()) });
 export const orderLineRowValidator = v.object({ ...system('purchaseOrderLines'), ...orderLineFields, acceptedValue: v.optional(v.number()), due: v.number() });
-export const orderListRowValidator = v.object({ ...system('purchaseOrders'), ...orderPublic, totalCost: v.optional(v.number()), line: v.union(orderLineRowValidator, v.null()) });
+export const orderListRowValidator = v.object({
+  ...system('purchaseOrders'), ...orderPublic, totalCost: v.optional(v.number()), line: v.union(orderLineRowValidator, v.null()),
+  /** A receiver who issued the order at a branch that separates ordering and receiving: someone else must post the receipt. */
+  selfReceiptBlocked: v.boolean(),
+});
 export const receiptRowValidator = v.object({ ...system('supplierReceipts'), ...receiptPublic });
 export const receiptLineRowValidator = v.object({ ...system('supplierReceiptLines'), ...receiptLineFields, eligible: v.number() });
 export const adjustmentRowValidator = v.object({ ...system('supplierReceiptAdjustments'), ...adjustmentPublic });
@@ -212,6 +216,7 @@ const orderView = v.union(
   v.object({ kind: v.literal('openSearch'), search: v.string() }),
   v.object({ kind: v.literal('overdue') }),
   v.object({ kind: v.literal('dueSoon') }),
+  v.object({ kind: v.literal('due'), today: v.string() }),
 );
 
 export const orders = staffQuery({
@@ -234,6 +239,10 @@ export const order = staffQuery({
   returns: v.object({
     order: orderRowValidator, lines: v.array(orderLineRowValidator), holds: v.array(holdRowValidator),
     acceptableHolds: v.array(acceptableHoldValidator), permissions: permissionsValidator,
+    /** Whether the caller may approve this order's issue, or send it back to draft (never the person who asked). */
+    issueDecision: v.object({ approve: v.boolean(), sendBack: v.boolean() }),
+    /** The caller issued this order and the branch separates ordering and receiving: someone else must post its receipts. */
+    selfReceiptBlocked: v.boolean(),
     sourceRequest: v.union(v.object({ id: v.id('purchaseRequests'), reference: v.string(), status: requestStatus }), v.null()),
     /** Approved source-request lines an amendment may add (not yet on the order, approval left). */
     addableRequestLines: v.array(v.object({
@@ -471,12 +480,14 @@ export const reverseReturn = staffMutation({
 });
 
 const holdOrderRef = { orderId: v.id('purchaseOrders'), orderReference: v.string(), status: orderStatus };
+/** A draft or open linked order the goods already have: a second one would be refused. */
+const holdReplacement = { replacement: v.optional(v.object({ orderId: v.id('purchaseOrders'), orderReference: v.string() })) };
 /** How an open hold can be accepted now (null for resolved holds). */
 export const holdAcceptPathValidator = v.union(
-  v.object({ kind: v.literal('own_order'), ...holdOrderRef, orderLineId: v.id('purchaseOrderLines'), due: v.number() }),
-  v.object({ kind: v.literal('no_due'), ...holdOrderRef }),
-  v.object({ kind: v.literal('order_closed'), ...holdOrderRef }),
-  v.object({ kind: v.literal('no_order') }),
+  v.object({ kind: v.literal('own_order'), ...holdOrderRef, orderLineId: v.id('purchaseOrderLines'), due: v.number(), selfReceiptBlocked: v.boolean() }),
+  v.object({ kind: v.literal('no_due'), ...holdOrderRef, ...holdReplacement }),
+  v.object({ kind: v.literal('order_closed'), ...holdOrderRef, ...holdReplacement }),
+  v.object({ kind: v.literal('no_order'), ...holdReplacement }),
   v.null(),
 );
 export const holdQueueRowValidator = v.object({

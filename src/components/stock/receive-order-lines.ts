@@ -3,11 +3,10 @@ import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import type { PoLineFieldErrors, ReceiveAcceptableHold, ReceiveOrderDetail } from "./ReceiveDeliverySections";
-import { formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
+import { BLANK_PACK_TEXT as BLANK, formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
 import { lotExpiryCheck, overReceiptAllowance, type RejectReasonCodeValue } from "./stock-format";
 
 type ReceiveOrderArgs = FunctionArgs<typeof api.commerce.purchasing.receivePurchaseOrder>;
-const BLANK: PackText = { quantityText: "" };
 
 export type OrderReceiptInputs = {
   /** Whole packs plus loose units, or plain units, as typed. */

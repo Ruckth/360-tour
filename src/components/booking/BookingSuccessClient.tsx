@@ -165,7 +165,7 @@ export function BookingSuccessClient({
         {/* The confirmed pass carries its own state, so the big icon is left out there. */}
         {confirmed ? null : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
           {verifying ? (
-            <Spinner className="size-7 text-gold motion-reduce:animate-none" aria-hidden />
+            <Spinner className="size-7 text-gold" aria-hidden />
           ) : phase === "pending" ? (
             <Clock className="h-7 w-7 text-gold" aria-hidden="true" />
           ) : (

@@ -64,6 +64,7 @@ export function CopyButton({
   className,
   variant = "ghost",
   size,
+  status,
 }: {
   text: string;
   /** Accessible name, e.g. "Copy book.auralis.example/f1". */
@@ -72,6 +73,8 @@ export function CopyButton({
   className?: string;
   variant?: "ghost" | "outline";
   size?: "sm" | "default" | "icon";
+  /** What screen readers hear after a copy, for a translated page; the Marketing screens' own words by default. */
+  status?: { copied: string; failed: string };
 }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<number | undefined>(undefined);
@@ -100,7 +103,7 @@ export function CopyButton({
         {showLabel ? (state === "copied" ? "Copied" : "Copy") : null}
       </Button>
       <span role="status" className="sr-only">
-        {state === "copied" ? "Link copied" : state === "failed" ? "Couldn’t copy. Select the link and copy it by hand." : ""}
+        {state === "copied" ? (status?.copied ?? "Link copied") : state === "failed" ? (status?.failed ?? "Couldn’t copy. Select the link and copy it by hand.") : ""}
       </span>
     </>
   );
@@ -239,6 +242,7 @@ export function EditorSheet({
   open,
   onClose,
   wide = false,
+  closeLabel,
   header,
   children,
   onOpenAutoFocus,
@@ -247,6 +251,8 @@ export function EditorSheet({
   open: boolean;
   onClose: () => void;
   wide?: boolean;
+  /** The × button's words for a screen reader (default "Close"). */
+  closeLabel?: string;
   header: ReactNode;
   children: ReactNode;
   onOpenAutoFocus?: (event: Event) => void;
@@ -257,6 +263,7 @@ export function EditorSheet({
       <SheetContent
         side="right"
         header={header}
+        closeLabel={closeLabel}
         headerClassName="border-b border-border px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6"
         onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
@@ -304,6 +311,10 @@ export function useEditorForm<F extends object>(initial: () => F, onDirtyChange?
   return { form, set, submitted, saving, saveError, submit };
 }
 
+// On a phone the two share the row, but neither gets narrower than its words (a touch screen's 44 px minimum would let
+// it): they stack instead, and a label longer than the row wraps.
+const FOOTER_BUTTON = "flex-1 max-sm:h-auto max-sm:min-h-11 max-sm:min-w-fit! max-sm:whitespace-normal sm:flex-none";
+
 /** A sheet editor's form: scrolling fields, then the save error and Cancel / submit footer. */
 export function SheetForm({
   onSubmit,
@@ -315,6 +326,8 @@ export function SheetForm({
   compact = false,
   footerSummary,
   submitDisabled = false,
+  cancelLabel,
+  savingLabel = "Saving",
   children,
 }: {
   onSubmit: (event: FormEvent) => void;
@@ -327,6 +340,10 @@ export function SheetForm({
   footerSummary?: ReactNode;
   /** Keep the submit button disabled (e.g. until something changed). */
   submitDisabled?: boolean;
+  /** The cancel button's words (default "Cancel", or "Close" when read-only), for a sheet in another language. */
+  cancelLabel?: string;
+  /** What the submit button's spinner says while saving. */
+  savingLabel?: string;
   children: ReactNode;
 }) {
   return (
@@ -342,12 +359,12 @@ export function SheetForm({
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {footerSummary ? <div className="min-w-0 text-xs text-muted-foreground">{footerSummary}</div> : <span />}
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none">
-            <Button type="button" variant="outline" onClick={onCancel} className="flex-1 sm:flex-none">
-              {readOnly ? "Close" : "Cancel"}
+          <div className={cn("flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none", footerSummary && "max-sm:basis-full")}>
+            <Button type="button" variant="outline" onClick={onCancel} className={FOOTER_BUTTON}>
+              {cancelLabel ?? (readOnly ? "Close" : "Cancel")}
             </Button>
-            {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className="flex-1 sm:flex-none">
-              {saving ? <Spinner label="Saving" className="text-current" /> : null}
+            {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className={FOOTER_BUTTON}>
+              {saving ? <Spinner label={savingLabel} className="text-current" /> : null}
               {submitLabel}
             </Button> : null}
           </div>
@@ -451,7 +468,7 @@ export function RowMenu({ label, actions, className }: { label: string; actions:
           <MoreHorizontal aria-hidden className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-52 p-1">
+      <PopoverContent align="end" className="w-52 p-1" aria-label={label}>
         <ul className="grid">
           {actions.map(({ label: text, icon: Icon, onSelect, destructive, disabled }) => (
             <li key={text}>

@@ -28,7 +28,14 @@ async function render(patch: Partial<ComponentProps<typeof LinkEditor>> = {}) {
     onDone: vi.fn(), onCancel: vi.fn(), onDuplicate: vi.fn(), ...patch,
   })));
 }
+/** The slug field sits under "More" in the link form. */
+async function openMore() {
+  if (document.querySelector('input[placeholder="f2"]')) return;
+  const more = [...document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((button) => button.textContent?.startsWith('More'));
+  await act(async () => more?.click());
+}
 async function slug(value: string) {
+  await openMore();
   await act(async () => {
     const input = document.querySelector<HTMLInputElement>('input[placeholder="f2"]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);

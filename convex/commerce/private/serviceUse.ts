@@ -27,15 +27,16 @@ export async function readSupplyItem(ctx: QueryCtx, variantId: Id<'productVarian
 
 // With nothing sellable there is no movement to carry the ledger's markRecount flag.
 async function flagRecount(ctx: MutationCtx, scope: StockScope, stock: Doc<'stockLevels'> | null) {
-  if (stock?.needsRecount) return;
   reserveWrites(ctx, 1);
+  const recountSince = Date.now();
   if (stock) {
-    await ctx.db.patch(stock._id, { needsRecount: true, revision: stock.revision + 1 });
+    // Flagged already: only the time moves, so lots counted before this shortage are counted again.
+    await ctx.db.patch(stock._id, stock.needsRecount ? { recountSince } : { needsRecount: true, recountSince, revision: stock.revision + 1 });
     return;
   }
   const variant = await stockRead(ctx, () => ctx.db.get(scope.variantId));
   if (!variant) stockError('STOCK_VARIANT_NOT_FOUND', 'This stock item no longer exists.');
-  await ctx.db.insert('stockLevels', { ...scope, productId: variant.productId, onHand: 0, revision: 1, needsRecount: true });
+  await ctx.db.insert('stockLevels', { ...scope, productId: variant.productId, onHand: 0, revision: 1, needsRecount: true, recountSince });
 }
 
 type ServiceUseLine = Doc<'appointmentSupplyUses'>['lines'][number];

@@ -46,7 +46,8 @@ registerFixtureFunctions({
     "pos/guestContacts:pending": () => null,
     "pos/guestProfileOptions:mine": () => ({ dietary: null, pillow: null, occasion: null, messageLanguage: null, revision: 1, updatedAt: 1 }),
     "pos/guestPrivacy:deletionRequest": () => null,
-    "commerce/stock:access": () => ({ read: true, lead: true, openReportCount: 0 }),
+    "commerce/stock:access": () => ({ read: true, lead: true }),
+    "commerce/stock:openReportCount": () => 0,
   },
 });
 

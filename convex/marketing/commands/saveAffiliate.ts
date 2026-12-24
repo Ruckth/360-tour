@@ -24,10 +24,18 @@ export const saveAffiliate = marketingMutation({
     contactPhone: v.optional(v.string()),
     lineId: v.optional(v.string()),
     locale: v.optional(partnerLocale),
+    /**
+     * A new partner starts active: its /r/ link opens and its sales earn at once, as Activate on the
+     * Overview would do. Left out, it starts paused with its link in draft. Existing partners change
+     * status with Pause and Activate (setAffiliateStatus).
+     */
+    active: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const actor = ctx.marketing;
-    const { id, ...input } = args;
+    const { id, active, ...input } = args;
+    if (id && active !== undefined)
+      throw new ConvexError("Pause or activate an existing partner from its card");
     const slug = input.slug.trim().toLowerCase();
     const name = input.name.trim();
     const contactEmail = input.contactEmail?.trim().toLowerCase() || undefined;
@@ -149,7 +157,7 @@ export const saveAffiliate = marketingMutation({
     if (alias) throw new ConvexError("Partner alias is taken");
     const affiliateId = await ctx.db.insert("marketingAffiliates", {
       ...fields,
-      status: "paused",
+      status: active ? "active" : "paused",
       createdAt: Date.now(),
     });
     const canonicalLinkId = await ctx.db.insert("marketingLinks", {
@@ -159,7 +167,7 @@ export const saveAffiliate = marketingMutation({
       affiliateId,
       destination: { kind: "booking" },
       entry: "link",
-      status: "draft",
+      status: active ? "active" : "draft",
       opens: 0,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -184,6 +192,7 @@ export const saveAffiliate = marketingMutation({
         contactPhone: contactPhone ?? null,
         lineId: lineId ?? null,
         locale: input.locale ?? null,
+        ...(active ? { status: "active" } : {}),
       },
     });
     return affiliateId;

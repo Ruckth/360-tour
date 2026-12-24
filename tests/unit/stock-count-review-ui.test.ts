@@ -13,6 +13,9 @@ import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import type { CountReview, CountReviewLine } from "@/components/stock/count-review";
 import { StockCountsView } from "@/components/stock/StockCountsView";
+import { preloadStockSheets } from "../support/preload-stock-sheets";
+
+preloadStockSheets();
 
 /*
  * Stock › Counts › one round after it was sent: the lead's review (reasons, ticks, approver states, the
@@ -31,12 +34,23 @@ const mock = vi.hoisted(() => ({
   asked: [] as string[],
   /** Paged queries with more pages to load (CanLoadMore); the rest are Exhausted. */
   more: new Set<string>(),
+  loadMore: vi.fn(),
+  /** Like Convex, a page keeps its rows from one render to the next until the test answers with others. */
+  kept: new Map<string, { from: unknown; rows: unknown[] }>(),
 }));
+const keptRows = (name: string, args: Args) => {
+  const from = mock.pages.get(name);
+  const key = `${name}:${JSON.stringify(args)}`;
+  if (!mock.kept.has(key) || mock.kept.get(key)!.from !== from) mock.kept.set(key, { from, rows: from?.(args) ?? [] });
+  return mock.kept.get(key)!.rows;
+};
 
 const answer = (ref: FunctionReference<"query">, args: Args) => {
   mock.asked.push(getFunctionName(ref));
   return mock.queries.get(getFunctionName(ref))?.(args);
 };
+// These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
+vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: Args | "skip") => (args === "skip" ? undefined : answer(ref, args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: Args }>) =>
@@ -47,9 +61,9 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (ref: FunctionReference<"query">, args: Args | "skip") => {
     if (args !== "skip") mock.asked.push(getFunctionName(ref));
     return {
-      results: args === "skip" ? [] : mock.pages.get(getFunctionName(ref))?.(args) ?? [],
+      results: args === "skip" ? [] : keptRows(getFunctionName(ref), args),
       status: args === "skip" ? "LoadingFirstPage" : mock.more.has(getFunctionName(ref)) ? "CanLoadMore" : "Exhausted",
-      loadMore: vi.fn(),
+      loadMore: mock.loadMore,
     };
   },
   useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Args) => answer(ref, args) }),
@@ -163,6 +177,8 @@ beforeEach(() => {
   mock.mutations.clear();
   mock.asked.length = 0;
   mock.more.clear();
+  mock.kept.clear();
+  mock.loadMore = vi.fn();
   query(count.countStartOptions, () => ({ bins: [], counters: [{ staffGrantId: "grant_ben", label: "Ben" }, { staffGrantId: "grant_nok", label: "Nok" }] }));
   query(api.commerce.stock.access, () => ({ read: true, lead: true, blockUnlocked: false, countRecountUnits: 4, lastFullCountAt: null, canStartCount: true, canCount: true }));
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -194,7 +210,7 @@ describe("review (lead)", () => {
   it("offers the reasons that fit each direction and asks for a note on Other", async () => {
     await showReview({}, review({}, { missingReasons: 2 }));
     expect(button("Approve and adjust stock")!.disabled).toBe(true);
-    expect(text()).toContain("Choose a reason for 2 lines before approving.");
+    expect(button("2 without a reason")).toBeDefined();
     const short = row("Singha 330 ml");
     const over = row("Disposable massage sheet");
     const labels = (el: Element) => [...el.querySelectorAll("[data-reason]")].map((item) => item.textContent);
@@ -223,13 +239,204 @@ describe("review (lead)", () => {
     expect(approve().disabled).toBe(false);
     await click(row("Singha 330 ml").querySelector('input[type="checkbox"]')!);
     expect(approve().disabled).toBe(true);
-    expect(text()).toContain("Send the checked lines back first, or untick them.");
+    expect(text()).toContain("Choose a reason for the selected lines, send them back, or untick them.");
     await click(button("Send 1 line back for recount")!);
     expect(text()).toContain("Send back for recount?");
     expect(text()).toContain("still blind");
     await click(button("Send back")!);
     expect(mutation(count.sendBackForRecount)).toHaveBeenCalledWith({ branchId, sessionId, lineIds: [singha._id], expectedRevision: 7 });
     expect(approve().disabled).toBe(false);
+  });
+
+  describe("one reason for many lines", () => {
+    const card = () => document.querySelector('[data-testid="count-bulk-reasons"]');
+    const result = () => document.querySelector('[data-testid="count-bulk-result"]')?.textContent?.trim();
+    const chip = (scope: string, reason: string, from: Element | null = card()) => from!.querySelector(`[role="group"][aria-label="${scope}"] [data-reason="${reason}"]`)!;
+    const oil = reviewLine("Massage oil 1 L", { diff: -1, revision: 5 });
+    const refusal = (code: string) => new ConvexError({ code, message: code });
+
+    it("gives every line without one a reason in one tap, with nothing chosen beforehand", async () => {
+      await showReview({}, review({}, { missingReasons: 3 }), [scrub, singha, oil]);
+      expect(card()!.textContent).toContain("One reason for all 3 lines without one");
+      expect(card()!.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      await click(chip("Short · 3", "damaged"));
+      expect(mutation(count.setCountReasons)).toHaveBeenCalledTimes(1);
+      expect(mutation(count.setCountReasons)).toHaveBeenCalledWith({
+        branchId, sessionId, entries: [scrub, singha, oil].map((line) => ({ lineId: line._id, reasonCode: "damaged", expectedRevision: line.revision })),
+      });
+      expect(result()).toBe("Reason saved for 3 lines.");
+      expect(text()).not.toMatch(/Undo/);
+    });
+
+    it("splits short and over lines, and leaves a line that has its reason alone", async () => {
+      const found = reviewLine("Bath salt 500 g", { diff: 2 });
+      await showReview({}, review({}, { missingReasons: 3 }), [scrub, singha, found, sheets]);
+      expect([...card()!.querySelectorAll('[role="group"]')].map((group) => [group.getAttribute("aria-label"), [...group.querySelectorAll("[data-reason]")].map((item) => item.textContent)])).toEqual([
+        ["All 3", ["Entry error", "Other"]],
+        ["Short · 2", ["Damaged / lost", "Used, not recorded", "Expired, thrown away"]],
+        ["Over · 1", ["Found"]],
+      ]);
+      await click(chip("Short · 2", "unrecorded_use"));
+      const sent = () => (mutation(count.setCountReasons).mock.lastCall![0] as { entries: { lineId: string }[] }).entries.map((entry) => entry.lineId);
+      expect(sent()).toEqual([scrub._id, singha._id]);
+      await click(chip("All 3", "entry_error"));
+      expect(sent()).toEqual([scrub._id, singha._id, found._id]);
+    });
+
+    it("asks for the note on Other before it saves", async () => {
+      await showReview({}, review({}, { missingReasons: 2 }), [scrub, singha]);
+      await click(chip("Short · 2", "other"));
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      const note = card()!.querySelector<HTMLInputElement>('input[aria-label="Note for Short · 2"]')!;
+      await click(button("Save note")!);
+      expect(card()!.textContent).toContain("Add a note");
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      await act(async () => type(note, " Flood in the store "));
+      await click(button("Save note")!);
+      expect(mutation(count.setCountReasons)).toHaveBeenCalledWith(expect.objectContaining({
+        entries: [scrub, singha].map((line) => expect.objectContaining({ lineId: line._id, reasonCode: "other", note: "Flood in the store" })),
+      }));
+    });
+
+    it("gives the selected lines a reason from the bar, then lets the lead approve", async () => {
+      await showReview();
+      expect(card()).toBeNull();
+      await click(row("Singha 330 ml").querySelector('input[type="checkbox"]')!);
+      await click(row("Coconut body scrub 250 ml").querySelector('input[type="checkbox"]')!);
+      await click(button("Choose a reason")!);
+      const sheet = document.querySelector('[data-testid="count-bulk-sheet"]');
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain("One reason for 2 selected lines");
+      await click(chip("Short · 2", "expired", sheet));
+      expect(mutation(count.setCountReasons)).toHaveBeenCalledWith(expect.objectContaining({
+        entries: [scrub, singha].map((line) => expect.objectContaining({ lineId: line._id, reasonCode: "expired" })),
+      }));
+      expect(document.querySelector('[data-testid="count-bulk-sheet"]')).toBeNull();
+      expect(document.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(0);
+      expect(button("Approve and adjust stock")!.disabled).toBe(false);
+    });
+
+    it("says which ticked lines already have a reason before it is replaced, and never writes an unticked one", async () => {
+      const note = { ...oil, reasonCode: "other" as const, note: "Broke in transit" };
+      await showReview({}, review({}, { missingReasons: 2 }), [scrub, singha, note, sheets]);
+      expect(card()!.textContent).not.toContain("will change");
+      for (const label of ["Singha 330 ml", "Massage oil 1 L", "Disposable massage sheet"]) await click(row(label).querySelector('input[type="checkbox"]')!);
+      const rowOf = (scope: string) => card()!.querySelector(`[role="group"][aria-label="${scope}"]`)!.textContent;
+      // The sheets count over and the oil has its note: each row says what it would replace.
+      expect(rowOf("All 3")).toContain("2 of 3 already have a reason and will change");
+      expect(rowOf("Short · 2")).toContain("1 of 2 already has a reason and will change");
+      expect(rowOf("Over · 1")).toContain("1 of 1 already has a reason and will change");
+      await click(button("Choose a reason")!);
+      const sheet = document.querySelector('[data-testid="count-bulk-sheet"]')!;
+      expect(sheet.textContent).toContain("2 of 3 already have a reason and will change");
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      await click(chip("All 3", "entry_error", sheet));
+      expect((mutation(count.setCountReasons).mock.lastCall![0] as { entries: { lineId: string }[] }).entries.map((entry) => entry.lineId))
+        .toEqual([singha._id, note._id, sheets._id]);
+    });
+
+    it("saves the others when a line changed meanwhile, keeps that one selected and says so", async () => {
+      await showReview({}, review({}, { missingReasons: 3 }), [scrub, singha, oil]);
+      mutation(count.setCountReasons).mockImplementation(async ({ entries }: { entries: { lineId: string }[] }) => {
+        if (entries.some((entry) => entry.lineId === singha._id)) throw refusal("STALE_COUNT");
+      });
+      for (const label of ["Singha 330 ml", "Massage oil 1 L"]) await click(row(label).querySelector('input[type="checkbox"]')!);
+      expect(card()!.textContent).toContain("One reason for 2 selected lines");
+      await click(chip("Short · 2", "damaged"));
+      expect(result()).toBe("Reason saved for 1 line. 1 line changed meanwhile. Check it, then choose its reason.");
+      expect(row("Singha 330 ml").querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+      expect(row("Massage oil 1 L").querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    });
+
+    it("reaches the lines on pages not loaded yet", async () => {
+      const later = [
+        reviewLine("Towel", { diff: -1 }), reviewLine("Robe", { diff: 3 }), reviewLine("Slippers", { diff: -2, reasonCode: "damaged" }),
+        reviewLine("Serum", { variantId: "serum", lotId: "l1", diff: -2 }), reviewLine("Serum", { variantId: "serum", lotId: "l2", diff: 2 }),
+      ];
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 60 }), [scrub, singha]);
+      query(count.countReviewLines, (args) => ((args.paginationOpts as { cursor: string | null }).cursor === null
+        ? { page: [scrub, singha], isDone: false, continueCursor: "next" } : { page: later, isDone: true, continueCursor: "" }));
+      expect(card()!.textContent).toContain("One reason for all 60 lines without one");
+      await click(chip("Short", "damaged"));
+      // Only short lines without a reason; the lots of one item that even out need none.
+      expect((mutation(count.setCountReasons).mock.lastCall![0] as { entries: { lineId: string }[] }).entries.map((entry) => entry.lineId))
+        .toEqual([scrub._id, singha._id, later[0]._id]);
+    });
+
+    it("says so when every line a reason would go to already has one", async () => {
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 1 }), [sheets]);
+      query(count.countReviewLines, () => ({ page: [sheets, { ...scrub, reasonCode: "damaged" }, reviewLine("Robe", { diff: 3 })], isDone: true, continueCursor: "" }));
+      await click(chip("Short", "expired"));
+      expect(mutation(count.setCountReasons)).not.toHaveBeenCalled();
+      expect(result()).toBe("None of those lines needed a reason.");
+    });
+
+    it("says why nothing was saved once the round left review", async () => {
+      await showReview({}, review({}, { missingReasons: 2 }), [scrub, singha]);
+      mutation(count.setCountReasons).mockRejectedValue(refusal("COUNT_NOT_IN_REVIEW"));
+      await click(chip("Short · 2", "damaged"));
+      expect(mutation(count.setCountReasons)).toHaveBeenCalledTimes(1);
+      expect(result()).toBe(commerce.Commerce.stock.count.errors.notInReview);
+    });
+
+    it("isn't offered to someone who can't set reasons, nor for a single changed line", async () => {
+      const rights = { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false };
+      await showReview({}, review({ permissions: rights }, { missingReasons: 2 }), [scrub, singha]);
+      expect(card()).toBeNull();
+      await showReview({}, review({}, { missingReasons: 1 }), [scrub]);
+      expect(card()).toBeNull();
+    });
+  });
+
+  describe("to the next line without a reason", () => {
+    const focused = () => document.activeElement?.getAttribute("data-line-label");
+    const scroll = vi.fn();
+    beforeEach(() => { scroll.mockReset(); HTMLElement.prototype.scrollIntoView = scroll; });
+
+    it("goes down the list in the count's order, then round to the top", async () => {
+      await showReview({}, review({}, { missingReasons: 2 }), [scrub, sheets, singha]);
+      await click(button("2 without a reason")!);
+      expect(focused()).toBe(scrub.label);
+      await click(button("2 without a reason")!);
+      expect(focused()).toBe(singha.label);
+      await click(button("2 without a reason")!);
+      expect(focused()).toBe(scrub.label);
+      expect(scroll).toHaveBeenCalledWith({ block: "center" });
+    });
+
+    it("loads further pages until it finds one, and offers reasons for lines it hasn't loaded", async () => {
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 1 }), [sheets, { ...scrub, reasonCode: "damaged" }]);
+      const card = document.querySelector('[data-testid="count-bulk-reasons"]')!;
+      expect([...card.querySelectorAll('[role="group"]')].map((group) => group.getAttribute("aria-label"))).toEqual(["All", "Short", "Over"]);
+      await click(button("1 without a reason")!);
+      expect(mock.loadMore).toHaveBeenCalledWith(25);
+      mock.more.clear();
+      await showReview({}, review({}, { missingReasons: 1 }), [sheets, { ...scrub, reasonCode: "damaged" }, singha]);
+      expect(focused()).toBe(singha.label);
+    });
+
+    it("doesn't stop at a lot line while later pages could still net it to zero", async () => {
+      const lotA = reviewLine("Serum", { variantId: "serum", lotId: "l1", diff: -2 });
+      const lotB = reviewLine("Serum", { variantId: "serum", lotId: "l2", diff: 2 });
+      moreToLoad(count.countReviewLines);
+      await showReview({}, review({}, { missingReasons: 1 }), [lotA]);
+      await click(button("1 without a reason")!);
+      expect(focused()).toBeNull();
+      expect(mock.loadMore).toHaveBeenCalledWith(25);
+      mock.more.clear();
+      await showReview({}, review({}, { missingReasons: 1 }), [lotA, lotB, singha]);
+      expect(focused()).toBe(singha.label);
+    });
+
+    it("is only words for someone who can't set reasons", async () => {
+      const rights = { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false };
+      await showReview({}, review({ permissions: rights }, { missingReasons: 2 }), [scrub, singha]);
+      expect(button("2 without a reason")).toBeUndefined();
+      expect(text()).toContain("Choose a reason for 2 lines before approving.");
+    });
   });
 
   it("unticks: Approve opens again without sending anything back", async () => {
@@ -691,18 +898,25 @@ describe("Counts list cards", () => {
 
   it("tells a lead who can approve that a count is waiting", async () => {
     pages(count.listCounts, () => [listRow("review")]);
-    query(count.countReview, () => review());
+    query(count.countApproval, () => ({ canApprove: true }));
     await render(createElement(StockCountsView));
     const card = document.querySelector('[data-testid="count-card-approve"]')!;
     expect(card.textContent).toContain("1 count waiting for your approval");
-    expect(card.querySelector(`a[href="/admin/stock/counts/${sessionId}"]`)).not.toBeNull();
+    // On top, once, with one button: no row or reminder about the same round under it.
+    expect([...document.querySelectorAll(`a[href="/admin/stock/counts/${sessionId}"]`)].map((item) => item.textContent)).toEqual(["Review"]);
+    expect(card.contains(document.querySelector(`a[href="/admin/stock/counts/${sessionId}"]`))).toBe(true);
+    expect(document.querySelector('[data-testid="stock-counts"]')!.children[1]).toBe(card);
+    expect(document.querySelector('[data-testid="count-card-stale"]')).toBeNull();
+    expect(text()).not.toContain("Open count");
   });
 
   it("says nothing to a lead who can't approve it", async () => {
     pages(count.listCounts, () => [listRow("review")]);
-    query(count.countReview, () => review({ approval: { status: "anotherLead", selfApproval: true, counted: { lines: 3, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: true, canSetReasons: true, canApprove: false, canRetryPosting: false } }));
+    query(count.countApproval, () => ({ canApprove: false }));
     await render(createElement(StockCountsView));
+    expect(mock.asked).toContain(getFunctionName(count.countApproval));
     expect(document.querySelector('[data-testid="count-card-approve"]')).toBeNull();
+    expect(text()).toContain("Open count");
   });
 
   it("tells a counter a recount is with them, and not one sent to someone else", async () => {
@@ -716,7 +930,7 @@ describe("Counts list cards", () => {
     const card = () => document.querySelector('[data-testid="count-card-recount"]');
     expect(card()!.textContent).toContain("Recount with you");
     expect(card()!.textContent).toContain("3 lines were sent back for you to count again.");
-    expect(mock.asked).not.toContain(getFunctionName(count.countReview));
+    expect(mock.asked).not.toContain(getFunctionName(count.countApproval));
 
     query(count.countSession, () => header({ state: "recount", recountRound: 1, recountForYou: { lines: 0, atLeast: false } }));
     await render(createElement(StockCountsView));
