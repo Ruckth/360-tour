@@ -113,10 +113,11 @@ export function useOrderWrites(
       }
       // Captured now: a later payer change belongs to a new sale, never to this write.
       const tapped = mine.orderId === null ? mine.payer : {};
+      // Cleared by the tap, not when its turn comes: a refusal must outlive the saves already queued behind it.
+      onError("");
       setPending((n) => n + 1);
       const next = queue.current.then(async () => {
         try {
-          if (sale.current === mine) onError("");
           // Only a write that starts the order carries the payer; once an earlier write made it, none does.
           const result = await task(mine.orderId ?? undefined, mine.orderId === null ? tapped : {});
           const created = result && typeof result === "object" && "orderId" in result ? (result.orderId as OrderId) : undefined;

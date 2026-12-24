@@ -9,6 +9,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
@@ -25,6 +26,7 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { needsApproval, shownRequest } from "./staff-approvals";
 import { useOrderWrites } from "./useOrderWrites";
+import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
 
@@ -113,6 +115,9 @@ function CheckoutContent({
   // The phone bar can open the cash panel or top-up form directly.
   const [payOnOpen, setPayOnOpen] = useState<"cash" | "topUp" | undefined>();
   const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer, refusalCopy);
+  // Taps show on the bill at once; the amounts wait for the server's answer.
+  const { taps, track } = useWaitingTaps(saleId, orderId !== null && view !== undefined);
+  const waiting = useMemo(() => waitingBill(view?.lines ?? [], taps, catalog), [view?.lines, taps, catalog]);
   const reviewLocked = useRef(false);
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();
@@ -132,7 +137,7 @@ function CheckoutContent({
     }
     let ask: { name: string; price: number } | null = null;
     let failure: string | null = null;
-    return run(async (id, payerArgs) => {
+    const saving = run(async (id, payerArgs) => {
       try {
         return await actions.addItem({ orderId: id, item, ...payerArgs });
       } catch (err) {
@@ -148,8 +153,10 @@ function CheckoutContent({
       }
     // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
     // Stay add-ons display refusals inline in their sheet; other catalog taps show page-level refusals (e.g. pending payer).
-    }, () => { if (ask) setAskItem(ask); }, item.kind === "stay_addon" ? (message) => { failure = message; } : undefined).then(() => failure);
-  }, [run, actions, cashier, customNeedsManager, payerLoading]);
+    }, () => { if (ask) setAskItem(ask); }, item.kind === "stay_addon" ? (message) => { failure = message; } : undefined);
+    if (item.kind !== "stay_addon") track({ add: item }, saving.then((saved) => saved && !ask));
+    return saving.then(() => failure);
+  }, [run, track, actions, cashier, customNeedsManager, payerLoading]);
   // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
   const [askSale, setAskSale] = useState(saleId);
   if (askSale !== saleId) {
@@ -204,7 +211,7 @@ function CheckoutContent({
   const missing = orderId !== null && view === null;
   const title = view?.order.title ?? (orderId && view === undefined ? "Loading order…" : "New order");
   const lines = view?.lines ?? [];
-  const count = lines.reduce((n, line) => n + line.qty, 0);
+  const count = lines.reduce((n, line) => n + line.qty, waiting.count);
   // While an order loads, its count isn't known yet: neither the bar nor the tiles bump from it.
   const linesLoading = orderId !== null && view === undefined;
   const countBump = useCountBump<HTMLSpanElement>(linesLoading ? null : saleId, count);
@@ -268,7 +275,7 @@ function CheckoutContent({
   const panel = (onClose?: () => void, initialPay?: "cash" | "topUp") => (
     <OrderPanel
       key={orderId ?? `new-${saleId}`}
-      view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy}
+      view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy} waitingBill={waiting} onTap={track}
       payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
       onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
       discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
@@ -300,7 +307,7 @@ function CheckoutContent({
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside
@@ -335,7 +342,7 @@ function CheckoutContent({
               type="button"
               // Starts with the visible text, so voice control can say what it sees (WCAG 2.5.3).
               onClick={() => setPayOnOpen(!count && !request && topUp && !canStartMembershipSale ? "topUp" : undefined)}
-              aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : emptyOrderAction}
+              aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : taps.length ? ` · ${title}, total updating` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : emptyOrderAction}
               className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4"
             >
               <ReceiptText aria-hidden className="size-5 shrink-0" />
@@ -345,7 +352,8 @@ function CheckoutContent({
                 {/* Bumps once when the count goes up, growing from its left edge. */}
                 {count ? <span ref={countBump} className="block origin-left truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
               </span>
-              {count && !quickCash ? <span className={cn("shrink-0 leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due), "text-2xl"))}>{formatMoney(due)}</span> : null}
+              {/* The amount for this count isn't known until the server answers. */}
+              {count && taps.length ? <Spinner label="Updating the total" className="text-current" /> : count && !quickCash ? <span className={cn("shrink-0 leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due), "text-2xl"))}>{formatMoney(due)}</span> : null}
               <ChevronUp aria-hidden className="size-5 shrink-0" />
             </button>
           </SheetTrigger> : <p className="flex flex-1 items-center justify-center gap-2 px-4 py-2 text-sm text-muted-foreground"><ReceiptText aria-hidden className="size-5 shrink-0" />No items yet</p>}
