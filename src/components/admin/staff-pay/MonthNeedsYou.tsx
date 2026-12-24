@@ -21,20 +21,27 @@ type Notify = ReturnType<typeof useToast>["show"];
 type Missing = MonthAlerts["missingSeller"][number];
 
 const bill = (line: Missing) => (line.receiptNumber !== undefined ? `#${line.receiptNumber}` : "Bill");
+/** "Bee, Nok and Ploy"; first names, and "and N more" past three. */
+function names(people: readonly string[]): string {
+  const first = people.slice(0, 3).map(firstNameOf);
+  if (people.length > 3) return `${first.join(", ")} and ${people.length - 3} more`;
+  return first.length > 1 ? `${first.slice(0, -1).join(", ")} and ${first.at(-1)}` : first.join("");
+}
 
 /**
  * Needs you, for this month and an open past month: approvals first (PayRequests), then paid lines with no seller
- * or therapist, people in "No commission" who sold, and people under their guaranteed minimum.
+ * or therapist, people in "No commission" who sold, people under their guaranteed minimum, and challenges whose
+ * results are incomplete.
  */
 export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport; alerts: MonthAlerts | undefined; notify: Notify }) {
-  const [open, setOpen] = useState<"seller" | "therapist" | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   // One idempotency key per opened fix, so a retried save is the same correction.
   const [fixing, setFixing] = useState<{ line: Missing; key: string } | null>(null);
   const catalog = useQuery(api.pos.catalog.stableCatalog, fixing ? {} : "skip");
   const change = useMutation(api.pos.commands.changePaidSeller.changePaidSeller);
   const label = monthName(report.month, report.currentMonth);
   const soFar = report.month === report.currentMonth ? " so far" : "";
-  const toggle = (row: "seller" | "therapist") => setOpen((now) => (now === row ? null : row));
+  const toggle = (row: string) => setOpen((now) => (now === row ? null : row));
 
   const rows: ReactElement[] = [];
   const sellers = alerts?.missingSeller ?? [];
@@ -115,6 +122,22 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
         leading={<StaffAvatar staff={{ name: person.name, avatarUrl: person.avatarUrl ?? undefined, color: person.color }} className="size-8" />}
         title={`${firstNameOf(person.name)} is under the guaranteed minimum`}
         subtitle={`${baht(person.underFloor.now)}${soFar} of ${baht(person.underFloor.floor)} · topped up when ${label} closes`}
+      />,
+    );
+  }
+
+  for (const warning of report.challengeWarnings) {
+    const key = `challenge-${warning.challengeId}`;
+    rows.push(
+      <Row
+        key={key}
+        tone="warning"
+        open={open === key}
+        onClick={() => toggle(key)}
+        leading={<AlertTriangle aria-hidden className="size-4 text-amber-700 dark:text-amber-300" />}
+        title={`Some ${warning.title} results are incomplete`}
+        subtitle="Bonuses are awarded from the figures available. Add a bonus by hand if someone missed out."
+        detail={<p className="py-3 text-sm">Incomplete for {names(warning.people)}. Open them under By person to add a bonus.</p>}
       />,
     );
   }

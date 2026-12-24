@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { resortDateTime } from '../time';
 import {
-  ADJUSTMENT_MAX, adjustmentProblem, challengeAwards, closable, isMonthKey, personTotal, reasonProblem, salaryForMonth, salarySegments, topUp,
+  ADJUSTMENT_MAX, adjustmentProblem, challengeAwards, closable, floorForMonth, isMonthKey, onPayTeam, paidThrough, personTotal,
+  reasonProblem, salaryForMonth, salarySegments, topUp,
 } from './month';
 import type { PlanChange } from './plans';
 
@@ -48,6 +50,61 @@ describe('salary for a month', () => {
   it('counts only days inside the month and handles February', () => {
     expect(salaryForMonth([{ from: '2027-01-20', to: '2027-03-05', salary: { kind: 'monthly', amount: 2_800_000 } }], '2027-02').monthFigure).toBe(2_800_000);
     expect(salaryForMonth([{ from: '2027-02-15', to: '2027-02-28', salary: { kind: 'monthly', amount: 2_800_000 } }], '2027-02').monthFigure).toBe(1_400_000);
+  });
+});
+
+describe('leavers and the guaranteed minimum', () => {
+  const at = (date: string, time = '12:00') => resortDateTime(date, time);
+  const staff = (over: Partial<Parameters<typeof onPayTeam>[0]> = {}) =>
+    ({ createdAt: at('2025-01-10'), updatedAt: at('2025-01-10'), status: 'active' as const, ...over });
+
+  it('pays someone archived mid-month through their archive day, then stops', () => {
+    const rows = [row('2026-01-01', { salary: { kind: 'monthly', amount: 3_100_000 }, floor: 1_550_000 })];
+    // Archived late on the 10th, resort time: 10 of 31 days.
+    const leaver = staff({ status: 'archived', archivedAt: at('2026-12-10', '23:30') });
+    expect(paidThrough(leaver)).toBe('2026-12-10');
+    expect(salarySegments(rows, '2026-12', paidThrough(leaver))).toEqual([
+      { from: '2026-12-01', to: '2026-12-10', salary: { kind: 'monthly', amount: 3_100_000 } },
+    ]);
+    expect(salaryForMonth(salarySegments(rows, '2026-12', '2026-12-10'), '2026-12').monthFigure).toBe(1_000_000);
+    expect(floorForMonth(rows, '2026-12', '2026-12-10')).toBe(500_000);
+    // A later leave doesn't touch the month; an earlier one leaves nothing.
+    expect(salaryForMonth(salarySegments(rows, '2026-12', '2027-01-05'), '2026-12').monthFigure).toBe(3_100_000);
+    expect(salarySegments(rows, '2026-12', '2026-11-30')).toEqual([]);
+    expect(floorForMonth(rows, '2026-12', '2026-11-30')).toBeNull();
+    expect(paidThrough(staff())).toBeNull();
+  });
+
+  it('prorates the minimum by the days it was in force: added, changed and removed mid-month', () => {
+    // No minimum until the 11th, ฿31,000 to the 20th, ฿62,000 to the 25th, then none: 10 + 5 days of 31.
+    const rows = [row('2026-01-01', { salary: { kind: 'monthly', amount: 1_000_000 } }), row('2026-12-11', { floor: 3_100_000 }, 2),
+      row('2026-12-21', { floor: 6_200_000 }, 3), row('2026-12-26', { floor: null }, 4)];
+    expect(floorForMonth(rows, '2026-12')).toBe(2_000_000);
+    expect(floorForMonth(rows, '2026-11')).toBeNull();
+    expect(floorForMonth(rows, '2027-01')).toBeNull();
+    // A whole month in force is the full amount; a plan that starts on the 15th covers 17 of 31 days.
+    expect(floorForMonth([row('2026-06-01', { floor: 1_200_000 })], '2026-12')).toBe(1_200_000);
+    expect(floorForMonth([row('2026-12-15', { floor: 3_100_000 })], '2026-12')).toBe(1_700_000);
+    // Cancelled rows don't count.
+    expect(floorForMonth([row('2026-12-01', { floor: 1_200_000 }, 1, 'cancelled')], '2026-12')).toBeNull();
+  });
+
+  it('tops up a leaver to their prorated minimum from their prorated salary', () => {
+    const rows = [row('2026-01-01', { salary: { kind: 'monthly', amount: 620_000 }, floor: 3_100_000 })];
+    const salary = salaryForMonth(salarySegments(rows, '2026-12', '2026-12-10'), '2026-12').monthFigure!;
+    // ฿10,000 of minimum, ฿2,000 of salary and ฿3,000 of commission: ฿5,000 top-up.
+    expect(topUp(floorForMonth(rows, '2026-12', '2026-12-10'), salary, 300_000)).toBe(500_000);
+  });
+
+  it('pays the team that month only, and never an archived record with no archive date', () => {
+    expect(onPayTeam(staff(), '2026-12')).toBe(true);
+    expect(onPayTeam(staff({ hireDate: '2027-01-05', createdAt: at('2027-01-05') }), '2026-12')).toBe(false);
+    expect(onPayTeam(staff({ status: 'archived', archivedAt: at('2026-12-01', '00:00') }), '2026-12')).toBe(true);
+    expect(onPayTeam(staff({ status: 'archived', archivedAt: at('2026-11-30', '23:59') }), '2026-12')).toBe(false);
+    // Legacy: archived before the date was kept, so it left before any pay month even if the record changed later.
+    const legacy = staff({ status: 'archived', updatedAt: at('2026-12-20') });
+    expect(onPayTeam(legacy, '2026-12')).toBe(false);
+    expect(paidThrough(legacy)).toBeNull();
   });
 });
 

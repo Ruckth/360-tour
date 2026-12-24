@@ -157,6 +157,53 @@ describe('staff profile (owner)', () => {
     expect(lines.enabled && lines.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(27_000);
   });
 
+  it('shows the month salary and total Pay › Month shows, with bonuses and deductions, and a closed last month as stored', async () => {
+    const s = await setup();
+    await s.link(s.kanya, 'kanya@example.com');
+    await s.link(s.ying, 'ying@example.com');
+    const months = api.services.pay.months;
+    const monthRow = async (month: string, staffId: Id<'staff'>) => {
+      const report = await s.owner.query(months.report, { month });
+      if (!report.enabled) throw new Error('Staff pay is off');
+      return report.people.find(person => person.staffId === staffId)!;
+    };
+    const views = async () => {
+      const profile = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
+      if (!profile.enabled || !profile.found) throw new Error('expected a profile');
+      return { profile, mine: await s.kanyaLogin.query(api.services.pay.me.summary, {}) };
+    };
+    // A raise on the 16th (15 days at ฿15,000 and 16 at ฿18,600 of 31) and a bonus by hand; Ying has one too.
+    await s.plan(s.kanya, '2026-12-16', { salary: { kind: 'monthly', amount: 1_860_000 } });
+    await s.owner.mutation(months.addAdjustment, { staffId: s.kanya, month: '2026-12', amount: 50_000, label: 'Sunday cover', reason: 'Extra shift' });
+    await s.owner.mutation(months.addAdjustment, { staffId: s.ying, month: '2026-12', amount: 43_210, label: 'Private thanks', reason: 'Owner only' });
+
+    const december = await monthRow('2026-12', s.kanya);
+    expect(december).toMatchObject({ salary: { kind: 'monthly', amount: 1_860_000, monthFigure: 1_685_806 }, adjustments: 50_000, total: 1_769_706 });
+    const { profile, mine } = await views();
+    for (const month of [profile.month, mine.month]) {
+      expect(month).toMatchObject({ salary: december.salary, bonus: 0, topUp: 0, adjustments: 50_000, paySoFar: december.total });
+    }
+    expect(profile.payLines).toEqual([{ id: expect.any(String), kind: 'adjustment', label: 'Sunday cover', amount: 50_000, reason: 'Extra shift' }]);
+    expect(mine.payLines).toEqual([{ id: profile.payLines[0]!.id, kind: 'adjustment', label: 'Sunday cover', amount: 50_000 }]);
+    expect(JSON.stringify(mine)).not.toMatch(/Private thanks|43210|Owner only|Extra shift|owner@example.com/);
+
+    // Last month while open matches the report; once closed it is read as stored, whatever changes later.
+    const november = await monthRow('2026-11', s.kanya);
+    expect(profile.lastMonth).toEqual({ month: '2026-11', total: november.total, status: 'open' });
+    await s.owner.mutation(months.close, { month: '2026-11', expectedRevision: 0 });
+    await s.plan(s.kanya, '2026-11-01', { salary: { kind: 'monthly', amount: 9_000_000 } });
+    const later = await views();
+    for (const view of [later.profile, later.mine]) expect(view.lastMonth).toEqual({ month: '2026-11', total: 1_525_000, status: 'closed' });
+
+    // A leaver's profile shows the salary the report pays: through the archive day.
+    await s.t.run(ctx => ctx.db.patch(s.ying, { status: 'archived', archivedAt: at('2026-12-10', '18:00') }));
+    const ying = await s.owner.query(api.services.pay.profile.profile, { staffId: s.ying });
+    if (!ying.enabled || !ying.found) throw new Error('expected a profile');
+    const yingRow = await monthRow('2026-12', s.ying);
+    expect(yingRow.salary.monthFigure).toBe(756_645);
+    expect(ying.month).toMatchObject({ salary: yingRow.salary, paySoFar: yingRow.total });
+  });
+
   it('merges plan changes, decided requests and the hire date in its history', async () => {
     const s = await setup();
     await s.plan(s.kanya, '2026-03-01', { salary: { kind: 'monthly', amount: 1_600_000 } }, { reason: 'Yearly review' });

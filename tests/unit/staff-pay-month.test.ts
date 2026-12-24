@@ -58,7 +58,7 @@ const mutation = (name: string) => (state.mutations[name] ??= vi.fn().mockResolv
 function person(over: Partial<MonthPerson> = {}): MonthPerson {
   return {
     staffId: BEE, name: "Bee Sukjai", avatarUrl: null, color: "#0f766e", onTeam: true,
-    level: { id: "junior", name: "Junior", metal: "bronze" }, groupId: "junior", groupName: "Junior",
+    level: { id: "junior", name: "Junior", metal: "bronze" }, groupName: "Junior",
     salary: { kind: "monthly", amount: 1_500_000, monthFigure: 1_500_000 }, floor: null,
     commission: { service: 120_000, product: 5_000, package: 0, session: 0, stayAddon: 0 }, commissionTotal: 125_000,
     bonus: 0, topUp: 0, adjustments: 0, total: 1_625_000, underFloor: null, lines: [], pendingTopUp: 0, pendingBonuses: [],
@@ -71,7 +71,7 @@ function report(month: string, over: Partial<MonthReport> = {}): MonthReport {
     enabled: true, month, today: "2026-12-18", currentMonth: "2026-12", closable: month < "2026-12",
     status: { state: "open", revision: 0 },
     totals: { commission: 125_000, salaries: 1_500_000, bonusesTopUps: 0, adjustments: 0, total: 1_625_000, onSalary: 1, rated: 0 },
-    challenges: null, people: [person()], partial: false,
+    challenges: null, challengeWarnings: [], people: [person()], partial: false,
     ...over,
   };
 }
@@ -191,8 +191,9 @@ describe("Pay › Month", () => {
     expect(toast()?.textContent).toContain("Seller saved for Lemongrass oil.");
   });
 
-  it("closes a past month with the confirm fallback, and Undo in the toast reopens it", async () => {
+  it("closes a past month with the confirm fallback, and Undo in the toast reopens it from the closed revision", async () => {
     state.reports["2026-11"] = report("2026-11", { status: { state: "open", revision: 2 }, challenges: { count: 1, final: true } });
+    mutation("services/pay/months:close").mockResolvedValue({ revision: 3, totals: { commission: 0, salaries: 0, bonuses: 0, topUps: 0, adjustments: 0 } });
     await render();
     await click(buttonByText("November"));
     expect(document.body.textContent).toContain("Ready to close");
@@ -205,7 +206,24 @@ describe("Pay › Month", () => {
     expect(toast()?.textContent).toContain("November closed. Later changes count in December.");
 
     await click(buttonByText("Undo", toast()!));
-    expect(mutation("services/pay/months:reopen")).toHaveBeenCalledWith({ month: "2026-11", reason: "Undo close" });
+    expect(mutation("services/pay/months:reopen")).toHaveBeenCalledWith({ month: "2026-11", reason: "Undo close", expectedRevision: 3 });
+  });
+
+  it("warns about incomplete challenge results in Needs you and above the close bar, without blocking the close", async () => {
+    state.reports["2026-11"] = report("2026-11", {
+      challenges: { count: 1, final: true },
+      challengeWarnings: [{ challengeId: "nov-packages", title: "Sell 5 packages", people: ["Bee Sukjai", "Ploy Dee"] }],
+    });
+    await render();
+    await click(buttonByText("November"));
+    const needsYou = document.querySelector('[aria-label="Needs you"]')!;
+    expect(needsYou.textContent).toContain("Some Sell 5 packages results are incomplete");
+    expect(needsYou.textContent).toContain("Bonuses are awarded from the figures available. Add a bonus by hand if someone missed out.");
+    await click(needsYou.querySelector('[data-slot="row-action"]'));
+    expect(needsYou.textContent).toContain("Incomplete for Bee and Ploy.");
+    expect(document.querySelector('[aria-label="Close November"]')?.textContent).toContain(
+      "Some Sell 5 packages results are incomplete; bonuses are awarded from the figures available. Add a bonus by hand if someone missed out.");
+    expect(buttonByText("Hold to close November")?.disabled).toBe(false);
   });
 
   it("won't offer to close while challenge results aren't final", async () => {
@@ -217,16 +235,17 @@ describe("Pay › Month", () => {
     expect(buttonByText("Use a confirm button instead")).toBeUndefined();
   });
 
-  it("marks a closed month paid, with Undo, and reopens it only with a reason", async () => {
+  it("marks a closed month paid, with Undo, and reopens it only with a reason, each from the month's revision", async () => {
     state.reports["2026-11"] = report("2026-11", { status: { state: "closed", revision: 1, closedAt: 1, closedBy: "Ploy" } });
+    mutation("services/pay/months:markPaid").mockResolvedValue({ revision: 2 });
     await render();
     await click(buttonByText("November"));
     await click(buttonByText("Use a confirm button instead"));
     await click(buttonByText("Mark paid"));
-    expect(mutation("services/pay/months:markPaid")).toHaveBeenCalledWith({ month: "2026-11" });
+    expect(mutation("services/pay/months:markPaid")).toHaveBeenCalledWith({ month: "2026-11", expectedRevision: 1 });
     expect(toast()?.textContent).toContain("November marked paid.");
     await click(buttonByText("Undo", toast()!));
-    expect(mutation("services/pay/months:undoPaid")).toHaveBeenCalledWith({ month: "2026-11" });
+    expect(mutation("services/pay/months:undoPaid")).toHaveBeenCalledWith({ month: "2026-11", expectedRevision: 2 });
 
     await click(buttonByText("Reopen November…"));
     await click(buttonByText("Reopen", document.querySelector('[aria-label="Close November"]')!));
@@ -234,7 +253,7 @@ describe("Pay › Month", () => {
     expect(document.querySelector('[aria-label="Close November"] [role="alert"]')?.textContent).toBe("Give a reason of 1–300 characters.");
     await click(buttonByText("Wrong salary"));
     await click(buttonByText("Reopen", document.querySelector('[aria-label="Close November"]')!));
-    expect(mutation("services/pay/months:reopen")).toHaveBeenCalledWith({ month: "2026-11", reason: "Wrong salary" });
+    expect(mutation("services/pay/months:reopen")).toHaveBeenCalledWith({ month: "2026-11", reason: "Wrong salary", expectedRevision: 1 });
   });
 
   it("checks a bonus or deduction before saving it, and removes one only with a reason", async () => {

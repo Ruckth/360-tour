@@ -40,9 +40,10 @@ const PROFILE = {
     month: "2026-12", salary: { kind: "monthly", amount: 1_500_000, monthFigure: 1_500_000 },
     commission: { service: 1_014_000, product: 6_900, package: 60_000, session: 90_000, stayAddon: 0 },
     commissionTotal: 1_170_900, counts: { service: 44, product: 1, package: 1, session: 9, stayAddon: 0 },
-    paySoFar: 2_670_900, lastMonthSamePoint: 867_000,
+    bonus: 0, topUp: 0, adjustments: 0, paySoFar: 2_670_900, lastMonthSamePoint: 867_000,
     challenge: [{ id: "dec", title: "Sell 5 packages", month: "2026-12", metric: "packagesSold", unit: "count", mode: "each", value: 3, target: 5, amount: 100_000, met: false, partial: false, final: false }],
   },
+  payLines: [] as { id: string; kind: string; label: string; amount: number; reason?: string }[],
   lastMonth: { month: "2026-11", total: 2_400_000, status: "paid" },
   daily: Array.from({ length: 60 }, (_, i) => ({ date: `2026-${i < 29 ? "10" : "11"}-01`, parts: [i * 100, 0, 0, 0, 0] })),
   rates: { groupId: "therapist", groupName: "Therapist rates", rates: { service: { kind: "percent", bps: 1000 }, product: { kind: "percent", bps: 1000 }, package: { kind: "percent", bps: 500 }, session: { kind: "fixed", amount: 10_000 }, stayAddon: none },
@@ -115,6 +116,29 @@ describe("Staff profile", () => {
     expect(text()).toContain("44 treatments · ฿68,400 after discounts · 10%");
     expect(text()).toContain("Signature ritual");
     expect(text()).toContain("Last month (November): ฿24,000 · paid");
+  });
+
+  it("adds bonuses and deductions to the Bonus stat and lists them, keeping challenge progress as the hint", async () => {
+    state.results["services/pay/profile:profile"] = {
+      ...PROFILE,
+      month: { ...PROFILE.month, adjustments: 30_000, paySoFar: 2_700_900 },
+      payLines: [
+        { id: "l1", kind: "adjustment", label: "Sunday cover", amount: 50_000, reason: "Extra shift" },
+        { id: "l2", kind: "adjustment", label: "Cash advance", amount: -20_000, reason: "Paid on the 10th" },
+      ],
+    };
+    await render(createElement(StaffProfile, { staffId }));
+    const strip = [...document.querySelectorAll('[data-slot="stat-strip"] dl > div')].map((item) => item.textContent);
+    expect(strip[0]).toContain("฿27,009");
+    expect(strip[3]).toContain("Bonus");
+    expect(strip[3]).toContain("฿300");
+    expect(strip[3]).toContain("Packages sold 3 of 5");
+    const lines = document.querySelector('section[aria-labelledby="profile-pay-lines"]')!;
+    expect(lines.querySelector("h3")?.textContent).toBe("Bonuses and deductions in December");
+    expect([...lines.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Sunday cover · BonusExtra shift฿500$/),
+      expect.stringMatching(/^Cash advance · DeductionPaid on the 10th.*฿200$/),
+    ]);
   });
 
   it("opens a sale type to its bills, each linking to the receipt", async () => {

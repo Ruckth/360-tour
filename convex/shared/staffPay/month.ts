@@ -1,13 +1,17 @@
+import type { Doc } from '../../_generated/dataModel';
 import { monthBounds, monthOf } from '../calendar';
 import { addDays, isIsoDate } from '../dates';
 import { roundRatio } from '../money';
-import { foldPlan, type PlanChange, type Salary } from './plans';
+import { resortTodayIso } from '../time';
+import { onTeam } from './metrics';
+import { foldPlan, type Plan, type PlanChange, type Salary } from './plans';
 import { challengeValue } from './rules';
 import type { Challenge } from './programme';
 
 /**
- * Pure month rules for Pay › Month: salary for a month, the guaranteed-minimum top-up, a person's total, challenge
- * awards, which months can be closed, and the bounds of a manual bonus or deduction. Money is integer satang.
+ * Pure month rules for Pay › Month: who is paid in a month and through which day, salary and the guaranteed minimum
+ * for a month, the top-up, a person's total, challenge awards, which months can be closed, and the bounds of a manual
+ * bonus or deduction. Money is integer satang.
  */
 
 /** `YYYY-MM` with a real month. */
@@ -20,28 +24,77 @@ function daysBetween(from: string, to: string): number {
   return to < from ? 0 : Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
 }
 
-/** One stretch of days, both ends included, with the salary in force on each of them. */
-export type SalarySegment = { from: string; to: string; salary: Salary };
+type PayStaff = Pick<Doc<'staff'>, 'createdAt' | 'hireDate' | 'status' | 'archivedAt' | 'updatedAt'>;
+
+/**
+ * The last day a person is paid for, a resort date, or null while they are on the team: someone archived is paid
+ * through the day they were archived on, that day included. An archived record with no `archivedAt` left before the
+ * date was kept, which is before staff pay existed; it is never paid (see `onPayTeam`), so it has no day here.
+ */
+export function paidThrough(staff: Pick<Doc<'staff'>, 'status' | 'archivedAt'>): string | null {
+  return staff.status === 'archived' && staff.archivedAt !== undefined ? resortTodayIso(staff.archivedAt) : null;
+}
+
+/**
+ * On the team for pay in `month`: hired by the month's end and not archived before it started (`onTeam`). An archived
+ * record with no `archivedAt` (archived before the date was kept) counts as having left before any pay month.
+ */
+export function onPayTeam(staff: PayStaff, month: string): boolean {
+  return (staff.status === 'active' || staff.archivedAt !== undefined) && onTeam(staff, month);
+}
 
 type FoldRow = { effectiveFrom: string; recordedAt: number; status: 'active' | 'cancelled'; change: PlanChange };
 
 /**
- * A person's plan rows folded into the salary stretches of one month, in date order. Each active row that starts
- * inside the month (after its 1st) begins a new stretch; adjacent stretches with the same salary are merged.
+ * The plan in force on each stretch of `month`, in date order, up to `through` (included) when the person left during
+ * it. Each active row that starts inside the paid days (after the 1st) begins a new stretch. Empty when `through` is
+ * before the month.
  */
-export function salarySegments(rows: readonly FoldRow[], month: string): SalarySegment[] {
-  const { startDate, endDate } = monthBounds(month);
+function planStretches(rows: readonly FoldRow[], month: string, through: string | null): { from: string; to: string; plan: Plan }[] {
+  const { startDate, endDate: monthEnd } = monthBounds(month);
+  const endDate = through !== null && through < monthEnd ? through : monthEnd;
+  if (endDate < startDate) return [];
   const starts = [...new Set(rows.filter(row => row.status === 'active' && row.effectiveFrom > startDate && row.effectiveFrom <= endDate)
     .map(row => row.effectiveFrom))].sort();
+  return [startDate, ...starts].map((from, index, all) => ({
+    from, to: index + 1 < all.length ? addDays(all[index + 1]!, -1) : endDate, plan: foldPlan(rows, from),
+  }));
+}
+
+/** One stretch of days, both ends included, with the salary in force on each of them. */
+export type SalarySegment = { from: string; to: string; salary: Salary };
+
+/**
+ * A person's plan rows folded into the salary stretches of one month, in date order; adjacent stretches with the same
+ * salary are merged. `through`: the last paid day (`paidThrough`) of someone who left during the month; no stretch
+ * runs past it, so their salary stops that day.
+ */
+export function salarySegments(rows: readonly FoldRow[], month: string, through: string | null = null): SalarySegment[] {
   const segments: SalarySegment[] = [];
-  [startDate, ...starts].forEach((from, index, all) => {
-    const to = index + 1 < all.length ? addDays(all[index + 1]!, -1) : endDate;
-    const salary = foldPlan(rows, from).salary;
+  for (const { from, to, plan: { salary } } of planStretches(rows, month, through)) {
     const last = segments[segments.length - 1];
     if (last && last.salary.kind === salary.kind && last.salary.amount === salary.amount) last.to = to;
     else segments.push({ from, to, salary });
-  });
+  }
   return segments;
+}
+
+/**
+ * The guaranteed minimum (floor) for a month, prorated by the days it was in force exactly like a monthly salary:
+ * Σ floor × days in force ÷ days in the month, rounded once (`roundRatio`). A minimum that starts, ends or changes
+ * mid-month, a mid-month start and a mid-month leave (`through`) all prorate. Null when no minimum was in force on
+ * any paid day of the month.
+ */
+export function floorForMonth(rows: readonly FoldRow[], month: string, through: string | null = null): number | null {
+  const { startDate, endDate } = monthBounds(month);
+  let numerator = 0n;
+  let inForce = false;
+  for (const { from, to, plan: { floor } } of planStretches(rows, month, through)) {
+    if (floor === null) continue;
+    inForce = true;
+    numerator += BigInt(floor) * BigInt(daysBetween(from, to));
+  }
+  return inForce ? roundRatio(numerator, daysBetween(startDate, endDate)) : null;
 }
 
 /**
@@ -50,8 +103,9 @@ export function salarySegments(rows: readonly FoldRow[], month: string): SalaryS
  * - `monthFigure`: monthly salaries prorated by calendar day, Σ amount × days in force ÷ days in the month, rounded
  *   once (`roundRatio`). Daily and hourly rates aren't totalled: a month paid only that way has `null`. No salary is 0.
  *
- * Stable signature: `salaryForMonth(segments, month)` takes `salarySegments(rows, month)` (or any stretches; days
- * outside the month are ignored) and the `YYYY-MM` month.
+ * Stable signature: `salaryForMonth(segments, month)` takes `salarySegments(rows, month, paidThrough(staff))` (or any
+ * stretches; days outside the month are ignored) and the `YYYY-MM` month. Pay › Month, the staff profile and My pay
+ * all take a person's month salary from here.
  */
 export function salaryForMonth(segments: readonly SalarySegment[], month: string): { kind: Salary['kind']; amount: number; monthFigure: number | null } {
   const { startDate, endDate } = monthBounds(month);
@@ -75,7 +129,10 @@ export function salaryForMonth(segments: readonly SalarySegment[], month: string
   };
 }
 
-/** P17: the guaranteed minimum less the month's monthly salary and commission; never below 0, 0 without a minimum. */
+/**
+ * P17: the month's guaranteed minimum (`floorForMonth`, prorated) less its monthly salary (prorated) and commission;
+ * never below 0, 0 without a minimum.
+ */
 export function topUp(floor: number | null, monthlySalary: number, commission: number): number {
   return floor === null ? 0 : Math.max(0, floor - (monthlySalary + commission));
 }

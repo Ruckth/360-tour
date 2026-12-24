@@ -3,33 +3,13 @@ import { resortDateTime } from '../time';
 import type { PlanChange } from './plans';
 import { PAY_DEFAULTS, type PayProgramme } from './programme';
 import {
-  amountThrough, byType, chartMonths, dailySeries, isNewLevel, levelSince, monthSalary, payHistory, rateChangeText,
+  amountThrough, byType, chartMonths, dailySeries, isNewLevel, levelSince, payHistory, rateChangeText,
   samePointLastMonth, tenureText, typeSubtitle,
 } from './profile';
 
 const row = (effectiveFrom: string, change: PlanChange, recordedAt = 1, status: 'active' | 'cancelled' = 'active') =>
   ({ effectiveFrom, recordedAt, status, change });
 const monthly = (amount: number) => ({ kind: 'monthly', amount }) as const;
-
-describe('monthSalary', () => {
-  it('prorates monthly salaries by calendar day over each part of the month', () => {
-    const rows = [row('2026-11-01', { salary: monthly(1_500_000) }), row('2026-12-16', { salary: monthly(1_860_000) })];
-    // 15 days at 15,000 and 16 days at 18,600 out of 31.
-    expect(monthSalary(rows, '2026-12', '2026-12-10')).toEqual({
-      salary: monthly(1_500_000), monthFigure: Math.round(1_500_000 * 15 / 31 + 1_860_000 * 16 / 31),
-    });
-    expect(monthSalary(rows, '2026-11', '2026-12-10').monthFigure).toBe(1_500_000);
-  });
-
-  it('counts only the days a monthly plan was in force, and has no figure for a daily or hourly rate', () => {
-    expect(monthSalary([row('2026-12-11', { salary: monthly(3_100_000) })], '2026-12', '2026-12-20').monthFigure).toBe(2_100_000);
-    expect(monthSalary([row('2026-12-01', { salary: { kind: 'daily', amount: 60_000 } })], '2026-12', '2026-12-20'))
-      .toEqual({ salary: { kind: 'daily', amount: 60_000 }, monthFigure: null });
-    expect(monthSalary([], '2026-12', '2026-12-20')).toEqual({ salary: { kind: 'none', amount: 0 }, monthFigure: 0 });
-    // Cancelled rows don't count.
-    expect(monthSalary([row('2026-12-01', { salary: monthly(1_000_000) }, 1, 'cancelled')], '2026-12', '2026-12-20').monthFigure).toBe(0);
-  });
-});
 
 describe('levelSince', () => {
   it('is the start of the current run of the level', () => {

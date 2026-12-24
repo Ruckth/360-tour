@@ -11,7 +11,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import type { useToast } from "@/components/ui/toast";
 import { toCsv } from "@/lib/admin/csv";
 import { errorText } from "@/shared/format/errors";
-import { csvFileName, monthName, type MonthReport } from "./month-view";
+import { challengeWarningText, csvFileName, monthName, type MonthReport } from "./month-view";
 
 type Notify = ReturnType<typeof useToast>["show"];
 
@@ -57,8 +57,8 @@ function PayrollCsvButton({ month }: { month: string }) {
 
 /**
  * The foot of Pay › Month. A past open month can be closed (top-ups and challenge bonuses are written and the month
- * locks); a closed month can be marked paid, which only records it; Undo follows each in the toast. Every month
- * offers the payroll CSV.
+ * locks); a closed month can be marked paid, which only records it; Undo follows each in the toast. Every change
+ * sends the revision it was made from, so a stale screen or Undo is refused. Every month offers the payroll CSV.
  */
 export function MonthCloseBar({ report, notify }: { report: MonthReport; notify: Notify }) {
   const { month, currentMonth, status } = report;
@@ -73,22 +73,22 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   const [reopening, setReopening] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  async function run(action: () => Promise<unknown>, done: () => void) {
+  async function run<T>(action: () => Promise<T>, done: (result: T) => void) {
     setError("");
     try {
-      await action();
+      const result = await action();
       setConfirming(false);
-      done();
+      done(result);
       return true;
     } catch (err) {
       setError(errorText(err, "That didn’t save. Try again."));
       return false;
     }
   }
-  const closeMonth = () => run(() => close({ month, expectedRevision: status.revision }), () =>
-    notify(`${label} closed. Later changes count in ${current}.`, { label: "Undo", run: () => reopen({ month, reason: "Undo close" }) }));
-  const pay = () => run(() => markPaid({ month }), () =>
-    notify(`${label} marked paid.`, { label: "Undo", run: () => undoPaid({ month }) }));
+  const closeMonth = () => run(() => close({ month, expectedRevision: status.revision }), ({ revision }) =>
+    notify(`${label} closed. Later changes count in ${current}.`, { label: "Undo", run: () => reopen({ month, reason: "Undo close", expectedRevision: revision }) }));
+  const pay = () => run(() => markPaid({ month, expectedRevision: status.revision }), ({ revision }) =>
+    notify(`${label} marked paid.`, { label: "Undo", run: () => undoPaid({ month, expectedRevision: revision }) }));
 
   async function submitReopen() {
     const problem = reasonProblem(reopening ?? "");
@@ -97,7 +97,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
       return;
     }
     setSaving(true);
-    const ok = await run(() => reopen({ month, reason: (reopening ?? "").trim() }), () => notify(`${label} reopened.`));
+    const ok = await run(() => reopen({ month, reason: (reopening ?? "").trim(), expectedRevision: status.revision }), () => notify(`${label} reopened.`));
     setSaving(false);
     if (ok) setReopening(null);
   }
@@ -154,7 +154,14 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid max-w-[46ch] gap-2">
           <p className="text-sm text-muted-foreground">{text}</p>
-          {notReady && status.state === "open" && month < currentMonth ? <p className="text-xs text-amber-800 dark:text-amber-300">{notReady}</p> : null}
+          {status.state === "open" && month < currentMonth ? (
+            <>
+              {report.challengeWarnings.map((warning) => (
+                <p key={warning.challengeId} className="text-xs text-amber-800 dark:text-amber-300">{challengeWarningText(warning)}</p>
+              ))}
+              {notReady ? <p className="text-xs text-amber-800 dark:text-amber-300">{notReady}</p> : null}
+            </>
+          ) : null}
           <PayrollCsvButton month={month} />
         </div>
         {action ? <div className="grid w-full gap-2 sm:w-72">{action}</div> : null}
