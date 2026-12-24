@@ -12,6 +12,7 @@ import { formatMoney } from "@/shared/format";
 import { canEditBooking, paymentText } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
@@ -45,7 +46,7 @@ export function todayBookingArgs(today: string) {
 /** Arriving · Leaving · In house · Balance due. A tile lists its guests; a guest opens their stay's actions. */
 export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => string; onOpen: (booking: AdminBooking, element: Element) => void }) {
   const today = useResortBusinessDate();
-  const data = useQuery(api.bookings.admin.listForAdmin, todayBookingArgs(today));
+  const data = useKeptQuery(api.bookings.admin.listForAdmin, todayBookingArgs(today));
   // `?today=arriving` (from the Today page) opens with that group's guests listed.
   const linked = useSearchParams().get("today");
   const [open, setOpen] = useState<TodayGroup | null>(() => GROUPS.find(({ key }) => key === linked)?.key ?? null);

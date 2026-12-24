@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, Tags, UserRoundPlus } from "lucide-react";
@@ -33,6 +32,7 @@ import { ChaseQueue, clearChasePage } from "./ChaseQueue";
 import { chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
 import { spendQualifiers } from "./customer-value";
 import { useListReturn } from "./useListReturn";
+import { useKeptQuery, useKeptQueryStatus } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useCustomerLens } from "./use-customer-lens";
 import { MANAGE_TAGS_PATH } from "./TagPicker";
@@ -83,7 +83,7 @@ const sameFilters = (a: UrlFilters | undefined, b: UrlFilters | undefined) => fi
 export function CustomersDirectory({ view: requested, filters: requestedFilters, ...props }: DirectoryProps) {
   const router = useRouter();
   // A failed count or access read only drops it from the view options; the directory keeps working.
-  const { data: reviewCount } = useQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
+  const { data: reviewCount } = useKeptQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
   const access = useCustomerLens();
   const finance = Boolean(access.lens?.finance);
   // VIP shows only once finance access is confirmed; until then the page is All, so All is selected and no
@@ -94,7 +94,7 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   // Filters the lens forbids never apply: until the lens loads, a filtered list waits; then a URL that
   // carries one (an old or shared link) is cleaned, not refused. A failed lens read drops every gated one.
   const tagsView = Boolean(access.lens?.tagsView);
-  const tagList = useQueryStatus(api.pos.customerTags.listTags, tagsView && requestedFilters?.tags?.length ? {} : "skip");
+  const tagList = useKeptQueryStatus(api.pos.customerTags.listTags, tagsView && requestedFilters?.tags?.length ? {} : "skip");
   const activeTags = tagList.status === "success" ? new Set(tagList.data.map((tag) => tag._id)) : undefined;
   const filters = requestedFilters && access.status !== "pending" ? allowedFilters(access.lens, requestedFilters, activeTags) : requestedFilters;
   // URL tags wait for the tag list too, so a removed or archived tag is cleaned before any query is sent.
@@ -157,7 +157,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const suggestions = useQueryStatus(api.pos.customerSearch.customerSuggest, suggesting && search ? { query: search } : "skip");
   const suggestionsPending = suggesting && Boolean(search) && suggestions.status === "pending";
   const filterable = !chase && !review;
-  const tagList = useQueryStatus(api.pos.customerTags.listTags, tagsView && filterable ? {} : "skip");
+  const tagList = useKeptQueryStatus(api.pos.customerTags.listTags, tagsView && filterable ? {} : "skip");
   const serverFilter = serverFilters(filters, today);
   // A value view lists its own index; a search uses search order, so a sort applies to the unsearched All view only.
   const source: Source = view ? { kind: "value", view }
@@ -356,8 +356,8 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
   // Filters only when set, so an unfiltered list asks exactly what it always did.
   const filterArgs = filters ? { filters } : {};
-  const searched = useQuery(api.pos.customers.listCustomers, !paused && source.kind === "search" ? { query: source.query, archived: source.archived, today, ...filterArgs, paginationOpts } : "skip");
-  const valued = useQuery(api.pos.customerValue.listCustomerValues, !paused && source.kind === "value" ? { view: source.view, today, ...filterArgs, paginationOpts } : "skip");
+  const searched = useKeptQuery(api.pos.customers.listCustomers, !paused && source.kind === "search" ? { query: source.query, archived: source.archived, today, ...filterArgs, paginationOpts } : "skip");
+  const valued = useKeptQuery(api.pos.customerValue.listCustomerValues, !paused && source.kind === "value" ? { view: source.view, today, ...filterArgs, paginationOpts } : "skip");
   const result: Result | undefined = source.kind === "search" ? searched : valued;
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);

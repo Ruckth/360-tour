@@ -20,6 +20,7 @@ import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/a
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { KeptQueriesProvider } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
@@ -115,7 +116,9 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
   if (!allowed) return <NoAccessCard email={access.email ?? userEmail ?? null} changed={hadAccess} />;
   return (
     <StaffAccessProvider access={access}>
-      <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
+      <KeptQueriesProvider>
+        <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
+      </KeptQueriesProvider>
     </StaffAccessProvider>
   );
 }

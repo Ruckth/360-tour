@@ -6,9 +6,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IntlProvider } from 'use-intl';
 import commerce from '../../messages/commerce/en.json';
-import { getFunctionName, type FunctionReference } from 'convex/server';
+import { getFunctionName, makeFunctionReference, type FunctionReference } from 'convex/server';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { branchStorageKeys } from '@/components/admin/branch/branch-selection';
+import { useKeptQuery } from '@/shared/convex/kept-queries';
 import { StockSectionShell } from '@/components/stock/StockSectionNav';
 import { KOH_SAMUI, PHUKET, staffAccessFor, type ShellRole } from './admin-shell-convex';
 
@@ -24,6 +25,9 @@ const state = vi.hoisted(() => ({
   replace: vi.fn(),
   claim: vi.fn(async () => null),
   claimMarketing: vi.fn(async () => null),
+  /** Reads the shell keeps after a page closes: one entry until it is let go. */
+  kept: new Set<object>(),
+  client: {},
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
@@ -32,6 +36,7 @@ vi.mock('@clerk/tanstack-react-start', () => ({
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('convex/react', () => ({
+  useConvex: () => state.client,
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined;
@@ -218,6 +223,32 @@ it('shows a signed-in person without a role "No access" with Sign out, never the
   expect(navs()).toHaveLength(0);
   expect(document.querySelector('h1')?.textContent).toBe('No access');
   expect(button('Sign out')).toBeDefined();
+});
+
+it('keeps a closed page’s read for the way back, and drops it as soon as access ends', async () => {
+  state.kept.clear();
+  state.client = { watchQuery: () => ({
+    localQueryResult: () => 'loaded',
+    onUpdate: () => {
+      const read = {};
+      state.kept.add(read);
+      return () => state.kept.delete(read);
+    },
+  }) };
+  function Board() {
+    useKeptQuery(makeFunctionReference<'query', { day: string }, string>('desk:get'), { day: '24 Dec' });
+    return null;
+  }
+  as('manager');
+  const open = (page: ReactNode) => act(async () => root.render(createElement(AdminShell, null, page)));
+  await open(createElement(Board));
+  expect(state.kept.size).toBe(0);
+  await open(null);
+  expect(state.kept.size).toBe(1);
+  state.access = staffAccessFor(null);
+  await open(null);
+  expect(document.body.textContent).toContain('Your access has changed');
+  expect(state.kept.size).toBe(0);
 });
 
 it('says access changed when a member is removed mid-session', async () => {
