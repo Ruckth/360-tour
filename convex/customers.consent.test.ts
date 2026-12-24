@@ -452,6 +452,9 @@ describe('outreach, worked out from the source records', () => {
 	});
 
 	it("moves a corrected occasion's deadline instead of expiring it on the old date, and keeps a snooze within it", async () => {
+		// Mid-year, so every date below falls in one calendar year (from 24 to 29 December day(2) and day(8) do not).
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		vi.setSystemTime(Date.UTC(2026, 5, 10, 5));
 		const s = await setup();
 		const mia = await s.create('Mia');
 		await s.agree(mia, ['email']);
@@ -460,7 +463,7 @@ describe('outreach, worked out from the source records', () => {
 		await s.refresh(mia);
 		const [item] = await s.outreach(mia);
 		await s.act(mia, item.key, { type: 'claim' });
-		// As if 2 March had passed: the task still carries that deadline when the date is corrected to 8 March.
+		// As if 12 June had passed: the task still carries that deadline when the date is corrected to 18 June.
 		const [task] = await s.tasks(mia);
 		await s.t.run(ctx => ctx.db.patch(task._id, { outreachUntil: day(-1) }));
 		await s.setOccasions(mia, md(8));
