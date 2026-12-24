@@ -7,9 +7,10 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
-import { CommissionAside, ReceiptCommission, useBillCommission, type BillCommission, type BillCommissionLine } from "@/components/checkout/CommissionAside";
+import { CommissionAside, useBillCommission, type BillCommission, type BillCommissionLine } from "@/components/checkout/CommissionAside";
 import { CommissionLineEditor } from "@/components/checkout/CommissionLineEditor";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
+import { ReceiptCommission } from "@/components/checkout/ReceiptCommission";
 import type { OrderLine } from "@/components/checkout/types";
 import { staffAccessFor } from "./admin-shell-convex";
 

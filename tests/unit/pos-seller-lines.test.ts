@@ -99,8 +99,9 @@ describe("Sold by on the till", () => {
     await extra;
     return orderId;
   }
-  // The first sale loads every backend module; that load isn't part of any test's time.
+  // The first sale loads every backend module, and commission panels load on demand: neither is part of any test's time.
   beforeAll(async () => {
+    await Promise.all([import("@/components/checkout/CommissionLineEditor"), import("@/components/checkout/ReceiptCommission")]);
     vi.useFakeTimers();
     await order(await createFixtureBackend());
     vi.useRealTimers();

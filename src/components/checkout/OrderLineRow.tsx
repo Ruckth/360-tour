@@ -3,7 +3,7 @@ import { PackedLotEditor } from "./PackedLotEditor";
 import { satangToBaht } from "convex/shared/money";
 import { parseMoneyInput } from "@/lib/money-input";
 import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw, TicketPercent, Trash2, TriangleAlert, Users, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -31,7 +31,7 @@ import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./Approval
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
 import { SellerSheet } from "./SellerSheet";
 import type { BillCommissionLine } from "./CommissionAside";
-import { CommissionLineEditor } from "./CommissionLineEditor";
+import { InlineErrorBoundary } from "./ErrorBoundary";
 import { useCheckoutActions } from "./checkout-actions";
 import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
@@ -41,6 +41,9 @@ import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice } fr
 import { discountOverLimit, formatPercent, needsApproval } from "./staff-approvals";
 import type { Run } from "./useOrderWrites";
 import type { TrackTap } from "./waiting-items";
+
+// Only managers and the owner, with staff pay on, ever need it.
+const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
 
 /** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
 type Ask = { what: string; payload: ApprovalPayload; reason?: string };
@@ -456,7 +459,13 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
       {line.kind === "service" ? (
         <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
       ) : null}
-      {commission ? <CommissionLineEditor line={line} bill={commission} team={catalog?.staff} /> : null}
+      {commission ? (
+        <InlineErrorBoundary message="" renderFallback={() => <p className="text-sm text-muted-foreground">Commission couldn’t load. Reload the page to change it.</p>}>
+          <Suspense fallback={<div className="min-h-12" />}>
+            <CommissionLineEditor line={line} bill={commission} team={catalog?.staff} />
+          </Suspense>
+        </InlineErrorBoundary>
+      ) : null}
 
       {line.membershipPlanId || line.retailRange ? null : line.kind === "booking" ? (
         // The booking records the stay as paid in full, so its price is changed on the booking.
