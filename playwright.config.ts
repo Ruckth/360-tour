@@ -23,6 +23,7 @@ const anonSpecs = [
   "production-preview",
   "public-chat",
   "service-catalog",
+  "shared-pages",
   "tour-loading",
   "tour-renderer-trial",
   "villa-tour",

@@ -6,7 +6,8 @@ export const Route = createFileRoute("/api/internal/villa-cache")({
       POST: async ({ request }) => {
         const { handleVillaInvalidation } = await import("../villa-invalidation.server");
         const { expireStartVillaCache } = await import("../villas.server");
-        return handleVillaInvalidation(request, process.env.START_VILLA_INVALIDATION_SECRET, expireStartVillaCache);
+        const { clearSharedPages } = await import("../shared-page-cache.server");
+        return handleVillaInvalidation(request, process.env.START_VILLA_INVALIDATION_SECRET, expireStartVillaCache, clearSharedPages);
       },
     },
   },

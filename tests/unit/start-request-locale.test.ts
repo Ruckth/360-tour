@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { requestLanguage } from "@/start-app/locale-preference.server";
+import { requestLanguage } from "@/start-app/locale-preference";
 
 it("negotiates region variants and weighted language ranges", () => {
   expect(requestLanguage("de-AT;q=0.3,th-TH;q=0.9")).toBe("th");

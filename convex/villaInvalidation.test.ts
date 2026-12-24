@@ -50,3 +50,52 @@ it('delivers both slugs for committed renames and retries temporary delivery fai
     });
   }
 });
+
+const therapist = (admin: Awaited<ReturnType<typeof setup>>['admin']) =>
+  admin.mutation(api.services.commands.createStaff.createStaff, {
+    name: 'Mali', role: 'Therapist', color: '#abc', breaks: [], workingHours: [{ weekday: 1, start: '09:00', end: '18:00' }],
+  });
+
+it('clears the service pages only after an edit guests can see', async () => {
+  const { t, admin } = await setup();
+  vi.stubEnv('START_VILLA_INVALIDATION_ORIGIN', origin);
+  vi.stubEnv('START_VILLA_INVALIDATION_SECRET', secret);
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetcher);
+  const calls = async () => {
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return fetcher.mock.calls.splice(0).map(([, options]) => options?.body);
+  };
+  const services = api.services.commands;
+  const staffId = await therapist(admin);
+  const serviceId = await admin.mutation(services.createService.createService, {
+    slug: 'thai', name: 'Thai massage', description: '', category: 'Massage', durationMin: 60, bufferMin: 15, price: 80_000, currency: 'THB', staffIds: [staffId],
+  });
+  expect(await calls()).toEqual(['{"services":true}']);
+  await admin.mutation(services.updateService.updateService, { serviceId, price: 90_000 });
+  expect(await calls()).toEqual(['{"services":true}']);
+  // Turnaround time is for the desk; the public page never shows it.
+  await admin.mutation(services.updateService.updateService, { serviceId, bufferMin: 20 });
+  expect(await calls()).toEqual([]);
+  await admin.mutation(services.archiveService.archiveService, { serviceId });
+  expect(await calls()).toEqual(['{"services":true}']);
+  // Archived: nothing public left to change.
+  await admin.mutation(services.updateService.updateService, { serviceId, price: 95_000 }).catch(() => undefined);
+  expect(await calls()).toEqual([]);
+});
+
+it('retries a service clearing call as itself', async () => {
+  const { t, admin } = await setup();
+  vi.stubEnv('START_VILLA_INVALIDATION_ORIGIN', origin);
+  vi.stubEnv('START_VILLA_INVALIDATION_SECRET', secret);
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetcher);
+  const staffId = await therapist(admin);
+  await admin.mutation(api.services.commands.createService.createService, {
+    slug: 'thai', name: 'Thai massage', description: '', category: 'Massage', durationMin: 60, bufferMin: 15, price: 80_000, currency: 'THB', staffIds: [staffId],
+  });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(fetcher.mock.calls.map(([, options]) => options?.body)).toEqual(['{"services":true}', '{"services":true}']);
+});

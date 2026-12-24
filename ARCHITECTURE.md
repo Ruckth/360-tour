@@ -11,6 +11,14 @@ Use Bun 1.4.5 with Node 22. Run `bun check` to type-check the app, tests and Con
 
 `bun run dev`, `bun run build` and `bun run preview` serve Start, and `bun run verify` builds it. On Vercel, `vercel.json` selects the Other framework preset (`"framework": null`) so the Nitro Build Output API is used, and `bun run vercel-build` builds Start. The build takes the Convex URL from the verified deployment callback. `FRONTEND_ONLY_CONVEX_URL` builds only the frontend against an already deployed backend, with no Convex deploy or seed: production accepts only the production URL, Preview only a preview URL. Vercel runs the Nitro function on Bun 1.4.x by default. The protected Start Preview passed on Bun 1.4.4. Set `START_SSR_RUNTIME=node` on an individual build to use the Node 22 fallback. The public build keys are listed in `vite.start.config.ts`.
 
+### Shared public pages
+
+`src/start-app/shared-pages.ts` lists the public pages (home, villas, services, experiences, terms, privacy, find my trip, in every language) that Vercel's CDN may keep, so a visit doesn't wait for a server to start. Every other answer stays `private, no-store`. A page's loader sets `SHARED_ANSWER_HEADER` only after every read behind it succeeded; the wrapper in `server.ts` turns that into caching headers only for a 200 without a query or a new cookie. Keep a listed page's HTML free of anything from the visitor: query, cookie, sign-in state, today's date.
+
+- A stored page skips the server, so the same file generates the edge rules that send a visitor to their language and drop ad parameters (`vite.start.config.ts`). `locale-memory.ts` saves the language in the browser. `tests/unit/shared-pages.test.ts` holds the edge rules to `siteRedirect`'s answers.
+- A staff edit guests can see clears the copies: Convex calls `/api/internal/villa-cache` for a villa or the service list. This needs `START_VILLA_INVALIDATION_SECRET` on the site and, with the same value, `START_VILLA_INVALIDATION_ORIGIN` and `_SECRET` on Convex. Without the site's secret, copies of villa and service pages answer for at most an hour after the first minute instead of a day.
+- A new write to villas or services that guests can see must schedule the same call (`convex/catalog/private/villaInvalidation.ts`).
+
 ## Ownership and useful interfaces
 
 | Owner | Responsibilities |

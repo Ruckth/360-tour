@@ -5,6 +5,7 @@ import {
   type RouteMessageGroup,
   type ShellMessages,
 } from "@/lib/i18n/route-messages";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
 export type RouteMessagesInput<G extends RouteMessageGroup = RouteMessageGroup> = {
   locale: Locale;
@@ -29,6 +30,10 @@ export function validateRouteMessagesInput(input: unknown): RouteMessagesInput {
 export const loadRouteMessagesServerFn = createServerFn({ method: "GET" })
   .validator(validateRouteMessagesInput)
   .handler(async ({ data }): Promise<{ messages: ShellMessages }> => {
-    const { getRouteScopedMessages } = await import("@/lib/i18n/messages-loader");
+    const [{ getRouteScopedMessages }, { setResponseHeader }] = await Promise.all([
+      import("@/lib/i18n/messages-loader"),
+      import("@tanstack/react-start/server"),
+    ]);
+    setResponseHeader(SHARED_ANSWER_HEADER, "static");
     return { messages: getRouteScopedMessages(data.locale, data.group) };
   });
