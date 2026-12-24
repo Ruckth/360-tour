@@ -367,6 +367,7 @@
     "error": "現在保存できません。",
     "saving": "保存中",
     "save": "保存",
+    "sending": "送信中…",
     "send": "メッセージを送信",
     "bookingCardTitle": "予約しますか？",
     "bookingCardHelper": "ここで日付を選んで予約ページへ進めます。",

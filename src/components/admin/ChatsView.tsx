@@ -349,7 +349,7 @@ export function ChatsView() {
     // The transcript stays on screen while the backend moves the conversation to its new queue.
     return reply.send(() => {
       if (isLine) lineQuota.refresh();
-    });
+    }, transcriptMessages.at(-1)?._id);
   }
 
   async function settleGuestMessage(session: AdminSession, messageId: Id<"messages">, onSettled?: () => void) {
@@ -396,6 +396,7 @@ export function ChatsView() {
     onReplyDraftChange: reply.setDraft,
     onSendReply: sendAdminReply,
     replyPending: reply.pending,
+    sendingReply: reply.sending,
     replyError: reply.error,
     replyStatus: reply.status,
     replyWindow: sessionDetail?.replyWindow,

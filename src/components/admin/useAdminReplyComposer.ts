@@ -7,11 +7,19 @@ import { sourceLabel } from "@/components/admin/labels";
 import { errorText } from "@/shared/format/errors";
 
 type SessionId = Id<"conversations">;
+/** A reply on its way: it left the box, and is shown as "Sending…" until the transcript has it. */
+export type SendingReply = {
+  content: string;
+  requestId: string;
+  replyToMessageId?: Id<"messages">;
+  /** The newest message on screen when it was sent; its own copy in the transcript comes after this one. */
+  after?: Id<"messages">;
+};
 type ReplyEntry = {
   draft: string;
   replyToMessageId?: Id<"messages">;
   requestId?: string;
-  pending?: boolean;
+  sending?: SendingReply;
   error?: string;
   status?: string;
 };
@@ -66,12 +74,24 @@ function draftsOf(userId: string): Entries {
   return entries;
 }
 
+/**
+ * A reply that was not sent, back in the box: with its request id, so sending it unchanged cannot send it
+ * twice. If staff typed on meanwhile, it goes above that text, as a new reply to the newer guest message.
+ */
+function takeBack({ sending: reply, ...entry }: ReplyEntry): ReplyEntry {
+  if (!reply) return entry;
+  if (entry.draft.trim()) return { ...entry, draft: `${reply.content}\n${entry.draft}`, requestId: undefined };
+  return { ...entry, draft: reply.content, replyToMessageId: reply.replyToMessageId, requestId: reply.requestId };
+}
+
 function saveDrafts(userId: string, entries: Entries) {
   if (!userId) return;
   const key = DRAFTS_KEY + userId;
-  const drafts = Object.fromEntries(Object.entries(entries).flatMap(([id, entry]) => entry?.draft.trim()
-    ? [[id, { draft: entry.draft, replyToMessageId: entry.replyToMessageId, requestId: entry.requestId }]]
-    : []));
+  // A reload while a reply is on its way brings it back to the box, unconfirmed, under the same request id.
+  const drafts = Object.fromEntries(Object.entries(entries).flatMap(([id, current]) => {
+    const entry = current && takeBack(current);
+    return entry?.draft.trim() ? [[id, { draft: entry.draft, replyToMessageId: entry.replyToMessageId, requestId: entry.requestId }]] : [];
+  }));
   const text = Object.keys(drafts).length ? JSON.stringify(drafts) : null;
   try {
     if (text) window.sessionStorage.setItem(key, text);
@@ -105,14 +125,18 @@ export type AdminReplyComposer = {
   hasDraft: (sessionId: SessionId) => boolean;
   prepareDiscard: () => Promise<(() => void) | null>;
   pending: boolean;
+  /** The reply on its way, for the transcript to show at once. */
+  sending: SendingReply | null;
   error: string | null;
   status: string | null;
   setDraft: (value: string) => void;
   /**
-   * Sends the current draft for this session. `onSent` runs only after a successful reply; capture any
-   * navigation guard in it at call time, because the inbox may have moved on while the reply was in flight.
+   * Sends the current draft for this session and empties the box, so staff can type the next reply; one
+   * reply per chat goes out at a time, as on the server. A reply that is not sent returns to the box.
+   * `onSent` runs only after a successful reply; capture any navigation guard in it at call time, because
+   * the inbox may have moved on while the reply was in flight. `after`: the newest message on screen.
    */
-  send: (onSent?: (sessionId: SessionId) => void) => Promise<void>;
+  send: (onSent?: (sessionId: SessionId) => void, after?: Id<"messages">) => Promise<void>;
 };
 
 /**
@@ -139,9 +163,9 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
     updateDraft(owner, id, patch);
   }
 
-  async function send(onSent?: (sessionId: SessionId) => void) {
+  async function send(onSent?: (sessionId: SessionId) => void, after?: Id<"messages">) {
     const id = sessionId;
-    // The store as it is now: a double submit can come before React renders `pending`.
+    // The store as it is now: a double submit can come before React renders `sending`.
     const saved = id ? draftsOf(owner)[id] : undefined;
     const content = saved?.draft.trim() ?? "";
     const sendKey = `${owner}\n${id}`;
@@ -157,7 +181,7 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
     const targetMessageId = saved?.replyToMessageId;
     const requestId = saved?.requestId ?? crypto.randomUUID();
     sending.add(sendKey);
-    update(id, (current) => ({ ...current, requestId, pending: true, error: undefined, status: undefined }));
+    update(id, () => ({ draft: "", sending: { content, requestId, replyToMessageId: targetMessageId, after } }));
     let sent = false;
     try {
       const token = await getToken({ template: "convex" });
@@ -188,12 +212,10 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
               : "Unable to send reply"),
         );
       }
+      // Convex tells the transcript before this answer arrives, so the message is already there.
       update(id, (current) => ({
         ...current,
-        // Keep anything typed while the reply was in flight.
-        draft: current.draft.trim() === content && current.replyToMessageId === targetMessageId
-          ? "" : current.draft,
-        requestId: current.requestId === requestId ? undefined : current.requestId,
+        sending: undefined,
         status:
           result?.channel === "web"
             ? "Reply sent"
@@ -203,13 +225,9 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
       }));
       sent = true;
     } catch (error) {
-      update(id, (current) => ({
-        ...current,
-        error: errorText(error, "Unable to send reply"),
-      }));
+      update(id, (current) => ({ ...takeBack(current), error: errorText(error, "Unable to send reply") }));
     } finally {
       sending.delete(sendKey);
-      update(id, (current) => ({ ...current, pending: false }));
     }
     // Outside the try: a navigation problem is not a failed reply.
     if (sent) onSent?.(id);
@@ -219,7 +237,8 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
     draft: entry?.draft ?? "",
     hasDraft: (id) => Boolean(entries[id]?.draft.trim()),
     prepareDiscard,
-    pending: entry?.pending ?? false,
+    pending: Boolean(entry?.sending),
+    sending: entry?.sending ?? null,
     error: entry?.error ?? null,
     status: entry?.status ?? null,
     setDraft: (value) => {

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getFunctionName } from "convex/server";
 import { describe, expect, it, vi } from "vitest";
-import { AdminSessionDetail, chronologicalTranscriptMessages } from "@/components/admin/AdminSessionDetail";
+import { AdminSessionDetail, chronologicalTranscriptMessages, replyArrived } from "@/components/admin/AdminSessionDetail";
 
 // Non-SMS transcripts skip the optional SMS pilot subscription. The reply box's Insert menu reads
 // only the saved Google review link until it opens (none saved here).
@@ -50,6 +50,34 @@ describe("admin transcript", () => {
     expect(html).not.toContain("Staff is replying");
     expect(html).not.toContain("Staff replying");
   });
+  it("shows a reply on its way as Sending… until the transcript has it, and keeps the box open", () => {
+    const guest = { _id: "guest", role: "user", content: "Is breakfast included?", timestamp: 1 };
+    const earlier = { _id: "earlier", role: "assistant", source: "admin", content: "Yes.", timestamp: 0 };
+    const sendingReply = { content: "Yes.", requestId: "request", after: "guest" } as DetailProps["sendingReply"];
+    const render = (messages: object[]) => renderToStaticMarkup(createElement(AdminSessionDetail, detailWith({}, {
+      messages: messages as DetailProps["messages"], replyDraft: "", replyPending: true, replyError: null, sendingReply,
+      replyWindow: { applies: false } as DetailProps["replyWindow"],
+    }))).replace(/<!--.*?-->/g, "");
+    // An older reply with the same words is not this one.
+    const waiting = render([earlier, guest]);
+    expect(waiting).toContain('data-testid="sending-reply"');
+    expect(waiting).toContain("Sending…");
+    expect(waiting.match(/<textarea[^>]*>/)?.[0]).not.toMatch(/ disabled=/);
+    expect(waiting.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toMatch(/ disabled=/);
+    // The saved message arrives before the send is confirmed: it takes the place of the first, never both.
+    const saved = render([earlier, guest, { _id: "saved", role: "assistant", source: "admin", content: "Yes.", timestamp: 2 }]);
+    expect(saved).not.toContain('data-testid="sending-reply"');
+    expect(saved).not.toContain("Sending…");
+  });
+
+  it("does not take a guest's or the AI's message for the staff reply", () => {
+    const reply = { content: "Yes.", requestId: "request" };
+    const message = (fields: object) => [{ _id: "new", content: "Yes.", ...fields }] as unknown as Parameters<typeof replyArrived>[1];
+    expect(replyArrived(reply, message({ role: "user" }))).toBe(false);
+    expect(replyArrived(reply, message({ role: "assistant" }))).toBe(false);
+    expect(replyArrived(reply, message({ role: "assistant", source: "admin" }))).toBe(true);
+  });
+
   it.each([false, true])("renders the newest message beside the reply box (compact: %s)", (compact) => {
     const newestFirst = [
       { _id: "newest", role: "user", content: "Newest guest message", timestamp: 3 },
