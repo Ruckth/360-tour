@@ -268,7 +268,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     expect(result.data.meta.canonicalUrl).toBe("https://tour.helpgueststay.com/rooms/pool-villa");
     expect(result.data.cacheHeader).toBeUndefined();
     expect(buildRoomHeaders(result.data)).toEqual({});
-    expect(setResponseHeader).not.toHaveBeenCalled();
+    expect(setResponseHeader.mock.calls).toEqual([["x-shared-answer", "villas"]]);
     expect(setResponseStatus).not.toHaveBeenCalled();
   });
 
@@ -302,6 +302,24 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     expect(result.data.cacheHeader).toBe("stale; backoff");
     expect(setResponseHeader).toHaveBeenCalledWith("x-villa-cache", "stale; backoff");
     expect(buildRoomHeaders(result.data)).toEqual({ "x-villa-cache": "stale; backoff" });
+  });
+
+  it("offers only a villa read from the live backend for sharing", async () => {
+    for (const [read, marks] of [
+      [{ page: { villa: sampleVilla }, cache: "hit" }, 1],
+      [{ page: { villa: sampleVilla }, cache: "stale", recovery: "read-error" }, 0],
+      [{ page: null, cache: "miss" }, 0],
+    ] as const satisfies readonly [StartVillaRead, number][]) {
+      const setResponseHeader = vi.fn();
+      await loadStartRoomData({ slug: "pool-villa", locale: "en" }, {
+        getStartVilla: async () => read, villaCacheHeader: mockVillaCacheHeader,
+        isVillaUnavailableError: (error): error is MockVillaUnavailableError => error instanceof MockVillaUnavailableError,
+        getLocalizedResort, getPublicMessages, siteUrl: () => "https://tour.helpgueststay.com",
+        getRequest: () => new Request("https://tour.helpgueststay.com/rooms/pool-villa"),
+        setResponseStatus: vi.fn(), setResponseHeader, env: {},
+      });
+      expect(setResponseHeader, JSON.stringify(read)).toHaveBeenCalledTimes(marks);
+    }
   });
 
   it("returns localized 404 on authoritative page: null and only stamps HTTP 404 on document SSR", async () => {

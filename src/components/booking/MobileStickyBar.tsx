@@ -5,10 +5,9 @@ import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { useLocale, useTranslations } from "use-intl";
-import { usePathname, useSearchParams } from "@/platform/navigation";
 import { useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { localizeHref } from "@/i18n/routing";
-import { buildChatHref } from "@/lib/chat/navigation";
+import { useChatHref } from "@/lib/chat/use-chat-href";
 import { registerGuestBottomControl } from "@/lib/guest-bottom-inset";
 import { resort } from "@/lib/data/resort-config";
 import { formatMoney, formatMoneyRange } from "@/shared/format";
@@ -28,8 +27,6 @@ export function MobileStickyBar({
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   const locale = useLocale();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const t = useTranslations("Nav");
   const villaT = useTranslations("Villa");
   const chatT = useTranslations("Chat");
@@ -52,12 +49,7 @@ export function MobileStickyBar({
         ).directTotal
       : null;
 
-  const chatHref = buildChatHref({
-    locale,
-    pathname,
-    propertySlug: propertyId,
-    search: searchParams,
-  });
+  const chatHref = useChatHref(propertyId);
 
   useEffect(() => {
     const el = barRef.current;

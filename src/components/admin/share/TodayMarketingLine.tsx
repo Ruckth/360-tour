@@ -1,9 +1,9 @@
 import { api } from "convex/_generated/api";
-import { useQuery } from "convex/react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { Megaphone } from "lucide-react";
 import Link from "@/platform/link";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { adminMarketingPath } from "@/components/admin/admin-routes";
 import { EASE_OUT } from "@/components/ui/expandable";
 import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
@@ -50,7 +50,7 @@ function Counted({ value, children }: { value: number; children: string }) {
  * loading and when both are zero.
  */
 export function TodayMarketingLine({ today }: { today: string }) {
-  const line = useQuery(api.marketing.touchpoints.todayLine, { today });
+  const line = useKeptQuery(api.marketing.touchpoints.todayLine, { today });
   if (!line || (line.referralsToDecide === 0 && line.couponsEnding === 0)) return null;
   return (
     <MotionFeatures>

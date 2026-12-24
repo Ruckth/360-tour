@@ -5,12 +5,14 @@ import { ChatContextProvider, useChatPageContext } from "@/components/chat/ChatC
 import { SiteFooter } from "@/components/global/SiteFooter";
 import { SiteHeader } from "@/components/global/SiteHeader";
 import { stripLocalePrefix } from "@/i18n/routing";
-import { buildChatHref, usesFloatingChatOnMobile } from "@/lib/chat/navigation";
+import { usesFloatingChatOnMobile } from "@/lib/chat/navigation";
 import { loadAIChatWidget, preloadAIChatWidget } from "@/lib/chat/preload";
+import { useChatHref } from "@/lib/chat/use-chat-href";
 import { resort } from "@/lib/data/resort-config";
 import { registerGuestBottomControl } from "@/lib/guest-bottom-inset";
-import { useLocale, useTranslations } from "use-intl";
-import { usePathname, useSearchParams } from "@/platform/navigation";
+import { rememberPageLocale } from "@/start-app/locale-memory";
+import { useTranslations } from "use-intl";
+import { usePathname } from "@/platform/navigation";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 const LazyAIChatWidgetContent = lazy(() => loadAIChatWidget().then((component) => ({ default: component })));
@@ -38,10 +40,8 @@ function LazyAIChatWidget(props: ComponentProps<typeof LazyAIChatWidgetContent>)
  */
 function IntentionalChatWidget() {
   const hydrated = useHydrated();
-  const locale = useLocale();
   const t = useTranslations("Chat");
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const chatContext = useChatPageContext();
   const propertySlug = chatContext?.context.propertySlug;
   const launcherDescriptionId = useId();
@@ -50,12 +50,7 @@ function IntentionalChatWidget() {
   const mobileLauncherRef = useRef<HTMLDivElement>(null);
   const desktopLauncherRef = useRef<HTMLButtonElement>(null);
 
-  const chatHref = buildChatHref({
-    locale,
-    pathname,
-    propertySlug,
-    search: searchParams,
-  });
+  const chatHref = useChatHref(propertySlug);
   const showMobileTrigger = usesFloatingChatOnMobile(pathname);
 
   useEffect(() => {
@@ -158,6 +153,7 @@ function IntentionalChatWidget() {
 export function PublicSiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const normalizedPath = stripLocalePrefix(pathname);
+  useEffect(() => rememberPageLocale(pathname), [pathname]);
 
   if (normalizedPath === "/chat") {
     return (

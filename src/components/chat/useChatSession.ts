@@ -18,7 +18,7 @@ import { type ChatVillaRef } from '@/lib/chat/booking-intent';
 import { buildChatHref, CHAT_RETURN_TO_PARAM, getPathWithSearch, getSafeChatReturnTo, usesFloatingChatOnMobile } from '@/lib/chat/navigation';
 import { CHAT_HANDOFF_PARAM, stripChatHandoffParam } from '@/lib/chat/external-browser';
 import { invalidGuest, useGuestSession, type GuestCredentials } from './session/useGuestSession';
-import { latestExchangeFromMessages, previousUserMessageFor, useChatTranscript } from './session/useChatTranscript';
+import { latestExchangeFromMessages, previousUserMessageFor, showSending, useChatTranscript } from './session/useChatTranscript';
 import { useChatViewport } from './session/useChatViewport';
 import { useChatHandoff } from './session/useChatHandoff';
 import { useChatSuggestions } from './session/useChatSuggestions';
@@ -100,6 +100,8 @@ export function useChatSession(props: ChatExperienceProps) {
   }, [initialDraft]);
   useEffect(() => {
     if (!hydrated) return;
+    // The box empties as soon as a message is sent; until the server has it, its text stays stored for a retry.
+    if (!input && activeSubmission.current) return;
     const retry = pending.current;
     // A retry identifier belongs to the submitted text. Edits become a new message.
     if (retry && retry.text.trim() === input.trim() && input) persistDraft({ ...retry, text: input });
@@ -179,7 +181,7 @@ export function useChatSession(props: ChatExperienceProps) {
     const preset = transcript.aiPaused ? undefined : suggestions.find(item => item.text === clean);
     const tapped = typeof value === 'string' ? undefined : preset?.id;
     const actionHint = resolveChatActionHint({ latestUserMessage: clean, activePropertySlug, villas, clickedSuggestionId: preset?.id }) ?? "none";
-    const submission = new AbortController(); activeSubmission.current = submission; setSending(true); setSendError(null);
+    const submission = new AbortController(); activeSubmission.current = submission; setSending(true); setSendError(null); setInput('');
     let sentSession: Id<"conversations"> | undefined;
     try {
       const deliver = async (credentials: GuestCredentials | null) => {
@@ -191,7 +193,7 @@ export function useChatSession(props: ChatExperienceProps) {
         const attendance = retry ? retry.serviceForMe : showServiceAttendance ? serviceForMe : undefined;
         pending.current = { text: clean, clientMessageId, sessionId: sentSession, serviceForMe: attendance }; persistDraft(pending.current);
         await convex.mutation(api.messaging.chat.sendMessage, { ...credentials, clientMessageId, content: clean, propertySlug: activePropertySlug, locale, actionHint, marketing: captureForBooking() ?? {},
-          ...(tapped ? { suggestion: tapped } : {}), ...(attendance ? { serviceForMe: attendance } : {}) });
+          ...(tapped ? { suggestion: tapped } : {}), ...(attendance ? { serviceForMe: attendance } : {}) }, { optimisticUpdate: showSending });
         return credentials.sessionId;
       };
       const opened = guest.openSession();
@@ -208,11 +210,12 @@ export function useChatSession(props: ChatExperienceProps) {
         delivered = await deliver(next);
       }
       if (submission.signal.aborted || activeSession.current !== delivered) return;
-      pending.current = null; persistDraft(null); setInput(''); setServiceForMe(undefined);
+      pending.current = null; persistDraft(null); setServiceForMe(undefined);
       if (preset) void convex.mutation(api.messaging.chatSuggestions.markClicked, { sessionId: delivered, suggestion: { source: 'static', suggestionId: preset.id }, guestToken: getStoredGuestToken(delivered)! }).catch(() => undefined);
     } catch (error) {
-      if (!submission.signal.aborted && (!sentSession || activeSession.current === sentSession)) {
-        setInput(clean);
+      if (submission.signal.aborted) return;
+      setInput(clean);
+      if (!sentSession || activeSession.current === sentSession) {
         const failure = error instanceof ConvexError ? error.data : null;
         if (failure?.code === 'MESSAGE_ID_CONFLICT') {
           // An older draft can carry the identifier of different text the server already accepted.

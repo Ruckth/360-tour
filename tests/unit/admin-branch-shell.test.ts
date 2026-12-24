@@ -22,6 +22,7 @@ vi.mock('@clerk/tanstack-react-start', () => ({
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('convex/react', () => ({
+  useConvex: () => ({}),
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined;

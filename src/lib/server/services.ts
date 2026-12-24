@@ -23,6 +23,11 @@ export function getServiceCatalog(args: {
   ]);
 }
 
-export function getPublicService(slug: string) {
-  return read((client) => client.query(api.services.publicServices.getBySlug, { slug }));
+/** Null when the read failed; `service: null` when the service is missing or archived. */
+export function readPublicService(slug: string) {
+  return read(async (client) => ({ service: await client.query(api.services.publicServices.getBySlug, { slug }) }));
+}
+
+export async function getPublicService(slug: string) {
+  return (await readPublicService(slug))?.service ?? null;
 }

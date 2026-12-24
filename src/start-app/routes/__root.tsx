@@ -2,6 +2,7 @@ import { ClerkProvider } from "@clerk/tanstack-react-start";
 import {
   createRootRoute,
   HeadContent,
+  lazyRouteComponent,
   Outlet,
   Scripts,
   useRouter,
@@ -9,11 +10,12 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { IntlProvider } from "use-intl";
 import { Providers } from "@/components/global/Providers";
 import { localizeHref } from "@/i18n/routing";
 import { themeInitScript } from "@/lib/theme";
+import { isServerFnRpcRequest } from "../guest/room-route";
 import { isSecretPath } from "../guest/secret-route";
 import {
   loadShellData,
@@ -22,15 +24,15 @@ import {
 } from "../guest/shell-data";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
 import { documentLang, pathLocale } from "../request-locale";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import cssUrl from "../start.css?url";
 
-const importPublicShell = () => import("@/components/global/SiteShell");
-const LazyPublicSiteShell = lazy(() => importPublicShell().then((module) => ({ default: module.PublicSiteShell })));
+const LazyPublicSiteShell = lazyRouteComponent(() => import("@/components/global/SiteShell"), "PublicSiteShell");
 // Guest pages: start fetching the shell chunk as soon as the entry runs, not when React first renders it,
 // so the header, footer and chat button hydrate as early as they did when the shell was in the entry chunk.
 if (typeof window !== "undefined") {
   const shell = shellRequestForPath(window.location.pathname);
-  if (shell.guest || shell.auth) void importPublicShell();
+  if (shell.guest || shell.auth) void LazyPublicSiteShell.preload?.();
 }
 
 const loadShell = createServerFn({ method: "GET" })
@@ -44,13 +46,15 @@ const loadShell = createServerFn({ method: "GET" })
         siteUrl: () => "",
       });
     }
-    const [content, { siteUrl }, startServer] = await Promise.all([
+    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }] = await Promise.all([
       import("@/lib/i18n/server-content"),
       import("@/lib/site-url"),
-      data.auth ? import("@tanstack/react-start/server") : Promise.resolve(null),
+      import("@tanstack/react-start/server"),
     ]);
+    // Only sign-in pages read the visitor's cookie. In a document the page's own loader decides (shared-pages.ts).
+    if (!data.auth && isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "static");
     return loadShellData(data, {
-      getCookie: (name) => startServer?.getCookie(name),
+      getCookie,
       getSharedGuestMessages: content.getSharedGuestMessages,
       getResortName: (locale) => content.getLocalizedResort(locale).name,
       siteUrl,
@@ -58,7 +62,15 @@ const loadShell = createServerFn({ method: "GET" })
   });
 
 export const Route = createRootRoute({
-  loader: ({ location }) => loadShell({ data: shellRequestForPath(location.pathname) }),
+  loader: async ({ location }) => {
+    const shell = shellRequestForPath(location.pathname);
+    // Ready before the first render. Otherwise a server's first page is sent as an empty frame with its
+    // content after it and no hero preload, and that weaker copy could be the one kept (shared-pages.ts).
+    const [data] = await Promise.all([
+      loadShell({ data: shell }), shell.guest || shell.auth ? LazyPublicSiteShell.preload?.() : undefined,
+    ]);
+    return data;
+  },
   head: ({ loaderData, match }) => {
     const seo = loaderData?.messages.SEO;
     const photo = loaderData?.site ? new URL("/garden-image.webp", loaderData.site).href : undefined;

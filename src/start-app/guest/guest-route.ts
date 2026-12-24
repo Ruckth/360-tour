@@ -5,6 +5,7 @@ import { firstParam, type PageSearch } from "@/lib/page-search";
 import { servicesQuery, type ServicesQuery } from "@/lib/services-query";
 import type { PublicVilla } from "@/lib/villas";
 import { globalNotFound } from "../not-found";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import { resolveRoomLocale, type StartHeadMetaTag, type StartRouteHead } from "./room-route";
 
 // Shared contracts for the localized guest page routes (`/{-$locale}/...`). Everything here is
@@ -121,12 +122,13 @@ export type StartHomeResult =
 export async function loadStartHomeData(
   locale: Locale,
   deps: ResponseDeps & {
-    getCatalog: (locale: string) => Promise<{ villas: PublicVilla[] }>;
+    getCatalog: (locale: string) => Promise<{ villas: PublicVilla[]; recovery?: string }>;
     isVillaUnavailableError: (error: unknown) => error is { retryAfterSeconds: number };
   },
 ): Promise<StartHomeResult> {
   try {
     const catalog = await deps.getCatalog(locale);
+    if (!catalog.recovery) deps.setResponseHeader(SHARED_ANSWER_HEADER, "villas");
     return { status: "ok", data: { villas: catalog.villas } };
   } catch (error) {
     deps.setResponseHeader("Cache-Control", "no-store");

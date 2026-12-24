@@ -1,7 +1,6 @@
 import { ConvexProvider, type ConvexReactClient } from "convex/react";
 import { getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import { createElement, type ReactNode } from "react";
-import { flushSync } from "react-dom";
 import { track } from "./checkout-act";
 
 /*
@@ -31,8 +30,8 @@ export function createTestConvex(run: Runner) {
   const overrides = new Map<string, (args: Args, next: (args: Args) => unknown) => unknown>();
   let connected = true;
   const connectionListeners = new Set<() => void>();
-  // Subscribers re-render before a write's promise settles, as each read had already changed.
-  const notify = () => flushSync(() => listeners.forEach((fn) => fn()));
+  // Not flushed: like the real client, a write settles in the same step as the reads it changed, before React draws them.
+  const notify = () => listeners.forEach((fn) => fn());
 
   function load(entry: Entry) {
     const loading = (async () => {

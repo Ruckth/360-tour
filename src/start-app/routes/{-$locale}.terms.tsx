@@ -3,17 +3,21 @@ import { createServerFn } from "@tanstack/react-start";
 import { RouteMessages } from "@/components/global/RouteMessages";
 import { LegalPage } from "@/components/legal/LegalPage";
 import { guestHead, guestLocaleContext, validateGuestLocaleInput } from "../guest/guest-route";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
 /** The guest facts (site mode, policy) for the first HTML, so the demo notice never waits for JavaScript. */
 export const loadStartTermsServerFn = createServerFn({ method: "GET" })
   .validator(validateGuestLocaleInput)
   .handler(async ({ data }) => {
-    const [{ getGuestFacts }, { getRouteScopedMessages }] = await Promise.all([
+    const [{ getGuestFacts }, { getRouteScopedMessages }, { setResponseHeader }] = await Promise.all([
       import("@/lib/server/guest-facts"),
       import("@/lib/i18n/messages-loader"),
+      import("@tanstack/react-start/server"),
     ]);
+    const facts = await getGuestFacts();
+    if (facts) setResponseHeader(SHARED_ANSWER_HEADER, "settings");
     return {
-      facts: await getGuestFacts(),
+      facts,
       messages: getRouteScopedMessages(data.locale, "legal"),
     };
   });

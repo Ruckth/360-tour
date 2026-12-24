@@ -5,6 +5,7 @@ import { serviceOptionArgs } from '../validators';
 import { attachServiceImage, logService, required, validateService, validateStaffIds } from '../private/administration';
 import { refuse } from '../../shared/refuse';
 import { assertServiceFitsAddOns } from '../private/addOns';
+import { scheduleServicePagesInvalidation } from '../../catalog/model';
 
 export const createService = adminMutation({
 	args: { supplies: v.optional(supplyList), slug: v.string(), name: v.string(), description: v.string(), category: v.string(), ...serviceOptionArgs, bufferMin: v.number(), currency: v.string(), staffIds: v.array(v.id('staff')), imageStorageId: v.optional(v.id('_storage')) },
@@ -26,6 +27,7 @@ export const createService = adminMutation({
 		// A new service in a category with add-ons takes them on, so it must fit in one day with them.
 		await assertServiceFitsAddOns(ctx, created);
 		await logService(ctx, null, created, admin.email, 'created');
+		await scheduleServicePagesInvalidation(ctx);
 		if (supplies) await replaceSupplies(ctx, id, supplies, admin.email);
 		return id;
 	}

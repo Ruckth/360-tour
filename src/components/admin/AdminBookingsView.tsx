@@ -32,6 +32,7 @@ import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { addDaysIso, nightsBetweenIso } from '@/lib/booking/dates';
 import { resortTodayIso } from 'convex/shared/time';
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
 import { Toast, useToast } from "@/components/ui/toast";
@@ -182,15 +183,15 @@ function HotelBookings() {
   // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
   const phone = useIsMobile(640);
 
-  const picker = useQuery(api.bookings.admin.listCalendarProperties, storedVilla === "all" ? "skip" : {});
+  const picker = useKeptQuery(api.bookings.admin.listCalendarProperties, storedVilla === "all" ? "skip" : {});
   const selectedVilla = picker?.find((property) => property._id === storedVilla);
   const villa = selectedVilla?._id ?? "all";
   // Wait for the picker to validate a remembered selection before reading its calendar.
   const rangeArgs = selectedVilla ? { ...range, propertyId: selectedVilla._id } : range;
-  const data = useQuery(api.bookings.admin.listForAdmin,
+  const data = useKeptQuery(api.bookings.admin.listForAdmin,
     storedVilla !== "all" && picker === undefined ? "skip" : rangeArgs);
   const properties = storedVilla === "all" ? data?.properties : picker;
-  const profile = useQuery(api.settings.settings.publicProfile, {});
+  const profile = useKeptQuery(api.settings.settings.publicProfile, {});
   const checkInTime = profile?.checkInTime ?? DEFAULT_CHECK_IN;
   const checkOutTime = profile?.checkOutTime ?? DEFAULT_CHECK_OUT;
   const today = resortTodayIso();

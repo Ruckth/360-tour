@@ -3,6 +3,7 @@ import type { ShellMessages } from "@/lib/i18n/route-messages";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
 import type { TourRenderer } from "@/lib/tour/renderer";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
 /** Preview-only diagnostic response header naming how the villa read was answered. */
 export const VILLA_CACHE_HEADER = "x-villa-cache";
@@ -397,6 +398,7 @@ export async function loadStartRoomData(
     };
   }
 
+  if (!read.recovery) deps.setResponseHeader(SHARED_ANSWER_HEADER, "villas");
   const { villa } = read.page;
   const baseUrl = deps.siteUrl();
   const ogImage = resolveAbsoluteImageUrl(baseUrl, villa.images[0]);

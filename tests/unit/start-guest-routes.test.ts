@@ -274,6 +274,14 @@ describe("guest server data", () => {
     expect(getCatalog).toHaveBeenCalledWith("ko");
     expect(result).toEqual({ status: "ok", data: { villas: [villa()] } });
     expect(deps.setResponseStatus).not.toHaveBeenCalled();
+    expect(deps.setResponseHeader.mock.calls).toEqual([["x-shared-answer", "villas"]]);
+  });
+
+  it("never offers saved villas from an outage for sharing", async () => {
+    const deps = responseDeps();
+    const getCatalog = async () => ({ villas: [], recovery: "read-error" });
+    expect((await loadStartHomeData("en", { ...deps, getCatalog, isVillaUnavailableError: isUnavailable })).status).toBe("ok");
+    expect(deps.setResponseHeader).not.toHaveBeenCalled();
   });
 
   it("answers a cold catalog outage with 503 Retry-After and other failures with 500", async () => {

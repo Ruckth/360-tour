@@ -38,6 +38,7 @@ import { discountText, parseDiscount } from "./discount-input";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice } from "./CheckoutDrafts";
 import { discountOverLimit, formatPercent, needsApproval } from "./staff-approvals";
 import type { Run } from "./useOrderWrites";
+import type { TrackTap } from "./waiting-items";
 
 /** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
 type Ask = { what: string; payload: ApprovalPayload; reason?: string };
@@ -75,8 +76,12 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
-  line: OrderLine; catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
+export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+  line: OrderLine;
+  /** Quantity taps still being saved: the count shows them, and the amounts are marked as updating. */
+  waitingQty?: number;
+  onTap?: TrackTap;
+  catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
   /** Staff pay: the order's named sellers (getOrder `sellers`), archived people included. */
   sellers?: OrderView["sellers"];
   /** This line's request: waiting for a manager, or its recent outcome. */
@@ -127,7 +132,7 @@ export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now,
         ) : null}
       </>}
       meta={<span className="flex items-start gap-3">
-        <span>
+        <span className={cn(waitingQty !== 0 && "opacity-50")} aria-busy={waitingQty !== 0 || undefined}>
           <span className="block text-sm font-semibold font-sans tabular-nums">{formatMoney(line.net)}</span>
           {line.net !== listPrice ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(listPrice)}</span> : null}
           {lineMemberDiscount(line) ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Member {formatMoney(-lineMemberDiscount(line))}</span> : null}
@@ -139,7 +144,7 @@ export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now,
         {catalog?.sellerEnabled && isSellerLine(line) ? <SoldBy line={line} catalog={catalog} sellers={sellers} run={run} /> : null}
         {line.fee ? <div className="text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
         {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
-        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
+        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} waitingQty={waitingQty} onTap={onTap} run={run} /> : null}
         {issue ? (
           <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
             <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -224,22 +229,26 @@ const STEPPER_WORDS = {
   extra: { group: "Quantity", fewer: "One less", more: "One more", unit: () => "" },
 } as const;
 
-/** A room's nights or an extra's quantity, stepped on the server so quick taps add up. Removing the row is in its editor. */
-function QtyStepper({ line, run }: { line: OrderLine; run: Run }) {
+/** A room's nights or an extra's quantity, shown at once and stepped on the server so quick taps add up. Removing the row is in its editor. */
+function QtyStepper({ line, waitingQty, onTap, run }: { line: OrderLine; waitingQty: number; onTap?: TrackTap; run: Run }) {
   const actions = useCheckoutActions();
   const words = STEPPER_WORDS[line.kind === "room" ? "room" : "extra"];
-  const unit = words.unit(line.qty);
-  const step = (qtyChange: 1 | -1) => run(() => actions.updateLine({ lineId: line._id, qtyChange }));
+  const qty = line.qty + waitingQty;
+  const unit = words.unit(qty);
+  const step = (qtyChange: 1 | -1) => {
+    const saving = run(() => actions.updateLine({ lineId: line._id, qtyChange }));
+    onTap?.({ step: line._id, by: qtyChange }, saving);
+  };
   return (
     <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center justify-end gap-1">
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={line.qty <= 1} onClick={() => step(-1)}>
+      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
       </Button>
       <output aria-live="polite" className="min-w-14 text-center text-sm font-semibold font-sans tabular-nums">
-        {line.qty}
+        {qty}
         {unit ? <span className="font-normal text-muted-foreground"> {unit}</span> : null}
       </output>
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} disabled={line.qty >= MAX_QTY} onClick={() => step(1)}>
+      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} disabled={qty >= MAX_QTY} onClick={() => step(1)}>
         <Plus aria-hidden className="size-3.5" />
       </Button>
     </div>
@@ -667,7 +676,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
           </Button>
         ) : null}
         {line.discount ? (
-          <Button size="sm" variant="ghost" disabled={sending} onClick={async () => { if (await run(() => actions.updateLine({ lineId, discount: null }))) change(""); }}>
+          <Button size="sm" variant="ghost" disabled={sending} onClick={async () => { if (await run(() => actions.updateLine({ lineId, discount: null }))) { change(""); setSyncedText(""); } }}>
             Remove
           </Button>
         ) : null}

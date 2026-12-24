@@ -20,7 +20,7 @@ import { customerPath } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 import { TodayMarketingLine } from "./share/TodayMarketingLine";
 import { TodayStockLine } from "./TodayStockLine";
 
@@ -67,8 +67,8 @@ export function AdminTodayView() {
   const today = useResortBusinessDate();
   const now = useNow();
   const start = resortMidnight(today);
-  const stayResult = useQueryStatus(api.bookings.admin.listForAdmin, canOpenHotel ? todayBookingArgs(today) : "skip");
-  const scheduleResult = useQueryStatus(api.services.admin.listSchedule, canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip");
+  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, canOpenHotel ? todayBookingArgs(today) : "skip");
+  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip");
   const hotelFailed = stayResult.status === "error";
   const spaFailed = scheduleResult.status === "error";
   const stays = stayResult.data;

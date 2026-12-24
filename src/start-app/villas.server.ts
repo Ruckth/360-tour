@@ -82,7 +82,11 @@ export function villaCacheHeader({ cache: state, recovery }: StartVillaRead) {
   return recovery ? `${state}; ${recovery}` : state;
 }
 
-export const getStartVillaCatalog = (locale: string): Promise<VillaCatalog> => reader.getCatalog(locale);
+export async function getStartVillaCatalog(locale: string): Promise<VillaCatalog & Pick<StartVillaRead, "recovery">> {
+  const trace: VillaReadTrace = {};
+  const catalog = await reader.getCatalog(locale, trace);
+  return trace.recovery ? { ...catalog, recovery: trace.recovery } : catalog;
+}
 /** Complete paged sitemap inventory; a failure retains only the last complete list. */
 export const getStartVillaSlugs = (): Promise<string[]> => reader.getSlugs();
 /**

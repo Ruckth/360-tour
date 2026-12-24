@@ -9,6 +9,7 @@ import { prepareGuestDocumentAssets } from "./scripts/guest-document-assets";
 import { nitro } from "nitro/vite";
 import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from "./convex/shared/imageUrls";
 import { vercelImageConfig } from "./src/platform/image-config";
+import { sharedPageEdgeRoutes } from "./src/start-app/shared-pages";
 
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const publicKeys = [
@@ -78,7 +79,8 @@ export default defineConfig(({ mode }) => {
           config: {
             version: 3,
             images: vercelImageConfig(stagingMedia ? STAGING_MEDIA_HOST : PRODUCTION_MEDIA_HOST),
-            routes: [{
+            // The shared-page rules come first: they decide the language before a stored page can answer.
+            routes: [...sharedPageEdgeRoutes(), {
               src: "/(.*)\\.(png|jpg|jpeg|webp|avif|gif|svg|ico|mp4|woff2|ttf|otf)$",
               headers: { "cache-control": "public, max-age=31536000, immutable" },
               continue: true,

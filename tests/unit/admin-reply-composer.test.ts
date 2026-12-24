@@ -231,6 +231,58 @@ describe("useAdminReplyComposer", () => {
     expect(composer).toMatchObject({ draft: "Follow-up", status: "Reply sent", pending: false });
   });
 
+  it("empties the box at once for the next reply, which waits until the first is settled", async () => {
+    const reply = deferred<Response>();
+    const fetchMock = vi.fn().mockReturnValue(reply.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const guest = "guest-first" as Id<"messages">;
+    await render(A, guest);
+    await act(async () => composer.setDraft("Yes, we do."));
+    let sending!: Promise<void>;
+    await act(async () => { sending = composer.send(undefined, guest); });
+    expect(composer).toMatchObject({ draft: "", pending: true, status: null, sending: { content: "Yes, we do.", after: guest } });
+    expect(composer.hasDraft(A)).toBe(false);
+    await act(async () => composer.setDraft("Shall I book it?"));
+    // The server takes one staff reply per chat at a time.
+    await act(async () => composer.send());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      reply.resolve(response(true, { channel: "web" }));
+      await sending;
+    });
+    expect(composer).toMatchObject({ draft: "Shall I book it?", pending: false, sending: null });
+  });
+
+  it("puts a reply that was not sent above what staff typed meanwhile, as a new message", async () => {
+    const reply = deferred<Response>();
+    const fetchMock = vi.fn().mockReturnValueOnce(reply.promise).mockResolvedValue(response(true, { channel: "line" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await render(A);
+    await act(async () => composer.setDraft("Yes, we do."));
+    let sending!: Promise<void>;
+    await act(async () => { sending = composer.send(); });
+    await act(async () => composer.setDraft("Shall I book it?"));
+    await act(async () => {
+      reply.resolve(response(false, { error: "Reply window closed" }));
+      await sending;
+    });
+    expect(composer).toMatchObject({ draft: "Yes, we do.\nShall I book it?", pending: false, sending: null, error: "Reply window closed" });
+    await act(async () => composer.send());
+    const [first, second] = fetchMock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string) as { requestId: string; content: string });
+    expect(second.content).toBe("Yes, we do.\nShall I book it?");
+    expect(second.requestId).not.toBe(first.requestId);
+  });
+
+  it("brings an unconfirmed reply back after a reload, under the request id that cannot send it twice", async () => {
+    const fetchMock = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    await render(A);
+    await act(async () => composer.setDraft("Yes, we do."));
+    await act(async () => { void composer.send(); });
+    const { requestId } = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { requestId: string };
+    expect(JSON.parse(sessionStorage.getItem(`admin-reply-drafts:v1:${auth.userId}`)!)).toEqual({ [A]: { draft: "Yes, we do.", requestId } });
+  });
+
   it("sends once when the same session submits twice before React commits", async () => {
     const reply = deferred<Response>();
     const fetchMock = vi.fn().mockReturnValue(reply.promise);
@@ -280,7 +332,7 @@ describe("useAdminReplyComposer", () => {
     expect(composer).toMatchObject({ pending: false, status: "Reply accepted by LINE. Delivery is not confirmed." });
 
     await render(A);
-    expect(composer).toMatchObject({ pending: true, draft: "Hello A" });
+    expect(composer).toMatchObject({ pending: true, draft: "", sending: { content: "Hello A" } });
     await act(async () => {
       replies[A].resolve(response(true, { channel: "web" }));
       await sendingA;

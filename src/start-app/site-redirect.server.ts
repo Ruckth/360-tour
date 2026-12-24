@@ -8,7 +8,8 @@ import { bypassesI18n } from "@/lib/i18n-exempt";
 import { isMarketingBot } from "@/lib/marketing/bot";
 import { inviteCodeForPath, isInternalMarketingPath, marketingSlugForPath } from "@/lib/marketing/proxy";
 import { isSecretPath } from "./guest/secret-route";
-import { requestLanguage } from "./locale-preference.server";
+import { requestLanguage } from "./locale-preference";
+import { isSharedPageRequest } from "./shared-pages";
 
 /** The visitor's language: the saved choice, else the browser's, else the default. */
 function preferredLocale(request: Request) {
@@ -75,7 +76,8 @@ export async function siteRedirect(request: Request) {
   const language = requestLanguage(request.headers.get("accept-language"));
   const preference = cookie && isLocale(cookie) ? cookie : language ?? defaultLocale;
   const selected = isLocale(first) ? first : preference;
-  if (selected !== (cookie ?? language)) setCookie("NEXT_LOCALE", selected, { path: "/", sameSite: "lax" });
+  // A shared page's one copy serves every visitor, so its browser code keeps the choice (locale-memory.ts).
+  if (selected !== (cookie ?? language) && !isSharedPageRequest(request)) setCookie("NEXT_LOCALE", selected, { path: "/", sameSite: "lax" });
   if (isLocale(first)) {
     if (first !== defaultLocale) return;
     url.pathname = stripLocalePrefix(pathname);
