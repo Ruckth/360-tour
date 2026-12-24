@@ -134,7 +134,8 @@ export function rateChangeText(before: Group['rates'] | null, after: Group['rate
 
 /* ---------- History ---------- */
 
-export type HistoryRow = { key: string; date: string; what: string; why: string };
+/** `scheduled`: a change that starts after today, not a past event. */
+export type HistoryRow = { key: string; date: string; what: string; why: string; scheduled: boolean };
 
 type HistoryPlanRow = FoldRow & { _id: string; source: 'manual' | 'rule' | 'request'; reason: string; actor: string };
 type HistoryRequest = {
@@ -150,8 +151,9 @@ const by = (actor: string) => actor === 'rule' ? 'automatic' : actor;
 
 /**
  * A person's pay history, newest first and at most `limit` rows: each plan row's level, commission group, salary and
- * guaranteed minimum changes; decided level requests; and the hire date. Names come from `programme`; a removed level
- * or group shows its id.
+ * guaranteed minimum changes; decided level requests; and the hire date. Rows on the same day go by when they were
+ * recorded or decided, newest first, with the hire date last. Changes that start after `today` are `scheduled`. Names
+ * come from `programme`; a removed level or group shows its id.
  */
 export function payHistory(input: {
   rows: readonly HistoryPlanRow[];
@@ -159,15 +161,17 @@ export function payHistory(input: {
   hireDate: string;
   role: string;
   programme: PayProgramme;
+  today: string;
 }, limit = 100): HistoryRow[] {
   const { programme } = input;
   const levelName = (id: string | null) => id === null ? 'no level' : programme.levels.find(level => level.id === id)?.name ?? id;
   const groupName = (id: string) => programme.groups.find(group => group.id === id)?.name ?? (id === SYSTEM_GROUP_ID ? 'No commission' : id);
-  const out: HistoryRow[] = [];
+  /** `at`: when it was recorded or decided; `order`: its place among plan rows recorded together. */
+  const out: (Omit<HistoryRow, 'scheduled'> & { at: number; order: number })[] = [];
   const active = input.rows.filter(row => row.status === 'active')
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.recordedAt - b.recordedAt);
   let plan = foldPlan([], '0000-01-01');
-  for (const row of active) {
+  for (const [order, row] of active.entries()) {
     const after = {
       levelId: row.change.levelId !== undefined ? row.change.levelId : plan.levelId,
       group: row.change.group ?? plan.group,
@@ -176,7 +180,7 @@ export function payHistory(input: {
     };
     const why = `${row.reason} · ${by(row.actor)}`;
     const push = (field: string, what: string, reason = why) =>
-      out.push({ key: `${row._id}:${field}`, date: row.effectiveFrom, what, why: reason });
+      out.push({ key: `${row._id}:${field}`, date: row.effectiveFrom, what, why: reason, at: row.recordedAt, order });
     if (after.levelId !== plan.levelId) {
       push('level', plan.levelId === null ? `Level set to ${levelName(after.levelId)}` : `Level ${levelName(plan.levelId)} → ${levelName(after.levelId)}`);
     }
@@ -202,11 +206,13 @@ export function payHistory(input: {
       met.length ? `Rule met in ${formatMonthList(met)}` : null,
       request.decision && request.status !== 'superseded' ? `${request.status === 'approved' ? 'approved' : 'declined'} by ${by(request.decision.by)}` : null,
     ].filter(Boolean);
-    out.push({ key: `request:${request._id}`, date: resortTodayIso(request.decision?.at ?? request.createdAt), what, why: parts.join(' · ') || 'Level rule' });
+    const at = request.decision?.at ?? request.createdAt;
+    out.push({ key: `request:${request._id}`, date: resortTodayIso(at), what, why: parts.join(' · ') || 'Level rule', at, order: 0 });
   }
   const firstLevel = foldPlan(active, input.hireDate).levelId;
-  out.push({ key: 'hired', date: input.hireDate, what: `Started as ${firstLevel ? levelName(firstLevel) : input.role}`, why: 'Hire date' });
-  return out.sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
+  out.push({ key: 'hired', date: input.hireDate, what: `Started as ${firstLevel ? levelName(firstLevel) : input.role}`, why: 'Hire date', at: -Infinity, order: 0 });
+  return out.sort((a, b) => b.date.localeCompare(a.date) || (a.at === b.at ? b.order - a.order : b.at - a.at)).slice(0, limit)
+    .map(({ key, date, what, why }) => ({ key, date, what, why, scheduled: date > input.today }));
 }
 
 /** The rates and own overrides of one group, for its members only. */

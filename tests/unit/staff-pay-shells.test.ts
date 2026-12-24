@@ -2,6 +2,7 @@
 import { act, createElement, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rootRouteId } from "@tanstack/react-router";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
@@ -14,6 +15,7 @@ const state = vi.hoisted(() => ({
   myPay: false,
   replace: vi.fn(),
   push: vi.fn(),
+  httpQuery: vi.fn(),
 }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -45,6 +47,12 @@ vi.mock("@clerk/tanstack-react-start", () => ({
   SignOutButton: ({ children }: { children: ReactNode }) => children,
   SignInButton: ({ children }: { children: ReactNode }) => children,
 }));
+// The server function runs its handler in place; the read behind it is the test's.
+vi.mock("@tanstack/react-start", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-start")>()),
+  createServerFn: () => ({ handler: (run: () => Promise<unknown>) => () => run() }),
+}));
+vi.mock("convex/browser", () => ({ ConvexHttpClient: class { query = state.httpQuery; } }));
 vi.mock("@/components/staff-pay/use-my-pay", () => ({ useMyPayAvailable: () => state.myPay }));
 
 import { IntlProvider } from "use-intl";
@@ -202,8 +210,21 @@ describe("Staff bookings tab strip", () => {
 });
 
 describe("/my-pay", () => {
+  it("doesn't exist while staff pay is off or can't be read", async () => {
+    const open = MyPayRoute.options.beforeLoad as unknown as () => Promise<void>;
+    vi.stubEnv("VITE_CONVEX_URL", "https://example.convex.cloud");
+    state.httpQuery.mockResolvedValue(true);
+    await expect(open()).resolves.toBeUndefined();
+    expect(getFunctionName(state.httpQuery.mock.calls[0]![0])).toBe("services/pay/me:enabled");
+    const missing = { isNotFound: true, routeId: rootRouteId };
+    state.httpQuery.mockResolvedValue(false);
+    await expect(open()).rejects.toMatchObject(missing);
+    state.httpQuery.mockRejectedValue(new Error("Offline"));
+    await expect(open()).rejects.toMatchObject(missing);
+    vi.unstubAllEnvs();
+  });
+
   it("renders for a signed-in person and waits for availability from the server", async () => {
-    expect(MyPayRoute.options.beforeLoad).toBeUndefined();
     await render(createElement(routeComponent(MyPayRoute)));
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading My pay");
   });

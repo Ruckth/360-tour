@@ -1,7 +1,7 @@
 import type { UserIdentity } from 'convex/server';
 import { v } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
-import { accessForIdentity, authenticatedQuery } from '../../auth/model';
+import { accessForIdentity, authenticatedQuery, publicQuery } from '../../auth/model';
 import { flags } from '../../lib/env';
 import { getEffectiveSettings } from '../../settings/model';
 import { addDays } from '../../shared/dates';
@@ -44,6 +44,13 @@ async function requireMe(ctx: QueryCtx, identity: UserIdentity) {
   return staff;
 }
 
+export const enabled = publicQuery({
+  reason: 'Whether /my-pay exists: reads only the staff pay switch, no data.',
+  args: {},
+  returns: v.boolean(),
+  handler: async () => flags.staffPay(),
+});
+
 export const available = authenticatedQuery({
   args: {},
   returns: v.boolean(),
@@ -69,10 +76,12 @@ export const summary = authenticatedQuery({
       return info ? { ...condition, info } : condition;
     });
 
+    // Only a step up from an earlier level: a first level or a step down is no celebration.
     let celebrate = null;
-    if (level.current && isNewLevel(level.since, today)) {
-      const since = level.since;
-      const before = planAt(rows, addDays(since, -1), programme);
+    const since = level.since;
+    const before = level.current && isNewLevel(since, today) ? planAt(rows, addDays(since, -1), programme) : null;
+    const heldBefore = before ? level.ladder.findIndex(item => item.id === before.levelId) : -1;
+    if (level.current && since && before && heldBefore >= 0 && level.heldIndex > heldBefore) {
       const beforeRates = programme.groups.find(group => group.id === before.groupId)?.rates ?? null;
       const salaryRow = rows.find(row => row.status === 'active' && row.effectiveFrom === since && row.change.salary && row.change.salary.kind !== 'none');
       celebrate = {

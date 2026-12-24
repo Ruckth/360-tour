@@ -32,7 +32,7 @@ const PROFILE = {
   level: {
     current: { id: "therapist", name: "Therapist", metal: "silver" }, since: "2025-06-01",
     ladder: [{ id: "therapist", name: "Therapist", metal: "silver" }, { id: "senior", name: "Senior", metal: "gold" }], heldIndex: 0,
-    next: { id: "senior", name: "Senior", metal: "gold" }, monthsMet: 2, monthsNeeded: 3,
+    next: { id: "senior", name: "Senior", metal: "gold" }, monthsMet: 2, monthsNeeded: 3, settling: false,
     conditions: [{ id: "rebookRate", label: "Rebook rate", op: "gte", target: 4_000, now: 3_700, unit: "percent", met: false }],
     note: "If December meets this condition, Senior starts on 1 Feb (checked on the 3rd of next month).", partial: false,
   },
@@ -63,8 +63,9 @@ beforeEach(() => {
     "services/admin:listStaff": [{ _id: staffId, name: "Kanya Srisuk", role: "Therapist", color: "#c2410c", status: "active", workingHours: [], breaks: [], createdAt: 0, updatedAt: 0 }],
     "services/pay/profile:profile": PROFILE,
     "services/pay/profile:history": { enabled: true, rows: [
-      { key: "a", date: "2026-03-01", what: "Salary ฿14,000 → ฿15,000", why: "Yearly review · owner@example.com" },
-      { key: "hired", date: "2025-03-03", what: "Started as Trainee", why: "Hire date" },
+      { key: "b", date: "2027-01-01", what: "Salary ฿15,000 → ฿18,000", why: "Level-up · owner@example.com", scheduled: true },
+      { key: "a", date: "2026-03-01", what: "Salary ฿14,000 → ฿15,000", why: "Yearly review · owner@example.com", scheduled: false },
+      { key: "hired", date: "2025-03-03", what: "Started as Trainee", why: "Hire date", scheduled: false },
     ] },
   };
   state.calls = [];
@@ -157,10 +158,11 @@ describe("Staff profile", () => {
     expect(text()).toContain("Nothing this month.");
   });
 
-  it("shows history newest first", async () => {
+  it("shows history newest first, marking what is still to come", async () => {
     await render(createElement(StaffProfile, { staffId }));
     const history = document.querySelector('section[aria-labelledby="profile-history"]')!;
     expect([...history.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Salary ฿15,000 → ฿18,000ScheduledLevel-up · owner@example.com1 Jan 2027",
       "Salary ฿14,000 → ฿15,000Yearly review · owner@example.com1 Mar 2026",
       "Started as TraineeHire date3 Mar 2025",
     ]);
@@ -187,14 +189,25 @@ describe("Staff profile", () => {
 });
 
 describe("road steps", () => {
+  const steps = (monthsMet: number, monthsNeeded: number, settling = false) =>
+    roadSteps({ month: "2026-12", monthsMet, monthsNeeded, settling, conditions: PROFILE.level.conditions as never });
   it("marks met months done, this month running and later months pending", () => {
-    const conditions = PROFILE.level.conditions as never;
-    expect(roadSteps("2026-12", 2, 3, conditions).map((step) => [step.title, step.status, step.detail])).toEqual([
+    expect(steps(2, 3).map((step) => [step.title, step.status, step.detail])).toEqual([
       ["October", "done", "Met"], ["November", "done", "Met"], ["December, so far", "running", "Rebook rate 37% of 40%"],
     ]);
-    expect(roadSteps("2026-12", 0, 3, conditions).map((step) => [step.title, step.status])).toEqual([
+    expect(steps(0, 3).map((step) => [step.title, step.status])).toEqual([
       ["December, so far", "running"], ["January", "pending"], ["February", "pending"],
     ]);
-    expect(roadSteps("2026-12", 3, 3, conditions).every((step) => step.status === "done")).toBe(true);
+    expect(steps(3, 3).every((step) => step.status === "done")).toBe(true);
+  });
+
+  it("gives last month its own step until it is checked, never calling it met", () => {
+    expect(steps(1, 3, true).map((step) => [step.title, step.status, step.detail])).toEqual([
+      ["October", "done", "Met"], ["November", "running", "Checked on the 3rd"], ["December, so far", "pending", "Rebook rate 37% of 40%"],
+    ]);
+    expect(steps(2, 3, true).map((step) => [step.title, step.status])).toEqual([
+      ["September", "done"], ["October", "done"], ["November", "running"],
+    ]);
+    expect(steps(0, 3, true).map((step) => step.title)).toEqual(["November", "December, so far", "January"]);
   });
 });

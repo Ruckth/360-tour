@@ -16,14 +16,13 @@ import {
   challengesForMonth,
   declinePayRequest,
   evaluateStaffMember,
-  progressFor,
 } from '../private/pay/levels';
 import { monthsMissingFinal } from '../private/pay/metrics';
 import { payProgrammeAt } from '../private/pay/programme';
 
 /**
  * Staff pay level engine: monthly evaluation cron, pay change requests, owner approve/decline,
- * challenge progress and staff level progress. Owner only (`manageTeam`).
+ * and challenge progress. Owner only (`manageTeam`).
  */
 
 /**
@@ -143,21 +142,6 @@ export const pending = staffQuery({
   },
 });
 
-export const forStaff = staffQuery({
-  capability: 'manageTeam',
-  args: { staffId: v.id('staff') },
-  handler: async (ctx, { staffId }) => {
-    if (!flags.staffPay()) return { enabled: false as const };
-    const requests = budgetPage(ctx, {
-      page: await ctx.db.query('payChangeRequests')
-        .withIndex('by_staffId_and_createdAt', q => q.eq('staffId', staffId))
-        .order('desc')
-        .take(REQUEST_LIST_LIMIT),
-    }).page;
-    return { enabled: true as const, requests };
-  },
-});
-
 export const challenges = staffQuery({
   capability: 'manageTeam',
   args: { month: v.string() },
@@ -165,14 +149,5 @@ export const challenges = staffQuery({
     if (!flags.staffPay()) return { enabled: false as const };
     const items = await challengesForMonth(ctx, month);
     return { enabled: true as const, month, challenges: items };
-  },
-});
-
-export const progress = staffQuery({
-  capability: 'manageTeam',
-  args: { staffId: v.id('staff') },
-  handler: async (ctx, { staffId }) => {
-    if (!flags.staffPay()) return { enabled: false as const };
-    return { enabled: true as const, progress: await progressFor(ctx, staffId) };
   },
 });

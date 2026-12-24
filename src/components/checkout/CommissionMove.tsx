@@ -17,6 +17,8 @@ function MovePreview({ appointmentId, staffId, nameOf }: { appointmentId: Id<"ap
   const preview = useQuery(api.services.pay.commission.previewStaffChange, { appointmentId, staffId });
   if (!preview?.enabled) return null;
   const { from, to, month, paidMonth, monthClosed, splitCleared } = preview;
+  // A refunded visit has no commission left to move.
+  if (!from?.amount && !to.amount) return null;
   const first = (id: Id<"staff">) => nameOf(id).split(" ")[0];
   const where = monthClosed ? `${monthName(paidMonth, month)} is closed, counted in ${monthName(month, paidMonth)}` : `counted in ${monthName(month)}`;
   const move = from ? `Commission moves: ${first(from.staffId)} ${formatMoney(from.amount)} → ${first(to.staffId)} ${formatMoney(to.amount)}` : `Commission: ${first(to.staffId)} ${formatMoney(to.amount)}`;

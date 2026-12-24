@@ -39,7 +39,7 @@ const SUMMARY = {
   level: {
     current: { id: "therapist", name: "Therapist", metal: "silver" }, since: "2025-06-01",
     ladder: [{ id: "therapist", name: "Therapist", metal: "silver" }, { id: "senior", name: "Senior", metal: "gold" }], heldIndex: 0,
-    next: { id: "senior", name: "Senior", metal: "gold" }, monthsMet: 2, monthsNeeded: 3,
+    next: { id: "senior", name: "Senior", metal: "gold" }, monthsMet: 2, monthsNeeded: 3, settling: false,
     conditions: [{ id: "rebookRate", label: "Rebook rate", op: "gte", target: 4_000, now: 3_700, unit: "percent", met: false,
       info: "Guests you treated this month who had also seen you in the last 60 days." }],
     note: null, partial: false,
@@ -192,6 +192,30 @@ describe("My pay", () => {
     expect(sheet.textContent).toContain("Thai massage · 90 min");
     expect(sheet.textContent).toContain("16 Dec · #1207 · ฿2,800 · 10%");
     expect(sheet.textContent).toContain("SPA42");
+    expect(sheet.textContent).not.toContain("newest 200");
+    expect(sheet.querySelector("a")).toBeNull();
+  });
+
+  it("says when totals may be low or a list is cut short", async () => {
+    await render(createElement(MyPay));
+    expect(text()).not.toContain("these totals may be low");
+    state.results["services/pay/me:summary"] = { ...SUMMARY, partial: true };
+    state.results["services/pay/me:lines"] = { partial: true, lines: [
+      { id: "e1", day: "2026-12-16", ref: 1207, label: "Thai massage", base: 280_000, rate: { kind: "percent", bps: 1000 }, amount: 28_000 },
+    ] };
+    await render(createElement(MyPay));
+    expect(text()).toContain("Some lines couldn’t be read, so these totals may be low.");
+    await act(async () => document.querySelector<HTMLButtonElement>('ul[aria-label="Commission by type"] button')!.click());
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Showing the newest 200 lines.");
+  });
+
+  it("shows last month as being checked, not met, until the 3rd", async () => {
+    state.results["services/pay/me:summary"] = { ...SUMMARY, level: { ...SUMMARY.level, monthsMet: 1, settling: true } };
+    await render(createElement(MyPay));
+    const road = document.querySelector('section[aria-labelledby="my-pay-road"]')!;
+    expect(road.textContent).toContain("November");
+    expect(road.textContent).toContain("Checked on the 3rd");
+    expect(road.textContent!.match(/Met/g)).toHaveLength(1);
   });
 });
 

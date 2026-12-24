@@ -13,11 +13,10 @@ import { SALE_TYPE_ICON, SALE_TYPE_SEGMENTS } from "@/components/staff-pay/sale-
 import { metricText, monthToDateText } from "@/lib/staff-pay/format";
 import { formatDate } from "@/shared/format/dates";
 import Link from "@/platform/link";
-import { LIST, SALE_TYPE_META, baht, monthOnlyLabel, salaryText } from "./staff-pay-copy";
+import { LIST, SALE_TYPE_META, baht, monthOnlyLabel, payLineKind, salaryText } from "./staff-pay-copy";
 
 type Profile = Extract<FunctionReturnType<typeof api.services.pay.profile.profile>, { found: true }>;
 type Challenge = Profile["month"]["challenge"][number];
-type PayLine = Profile["payLines"][number];
 
 const H3 = "text-sm font-semibold";
 
@@ -26,10 +25,6 @@ function challengeText(challenge: Challenge) {
   const unit = challenge.unit;
   return `${METRIC_META[challenge.metric].label} ${metricText(unit, challenge.value, "down")} of ${metricText(unit, challenge.target)}`;
 }
-
-/** "Challenge bonus", "Top-up", or a hand-added "Bonus" / "Deduction" by its sign. */
-const lineKind = (line: Pick<PayLine, "kind" | "amount">) =>
-  line.kind === "bonus" ? "Challenge bonus" : line.kind === "top_up" ? "Top-up" : line.amount < 0 ? "Deduction" : "Bonus";
 
 function salaryValue(salary: Profile["month"]["salary"]) {
   if (salary.monthFigure !== null) return { value: baht(salary.monthFigure), hint: salary.kind === "monthly" ? "Monthly" : "No salary" };
@@ -89,7 +84,7 @@ export function ProfileEarnings({ staffId }: { staffId: Id<"staff"> }) {
             {view.payLines.map((line) => (
               <li key={line.id} className="flex items-baseline justify-between gap-3 px-3 py-2.5 text-sm sm:px-4">
                 <span className="grid min-w-0 gap-0.5">
-                  <span className="[overflow-wrap:anywhere]">{line.label} <span className="text-xs text-muted-foreground">· {lineKind(line)}</span></span>
+                  <span className="[overflow-wrap:anywhere]">{line.label} <span className="text-xs text-muted-foreground">· {payLineKind(line)}</span></span>
                   {line.reason ? <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{line.reason}</span> : null}
                 </span>
                 <span className="shrink-0 font-medium tabular-nums">{baht(line.amount)}</span>

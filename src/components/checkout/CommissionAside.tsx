@@ -93,6 +93,8 @@ export function CommissionAside({ commission, lines }: { commission: BillCommiss
 export function ReceiptCommission({ line, bill, editable }: { line: OrderLine; bill: BillCommissionLine; editable: boolean }) {
   const [editing, setEditing] = useState(false);
   const team = useQuery(api.pos.catalog.stableCatalog, editing ? {} : "skip")?.staff;
+  // A voided or fully returned line credits no one, and there is nothing to change.
+  if (!bill.people.length && !editable) return null;
   return (
     <div data-screen-only="" data-testid="receipt-commission" className="mt-1 grid gap-2 font-sans text-xs text-muted-foreground print:hidden">
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">

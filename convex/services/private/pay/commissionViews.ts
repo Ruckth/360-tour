@@ -59,6 +59,20 @@ export async function billCommission(ctx: QueryCtx, order: Doc<'orders'>, tokenI
   return { enabled: true as const, lines, totals: [...totals.values()] };
 }
 
+/** The bill that sold a visit: its linked receipt, else the bill it was checked out on. A paid bill comes before a voided one. */
+export async function visitBill(ctx: QueryCtx, appointmentId: Id<'appointments'>): Promise<Doc<'orders'> | null> {
+  const links = await ctx.db.query('orderLineLinks')
+    .withIndex('by_appointmentId_and_status', q => q.eq('appointmentId', appointmentId).eq('status', 'active')).take(5);
+  const lines = await ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', appointmentId)).order('desc').take(10);
+  let voided: Doc<'orders'> | null = null;
+  for (const orderId of new Set([...links, ...lines].map(row => row.orderId))) {
+    const order = await ctx.db.get(orderId);
+    if (order?.status === 'paid') return order;
+    if (order?.status === 'void') voided ??= order;
+  }
+  return voided;
+}
+
 type Missing = { orderId: Id<'orders'>; lineId: Id<'orderLines'>; name: string; amount: number; receiptNumber?: number };
 export async function commissionAlerts(ctx: QueryCtx, month: string) {
   const { from, to } = monthWindow(month);

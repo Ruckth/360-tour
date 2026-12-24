@@ -569,6 +569,8 @@ export type StaffProgressView = {
   rule: UpRule | null;
   monthsMet: number;
   monthsNeeded: number;
+  /** Last month counts toward the rule but isn't checked yet (until the 3rd): `monthsMet` stops at the month before it. */
+  settling: boolean;
   conditions: ProgressCondition[];
   note: string | null;
   partial: boolean;
@@ -643,7 +645,7 @@ export async function progressFor(ctx: QueryCtx, staffId: Id<'staff'>): Promise<
     : nextLevel(programme, plan.levelId);
 
   if (!rule) {
-    return { level, next, rule: null, monthsMet: 0, monthsNeeded: 0, conditions: [], note: null, partial: false };
+    return { level, next, rule: null, monthsMet: 0, monthsNeeded: 0, settling: false, conditions: [], note: null, partial: false };
   }
 
   const historyRows = budgetPage(ctx, {
@@ -658,7 +660,9 @@ export async function progressFor(ctx: QueryCtx, staffId: Id<'staff'>): Promise<
     : asSnapshots(historyRows);
   const hasFinalPrev = historyRows.some(row => row.month === prevMonth && row.final);
   const settling = Number(today.slice(8)) < METRICS_FINAL_DAY;
-  const settlingPrev = settling && !hasFinalPrev;
+  // Last month counts only for someone on the team in it, and not when it ended before they reached this level.
+  const settlingPrev = settling && !hasFinalPrev && onTeam(staff, prevMonth)
+    && (!enteredFrom || monthBounds(prevMonth).endDate >= enteredFrom);
   const anchorMonth = hasFinalPrev || !settling ? prevMonth : shiftMonth(currentMonth, -2);
   const monthsMet = monthsRunning(rule, eligibleHistory, anchorMonth);
 
@@ -708,6 +712,7 @@ export async function progressFor(ctx: QueryCtx, staffId: Id<'staff'>): Promise<
     rule,
     monthsMet,
     monthsNeeded: rule.months,
+    settling: settlingPrev,
     conditions,
     note: next
       ? progressNote({

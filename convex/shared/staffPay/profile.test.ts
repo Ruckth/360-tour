@@ -88,8 +88,8 @@ describe('payHistory', () => {
       { id: 'therapist', name: 'Therapist', metal: 'silver', salary: 0, groupId: 'therapist' },
     ],
   };
-  const plan = (id: string, effectiveFrom: string, change: PlanChange, extra: { source?: 'manual' | 'rule' | 'request'; reason?: string; actor?: string } = {}) =>
-    ({ _id: id, ...row(effectiveFrom, change), source: extra.source ?? 'manual', reason: extra.reason ?? 'New hire', actor: extra.actor ?? 'owner@example.com' });
+  const plan = (id: string, effectiveFrom: string, change: PlanChange, extra: { source?: 'manual' | 'rule' | 'request'; reason?: string; actor?: string; recordedAt?: number } = {}) =>
+    ({ _id: id, ...row(effectiveFrom, change, extra.recordedAt), source: extra.source ?? 'manual', reason: extra.reason ?? 'New hire', actor: extra.actor ?? 'owner@example.com' });
 
   it('merges plan changes, decided requests and the hire date, newest first', () => {
     const history = payHistory({
@@ -105,7 +105,7 @@ describe('payHistory', () => {
         { _id: 'r2', kind: 'level_up', status: 'pending', fromLevelId: 'therapist', toLevelId: 'senior', effectiveFrom: '2027-01-01',
           createdAt: 0, months: [] },
       ],
-      hireDate: '2025-03-03', role: 'Therapist', programme,
+      hireDate: '2025-03-03', role: 'Therapist', programme, today: '2026-12-16',
     });
     expect(history.map(h => [h.date, h.what, h.why])).toEqual([
       ['2026-03-01', 'Salary ฿14,000 → ฿15,000', 'Yearly review · owner@example.com'],
@@ -117,7 +117,32 @@ describe('payHistory', () => {
       ['2025-03-03', 'Salary set to ฿14,000', 'New hire · owner@example.com'],
       ['2025-03-03', 'Started as Trainee', 'Hire date'],
     ]);
-    expect(payHistory({ rows: [], requests: [], hireDate: '2025-03-03', role: 'Therapist', programme }, 100))
-      .toEqual([{ key: 'hired', date: '2025-03-03', what: 'Started as Therapist', why: 'Hire date' }]);
+    expect(history.every(h => !h.scheduled)).toBe(true);
+    expect(payHistory({ rows: [], requests: [], hireDate: '2025-03-03', role: 'Therapist', programme, today: '2026-12-16' }, 100))
+      .toEqual([{ key: 'hired', date: '2025-03-03', what: 'Started as Therapist', why: 'Hire date', scheduled: false }]);
+  });
+
+  it('puts the latest of several changes on one day first, by when each was recorded or decided', () => {
+    const day = (time: string) => resortDateTime('2026-12-10', time);
+    const history = payHistory({
+      rows: [
+        plan('first', '2026-12-10', { salary: monthly(1_500_000) }, { recordedAt: day('09:00') }),
+        plan('second', '2026-12-10', { salary: monthly(1_600_000) }, { recordedAt: day('15:00') }),
+      ],
+      requests: [{ _id: 'r1', kind: 'level_up', status: 'declined', fromLevelId: 'trainee', toLevelId: 'therapist', effectiveFrom: '2027-01-01',
+        createdAt: day('08:00'), months: [], decision: { by: 'owner@example.com', at: day('12:00'), reason: 'Not yet' } }],
+      hireDate: '2026-12-10', role: 'Therapist', programme, today: '2026-12-10',
+    });
+    expect(history.map(h => h.what)).toEqual([
+      'Salary ฿15,000 → ฿16,000', 'Level-up Trainee → Therapist declined', 'Salary set to ฿15,000', 'Started as Therapist',
+    ]);
+  });
+
+  it('marks changes that start after today as scheduled', () => {
+    const history = payHistory({
+      rows: [plan('now', '2026-12-16', { salary: monthly(1_500_000) }), plan('next', '2027-01-01', { salary: monthly(1_800_000) })],
+      requests: [], hireDate: '2025-03-03', role: 'Therapist', programme, today: '2026-12-16',
+    });
+    expect(history.map(h => [h.date, h.scheduled])).toEqual([['2027-01-01', true], ['2026-12-16', false], ['2025-03-03', false]]);
   });
 });

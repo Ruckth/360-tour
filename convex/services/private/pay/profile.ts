@@ -47,6 +47,7 @@ export async function personLevel(ctx: QueryCtx, staff: Doc<'staff'>, rows: Doc<
     next: progress?.next ? levelView(progress.next) : null,
     monthsMet: progress?.monthsMet ?? 0,
     monthsNeeded: progress?.monthsNeeded ?? 0,
+    settling: progress?.settling ?? false,
     conditions: (progress?.conditions ?? []).map(({ id, label, op, target, now, unit, met, info }) =>
       ({ id, label, op, target, now, unit, met, ...(info ? { info } : {}) })),
     note: progress?.note ?? null,

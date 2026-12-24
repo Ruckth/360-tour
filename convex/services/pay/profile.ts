@@ -6,6 +6,7 @@ import { flags } from '../../lib/env';
 import { budgetPage } from '../../lib/readBudget';
 import { getEffectiveSettings } from '../../settings/model';
 import { payHistory, tenureText } from '../../shared/staffPay/profile';
+import { resortTodayIso } from '../../shared/time';
 import { challengeProgressFor } from '../private/pay/levels';
 import { planRows } from '../private/pay/plans';
 import { payProgrammeAt } from '../private/pay/programme';
@@ -66,7 +67,8 @@ export const history = staffQuery({
     if (!flags.staffPay()) return { enabled: false as const };
     const staff = await ctx.db.get(staffId);
     if (!staff) return { enabled: true as const, rows: [] };
-    const { programme } = await payProgrammeAt(ctx, Date.now());
+    const now = Date.now();
+    const { programme } = await payProgrammeAt(ctx, now);
     const requests = budgetPage(ctx, {
       page: await ctx.db.query('payChangeRequests')
         .withIndex('by_staffId_and_createdAt', q => q.eq('staffId', staffId))
@@ -79,6 +81,7 @@ export const history = staffQuery({
       hireDate: hireDateOf(staff),
       role: staff.role,
       programme,
+      today: resortTodayIso(now),
     });
     return { enabled: true as const, rows };
   },

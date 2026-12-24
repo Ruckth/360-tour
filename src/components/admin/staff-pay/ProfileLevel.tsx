@@ -40,6 +40,7 @@ export function ProfileLevel({ staffId }: { staffId: Id<"staff"> }) {
           month={month.month}
           monthsMet={level.monthsMet}
           monthsNeeded={level.monthsNeeded}
+          settling={level.settling}
           conditions={level.conditions}
           label={`${monthOnlyLabel(month.month)} against the ${next.name} rule`}
         >

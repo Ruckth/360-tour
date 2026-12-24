@@ -15,7 +15,7 @@ import { saleTypeOfLine } from '../../shared/staffPay/lines';
 import { rateProblem, rateValidator, saleTypeValidator } from '../../shared/staffPay/programme';
 import { DAY_MS, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
-import { billCommission, commissionAlerts } from '../private/pay/commissionViews';
+import { billCommission, commissionAlerts, visitBill } from '../private/pay/commissionViews';
 import {
   linkedVisit, orderRows, personEntries, postingMonth, reconcileSource, scheduleCommission, scheduleOrderCommission,
   sourceEntries, sourceRule, targetsFor, visitSource,
@@ -277,11 +277,20 @@ export const personLines = staffQuery({
     if (!flags.staffPay()) return { enabled: false as const };
     checkMonth(args.month);
     const { rows, partial } = await personEntries(ctx, args.staffId, args.month, args.saleType);
-    const lines = await Promise.all(rows.map(async entry => ({
-      ...entry, day: resortTodayIso(entry.eventAt),
-      receiptNumber: entry.orderId ? (await ctx.db.get(entry.orderId))?.receiptNumber : undefined,
-      confirmationCode: entry.appointmentId ? (await ctx.db.get(entry.appointmentId))?.confirmationCode : undefined,
-    })));
+    // A visit's lines carry no order: name the bill that sold it, read once per visit.
+    const bills = new Map<Id<'appointments'>, ReturnType<typeof visitBill>>();
+    const billOf = (id: Id<'appointments'>) => {
+      const bill = bills.get(id) ?? visitBill(ctx, id);
+      bills.set(id, bill);
+      return bill;
+    };
+    const lines = await Promise.all(rows.map(async entry => {
+      const order = entry.orderId ? await ctx.db.get(entry.orderId) : entry.appointmentId ? await billOf(entry.appointmentId) : null;
+      return { ...entry, day: resortTodayIso(entry.eventAt),
+        orderId: entry.orderId ?? order?._id,
+        receiptNumber: order?.receiptNumber,
+        confirmationCode: entry.appointmentId ? (await ctx.db.get(entry.appointmentId))?.confirmationCode : undefined };
+    }));
     return { enabled: true as const, lines, partial };
   },
 });

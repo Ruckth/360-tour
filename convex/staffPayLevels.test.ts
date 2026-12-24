@@ -159,6 +159,9 @@ async function setup(over: Partial<PayProgramme> = {}) {
   };
 
   const allRequests = () => t.run(ctx => ctx.db.query('payChangeRequests').take(200));
+  /** One person's level requests, newest first. */
+  const requestsOf = (staffId: Id<'staff'>) => t.run(ctx => ctx.db.query('payChangeRequests')
+    .withIndex('by_staffId_and_createdAt', q => q.eq('staffId', staffId)).order('desc').take(50));
   const evaluations = () => t.run(ctx => ctx.db.query('payEvaluations').take(50));
   const planOn = (staffId: Id<'staff'>, date: string) =>
     t.run(async ctx => payPlanAt(ctx, staffId, date, (await payProgrammeAt(ctx, Date.now())).programme));
@@ -167,7 +170,7 @@ async function setup(over: Partial<PayProgramme> = {}) {
 
   return {
     t, owner, manager, saveProgramme, addStaff, setPlan, putMetric, runEvaluate,
-    allRequests, evaluations, planOn, planRowsOf,
+    allRequests, requestsOf, evaluations, planOn, planRowsOf,
   };
 }
 
@@ -199,20 +202,16 @@ describe('monthly level evaluation', () => {
     await s.runEvaluate('2026-12-03');
     expect(await s.evaluations()).toEqual([expect.objectContaining({ month: '2026-11', requests: 3 })]);
 
-    const yingReqs = await s.owner.query(api.services.pay.levels.forStaff, { staffId: ying });
-    expect(yingReqs).toMatchObject({
-      enabled: true,
-      requests: [expect.objectContaining({
-        kind: 'level_up',
-        fromLevelId: 'therapist',
-        toLevelId: 'senior',
-        effectiveFrom: '2027-01-01',
-        groupChange: 'auto',
-        applied: true,
-        salary: { current: 1_500_000, suggested: 1_800_000 },
-        status: 'pending',
-      })],
-    });
+    expect(await s.requestsOf(ying)).toEqual([expect.objectContaining({
+      kind: 'level_up',
+      fromLevelId: 'therapist',
+      toLevelId: 'senior',
+      effectiveFrom: '2027-01-01',
+      groupChange: 'auto',
+      applied: true,
+      salary: { current: 1_500_000, suggested: 1_800_000 },
+      status: 'pending',
+    })]);
 
     // Auto writes the level row effective 2027-01-01; follower group moves, explicit group stays.
     expect(await s.planOn(ying, '2026-12-31')).toMatchObject({ levelId: 'therapist', groupId: 'therapist', salary: monthly(1_500_000) });
@@ -220,16 +219,12 @@ describe('monthly level evaluation', () => {
     expect(await s.planOn(explicit, '2027-01-01')).toMatchObject({ levelId: 'senior', groupId: 'special', followsLevel: false });
 
     // Non-monthly salary + auto is born approved with decision.by = 'rule'.
-    const hourlyReqs = await s.owner.query(api.services.pay.levels.forStaff, { staffId: hourly });
-    expect(hourlyReqs).toMatchObject({
-      enabled: true,
-      requests: [expect.objectContaining({
-        status: 'approved',
-        applied: true,
-        salary: null,
-        decision: expect.objectContaining({ by: 'rule' }),
-      })],
-    });
+    expect(await s.requestsOf(hourly)).toEqual([expect.objectContaining({
+      status: 'approved',
+      applied: true,
+      salary: null,
+      decision: expect.objectContaining({ by: 'rule' }),
+    })]);
     expect(await s.planOn(hourly, '2027-01-01')).toMatchObject({ levelId: 'senior', groupId: 'senior' });
 
     // Record history was written under staffPayRequest.
@@ -492,14 +487,11 @@ describe('approve, decline, stale plan guards, keep rules and supersede', () => 
     await s.runEvaluate('2026-12-03');
 
     // Bottom level (trainee) never gets a step-down request.
-    const fahReqs = await s.owner.query(api.services.pay.levels.forStaff, { staffId: fah });
-    expect(fahReqs).toEqual({ enabled: true, requests: [] });
+    expect(await s.requestsOf(fah)).toEqual([]);
 
-    const somsriReqs = await s.owner.query(api.services.pay.levels.forStaff, { staffId: somsri });
-    expect(somsriReqs.enabled).toBe(true);
-    if (!somsriReqs.enabled) throw new Error('expected enabled');
-    const newest = somsriReqs.requests.find(r => r._id !== oldPending)!;
-    const older = somsriReqs.requests.find(r => r._id === oldPending)!;
+    const somsriReqs = await s.requestsOf(somsri);
+    const newest = somsriReqs.find(r => r._id !== oldPending)!;
+    const older = somsriReqs.find(r => r._id === oldPending)!;
     expect(older.status).toBe('superseded');
     expect(newest).toMatchObject({
       kind: 'step_down',
@@ -541,18 +533,14 @@ describe('access control and switch-off gates', () => {
 
     // Manager refused on every endpoint.
     await expect(s.manager.query(api.services.pay.levels.pending, {})).rejects.toThrow();
-    await expect(s.manager.query(api.services.pay.levels.forStaff, { staffId: ying })).rejects.toThrow();
     await expect(s.manager.query(api.services.pay.levels.challenges, { month: '2026-12' })).rejects.toThrow();
-    await expect(s.manager.query(api.services.pay.levels.progress, { staffId: ying })).rejects.toThrow();
     await expect(s.manager.mutation(api.services.pay.levels.approve, { requestId: reqId, reason: 'No' })).rejects.toThrow();
     await expect(s.manager.mutation(api.services.pay.levels.decline, { requestId: reqId, reason: 'No' })).rejects.toThrow();
 
     // Switch off: queries return { enabled: false }, mutations refuse, cron is a no-op.
     vi.stubEnv('STAFF_PAY_ENABLED', '');
     expect(await s.owner.query(api.services.pay.levels.pending, {})).toEqual({ enabled: false });
-    expect(await s.owner.query(api.services.pay.levels.forStaff, { staffId: ying })).toEqual({ enabled: false });
     expect(await s.owner.query(api.services.pay.levels.challenges, { month: '2026-12' })).toEqual({ enabled: false });
-    expect(await s.owner.query(api.services.pay.levels.progress, { staffId: ying })).toEqual({ enabled: false });
     await expect(s.owner.mutation(api.services.pay.levels.approve, { requestId: reqId, reason: 'Off' })).rejects.toThrow('Staff pay is switched off');
     await expect(s.owner.mutation(api.services.pay.levels.decline, { requestId: reqId, reason: 'Off' })).rejects.toThrow('Staff pay is switched off');
 
@@ -655,22 +643,18 @@ describe('progress, challenges and leaderboard reads', () => {
     await s.putMetric(kanya, '2026-11', { ...GOOD, servicesDone: 60 });
     await s.putMetric(malee, '2026-11', { ...GOOD, servicesDone: 50 });
 
-    // Progress read (owner endpoint + plain helper).
-    const progRes = await s.owner.query(api.services.pay.levels.progress, { staffId: kanya });
-    expect(progRes.enabled).toBe(true);
-    if (!progRes.enabled || !progRes.progress) throw new Error('expected progress');
-    expect(progRes.progress.level?.id).toBe('therapist');
-    expect(progRes.progress.next?.id).toBe('senior');
-    expect(progRes.progress.monthsMet).toBe(2);
-    expect(progRes.progress.monthsNeeded).toBe(3);
-    expect(progRes.progress.conditions).toEqual(expect.arrayContaining([
+    const progress = (await s.t.run(ctx => progressFor(ctx, kanya)))!;
+    expect(progress.level?.id).toBe('therapist');
+    expect(progress.next?.id).toBe('senior');
+    expect(progress.monthsMet).toBe(2);
+    expect(progress.monthsNeeded).toBe(3);
+    expect(progress.conditions).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'serviceSales', now: 6_000_000, target: 6_000_000, met: true }),
       expect.objectContaining({ id: 'rebookRate', now: 0, target: 4_000, met: false }),
       expect.objectContaining({ id: 'lateCancels', now: 0, target: 1, met: true }),
     ]));
-    expect(progRes.progress.note).toContain('December');
-    expect(progRes.progress.note).toContain('Senior');
-    expect(await s.t.run(ctx => progressFor(ctx, kanya))).toEqual(progRes.progress);
+    expect(progress.note).toContain('December');
+    expect(progress.note).toContain('Senior');
 
     // Challenges: live Dec (each) and final Nov (team).
     const decChallenges = await s.owner.query(api.services.pay.levels.challenges, { month: '2026-12' });

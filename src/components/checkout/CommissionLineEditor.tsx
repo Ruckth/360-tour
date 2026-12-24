@@ -56,6 +56,7 @@ export function CommissionLineEditor({ line, bill, team, paid = false, initially
   onDone?: () => void;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
+  const [loads, setLoads] = useState(0);
   const id = useId();
   const close = () => { setOpen(false); onDone?.(); };
   return (
@@ -73,26 +74,35 @@ export function CommissionLineEditor({ line, bill, team, paid = false, initially
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-90")} />
         </button>
       )}
-      {open ? <div id={`${id}-commission`}><Editor line={line} bill={bill} team={team} paid={paid} onDone={close} /></div> : null}
+      {open ? <div id={`${id}-commission`}><Editor key={`${bill.sourceKey}:${loads}`} line={line} bill={bill} team={team} paid={paid} onDone={close} onReload={() => setLoads(loads + 1)} /></div> : null}
     </div>
   );
 }
 
-function Editor({ line, bill, team, paid, onDone }: { line: OrderLine; bill: BillLine; team: readonly SellerChoice[] | undefined; paid: boolean; onDone: () => void }) {
+function Editor({ line, bill, team, paid, onDone, onReload }: {
+  line: OrderLine; bill: BillLine; team: readonly SellerChoice[] | undefined; paid: boolean; onDone: () => void;
+  /** Starts over from the bill as it is now. */
+  onReload: () => void;
+}) {
   const setOverride = useMutation(api.services.pay.commission.setOverride);
   const setShares = useMutation(api.services.pay.commission.setShares);
   const id = useId();
+  // The commission this edit started from. Saves carry its revision, so a change someone else makes meanwhile is
+  // never overwritten with what was on screen before it.
+  const [base, setBase] = useState(bill);
   // Overrides are for sold lines; a visit's commission is set on the visit (its split only).
   const overridable = bill.sourceKey.startsWith("line:");
   const splittable = bill.saleType === "service";
-  const current = bill.override ?? null;
+  const current = base.override ?? null;
   const [mode, setMode] = useState<Mode>(current?.kind ?? "default");
   const [percent, setPercent] = useState(current?.kind === "percent" ? current.bps / 100 : 10);
   const [baht, setBaht] = useState(current?.kind === "fixed" ? current.amount / 100 : 100);
-  const primary = bill.shares?.[0]?.staffId ?? line.staffId ?? bill.people[0]?.staffId ?? null;
-  const [sharing, setSharing] = useState(Boolean(bill.shares?.length));
-  const [partner, setPartner] = useState<Id<"staff"> | null>(bill.shares?.[1]?.staffId ?? null);
-  const [share, setShare] = useState(bill.shares?.[1] ? bill.shares[1].bps / 100 : 50);
+  // A visit's therapist is on the visit: the bill's line keeps the person it was sold with after a move.
+  const credited = bill.people[0]?.staffId;
+  const primary = base.shares?.[0]?.staffId ?? (overridable ? line.staffId ?? credited : credited ?? line.staffId) ?? null;
+  const [sharing, setSharing] = useState(Boolean(base.shares?.length));
+  const [partner, setPartner] = useState<Id<"staff"> | null>(base.shares?.[1]?.staffId ?? null);
+  const [share, setShare] = useState(base.shares?.[1] ? base.shares[1].bps / 100 : 50);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -101,13 +111,14 @@ function Editor({ line, bill, team, paid, onDone }: { line: OrderLine; bill: Bil
     : mode === "none" ? { kind: "none" }
       : mode === "percent" ? { kind: "percent", bps: Math.round(percent * 100) }
         : { kind: "fixed", amount: Math.round(baht * 100) };
-  const nextShares = sharing && primary && partner
+  const nextShares = sharing && primary && partner && partner !== primary
     ? [{ staffId: primary, bps: 10_000 - Math.round(share * 100) }, { staffId: partner, bps: Math.round(share * 100) }]
     : null;
   const rateChanged = overridable && !sameRate(nextRate, current);
-  const sharesChanged = splittable && (sharing ? nextShares !== null && !sameShares(nextShares, bill.shares ?? null) : Boolean(bill.shares?.length));
+  const sharesChanged = splittable && (sharing ? nextShares !== null && !sameShares(nextShares, base.shares ?? null) : Boolean(base.shares?.length));
   const incomplete = sharing && !nextShares;
-  const canSave = (rateChanged || sharesChanged) && !incomplete && reason.trim().length > 0 && !saving;
+  const stale = !saving && bill.revision > base.revision;
+  const canSave = (rateChanged || sharesChanged) && !incomplete && reason.trim().length > 0 && !saving && !stale;
   const nameOf = (staffId: Id<"staff">) => team?.find((p) => p._id === staffId)?.name ?? bill.people.find((p) => p.staffId === staffId)?.name ?? "Staff";
   const partnerName = partner ? nameOf(partner).split(" ")[0] : "the second therapist";
 
@@ -115,9 +126,13 @@ function Editor({ line, bill, team, paid, onDone }: { line: OrderLine; bill: Bil
     setSaving(true);
     setError("");
     try {
-      let revision = bill.revision;
-      const edit = { sourceKey: bill.sourceKey, reason: reason.trim() };
-      if (rateChanged) revision = (await setOverride({ ...edit, expectedRevision: revision, override: nextRate })).revision;
+      let { revision } = base;
+      const edit = { sourceKey: base.sourceKey, reason: reason.trim() };
+      if (rateChanged) {
+        ({ revision } = await setOverride({ ...edit, expectedRevision: revision, override: nextRate }));
+        // The rate is in: if the split below fails, saving again only retries the split.
+        setBase({ ...base, revision, override: nextRate ?? undefined });
+      }
       if (sharesChanged) await setShares({ ...edit, expectedRevision: revision, shares: nextShares });
       onDone();
     } catch (err) {
@@ -189,7 +204,12 @@ function Editor({ line, bill, team, paid, onDone }: { line: OrderLine; bill: Bil
         </Button>
         <Button size="sm" variant="ghost" disabled={saving} onClick={onDone}>Cancel</Button>
       </div>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {stale ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>This commission changed while you were editing.</span>
+          <Button size="sm" variant="outline" onClick={onReload}>Show the latest</Button>
+        </div>
+      ) : error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
 }

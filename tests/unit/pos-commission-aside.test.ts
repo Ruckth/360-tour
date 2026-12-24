@@ -189,7 +189,79 @@ describe("The line's commission editor", () => {
   });
 });
 
+describe("Commission changed by someone else while the editor is open", () => {
+  const editor = (bill: BillCommissionLine) => render(as("manager", createElement(CommissionLineEditor, { line: LINES[0]!, bill, team: TEAM, initiallyOpen: true })));
+  const split = [{ staffId: kanya, bps: 6000 }, { staffId: ying, bps: 4000 }];
+  const save = () => button("Save commission")!;
+
+  it("can't be saved over: it offers the latest, which starts from the new split", async () => {
+    await editor(massage);
+    await click(radio("None"));
+    await click(button("Promotion"));
+    expect(save().disabled).toBe(false);
+    // Another manager splits this line.
+    await editor({ ...massage, revision: 3, shares: split });
+    expect(save().disabled).toBe(true);
+    expect(document.body.textContent).toContain("This commission changed while you were editing.");
+    await click(save());
+    expect(state.mutations.setOverride).not.toHaveBeenCalled();
+    expect(state.mutations.setShares).not.toHaveBeenCalled();
+
+    await click(button("Show the latest"));
+    expect(document.body.textContent).not.toContain("changed while you were editing");
+    expect(document.body.textContent).toContain("Kanya 60% · Ying 40%");
+    expect(radio("Default")?.getAttribute("data-state")).toBe("on");
+    // A rate saved now keeps that split.
+    await click(radio("None"));
+    await click(button("Manager decision"));
+    await click(save());
+    expect(state.mutations.setOverride).toHaveBeenCalledWith({ sourceKey: "line:l1", reason: "Manager decision", expectedRevision: 3, override: { kind: "none" } });
+    expect(state.mutations.setShares).not.toHaveBeenCalled();
+  });
+
+  it("retries only the split when the rate was saved and the split wasn't", async () => {
+    state.mutations.setOverride = vi.fn(async () => ({ revision: 3 }));
+    state.mutations.setShares = vi.fn(async () => ({ revision: 4 })).mockRejectedValueOnce(new Error("Choose an active staff member."));
+    await editor(massage);
+    await click(radio("None"));
+    await click(document.querySelector('[role="switch"]'));
+    await click(radio("Ying Sri"));
+    await click(button("Manager decision"));
+    await click(save());
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Choose an active staff member.");
+    // The saved rate comes back from the server: this editor's own change, not someone else's.
+    await editor({ ...massage, revision: 3, override: { kind: "none" } });
+    expect(document.body.textContent).not.toContain("changed while you were editing");
+    await click(save());
+    expect(state.mutations.setOverride).toHaveBeenCalledTimes(1);
+    expect(state.mutations.setShares).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: 3 }));
+  });
+});
+
+describe("A visit moved to another therapist", () => {
+  it("splits from the person who earns it now, not the one the bill was sold with", async () => {
+    const visit: BillCommissionLine = { ...massage, sourceKey: "appointment:a1", people: [{ staffId: bee, name: "Bee Sukjai", amount: 22000, rate: ten, scope: "group" }] };
+    await render(as("manager", createElement(CommissionLineEditor, { line: LINES[0]!, bill: visit, team: TEAM, initiallyOpen: true })));
+    await click(document.querySelector('[role="switch"]'));
+    expect(radio("Bee Sukjai")).toBeUndefined();
+    await click(radio("Kanya Dee"));
+    await click(button("Took over midway"));
+    await click(button("Save commission"));
+    expect(state.mutations.setShares).toHaveBeenCalledWith(expect.objectContaining({
+      sourceKey: "appointment:a1", shares: [{ staffId: bee, bps: 5000 }, { staffId: kanya, bps: 5000 }],
+    }));
+  });
+});
+
 describe("Receipt commission", () => {
+  it("leaves out a voided line that credits no one, but keeps Change on a paid one", async () => {
+    const nobody = { ...massage, people: [] };
+    await render(as("manager", createElement(ReceiptCommission, { line: LINES[0]!, bill: nobody, editable: false })));
+    expect(document.body.textContent).toBe("");
+    await render(as("manager", createElement(ReceiptCommission, { line: LINES[0]!, bill: nobody, editable: true })));
+    expect(document.querySelector('[data-testid="receipt-commission"]')?.textContent).toBe("CommissionNobodyChange");
+  });
+
   it("names who earns what at which rate, and Change opens the editor with the paid-bill note", async () => {
     state.queries.stableCatalog = () => ({ staff: TEAM });
     const overridden = { ...oil, override: { kind: "fixed", amount: 5000 } as const,
@@ -244,6 +316,16 @@ describe("Reschedule commission preview", () => {
     state.queries.previewStaffChange = () => ({ enabled: false });
     await render(as("manager", createElement(CommissionMove, { appointment, staffId: ying, nameOf })));
     expect(document.body.textContent).toBe("");
+  });
+
+  it("shows nothing for a refunded visit with no commission left to move", async () => {
+    state.queries.previewStaffChange = preview({ from: { staffId: kanya, amount: 0 }, to: { staffId: ying, amount: 0 } });
+    await render(as("manager", createElement(CommissionMove, { appointment: { ...appointment, paymentStatus: "refunded" }, staffId: ying, nameOf })));
+    expect(document.body.textContent).toBe("");
+    // Taking a share away from someone still shows.
+    state.queries.previewStaffChange = preview({ to: { staffId: ying, amount: 0 } });
+    await render(as("manager", createElement(CommissionMove, { appointment, staffId: ying, nameOf })));
+    expect(document.body.textContent).toContain("Kanya ฿280 → Ying ฿0");
   });
 
   it("appears in the reschedule dialog once a paid visit moves to someone else", async () => {

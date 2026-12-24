@@ -224,10 +224,72 @@ describe('staff profile (owner)', () => {
       ['2025-03-03', 'Started as Therapist'],
     ]);
     expect(history.rows[0]!.why).toBe('Rule met in Jul and Aug · declined by owner@example.com');
+    await s.plan(s.kanya, '2027-01-01', { salary: { kind: 'monthly', amount: 1_800_000 } });
+    const next = await s.owner.query(api.services.pay.profile.history, { staffId: s.kanya });
+    expect(next.enabled && next.rows.filter(row => row.scheduled).map(row => row.what)).toEqual(['Salary ฿16,000 → ฿18,000']);
+  });
+
+  it('names the receipt that sold a visit on its commission lines: linked, checked out, or none yet', async () => {
+    const s = await setup();
+    const serviceId = await s.t.run(ctx => ctx.db.insert('services', {
+      slug: 'thai', name: 'Thai massage', description: '', category: 'Wellness', durationMin: 60, bufferMin: 15,
+      price: 280_000, currency: 'THB', staffIds: [s.kanya], status: 'active', createdAt: 0, updatedAt: 0,
+    }));
+    const visit = (code: string) => s.t.run(ctx => insertFixture(ctx, 'appointments', {
+      serviceId, staffId: s.kanya, start: at('2026-12-12'), end: at('2026-12-12', '13:00'), blockedUntil: at('2026-12-12', '13:15'),
+      guestName: 'Ann', guestPhone: '', source: 'admin', status: 'completed', paymentStatus: 'paid', price: 280_000,
+      currency: 'THB', confirmationCode: code, accessToken: 'test', createdAt: at('2026-12-12', '09:00'),
+    }));
+    const bill = async (status: Doc<'orders'>['status'], receiptNumber: number, line: Partial<Doc<'orderLines'>>) => s.t.run(async ctx => {
+      const orderId = await insertFixture(ctx, 'orders', { status, receiptNumber, hasItems: true, itemCount: 1, total: 280_000,
+        currency: 'THB', revision: 1, createdBy: 'test', createdAt: 0, updatedAt: 0 });
+      const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'appointment', name: 'Thai massage', qty: 1, unitPrice: 280_000,
+        currency: 'THB', createdAt: 0, ...line });
+      return { orderId, lineId };
+    });
+    const [checkedOut, linked, unbilled] = [await visit('SPA1'), await visit('SPA2'), await visit('SPA3')];
+    // Checked out on a bill that was voided, then on a new one.
+    const paid = await bill('paid', 1201, { appointmentId: checkedOut });
+    await bill('void', 1200, { appointmentId: checkedOut });
+    // Linked to a receipt that sold it as a walk-in service.
+    const walkIn = await bill('paid', 1202, { kind: 'service', serviceId });
+    await s.t.run(ctx => ctx.db.insert('orderLineLinks', { ...walkIn, kind: 'appointment', appointmentId: linked, amount: 280_000, currency: 'THB',
+      status: 'active', effectiveAt: 0, reason: 'Linked', linkedAt: 0, linkedBy: 'test', sequence: 1 }));
+    for (const appointmentId of [checkedOut, linked, unbilled]) await s.entry(s.kanya, 'service', 28_000, '2026-12-12', { appointmentId });
+
+    const result = await s.owner.query(api.services.pay.commission.personLines, { staffId: s.kanya, month: '2026-12', saleType: 'service' });
+    if (!result.enabled) throw new Error('expected lines');
+    expect(result.lines.filter(line => line.appointmentId).map(line => [line.confirmationCode, line.receiptNumber, line.orderId]).sort()).toEqual([
+      ['SPA1', 1201, paid.orderId], ['SPA2', 1202, walkIn.orderId], ['SPA3', undefined, undefined],
+    ]);
+  });
+
+  it('says last month is still being checked until the 3rd, on the profile and My pay', async () => {
+    const s = await setup();
+    await s.link(s.kanya, 'kanya@example.com');
+    const settling = async () => {
+      const view = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
+      if (!view.enabled || !view.found) throw new Error('expected a profile');
+      const mine = await s.kanyaLogin.query(api.services.pay.me.summary, {});
+      expect(mine.level.settling).toBe(view.level.settling);
+      return view.level.settling;
+    };
+    expect(await settling()).toBe(false);
+    vi.setSystemTime(at('2027-01-02'));
+    expect(await settling()).toBe(true);
+    vi.setSystemTime(at('2027-01-03'));
+    expect(await settling()).toBe(false);
   });
 });
 
 describe('My pay', () => {
+  it('tells anyone whether the page exists: only the staff pay switch', async () => {
+    const s = await setup();
+    expect(await s.t.query(api.services.pay.me.enabled, {})).toBe(true);
+    vi.stubEnv('STAFF_PAY_ENABLED', 'false');
+    expect(await s.t.query(api.services.pay.me.enabled, {})).toBe(false);
+  });
+
   it('is unavailable for an unlinked login, with self-view off, or with staff pay off', async () => {
     const s = await setup();
     expect(await s.kanyaLogin.query(api.services.pay.me.available, {})).toBe(false);
@@ -316,5 +378,21 @@ describe('My pay', () => {
     expect((await s.kanyaLogin.query(api.services.pay.me.summary, {})).celebrate?.salary).toEqual({ kind: 'monthly', amount: 1_800_000 });
     vi.setSystemTime(at('2026-12-21'));
     expect((await s.kanyaLogin.query(api.services.pay.me.summary, {})).celebrate).toBeNull();
+  });
+
+  it('celebrates only a step up: not a step down, nor a first level', async () => {
+    const s = await setup();
+    await s.link(s.kanya, 'kanya@example.com');
+    await s.link(s.ying, 'ying@example.com');
+    await s.plan(s.kanya, '2026-11-01', { levelId: 'senior' });
+    await s.plan(s.kanya, '2026-12-14', { levelId: 'therapist' }, { source: 'request' });
+    const down = await s.kanyaLogin.query(api.services.pay.me.summary, {});
+    expect(down).toMatchObject({ celebrate: null, level: { current: { id: 'therapist' }, since: '2026-12-14' } });
+    // Ying had no level until this week.
+    await s.t.run(async ctx => {
+      for (const row of await ctx.db.query('staffPayPlans').withIndex('by_staffId_and_effectiveFrom', q => q.eq('staffId', s.ying)).collect()) await ctx.db.delete(row._id);
+    });
+    await s.plan(s.ying, '2026-12-14', { levelId: 'therapist' });
+    expect(await s.yingLogin.query(api.services.pay.me.summary, {})).toMatchObject({ celebrate: null, level: { since: '2026-12-14' } });
   });
 });

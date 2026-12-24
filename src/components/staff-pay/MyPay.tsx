@@ -8,7 +8,7 @@ import { useState } from "react";
 import { ItemList, ItemRow, LoadingBlock, PageTitle, SectionTitle } from "@/components/account/AccountParts";
 import { LevelRoad } from "@/components/admin/staff-pay/LevelRoad";
 import { StaffLevelCard } from "@/components/admin/staff-pay/StaffLevelCard";
-import { SALE_TYPE_META, baht, fullDate, monthOnlyLabel, salaryText } from "@/components/admin/staff-pay/staff-pay-copy";
+import { SALE_TYPE_META, baht, fullDate, monthOnlyLabel, payLineKind, salaryText } from "@/components/admin/staff-pay/staff-pay-copy";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -52,8 +52,6 @@ function soFarHint(month: Summary["month"]) {
   const text = parts.filter(Boolean).join(" + ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
-const lineKind = (line: Summary["payLines"][number]) =>
-  line.kind === "bonus" ? "Challenge bonus" : line.kind === "top_up" ? "Top-up" : line.amount < 0 ? "Deduction" : "Bonus";
 const UNIT_NOUN: Record<SaleType, string> = { service: "treatments", product: "items", package: "packages", session: "sessions", stayAddon: "add-ons" };
 
 function MyPaySummary() {
@@ -97,12 +95,13 @@ function MyPaySummary() {
         { label: "Commission", value: baht(month.commissionTotal), hint: month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : undefined },
         { label: "Last month", value: baht(lastMonth.total), hint: `${monthOnlyLabel(lastMonth.month)}, ${lastMonthHint(lastMonth.status)}` },
       ]} />
+      {me.partial ? <p className="text-[13px] text-muted-foreground">Some lines couldn’t be read, so these totals may be low.</p> : null}
 
       {level.next && level.monthsNeeded ? (
         <section aria-labelledby="my-pay-road" className="grid gap-2">
           <SectionTitle id="my-pay-road">Road to {level.next.name}</SectionTitle>
           <LevelRoad title={`${level.monthsNeeded} ${level.monthsNeeded === 1 ? "month" : "months running"}`} month={month.month}
-            monthsMet={level.monthsMet} monthsNeeded={level.monthsNeeded} conditions={level.conditions} label={`${monthName} against the ${level.next.name} rule`}>
+            monthsMet={level.monthsMet} monthsNeeded={level.monthsNeeded} settling={level.settling} conditions={level.conditions} label={`${monthName} against the ${level.next.name} rule`}>
             {level.conditions.flatMap((condition) => condition.info ? [<p key={condition.id} className="text-xs text-muted-foreground">{condition.label}: {condition.info}</p>] : [])}
           </LevelRoad>
         </section>
@@ -133,7 +132,7 @@ function MyPaySummary() {
         <section aria-labelledby="my-pay-lines" className="grid gap-1">
           <SectionTitle id="my-pay-lines">Bonuses and deductions</SectionTitle>
           <ItemList label="Bonuses and deductions">
-            {me.payLines.map((line) => <ItemRow key={line.id} title={line.label} detail={lineKind(line)} value={baht(line.amount)} />)}
+            {me.payLines.map((line) => <ItemRow key={line.id} title={line.label} detail={payLineKind(line)} value={baht(line.amount)} />)}
           </ItemList>
         </section>
       ) : null}
@@ -235,15 +234,18 @@ function Lines({ saleType }: { saleType: SaleType }) {
   if (result === undefined) return <Spinner label="Loading lines" />;
   if (!result.lines.length) return <p className="text-sm text-muted-foreground">Nothing this month.</p>;
   return (
-    <ItemList label="Lines">
-      {result.lines.map((line) => (
-        <ItemRow
-          key={line.id}
-          title={line.label}
-          detail={`${formatDate(line.day, { style: "short" })}${line.ref !== null ? ` · ${typeof line.ref === "number" ? `#${line.ref}` : line.ref}` : ""} · ${line.base ? `${baht(line.base)} · ` : ""}${rateText(line.rate)}`}
-          value={baht(line.amount)}
-        />
-      ))}
-    </ItemList>
+    <div className="grid gap-1.5">
+      <ItemList label="Lines">
+        {result.lines.map((line) => (
+          <ItemRow
+            key={line.id}
+            title={line.label}
+            detail={`${formatDate(line.day, { style: "short" })}${line.ref !== null ? ` · ${typeof line.ref === "number" ? `#${line.ref}` : line.ref}` : ""} · ${line.base ? `${baht(line.base)} · ` : ""}${rateText(line.rate)}`}
+            value={baht(line.amount)}
+          />
+        ))}
+      </ItemList>
+      {result.partial ? <p className="text-[13px] text-muted-foreground">Showing the newest 200 lines.</p> : null}
+    </div>
   );
 }

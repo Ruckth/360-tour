@@ -177,6 +177,11 @@ export function salaryText(salary: Salary): string {
   return `${baht(salary.amount)} ${unit}`;
 }
 
+/** "Challenge bonus", "Top-up", or a hand-added "Bonus" / "Deduction" by its sign. */
+export function payLineKind({ kind, amount }: { kind: "bonus" | "top_up" | "adjustment"; amount: number }): string {
+  return kind === "bonus" ? "Challenge bonus" : kind === "top_up" ? "Top-up" : amount < 0 ? "Deduction" : "Bonus";
+}
+
 /** Readable summary of one plan change row (scheduled or history). */
 export function planChangeSummary(change: PlanChange, programme: PayProgramme): string {
   const parts: string[] = [];
