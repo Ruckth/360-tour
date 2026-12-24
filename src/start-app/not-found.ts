@@ -31,13 +31,14 @@ export function rootNotFoundKind(match: NotFoundMatch | undefined): "global" | "
 
 type MetaTag = { title?: string } & Record<string, unknown>;
 
-/** Root head for a root-handled 404: noindex, plus the global title when the URL is unmatched. */
+/** Root head for a root-handled 404: noindex, plus the global title when the URL is unmatched (pages outside the guest site have no root title to replace). */
 export function withRootNotFoundHead<T extends MetaTag>(meta: T[], match: NotFoundMatch | undefined): (T | MetaTag)[] {
   const kind = rootNotFoundKind(match);
   if (!kind) return meta;
   const tags: (T | MetaTag)[] = kind === "global"
     ? meta.map((tag) => ("title" in tag ? { title: GLOBAL_NOT_FOUND_TITLE } : tag))
     : [...meta];
+  if (kind === "global" && !tags.some((tag) => "title" in tag)) tags.push({ title: GLOBAL_NOT_FOUND_TITLE });
   tags.push(NOINDEX_META);
   return tags;
 }
