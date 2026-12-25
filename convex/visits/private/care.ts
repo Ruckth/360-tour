@@ -18,7 +18,7 @@ import { gentleRuns } from './gate';
 import { rowFeed, type RowFeed } from './rowFeeds';
 import { readActivities, readForms, readFormVersion } from './settings';
 import { staffNames } from './staffNames';
-import { appointmentSource, ensureVisit, readVisitSource, sourceKey, visitState, type VisitSubject } from './visits';
+import { appointmentSource, asNewPerson, ensureVisit, readVisitSource, sourceKey, visitState, type VisitSubject } from './visits';
 
 /** Body map, pressure and scent, and the note of a visit: reading them, and keeping what an edit replaces. */
 
@@ -137,17 +137,18 @@ export async function keepAnsweredChoices(
  * Call after the before-service answers of a booking were saved, in the same mutation, with what counted before
  * (`before`): one pressure and one scent, so what was answered anew here replaces what the body map said, and
  * nothing firmer than a doctor's rule allows is saved. `record`: the visit's, when the caller has it and saves it
- * itself. Nothing while the visit page is off, or for a booking of nobody's.
+ * itself. Nothing while the visit page is off, or for a booking of nobody's or of someone erased.
  */
 export async function keepBookingChoices(ctx: MutationCtx, { _id }: Pick<Doc<'appointments'>, '_id'>, { before, by, operationKey, record }: {
   before: IntakeAnswers; by: string; operationKey: string; record?: Doc<'visits'>;
 }) {
   const appointment = customerFeatureOn('visit') ? await ctx.db.get(_id) : null;
-  const row = appointment?.attendeeId ? await appointmentIntake(ctx, appointment) : null;
-  if (!appointment?.attendeeId || !row) return;
+  const source = appointment && await asNewPerson(ctx, appointmentSource(appointment));
+  const row = appointment && source?.customerId ? await appointmentIntake(ctx, appointment) : null;
+  if (!source?.customerId || !row) return;
   const questions = row.snapshot.fields.filter(field => (field.key === 'pressure' || field.key === 'scent') && field.visibility === 'standard' && field.audience.includes('desk'));
   const answers = Object.fromEntries(questions.flatMap(({ key }) => row.beforeServiceAnswers?.[key] === undefined ? [] : [[key, row.beforeServiceAnswers[key]]]));
-  const customerIds = await customerIdSet(ctx, appointment.attendeeId), source = appointmentSource(appointment);
+  const customerIds = await customerIdSet(ctx, source.customerId);
   if (tooFirm(answers.pressure, true) && await gentleRuns(ctx, customerIds, source.date)) refuse('gentle_only', 'Gentle only today.');
   const anew = questions.filter(({ key }) => answers[key] !== undefined && answers[key] !== before[key]);
   if (!anew.length || !customerIds.length) return;
