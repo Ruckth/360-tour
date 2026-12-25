@@ -67,3 +67,18 @@ describe('answers:compare', () => {
     expect(JSON.stringify(after.answers)).not.toContain('false');
   });
 });
+
+it('answers:last reads the newest over merged profiles, or the one asked for when it is this customer’s and this form’s', async () => {
+  const world = await setup();
+  const [alias, stranger] = await world.t.run(async ctx => Promise.all([{ name: 'Alias', mergedInto: world.customerId }, { name: 'Other Example' }]
+    .map(row => ctx.db.insert('customers', { ...row, createdBy: 'x', createdAt: 1, updatedAt: 1 }))));
+  const older = await stored(world, { customerId: alias, at: 500 }), newest = await stored(world, { customerId: alias, at: 1000 }), foreign = await stored(world, { customerId: stranger, at: 2000 });
+  await world.owner.mutation(api.visits.health.open, { customerId: world.customerId });
+  const last = async (answerId?: typeof older, formKey = 'massageq') => (await world.owner.query(api.visits.answers.last, { customerId: world.customerId, formKey, answerId }))?.id ?? null;
+  expect(await last()).toBe(newest);
+  expect(await last(older)).toBe(older);
+  expect(await last(foreign)).toBeNull();
+  expect(await last(older, 'massagec')).toBeNull();
+  await world.t.run(ctx => ctx.db.delete(older));
+  expect(await last(older)).toBeNull();
+});
