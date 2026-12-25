@@ -4,15 +4,38 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createPrivateOutput,
   disabledServiceKeys,
   disabledServices,
   requireLocalBackend,
+  retryWriteLimit,
 } from "../../scripts/local-integration-config.mjs";
 
 const require = createRequire(import.meta.url);
+
+describe("local integration setup writes", () => {
+  const writeLimit = () => new Error('{"code":"TooManyWrites","message":"Too many writes per second."}');
+
+  it("runs a write again only while the local backend's write limit refuses it", async () => {
+    const seed = vi.fn<() => Promise<string>>()
+      .mockRejectedValueOnce(writeLimit())
+      .mockRejectedValueOnce(writeLimit())
+      .mockResolvedValueOnce("seeded");
+    await expect(retryWriteLimit(seed, [0, 0, 0])).resolves.toBe("seeded");
+    expect(seed).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports any other failure at once, and the write limit once its retries run out", async () => {
+    const broken = vi.fn(async () => { throw new Error("Seed requires an empty database; orders is not empty"); });
+    await expect(retryWriteLimit(broken, [0, 0])).rejects.toThrow("not empty");
+    expect(broken).toHaveBeenCalledOnce();
+    const limited = vi.fn(async () => { throw writeLimit(); });
+    await expect(retryWriteLimit(limited, [0, 0])).rejects.toThrow("TooManyWrites");
+    expect(limited).toHaveBeenCalledTimes(3);
+  });
+});
 
 describe("local integration isolation", () => {
   it("clears multi-account and staff inbox credentials before an integration run", () => {

@@ -34,6 +34,27 @@ export function requireLocalBackend(value) {
 }
 
 /**
+ * A deploy or a large seed can use up the local backend's write allowance (4 MiB per second). A refused
+ * mutation wrote nothing, so run the same one again later. Any other failure is thrown at once.
+ * @template T
+ * @param {() => Promise<T>} mutate
+ * @param {number[]} delays
+ * @returns {Promise<T>}
+ */
+export async function retryWriteLimit(mutate, delays = [1000, 2000, 4000, 8000]) {
+  for (const delay of delays) {
+    try {
+      return await mutate();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/"code"\s*:\s*"TooManyWrites"/.test(message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return mutate();
+}
+
+/**
  * Remove credentials, Clerk identifiers, JWTs and emails from text.
  * @param {string} value
  * @param {(string | undefined)[]} privateValues

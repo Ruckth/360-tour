@@ -16,6 +16,7 @@ import {
   disabledServices,
   requireLocalBackend,
   createPrivateOutput,
+  retryWriteLimit,
 } from "./local-integration-config.mjs";
 
 process.umask(0o077); // Local deployment credentials and authenticated test artifacts stay private.
@@ -364,10 +365,10 @@ try {
     );
     const seeder = new ConvexHttpClient(url);
     seeder.setAdminAuth(config.adminKey);
-    const seeded = await seeder.mutation(
+    const seeded = await retryWriteLimit(() => seeder.mutation(
       makeFunctionReference("maintenance/seed:seedAll"),
       { scenario: "demo-resort" },
-    );
+    ));
     await fs.writeFile(env.E2E_SEED_FILE, JSON.stringify(seeded), {
       mode: 0o600,
     });
@@ -379,11 +380,11 @@ try {
       throw privateError(error);
     });
     const { users } = provisioned;
-    await seeder.mutation(makeFunctionReference("auth/owners:grantOwner"), { email: users.owner.email });
+    await retryWriteLimit(() => seeder.mutation(makeFunctionReference("auth/owners:grantOwner"), { email: users.owner.email }));
     const owner = new ConvexHttpClient(url);
     const issuer = env.CLERK_JWT_ISSUER_DOMAIN.replace(/\/$/, "");
     owner.setAdminAuth(config.adminKey, { issuer, subject: users.owner.id, email: users.owner.email, emailVerified: true });
-    await owner.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {});
+    await retryWriteLimit(() => owner.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {}));
     const { branches } = await owner.query(makeFunctionReference("auth/staffAccess:myAccess"), {});
     const samui = branches.find(/** @param {{key: string}} branch */ branch => branch.key === "koh-samui");
     if (!samui) throw new Error("Koh Samui branch was not seeded");
@@ -391,12 +392,12 @@ try {
     if (grantRoles.length > 0) {
       await Promise.all(
         grantRoles.map(async (role) => {
-          await owner.mutation(makeFunctionReference("auth/staffAccess:setGrant"), {
+          await retryWriteLimit(() => owner.mutation(makeFunctionReference("auth/staffAccess:setGrant"), {
             email: users[role].email,
             role,
             branchIds: [samui.id],
             expectedGrant: null,
-          });
+          }));
           const staff = new ConvexHttpClient(url);
           staff.setAdminAuth(config.adminKey, {
             issuer,
@@ -404,7 +405,7 @@ try {
             email: users[role].email,
             emailVerified: true,
           });
-          await staff.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {});
+          await retryWriteLimit(() => staff.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {}));
         }),
       );
     }
