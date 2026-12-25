@@ -6,6 +6,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { MAX_FILE_BYTES, MAX_THUMB_BYTES, type FileKindName, type FileSensitivity } from "convex/shared/customerFiles";
 import { readRefusalMessage, refusalData } from "@/shared/format/errors";
 import { movedTo, useBookingMoved } from "../page/booking-moved";
+import { canvasBlob } from "./canvas-blob";
 
 /**
  * Sending a photo or paper. The device shrinks and re-encodes pictures first (which turns them the right
@@ -39,7 +40,7 @@ export class NotSent extends Error {}
 const SIDE = 2048;
 const THUMB_SIDE = 360;
 
-function jpeg(source: CanvasImageSource, width: number, height: number, side: number, quality: number): Promise<Blob> {
+async function jpeg(source: CanvasImageSource, width: number, height: number, side: number, quality: number): Promise<Blob> {
   const scale = Math.min(1, side / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
@@ -49,7 +50,9 @@ function jpeg(source: CanvasImageSource, width: number, height: number, side: nu
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new UnusableFile("This photo could not be read.")), "image/jpeg", quality));
+  const blob = await canvasBlob(canvas, "image/jpeg", quality);
+  if (!blob) throw new UnusableFile("This photo could not be read.");
+  return blob;
 }
 
 /** A picture, re-encoded with its thumbnail. Also used for a frame taken from the camera. */

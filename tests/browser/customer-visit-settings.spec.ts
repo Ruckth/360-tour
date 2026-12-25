@@ -61,6 +61,8 @@ for (const width of WIDTHS) {
 }
 
 test("the customer fills it in, in their language, and signs by finger", async ({ page }) => {
+  // Chrome's toBlob waits for an idle page. On a busy one that is seconds, so a signature must save without it.
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.toBlob = () => {}; });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(open("/admin/visit-form?who=Nicha&form=massagec&handed=1&lang=th", "&as=frontdesk"));
   await expect(page.getByText("ยินยอมก่อนนวด")).toBeVisible();

@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { canvasBlob } from "../files/canvas-blob";
 
 export type SignatureHandle = { toPng: () => Promise<Blob | null> };
 
@@ -48,7 +49,7 @@ export default function SignaturePad({ label, hint, clearLabel, invalid, describ
   }, []);
 
   useImperativeHandle(ref, () => ({
-    toPng: () => new Promise<Blob | null>(resolve => canvas.current ? canvas.current.toBlob(resolve, "image/png") : resolve(null)),
+    toPng: async () => canvas.current && canvasBlob(canvas.current, "image/png"),
   }), []);
 
   // Every stroke reports, so a picture drawn on after a failed save is uploaded again.
