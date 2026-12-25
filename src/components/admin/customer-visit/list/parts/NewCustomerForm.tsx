@@ -2,11 +2,12 @@ import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { staffTime } from "@/shared/format/dates";
+import { lockedWhile } from "../../locked";
 
 type Same = Extract<FunctionReturnType<typeof api.visits.day.createCustomer>, { kind: "same" }>["customers"];
 
@@ -22,8 +23,8 @@ export default function NewCustomerForm({ name: typed = "", everyone, onDone, on
   everyone: boolean;
   /** Without it, inside "Link customer": link by the number or email typed here. */
   onMatch?: (match: string) => void;
-  /** Made, or picked from the ones found. */
-  onDone: (customerId: Id<"customers">, made: boolean) => void;
+  /** Made, or picked from the ones found. What it goes on to do is waited for, so nobody is made twice meanwhile. */
+  onDone: (customerId: Id<"customers">, made: boolean) => unknown;
 }) {
   const create = useMutation(api.visits.day.createCustomer);
   const [name, setName] = useState(typed);
@@ -32,12 +33,19 @@ export default function NewCustomerForm({ name: typed = "", everyone, onDone, on
   const [same, setSame] = useState<Same | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Who was made of these words, when what came after it failed: trying again goes on with them. */
+  const made = useRef<{ of: string; customerId: Id<"customers"> } | null>(null);
   async function save(anyway: boolean) {
     setBusy(true);
     setError("");
     try {
-      const result = await create({ name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}), ...(email.trim() ? { email: email.trim() } : {}), anyway });
-      if (result.kind === "created") onDone(result.customerId, true);
+      const about = { name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}), ...(email.trim() ? { email: email.trim() } : {}) }, of = JSON.stringify(about);
+      if (made.current?.of === of) return void await onDone(made.current.customerId, true);
+      const result = await create({ ...about, anyway });
+      if (result.kind === "created") {
+        made.current = { of, customerId: result.customerId };
+        await onDone(result.customerId, true);
+      }
       else if (result.kind === "limited") setError(tryAgain(result.retryAt));
       else setSame(result.customers);
     } catch (failure) {
@@ -48,7 +56,7 @@ export default function NewCustomerForm({ name: typed = "", everyone, onDone, on
   }
   const change = (set: (value: string) => void) => (event: { target: { value: string } }) => { set(event.target.value); setSame(null); };
   return (
-    <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+    <form {...lockedWhile(busy)} className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
       <label className="grid gap-1 text-sm font-medium">Name<Input value={name} onChange={change(setName)} required maxLength={120} autoComplete="off" className="h-11" /></label>
       <label className="grid gap-1 text-sm font-medium">Phone<Input value={phone} onChange={change(setPhone)} type="tel" autoComplete="off" className="h-11" /></label>
       <label className="grid gap-1 text-sm font-medium">Email<Input value={email} onChange={change(setEmail)} type="email" autoComplete="off" className="h-11" /></label>

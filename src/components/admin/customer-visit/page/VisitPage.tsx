@@ -1,13 +1,18 @@
 import { LayoutGrid } from "lucide-react";
+import { useConvex } from "convex/react";
 import type { Id } from "convex/_generated/dataModel";
-import { Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { ProfileTabsOnly } from "@/components/admin/customers/use-profile-data";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
 import Link from "@/platform/link";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { OpenVisitContext } from "../list/open-visit";
+import { askAhead } from "../load/ask-ahead";
+import { askMoney, askProfile } from "../load/ask-tabs";
+import { useAskEarly } from "../load/use-ask-early";
 import { whenIdle } from "../load/when-idle";
 import { useMyPermissions } from "../use-my-permissions";
 import { VISIT_PARTS } from "./parts";
@@ -18,7 +23,7 @@ import VisitTab from "./VisitTab";
 import WhileOpen from "./WhileOpen";
 import { loadTabCode } from "./visit-code";
 import { customerVisitPath, linkedTab, visitTabsFor } from "./visit-links";
-import type { VisitSearch } from "./visit-url";
+import type { VisitSearch, VisitTab as Tab } from "./visit-url";
 
 const PROFILE_TABS = ["activity", "details"] as const;
 
@@ -58,6 +63,20 @@ export default function VisitPage({ customerId, tab: asked, visit, doc, children
   );
 }
 
+/** One of the page's tabs, which asks for what is in it as it is pressed. Files only once it is open: that goes on record. */
+function TabLink({ id, tab, visit, activityKey, permissions, ...props }: Omit<ComponentProps<typeof Link>, "href"> & {
+  id: Id<"customers">; tab: Tab; visit?: string; activityKey?: string; permissions: readonly CustomerPermission[];
+}) {
+  const client = useConvex(), access = useStaffAccess();
+  const early = useAskEarly(() => {
+    if (props["aria-current"]) return;
+    if (tab === "visit") askAhead(client, permissions, { customerId: id, visit, activityKey });
+    else if (tab === "money") askMoney(client, id, access);
+    else if (tab === "profile") askProfile(client, id, permissions, access);
+  });
+  return <Link {...props} href={customerVisitPath(id, { tab, visit })} {...early} />;
+}
+
 /** The header, which is the same above every tab, the tabs, and the tab that is open. */
 function Pages({ id, asked, visit, doc, hash, permissions, children }: Pick<VisitSearch, "visit" | "doc"> & {
   id: Id<"customers"> | null; asked: VisitSearch["tab"]; hash: string; permissions: readonly CustomerPermission[]; children: ReactNode;
@@ -73,22 +92,22 @@ function Pages({ id, asked, visit, doc, hash, permissions, children }: Pick<Visi
   const tellList = useContext(OpenVisitContext);
   useEffect(() => tellList(shown?.key), [shown?.key, tellList]);
   const away = !!id && !visit && !!shown && page.data!.visits.every((item) => !item.today);
-  const person = shown ? `${shown.key}:${shown.customerId ?? ""}` : "";
+  const person = shown ? `${shown.key}:${shown.customerId ?? ""}` : page.data?.customer?.id ?? "";
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [picked, setPicked] = useState<{ visit: string; step: string } | null>(null);
   // What is open over the page belongs to one visit of one person: it never follows to another.
   const [open, setOpen] = useState<{ person: string; panel: Panel } | null>(null);
-  const setPanel = useCallback((panel: Panel | null) => setOpen(panel && { person, panel }), [person]);
+  const setPanel = useCallback((panel: Panel | null, only?: Panel | null) => setOpen((now) => only && now?.panel !== only ? now : panel && { person, panel }), [person]);
   const note = shown?.steps.find((item) => item.kind === "note" && item.mine && item.state === "open");
   return (
     <BookingMovedContext.Provider value={page.acceptBooking}><div className="grid min-w-0 content-start gap-3">
-      {page.data && shown ? (
+      {page.data && (shown || page.data.customer) ? (
         <div className="mx-auto w-full min-w-0 max-w-6xl px-4 pt-4 sm:px-6">
           <InlineErrorBoundary message="Couldn’t show who this is." resetKey={person}>
             <VisitHeader key={person} customer={page.data.customer} visit={shown} warnings={page.data.warnings} permissions={permissions} away={away}
               panel={open?.person === person ? open.panel : null} onPanel={setPanel} dock={dock}
               // The note step, when this visit has one still to fill in; else the note opens over the page.
-              onNoteStep={tab === "visit" && note ? () => {
+              onNoteStep={tab === "visit" && shown && note ? () => {
                 setPicked({ visit: shown.key, step: note.id });
                 showWhenDrawn(`section[aria-label="${note.label}"] textarea`);
               } : undefined} />
@@ -99,9 +118,9 @@ function Pages({ id, asked, visit, doc, hash, permissions, children }: Pick<Visi
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6"><div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 border-b border-border">
           <nav aria-label="Customer page" className="flex flex-wrap gap-x-5">
             {tabs.map((item) => (
-              <Link key={item.id} href={customerVisitPath(id, { tab: item.id, visit })} aria-current={item.id === tab ? "page" : undefined} className="inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground">
+              <TabLink key={item.id} id={id} tab={item.id} visit={visit} activityKey={shown?.activityKey} permissions={permissions} aria-current={item.id === tab ? "page" : undefined} className="inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground">
                 {item.label}
-              </Link>
+              </TabLink>
             ))}
           </nav>
           {shown && tab === "visit" && permissions.includes("setup") && (

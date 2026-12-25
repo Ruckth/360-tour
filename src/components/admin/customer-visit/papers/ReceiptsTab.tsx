@@ -20,6 +20,7 @@ import { errorText } from "@/shared/format/errors";
 import { useOperationKey } from "../use-operation-key";
 import { Field, LanguagePicker } from "./MakePaper";
 import PaperView from "./PaperView";
+import { lockedWhile } from "../locked";
 
 type Branch = FunctionReturnType<typeof api.pos.taxDocuments.settings>[number];
 
@@ -107,7 +108,7 @@ function BranchForm({ branch, say }: { branch: Branch; say: (message: string) =>
           {manageTeam ? <Button type="button" variant="outline" className="mt-1 justify-self-start" onClick={() => setCompany(true)}>Edit company details</Button> : branch.taxOn && branch.problem ? null : <p className="text-muted-foreground">Only the owner can change these.</p>}
           {company ? <CompanyDialog branch={branch} onClose={() => setCompany(false)} onSaved={say} /> : null}
         </section>
-        <form className="grid gap-5 rounded-xl border border-border bg-card p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); if (!busy && dirty) void submit(); }}>
+        <form {...lockedWhile(busy)} className="grid gap-5 rounded-xl border border-border bg-card p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); if (!busy && dirty) void submit(); }}>
           <div className="grid gap-2">
             <p id={`${ids}-size`} className="text-sm font-medium">{branch.taxOn ? "Paper for receipts and tax papers" : "Paper for receipts"}</p>
             <ToggleGroup variant="segmented" sizing="fit" value={draft.size} onValueChange={(size) => set({ size })} aria-labelledby={`${ids}-size`}><ToggleGroupItem value="a4">A4</ToggleGroupItem><ToggleGroupItem value="80">80 mm</ToggleGroupItem><ToggleGroupItem value="58">58 mm</ToggleGroupItem></ToggleGroup>

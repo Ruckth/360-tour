@@ -12,6 +12,7 @@ import { errorText } from "@/shared/format/errors";
 import { ANGLES, fileTime, type Angle, type CustomerFile } from "../use-files";
 import { MoveCustomer, type Target } from "./MoveCustomer";
 import { fileChoices, type Kind } from "./UploadDialog";
+import { lockedWhile } from "../../locked";
 
 /** Puts right a wrong date, angle, name, type or customer. */
 export function DetailsDialog({ file, customerId, permissions, onClose, onSaved, returnFocus }: {
@@ -55,7 +56,7 @@ export function DetailsDialog({ file, customerId, permissions, onClose, onSaved,
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-      <DialogContent onCloseAutoFocus={event => { const back = returnFocus?.(); if (back) { event.preventDefault(); back.focus(); } }}>
+      <DialogContent {...lockedWhile(busy)} onCloseAutoFocus={event => { const back = returnFocus?.(); if (back) { event.preventDefault(); back.focus(); } }}>
         <div className="pe-8">
           <DialogTitle>Change details</DialogTitle>
           <DialogDescription>The file itself stays as it is.</DialogDescription>

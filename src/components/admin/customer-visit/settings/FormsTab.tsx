@@ -17,6 +17,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import Section, { Chips, ItemList, MoveButtons, moved, SaveBar, selectClass, SwitchRow, useDraft } from "./parts";
 import TryForm from "./TryForm";
+import { lockedWhile } from "../locked";
 
 type Draft = Pick<FormConfig, "name" | "kind" | "again" | "need" | "staffOnly" | "mustAnswer" | "activityKeys" | "order" | "questions">;
 
@@ -141,7 +142,7 @@ function FormEditor({ form, initial, activities, discardRef, onSave, onRemove }:
   }
 
   return (
-    <div className="grid min-w-0 content-start gap-4">
+    <div {...lockedWhile(saving)} className="grid min-w-0 content-start gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">{form?.name ?? "New form"}</h3>
         <div className="flex flex-wrap gap-2">

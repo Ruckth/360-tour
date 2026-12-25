@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import FormQuestion, { type QuestionState } from "./FormQuestion";
 import { useUploadCustomerFile } from "../files/upload";
 import SignaturePad, { type SignatureHandle } from "./SignaturePad";
+import { lockedWhile } from "../locked";
 
 type Prepared = FunctionReturnType<typeof api.visits.answers.prepare>;
 type Last = FunctionReturnType<typeof api.visits.answers.last>;
@@ -374,7 +375,7 @@ function FormBody({ visitKey, visitRevision, booking: onPage, customerId, formKe
   const sameDay = !!last && answeredToday(last);
   const readable = !!last && (Object.keys(last.answers).length > 0 || wasClear(last));
   return (
-    <div ref={root} lang={language} className={cn("grid min-w-0", inline ? "gap-3" : "gap-5")}>
+    <div ref={root} {...lockedWhile(saving)} lang={language} className={cn("grid min-w-0", inline ? "gap-3" : "gap-5")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {inline ? <><h3 className="flex items-center gap-2 text-sm font-semibold"><MessageCircle aria-hidden className="size-4" />{`Ask ${form.customerName?.split(" ")[0] ?? "them"}`}</h3><p aria-live="polite" className="text-xs text-muted-foreground">{left ? `${left} left` : ""}</p></> : <h3 className="text-lg font-semibold">{t(form.name)}</h3>}
         {handedOver && (

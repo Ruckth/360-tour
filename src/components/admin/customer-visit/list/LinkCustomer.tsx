@@ -79,7 +79,7 @@ function LinkForm({ visit, name, what, onClose, onLinked }: LinkCustomerProps & 
         <DialogDescription>{[name, what].filter(Boolean).join(", ") || "Who is this visit for?"}</DialogDescription>
         {adding ? (
           <>
-            <NewCustomerForm name={name} everyone={everyone} onDone={(customerId) => void run({ customerId })} onMatch={(typed) => void run({ match: typed }, true)} />
+            <NewCustomerForm name={name} everyone={everyone} onDone={(customerId) => run({ customerId })} onMatch={(typed) => void run({ match: typed }, true)} />
             {failed}
             <Button variant="ghost" className="min-h-11" onClick={() => { setAdding(false); setError(""); }}>Back to search</Button>
           </>

@@ -18,6 +18,7 @@ import RuleLine from "./pieces/RuleLine";
 import { useAskedChoices } from "./pieces/use-asked";
 import { lastOf, useEarlier } from "./pieces/use-last";
 import { useVisitWrite } from "./pieces/use-visit-write";
+import { lockedWhile } from "../locked";
 
 /** The body map step: last time's map is filled in, one tap adds a spot, one confirms. */
 function Step(props: StepBodyProps) {
@@ -97,7 +98,7 @@ function Step(props: StepBodyProps) {
   const note = last.note?.note;
 
   return (
-    <div className="@container grid min-w-0 gap-3">
+    <div {...lockedWhile(working)} className="@container grid min-w-0 gap-3">
       <RuleLine customerId={customerId} permissions={permissions} />
       <div className='grid min-w-0 content-start gap-4 [grid-template-areas:"map"_"key"_"ask"] @xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] @xl:grid-rows-[auto_1fr] @xl:[grid-template-areas:"map_ask"_"key_ask"] @[52rem]:grid-cols-[15rem_minmax(0,1fr)_minmax(0,1.3fr)] @[52rem]:grid-rows-[auto] @[52rem]:[grid-template-areas:"map_key_ask"]'>
         {folded ? (

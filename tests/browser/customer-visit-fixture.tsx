@@ -216,10 +216,11 @@ function PanelExample() {
   useEffect(() => { void extra<ExampleVisit[]>("visitsToday").then(setVisits); }, []);
   const row = visits?.find((visit) => visit.name.startsWith(search.get("who") ?? ""));
   if (!row || !mine) return <p className="p-6 text-sm">Loading</p>;
-  const visit = { key: row.visit } as ComponentProps<typeof ContactPanel>["visit"];
+  const visit = { key: row.visit } as ComponentProps<typeof BookAgain>["visit"];
   if (search.get("panel") === "again") return <div className="p-4"><BookAgain visit={{ ...visit, appointmentId: row.visit.slice(2) as Id<"appointments"> }} customerId={row.customerId} permissions={mine.permissions} onClose={() => setOpen(false)} /></div>;
-  const Panel = search.get("panel") === "book" ? BookNextPanel : ContactPanel;
-  return open ? <Panel visit={visit} customerId={row.customerId} permissions={mine.permissions} onClose={() => setOpen(false)} /> : <p role="status">Closed</p>;
+  const close = () => setOpen(false);
+  if (!open) return <p role="status">Closed</p>;
+  return search.get("panel") === "book" ? <BookNextPanel visit={visit} customerId={row.customerId} onClose={close} /> : <ContactPanel customerId={row.customerId} onClose={close} />;
 }
 
 /** What the app's admin routes render for this path. NEW PAGES of the customer visit project go here. */

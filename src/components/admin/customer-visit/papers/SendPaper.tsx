@@ -15,6 +15,7 @@ import { shareHref } from "@/lib/invite/invite-text";
 import { errorText } from "@/shared/format/errors";
 import { useOperationKey } from "../use-operation-key";
 import { Field, FormButtons } from "./MakePaper";
+import { lockedWhile } from "../locked";
 
 type Paper = FunctionReturnType<typeof api.pos.taxDocuments.get>["paper"];
 type Ref = Paper["ref"];
@@ -72,7 +73,7 @@ export default function SendPaper({ paper, start, onBack }: { paper: Paper; star
   }
   const label = way === "email" ? "email" : WAYS.find((row) => row.value === way)!.label;
   return (
-    <form className="grid gap-5" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(); }}>
+    <form {...lockedWhile(busy)} className="grid gap-5" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(); }}>
       <div className="grid gap-2">
         <p id={`${id}-way`} className="text-sm font-medium">Send by</p>
         <ToggleGroup variant="segmented" sizing="fit" value={way} onValueChange={(next) => { setWay(next); setReady(null); setError(""); }} aria-labelledby={`${id}-way`}>

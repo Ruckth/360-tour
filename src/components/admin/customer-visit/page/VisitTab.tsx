@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { visitClosed } from "convex/shared/visitSteps";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -61,7 +61,7 @@ export default function VisitTab({ customerId, visit: visitKey, permissions, pag
   /** The address names no visit and the customer has none today. */
   away: boolean;
   /** A step picked by hand, kept by the page so the header's Note can open the note step. */
-  picked: Picked; onPick: (picked: Picked) => void;
+  picked: Picked; onPick: Dispatch<SetStateAction<Picked>>;
   /** Opens one form over the page. */
   onForm: (formKey: string) => void;
   /** The place in a phone's dock for the header's Photo, Form and Note; null when there is no dock. */
@@ -119,7 +119,7 @@ export default function VisitTab({ customerId, visit: visitKey, permissions, pag
 
 function Visit({ data, visit, permissions, slots, picked, onPick: setPicked, onForm, away }: {
   data: PageData; visit: VisitData; permissions: readonly CustomerPermission[]; slots: Slots;
-  picked: Picked; onPick: (picked: Picked) => void; onForm: (formKey: string) => void; away: boolean;
+  picked: Picked; onPick: Dispatch<SetStateAction<Picked>>; onForm: (formKey: string) => void; away: boolean;
 }) {
   const { customer, visits } = data;
   /** A step picked by hand, on this visit only. */
@@ -155,7 +155,8 @@ function Visit({ data, visit, permissions, slots, picked, onPick: setPicked, onF
       <ConsentNotice visit={visit} customerId={customerId} permissions={permissions} />
       {visit.today ? (
         <>
-          <Steps key={visit.key} visit={visit} customerId={customerId} permissions={permissions} shown={shown} onPick={(id) => setPicked(id ? { visit: visit.key, step: id } : null)} slots={slots} />
+          <Steps key={visit.key} visit={visit} customerId={customerId} permissions={permissions} shown={shown} onPick={(id) => setPicked(id ? { visit: visit.key, step: id } : null)}
+            onLeave={(id) => setPicked((now) => now?.visit === visit.key && now.step === id ? null : now)} slots={slots} />
           <UntilLoaded><Cards visit={visit} customerId={customerId} permissions={permissions} shown={shown} /></UntilLoaded>
         </>
       ) : away && customerId ? <NoVisitToday visit={visit} customerId={customerId} permissions={permissions} />
@@ -198,7 +199,11 @@ const nothingLeft = (visit: VisitData) => !visitClosed(visit.status)
  * The open step. A step left for another one stays drawn, out of sight, so what was typed or signed is
  * still there on the way back. That is in the page only: nothing of it is written to the device.
  */
-function Steps({ visit, customerId, permissions, shown, onPick, slots }: PartProps & { shown: string | null; onPick: (id: string | null) => void; slots: Slots }) {
+function Steps({ visit, customerId, permissions, shown, onPick, onLeave, slots }: PartProps & {
+  shown: string | null; onPick: (id: string | null) => void; slots: Slots;
+  /** This step is done with. One that was opened since stays open: a save can answer late. */
+  onLeave: (id: string) => void;
+}) {
   const running = visit.steps.find((step) => step.kind === "run" && step.state === "running");
   const [kept, setKept] = useState<string[]>([]);
   if (shown && !kept.includes(shown)) setKept([...kept, shown]);
@@ -215,7 +220,7 @@ function Steps({ visit, customerId, permissions, shown, onPick, slots }: PartPro
     const at = document.activeElement;
     if (at === document.body || frame.bar?.contains(at)) open.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }, [state, frame.bar]);
-  const close = (id: string) => { setKept((ids) => ids.filter((item) => item !== id)); onPick(null); };
+  const close = (id: string) => { setKept((ids) => ids.filter((item) => item !== id)); onLeave(id); };
   return (
     <div className="grid min-w-0 gap-3">
       {running && running.id !== shown ? <Suspense fallback={null}><RunWarning visit={visit} /></Suspense> : null}
@@ -234,7 +239,7 @@ function Steps({ visit, customerId, permissions, shown, onPick, slots }: PartPro
               </Suspense>
             </StepFrameContext.Provider>
           </div>
-        )) : <StepInPanel visit={visit} customerId={customerId} permissions={permissions} shown={shown} onPick={onPick} />}
+        )) : <StepInPanel visit={visit} customerId={customerId} permissions={permissions} shown={shown} onLeave={onLeave} />}
         {/* Stays in sight only while its card is, and only when it holds the step's main button. */}
         <div data-step-foot="" className="flex min-w-0 flex-wrap items-center gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3 [&:not(:has(button,a,[role=alert]))]:hidden md:has-[[data-bar]>*]:sticky md:has-[[data-bar]>*]:bottom-0 md:has-[[data-bar]>*]:z-10">
           <div ref={asideAt} className="flex flex-wrap items-center gap-2 empty:hidden [&>a]:min-h-11 [&>button]:min-h-11" />
@@ -246,7 +251,7 @@ function Steps({ visit, customerId, permissions, shown, onPick, slots }: PartPro
 }
 
 /** "Fill in the step on the page" off: the page names the step, and it is done in a side panel. */
-function StepInPanel({ visit, customerId, permissions, shown, onPick }: PartProps & { shown: string | null; onPick: (id: string | null) => void }) {
+function StepInPanel({ visit, customerId, permissions, shown, onLeave }: PartProps & { shown: string | null; onLeave: (id: string) => void }) {
   const frame = useStepFrame();
   /** The step the panel was opened on: it stays there while the visit moves on. */
   const [opened, setOpened] = useState<string | null>(null);
@@ -263,7 +268,7 @@ function StepInPanel({ visit, customerId, permissions, shown, onPick }: PartProp
           <SheetContent side="right" className="w-full max-w-xl" header={<SheetHeader><SheetTitle>{visit.steps.find((item) => item.id === opened)?.label ?? "Step"}</SheetTitle></SheetHeader>}>
             <StepFrameContext.Provider value={inside}>
               <Suspense fallback={<SkeletonRows label="Loading step" rows={2} />}>
-                <VISIT_PARTS.StepPanel visit={visit} customerId={customerId} permissions={permissions} stepId={opened} onClose={() => { setOpened(null); onPick(null); }} />
+                <VISIT_PARTS.StepPanel visit={visit} customerId={customerId} permissions={permissions} stepId={opened} onClose={() => { setOpened((now) => now === opened ? null : now); onLeave(opened); }} />
               </Suspense>
               <div ref={setBar} className="sticky bottom-0 flex min-w-0 flex-wrap items-center justify-end gap-3 bg-background py-3 empty:hidden [&>a]:min-h-11 [&>button]:min-h-11" />
             </StepFrameContext.Provider>
