@@ -85,8 +85,8 @@ describe("the switch", () => {
 
   it("on: someone with a list gets the page, its tabs, and Settings with `setup`", async () => {
     expect(await open("customer", true, { id: "c1" }, { visit: "a_k1" })).toContain("Visit");
-    // The visit is asked for together with the page's code.
-    expect(state.ahead).toEqual(["visits/visit:open"]);
+    // Asked for together with the page's code: the visit and what it shows first, and nothing that goes on record as opened.
+    expect(state.ahead).toEqual(["visits/visit:open", "visits/care:current", "visits/warnings:list", "visits/visit:pastForms", "visits/visit:pastBookings"]);
     expect([...host.querySelectorAll("nav a")].map((link) => link.getAttribute("href"))).toEqual(["visit", "files", "money", "profile"].map((tab) => `/admin/customers/c1?tab=${tab}&visit=a_k1`));
     expect(await open("customer", true, { id: "c1" }, { tab: "details" })).toContain("Today's profile c1 details");
     expect(await open("visit", true, { key: "a_k1" })).not.toContain("Page not found");
