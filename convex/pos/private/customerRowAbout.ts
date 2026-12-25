@@ -1,7 +1,7 @@
 import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { readBudget } from '../../lib/readBudget';
+import { inGroups, readBudget } from '../../lib/readBudget';
 import { budgetedReads } from './customerReads';
 import type { TransactionRow } from './customerTransactions';
 import { MAX_LINES, orderLines } from './orderLines';
@@ -14,6 +14,8 @@ import { MAX_LINES, orderLines } from './orderLines';
 
 /** Payment rows read for how one row was paid. */
 const PAYMENTS = 10;
+/** Rows described side by side. */
+const ROWS_AT_ONCE = 10;
 
 export const rowAbout = v.object({
 	key: v.string(),
@@ -37,13 +39,15 @@ export async function readRowAbout(ctx: QueryCtx, rows: readonly TransactionRow[
 	let partial = false;
 	const read = budgetedReads(ctx, () => { partial = true; });
 	const budget = readBudget(ctx);
-	const about: RowAbout[] = [];
-	for (const row of rows) {
-		if (budget.exhausted) return { about, partial: true };
+	const about = await inGroups(rows.map(row => async (): Promise<RowAbout[]> => {
+		if (budget.exhausted) {
+			partial = true;
+			return [];
+		}
 		const found = await one(row);
-		if (found) about.push({ key: row.key, ...found });
-	}
-	return { about, partial };
+		return found ? [{ key: row.key, ...found }] : [];
+	}), ROWS_AT_ONCE);
+	return { about: about.flat(), partial };
 
 	/** How a bill was paid: its corrected tenders, else its payments. */
 	async function billMethods(order: Doc<'orders'>) {
@@ -56,11 +60,11 @@ export async function readRowAbout(ctx: QueryCtx, rows: readonly TransactionRow[
 	async function methodsOf(payments: Promise<readonly { method: string; status?: string; orderId?: Id<'orders'> }[]>) {
 		const found = (await read.rows(payments as Promise<{ method: string; status?: string; orderId?: Id<'orders'> }[]>, PAYMENTS)).filter(payment => payment.status !== 'cancelled');
 		const methods = found.filter(payment => !payment.orderId).map(payment => payment.method);
-		for (const orderId of unique(found.flatMap(payment => payment.orderId ? [payment.orderId] : []))) {
+		const bills = await Promise.all(unique(found.flatMap(payment => payment.orderId ? [payment.orderId] : [])).map(async orderId => {
 			const order = await read.get(ctx.db.get(orderId));
-			if (order) methods.push(...await billMethods(order));
-		}
-		return unique(methods);
+			return order ? await billMethods(order) : [];
+		}));
+		return unique([...methods, ...bills.flat()]);
 	}
 
 	async function one(row: TransactionRow): Promise<Omit<RowAbout, 'key'> | null> {
@@ -69,8 +73,7 @@ export async function readRowAbout(ctx: QueryCtx, rows: readonly TransactionRow[
 			case 'bill': {
 				const order = await read.get(ctx.db.get(row.orderId));
 				if (!order) return null;
-				const lines = await read.rows<Doc<'orderLines'>>(orderLines(ctx, order._id), MAX_LINES);
-				const methods = await billMethods(order);
+				const [lines, methods] = await Promise.all([read.rows<Doc<'orderLines'>>(orderLines(ctx, order._id), MAX_LINES), billMethods(order)]);
 				return {
 					what: unique(lines.map(line => line.name)),
 					appointmentIds: unique(lines.flatMap(line => line.appointmentId ? [line.appointmentId] : [])),

@@ -4,7 +4,7 @@ import { ConvexError } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { cutoverStarted, readCommerceSettings, type CommerceSettings } from '../../commerce/model';
-import { readBudget } from '../../lib/readBudget';
+import { inGroups, readBudget } from '../../lib/readBudget';
 import { orderTitle, stillToCollect } from '../../shared/orderMath';
 import { resortMidnight } from '../../shared/time';
 import { directPanelsHold, orderDirectPanels } from './directPanels';
@@ -146,9 +146,14 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 		}
 		if (await catalogueCollectionIssue(lines, reads)) return { due: still, state: 'reviewRows' };
 		if (settings.attempts && lines.some(isCommerceLine) && await saleRowsChanged(ctx, order, lines, settings, due)) return { due: still, state: 'reviewRows' };
-		for (const line of lines.filter(isSourceRow)) {
+		const sources = lines.filter(isSourceRow);
+		for (let from = 0; from < sources.length; from += ROWS_AT_ONCE) {
 			if (budget.exhausted) return { due: still, state: 'unchecked' };
-			if (await sourceIssue(ctx, line, reads, true)) return { due: still, state: 'reviewRows' };
+			// The first row that says something decides, as when they were read one by one.
+			for (const row of await Promise.allSettled(sources.slice(from, from + ROWS_AT_ONCE).map(line => sourceIssue(ctx, line, reads, true)))) {
+				if (row.status === 'rejected') throw row.reason;
+				if (row.value) return { due: still, state: 'reviewRows' };
+			}
 		}
 	} catch {
 		// A spent budget (the payment reads refuse past it) or an unreadable fee history: leave the bill out rather than guess.
@@ -165,6 +170,9 @@ export async function billSettings(ctx: QueryCtx, actor: StaffActor, today: stri
 
 /** Open bills priced for Unpaid; more makes it partial ("20+ open bills"). */
 export const UNPAID_BILLS = 20;
+/** Of those, checked side by side; and stay and visit rows of one bill. */
+const BILLS_AT_ONCE = 10;
+const ROWS_AT_ONCE = 10;
 
 export type UnpaidBill = { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number; createdAt: number; stays: Id<'bookings'>[] };
 
@@ -181,15 +189,13 @@ export const blockedBill = (bill: Pick<UnpaidBill, 'state'>) => bill.state !== '
  * to price (Checkout's quick view keeps the ones the viewer's till may open); the rest are left out unread.
  */
 export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, actor: StaffActor, today: string, include: (order: Doc<'orders'>) => boolean = () => true) {
-	const open = await ctx.db.query('orders')
-		.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
-	const settings = await billSettings(ctx, actor, today);
+	const [open, settings] = await Promise.all([ctx.db.query('orders')
+		.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1), billSettings(ctx, actor, today)]);
 	const reads = countedReads(ctx);
-	const bills: UnpaidBill[] = [];
-	for (const order of open.slice(0, UNPAID_BILLS).filter(include)) {
+	const bills = await inGroups(open.slice(0, UNPAID_BILLS).filter(include).map(order => async (): Promise<UnpaidBill> => {
 		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
-		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays });
-	}
+		return { _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays };
+	}), BILLS_AT_ONCE);
 	return { bills, more: open.length > UNPAID_BILLS, reads };
 }
 

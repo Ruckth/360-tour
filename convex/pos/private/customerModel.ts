@@ -2,8 +2,7 @@ import { mergeGuestBinding } from './guestIdentity';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../../shared/phone';
-import { stream } from 'convex-helpers/server/stream';
-import schema from '../../schema';
+import { streams } from '../../lib/streams';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
@@ -81,7 +80,7 @@ async function customersByEnding(ctx: QueryCtx, ending: string, archived: boolea
 			return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
 		}).order('desc').paginate(paginationOpts);
 	}
-	const result = await stream(ctx.db, schema).query('customers').withIndex('by_phoneLast4_and_archivedAt', q => {
+	const result = await streams(ctx.db).query('customers').withIndex('by_phoneLast4_and_archivedAt', q => {
 		const last4 = q.eq('phoneLast4', ending.slice(-4));
 		return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
 	}).order('desc').filterWith(async customer => Boolean(customer.phoneDigits?.endsWith(ending)))

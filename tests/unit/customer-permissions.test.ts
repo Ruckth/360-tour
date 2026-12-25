@@ -205,7 +205,7 @@ test('without a list, the page being on or off changes no answer outside the pag
       pageIs(false);
       const off = await client.ask(endpoint);
       pageIs(true);
-      if (endpoint.name === 'auth/staffAccess:myAccess') expect({ ...JSON.parse(on) as object, customerSwitches: undefined }).toEqual(JSON.parse(off));
+      if (endpoint.name === 'auth/staffAccess:myAccess') expect({ ...JSON.parse(on) as object, customerSwitches: undefined, customerPermissions: undefined }).toEqual(JSON.parse(off));
       else expect(on, endpoint.name).toBe(off);
     }
   }

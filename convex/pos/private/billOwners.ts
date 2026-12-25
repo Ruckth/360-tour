@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { inGroups } from '../../lib/readBudget';
 import { receiptTotals } from './orderLifecycle';
 import { linkedOpenOrder, openFeeOrders, openOrderCharging, type OrderSource } from './orderLinks';
 import { orderLines } from './orderLines';
@@ -37,6 +38,8 @@ export type Owners = ReturnType<typeof ownerReader>;
 const OPEN_BILLS = 300;
 const OPEN_ROWS = 8_000;
 const OPEN_READS = 900;
+/** Bills whose rows, and then their owners, are read side by side. The two caps above are looked at before each group. */
+const BILLS_AT_ONCE = 20;
 
 /**
  * Every open bill of the shop with its rows, latest first; closed bills are never read. Their number
@@ -46,11 +49,14 @@ export async function readOpenBills(ctx: QueryCtx, owners: Owners) {
 	const orders = await ctx.db.query('orders').withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', 'draft')).order('desc').take(OPEN_BILLS + 1);
 	const bills: Array<Bill & { owners: Awaited<ReturnType<typeof billOwners>> }> = [];
 	let cut = orders.length > OPEN_BILLS, rows = 0;
-	for (const order of orders.slice(0, OPEN_BILLS)) {
+	const read = orders.slice(0, OPEN_BILLS);
+	for (let from = 0; from < read.length; from += BILLS_AT_ONCE) {
 		if (rows >= OPEN_ROWS || bills.length + owners.reads >= OPEN_READS) { cut = true; break; }
-		const lines = await orderLines(ctx, order._id);
-		rows += lines.length;
-		bills.push({ order, lines, owners: await billOwners(ctx, order, lines, owners) });
+		bills.push(...await inGroups(read.slice(from, from + BILLS_AT_ONCE).map(order => async () => {
+			const lines = await orderLines(ctx, order._id);
+			rows += lines.length;
+			return { order, lines, owners: await billOwners(ctx, order, lines, owners) };
+		}), BILLS_AT_ONCE));
 	}
 	return { bills, cut };
 }
@@ -60,15 +66,18 @@ export async function readOpenBills(ctx: QueryCtx, owners: Owners) {
  * belongs with the bill's own link, else with the first stay or visit on it.
  */
 export async function billOwners(ctx: QueryCtx, order: Order, lines: readonly Line[], owners: Owners = ownerReader(ctx)) {
-	const links: (Id<'customers'> | undefined)[] = [];
-	for (const id of [order.bookingId, order.tripBookingId]) if (id) links.push(await owners.stay(id));
-	if (order.appointmentId) links.push(await owners.visit(order.appointmentId));
-	const rows = new Map<Id<'orderLines'>, Id<'customers'> | undefined>();
-	for (const line of lines) {
-		const visit = line.appointmentId ?? line.feeAppointmentId;
-		if (visit) rows.set(line._id, await owners.visit(visit));
-		else if (line.bookingId) rows.set(line._id, await owners.stay(line.bookingId));
-	}
+	const [links, whose] = await Promise.all([
+		Promise.all([
+			...[order.bookingId, order.tripBookingId].flatMap(id => id ? [owners.stay(id)] : []),
+			...order.appointmentId ? [owners.visit(order.appointmentId)] : [],
+		]),
+		Promise.all(lines.flatMap(line => {
+			const visit = line.appointmentId ?? line.feeAppointmentId;
+			const owner = visit ? owners.visit(visit) : line.bookingId ? owners.stay(line.bookingId) : null;
+			return owner ? [owner.then(id => [line._id, id] as const)] : [];
+		})),
+	]);
+	const rows = new Map<Id<'orderLines'>, Id<'customers'> | undefined>(whose);
 	const goods = links.length ? links[0] : rows.values().next().value;
 	return { links, rows, of: (line: Line) => rows.has(line._id) ? rows.get(line._id) : goods };
 }

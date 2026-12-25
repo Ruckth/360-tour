@@ -4,9 +4,9 @@ import { canAccessGuestRegistration, type CustomerActor } from '../../auth/model
 import { stepsFor, type VisitStep } from '../../shared/visitActivities';
 import { stayRides } from './stayRide';
 
-/** The steps of a visit this person gets, for the page and for today's list alike: money steps only with `money`, and no airport car step to get past when no ride is booked. */
-export async function stepsShown(ctx: QueryCtx, actor: CustomerActor, activity: Parameters<typeof stepsFor>[0], service: Parameters<typeof stepsFor>[1], booking: Doc<'bookings'> | null): Promise<VisitStep[]> {
-  const noRide = booking !== null && !(await stayRides(ctx, booking._id)).length;
+/** The steps of a visit this person gets, for the page and for today's list alike: money steps only with `money`, and no airport car step to get past when no ride is booked. `rides`: the stay's, when already read. */
+export async function stepsShown(ctx: QueryCtx, actor: CustomerActor, activity: Parameters<typeof stepsFor>[0], service: Parameters<typeof stepsFor>[1], booking: Doc<'bookings'> | null, rides?: readonly Id<'appointments'>[] | null): Promise<VisitStep[]> {
+  const noRide = booking !== null && !(rides ?? await stayRides(ctx, booking._id)).length;
   return stepsFor(activity, service).filter(step => (step.kind !== 'pay' || actor.permissions.includes('money')) && !(noRide && step.id === 'car'));
 }
 

@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
-import { mergedStream, stream } from 'convex-helpers/server/stream';
-import schema from '../schema';
+import { mergedStream } from 'convex-helpers/server/stream';
+import { streams } from '../lib/streams';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery, staffMutation, staffQuery } from '../auth/model';
@@ -136,7 +136,7 @@ async function readBookings(ctx: QueryCtx, guest: Guest, day: string) {
 	// Read both sides of today independently. A guest with many future reservations must still see
 	// their current stay and nearest arrival before their most distant reservation.
 	const midnight = resortMidnight(day);
-	const db = stream(ctx.db, schema);
+	const db = streams(ctx.db);
 	const [previousStays, nextStays, previousServices, nextServices] = await Promise.all([
 		mergedStream(owners.map(owner => db.query('bookings').withIndex('by_customerId_and_checkIn', q =>
 			q.eq('customerId', owner._id).lt('checkIn', day)).order('desc')), ['checkIn']).take(LIST + 1),
@@ -175,7 +175,7 @@ export const bookingHistory = authenticatedQuery({
 	handler: async (ctx, args) => {
 		const guest = await requireGuest(ctx);
 		const { owners } = await ownerRecords(ctx, guest.customer);
-		const db = stream(ctx.db, schema);
+		const db = streams(ctx.db);
 		const options = cappedPage(args.paginationOpts, LIST);
 		const now = Date.now();
 		if (args.kind === 'service') {

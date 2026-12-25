@@ -1,8 +1,7 @@
 import { ConvexError, type Infer } from 'convex/values';
 import { appointmentHoldExpiresAt, needsServiceDeposit } from '../../shared/serviceRange';
-import { stream } from 'convex-helpers/server/stream';
 import type { PaginationOptions } from 'convex/server';
-import schema from '../../schema';
+import { streams } from '../../lib/streams';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { flags } from '../../lib/env';
@@ -198,7 +197,7 @@ export async function recordRebooked(ctx: MutationCtx, original: Appointment, co
 export type AppointmentHistoryEntry = Infer<typeof appointmentAudit> & { _id: Id<'recordChanges'>; _creationTime: number };
 
 function historyStream(ctx: QueryCtx | MutationCtx, appointmentId: Id<'appointments'>) {
-  return stream(ctx.db, schema).query('recordChanges')
+  return streams(ctx.db).query('recordChanges')
     .withIndex('by_appointmentId_and_at', q => q.eq('appointmentId', appointmentId)).order('desc')
     .map(async (row): Promise<AppointmentHistoryEntry | null> => row.appointmentAudit ? { ...row.appointmentAudit, _id: row._id, _creationTime: row._creationTime } : null);
 }

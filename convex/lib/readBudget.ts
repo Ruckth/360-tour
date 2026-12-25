@@ -126,3 +126,20 @@ export function readOnce<Key, Value>(read: (key: Key) => Promise<Value>) {
 		return value;
 	};
 }
+
+/**
+ * Runs `tasks` side by side, `size` at a time, and answers in their order. A group is waited for in full even when one
+ * of it fails (a read must not outlive the function), then its first failure is thrown. So a budget each task checks as
+ * it starts is overshot by one group at most.
+ */
+export async function inGroups<T>(tasks: readonly (() => Promise<T>)[], size: number): Promise<T[]> {
+	const done: T[] = [];
+	for (let from = 0; from < tasks.length; from += size) {
+		const group = await Promise.allSettled(tasks.slice(from, from + size).map(task => task()));
+		for (const result of group) {
+			if (result.status === 'rejected') throw result.reason;
+			done.push(result.value);
+		}
+	}
+	return done;
+}

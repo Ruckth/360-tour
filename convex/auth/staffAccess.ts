@@ -8,7 +8,7 @@ import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess
 import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
 import { customerPermissionsFor } from '../shared/customerPermissions';
 import { cashierRulesOf } from './private/customerAccess';
-import { chosenBranches, isVisitTeam, leftVisitTeam, linkOnClaim, MAX_REGISTER_VILLAS, opensCustomerPages, recordLeft, recordTillChosen, refuseLoneRefund, refuseTill, requireResendable, unlinkOnRevoke } from './private/visitTeam';
+import { chosenBranches, isVisitTeam, leftVisitTeam, linkOnClaim, MAX_REGISTER_VILLAS, recordLeft, recordTillChosen, refuseLoneRefund, refuseTill, requireResendable, unlinkOnRevoke } from './private/visitTeam';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 import { refuse } from '../shared/refuse';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
@@ -35,8 +35,17 @@ export const myAccess = publicQuery({
   const stock = role === 'cashier' && stockBranchIds.length > 0;
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
   const name = staffDisplayName(identity?.name);
-  const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
-  return { ...publicAccess, ...(stockBranchIds.length ? { stockBranchIds } : {}), capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true }, ...(role && flags.customerVisit() ? { customerSwitches: { visit: true as const, health: flags.healthRecords(), tax: flags.taxDocuments() } } : {}), ...(opensCustomerPages(customerPermissionsFor(role, access.customerAccess)) && role !== 'owner' ? { customerPages: true as const } : {}), ...(access.customerAccess ? { ownList: true as const } : {}), ...(role && flags.customerVisit() && customerPermissionsFor(role, access.customerAccess).includes('setup') ? { customerSetup: true as const } : {}), cashierRules: cashierRulesOf(rules, access), marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
+  const customerPermissions = role && flags.customerVisit() ? customerPermissionsFor(role, access.customerAccess) : null;
+  return {
+    email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}),
+    ...(stockBranchIds.length ? { stockBranchIds } : {}),
+    capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true },
+    ...(customerPermissions ? { customerSwitches: { visit: true as const, health: flags.healthRecords(), tax: flags.taxDocuments() }, customerPermissions } : {}),
+    ...(customerPermissions?.length && role !== 'owner' ? { customerPages: true as const } : {}),
+    ...(customerPermissions?.includes('setup') ? { customerSetup: true as const } : {}),
+    ...(access.customerAccess ? { ownList: true as const } : {}),
+    cashierRules: cashierRulesOf(rules, access), marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role,
+  };
 } });
 
 export const syncMyDisplayName = authenticatedMutation({

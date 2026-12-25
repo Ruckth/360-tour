@@ -90,14 +90,14 @@ export const next = customerQuery({
     ]);
     // Their own visits first, then by time, a page at a time until there is someone.
     const ordered = [...late, ...appointments].sort((a, b) => Number(b.staffId === reader.selfId) - Number(a.staffId === reader.selfId));
-    const entries = await reader.stays(stays.slice(0, DAY_LIMIT));
-    let from = 0;
-    do {
-      entries.push(...await reader.appointments(ordered.slice(from, from += DAY_LIMIT)));
+    const [entries, first] = await Promise.all([reader.stays(stays.slice(0, DAY_LIMIT)), reader.appointments(ordered.slice(0, DAY_LIMIT))]);
+    entries.push(...first);
+    for (let from = DAY_LIMIT; ; from += DAY_LIMIT) {
       const found = nextEntry(entries, args.after);
       if (found) return found.row;
-    } while (from < ordered.length);
-    return null;
+      if (from >= ordered.length) return null;
+      entries.push(...await reader.appointments(ordered.slice(from, from + DAY_LIMIT)));
+    }
   },
 });
 

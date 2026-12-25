@@ -174,6 +174,8 @@ const ROWS = table(`
   visits/day:list                                           N     N     -     -
   visits/erasure:preview                                    $     -     -     -
   visits/files:list                                         NW    NW    -     -
+  visits/files:open                                         NW    NW    -     -
+  visits/health:open                                        W     W     -     -
   visits/health:results                                     W     W     -     -
   visits/pageLink:target                                    N     N     -     -
   visits/stay:balance                                       $     -     -     -
@@ -251,6 +253,8 @@ const HERE_ROWS = `
   visits/day:list                                           N     N     N     N     N     N
   visits/day:next                                           -     -     N     -     N     N
   visits/files:list                                         NW    -     -     -     -     -
+  visits/files:open                                         NW    -     -     -     -     -
+  visits/health:open                                        W     -     -     -     -     -
   visits/health:results                                     W     -     -     -     -     -
   visits/pageLink:target                                    N     N     N     N     N     N
   visits/stay:balance                                       $     $     $     $     $     $
