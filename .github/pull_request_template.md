@@ -6,7 +6,7 @@ Describe the user-visible result, owning domain, access policy and any schema/co
 
 - [ ] Bun 1.4.5 and Node 22; frozen install; `VITEST_MAX_WORKERS=2` locally
 - [ ] `bun run check:fast`, `bun run knip`, focused `bun run vitest run <files>`
-- [ ] Opened as a draft; marked ready only when it should run the full `verify` CI
+- [ ] Opened as a draft; `verify` is green on the latest commit
 - [ ] Describe failures, skipped checks, remaining limits and any required root-owned CI/Preview/live acceptance
 
 ## Screenshots and interaction evidence
