@@ -96,6 +96,9 @@ export const paperTaxId = (value: string) => value.replace(/^(\d)(\d{4})(\d{5})(
 export const isHeadOffice = (code: string) => /^0+$/.test(code);
 /** Still the placeholder every new resort starts with: it is no tax ID, so it isn't printed. */
 export const hasTaxId = (seller: Pick<PaperSeller, "taxId">) => !/^0*$/.test(seller.taxId.replace(/\D/g, ""));
+/** "Tax ID 0 1055 61000 00 3, head office": a company as staff see it. */
+export const taxIdLine = (company: Pick<PaperSeller, "taxId" | "branchCode">) =>
+  `${hasTaxId(company) ? `Tax ID ${paperTaxId(company.taxId)}` : "No tax ID yet"}, ${isHeadOffice(company.branchCode) ? "head office" : `branch ${company.branchCode}`}`;
 
 export type LineNote = { word: PaperWord; value: string };
 /**

@@ -6,9 +6,8 @@ import { useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { staffTime } from "@/shared/format/dates";
 import Stepper, { stateWord } from "./Stepper";
-import { day } from "./VisitHeader";
 import { visitTabsFor } from "./visit-url";
-import { visitBadge } from "./visit-status";
+import { day, visitBadge } from "./visit-status";
 
 type Props = {
   /** visits/visit:open as the server answers it FOR THAT PERSON. Nothing here reads as the one looking. */

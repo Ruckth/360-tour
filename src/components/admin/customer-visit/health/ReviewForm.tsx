@@ -12,7 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { onVisit, useBookingMoved } from "../page/booking-moved";
 import { useOperationKey } from "../use-operation-key";
-import { change, day, errorText, FocusFirst, number, RULE_WORDS, series, type HealthData } from "./ui/common";
+import { change, day, errorText, FocusFirst, number, RULE_WORDS, series, shownValue, type HealthData } from "./ui/common";
 import type { EntryVisit } from "./HealthEntry";
 
 type Rule = "any" | "gentle" | "hold";
@@ -35,7 +35,7 @@ function Facts({ data }: { data: HealthData }) {
               <div key={row.key} className="flex justify-between gap-3">
                 <dt className="min-w-0 [overflow-wrap:anywhere]">{row.label}</dt>
                 <dd className="text-right tabular-nums">
-                  {typeof row.value === "number" ? number(row.value) : row.value} {row.unit}
+                  {shownValue(row.value)} {row.unit}
                   {typeof row.value === "number" ? <span className="block text-xs text-muted-foreground">{change(row.value, before(result, row.key)?.value, before(result, row.key)?.date)}</span> : null}
                   {row.low !== undefined || row.high !== undefined ? <span className="block text-xs text-muted-foreground">Lab range {row.low !== undefined ? number(row.low) : ""}–{row.high !== undefined ? number(row.high) : ""}</span> : null}
                 </dd>

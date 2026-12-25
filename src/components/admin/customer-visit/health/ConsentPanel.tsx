@@ -4,13 +4,13 @@ import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { consentWords, HEALTH_CONSENT_VERSION } from "convex/shared/healthConsent";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation } from "convex/react";
-import { ConvexError } from "convex/values";
 import { useEffect, useId, useRef, useState } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { localeLabels, locales, type Locale } from "@/i18n/routing";
 import { loadHealthMessages, type HealthMessages } from "@/lib/health-messages";
+import { refusalData } from "@/shared/format/errors";
 import { errorText } from "./ui/error-text";
 import { useUploadCustomerFile } from "../files/upload";
 import { useOperationKey } from "../use-operation-key";
@@ -161,7 +161,7 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
       await save({ customerId, state: "agreed", wordingVersion: HEALTH_CONSENT_VERSION, language, how, seen, operationKey: key([language, how, picture?.fileId]), ...(picture ? { signatureFileId: picture.fileId } : {}) });
       onClose();
     } catch (failure) {
-      const code = failure instanceof ConvexError ? (failure.data as { code?: string }).code : undefined;
+      const code = refusalData(failure)?.code;
       // Signed before what changed: the customer is asked again, and signs again.
       if (code === "invalid_signature" || code === "consent_changed") clearSignature();
       if (code === "consent_changed") {

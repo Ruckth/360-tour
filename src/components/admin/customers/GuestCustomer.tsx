@@ -14,6 +14,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import type { AppHref } from "@/platform/href";
 import Link from "@/platform/link";
 import { linkSourceText, type LinkState } from "./customer-stays";
 import { contactLabel, customerPath, REVIEW_PATH, TOUCH } from "./customer-ui";
@@ -110,16 +111,15 @@ export function RowError({ text }: { text: string }) {
 function CustomerChoice({ customer, guestName, disabled, onLink }: {
   customer: { _id: Id<"customers">; name: string; contact: MaskedContact }; guestName: string; disabled: boolean; onLink: () => void;
 }) {
+  const view = (href: AppHref) => (
+    <a href={href} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
+      <span className="truncate">{customer.name}</span>
+    </a>
+  );
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm">
       <span className="grid min-w-0 flex-1">
-        <PageLink target={{ customerId: customer._id }} closed={<span className="truncate font-medium">{customer.name}</span>} off={<a href={customerPath(customer._id)} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
-          <span className="truncate">{customer.name}</span>
-        </a>}>
-          {href => <a href={href} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
-            <span className="truncate">{customer.name}</span>
-          </a>}
-        </PageLink>
+        <PageLink target={{ customerId: customer._id }} closed={<span className="truncate font-medium">{customer.name}</span>} off={view(customerPath(customer._id))}>{view}</PageLink>
         <span className="truncate text-xs text-muted-foreground">{contactLabel(customer.contact)}</span>
       </span>
       <Button size="sm" variant="outline" disabled={disabled} aria-label={`Link ${guestName} to ${customerLabel(customer)}`} onClick={onLink}>Link</Button>
@@ -250,6 +250,7 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
   if (data === null) return null;
   const { state } = data;
   const linked = data.customer;
+  const view = (href: AppHref) => <ButtonLink href={href} size="sm" variant="outline" aria-label={`View customer ${linked?.name}`}>View customer</ButtonLink>;
   const onUndone = () => { refocus.current = true; };
   /** Runs a write; on success focus moves once the card shows the new state. */
   const run = async (task: () => Promise<string | null>) => {
@@ -273,9 +274,7 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
               {contactLabel(linked.contact)}{data.link ? ` · ${linkSourceText(data.link)} ${staffDateTime(data.link.at)}` : ""}
             </span>
           </span>
-          <PageLink target={{ customerId: linked.mergedInto ?? linked._id }} off={<ButtonLink href={customerPath(linked.mergedInto ?? linked._id)} size="sm" variant="outline" aria-label={`View customer ${linked.name}`}>View customer</ButtonLink>}>
-            {href => <ButtonLink href={href} size="sm" variant="outline" aria-label={`View customer ${linked.name}`}>View customer</ButtonLink>}
-          </PageLink>
+          <PageLink target={{ customerId: linked.mergedInto ?? linked._id }} off={view(customerPath(linked.mergedInto ?? linked._id))}>{view}</PageLink>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

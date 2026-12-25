@@ -11,7 +11,7 @@ import type { VisitData } from "../types";
 import { VisitCardSlot } from "./cards";
 import PastForms from "./PastForms";
 import { VISIT_PARTS } from "./parts";
-import { day } from "./VisitHeader";
+import { day } from "./visit-status";
 
 type Props = { visit: VisitData; customerId: Id<"customers"> | null; permissions: readonly CustomerPermission[] };
 

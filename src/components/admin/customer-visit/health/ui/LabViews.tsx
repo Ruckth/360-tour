@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { change, day, number, series, type HealthData, type HealthResult } from "./common";
+import { change, day, number, series, shownValue, type HealthData, type HealthResult } from "./common";
 import { DatePair, pickedPair, type Picked } from "./DatePair";
 import { Spark } from "./Spark";
 
@@ -12,7 +12,6 @@ type Row = HealthResult["values"][number];
 const bounds = ({ low, high }: Row) =>
   low !== undefined && high !== undefined ? `${number(low)}–${number(high)}` : low !== undefined ? `from ${number(low)}` : high !== undefined ? `up to ${number(high)}` : "";
 const range = (row: Row) => bounds(row) ? `Lab range ${bounds(row)}${row.unit ? ` ${row.unit}` : ""}` : "No range on the report";
-const shown = (value: number | string) => typeof value === "number" ? number(value) : value;
 
 /** Where the number lies against the range on that report. Only said where the report gives one. */
 function side(value: number, { low, high }: Row): "below" | "above" | "within" | null {
@@ -74,7 +73,7 @@ export function Reports({ data, view, setView, correct, full = false, tools }: {
             return (
               <li key={row.key} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{row.label}</span>
-                <span className="font-semibold tabular-nums">{shown(row.value)} <small className="font-normal">{row.unit}</small></span>
+                <span className="font-semibold tabular-nums">{shownValue(row.value)} <small className="font-normal">{row.unit}</small></span>
                 <span className="w-full text-xs text-muted-foreground">
                   {where ? <span className={where === "within" ? undefined : "font-semibold text-foreground"}>{SIDE_WORDS[where]}. </span> : null}
                   {range(row)}{typeof row.value === "number" ? ` · ${otherUnit(row) ? "Measured in another unit before, not compared" : older && !was ? `Not measured on ${day(older.date)}` : change(row.value, was?.value, was?.date)}` : ""}
@@ -92,7 +91,7 @@ export function Reports({ data, view, setView, correct, full = false, tools }: {
             const points = series(reports, row.key);
             return (
               <figure key={row.key} className="min-w-0">
-                <figcaption className="text-sm [overflow-wrap:anywhere]">{row.label}: <b className="tabular-nums">{shown(row.value)}</b> {row.unit}</figcaption>
+                <figcaption className="text-sm [overflow-wrap:anywhere]">{row.label}: <b className="tabular-nums">{shownValue(row.value)}</b> {row.unit}</figcaption>
                 <Spark points={points} label={row.label} unit={row.unit} band={row} />
                 <p className="text-xs text-muted-foreground">{range(row)}{points.length > 1 && (row.low !== undefined || row.high !== undefined) ? " (shaded)" : ""}</p>
               </figure>
@@ -110,7 +109,7 @@ export function Reports({ data, view, setView, correct, full = false, tools }: {
                 {results.map(({ report, row }, index) => (
                   <tr key={report.id}>
                     {index === 0 ? <th scope="rowgroup" rowSpan={results.length} className="py-1 text-left align-top font-normal [overflow-wrap:anywhere]">{row.label} <small className="text-muted-foreground">{row.unit}</small></th> : null}
-                    <td className="px-2 py-1 text-right">{shown(row.value)}</td>
+                    <td className="px-2 py-1 text-right">{shownValue(row.value)}</td>
                     <td className="px-2 py-1 text-right">{day(report.date)}</td>
                     <td className="px-2 py-1 text-right text-xs">{bounds(row) || <><span aria-hidden>–</span><span className="sr-only">none on the report</span></>}</td>
                   </tr>

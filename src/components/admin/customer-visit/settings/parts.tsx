@@ -23,8 +23,8 @@ export default function Section({ title, action, children }: { title: string; ac
   );
 }
 
-export function SwitchRow({ label, note, checked, onChange, disabled }: {
-  label: string; note?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean;
+export function SwitchRow({ label, note, checked, onChange }: {
+  label: string; note?: string; checked: boolean; onChange: (checked: boolean) => void;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
@@ -32,21 +32,21 @@ export function SwitchRow({ label, note, checked, onChange, disabled }: {
         {label}
         {note && <span className="block text-xs text-muted-foreground">{note}</span>}
       </span>
-      <Switch aria-label={label} checked={checked} onCheckedChange={onChange} disabled={disabled} />
+      <Switch aria-label={label} checked={checked} onCheckedChange={onChange} />
     </div>
   );
 }
 
 /** Small buttons that are on or off, e.g. the services of an activity. */
-export function Chips<T extends string>({ label, options, selected, onToggle, disabled }: {
-  label: string; options: readonly { value: T; label: string; note?: string; disabled?: boolean }[]; selected: readonly T[]; onToggle: (value: T) => void; disabled?: boolean;
+export function Chips<T extends string>({ label, options, selected, onToggle }: {
+  label: string; options: readonly { value: T; label: string; note?: string; disabled?: boolean }[]; selected: readonly T[]; onToggle: (value: T) => void;
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
       {options.map(option => {
         const on = selected.includes(option.value);
         return (
-          <Button key={option.value} type="button" size="sm" variant={on ? "default" : "outline"} aria-pressed={on} disabled={disabled || option.disabled}
+          <Button key={option.value} type="button" size="sm" variant={on ? "default" : "outline"} aria-pressed={on} disabled={option.disabled}
             onClick={() => onToggle(option.value)} className="h-auto min-h-9 whitespace-normal">
             {option.label}{option.note && <span className="font-normal opacity-70">{option.note}</span>}
           </Button>

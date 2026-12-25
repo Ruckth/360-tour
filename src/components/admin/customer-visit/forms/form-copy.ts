@@ -1,4 +1,4 @@
-import { MESSAGE_LANGUAGES, type MessageLanguage } from "convex/shared/guestProfileOptions";
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { useEffect, useState } from "react";
 import en from "../../../../../messages/visit/en.json";
 import { loadPart } from "../load/load-part";
@@ -25,8 +25,6 @@ const LOADERS: Record<Exclude<MessageLanguage, "en">, () => Promise<{ default: F
   hi: () => import("../../../../../messages/visit/hi.json"),
 };
 
-export const FORM_LANGUAGES = MESSAGE_LANGUAGES;
-
 const KEY_OF = new Map(Object.entries(en.text).map(([key, value]) => [value, key as keyof FormCopy["text"]]));
 
 export function translateFormText(copy: FormCopy, source: string): string {
@@ -34,7 +32,7 @@ export function translateFormText(copy: FormCopy, source: string): string {
   return key ? copy.text[key] : source;
 }
 
-/** English until the chosen language has loaded. `failed`: it couldn't be loaded, so English stays. */
+/** English until the chosen language has loaded, and when it can't be. */
 export function useFormCopy(language: MessageLanguage): FormCopy {
   const [loaded, setLoaded] = useState<{ language: MessageLanguage; copy: FormCopy } | null>(null);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { CUSTOMER_PERMISSION_GROUPS } from "@/components/admin/customer-visit/permission-labels";
+import { permissionLabel } from "@/components/admin/customer-visit/permission-labels";
 import {
   GENERAL_ACTIVITY, presetOpensFor, PRESET_ACTIVITIES, STAY_ACTIVITY, VISIT_CARDS,
   type ActivityConfig, type FormConfig, type StepKind, type VisitCardId, type VisitStep,
@@ -41,7 +41,6 @@ const CARD_VIEWS: Partial<Record<VisitCardId, readonly (readonly [string, string
   lab: [["range", "Range"], ["time", "Over time"], ["table", "Table"]],
   scan: [["body", "Body"], ["sides", "Left, right"], ["table", "Table"]],
 };
-const PERMISSION_WORDS = new Map(CUSTOMER_PERMISSION_GROUPS.flatMap(group => group.permissions.map(item => [item.key, item.label])));
 
 /** What the editor starts from. A built-in list that was never saved opens for services by their names. */
 function draftOf(activity: ActivityConfig, activities: readonly ActivityConfig[], options: Options): Draft {
@@ -238,7 +237,7 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
                       <span className={`min-w-0 flex-1 text-sm [overflow-wrap:anywhere]${step.on ? "" : " text-muted-foreground"}`}>
                         {step.label}
                         <span className="block text-xs text-muted-foreground">
-                          {step.kind === "form" ? form && !form.archived ? `Form: ${form.name}` : "Form removed" : STEP_WORDS[step.kind]} · needs “{PERMISSION_WORDS.get(step.need)}”
+                          {step.kind === "form" ? form && !form.archived ? `Form: ${form.name}` : "Form removed" : STEP_WORDS[step.kind]} · needs “{permissionLabel(step.need)}”
                         </span>
                       </span>
                       <MoveButtons name={step.label} first={index === 0} last={index === draft.steps.length - 1} onMove={by => change({ steps: moved(draft.steps, index, by) })} />
@@ -312,7 +311,7 @@ function CardRows({ cards, oneColumn, onChange }: { cards: Draft["cards"]; oneCo
         <div className="flex items-center gap-1">
           <span className={`min-w-0 flex-1 text-sm${card.on ? "" : " text-muted-foreground"}`}>
             {label}
-            <span className="block text-xs text-muted-foreground">{need ? `Needs “${PERMISSION_WORDS.get(need)}”` : "Everyone on the page"}</span>
+            <span className="block text-xs text-muted-foreground">{need ? `Needs “${permissionLabel(need)}”` : "Everyone on the page"}</span>
           </span>
           {card.on && (
             <>
@@ -365,7 +364,7 @@ function NewStep({ forms, onClose, onAdd }: { forms: readonly FormConfig[]; onCl
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Add a step</DialogTitle><DialogDescription>People with “{PERMISSION_WORDS.get(need)}” can do this step.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Add a step</DialogTitle><DialogDescription>People with “{permissionLabel(need)}” can do this step.</DialogDescription></DialogHeader>
         <form className="grid gap-3" onSubmit={event => {
           event.preventDefault();
           if (!name.trim() || kind === "form" && !form) return;

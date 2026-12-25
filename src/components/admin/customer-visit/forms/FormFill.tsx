@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { pressureAllowed } from "convex/shared/massagePressure";
-import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/guestProfileOptions";
+import { MESSAGE_LANGUAGE_NAMES, MESSAGE_LANGUAGES, type MessageLanguage } from "convex/shared/guestProfileOptions";
 import type { FormQuestion as Question } from "convex/shared/visitActivities";
 import { resortTodayIso } from "convex/shared/time";
 import { answerProblem, closedByAnswers, HEALTH_CARD_FORMS, isSafetyQuestion, parseAnswerNumber, takesAnswer, warns, type AnswerValue } from "convex/shared/visitAnswers";
@@ -21,7 +21,7 @@ import { staffDate, staffTime } from "@/shared/format/dates";
 import { choiceFromMap } from "../steps/start-rules";
 import { movedTo, useBookingMoved } from "../page/booking-moved";
 import type { FormFillProps, FormSaved } from "../types";
-import { FORM_LANGUAGES, translateFormText, useFormCopy, FORM_ENGLISH } from "./form-copy";
+import { translateFormText, useFormCopy, FORM_ENGLISH } from "./form-copy";
 import { InStepContext } from "../steps/frame";
 import StepActions from "../steps/StepActions";
 import { MessageCircle } from "lucide-react";
@@ -379,7 +379,7 @@ function FormBody({ visitKey, visitRevision, booking: onPage, customerId, formKe
         {inline ? <><h3 className="flex items-center gap-2 text-sm font-semibold"><MessageCircle aria-hidden className="size-4" />{`Ask ${form.customerName?.split(" ")[0] ?? "them"}`}</h3><p aria-live="polite" className="text-xs text-muted-foreground">{left ? `${left} left` : ""}</p></> : <h3 className="text-lg font-semibold">{t(form.name)}</h3>}
         {handedOver && (
           <SelectField aria-label={copy.ui.language} className="w-40 pointer-coarse:min-h-11" value={language} onValueChange={value => setLanguage(value as MessageLanguage)}
-            options={FORM_LANGUAGES.map(value => ({ value, label: MESSAGE_LANGUAGE_NAMES[value] }))} />
+            options={MESSAGE_LANGUAGES.map(value => ({ value, label: MESSAGE_LANGUAGE_NAMES[value] }))} />
         )}
       </div>
       {onLoad && (

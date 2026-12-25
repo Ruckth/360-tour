@@ -32,7 +32,6 @@ import NextCustomer from "./NextCustomer";
 import NoVisitToday from "./NoVisitToday";
 import PastForms from "./PastForms";
 import Stepper from "./Stepper";
-import { day } from "./VisitHeader";
 import VisitRecord from "./VisitRecord";
 import { VISIT_PARTS } from "./parts";
 import { useAboveBars } from "./use-above-bars";
@@ -40,6 +39,7 @@ import { useBlankColumns } from "./use-blank-columns";
 import { useDockRoom } from "./use-dock-room";
 import { useShortcuts, useUndoKey } from "./use-shortcuts";
 import type { PageData } from "./use-page-data";
+import { day } from "./visit-status";
 import { customerVisitPath, visitTabsFor } from "./visit-url";
 
 const RunWarning = lazyPart(() => import("../massage/RunWarning"));
@@ -71,10 +71,9 @@ export default function VisitTab({ customerId, visit: visitKey, permissions, pag
   const toast = useToast();
   const router = useRouter();
   const phone = useIsMobile();
-  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [bar, setSlot] = useState<HTMLDivElement | null>(null);
   const [aside, setAside] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
-  const bar = slot;
   const frame = useMemo(() => ({ bar, aside, notify: toast.show }), [bar, aside, toast.show]);
   useDockRoom(dock);
   const quickAt = useCallback((node: HTMLDivElement | null) => { setDock(node); onDock(node); }, [onDock]);

@@ -89,7 +89,6 @@ function Step(props: StepBodyProps) {
     if (mapped) onDone();
   }
   const working = busy || starting.busy;
-  const askBlocks = visit.missing.some((form) => form.key === visit.ask && form.mustAnswer);
 
   const unsaved = draft?.from === from;
   // On a phone, a map that is already there is read in a line; marking it is one tap away.
@@ -139,7 +138,7 @@ function Step(props: StepBodyProps) {
       <StepActions error={error || (run ? starting.error : "")} secondary={run ? (
         <Button type="button" variant="ghost" disabled={working} onClick={() => void confirm({ saveOnly: true })}>Save map only</Button>
       ) : null}>
-        {run && starting.short && !askBlocks && !starting.reading ? (
+        {run && starting.short ? (
           <Button type="button" variant="outline" disabled={working || starting.unanswered > 0} onClick={() => void confirm({ anyway: true })}>Start anyway</Button>
         ) : null}
         <Button type="button" disabled={working || !!run && starting.unanswered > 0} onClick={() => void (run && visit.ask && !starting.check() ? undefined : confirm())}>

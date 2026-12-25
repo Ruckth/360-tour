@@ -36,9 +36,10 @@ function Form({ lock }: { lock: HandOver }) {
   const mine = useQuery(api.visits.access.mine, {});
   const saved = useRef(false);
   const whole = lock.visit && lock.customerId;
-  if (!mine || !whole) return whole ? <SkeletonRows label="Loading the form" rows={5} /> : <p role="status" className="text-sm">Please give the device back to the staff.</p>;
+  const giveBack = <p role="status" className="text-sm">Please give the device back to the staff.</p>;
+  if (!mine || !whole) return whole ? <SkeletonRows label="Loading the form" rows={5} /> : giveBack;
   return (
-    <WhileOpen customerId={null} visit={lock.visit} everyone={mine.permissions.includes("openAll")} panels={false} onClosed={() => { if (!saved.current) setHandOverFailed(lock.visit); }} closed={<p role="status" className="text-sm">Please give the device back to the staff.</p>}>
+    <WhileOpen customerId={null} visit={lock.visit} everyone={mine.permissions.includes("openAll")} panels={false} onClosed={() => { if (!saved.current) setHandOverFailed(lock.visit); }} closed={giveBack}>
       <FormFill handedOver handedTo={lock.customerId as Id<"customers">} visitKey={lock.visit} visitRevision={0} formKey={lock.formKey} permissions={mine.permissions} onDone={() => { saved.current = true; setHandOverFailed(null); }} onRefused={() => { if (!saved.current) setHandOverFailed(lock.visit); }} onCancel={() => {}} />
     </WhileOpen>
   );

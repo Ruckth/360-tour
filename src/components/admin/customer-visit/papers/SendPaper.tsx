@@ -13,7 +13,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { buildEmailHref, buildWhatsAppHref } from "@/lib/contact-links";
 import { shareHref } from "@/lib/invite/invite-text";
 import { errorText } from "@/shared/format/errors";
-import { Field, FormButtons, useOperationKey } from "./MakePaper";
+import { useOperationKey } from "../use-operation-key";
+import { Field, FormButtons } from "./MakePaper";
 
 type Paper = FunctionReturnType<typeof api.pos.taxDocuments.get>["paper"];
 type Ref = Paper["ref"];
@@ -21,12 +22,18 @@ export type SendWay = "email" | "whatsapp" | "line" | "copy";
 const WAYS: { value: SendWay; label: string }[] = [{ value: "email", label: "Email" }, { value: "whatsapp", label: "WhatsApp" }, { value: "line", label: "LINE" }, { value: "copy", label: "Copy link" }];
 
 export const linkOf = (secret: string, thai: boolean) => `${window.location.origin}${thai ? "/th" : ""}/receipt/${secret}`;
+type Told = Pick<Paper, "kind" | "number" | "totals" | "left" | "currency" | "dueDate">;
 /** Never what was bought: someone else may see the phone. */
-export function paperMessage(paper: Pick<Paper, "kind" | "number" | "totals" | "left" | "currency" | "dueDate">, thai: boolean, link: string) {
+export function paperMessage(paper: Told, thai: boolean, link: string) {
   const open = paper.kind === "invoice" && paper.left !== 0, amount = paperTotal(open ? paper.left ?? paper.totals.total : paper.totals.total, paper.currency);
   const number = paper.number ? ` ${paper.number}` : "";
   if (thai) return `สวัสดี นี่คือ${PAPER_TITLES[paper.kind][1]}${number} ยอด ${amount}${open && paper.dueDate ? ` กรุณาชำระภายใน ${paperDay(paper.dueDate, "th")}` : ""} ${link}`;
   return `Hello. Here is your ${PAPER_TITLES[paper.kind][0].toLowerCase()}${number}${open ? `, ${amount} to pay${paper.dueDate ? ` by ${paperDay(paper.dueDate, "en")}` : ""}` : ` for ${amount}`}. ${link}`;
+}
+/** Opens the email or WhatsApp app with that message written. */
+export function messageHref(way: "email" | "whatsapp", to: string, paper: Told, thai: boolean, link: string) {
+  const message = paperMessage(paper, thai, link);
+  return way === "email" ? buildEmailHref(to, message, `${PAPER_TITLES[paper.kind][thai ? 1 : 0]} ${paper.number ?? ""}`.trim()) : buildWhatsAppHref(to, message);
 }
 
 /** Sends a link that opens only this paper. The app that sends it opens with the message written. */
@@ -50,8 +57,8 @@ export default function SendPaper({ paper, start, onBack }: { paper: Paper; star
     setError("");
     try {
       const { secret } = await send({ paper: paper.ref, channel: way, ...(checked.to ? { to: checked.to } : {}), operationKey: key([paper.ref, way, checked.to, sent]) });
-      const link = linkOf(secret, thai), message = paperMessage(paper, thai, link);
-      const href = way === "email" ? buildEmailHref(checked.to!, message, `${PAPER_TITLES[paper.kind][thai ? 1 : 0]} ${paper.number ?? ""}`.trim()) : way === "whatsapp" ? buildWhatsAppHref(checked.to!, message) : way === "line" ? shareHref("line", message, link) : link;
+      const link = linkOf(secret, thai);
+      const href = way === "line" ? shareHref("line", paperMessage(paper, thai, link), link) : way === "copy" ? link : messageHref(way, checked.to!, paper, thai, link);
       const copied = way === "copy" && await navigator.clipboard.writeText(link).then(() => true, () => false);
       setReady({ way, href, copied });
       setSent(sent + 1);

@@ -8,7 +8,7 @@ import { useCallback, useRef, useState, type ComponentType } from "react";
 import { flushSync } from "react-dom";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { PaperDocument } from "@/components/receipt/PaperDocument";
-import { PAPER_TITLES, paperDay, paperTotal } from "@/components/receipt/paper-words";
+import { paperDay, paperTotal } from "@/components/receipt/paper-words";
 import { paperPrintCss } from "@/components/receipt/print-paper";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,10 +21,11 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { staffDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import type { PaperViewProps } from "../types";
-import MakePaper, { FormButtons, useOperationKey, type MadePaper } from "./MakePaper";
+import { useOperationKey } from "../use-operation-key";
+import MakePaper, { FormButtons, type MadePaper } from "./MakePaper";
 import SendRow from "../money/pieces/SendRow";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { sendAddress, type Paper as MoneyPaper } from "../money/model";
+import { paperName, sendAddress, type Paper as MoneyPaper } from "../money/model";
 import { eventWords } from "./pieces/event-words";
 import SendPaper, { PaperCode, type Paper, type PaperRef, type SendWay } from "./SendPaper";
 
@@ -33,7 +34,6 @@ type Mark = "original" | "copy";
 const STATUS = { replaced: "Replaced", cancelled: "Cancelled" } as const;
 const FORM_TITLE: Record<Exclude<View, "paper">, string> = { send: "Send", taxInvoice: "Make a tax invoice", creditNote: "Make a credit note", replace: "Fix the name or address", cancel: "Cancel", skipCredit: "No credit note needed" };
 
-const nameOf = (paper: Paper) => `${PAPER_TITLES[paper.kind][0]} ${paper.number ?? ""}`.trim();
 /** One receipt, invoice, tax invoice or credit note: look at it, print it, send it, and what else can be done with it now. */
 export default function PaperView({ customerId: asker, paper: asked, onClose, actions, details, history }: PaperViewProps) {
   const askedKey = JSON.stringify(asked);
@@ -58,7 +58,7 @@ export default function PaperView({ customerId: asker, paper: asked, onClose, ac
       <SheetContent className="w-full max-w-full sm:w-[min(46rem,calc(100vw-2rem))] sm:max-w-none" header={(
         <>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <SheetTitle className="min-w-0 [overflow-wrap:anywhere]">{!paper ? "Paper" : view === "paper" ? nameOf(paper) : view === "send" || view === "cancel" ? `${FORM_TITLE[view]} ${paper.number ?? ""}` : FORM_TITLE[view]}</SheetTitle>
+            <SheetTitle className="min-w-0 [overflow-wrap:anywhere]">{!paper ? "Paper" : view === "paper" ? paperName(paper) : view === "send" || view === "cancel" ? `${FORM_TITLE[view]} ${paper.number ?? ""}` : FORM_TITLE[view]}</SheetTitle>
             {paper && paper.status !== "issued" ? <Badge variant="muted">{STATUS[paper.status]}</Badge> : null}
           </div>
           <SheetDescription>{paper ? `${paper.buyer?.name ?? "Walk-in customer"}, ${paperDay(paper.at, "en")}` : "Opening the paper."}</SheetDescription>

@@ -11,10 +11,7 @@ import { clearReturn, savedReturn } from "./return-link";
 export default function ReturnToCustomer({ orderId }: { orderId: string | null }) {
   const router = useRouter();
   const saved = savedReturn();
-  // Another bill, a new sale, or leaving Checkout: from then on it is Checkout as it always is.
-  useEffect(() => {
-    if (savedReturn()?.orderId !== orderId) clearReturn();
-  }, [orderId]);
+  // Leaving Checkout: from then on it is Checkout as it always is. BackToCustomer looks after another bill.
   useEffect(() => () => {
     if (savedReturn() && !/^\/admin\/(checkout|receipt)(\/|$)/.test(router.latestLocation().pathname)) clearReturn();
   }, [router]);

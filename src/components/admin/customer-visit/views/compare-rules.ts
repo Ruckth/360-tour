@@ -40,7 +40,6 @@ export function photoGroups<T extends Photo>(photos: readonly T[]) {
 /** Whether two pictures (width over height) can lie on one spot. */
 export const shapesFit = (a: number, b: number) => Math.abs(a / b - 1) < 0.05;
 
-
 /**
  * Two photos of one angle, the older first. `picked` holds what was chosen: with both, those; with one,
  * it and the newest (or, if it is the newest, the one before). Null while there is only one.

@@ -1,6 +1,7 @@
 import { Check, Minus } from "lucide-react";
 import { useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
 import type { VisitData } from "../types";
@@ -58,6 +59,8 @@ export default function Stepper(props: Props) {
 /** A phone's: the bars are one button, as nobody could tell one from the next. The list says each step's name and how it stands. */
 function AllSteps({ steps, currentId, shownId, onPick }: Props) {
   const [open, setOpen] = useState(false);
+  // Turned sideways there is room for the steps themselves: the list goes, with the layer behind it.
+  const phone = useIsMobile(640);
   return (
     <div className="sm:hidden">
       <button type="button" aria-label="All steps" aria-haspopup="dialog" onClick={() => setOpen(true)}
@@ -71,8 +74,8 @@ function AllSteps({ steps, currentId, shownId, onPick }: Props) {
       <ol aria-label="Steps" className="sr-only">
         {steps.map((step) => <li key={step.id}>{[step.label, stateWord(step, currentId)].filter(Boolean).join(", ")}</li>)}
       </ol>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" className="sm:hidden" header={<SheetHeader><SheetTitle>All steps</SheetTitle></SheetHeader>}>
+      <Sheet open={open && phone} onOpenChange={setOpen}>
+        <SheetContent side="bottom" header={<SheetHeader><SheetTitle>All steps</SheetTitle></SheetHeader>}>
           <ol aria-label="Steps" className="min-w-0 divide-y divide-border">
             {steps.map((step, index) => (
               <li key={step.id}>

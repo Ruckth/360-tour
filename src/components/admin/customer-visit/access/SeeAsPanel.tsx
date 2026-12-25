@@ -48,7 +48,7 @@ export default function SeeAsPanel({ person, onClose }: { person: Person; onClos
               <Row on={data.checkout}>{data.checkout ? "Has Checkout" : "No Checkout, orders or receipts"}</Row>
               <Row on={data.reach !== "none"}>{REACH[data.reach]}</Row>
             </Part>
-            {data.reach === "none" ? null : (
+            {data.reach === "none" ? null : <>
               <Part title="Today’s customers for them">
                 {data.customers.length === 0 ? <li className="py-2 text-sm text-muted-foreground">No customers today.</li> : data.customers.map((customer) => (
                   <li key={customer.id} className="min-w-0">
@@ -62,8 +62,6 @@ export default function SeeAsPanel({ person, onClose }: { person: Person; onClos
                 ))}
                 {data.more ? <li className="py-2 text-xs text-muted-foreground">And more.</li> : null}
               </Part>
-            )}
-            {data.reach === "none" ? null : (
               <Part title="On a customer’s page">
                 {CARD_IDS.map((id) => {
                   const { label, need } = VISIT_CARDS[id];
@@ -71,12 +69,10 @@ export default function SeeAsPanel({ person, onClose }: { person: Person; onClos
                 })}
                 <Row on={data.permissions.includes("money")}>Money tab</Row>
               </Part>
-            )}
-            {data.reach === "none" ? null : (
               <Part title="What they can do">
                 {CUSTOMER_PERMISSION_GROUPS.flatMap((group) => group.permissions).map(({ key, label }) => <Row key={key} on={data.permissions.includes(key)}>{label}</Row>)}
               </Part>
-            )}
+            </>}
           </div>}
         <div className="flex justify-end"><Button variant="outline" onClick={onClose}>Stop looking</Button></div>
       </DialogContent>

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useOperationKey } from "../../use-operation-key";
-import { change, day, errorText, number, series, type HealthData, type HealthResult, type Point } from "./common";
+import { change, day, errorText, number, series, shownValue, type HealthData, type HealthResult, type Point } from "./common";
 import { Spark } from "./Spark";
 
 /** The views of "Numbers over time", on the card and in Compare. */
@@ -16,7 +16,6 @@ export type NumberView = (typeof NUMBER_VIEWS)[number][0];
 /** The numbers this view follows; the limbs of a scan are on the muscle card. */
 const SHOWN = METRICS.filter((metric) => !["ra", "la", "tr", "rl", "ll"].includes(metric.key));
 const measured = (result: HealthResult, metric: Metric) => result.values.find((row) => row.key === metric.key)?.value;
-const shownValue = (value: number | string) => typeof value === "number" ? number(value) : value;
 
 function Chart({ results, item, goal }: { results: readonly HealthResult[]; item: Metric; goal?: number }) {
   const pressure = item.key === "sys" || item.key === "dia";
@@ -81,15 +80,18 @@ export function Numbers({ data, view, setView, customerId, add, correct, full = 
       ) : null}
       {shown === "all" ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {metrics.filter((item) => item.key !== "dia").map((item) => (
-            <figure key={item.key} className="min-w-0">
-              <figcaption className="text-sm">
-                {item.key === "sys" ? "Blood pressure" : item.label}: <b className="tabular-nums">{number(latest(item).at.value)}{item.key === "sys" && latest(metrics.find((other) => other.key === "dia") ?? item).at ? `/${number(latest(metrics.find((other) => other.key === "dia") ?? item).at.value)}` : ""}</b> {item.unit}
-                {older(latest(item).at) ? <span className="text-muted-foreground">, measured {day(latest(item).at.date)}</span> : null}
-              </figcaption>
-              <Chart results={results} item={item} goal={goal(item.key)} />
-            </figure>
-          ))}
+          {metrics.filter((item) => item.key !== "dia").map((item) => {
+            const { at } = latest(item), lower = item.key === "sys" ? series(results, "dia").at(-1) : undefined;
+            return (
+              <figure key={item.key} className="min-w-0">
+                <figcaption className="text-sm">
+                  {item.key === "sys" ? "Blood pressure" : item.label}: <b className="tabular-nums">{number(at.value)}{lower ? `/${number(lower.value)}` : ""}</b> {item.unit}
+                  {older(at) ? <span className="text-muted-foreground">, measured {day(at.date)}</span> : null}
+                </figcaption>
+                <Chart results={results} item={item} goal={goal(item.key)} />
+              </figure>
+            );
+          })}
         </div>
       ) : null}
       {shown === "goal" ? <Goals data={data} metrics={metrics} points={(item) => latest(item).points} customerId={customerId} add={add} /> : null}
@@ -114,7 +116,7 @@ export function Numbers({ data, view, setView, customerId, add, correct, full = 
           </table>
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">{[...new Set(results.slice(0, 1).map((result) => `Latest entry by ${result.by}, ${day(result.date)}`))]}</p>
+      <p className="text-xs text-muted-foreground">{`Latest entry by ${results[0].by}, ${day(results[0].date)}`}</p>
     </div>
   );
 }

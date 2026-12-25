@@ -5,13 +5,14 @@ import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
-test("D19/D20 Spa-origin stay picker attaches an eligible villa stay and recovers from occupancy", async ({ page }) => {
+test("D19/D20 Spa-origin stay picker attaches an eligible villa stay and recovers from occupancy", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   const owner = await signedInBackend(page);
   const services = await owner.query(api.services.admin.listServices, {});
   const service = services.find((row) => row.status === "active" && row.staffIds.length);
   if (!service) throw new Error("The integration seed needs a staffed service.");
-  const firstDay = addDaysIso(resortTodayIso(), 120);
+  // A retry takes the week after: the first try's stay already holds the villa.
+  const firstDay = addDaysIso(resortTodayIso(), 120 + 7 * testInfo.retry);
   const staffId = service.staffIds[0];
   const therapist = (await owner.query(api.services.admin.listStaff, {})).find((person) => person._id === staffId);
   if (!therapist) throw new Error("The seeded therapist is unavailable.");

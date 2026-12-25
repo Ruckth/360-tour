@@ -5,10 +5,9 @@ import { exactDifference, exactNumber } from "convex/shared/healthResults";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { resortTodayIso } from "convex/shared/time";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
-import { formatDate } from "@/shared/format/dates";
+import { formatDate, useResortBusinessDate } from "@/shared/format/dates";
 import { lazyPart } from "../../load/lazy-part";
 
 /** Shared by the health cards and entry forms (Part D). Staff words are English; customer words are in messages/health. */
@@ -24,6 +23,8 @@ export const RULE_WORDS = { gentle: "Gentle pressure only", hold: "Ask the docto
 
 export const day = (date: string) => formatDate(date);
 export const number = exactNumber;
+/** A value of a result: a number as it was measured, or the words of the report. */
+export const shownValue = (value: number | string) => typeof value === "number" ? number(value) : value;
 /** "0.7 lower than 14 Sep 2026": the change and nothing about what it means. */
 export function change(value: number, last: number | undefined, lastDate: string | undefined) {
   if (last === undefined || !lastDate) return "First result";
@@ -77,7 +78,7 @@ export function HealthGate({ customerId, permissions, ask = false, children }: {
   ask?: boolean;
   children: (status: HealthStatus) => ReactNode;
 }) {
-  const allowed = permissions.includes("healthSee") || permissions.includes("healthAdd");
+  const allowed = !healthHidden(permissions);
   const status = useQuery(api.visits.health.status, customerId && allowed ? { customerId } : "skip");
   const agreed = status ? status.on && status.consent?.state === "agreed" : undefined;
   const asked = useRef(false);
@@ -144,20 +145,10 @@ export function useReturnFocus(open: boolean) {
   return { root, remember: (key: string) => { from.current = key; } };
 }
 
-/** The resort's day, moving on at midnight while the page stays open. */
-function useResortDay() {
-  const [today, setToday] = useState(() => resortTodayIso());
-  useEffect(() => {
-    const timer = window.setInterval(() => setToday(resortTodayIso()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return today;
-}
-
 /** Records the reading (visits/health:open), then answers with the results. */
 export function useHealthData(customerId: Id<"customers">, enabled: boolean) {
   const open = useMutation(api.visits.health.open);
-  const today = useResortDay();
+  const today = useResortBusinessDate();
   const [opened, setOpened] = useState<string | null>(null);
   const [failed, setFailed] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);

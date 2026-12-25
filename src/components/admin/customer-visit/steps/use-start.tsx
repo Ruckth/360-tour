@@ -56,12 +56,13 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   }));
   const fromMap = Object.fromEntries(Object.entries(onMap).filter(([key, value]) => value !== given[key]));
   const answers = { ...given, ...fromMap };
-  /** `shown`: the answers `next` was made from. What only the map said stays the map's. */
-  const type = (next: IntakeAnswers, shown: IntakeAnswers = answers) => {
+  /** `shown`: the answers `next` was made from. What only the map said stays the map's. `back`: put back as the booking has it, so not answered here. */
+  const type = (next: IntakeAnswers, shown: IntakeAnswers = answers, back: readonly string[] = []) => {
     if (!before) return;
     const stored = { ...next }, from = { ...typed?.from ?? before.answers };
     for (const { key } of asksMap) {
-      if (next[key] !== shown[key]) delete from[key];
+      if (back.includes(key)) from[key] = next[key];
+      else if (next[key] !== shown[key]) delete from[key];
       else if (given[key] === undefined) delete stored[key];
       else stored[key] = given[key];
     }
@@ -72,14 +73,14 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   // Pressure and scent can be asked by the form on the step and by the booking's own questions: they are
   // then asked once, by the form, and what is picked there is the booking's answer too.
   const prepared = useQuery(api.visits.answers.prepare, visit.ask && visit.customerId && before ? { visit: visit.key, formKey: visit.ask } : "skip");
-  const twice = before && prepared?.canFill ? before.fields.filter((field) => (field.key === "pressure" || field.key === "scent") && field.type === "choice"
-    && prepared.questions.some((question) => question.key === field.key && question.type === "choice" && question.sensitivity === "plain"
-      // A required one is left out only while every choice of the form can answer it.
-      && (!field.required || question.choices?.every((choice) => field.choices?.includes(choice))))) : [];
+  const twice = prepared?.canFill ? asksMap.filter((field) => prepared.questions.some((question) => question.key === field.key && question.type === "choice" && question.sensitivity === "plain"
+    // A required one is left out only while every choice of the form can answer it.
+    && (!field.required || question.choices?.every((choice) => field.choices?.includes(choice))))) : [];
   /** What this step itself put into the booking's answers, to take back when the choice is taken back. */
   const copied = useRef(new Set<string>());
   function copyToBooking(picked: Record<string, string | undefined>) {
     let next = given;
+    const back: string[] = [];
     setInForm(twice.map((field) => field.key).filter((key) => picked[key]).join(" "));
     for (const field of twice) {
       const value = picked[field.key];
@@ -90,9 +91,10 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
         next = { ...next };
         if (before?.answers[field.key] === undefined) delete next[field.key];
         else next[field.key] = before.answers[field.key];
+        back.push(field.key);
       }
     }
-    if (next !== given) type(next, given);
+    if (next !== given) type(next, given, back);
   }
   /** A warning this visit's answers wrote: the button says it is read. */
   const reading = visit.newWarnings.length > 0;
@@ -206,5 +208,5 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
       ) : null}
     </>
   );
-  return { questions, go, check, busy, error: error || blocked, unanswered, short, reading };
+  return { questions, go, check, busy, error: error || blocked, unanswered, /** "Start anyway" is offered. */ short: short && !askBlocks && !reading, reading };
 }

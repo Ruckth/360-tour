@@ -68,7 +68,7 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
   const router = useRouter(), pathname = usePagePathname(), params = usePageSearchParams();
   const { take, receipt, busy } = useTakePayment(customerId, toast.fail);
   // The whole history is read and filtered here: a row may hold a receipt, a visit and a session at once.
-  const feed = useFeed(customerId, "all", today);
+  const feed = useFeed(customerId, today);
   const papers = usePapers(customerId);
   const unpaid = useQuery(api.pos.customerMoney.unpaid, { customerId, today });
 
@@ -160,7 +160,7 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
               <Input type="search" aria-label="Search transactions" placeholder="Search: number, service, date, amount" value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-11 min-w-0 flex-1 basis-56" />
               <div className="w-36"><SelectField aria-label="Sort by" value={sort} onValueChange={(value) => setSort(value as Sort)} options={[...SORTS]} /></div>
             </div>
-            <SegmentedTabs variant="pill" label="Show transactions" tabs={TRANSACTION_FILTERS} value={filter} onValueChange={(value) => { setFilter(value); }} className="max-sm:flex-wrap max-sm:rounded-2xl" />
+            <SegmentedTabs variant="pill" label="Show transactions" tabs={TRANSACTION_FILTERS} value={filter} onValueChange={setFilter} className="max-sm:flex-wrap max-sm:rounded-2xl" />
             {papers.error ? <p role="alert" className="text-sm">Couldn&apos;t load the receipts and invoices. Reload the page.</p> : null}
             {feed.error ? <p role="alert" className="text-sm">Couldn&apos;t load the transactions. Reload the page.</p>
               : reading ? <SkeletonRows label="Loading transactions" rows={4} />
