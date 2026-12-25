@@ -11,6 +11,11 @@ const oneOf = <T extends string>(...values: T[]) => v.union(...values.map(value 
 /** Who did it, as staff read it. Emails stay in the tables; endpoints answer with a name. */
 export const byAt = { by: v.string(), at: v.number() };
 export const language = messageLanguage;
+/** What maskContact (shared/phone) leaves of a phone or email. */
+export const maskedContact = v.union(
+  v.object({ kind: v.literal('phone'), last4: v.string() }), v.object({ kind: v.literal('email'), masked: v.string() }),
+  v.object({ kind: v.literal('phoneOnFile') }), v.object({ kind: v.literal('none') }),
+);
 export const formPin = v.object({ formKey: v.string(), version: v.number() });
 export const stepRecord = v.object({ id: v.string(), state: oneOf('done', 'skipped'), ...byAt });
 /** Form keys missing when staff started anyway (D1): never what an answer said. */

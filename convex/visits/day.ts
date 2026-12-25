@@ -23,7 +23,7 @@ import { bookableServices, comingAppointments, extrasStillSold, freeStarts, last
 import { DAY_LIMIT, DAY_MAX, dayReader, lateAppointments, nextEntry, seesToday, todaysAppointments, todaysStays, type DayRow } from './private/dayRows';
 import { countGuess, guessWait } from './private/guessLimit';
 import { stopLinks } from './private/health';
-import { language } from './validators';
+import { language, maskedContact } from './validators';
 
 /** Today's list, the next customer, contact and booking again. Part H owns this file. */
 
@@ -381,10 +381,6 @@ export const linkCustomer = customerMutation({
   },
 });
 
-const maskedContact = v.union(
-  v.object({ kind: v.literal('phone'), last4: v.string() }), v.object({ kind: v.literal('email'), masked: v.string() }),
-  v.object({ kind: v.literal('phoneOnFile') }), v.object({ kind: v.literal('none') }),
-);
 const createCustomerResult = v.union(
   v.object({ kind: v.literal('created'), customerId: v.id('customers') }),
   /** Someone has this phone or email already, so nothing was made. Without `openAll` the list is empty. */
