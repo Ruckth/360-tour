@@ -15,9 +15,9 @@ function watch(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) errors.push(message.text()); });
-  // A refusal is an error, except the next customer: that list isn't built yet.
+  // A refusal is an error.
   page.on("response", (response) => {
-    if (response.status() >= 500) void response.text().then((text) => { if (!text.includes('"not_built"')) errors.push(text); }, () => {});
+    if (response.status() >= 500) void response.text().then((text) => errors.push(text), () => {});
   });
   return errors;
 }

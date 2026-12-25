@@ -307,8 +307,6 @@ const NOT_ASKED: Record<string, string> = {
   'a booking made or moved, refused here because the sample\'s time is past': `visits/day:bookNext visits/day:moveNext`,
   'a stop by a whole phone number or email, refused here because the sample types a name': 'visits/day:stopSharing',
 };
-/** The page's own functions say so themselves until they are built. From that day this test asks them like the rest. */
-const NOT_BUILT = 'This part of the customer page isn\'t built yet.';
 const REFUSAL = /^(Not authorized|This customer isn't open to you|Your access doesn't include|Chat desk access required|Booking access denied|Ask someone who can open any customer)|_FORBIDDEN"/;
 
 /** Managers with one switch each (`book`, `care`, `treat`, `forms`) see of someone who is away what the one with an empty list sees. */
@@ -476,13 +474,8 @@ describe('a customer who is not here today, asked about through every public fun
     ]);
     expect(broken).toEqual([]);
   });
-  it('calls a function "still to be built" only while it really refuses', () => {
-    const unbuilt = [...away].filter(([, row]) => row.owner.refused.has(NOT_BUILT));
-    expect(unbuilt.map(([name]) => name).filter(name => !/^visits\/((care|day|stay):\w+|visit:(arrive|start|finish|confirmRead|completeStep|skipStep|undoStep))$/.test(name))).toEqual([]);
-    expect(unbuilt.filter(([, row]) => PEOPLE.some(who => row[who].answered)).map(([name]) => name)).toEqual([]);
-  });
   it('turns a list away from every function that answered nobody here, or says why it is not asked', () => {
-    const open = [...away].filter(([, row]) => !row.owner.answered && !row.owner.refused.has(NOT_BUILT) && [...row.noMoney.refused, ...row.nothing.refused].some(message => !REFUSAL.test(message)));
+    const open = [...away].filter(([, row]) => !row.owner.answered && [...row.noMoney.refused, ...row.nothing.refused].some(message => !REFUSAL.test(message)));
     expect(open.map(([name]) => name).sort()).toEqual(Object.values(NOT_ASKED).flatMap(names => names.trim().split(/\s+/)).sort());
     // Finished, asked, and nobody but the owner gets an answer: the switches of the team, and a guest's own sign-in and requests as the desk sees them.
     const own = ['visits/access:people', 'visits/access:seeAs', 'visits/access:setPerson', 'visits/access:invite', 'pos/guestAccount:linkStatus', 'pos/guestAccount:removeLink', 'pos/guestPrivacy:requestsForCustomer'];
