@@ -56,12 +56,13 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   }));
   const fromMap = Object.fromEntries(Object.entries(onMap).filter(([key, value]) => value !== given[key]));
   const answers = { ...given, ...fromMap };
-  /** `shown`: the answers `next` was made from. What only the map said stays the map's. */
-  const type = (next: IntakeAnswers, shown: IntakeAnswers = answers) => {
+  /** `shown`: the answers `next` was made from. What only the map said stays the map's. `back`: put back as the booking has it, so not answered here. */
+  const type = (next: IntakeAnswers, shown: IntakeAnswers = answers, back: readonly string[] = []) => {
     if (!before) return;
     const stored = { ...next }, from = { ...typed?.from ?? before.answers };
     for (const { key } of asksMap) {
-      if (next[key] !== shown[key]) delete from[key];
+      if (back.includes(key)) from[key] = next[key];
+      else if (next[key] !== shown[key]) delete from[key];
       else if (given[key] === undefined) delete stored[key];
       else stored[key] = given[key];
     }
@@ -80,6 +81,7 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   const copied = useRef(new Set<string>());
   function copyToBooking(picked: Record<string, string | undefined>) {
     let next = given;
+    const back: string[] = [];
     setInForm(twice.map((field) => field.key).filter((key) => picked[key]).join(" "));
     for (const field of twice) {
       const value = picked[field.key];
@@ -90,9 +92,10 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
         next = { ...next };
         if (before?.answers[field.key] === undefined) delete next[field.key];
         else next[field.key] = before.answers[field.key];
+        back.push(field.key);
       }
     }
-    if (next !== given) type(next, given);
+    if (next !== given) type(next, given, back);
   }
   /** A warning this visit's answers wrote: the button says it is read. */
   const reading = visit.newWarnings.length > 0;

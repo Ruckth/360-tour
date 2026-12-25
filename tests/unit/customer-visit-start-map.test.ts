@@ -3,7 +3,7 @@ import { getFunctionName } from "convex/server";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { StepBodyProps } from "@/components/admin/customer-visit/types";
+import type { FormFillProps, StepBodyProps } from "@/components/admin/customer-visit/types";
 
 const server = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, sent: [] as Record<string, unknown>[], asked: [] as string[] }));
 vi.mock("convex/react", () => ({
@@ -18,6 +18,15 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@/hooks/use-unsaved-guard", () => ({ useUnsavedGuard: () => ({ confirmDiscard: async () => true }) }));
+/** The form drawn on the step: complete, with nothing of its own to save. `pick` is what it tells the step. */
+const form = vi.hoisted(() => ({} as { pick: (answers: Record<string, string | undefined>) => void }));
+vi.mock("@/components/admin/customer-visit/forms/FormFill", () => ({
+  default: ({ inline }: { inline: NonNullable<FormFillProps["inline"]> }) => {
+    form.pick = inline.shared!.onAnswers;
+    inline.handle.current = { ready: () => true, complete: () => true, save: async () => "nothing" };
+    return null;
+  },
+}));
 
 import { StepFrameContext } from "@/components/admin/customer-visit/steps/frame";
 import StartStep from "@/components/admin/customer-visit/steps/StartStep";
@@ -78,7 +87,7 @@ const type = async (value: string) => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
-afterEach(() => { visit.beforeService = first; server.answers = {}; });
+afterEach(() => { Object.assign(visit, { beforeService: first, ask: null, missing: [], missingCount: 0 }); server.answers = {}; });
 
 it("typing beside it takes away neither the map's choice nor one tapped here", async () => {
   await withMap({ pressure: "medium" }, { fields: [pressure, meeting] });
@@ -129,4 +138,15 @@ it.each([["the map", { pressure: "firm" }, {}], ["the booking", {}, { answers: {
   await act(async () => button("Gentle").click());
   await act(async () => button("Start massage").click());
   expect(server.sent.at(-1)).toMatchObject({ beforeService: { answers: { pressure: "Gentle" } } });
+});
+
+it.each([["one choice", ["Gentle"]], ["one choice, then the booking's own", ["Gentle", "Medium"]]])("picked in the form and taken back (%s): the map's newer choice stands again", async (_, picks) => {
+  server.answers["visits/answers:prepare"] = { canFill: true, questions: [{ ...pressure, sensitivity: "plain" }] };
+  Object.assign(visit, { ask: "massageq", missing: [{ key: "massageq", label: "Before massage" }], missingCount: 1 });
+  await withMap({ pressure: "firm" }, { answers: { pressure: "Medium" } });
+  await vi.waitFor(() => expect(button("Start massage").disabled).toBe(false));
+  for (const pressure of picks) await act(async () => form.pick({ pressure }));
+  await act(async () => form.pick({ pressure: undefined }));
+  await act(async () => button("Start massage").click());
+  expect(server.sent.at(-1)).toMatchObject({ beforeService: { answers: { pressure: "Firm" } } });
 });
