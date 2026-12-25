@@ -7,11 +7,11 @@ import { bookingPath } from "@/components/admin/customers/customer-stays";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { statusMeta } from "@/components/admin/status-tones";
 import Link from "@/platform/link";
-import { staffDate, staffTime } from "@/shared/format/dates";
+import { staffDateTime } from "@/shared/format/dates";
+import { day } from "../page/visit-status";
 import { customerVisitPath } from "../page/visit-url";
 import type { VisitCardComponent } from "../types";
 
-const day = (date: string) => staffDate(Date.parse(`${date}T12:00:00+07:00`));
 const LINK = "inline-flex min-h-11 items-center underline underline-offset-4";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -36,7 +36,7 @@ function Stay({ visitKey, customerId }: { visitKey: string; customerId: string |
         {car ? (
           <Row label="Airport car">
             <span className="flex flex-wrap items-center gap-2">
-              <span>{day(new Date(car.start + 7 * 3_600_000).toISOString().slice(0, 10))}, {staffTime(car.start)}{car.withName ? ` · ${car.withName}` : ""}</span>
+              <span>{staffDateTime(car.start)}{car.withName ? ` · ${car.withName}` : ""}</span>
               <StatusBadge {...statusMeta("appointment", car.status)} />
             </span>
             <Link className={LINK} href={car.own && customerId ? customerVisitPath(customerId, { visit: car.visit }) : `/admin/customers/visit/${car.visit}`}>Open the ride</Link>

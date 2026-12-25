@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { staffDate, staffTime } from "@/shared/format/dates";
+import { staffTime } from "@/shared/format/dates";
 import { CameraPanel } from "../files/pieces/LazyCamera";
 import { lazyPart } from "../load/lazy-part";
 import LinkCustomer from "../list/LinkCustomer";
@@ -24,11 +24,9 @@ import { useHandOver } from "../steps/hand-over/lock";
 import type { VisitData } from "../types";
 import { VISIT_PARTS } from "./parts";
 import { useShortcuts } from "./use-shortcuts";
-import { visitBadge } from "./visit-status";
+import { day, visitBadge } from "./visit-status";
 
 const NoteStep = lazyPart(() => import("../massage/NoteStep"));
-
-export const day = (date: string) => staffDate(Date.parse(`${date}T12:00:00+07:00`));
 
 type Customer = { id: Id<"customers">; name: string; canContact: boolean; notes: string | null } | null;
 type Props = {

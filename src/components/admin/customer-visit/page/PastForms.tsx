@@ -8,10 +8,9 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { staffDate } from "@/shared/format/dates";
 import PastAnswers from "../forms/PastAnswers";
+import { day } from "./visit-status";
 
-const day = (date: string) => staffDate(Date.parse(`${date}T12:00:00+07:00`));
 const SHOWN = 5;
 
 /** `date`: only the forms of the visit on that day. */

@@ -14,7 +14,7 @@ import { VisitCardSlot } from "./cards";
 import { useBlankColumns } from "./use-blank-columns";
 import PastForms from "./PastForms";
 import { VISIT_PARTS } from "./parts";
-import { day } from "./VisitHeader";
+import { day } from "./visit-status";
 import { customerVisitPath } from "./visit-url";
 
 type Props = { visit: VisitData; customerId: Id<"customers">; permissions: readonly CustomerPermission[] };
