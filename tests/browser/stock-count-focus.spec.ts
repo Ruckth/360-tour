@@ -22,11 +22,17 @@ async function open(page: Page, path: string) {
   await page.locator("[data-signed-in=receiver]").waitFor();
 }
 
+/**
+ * A count typed at a person's speed. Keys sent all at once read as a handheld scanner: two such numbers with a Tab between
+ * them can be taken for one code, which empties both boxes and leaves them.
+ */
+const typeCount = (page: Page, count: string) => page.keyboard.type(count, { delay: 120 });
+
 /** Taps a field and types into it, key by key. */
 async function tapAndType(page: Page, field: Locator, text: string) {
   await field.tap();
   await expect(field).toBeFocused();
-  await page.keyboard.type(text);
+  await typeCount(page, text);
   await expect(field).toHaveValue(text);
 }
 
@@ -40,7 +46,7 @@ async function walk(page: Page, sheet: Locator) {
 
   await page.keyboard.press("Tab");
   await expect(third).toBeFocused();
-  await page.keyboard.type("997");
+  await typeCount(page, "997");
   await expect(third).toHaveValue("997");
 
   await page.keyboard.press("Shift+Tab");
@@ -58,7 +64,7 @@ async function reasonThenPost(page: Page, sheet: Locator, lines: number) {
   const field = sheet.locator("[id^=count-qty-]").nth(lines - 1);
   await field.tap();
   await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.type("996");
+  await typeCount(page, "996");
   const reason = sheet.getByRole("textbox", { name: "Why is it different?" });
   // Chromium treats a tap within 300 ms of the last one as part of a double tap, and may leave the caret where it was.
   // Nobody types a number and reaches the next box that fast.
@@ -117,7 +123,7 @@ test("Count mode keeps the focus where the person puts it", async ({ page }) => 
   // The page's own Next and Back.
   await mode.getByRole("button", { name: "Next" }).tap();
   await expect(field).toBeFocused();
-  await page.keyboard.type("998");
+  await typeCount(page, "998");
   await expect(field).toHaveValue("998");
   await mode.getByRole("button", { name: "Back" }).tap();
   await expect(field).toBeFocused();
