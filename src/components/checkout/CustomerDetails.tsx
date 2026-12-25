@@ -71,6 +71,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
   const { pending, error, notice, setError, write: save } = useCustomerWrite(onPending);
   const write = async (task: () => Promise<unknown>, success: string) => { if (await save(task, success)) setMode("view"); };
   const fullProfile = canOpenCustomers(useStaffAccess());
+  const fullLink = (href: AppHref) => <ButtonLink href={href} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink>;
   return <div className="grid gap-4" aria-busy={pending}>
     <Button variant="outline" className="justify-self-start" disabled={pending} onClick={mode === "view" ? onBack : () => { setMode("view"); setError(""); }}> {mode === "view" ? "Back to customers" : "Cancel"}</Button>
     {notice ? <p role="status" className="text-sm">{notice}</p> : null}
@@ -88,9 +89,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
         <Button variant="outline" disabled={pending} onClick={() => void write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: profile.revision, archived: !profile.archivedAt }), profile.archivedAt ? "Customer restored." : "Customer archived.")}>{profile.archivedAt ? "Restore customer" : "Archive customer"}</Button>
         <Button variant="ghost" disabled={pending} onClick={() => setMode("merge")}>Merge into another profile…</Button>
       </div> : null}
-      <PageLink target={{ customerId: profile._id }} off={fullProfile ? <ButtonLink href={customerPath(profile._id)} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink> : null}>
-        {href => <ButtonLink href={href} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink>}
-      </PageLink>
+      <PageLink target={{ customerId: profile._id }} off={fullProfile ? fullLink(customerPath(profile._id)) : null}>{fullLink}</PageLink>
       <InlineErrorBoundary resetKey={profile._id} message="Couldn't load customer orders. Try again."><CustomerOrders customerId={profile._id} onOpenOrder={onOpenOrder} /></InlineErrorBoundary>
       <InlineErrorBoundary resetKey={profile._id} message="Couldn't load customer history. Try again."><CustomerHistory customerId={profile._id} /></InlineErrorBoundary>
     </>}
