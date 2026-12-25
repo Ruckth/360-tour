@@ -89,6 +89,8 @@ await fs.cp(path.join(root, "convex"), path.join(project, "convex"), {
   recursive: true,
   filter: (source) => !/\.test\.tsx?$/.test(source),
 });
+// The backend words forms and agreements from these files (visits/private/wording.ts, consentWords.ts).
+await fs.cp(path.join(root, "messages"), path.join(project, "messages"), { recursive: true });
 await fs.copyFile(
   path.join(root, "package.json"),
   path.join(project, "package.json"),
