@@ -345,9 +345,8 @@ export const consent = customerMutation({
         // Signed before what stands now was recorded: it says nothing about that.
         if (standing && file._creationTime <= standing.row._creationTime) lost();
       }
-    } else if (standing && !standing.counts) {
-      return { consentId: standing.row._id };
     }
+    // A withdrawal that changes nothing is recorded too: sent again after a newer yes, it must be known for a repeat.
     const at = Date.now();
     const consentId = await ctx.db.insert('healthConsents', {
       customerId: customer._id, state: args.state, wordingVersion: args.wordingVersion.slice(0, 40), language: args.language, how: args.how,
