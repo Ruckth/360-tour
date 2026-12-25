@@ -78,6 +78,7 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
   const [details, setDetails] = useState<CustomerFile | null>(null);
   const [camera, setCamera] = useState(false);
   const noFiles = useNoFilesWords(customerId, permissions);
+  const [replaced, setReplaced] = useState<CustomerFile[]>();
   const [comparing, setComparing] = useState<CustomerFile[] | null>(null);
   const [picked, setPicked] = useState<File[] | null>(null);
   const compare = useCompareUrl();
@@ -98,9 +99,11 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
   useEffect(() => { if ((narrowed || nothingYet) && status === "CanLoadMore") loadMore(100); }, [narrowed, nothingYet, status, loadMore]);
 
   if (opened.failed) throw new Error("Files are not open");
-  // Until the list is there: what opening the tab answered with, which is the newest files.
+  // Until the list has answered once: what opening the tab answered with, the newest files. Back from the bin or
+  // another order it is old, and could show a file that was deleted or moved since.
   const waiting = !opened.ready || status === "LoadingFirstPage";
-  const early = waiting && !bin && sort === "newest" ? opened.first ?? [] : [];
+  if (!waiting && opened.first !== replaced) setReplaced(opened.first);
+  const early = waiting && !bin && sort === "newest" && opened.first !== replaced ? opened.first ?? [] : [];
   const files = [...new Map((waiting ? early : results).map(file => [file.id, file])).values()];
   const inArea = files.filter(file => !area || file.area === area);
   const term = search.trim().toLowerCase();

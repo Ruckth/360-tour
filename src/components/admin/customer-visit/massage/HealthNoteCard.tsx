@@ -10,10 +10,11 @@ import type { VisitCardProps } from "../types";
 
 /** What the health check means for this treatment: the rule and who set it, never a result. */
 function Rules({ customerId, hideEmpty }: { customerId: Id<"customers">; hideEmpty: boolean }) {
-  // As the header asks, so it is one read.
+  // As the header asks, so it is one read; here the newest comes first.
   const list = useQuery(api.visits.warnings.list, { customerId, today: true });
   const today = resortTodayIso();
-  const rules = list?.warnings.flatMap((row) => row.rule && warningActive({ open: true, from: row.from, until: row.until ?? undefined }, today) ? [{ ...row, rule: row.rule }] : []);
+  const rules = list?.warnings.flatMap((row) => row.rule && warningActive({ open: true, from: row.from, until: row.until ?? undefined }, today) ? [{ ...row, rule: row.rule }] : [])
+    .sort((a, b) => b.at - a.at);
   if (rules && !rules.length && hideEmpty) return null;
   return (
     <CardShell title="From the health check">

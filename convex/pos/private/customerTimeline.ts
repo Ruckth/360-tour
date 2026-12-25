@@ -107,8 +107,12 @@ const instrumentKey = (doc: { _creationTime: number }) => doc._creationTime.toSt
 /** Sources, and merged-in profiles, read side by side: each source is at most two ranges of a page's rows. */
 const SOURCES_AT_ONCE = 16;
 const PROFILES_AT_ONCE = 3;
-/** Rows whose event and money are read side by side. */
+/**
+ * Rows whose event and money are read side by side, while less than half of the budget is used. After that one by one:
+ * a budget that ends in the middle of a group could stop its first row too, and the page would then have no next.
+ */
 const ROWS_AT_ONCE = 10;
+const ROWS_SHARE = 0.5;
 /** Finding the page's rows may use this share of the read budget; the rest is kept to show the page. */
 const SOURCES_SHARE = 0.75;
 
@@ -262,9 +266,8 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 	};
 	/** Stops finding rows once they used their share of the budget, so the page found so far can still be shown. */
 	const budget = readBudget(ctx);
-	const reserve = () => {
-		if (budget.documents > budget.maxDocuments * SOURCES_SHARE || budget.ranges > budget.maxRanges * SOURCES_SHARE || budget.bytes > budget.maxBytes * SOURCES_SHARE) throw new ReadBudgetExceeded();
-	};
+	const used = (share: number) => budget.documents > budget.maxDocuments * share || budget.ranges > budget.maxRanges * share || budget.bytes > budget.maxBytes * share;
+	const reserve = () => { if (used(SOURCES_SHARE)) throw new ReadBudgetExceeded(); };
 	const stayAt = (booking: Doc<'bookings'>) => isCalendarDate(booking.checkIn) ? resortMidnight(booking.checkIn) : booking._creationTime;
 
 	/** Alias and instrument discovery stop at the same share of the budget, keeping what they found. */
@@ -404,9 +407,10 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 	const streams: Stream[] = found.map(source_ => ({ full: source_.full, items: source_.items.map(item => ({ position: item.position, event: item.make() })) }));
 	const { page, next } = mergePage(streams);
 	const events: FeedEvent[] = [];
-	for (let from = 0; from < page.length; from += ROWS_AT_ONCE) {
+	for (let from = 0, size = 0; from < page.length; from += size) {
+		size = used(ROWS_SHARE) ? 1 : ROWS_AT_ONCE;
 		// The budget is half of Convex's limits: one page's own reads (at most 20 receipts' records and names) fit after it.
-		const group = await Promise.allSettled(page.slice(from, from + ROWS_AT_ONCE).map(async item => item.event && await item.event.build()));
+		const group = await Promise.allSettled(page.slice(from, from + size).map(async item => item.event && await item.event.build()));
 		for (const [index, built] of group.entries()) {
 			if (built.status === 'fulfilled') {
 				if (built.value) events.push(built.value);

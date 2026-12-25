@@ -16,11 +16,16 @@ export function useOpening<Answer>(key: string | null, open: () => Promise<Answe
     let current = true;
     const shared = openings.get(key) ?? { answer: latest.current(), users: 0 };
     openings.set(key, shared);
+    const forget = () => { if (openings.get(key) === shared) openings.delete(key); };
     shared.users++;
-    (shared.answer as Promise<Answer>).then((answer) => { if (current) setState({ key, answer }); }, () => { if (current) setState({ key, failed: true }); });
+    (shared.answer as Promise<Answer>).then((answer) => { if (current) setState({ key, answer }); }, () => {
+      // A part that comes later tries for itself.
+      forget();
+      if (current) setState({ key, failed: true });
+    });
     return () => {
       current = false;
-      if (--shared.users === 0) openings.delete(key);
+      if (--shared.users === 0) forget();
     };
   }, [key]);
   if (key === null || state?.key !== key) return { ready: false, failed: false };

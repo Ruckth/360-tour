@@ -23,6 +23,7 @@ import * as stay from "../../convex/visits/stay";
 import * as visit from "../../convex/visits/visit";
 import * as warnings from "../../convex/visits/warnings";
 import { countDb } from "../support/count-reads";
+import { countWaits } from "../support/count-waits";
 import { onClock } from "../support/stock-clock";
 import { bulkVisit, type BulkSizes } from "../support/visit-bulk";
 import { VISIT_NOW, type VisitPerson } from "../support/visit-people";
@@ -138,6 +139,24 @@ async function measure(w: World, who: VisitPerson, endpoint: unknown, args: Reco
   }));
 }
 
+/**
+ * How many reads may wait on one another, with the busy customer: measured plus about a tenth. Each is felt by whoever
+ * tapped, so what doesn't need the answer before it is asked beside it (Promise.all, or inGroups for many).
+ */
+const WAITS: Record<string, number> = {
+  "day.list appointments": 12, "day.list stays": 14, "day.next": 11, "visit.open by customer": 15, "visit.open by visit": 13, "visit.open by stay": 11,
+  "visit.pastForms": 6, "visit.pastBookings": 7, "care.current": 9, "care.history, 20": 19, "care.history, 3": 14, "files.list": 7, "health.results": 8,
+  "answers.prepare": 18, "money.unpaid": 18, "money.transactions": 17, "money.balances": 7,
+};
+async function waits(w: World, who: VisitPerson, endpoint: unknown, args: Record<string, unknown>): Promise<number> {
+  return onClock(w.clock, () => w.t.run(async (ctx) => {
+    const { db, stats } = countWaits(ctx.db);
+    const identity = visitIdentity(who);
+    await (endpoint as Raw)._handler({ ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } }, args);
+    return stats.waits;
+  }));
+}
+
 describe("customer visit page read limits", () => {
   it.each(["big", "busy"] as const)("stays within its limits with the %s customer", { timeout: 180_000 }, async (size) => {
     const w = await prepare(size);
@@ -149,5 +168,19 @@ describe("customer visit page read limits", () => {
       if (used.some((value, index) => value > limit[index])) over.push(`${name} (${who}): read ${used.join("/")}, limit ${limit.join("/")}`);
     }
     expect(over).toEqual([]);
+  });
+
+  it("doesn't read one after another what can be read side by side", { timeout: 180_000 }, async () => {
+    const w = await prepare("busy");
+    const over: string[] = [];
+    for (const [name, who, endpoint, args] of READS) {
+      const limit = WAITS[name];
+      if (limit === undefined) continue;
+      const used = await waits(w, who, endpoint, args(w));
+      if (process.env.READS) process.stdout.write(`WAITS|${name}|${who}|${used}\n`);
+      if (used > limit) over.push(`${name} (${who}): ${used} in a row, limit ${limit}`);
+    }
+    expect(over).toEqual([]);
+    expect(Object.keys(WAITS).filter((name) => !READS.some(([read]) => read === name))).toEqual([]);
   });
 });
