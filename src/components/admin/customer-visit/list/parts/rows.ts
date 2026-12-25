@@ -2,7 +2,7 @@ import type { api } from "convex/_generated/api";
 import { parseVisitKey } from "convex/shared/visitKey";
 import { bookingPath } from "@/components/admin/customers/customer-stays";
 import type { FunctionReturnType } from "convex/server";
-import { visitPath } from "../../page/visit-url";
+import { visitPath } from "../../page/visit-links";
 
 export type Row = FunctionReturnType<typeof api.visits.day.list>["rows"][number];
 

@@ -9,7 +9,7 @@ import { statusMeta } from "@/components/admin/status-tones";
 import Link from "@/platform/link";
 import { staffDateTime } from "@/shared/format/dates";
 import { day } from "../page/visit-status";
-import { visitPath } from "../page/visit-url";
+import { visitPath } from "../page/visit-links";
 import type { VisitCardComponent } from "../types";
 
 const LINK = "inline-flex min-h-11 items-center underline underline-offset-4";

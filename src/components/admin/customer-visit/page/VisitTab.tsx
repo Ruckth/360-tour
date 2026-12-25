@@ -40,7 +40,7 @@ import { useDockRoom } from "./use-dock-room";
 import { useShortcuts, useUndoKey } from "./use-shortcuts";
 import type { PageData } from "./use-page-data";
 import { day } from "./visit-status";
-import { customerVisitPath, visitTabsFor } from "./visit-url";
+import { customerVisitPath, visitTabsFor } from "./visit-links";
 
 const RunWarning = lazyPart(() => import("../massage/RunWarning"));
 

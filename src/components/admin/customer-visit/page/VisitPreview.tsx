@@ -6,7 +6,7 @@ import { useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { staffTime } from "@/shared/format/dates";
 import Stepper, { stateWord } from "./Stepper";
-import { visitTabsFor } from "./visit-url";
+import { visitTabsFor } from "./visit-links";
 import { day, visitBadge } from "./visit-status";
 
 type Props = {

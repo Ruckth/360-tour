@@ -4,7 +4,7 @@ import Link from "@/platform/link";
 import { staffTime } from "@/shared/format/dates";
 import { useNextVisit } from "../list/use-next-visit";
 import type { VisitData } from "../types";
-import { visitPath } from "./visit-url";
+import { visitPath } from "./visit-links";
 
 /** Shown once nothing on this visit is left for this person. */
 export default function NextCustomer({ visit }: { visit: VisitData }) {

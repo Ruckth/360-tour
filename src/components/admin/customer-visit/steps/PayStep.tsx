@@ -7,7 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { useTakePayment } from "../money/pieces/use-take-payment";
-import { customerVisitPath } from "../page/visit-url";
+import { customerVisitPath } from "../page/visit-links";
 import type { StepBodyProps } from "../types";
 import StepActions from "./StepActions";
 

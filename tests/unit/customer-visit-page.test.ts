@@ -27,7 +27,8 @@ vi.mock("@/components/admin/customer-visit/settings/FormsTab", () => ({ default:
 const { StaffAccessProvider } = await import("@/components/admin/staff-access");
 const { VisitCardSlot } = await import("@/components/admin/customer-visit/page/cards");
 const { VISIT_PARTS } = await import("@/components/admin/customer-visit/page/parts");
-const { customerVisitPath, oldSectionTab, parseVisitParams, parseVisitTab } = await import("@/components/admin/customer-visit/page/visit-url");
+const { parseVisitParams, parseVisitTab } = await import("@/components/admin/customer-visit/page/visit-url");
+const { customerVisitPath, oldSectionTab } = await import("@/components/admin/customer-visit/page/visit-links");
 
 let root: Root, host: HTMLElement;
 beforeEach(() => {

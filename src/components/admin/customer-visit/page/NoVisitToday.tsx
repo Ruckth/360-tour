@@ -15,7 +15,7 @@ import { useBlankColumns } from "./use-blank-columns";
 import PastForms from "./PastForms";
 import { VISIT_PARTS } from "./parts";
 import { day } from "./visit-status";
-import { customerVisitPath } from "./visit-url";
+import { customerVisitPath } from "./visit-links";
 
 type Props = { visit: VisitData; customerId: Id<"customers">; permissions: readonly CustomerPermission[] };
 

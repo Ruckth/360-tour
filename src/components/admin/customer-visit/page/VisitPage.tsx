@@ -16,7 +16,8 @@ import { usePageData } from "./use-page-data";
 import VisitHeader, { type Panel } from "./VisitHeader";
 import VisitTab from "./VisitTab";
 import WhileOpen from "./WhileOpen";
-import { customerVisitPath, linkedTab, visitTabsFor, type VisitSearch } from "./visit-url";
+import { customerVisitPath, linkedTab, visitTabsFor } from "./visit-links";
+import type { VisitSearch } from "./visit-url";
 
 const PROFILE_TABS = ["activity", "details"] as const;
 

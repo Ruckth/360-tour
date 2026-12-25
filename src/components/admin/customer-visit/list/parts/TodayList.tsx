@@ -10,7 +10,7 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Toast, useToast } from "@/components/ui/toast";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
-import { customerVisitPath } from "../../page/visit-url";
+import { customerVisitPath } from "../../page/visit-links";
 import LinkCustomer from "../LinkCustomer";
 import { useNextVisit } from "../use-next-visit";
 import NewCustomerForm from "./NewCustomerForm";

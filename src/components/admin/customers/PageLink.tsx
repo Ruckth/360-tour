@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useQuery } from "convex/react";
 import type { ReactNode } from "react";
-import { customerVisitPath } from "@/components/admin/customer-visit/page/visit-url";
+import { customerVisitPath } from "@/components/admin/customer-visit/page/visit-links";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import type { AppHref } from "@/platform/href";

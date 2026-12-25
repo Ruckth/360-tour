@@ -8,7 +8,7 @@ import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { Toast, useToast } from "@/components/ui/toast";
 import Link from "@/platform/link";
-import { customerVisitPath } from "../page/visit-url";
+import { customerVisitPath } from "../page/visit-links";
 import type { VisitCardComponent, VisitCardProps } from "../types";
 import { CameraPanel } from "./pieces/LazyCamera";
 import { FileViewer } from "./pieces/FileViewer";

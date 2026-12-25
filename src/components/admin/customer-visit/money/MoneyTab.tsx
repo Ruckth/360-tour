@@ -16,7 +16,7 @@ import { errorText } from "@/shared/format/errors";
 import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/shared/format/dates";
-import { wantsPackages } from "../page/visit-url";
+import { wantsPackages } from "../page/visit-links";
 import PaperView from "../papers/PaperView";
 import type { CustomerTabProps } from "../types";
 import { entryMatches, entryPapers, inFilter, joinRows, sortEntries, type Entry } from "./join";

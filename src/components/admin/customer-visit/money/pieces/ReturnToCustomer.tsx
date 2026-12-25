@@ -4,7 +4,7 @@ import { PageLink } from "@/components/admin/customers/PageLink";
 import { Button } from "@/components/ui/button";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
-import { customerVisitPath } from "../../page/visit-url";
+import { customerVisitPath } from "../../page/visit-links";
 import { clearReturn, savedReturn } from "./return-link";
 
 /** On Checkout and on a receipt, when a customer's visit page opened this bill: the way back to that visit. */
