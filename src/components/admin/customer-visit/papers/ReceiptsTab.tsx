@@ -7,7 +7,7 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { BranchProfileDialog } from "@/components/admin/branch/BranchProfileDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { PaperDocument, type PaperContent } from "@/components/receipt/PaperDocument";
-import { hasTaxId, isHeadOffice, PAPER_TITLES, paperTaxId } from "@/components/receipt/paper-words";
+import { PAPER_TITLES, taxIdLine } from "@/components/receipt/paper-words";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,7 +102,7 @@ function BranchForm({ branch, say }: { branch: Branch; say: (message: string) =>
           <h3 id={`${ids}-company`} className="text-base font-semibold">Company on the papers</h3>
           <p className="font-medium [overflow-wrap:anywhere]">{seller.legalName}</p>
           <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{seller.address}</p>
-          <p className="text-muted-foreground">{hasTaxId(seller) ? `Tax ID ${paperTaxId(seller.taxId)}` : "No tax ID yet"}, {isHeadOffice(seller.branchCode) ? "head office" : `branch ${seller.branchCode}`}</p>
+          <p className="text-muted-foreground">{taxIdLine(seller)}</p>
           {branch.taxOn && branch.problem ? <Alert variant="warning" role="status">Tax invoices can’t be made yet. {manageTeam ? "Add the real company name, address and 13-digit tax ID." : "Ask the owner to add the real company name, address and 13-digit tax ID."}</Alert> : null}
           {manageTeam ? <Button type="button" variant="outline" className="mt-1 justify-self-start" onClick={() => setCompany(true)}>Edit company details</Button> : branch.taxOn && branch.problem ? null : <p className="text-muted-foreground">Only the owner can change these.</p>}
           {company ? <CompanyDialog branch={branch} onClose={() => setCompany(false)} onSaved={say} /> : null}

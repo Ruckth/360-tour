@@ -3,12 +3,10 @@ import { api } from "convex/_generated/api";
 import { cleanSendTo } from "convex/shared/papers";
 import { ExternalLink, Printer, Send } from "lucide-react";
 import { useState } from "react";
-import { PAPER_TITLES } from "@/components/receipt/paper-words";
 import { Button } from "@/components/ui/button";
-import { buildEmailHref, buildWhatsAppHref } from "@/lib/contact-links";
 import { errorText } from "@/shared/format/errors";
 import { useOperationKey } from "../../use-operation-key";
-import { linkOf, paperMessage } from "../../papers/SendPaper";
+import { linkOf, messageHref } from "../../papers/SendPaper";
 import { addressWords, paperName, sendAddress, type Paper } from "../model";
 
 /**
@@ -36,8 +34,7 @@ export default function SendRow({ paper, all, onOpen }: { paper: Paper; all: rea
     try {
       const thai = paper.language === "th";
       const { secret } = await send({ paper: paper.ref, channel: way, to: checked.to!, operationKey: key([paper.ref, way, checked.to, sent]) });
-      const link = linkOf(secret, thai), message = paperMessage(paper, thai, link);
-      const href = way === "email" ? buildEmailHref(checked.to!, message, `${PAPER_TITLES[paper.kind][thai ? 1 : 0]} ${paper.number ?? ""}`.trim()) : buildWhatsAppHref(checked.to!, message);
+      const href = messageHref(way, checked.to!, paper, thai, linkOf(secret, thai));
       setReady({ href, way });
       setSent(sent + 1);
       if (tab) tab.location.replace(href);

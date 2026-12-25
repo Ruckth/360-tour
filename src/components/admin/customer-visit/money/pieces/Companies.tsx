@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { Pencil, Plus } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
-import { isHeadOffice, paperTaxId } from "@/components/receipt/paper-words";
+import { taxIdLine } from "@/components/receipt/paper-words";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CompanyForm, type Company } from "../../papers/MakePaper";
@@ -29,7 +29,7 @@ export default function Companies({ customerId, onSaved }: { customerId: Id<"cus
             <li key={company.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-border py-2 pr-2 pl-3">
               <span className="grid min-w-0 text-sm [overflow-wrap:anywhere]">
                 <span className="font-medium">{company.name}</span>
-                <span className="text-xs text-muted-foreground">Tax ID {paperTaxId(company.taxId)}, {isHeadOffice(company.branchCode) ? "head office" : `branch ${company.branchCode}`}</span>
+                <span className="text-xs text-muted-foreground">{taxIdLine(company)}</span>
               </span>
               <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={`Edit ${company.name}`} onClick={() => edit(company)}><Pencil aria-hidden className="size-4" /></Button>
             </li>

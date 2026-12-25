@@ -8,7 +8,7 @@ import { resortTodayIso } from "convex/shared/time";
 import { Pencil, Plus } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
-import { isHeadOffice, paperMoney, paperTaxId, type PaperLanguage } from "@/components/receipt/paper-words";
+import { isHeadOffice, paperMoney, taxIdLine, type PaperLanguage } from "@/components/receipt/paper-words";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -105,7 +105,7 @@ function PaperForm({ customerId, task, person, renews = [], onDone, onCancel, co
         <div data-testid="paper-company" className="grid gap-1 rounded-lg border border-border p-4 text-sm [overflow-wrap:anywhere]">
           <p className="font-semibold">{company.name}</p>
           <p className="whitespace-pre-line text-muted-foreground">{company.address}</p>
-          <p className="text-muted-foreground">Tax ID {paperTaxId(company.taxId)}, {isHeadOffice(company.branchCode) ? "head office" : `branch ${company.branchCode}`}</p>
+          <p className="text-muted-foreground">{taxIdLine(company)}</p>
           <Button type="button" variant="outline" size="sm" className="mt-2 justify-self-start" onClick={() => setEditing(company)}><Pencil aria-hidden className="size-4" />Edit</Button>
         </div>
       ) : (
