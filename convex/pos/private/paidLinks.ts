@@ -17,6 +17,7 @@ import { assertCorrectionRevision, correctionReplay, linkPaidLineArgs, oneSource
 import { appointmentLinkProblem, bookingLinkProblem, linkReversal, linkableRow } from './paidLinkModel';
 import { markOrderValueStale } from './customerValueQueue';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
+import { requireSource } from './customerScope';
 import { orderAllows } from './orderStates';
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
@@ -34,6 +35,7 @@ export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof l
 		}
 		if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order’s rows can be linked.');
 		assertCorrectionRevision(order, args.expectedCorrectionRevision);
+		await requireSource(ctx, admin, order, source);
 		const reason = cleanReason(args.reason, 'Reason for the link')!;
 		const { line, target, amount } = linkableRow(order, await ctx.db.get(args.lineId));
 		await assertLineHasNoPosRefunds(ctx, line._id);
@@ -105,6 +107,7 @@ export async function executeUnlinkPaidLine(ctx: MutationCtx, args: Infer<typeof
 		const link = await ctx.db.get(args.linkId);
 		if (!link || link.orderId !== order._id) throw new ConvexError('Link not found on this order');
 		if (link.status !== 'active') throw new ConvexError('This link was already undone.');
+		await requireSource(ctx, admin, order, link.appointmentId ? { appointmentId: link.appointmentId } : { bookingId: link.bookingId! });
 		const line = await ctx.db.get(link.lineId);
 		const reverse = await linkReversal(ctx, link, line?.name ?? 'This row', { paymentUnlinked: true });
 		const now = Date.now();

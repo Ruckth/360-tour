@@ -53,7 +53,8 @@ for (const width of WIDTHS) {
     await expect(page.getByText("VIP")).toHaveCount(0);
     await shot(page, `${width}-profile-nofinance`);
     await open(page, width, "lens=desk");
-    await expect(page.getByRole("tab")).toHaveCount(3 + 6);
+    // Without money, balances and contact the server refuses what the other three tabs read, so they aren't there.
+    await expect(page.getByRole("tab")).toHaveText(["Details"]);
     await expect(page.getByText("Lifetime spend")).toHaveCount(0);
     await noOverflow(page, width);
     await shot(page, `${width}-profile-limited-lens`);

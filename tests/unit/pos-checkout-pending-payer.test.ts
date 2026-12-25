@@ -307,6 +307,24 @@ it("disables every control that would start the order while the payer is checked
   expect(byLabel("Customer: Pending Payer. Change customer")).toBeTruthy();
 });
 
+it("checks the payer again at Bangkok midnight, and yesterday's name goes at once", { timeout: 30_000 }, async () => {
+  vi.setSystemTime(new Date("2026-12-23T16:58:30.000Z"));
+  const { backend, customerId } = await setup();
+  const days: unknown[] = [];
+  backend.override(api.pos.customers.payerPreview, (args, next) => {
+    days.push(args.seenOn);
+    return args.seenOn === "2026-12-24" ? undefined : next(args);
+  });
+  await showPage(backend, customerId);
+  await settle();
+  expect(days.at(-1)).toBe("2026-12-23");
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Pending Payer");
+  await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+  expect(days.at(-1)).toBe("2026-12-24");
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer…");
+  expect(document.body.textContent).not.toContain("Pending Payer");
+});
+
 it("keeps a write tapped for the payer on its own order when the payer is removed while it saves", { timeout: 30_000 }, async () => {
   const { backend, customerId } = await setup();
   // The first item's save is held, so the payer is removed while it is still in flight.

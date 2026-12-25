@@ -1,11 +1,10 @@
-import { resortTodayIso } from '../../shared/time';
-import { appendBookingHistory } from '../private/money';
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
-import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
-import { assertNotOnOpenOrder, markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { adminMutation, requireListed } from '../../auth/model';
+import { assertBookingRevision } from '../../shared/bookingMoney';
+import { assertNotOnOpenOrder, onlyToday, requireMoveWithinReach } from '../../pos/model';
 import { cancelStayRecord } from '../private/stayCorrections';
 import { confirmStay, loadBooking, markBookingPaid } from '../private/stays';
+import { recordStayStatusChange } from '../private/stayStatus';
 import { refuse } from '../../shared/refuse';
 
 export const updateBooking = adminMutation({
@@ -38,6 +37,8 @@ export const updateBooking = adminMutation({
 			return;
 		}
 
+		// Without a payment, confirming is what makes an online stay count as its customer being here.
+		await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, { status: 'confirmed' });
 		await confirmStay(ctx, booking, admin.email, args.notifyGuest);
 	}
 });
@@ -50,37 +51,10 @@ export const recordStayStatus = adminMutation({
 		status: v.union(v.literal('checked_in'), v.literal('checked_out')),
 		reason: v.optional(v.string())
 	},
-	handler: async (ctx, { bookingId, expectedRevision, status, reason }) => {
-		const booking = await loadBooking(ctx, bookingId);
-		if (booking.status !== 'confirmed') refuse('refused', 'Only confirmed bookings can record a stay status.');
-		const revision = bookingRevision(booking);
-		const note = reason?.trim() || undefined;
-		const actor = (await ctx.auth.getUserIdentity())!.tokenIdentifier;
-		const replay = booking.stayStatusTransition;
-		if (booking.stayStatus === status && revision === expectedRevision + 1
-			&& replay?.revision === revision && replay.actor === actor && replay.reason === note) return;
-		assertBookingRevision(booking, expectedRevision);
-		if (booking.stayStatus === status) refuse('refused', 'This stay status is already recorded.');
-
-		const now = Date.now();
-		const today = resortTodayIso(now);
-		const requiresReason = status === 'checked_in'
-			? booking.stayStatus === 'checked_out' || today !== booking.checkIn
-			: booking.stayStatus !== 'checked_in' || today !== booking.checkOut;
-		if (requiresReason && !note) refuse('refused', 'Enter a reason for an early, late or out-of-order transition.');
-		if (note && note.length > 500) refuse('refused', 'Use at most 500 characters for the reason.');
-		await ctx.db.patch(bookingId, {
-			stayStatus: status, revision: revision + 1,
-			stayStatusTransition: { revision: revision + 1, actor, reason: note, at: now }
-		});
-		await appendBookingHistory(ctx, bookingId, {
-			kind: 'stay_status_changed', actor: ctx.admin.email, reason: note, effectiveAt: now,
-			before: { stayStatus: booking.stayStatus ?? null }, after: { stayStatus: status }
-		});
-		// Check-in and check-out change the guest's stay status, last stay and lifecycle.
-		await markCustomerValueStale(ctx, [booking.customerId]);
-		if (booking.customerId) await schedulePointsSource(ctx, `stay:${booking._id}`);
-		// A started stay's money now counts toward the tier for the payers of its receipts too.
-		await markBookingPayersStale(ctx, bookingId);
+	handler: async (ctx, args) => {
+		requireListed(ctx.operationsAccess, 'book');
+		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status });
+		const { tokenIdentifier } = (await ctx.auth.getUserIdentity())!;
+		await recordStayStatusChange(ctx, args, { tokenIdentifier, email: ctx.admin.email });
 	}
 });

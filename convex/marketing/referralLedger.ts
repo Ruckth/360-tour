@@ -133,7 +133,7 @@ async function issuePage(ctx: MutationCtx, cursor: string | null, now: number) {
 
 /** Counts and expected money per stage, for credits created in a resort date range (inclusive). */
 export const stages = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   args: { from: v.optional(v.string()), to: v.optional(v.string()) },
   handler: async (ctx, args) => {
     for (const date of [args.from, args.to]) if (date !== undefined && !isIsoDate(date)) refuse('INVALID_DATE', 'Choose a valid date.');
@@ -155,7 +155,7 @@ export const stages = marketingQuery({
  * credit waiting in Review says whether money already moved on it (decided on its own, never in a batch).
  */
 export const list = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   args: { stage: stageValidator, prepicked: v.optional(v.literal(true)) },
   handler: async (ctx, args) => {
     const full = canReadMarketingPersonalData(ctx.marketing);
@@ -190,7 +190,7 @@ export const list = marketingQuery({
  * paid statements transferred this resort year. On hold + payable is the Overview's "owed" for them.
  */
 export const partnerBalances = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   args: {},
   handler: async ctx => {
     const [partners, onHold] = await Promise.all([

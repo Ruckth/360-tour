@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { createElement, useEffect, type ComponentProps } from "react";
+import type { StockVariantPickerDialog } from "./StockVariantPicker";
 import { lazySheet } from "./lazy-sheet";
 
 // The Stock pages' large sheets. Each page imports these instead of the sheet's own module, so its code is not part
@@ -15,6 +16,14 @@ export const MovementInspectSheet = lazySheet(() => import("./MovementInspectShe
 export const RequestEditorSheet = lazySheet(() => import("./PurchasingEditorSheets").then((m) => m.RequestEditorSheet));
 export const OrderEditorSheet = lazySheet(() => import("./PurchasingEditorSheets").then((m) => m.OrderEditorSheet));
 export const DeclineHoldSheet = lazySheet(() => import("./PurchasingEditorSheets").then((m) => m.DeclineHoldSheet));
+export const ReorderPointDialog = lazySheet(() => import("./ReorderPointDialog").then((m) => m.ReorderPointDialog));
+export const SendForReviewSheet = lazySheet(() => import("./SendForReviewSheet").then((m) => m.SendForReviewSheet));
+type PickerProps = ComponentProps<typeof StockVariantPickerDialog>;
+/** The item picker a list filter opens: drawn only while it is open. */
+export const ItemFilterPicker = lazySheet(() => import("./StockVariantPicker").then((m) =>
+  function ItemFilterPicker({ onClose, ...props }: Pick<PickerProps, "branchId" | "title"> & { onSelect: NonNullable<PickerProps["onSelect"]>; onClose: () => void }) {
+    return createElement(m.StockVariantPickerDialog, { ...props, open: true, onOpenChange: (open: boolean) => { if (!open) onClose(); } });
+  }));
 export const HeldExtraSheet = lazySheet(() => import("./HeldExtraSheet").then((m) => m.HeldExtraSheet));
 export const ApproveRequestSheet = lazySheet(() => import("./PurchaseRequestApproveSheet").then((m) => m.ApproveRequestSheet));
 export const AmendOrderSheet = lazySheet(() => import("./PurchaseOrderSheets").then((m) => m.AmendOrderSheet));

@@ -1,5 +1,6 @@
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForToday } from "@/components/admin/customers/use-for-today";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import type { BrowsedCustomer, CustomerPage } from "./types";
 
@@ -12,6 +13,6 @@ const NOTHING_TO_LOAD: CustomerPage<BrowsedCustomer> = { results: [], status: "E
  */
 export function useCustomerPage(query: string, archived: boolean): CustomerPage<BrowsedCustomer> {
   const skip = useStaffAccess().role === "cashier" && (archived || query.trim().length < 2);
-  const page = usePaginatedQuery(api.pos.customers.browseCustomers, skip ? "skip" : { query: query.trim(), archived }, { initialNumItems: 20 });
+  const page = usePaginatedQuery(api.pos.customers.browseCustomers, useForToday(skip ? "skip" : { query: query.trim(), archived }), { initialNumItems: 20 });
   return skip ? NOTHING_TO_LOAD : page;
 }

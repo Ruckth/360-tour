@@ -18,6 +18,11 @@
     "tests/browser/fixture-modules.ts",
     // Loaded by its HTML page (qr-card.html).
     "tests/browser/qr-card-fixture.ts",
+    // The customer visit test page: its backend is loaded by the fixture server's path, and its
+    // recorder runs by hand with its own Playwright config.
+    "tests/support/visit-backend.ts",
+    "tests/browser/customer-visit/record.config.ts",
+    "tests/browser/customer-visit/*.record.ts",
     "tests/unit/start-entries.fixture.ts",
     // Scripts started outside package.json: behind the heavy wrapper, by `convex deploy --cmd`,
     // or by hand (the local OCR benchmark, the persona QA artifact check).

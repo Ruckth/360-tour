@@ -208,3 +208,55 @@ describe('stay checkout', () => {
 		}
 	});
 });
+
+describe('collecting from the customer’s visit page', () => {
+	afterEach(() => { vi.unstubAllEnvs(); });
+	async function named() {
+		const base = await setup();
+		vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
+		const [guest, friend] = await base.t.run(async ctx => [
+			await ctx.db.insert('customers', { name: 'Example Guest', createdBy: 'test', createdAt: 1, updatedAt: 1 }),
+			await ctx.db.insert('customers', { name: 'Example Friend', createdBy: 'test', createdAt: 1, updatedAt: 1 }),
+		]);
+		await base.t.run(ctx => ctx.db.patch(base.bookingId, { customerId: guest }));
+		const collect = (customerId = guest) => base.owner.mutation(api.pos.commands.openStayCheckout.openStayCheckout, { bookingId: base.bookingId, customerId });
+		const payer = async (orderId: Id<'orders'>) => (await base.t.run(ctx => ctx.db.get(orderId)))!.customerId;
+		return { ...base, guest, friend, collect, payer };
+	}
+
+	it('puts the customer on the sale, once', async () => {
+		const s = await named(), { orderId } = await s.collect();
+		expect(await s.payer(orderId)).toBe(s.guest);
+		expect((await s.collect()).orderId).toBe(orderId);
+		expect(await s.payer(orderId)).toBe(s.guest);
+	});
+
+	it('never overwrites a customer somebody chose', async () => {
+		const s = await named(), { orderId } = await s.open();
+		await s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: s.friend });
+		await s.collect();
+		expect(await s.payer(orderId)).toBe(s.friend);
+	});
+
+	it('leaves the old call unnamed, and takes no customer with the visit page off', async () => {
+		const s = await named(), { orderId } = await s.open();
+		expect(await s.payer(orderId)).toBeUndefined();
+		vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
+		await expect(s.collect()).rejects.toThrow('switched off');
+		expect(await s.payer(orderId)).toBeUndefined();
+	});
+
+	it('opens nothing for someone who only reaches today’s customers, when this one has no visit today', async () => {
+		const s = await named();
+		await s.t.run(async ctx => ctx.db.insert('staffGrants', {
+			email: 'desk@example.com', tokenIdentifier: 'desk', role: 'cashier', branchIds: [await seedTestBranch(ctx)], displayName: null,
+			customerAccess: ['money', 'book'], createdAt: now, updatedAt: now, updatedByEmail: 'owner@example.com',
+		}));
+		const desk = s.t.withIdentity({ emailVerified: true, email: 'desk@example.com', tokenIdentifier: 'desk' });
+		await expect(desk.mutation(api.pos.commands.openStayCheckout.openStayCheckout, { bookingId: s.bookingId, customerId: s.friend })).rejects.toThrow();
+		expect(await s.t.run(ctx => ctx.db.query('orders').collect())).toEqual([]);
+		// The same person collects for the guest whose stay is on today.
+		await desk.mutation(api.pos.commands.openStayCheckout.openStayCheckout, { bookingId: s.bookingId, customerId: s.guest });
+		expect(await s.t.run(ctx => ctx.db.query('orders').collect())).not.toEqual([]);
+	});
+});

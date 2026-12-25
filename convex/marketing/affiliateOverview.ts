@@ -54,7 +54,7 @@ export const needsDecision = marketingQuery({
 });
 
 export const overview = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   args: { month: v.string() },
   handler: async (ctx, args) => {
     const range = monthRange(args.month);

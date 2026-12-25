@@ -12,7 +12,12 @@ type FilledPath<P extends string> =
   : P extends `${infer Head}/$${infer Param}` ? Param extends "" ? never : `${Head}/${string}`
   : P;
 /** Registered route paths as links name them (an index route without its trailing slash), from the generated route tree. */
-type AppPath = FilledPath<RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["to"]>;
+type AppPath = FilledPath<Exclude<RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["to"], UnlinkedPath>>;
+/**
+ * Secret-link pages nothing in the app links to: their address is made as text and handed to a customer.
+ * Leaving them out keeps the union of paths within what TypeScript can represent.
+ */
+type UnlinkedPath = "/{-$locale}/results/$token";
 
 /** The path of a registered route, optionally with a `?query` or `#fragment`. Renaming a route breaks every such href at typecheck. */
 export type AppHref = AppPath | `${AppPath}?${string}` | `${AppPath}#${string}`;

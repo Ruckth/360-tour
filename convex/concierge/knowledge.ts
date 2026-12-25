@@ -194,6 +194,8 @@ export const adminListUnknownGroups = adminQuery({
     search: v.optional(v.string())
   },
   handler: async (ctx, args) => {
+    // Guests' own words from chats: closed with the chats for someone whose list opens only today's customers.
+    if (!ctx.operationsAccess.capabilities.chats) return { groups: [], truncated: false };
     const status = args.status ?? 'new';
     const search = args.search?.trim();
     const rows = search

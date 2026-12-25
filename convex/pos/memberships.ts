@@ -1,10 +1,10 @@
 import { ConvexError, v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
-import { staffMutation, staffQuery } from '../auth/model';
+import { deskCustomerQuery, staffMutation, staffQuery } from '../auth/model';
 import { readCommerceSettings } from '../commerce/model';
 import { checkPlanTerms, membershipBenefit, membershipCategory, MEMBERSHIP_CATEGORIES, memberShares, memberSharesMatch } from '../shared/membership';
 import { resortTodayIso } from '../shared/time';
-import { requireCustomerSection } from './private/customerAccess';
+import { openCustomer, reachReader, requireReach } from './private/customerScope';
 import {
   activeMemberships, assertNoCurrentMembership, MEMBERSHIP_SWITCHED_OFF, membershipSaleLines, membershipSellable, membershipsOn,
   membershipMergePending, membershipState, quoteMemberShares, saleStands,
@@ -115,6 +115,8 @@ export const orderMembership = staffQuery({
         : null;
     }
     if (!order && !membershipSellable(settings, ctx.staff)) return null;
+    // Checkout's ?customer= entry names anyone: someone with their own list only a customer they may bill.
+    if (!order) await requireReach(ctx, ctx.staff, payerId, { created: true });
     // A customer-prefilled sale can begin with a membership. Without an order, return only
     // sale eligibility, and leave the member's current plan to Checkout on a readable order.
     const payer = await ctx.db.get(payerId);
@@ -126,8 +128,10 @@ export const orderMembership = staffQuery({
     const selling = membershipSaleLines(lines).length > 0;
     const sellable = (!order || order.status === 'draft') && payer && !payer.mergedInto && !payer.archivedAt &&
       !active.length && !merging && !selling && membershipSellable(settings, ctx.staff);
-    const plans = sellable ? (await ctx.db.query('membershipPlans').withIndex('by_archivedAt', q => q.eq('archivedAt', undefined)).take(PLANS_READ)).map(toView) : [];
-    return { plans, memberships: order ? active.map(viewOf) : [], stale, selling, merging };
+    // A payer someone with their own list doesn't reach: the bill's own price rows stay right, their plan is not told.
+    const open = !order || await reachReader(ctx, ctx.staff).customer(payerId);
+    const plans = sellable && open ? (await ctx.db.query('membershipPlans').withIndex('by_archivedAt', q => q.eq('archivedAt', undefined)).take(PLANS_READ)).map(toView) : [];
+    return { plans, memberships: order && open ? active.map(viewOf) : [], stale, selling, merging };
   },
 });
 
@@ -188,8 +192,9 @@ export const refreshMemberPrices = staffMutation({
  * The profile's Membership card (company-wide staff with Customers): the active membership, if any,
  * and the latest ones with their state. Separate from the earned value tier.
  */
-export const customerMembership = staffQuery({
+export const customerMembership = deskCustomerQuery({
   capability: 'customers',
+  permission: 'money',
   args: { customerId: v.id('customers'), resortDate: v.optional(v.string()) },
   returns: v.object({
     active: v.array(v.object({ ...membershipView.fields, id: v.id('customerMemberships') })),
@@ -197,7 +202,7 @@ export const customerMembership = staffQuery({
     selling: v.boolean(),
   }),
   handler: async (ctx, { customerId }) => {
-    requireCustomerSection(ctx.staff, 'directory');
+    await openCustomer(ctx, ctx.staff, 'money', customerId);
     const today = resortTodayIso();
     const rows = await ctx.db.query('customerMemberships').withIndex('by_customerId_and_endsOn', q => q.eq('customerId', customerId)).order('desc').take(10);
     const history = [];

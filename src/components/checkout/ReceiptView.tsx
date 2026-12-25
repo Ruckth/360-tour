@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Check, Plus, Printer, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -92,7 +93,7 @@ const serverReceiptViewport = () => "pending";
  * one closed History holds every ledger. The printed receipt never changes.
  */
 export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: OrderId; onNewSale: () => void; onOpenOrder: (orderId: OrderId) => void }) {
-  const loaded = useQuery(api.pos.orders.getOrder, { orderId });
+  const loaded = useQuery(api.pos.orders.getOrder, useForReach({ orderId }));
   // The payments cutover leaves staff on this receipt and asks each till to reload once: reading
   // access here acknowledges the reloaded till, as the checkout workspace does (W2A till admission).
   useCommerceAccess();

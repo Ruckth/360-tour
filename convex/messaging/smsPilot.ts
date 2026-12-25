@@ -29,6 +29,7 @@ import { toConversationSmsConsent, type ConversationSmsConsent } from './channel
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory } from '../audit/model';
 import { flags, readEnv, runtimeEnv } from '../lib/env';
+import { withoutErasing } from '../pos/model';
 
 const CONSENT_LIST_LIMIT = 50;
 const THREAD_SYNC_LIMIT = 20;
@@ -272,13 +273,14 @@ export const listConsentedContacts = adminQuery({
   handler: async (ctx, args) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const status = args.status ?? 'opted_in';
-    const rows = status === 'all'
+    const consents = status === 'all'
       ? await ctx.db.query('smsConsents').withIndex('by_updatedAt').order('desc').take(CONSENT_LIST_LIMIT)
       : await ctx.db
           .query('smsConsents')
           .withIndex('by_status_and_updatedAt', (q) => q.eq('status', status))
           .order('desc')
           .take(CONSENT_LIST_LIMIT);
+    const rows = await withoutErasing(ctx, consents, (row) => row.customerId);
 
     const query = args.search?.trim().toLowerCase() ?? '';
     const digitsQuery = query.replace(/\D/g, '');

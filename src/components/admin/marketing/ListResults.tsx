@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import { adminMarketingPath } from "../admin-routes";
+import { useMarketingAccess } from "./MarketingAccess";
 
 // "Bookings · Net · 30 d" on the Links and Campaigns lists, and the Results link to the Dashboard
 // breakdown for one campaign or link (the deep link the Dashboard reads).
@@ -97,7 +98,9 @@ export function ResultsCell({
   align?: "start" | "end";
   className?: string;
 }) {
+  const { sales } = useMarketingAccess().capabilities;
   const figures = figuresFor(results, kind, id);
+  if (!sales) return <span className={cn("text-sm text-muted-foreground", className)} title="Sales figures aren’t open to you"><span aria-hidden>—</span><span className="sr-only">Sales figures aren’t open to you</span></span>;
   if (figures === undefined) return <Skeleton className={cn("h-4 w-20", align === "end" && "ms-auto", className)} />;
   const counted = figures !== null && figures !== "unknown" ? figures : null;
   const empty = counted === null || (counted.bookings === 0 && counted.net === 0);

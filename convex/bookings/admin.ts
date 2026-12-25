@@ -1,7 +1,7 @@
 import { checkoutExpiresAt } from '../shared/siteSettings';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../services/model';
-import { activeOrderFor } from '../pos/model';
+import { activeOrderFor, onlyToday, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
@@ -19,8 +19,10 @@ import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
-import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem } from './private/stays';
+import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { withoutContactFields } from '../shared/customerPermissions';
+import { seenOnArg } from '../shared/customerToday';
 
 function calendarProperty(property: Doc<'properties'>) {
 	return {
@@ -60,7 +62,7 @@ export const listCalendarProperties = adminQuery({
 export const listForAdmin = adminQuery({
 	args: {
 		from: v.string(), to: v.string(), propertyId: v.optional(v.id('properties')),
-		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean())
+		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean()), ...seenOnArg
 	},
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) {
@@ -143,9 +145,10 @@ export const listForAdmin = adminQuery({
 			}
 		}
 
+		const reach = reachReader(ctx, ctx.operationsAccess);
 		return {
 			properties,
-			bookings: bookings.map(toAdminBooking),
+			bookings: await Promise.all(bookings.map(async booking => toAdminBooking(booking, await reach.guestContact(booking)))),
 			blocks,
 			dateBlocks: dateBlocks.map(({ _id, propertyId, start, end, reason }) => ({ _id, propertyId, start, end, reason })),
 			complete: complete && !budget.exhausted
@@ -155,7 +158,7 @@ export const listForAdmin = adminQuery({
 
 /** Full booking detail for the admin sheet, including the private pay-link token while unpaid. */
 export const getForAdmin = adminQuery({
-	args: { bookingId: v.string() },
+	args: { bookingId: v.string(), ...seenOnArg },
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
 		const bookingId = ctx.db.normalizeId('bookings', args.bookingId);
@@ -168,8 +171,9 @@ export const getForAdmin = adminQuery({
 		const payable = booking.status !== 'cancelled' && (booking.paymentStatus === 'pending' || (booking.rangeOffer && booking.rangeFinal && stayMoney(booking).owed > 0));
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
+		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
 		return {
-			...toAdminBooking(booking),
+			...toAdminBooking(booking, contact),
 			...(reviewableRange ? { reviewableRange, rangedReviewComplete: Boolean(booking.rangeReview) } : {}),
 			redemption: redemption ? { state: redemption.state, overLimit: redemption.overLimit ?? false } : null,
 			/** Release 3a: which marketing link brought the booking (frozen at creation); null when none. */
@@ -188,8 +192,8 @@ export const getForAdmin = adminQuery({
 			refundedAt: booking.refundedAt,
 			hasStripePayment: Boolean(booking.stripePaymentIntentId),
 			checkoutLive: checkoutExpiresAt(booking) > Date.now(),
-			adminNotes: booking.adminNotes,
-			accessToken: payable ? booking.accessToken : undefined,
+			adminNotes: contact ? booking.adminNotes : undefined,
+			accessToken: payable && contact ? booking.accessToken : undefined,
 			money: stayMoney(booking),
 			createdBy: booking.createdBy,
 			cancelledAt: booking.cancelledAt,
@@ -219,9 +223,10 @@ export const getForAdmin = adminQuery({
  * Guest search by name, phone, email or confirmation code. Exact phone (digits), email and code
  * matches come from indexes, so old bookings are found too; names also use a word-prefix search
  * index. Substring matches (part of a name, phone or email) cover only the newest bookings.
+ * Someone with their own list finds a guest by phone or email only where they may see them.
  */
 export const searchBookings = adminQuery({
-	args: { query: v.string() },
+	args: { query: v.string(), ...seenOnArg },
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return [];
 		const raw = args.query.trim();
@@ -251,13 +256,20 @@ export const searchBookings = adminQuery({
 		const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
 		for (const b of [...byPhone, ...byEmail, ...byCode].sort(newestFirst)) merged.set(b._id, b);
 		for (const b of [...byName, ...substring].sort(newestFirst)) merged.set(b._id, b);
-		return [...merged.values()].slice(0, 20).map(toAdminBooking);
+		const named = new Set([...byCode, ...byName].map(b => b._id));
+		const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
+		for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
+			if (results.length === 20) break;
+			const contact = await reach.guestContact(b);
+			if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
+		}
+		return results;
 	}
 });
 
 /** Search a bounded date-indexed range for stays that can receive a Spa appointment. */
 export const searchAttachableStays = adminQuery({
-	args: { query: v.string(), date: v.string() },
+	args: { query: v.string(), date: v.string(), ...seenOnArg },
 	handler: async (ctx, { query, date }) => {
 		const text = query.trim().toLowerCase();
 		if (text.length < 2 || text.length > 100 || !(await canAccessResortDesk(ctx, 'bookings'))) {
@@ -278,6 +290,7 @@ export const searchAttachableStays = adminQuery({
 			.withIndex('by_confirmationCode', (q) => q.eq('confirmationCode', text.toUpperCase()))
 			.take(5)).filter((booking) => !stayAttachProblem(booking, date));
 		if (exact.length) return { stays: await Promise.all(exact.map(project)), limited: false };
+		const reach = reachReader(ctx, ctx.operationsAccess);
 		const matches: Doc<'bookings'>[] = [];
 		let scanned = 0;
 		let limited = false;
@@ -288,16 +301,16 @@ export const searchAttachableStays = adminQuery({
 			}
 			if (stayAttachProblem(booking, date)) continue;
 			if (!booking.guestName.toLowerCase().includes(text) &&
-				!booking.guestEmail?.toLowerCase().includes(text) &&
 				!booking.confirmationCode?.toLowerCase().includes(text) &&
-				!(digits.length >= 3 && booking.guestPhone.replace(/\D/g, '').includes(digits))) continue;
+				!((booking.guestEmail?.toLowerCase().includes(text) || digits.length >= 3 && booking.guestPhone.replace(/\D/g, '').includes(digits)) &&
+					await reach.guestContact(booking))) continue;
 			if (matches.length === 20) {
 				limited = true;
 				break;
 			}
 			matches.push(booking);
 		}
-		const stays = await Promise.all(matches.map(project));
+		const stays = await Promise.all((await withoutErasing(ctx, matches, row => row.customerId)).map(project));
 		return { stays, limited };
 	}
 });
@@ -320,6 +333,8 @@ export const findGuests = adminQuery({
 		const digitForms = [...new Set([digits, parsed?.nationalNumber, national?.replace(/\D/g, '')])]
 			.filter((value): value is string => Boolean(value && value.length >= 4));
 		if (digits.length < 4 && email.length < 3) return [];
+		// Earlier guests are everyone: with their own list a person needs `openAll` to look among them.
+		if (onlyToday(ctx.operationsAccess)) return [];
 
 		const [exactPhone, exactDigits, exactEmail, recent] = await Promise.all([
 			// Raw national forms also find old contacts without guestPhoneDigits.
@@ -336,7 +351,7 @@ export const findGuests = adminQuery({
 		]);
 		const seen = new Set<string>();
 		const guests = new Map<string, GuestSuggestion>();
-		for (const booking of [...exactPhone, ...exactDigits, ...exactEmail, ...recent]) {
+		for (const booking of await staysWithoutErasing(ctx, [...exactPhone, ...exactDigits, ...exactEmail, ...recent])) {
 			if (seen.has(booking._id)) continue;
 			seen.add(booking._id);
 			const bookingDigits = booking.guestPhone.replace(/\D/g, '');
@@ -403,7 +418,7 @@ export const quoteBookingEdit = adminQuery({
  * entered by hand in admin or created more than `olderThanDays` ago. Newest first.
  */
 export const listCleanupCandidates = adminQuery({
-	args: { olderThanDays: v.number(), refreshToken: v.optional(v.string()) },
+	args: { olderThanDays: v.number(), refreshToken: v.optional(v.string()), ...seenOnArg },
 	handler: async (ctx, args) => {
 		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) refuse('refused', 'Enter a number of days.');
 		const now = Date.now();
@@ -415,10 +430,11 @@ export const listCleanupCandidates = adminQuery({
 				.order('desc')
 				.take(CLEANUP_SCAN_LIMIT);
 		const rows = [...(await byStatus('pending')), ...(await byStatus('cancelled'))];
-		return rows
+		const reach = reachReader(ctx, ctx.operationsAccess);
+		return await Promise.all(rows
 			.filter((b) => deleteBlocker(b, now) === null && (b.source === 'admin' || b.createdAt <= cutoff))
 			.sort((a, b) => b.createdAt - a.createdAt)
-			.map(toAdminBooking);
+			.map(async b => toAdminBooking(b, await reach.guestContact(b))));
 	}
 });
 
@@ -436,15 +452,17 @@ export const bookingFinancials = adminQuery({
  * history shipped; a deleted booking's history stays readable by id.
  */
 export const bookingHistory = adminQuery({
-	args: { bookingId: v.id('bookings'), paginationOpts: paginationOptsValidator },
+	args: { bookingId: v.id('bookings'), paginationOpts: paginationOptsValidator, ...seenOnArg },
 	handler: async (ctx, args) => {
 		const { numItems } = args.paginationOpts;
 		if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) refuse('refused', 'Page size must be 1–50');
-		return await ctx.db
+		const page = await ctx.db
 			.query('recordChanges')
 			.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', args.bookingId))
 			.order('desc')
 			.paginate(args.paginationOpts);
+		if (await reachesContact(ctx, ctx.operationsAccess, 'bookings', args.bookingId)) return page;
+		return { ...page, page: page.page.map(row => ({ ...row, before: withoutContactFields(row.before), after: withoutContactFields(row.after) })) };
 	}
 });
 

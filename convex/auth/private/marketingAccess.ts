@@ -2,15 +2,14 @@ import type { UserIdentity } from 'convex/server';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { MARKETING_INVITATION_TTL_MS } from '../../shared/marketingPolicy';
-import { marketingCapabilities, type MarketingPermission } from '../../shared/marketingAccess';
-import { boundStaffGrant } from './staffAccess';
+import { marketingCapabilities, marketingLimits, type MarketingPermission, type MarketingRole } from '../../shared/marketingAccess';
+import { boundStaffGrant, type StaffActor } from './staffAccess';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
 
 export async function marketingAccess(ctx: QueryCtx | MutationCtx) {
   const identity = await ctx.auth.getUserIdentity();
-  const isOwner = (await boundStaffGrant(ctx, identity))?.role === 'owner';
-  return marketingAccessForIdentity(ctx, identity, isOwner);
+  return marketingAccessForIdentity(ctx, identity, await boundStaffGrant(ctx, identity));
 }
 
 export async function requireMarketingPermission(ctx: QueryCtx | MutationCtx, permission: MarketingPermission) {
@@ -25,11 +24,17 @@ export async function requireMarketingPermission(ctx: QueryCtx | MutationCtx, pe
  * since its dry run may run in the AI's turn, which has no signed-in identity. The same roles as
  * marketingAccessForIdentity: an owner is admin, anyone else has their bound Marketing grant's role.
  */
-export async function marketingAccessForStaff(ctx: Pick<QueryCtx, 'db'>, staff: { email: string; tokenIdentifier: string; role: string | null }) {
+export async function marketingAccessForStaff(ctx: Pick<QueryCtx, 'db'>, staff: Pick<StaffActor, 'email' | 'tokenIdentifier' | 'role' | 'customerAccess'>) {
   if (staff.role === 'owner') return { email: staff.email, role: 'admin' as const, capabilities: marketingCapabilities('admin') };
   const grant = await ctx.db.query('marketingGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', staff.tokenIdentifier)).unique();
   const role = grant?.role ?? null;
-  return { email: staff.email, role, capabilities: marketingCapabilities(role) };
+  return withinLimits({ email: staff.email, role }, staff);
+}
+
+/** The capabilities of a Marketing role, less what the person's own staff list closes. */
+function withinLimits<T extends { role: MarketingRole | null }>(access: T, staff: Parameters<typeof marketingLimits>[0]) {
+  const limits = marketingLimits(staff);
+  return { ...access, capabilities: marketingCapabilities(access.role, limits), ...(limits.personal ? {} : { personal: false as const }) };
 }
 
 /** An email can label both an owner record and a grant already bound to another account. */
@@ -46,12 +51,12 @@ export function marketingInvitationExpired(grant: Doc<"marketingGrants">, now = 
   return expiresAt !== null && expiresAt <= now;
 }
 
-export async function marketingAccessForIdentity(ctx: QueryCtx | MutationCtx, identity: UserIdentity | null, isOwner: boolean) {
+export async function marketingAccessForIdentity(ctx: QueryCtx | MutationCtx, identity: UserIdentity | null, staff: Pick<Doc<'staffGrants'>, 'role' | 'customerAccess'> | null) {
   const email = identity?.email?.trim().toLowerCase() ?? null;
   // Same policy as staff access: an email without explicit verification grants no marketing authority.
   if (identity?.emailVerified !== true)
     return { email, role: null, capabilities: marketingCapabilities(null), pendingInvitation: null };
-  if (isOwner)
+  if (staff?.role === 'owner')
     return {
       email: identity.email!,
       role: "admin" as const,
@@ -76,9 +81,7 @@ export async function marketingAccessForIdentity(ctx: QueryCtx | MutationCtx, id
   const expiresAt = invite && marketingInvitationExpiry(invite);
   const role = grant?.role ?? null;
   return {
-    email,
-    role,
-    capabilities: marketingCapabilities(role),
+    ...withinLimits({ email, role }, staff),
     pendingInvitation:
       invite && expiresAt !== null && expiresAt > Date.now()
         ? { role: invite.role, expiresAt } : null,

@@ -1208,7 +1208,23 @@
       "deleteReceived": "Recibimos tu solicitud de eliminación el {date}. El resort responderá antes del {respondBy}.",
       "deleteHandled": "Tu solicitud de eliminación anterior se atendió el {date}.",
       "deleteFailed": "No pudimos enviar tu solicitud. Inténtalo de nuevo.",
-      "questions": "¿Otras preguntas sobre tus datos? Escribe a"
+      "questions": "¿Otras preguntas sobre tus datos? Escribe a",
+      "heldIntro": "El resort también guarda estos registros de sus visitas. Pida una copia al resort.",
+      "held": {
+        "visits": "Visitas",
+        "forms": "Formularios que rellenó",
+        "bodyMaps": "Mapas corporales",
+        "notes": "Notas que nuestro equipo guarda para su cuidado",
+        "files": "Fotos y documentos",
+        "consents": "Consentimientos de datos de salud",
+        "results": "Resultados de salud",
+        "reviews": "Revisiones médicas",
+        "goals": "Objetivos de salud",
+        "links": "Enlaces a sus resultados",
+        "openings": "Veces que el personal abrió sus datos de salud o fotos",
+        "companies": "Datos de empresa para facturas",
+        "taxPapers": "Facturas y documentos fiscales"
+      }
     }
   },
   "GoogleReviews": {
@@ -1578,7 +1594,18 @@
     "lineDepositApplied": "{amount} aplicado del pago anticipado",
     "lineDepositSurplus": "{amount} de excedente en el recibo del depósito original",
     "advanceApplied": "Pago anticipado aplicado",
-    "replacementVoucher": "Devuelto en un vale regalo de sustitución"
+    "replacementVoucher": "Devuelto en un vale regalo de sustitución",
+    "paperKind": "{kind, select, receipt {Recibo} refund {Recibo de reembolso} invoice {Factura pendiente} taxInvoice {Recibo / Factura fiscal} other {Nota de crédito}}",
+    "paperToPay": "Por pagar: {amount}",
+    "paperDue": "Antes del {date} inclusive",
+    "paperGivenBack": "Devuelto: {amount}",
+    "paperCancelled": "Anulado",
+    "paperReplaced": "Sustituido por un documento más reciente",
+    "paperClosed": "Cerrada: la cuenta cambió",
+    "paperAsk": "Si necesitas el correcto, pídelo en recepción.",
+    "paperShow": "Ver los detalles",
+    "paperHidden": "El contenido queda oculto hasta que toques.",
+    "paperKeep": "Este enlace funciona durante un año. Guarda un PDF para conservar el documento más tiempo."
   },
   "Invite": {
     "title": "Invitar a amigos",

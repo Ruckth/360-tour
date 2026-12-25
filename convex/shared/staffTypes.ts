@@ -1,4 +1,5 @@
 import { v, type Infer } from 'convex/values';
+import { closesDesk, customerPermissionsFor, type CustomerPermission } from './customerPermissions';
 import { correctedTender, storedRefundMethod } from './financeValidators';
 
 /** Public contract shared by schema, Team and checkout. No server imports. */
@@ -29,25 +30,84 @@ export const DEFAULT_CASHIER_RULES: CashierRules = {
   revision: 0, discountLimitPercent: 1000,
   voidPaidSale: 'manager', customPrice: 'manager', paymentFix: 'manager', refund: 'manager', sessionWaive: 'manager', benefitEdit: 'manager',
 };
+/** The three rules the `refund` switch of a person's own list stands for. Every other rule stays the owner's. */
+export const REFUND_RULES = ['refund', 'paymentFix', 'voidPaidSale'] as const satisfies readonly CashierAction[];
 export type StaffRole = 'owner' | 'manager' | 'cashier' | null;
 
-/** What a desk role opens. Pure, so Team can show what a role change takes away before saving. */
-export function staffCapabilities(role: StaffRole) {
-  const operations = role === 'owner' || role === 'manager';
+/**
+ * The rules as they count for one cashier. Without their own list: the owner's rules. With one, its
+ * `refund` switch decides the three refund rules; while the visit page is off it can only restrict.
+ */
+export function cashierRulesFor(rules: CashierRules, role: StaffRole, customerAccess: readonly CustomerPermission[] | undefined, visitOn: boolean): CashierRules {
+  if (role !== 'cashier' || !customerAccess) return rules;
+  const refund = customerPermissionsFor(role, customerAccess).includes('refund');
+  return { ...rules, ...Object.fromEntries(REFUND_RULES.map(rule => [rule, refund && (visitOn || rules[rule] === 'cashier') ? 'cashier' : 'manager'])) };
+}
+
+export type StaffCapabilities = {
+  checkout: boolean; approve: boolean; operations: boolean; manageTeam: boolean; settings: boolean; bookings: boolean;
+  guestRegistration: boolean; services: boolean; customers: boolean; orders: boolean; chats: boolean; properties: boolean;
+  roster: boolean; reports: boolean;
+  /** Only the customer visit page: set (true) only for someone whose customerAccess list has no `money`. */
+  customerVisit?: boolean;
+};
+
+/**
+ * What a desk role opens. Pure, so Team can show what a role change takes away before saving.
+ * `customerAccess` is the person's list (shared/customerPermissions). Without one, or with `money` in it,
+ * the answer is the role's own. A list without `money` closes every desk area, the till first, and
+ * leaves `customerVisit`.
+ */
+export function staffCapabilities(role: StaffRole, customerAccess?: readonly CustomerPermission[]): StaffCapabilities {
+  const visitOnly = closesDesk(role, customerAccess);
+  const operations = !visitOnly && (role === 'owner' || role === 'manager');
+  // Chats, leads and text messages are about anybody, whoever visits today: they take `openAll`.
+  const anyCustomer = !customerAccess || customerPermissionsFor(role, customerAccess).includes('openAll');
   return {
-    checkout: role !== null, approve: operations, operations,
+    checkout: !visitOnly && role !== null, approve: operations, operations,
     manageTeam: role === 'owner', settings: role === 'owner',
     bookings: operations, guestRegistration: operations, services: operations, customers: operations, orders: operations,
-    chats: operations, properties: operations, roster: operations, reports: operations,
+    chats: operations && anyCustomer, properties: operations, roster: operations, reports: operations,
     // Marketing is resolved separately, through the existing marketing grants.
+    ...(visitOnly ? { customerVisit: true } : {}),
   };
+}
+
+/** What a person can do that a list of their own changes, in the owner's words. `list` undefined = today's rules. */
+function whatOpens(role: Exclude<StaffRole, 'owner' | null>, rules: CashierRules, list: readonly CustomerPermission[] | undefined, more: { registersGuests: boolean }): Record<string, boolean> {
+  const can = staffCapabilities(role, list), own = list && customerPermissionsFor(role, list);
+  const direct = cashierRulesFor(rules, role, list, true), till = (rule: CashierAction) => can.checkout && (can.approve || direct[rule] === 'cashier');
+  const has = (key: CustomerPermission) => own?.includes(key) ?? false;
+  return {
+    'The page of any customer': has('openAll'),
+    'The page of customers with a visit today': has('openAll') || (own?.length ?? 0) > 0,
+    'Checkout, orders and receipts': can.checkout,
+    'Bills for any customer, also without a visit today': can.checkout && (!own || has('openAll')),
+    'Phone and email of the customers they open': has('book') || can.checkout && !own && role === 'manager',
+    'Refunds without asking a manager': till('refund'),
+    'Fixing a payment without asking a manager': till('paymentFix'),
+    'Cancelling a paid receipt without asking a manager': till('voidPaidSale'),
+    'Bookings, services, team hours and reports': can.operations,
+    'Adding bookings and checking guests in': can.operations && (!own || has('book')),
+    'Chats, leads and text messages': can.chats,
+    'Guest registration for their villas': more.registersGuests && (own ? has('ids') : role === 'manager'),
+    'Care notes and treatments': has('care') || has('treat'),
+    'Health results and photos': has('healthSee') || has('photoSee'),
+  };
+}
+
+/** What one person gains and loses when their list changes, for the owner to read before it is saved. */
+export function accessChanges(role: Exclude<StaffRole, 'owner' | null>, rules: CashierRules, from: readonly CustomerPermission[] | undefined, to: readonly CustomerPermission[] | undefined, more: { registersGuests: boolean }) {
+  const before = whatOpens(role, rules, from, more), after = whatOpens(role, rules, to, more);
+  const only = (yes: Record<string, boolean>, no: Record<string, boolean>) => Object.keys(yes).filter(key => yes[key] && !no[key]);
+  return { gains: only(after, before), loses: only(before, after) };
 }
 
 /** Capabilities `from` has that `to` lacks: non-empty means the change reduces access. */
 export function lostStaffCapabilities(from: StaffRole, to: StaffRole) {
   const before = staffCapabilities(from);
   const after = staffCapabilities(to);
-  return (Object.keys(before) as (keyof typeof before)[]).filter((key) => before[key] && !after[key]);
+  return (Object.keys(before) as (keyof StaffCapabilities)[]).filter((key) => before[key] && !after[key]);
 }
 
 export const STAFF_INVITATION_TTL_MS = 14 * 86_400_000;

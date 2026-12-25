@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { activeSourceLink, orderLineLinks } from '../../pos/model';
-import { isSettledOrder, markOrderValueStale } from '../../pos/model';
+import { isSettledOrder, keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
 import { assertMoney } from '../../shared/money';
@@ -180,6 +180,7 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	});
 	// A refund of stay money taken on a receipt comes off that receipt's payer (writeBooking queued the guest).
 	if (orderId) await markOrderValueStale(ctx, await ctx.db.get(orderId));
+	await keepStayRefund(ctx, refundId);
 	return { booking: updated, refundId };
 }
 

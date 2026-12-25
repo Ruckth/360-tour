@@ -23,9 +23,24 @@ void paymentsMode;
 const COMPANY_WIDE = 'Customers is open to company-wide staff only until customers have branches.';
 const NOT_THEIRS = 'This row isn\'t on this customer any more';
 
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+/**
+ * The visit page's Money tab reads through its own endpoints (`pos/customerMoney`). Every read this suite
+ * makes of today's ones is made of those too, and the two have to answer the same to the satang.
+ */
+const TO_PAY = ['items', 'otherBills', 'totals', 'mayBeMore', 'adjustCredit'];
+const same = async <T>(today: Promise<T>, money: Promise<T>): Promise<T> => {
+	const [a, b] = await Promise.all([today, money]);
+	// The visit page also says what each row is about; the rows and figures are the profile's.
+	const shared = { ...b as T & { about?: unknown } };
+	delete shared.about;
+	expect(shared).toEqual(a);
+	return a;
+};
 
 async function setup(options: { transactionLimits?: boolean } = {}) {
+	vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
 	const t = convexTest({ schema, modules, ...options });
 	const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });
 	const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager' });
@@ -99,7 +114,7 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 	};
 	type Page = { rows: TransactionRow[]; next: string | null; partial: boolean };
 	const transactions = (customerId: Id<'customers'>, cursor: string | null = null, kind: 'stays' | 'spa' | 'bills' | 'credit' | 'unpaid' | null = null, today = resortDay(0)): Promise<Page> =>
-		owner.query(api.pos.customerHistory.customerTransactions, { customerId, cursor, kind, today });
+		same(owner.query(api.pos.customerHistory.customerTransactions, { customerId, cursor, kind, today }), owner.query(api.pos.customerMoney.transactions, { customerId, cursor, kind, today }));
 	/** Every page, in order, and whether any was partial. */
 	const allRows = async (customerId: Id<'customers'>, kind: Parameters<typeof transactions>[2] = null, today = resortDay(0)) => {
 		const rows: TransactionRow[] = [];
@@ -116,8 +131,14 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 		return { rows, partial, pages };
 	};
 	const payments = (customerId: Id<'customers'>, kind: 'stay' | 'visit' | 'receipt' | 'bill', id: string) =>
-		owner.query(api.pos.customerHistory.customerTransactionPayments, { customerId, kind, id });
-	return { t, owner, manager, branchId, ...ids, customer, stay, receipt, line, tender, bill, stayPayment, visit, visitPayment, grant, voucher, transactions, allRows, payments };
+		same(owner.query(api.pos.customerHistory.customerTransactionPayments, { customerId, kind, id }), owner.query(api.pos.customerMoney.payments, { customerId, kind, id }));
+	// The tab's answer is Unpaid's own, with its "To pay" rows beside it (customers.toPay.test.ts).
+	const unpaidOf = (customerId: Id<'customers'>, today = resortDay(0)) =>
+		same(owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today }),
+			owner.query(api.pos.customerMoney.unpaid, { customerId, today }).then(answer => Object.fromEntries(Object.entries(answer).filter(([key]) => !TO_PAY.includes(key))) as Pick<typeof answer, 'total' | 'bills'>));
+	const balancesOf = (customerId: Id<'customers'>, today = resortDay(0)) =>
+		same(owner.query(api.pos.customerHistory.customerBalances, { customerId, today }), owner.query(api.pos.customerMoney.balances, { customerId, today }));
+	return { t, owner, manager, branchId, ...ids, customer, stay, receipt, line, tender, bill, stayPayment, visit, visitPayment, grant, voucher, transactions, allRows, payments, unpaidOf, balancesOf };
 }
 
 const moneyOf = (row: TransactionRow) => 'paid' in row ? row : null;
@@ -163,6 +184,7 @@ describe('transactions', () => {
 		const activity = await s.owner.query(api.pos.customerHistory.customerTimeline, { customerId: mia, cursor: null, only: 'activity' });
 		expect(new Set(activity.events.map(event => event.kind))).toEqual(new Set(['profile', 'chat']));
 		// Each filter shows its own rows.
+		expect((await s.balancesOf(mia)).items).toHaveLength(1);
 		const kinds = async (kind: Parameters<typeof s.transactions>[2]) => (await s.allRows(mia, kind)).rows.map(row => row.kind);
 		expect(await kinds('stays')).toEqual(['stay', 'stay']);
 		expect(await kinds('spa')).toEqual(['visit', 'visit']);
@@ -238,7 +260,7 @@ describe('transactions', () => {
 		await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
 		const spend = (await s.t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique()))!.spend;
 		expect(spend).toBe(1000000 + 20000);
-		const unpaid = await s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId: mia, today: resortDay(0) });
+		const unpaid = await s.unpaidOf(mia);
 		expect(unpaid.total).toBe((bill as { amount: number }).amount);
 	});
 
@@ -379,8 +401,11 @@ describe('transactions', () => {
 			for (let i = 75; i < 150; i++) await alias(first, i);
 			return orderId;
 		});
-		const page = await s.transactions(root);
+		const args = { customerId: root, cursor: null, kind: null, today: resortDay(0) };
+		const page = await s.owner.query(api.pos.customerHistory.customerTransactions, args);
 		expect(page.partial).toBe(true);
+		// The visit page doesn't open a customer whose profiles can't all be found, on this tab or any other.
+		await expect(s.owner.query(api.pos.customerMoney.transactions, args)).rejects.toThrow('too many merged profiles');
 		// Discovery spent the budget, so the receipt is listed with its money unread and never counted.
 		expect(page.rows.find(row => row.key === receiptId)).toMatchObject({ kind: 'receipt', amount: 100000, paid: null, inSpend: false, status: 'unread' });
 	});
@@ -722,7 +747,7 @@ describe('adds up', () => {
 			await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
 			const metrics = (await s.t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique()))!;
 			const { rows, partial } = await s.allRows(mia, null, today);
-			const unpaid = await s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId: mia, today });
+			const unpaid = await s.unpaidOf(mia, today);
 			const context = `history ${run}`;
 			expect(partial, context).toBe(false);
 			expect(metrics.partial, context).toBe(false);

@@ -3,6 +3,14 @@ import path from "node:path";
 import { createServer, defineConfig } from "vite";
 import { bookingUIPort } from '../../scripts/worktree-ports.mjs';
 
+// Return items (W2B·L3), Stock and the customer visit page seed their own databases.
+const HARNESSES: Record<string, string> = {
+  checkout: "/tests/support/checkout-backend.ts",
+  returns: "/tests/support/returns-desk-harness.ts",
+  stock: "/tests/support/stock-backend.ts",
+  visit: "/tests/support/visit-backend.ts",
+};
+
 export default defineConfig({
   plugins: [{
     // Pages read the fixture store; the test database behind /__checkout-fixture (SSR) keeps the real client.
@@ -21,6 +29,8 @@ export default defineConfig({
         server: { middlewareMode: true, watch: null, hmr: false },
       });
       preview.httpServer.once("close", () => { void backend.close(); });
+      // The first database of each kind loads its Convex code, for longer than a page waits. Do that before any test runs.
+      for (const harness of Object.values(HARNESSES)) await (await backend.ssrLoadModule(harness)).createFixtureBackend();
       preview.middlewares.use((req, res, next) => {
         if (req.url === "/__checkout-fixture") backend.middlewares(req, res, next);
         else next();
@@ -35,9 +45,7 @@ export default defineConfig({
           const input = JSON.parse(raw);
           let value: unknown;
           if (input.kind === 'create') {
-            // Return items (W2B·L3) and Stock seed their own databases.
-            const harness = { returns: '/tests/support/returns-desk-harness.ts', stock: '/tests/support/stock-backend.ts' }[String(input.harness)];
-            const fixtureModule = await server.ssrLoadModule(harness ?? '/tests/support/checkout-backend.ts');
+            const fixtureModule = await server.ssrLoadModule(HARNESSES[String(input.harness)] ?? HARNESSES.checkout);
             const backend = await fixtureModule.createFixtureBackend(input.options);
             value = crypto.randomUUID(); sessions.set(String(value), backend);
           } else {
@@ -64,6 +72,13 @@ export default defineConfig({
     },
   },
   define: { "process.env": "{}" },
+  // The customer visit fixture's switches: convex code in the test server reads them per database (tests/support/visit-backend.ts).
+  environments: {
+    ssr: {
+      define: Object.fromEntries(["CUSTOMER_VISIT_ENABLED", "HEALTH_RECORDS_ENABLED", "TAX_DOCUMENTS_ENABLED", "GUEST_RECEIPT_LINKS_ENABLED", "CUSTOMER_ERASE_ENABLED"]
+        .map((name) => [`process.env.${name}`, `globalThis.__${name}`])),
+    },
+  },
   optimizeDeps: {
     entries: ["tests/browser/*.html"],
     // Calendar and checkout dependencies must be ready before parallel fixture pages load.

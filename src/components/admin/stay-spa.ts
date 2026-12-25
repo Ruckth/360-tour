@@ -1,6 +1,4 @@
-import { roundMoney } from "convex/shared/money";
-
-
+import { unpaidStaySpa } from "convex/shared/stayMoney";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -20,18 +18,12 @@ export type StaySpa = {
   complete: boolean;
 };
 
-/** Booked or done, not yet paid: what checkout can still charge (as pos.appointmentAttachable). */
-function spaChargeable(appointment: Pick<Appointment, "status" | "paymentStatus">) {
-  return appointment.paymentStatus === "unpaid" && appointment.status !== "cancelled" && appointment.status !== "no_show";
-}
-
 /** undefined while loading, or with no stay. */
 export function useStaySpa(stay: StayRef | null | undefined): StaySpa | undefined {
   const result = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay._id } : "skip");
   if (!stay || !result) return undefined;
-  const appointments = result.appointments.filter((a) => spaChargeable(a) && a.currency === stay.currency);
-  const total = roundMoney(appointments.reduce((sum, a) => sum + a.price, 0));
-  return { appointments, total, complete: result.complete };
+  const { unpaid, total } = unpaidStaySpa(result.appointments, stay.currency);
+  return { appointments: unpaid, total, complete: result.complete };
 }
 
 /**
@@ -42,13 +34,16 @@ export function useStayCheckout() {
   const openStayCheckout = useMutation(api.pos.commands.openStayCheckout.openStayCheckout);
   const router = useRouter();
   return useCallback(
-    async (bookingId: Id<"bookings">): Promise<string[]> => {
+    async (bookingId: Id<"bookings">, beforeCheckout?: (orderId: Id<"orders">) => void, customerId?: Id<"customers">): Promise<string[]> => {
       // Once staff have moved to another page, a late order doesn't pull them to checkout.
       const from = router.latestLocation().pathname;
-      const { orderId, skipped } = await openStayCheckout({ bookingId });
+      const { orderId, skipped } = await openStayCheckout({ bookingId, ...(customerId ? { customerId } : {}) });
       // Paid/cancelled appointments and rows already on this order need no action from staff.
       const problems = skipped.filter(({ reason }) => !/already on this order|nothing left to pay/i.test(reason)).map(({ reason }) => reason);
-      if (problems.length === 0) router.push(orderPath(orderId), { onlyWhileOn: from });
+      if (problems.length === 0) {
+        beforeCheckout?.(orderId);
+        router.push(orderPath(orderId), { onlyWhileOn: from });
+      }
       return problems;
     },
     [openStayCheckout, router],

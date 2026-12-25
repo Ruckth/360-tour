@@ -49,9 +49,8 @@ import { PostWarning } from "./PostWarning";
 import { SHORTAGE_REASONS, SHORTAGES, receiptFields, useShortageReasonText, useTransferReceipt, type MissingCause, type TransferDetail } from "./use-transfer-receipt";
 import { useOpeningGuard } from "./use-opening-guard";
 import { useStockUndo } from "./use-stock-undo";
-import { StockVariantPickerDialog } from "./StockVariantPicker";
 import { useMayReadStock } from "./use-may-read-stock";
-import { CreateTransferSheet, MovementInspectSheet, nearby } from "./lazy-sheets";
+import { CreateTransferSheet, ItemFilterPicker, MovementInspectSheet, nearby } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
@@ -374,7 +373,7 @@ export function StockExpansionView() {
                     : "Select an item to see its lots and expiry"}
               </p>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setLotPickerOpen(true)}>
+            <Button type="button" variant="outline" size="sm" {...nearby(ItemFilterPicker)} onClick={() => setLotPickerOpen(true)}>
               <Layers aria-hidden className="hidden size-4 sm:block" />
               {selectedLotVariant ? "Change item" : "Select item"}
             </Button>
@@ -428,15 +427,14 @@ export function StockExpansionView() {
         </div>
       )}
 
-      <StockVariantPickerDialog
-        open={lotPickerOpen}
-        onOpenChange={setLotPickerOpen}
+      {lotPickerOpen ? <ItemFilterPicker
         branchId={branch.id}
         title="Select item for lot & hold balances"
         onSelect={(item) => {
           openLots(item.variantId);
         }}
-      />
+        onClose={() => setLotPickerOpen(false)}
+      /> : null}
 
       {createOriginId === branch.id && !(startItem && startLoading) ? (
         <CreateTransferSheet

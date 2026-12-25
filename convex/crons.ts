@@ -53,4 +53,13 @@ crons.cron('staff pay metrics', '5 17 * * *', internal.services.pay.metricSnapsh
 crons.cron('staff pay levels', '20 17 * * *', internal.services.pay.levels.evaluate, { cursor: null });
 // 00:25 resort time. Repair missed commission events from the previous 48 hours.
 crons.cron('staff pay reconcile', '25 17 * * *', internal.services.pay.commission.sweep, { phase: 'orders', cursor: null, since: 0 });
+// 01:20 Asia/Bangkok. Papers: makes receipt copies and credit notes that are missing, and notes the ones it can't make.
+crons.cron('check papers', '20 18 * * *', internal.pos.paperJobs.check, {});
+// Customer visit page. Each idles on empty tables. 01:30, 01:40 and 01:50 Asia/Bangkok.
+crons.cron('empty the customer files bin', '30 18 * * *', internal.visits.fileCleanup.purgeBin, {});
+crons.cron('clean unfinished customer uploads', '40 18 * * *', internal.visits.fileCleanup.purgeUploads, {});
+crons.cron('purge expired result links', '50 18 * * *', internal.visits.linkCleanup.purgeExpired, {});
+crons.interval('resume stopped customer erasures', { minutes: 10 }, internal.visits.erasureJob.resumeStale, {});
+// 02:20 Asia/Bangkok.
+crons.cron('forget hashes of changed records', '20 19 * * *', internal.visits.erasureJob.forgetMarks, { cursor: null });
 export default crons;

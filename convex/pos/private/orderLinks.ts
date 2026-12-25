@@ -87,6 +87,20 @@ export async function openOrderCharging(ctx: ReadCtx, source: OrderSource, excep
 	return null;
 }
 
+/** More late and no-show fee rows than this for one appointment are not all looked at. */
+const MAX_FEE_ROWS = 100;
+
+/** Every open order with a late or no-show fee for this appointment: a fee names it apart from the rows charging it. */
+export async function openFeeOrders(ctx: ReadCtx, appointmentId: Id<'appointments'>) {
+	const rows = await ctx.db.query('orderLines').withIndex('by_feeAppointmentId', (q) => q.eq('feeAppointmentId', appointmentId)).take(MAX_FEE_ROWS + 1);
+	const orders: Doc<'orders'>[] = [];
+	for (const id of new Set(rows.map((row) => row.orderId))) {
+		const order = await ctx.db.get(id);
+		if (order && isOpenOrder(order)) orders.push(order);
+	}
+	return { orders, complete: rows.length <= MAX_FEE_ROWS };
+}
+
 /** The open order linked to this booking or standalone appointment, if any. */
 export async function linkedOpenOrder(ctx: ReadCtx, source: OrderSource) {
 	return await linkedWithStatus(ctx, source, 'draft').first();

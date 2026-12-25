@@ -540,6 +540,25 @@ describe("editing the stay price", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("says when the guest's contact isn't shown, and saves the stay without sending an empty one as a change", async () => {
+    const hidden = { ...booking, guestPhone: "", guestEmail: undefined, contactHidden: true, notifyByDefault: true } as BookingDetail;
+    queries.getForAdmin.mockReturnValue(hidden);
+    await render(createElement(BookingSheet, { bookingId: hidden._id, properties: [], onClose: vi.fn() }));
+    expect(document.body.textContent).toContain("You can’t see this guest’s phone, email or notes.");
+    expect(document.querySelector('a[href^="tel:"], a[href^="mailto:"], textarea')).toBeNull();
+    await render(createElement(EditBookingDialog, { booking: hidden, properties: [villa], onClose: vi.fn() }));
+    expect(document.body.textContent).toContain("You can’t see this guest’s phone, email or notes. Saving keeps them.");
+    expect([...document.querySelectorAll('input[type="tel"], input[type="email"]')]).toEqual([]);
+    await click(document.getElementById("eb-custom"));
+    await type("eb-custom-total", "15000");
+    await type("eb-custom-reason", "Agreed at the desk");
+    expect(document.body.textContent).toContain("Sent only if an email is on file. You can’t see it.");
+    await click(button("Save changes"));
+    const saved = mutations.editBooking.mock.lastCall![0];
+    expect(saved).toMatchObject({ bookingId: "b1", guestName: "Mia", guestPhone: "" });
+    expect(saved.guestEmail || undefined).toBeUndefined();
+  });
+
   it("keeps a waived provider refund fully paid while displaying the net money held", async () => {
     const refunded = { ...booking, total: 1700000, amountPaid: 1700000, amountRefunded: 500000, providerRefundWaived: 500000 };
     queries.quoteBookingEdit.mockReturnValue({ subtotal: 2000000, discountAmount: 300000, total: 1700000, currency: "THB", promotion: null, couponRemoved: false, repriced: false });

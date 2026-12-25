@@ -1,6 +1,6 @@
 // invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import { orderSellingBranch } from '../../shared/branchTypes';
-import { refreshMemberShares } from './membershipModel';
+import { quoteMemberShares, writeMemberShares } from './membershipModel';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -25,6 +25,7 @@ import { evaluateOrderCoupon, posCouponMessage, type OrderCouponResult, type Pos
 import { assertVisitReturnAvailable, serviceOptions } from '../../services/model';
 import { resortLocalParts } from '../../shared/time';
 import { type StaffActor } from '../../auth/model';
+import { requireReach, requireSource } from './customerScope';
 import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
 import { assertCustomerCanLink } from './customerAccess';
@@ -136,10 +137,12 @@ type EditActor = Pick<StaffActor, 'email'> & Partial<Pick<StaffActor, 'tokenIden
 /**
  * The order a first-write command changes. When it starts a new order, `customerId` (Checkout's
  * ?customer= payer) is checked and linked in the same transaction, as linkCustomer would; a refused
- * customer creates no order. With an existing order, `customerId` is ignored.
+ * customer creates no order. With an existing order, `customerId` is ignored. Someone with their own
+ * list may name only a customer it reaches, or one they added today.
  */
-export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orders'>; customerId?: Id<'customers'>; swapOwner?: SwapOwner }, actor: EditActor): Promise<Order> {
+export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orders'>; customerId?: Id<'customers'>; swapOwner?: SwapOwner }, actor: StaffActor): Promise<Order> {
 	if (args.orderId || !args.customerId) return await editableOrder(ctx, args.orderId, actor, args.swapOwner);
+	await requireReach(ctx, actor, args.customerId, { created: true });
 	const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 	return await linkOrderCustomer(ctx, await insertOrder(ctx, actor.email), customer, actor.email);
 }
@@ -244,14 +247,31 @@ export async function writeCouponShares(ctx: MutationCtx, lines: Line[], result:
 	}
 }
 
+/**
+ * What refreshOrder would make of an unpaid bill's rows for the payer on `order`, writing nothing: the
+ * member percents, then the coupon's shares over what they leave. The Money tab quotes a bill with this.
+ */
+export async function priceRows(ctx: ReadCtx, order: Doc<'orders'>, rows: Line[], couponBookingId?: Id<'bookings'>) {
+	// An order with no payer and no member price yet has nothing to read for one.
+	const members = order.customerId || rows.some(line => line.memberDiscount) ? await quoteMemberShares(ctx, order, rows) : new Map<string, never>();
+	const lines: Line[] = rows.map(line => ({ ...line, memberDiscount: members.get(line._id) }));
+	if (!order.promotion) return { order, lines, members, coupon: null };
+	const coupon = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
+	const shares = new Map(coupon.ok ? coupon.allocation.map(share => [share.lineId, share.discount]) : []);
+	for (const line of lines) line.couponDiscount = shares.get(line._id);
+	const promotion = { ...order.promotion, discount: coupon.ok ? coupon.discount : 0, problem: coupon.ok ? undefined : coupon.problem };
+	return { order: { ...order, promotion }, lines, members, coupon };
+}
+
 /** Keeps the order's item count, total and due in step with its lines, and marks it changed. */
 export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, couponBookingId?: Id<'bookings'>) {
 	const [order, lines] = await Promise.all([ctx.db.get(orderId), orderLines(ctx, orderId)]);
 	if (!order || !isOpenOrder(order)) throw new Error('Only an unpaid order can be refreshed');
 	// Member prices first (Customers Phase 4d): the coupon discounts what they leave.
-	await refreshMemberShares(ctx, order, lines);
+	const priced = await priceRows(ctx, order, lines, couponBookingId);
+	await writeMemberShares(ctx, lines, priced.members);
 	if (order.promotion) {
-		const result = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
+		const result = priced.coupon!;
 		await writeCouponShares(ctx, lines, result);
 		// The code can be renamed before its first use; show the one the coupon has now. A friend offer shows its invite code.
 		const code = order.promotion.invite ? order.promotion.code : (await ctx.db.get(order.promotion.couponId))?.code ?? order.promotion.code;
@@ -472,6 +492,7 @@ export async function linkFirstSource(ctx: MutationCtx, order: Order, source: Or
 
 /** Charges a booking or appointment on the order. Customer and guest details are left alone. */
 async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource, actor: StaffActor) {
+	await requireSource(ctx, actor, order, source);
 	await assertRoom(ctx, order._id);
 	let line: LineFields;
 	let appointment: Doc<'appointments'> | undefined;

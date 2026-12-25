@@ -1,10 +1,16 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
-import { authenticatedQuery, requireAdmin, requireMarketingPermission, requireOwner, requireStaff } from '../auth/model';
+import { authenticatedQuery, canCustomer, requireAdmin, requireMarketingPermission, requireOwner, requireStaff, staffAccess } from '../auth/model';
 import { canReadStockPolicyHistory, stockCountHistoryAccess } from '../commerce/model';
-import { canSeeCustomerStays, canSeeCustomerTags, requireCustomerSection, withoutStayCounts, withoutTagNames } from '../pos/model';
+import { canSeeCustomerStays, canSeeCustomerTags, hasOwnList, onlyToday, openCustomer, reachesContact, requireCustomerSection, withoutMergeDetails, withoutStayCounts, withoutTagNames } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
+import { isGuestContact, withoutContactFields } from '../shared/customerPermissions';
 import { refuse } from '../shared/refuse';
+
+/** Histories kept per customer, whose id is the customer's. */
+const ONE_CUSTOMER = ['customer', 'customerOccasions', 'customerPreferences'];
+/** Every other history about customers: their links, follow-ups, requests, accounts, invites and messages consent. */
+const ABOUT_CUSTOMERS = /^customer|^bookingCustomer$|^conversationCustomer$|^referralInviter$|^smsConsent$/;
 
 export const list = authenticatedQuery({
  args: { entityType: v.string(), entityId: v.optional(v.string()), paginationOpts: paginationOptsValidator },
@@ -16,12 +22,12 @@ export const list = authenticatedQuery({
   // A blind stock count's rows keep who and when for staff who aren't leads, not their payloads.
   let countPayloads = true;
   if (marketing) {
-   const access = await requireMarketingPermission(ctx, 'view');
+   const access = await requireMarketingPermission(ctx, ['marketingSpend', 'affiliateStatement', 'partnerPayoutProfile'].includes(args.entityType) ? 'sales' : 'view');
    fullDetail = args.entityType === 'affiliateStatement' ? access.capabilities.payouts : canReadMarketingPersonalData(access);
   }
   // Guest payment settings hold the resort's bank account, owner-only like the settings themselves (W1a).
   // Staff pay (programme, plans, requests, months, commission sources) holds salaries and terms: owner-only.
-  else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments', 'staffPayProgramme', 'staffPayPlan', 'staffPayRequest', 'staffPayMonth', 'commissionSource'].includes(args.entityType)) await requireOwner(ctx);
+  else if (['staffGrant', 'visitTeam', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments', 'staffPayProgramme', 'staffPayPlan', 'staffPayRequest', 'staffPayMonth', 'commissionSource'].includes(args.entityType)) await requireOwner(ctx);
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.
   // Follow-ups and chat or review customer links (Customers Phase 4a), and occasions (4b), are Customers data too.
   else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCustomerSection(await requireStaff(ctx, 'customers'), 'directory');
@@ -39,8 +45,15 @@ export const list = authenticatedQuery({
    countPayloads = access.payloads;
   }
   else await requireAdmin(ctx);
+  // Someone with their own list reads the history of one customer they may open, with `book`, and no other customer history.
+  const reader = ABOUT_CUSTOMERS.test(args.entityType) ? await requireStaff(ctx, 'operations') : null;
+  if (reader && hasOwnList(reader)) {
+   const customerId = ONE_CUSTOMER.includes(args.entityType) && args.entityId ? ctx.db.normalizeId('customers', args.entityId) : null;
+   if (!customerId) refuse('not_authorized', 'Not authorized');
+   await openCustomer(ctx, reader, 'edit', customerId);
+  }
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
-  const viewer = args.entityType === 'customer' ? await requireStaff(ctx, 'operations') : null;
+  const viewer = args.entityType === 'customer' ? reader : null;
   const hideStays = viewer !== null && !canSeeCustomerStays(viewer);
   // Tag rows name tags, which are Customers data (the lens's tagsView).
   const hideTags = viewer !== null && !canSeeCustomerTags(viewer);
@@ -54,8 +67,21 @@ export const list = authenticatedQuery({
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', args.entityType).eq('entityId', entityId))
     .order('desc').paginate(args.paginationOpts);
   if (!countPayloads) return { ...page, page: page.page.map(row => ({ ...row, before: undefined, after: undefined })) };
-  if (hideStays || hideTags) return { ...page, page: page.page.map(row => {
-   const shown = hideTags ? withoutTagNames(row) : row;
+  const own = viewer !== null && hasOwnList(viewer);
+  // A stay's, an appointment's or a bill's history holds how to reach its guest: for someone with their own list by the
+  // same rule as the record: "book" and reach (a bill, and every record's rows at once, with "Open any customer").
+  const desk = fullDetail && !viewer ? await staffAccess(ctx) : null;
+  if (desk && hasOwnList(desk)) {
+   const open = entityId !== undefined && (args.entityType === 'booking' || args.entityType === 'appointment')
+    ? await reachesContact(ctx, desk, args.entityType === 'booking' ? 'bookings' : 'appointments', entityId) : !onlyToday(desk) && canCustomer(desk, 'book');
+   if (!open) return { ...page, page: page.page.map(row => ({
+    ...row, before: withoutContactFields(row.before), after: withoutContactFields(row.after),
+    ...(row.appointmentAudit ? { appointmentAudit: { ...row.appointmentAudit, changes: row.appointmentAudit.changes.filter(change => !isGuestContact(change.field)) } } : {}),
+   })) };
+  }
+  if (hideStays || hideTags || own) return { ...page, page: page.page.map(row => {
+   const seen = own ? withoutMergeDetails(row) : row;
+   const shown = hideTags ? withoutTagNames(seen) : seen;
    return hideStays ? { ...shown, before: withoutStayCounts(shown.before), after: withoutStayCounts(shown.after) } : shown;
   }) };
   if (fullDetail) return page;

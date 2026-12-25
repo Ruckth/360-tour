@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
-import { staffMutation, staffQuery } from '../auth/model';
+import { deskCustomerMutation, deskCustomerQuery } from '../auth/model';
 import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMonthDay, WITHDRAWAL_WORDING } from '../shared/customerConsent';
-import { requireCustomerSection } from './private/customerAccess';
+import { openCustomer } from './private/customerScope';
 import { staffName } from './private/customerChase';
 import { consentCustomer, consentHistory, consentState, recordConsent as writeConsent } from './private/consentModel';
 import { markChaseStale } from './private/customerChaseQueue';
@@ -10,7 +10,8 @@ import { appendRecordHistory } from '../audit/model';
 /**
  * Marketing consent and occasions on the customer profile (Customers Phase 4b). Company-wide staff
  * with the customers capability only, as the rest of Customers; Checkout's shared customer endpoints
- * never return either. Staff record consent; there is no guest-facing capture yet.
+ * never return either. Staff record consent; there is no guest-facing capture yet. Someone with their
+ * own list needs `book`, for the customers they may open.
  */
 
 /** Consent events the profile's history lists, newest first. */
@@ -20,11 +21,12 @@ const HISTORY = 20;
  * The Consent card: each channel's state (its latest event, or Not asked), how and when it was
  * recorded and by whom, the latest 20 events, and the wording staff show before recording.
  */
-export const customerConsent = staffQuery({
+export const customerConsent = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'book',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCustomerSection(ctx.staff, 'consent');
+		await openCustomer(ctx, ctx.staff, 'consent', customerId);
 		const [state, history] = await Promise.all([consentState(ctx, customerId), consentHistory(ctx, customerId, HISTORY)]);
 		const view = (event: NonNullable<(typeof state)[number]['event']>) => ({ granted: event.granted, source: event.source, at: event.at, by: event.byName, wording: event.wording });
 		return {
@@ -41,31 +43,34 @@ export const customerConsent = staffQuery({
  * The guest agreed to marketing on these channels, after being shown the wording `wording` names (the
  * version the screen showed); refused when that is no longer the current wording.
  */
-export const recordConsent = staffMutation({
+export const recordConsent = deskCustomerMutation({
 	capability: 'customers',
+	permission: 'book',
 	args: { customerId: v.id('customers'), channels: v.array(consentChannel), source: consentSource, wording: v.string() },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'consent');
+		await openCustomer(ctx, ctx.staff, 'consent', args.customerId);
 		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { ...args, granted: true }) };
 	}
 });
 
 /** The guest withdrew consent for one channel. Recorded, never deleted; with no channel left, the customer's outreach goes at once. */
-export const withdrawConsent = staffMutation({
+export const withdrawConsent = deskCustomerMutation({
 	capability: 'customers',
+	permission: 'book',
 	args: { customerId: v.id('customers'), channel: consentChannel, source: consentSource, wording: v.string() },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'consent');
+		await openCustomer(ctx, ctx.staff, 'consent', args.customerId);
 		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { customerId: args.customerId, channels: [args.channel], granted: false, source: args.source, wording: args.wording }) };
 	}
 });
 
 /** Birthday and anniversary as month and day (`MM-DD`), or null when not known, with their revision for the edit form. */
-export const customerOccasions = staffQuery({
+export const customerOccasions = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'book',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		await openCustomer(ctx, ctx.staff, 'directory', customerId);
 		const customer = await ctx.db.get(customerId);
 		return customer ? { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null, revision: customer.occasionsRevision ?? 0 } : null;
 	}
@@ -79,11 +84,12 @@ const occasionArg = v.union(v.string(), v.null());
  * shares with staff outside Customers, and off the revision Checkout's edits check. Audited as
  * `customerOccasions`; the customer's outreach is recomputed.
  */
-export const setOccasions = staffMutation({
+export const setOccasions = deskCustomerMutation({
 	capability: 'customers',
+	permission: 'book',
 	args: { customerId: v.id('customers'), expectedRevision: v.number(), birthday: occasionArg, anniversary: occasionArg },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		await openCustomer(ctx, ctx.staff, 'directory', args.customerId);
 		const customer = consentCustomer(await ctx.db.get(args.customerId));
 		const revision = customer.occasionsRevision ?? 0;
 		if (args.expectedRevision !== revision) throw new ConvexError('Someone changed this. Review it again.');

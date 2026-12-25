@@ -25,7 +25,8 @@ export function ProfileAlerts({ lens, data, onCollect, onOpenFollowUp, className
   if (!lens.due) return null;
   const { unpaid, chase } = data;
   const bills = unpaid?.bills.length ?? 0;
-  const headline = unpaid && bills ? unpaidHeadline(unpaid) : null;
+  // On the visit page what they owe is said once, by the strip and the Money tab.
+  const headline = unpaid && bills && data.toPay === undefined ? unpaidHeadline(unpaid) : null;
   // Follow-ups only: balances show in Unpaid and expiries in Balances, so each is told once.
   const followUp = chase?.items.find((item) => item.kind === "manual" && (item.dueState === "today" || item.dueState === "overdue"));
   if (!headline && !followUp) return null;

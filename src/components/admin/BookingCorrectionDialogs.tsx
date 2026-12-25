@@ -157,7 +157,7 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
         <Label htmlFor="cancel-reason">Cancellation reason (optional)</Label>
         <Input id="cancel-reason" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </div>
-      <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} checked={notify} onChange={setNotify} action="the cancellation" />
+      <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the cancellation" />
       </fieldset>
     </ChangeConfirmDialog>
   );
@@ -232,7 +232,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
           <p className="text-xs text-muted-foreground">Allowed only for stays that started in the past.</p>
         </div>
       ) : null}
-      {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} checked={notify} onChange={setNotify} action="the confirmed booking" /> : null}
+      {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" /> : null}
       </>)}
     </ChangeConfirmDialog>
   );

@@ -242,6 +242,19 @@ export const servicesTables = {
 		appointmentId: v.id('appointments'), subject: v.literal('activity'), snapshot: intakeSnapshotValidator,
 		bookingAnswers: intakeAnswersValidator, beforeServiceAnswers: v.optional(intakeAnswersValidator), revision: v.number(),
 	}).index('by_appointmentId', ['appointmentId']),
+	/**
+	 * What a customer had answered when an appointment stopped being theirs (services/private/intake setAnswersAside),
+	 * written only while the visit page is on and never changed. A row without `answered` only says when: answers
+	 * from before it are nobody's, or erased.
+	 */
+	setAsideIntakeAnswers: defineTable({
+		appointmentId: v.id('appointments'), at: v.number(), customerId: v.optional(v.id('customers')),
+		answered: v.optional(v.object({
+			/** The day and service of the booking then. */
+			date: v.string(), service: v.string(),
+			snapshot: intakeSnapshotValidator, bookingAnswers: intakeAnswersValidator, beforeServiceAnswers: v.optional(intakeAnswersValidator),
+		})),
+	}).index('by_appointmentId_and_at', ['appointmentId', 'at']).index('by_customerId_and_at', ['customerId', 'at']),
 	serviceStaffIdentities: defineTable({
 		staffId: v.id('staff'), tokenIdentifier: v.string(),
 	}).index('by_staffId', ['staffId']).index('by_tokenIdentifier', ['tokenIdentifier']),
@@ -360,6 +373,9 @@ export const servicesTables = {
 		.index('by_paidAt', ['paidAt'])
 		.index('by_refundedAt', ['refundedAt'])
 		.index('by_attendeeId_and_status_and_end', ['attendeeId', 'status', 'end'])
+		// What one customer still has to pay, however old (pos/private/customerToPay).
+		.index('by_attendeeId_and_paymentStatus_and_start', ['attendeeId', 'paymentStatus', 'start'])
+		.index('by_reportCustomerId_and_paymentStatus_and_start', ['reportCustomerId', 'paymentStatus', 'start'])
 		.index('by_staff_start', ['staffId', 'start'])
 		.index('by_staffId_and_status_and_start', ['staffId', 'status', 'start'])
 		.index('by_service_start', ['serviceId', 'start'])

@@ -1,5 +1,9 @@
+import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { needsServiceDeposit } from "convex/shared/serviceRange";
 import { addOnsForService, appointmentAddOnsMinutes, appointmentTotalPrice } from "convex/shared/serviceAddOns";
+import { useForReach } from "@/components/admin/customers/use-for-today";
+import { PageLink } from "@/components/admin/customers/PageLink";
+import { visitKey } from "convex/shared/visitKey";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
 import { AppointmentEditForm } from "@/components/admin/AppointmentEditForm";
 import { ChangeAddOnsDialog } from "@/components/admin/ChangeAddOnsDialog";
@@ -36,9 +40,10 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
 import { sourceLabel } from "@/components/admin/labels";
 import { formatMoney } from "@/shared/format";
+import { cn } from "@/lib/utils";
 import { staffLabel } from "@/components/admin/admin-bookings-shared";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Dialog as Modal, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetClose, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -59,7 +64,7 @@ import { staffDate, staffDateTime } from "@/shared/format/dates";
 
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;
-type Appointment = Doc<"appointments">;
+type Appointment = Doc<"appointments"> & { contactHidden?: true };
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -129,7 +134,7 @@ export function AppointmentSheet({
   // Rebooking closes this sheet without asking again, so unsaved answers are asked about here.
   const bookAgain = (appointment: Appointment) => void confirmDiscard().then((discard) => { if (discard) onBookAgain(appointment); });
   const [stayOpen, setStayOpen] = useState(false);
-  const stay = useQuery(api.bookings.admin.getForAdmin, appointment?.bookingId ? { bookingId: appointment.bookingId } : "skip");
+  const stay = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment?.bookingId ? { bookingId: appointment.bookingId } : "skip"));
   const now = useNow();
   // Same read as the money block (one subscription): while a balance is due, Take payment is the
   // one filled button and the next step goes outline.
@@ -184,6 +189,21 @@ export function AppointmentSheet({
     : null;
   const status = appointment ? appointmentStatus(displayStatus(appointment)) : null;
   const turnaround = appointment ? turnaroundMinutes(appointment) : 0;
+  const visitPage = access.customerSwitches?.visit === true;
+  const statusLine = appointment && status ? (
+    <SheetDescription className={cn("mt-2 flex flex-wrap items-center gap-2", visitPage && "order-last col-span-2")}><StatusBadge {...status} />
+      {!editing && next ? (
+        <Button variant={balanceDue ? "outline" : "default"} onClick={() => (next === "book_again" ? bookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
+          {pending === next ? <Spinner className="text-current" /> : null}
+          {next === "book_again" ? <><Repeat aria-hidden className="size-4" />Book again</> : ACTION_LABELS[next]}
+        </Button>
+      ) : null}
+      {/* On the status line: a line of its own pushed the answers below the fold on a phone. */}
+      <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
+        {href => <ButtonLink href={href} variant="outline">Open visit</ButtonLink>}
+      </PageLink>
+    </SheetDescription>
+  ) : null;
 
   return (
     <Sheet
@@ -200,19 +220,17 @@ export function AppointmentSheet({
       <SheetContent showCloseButton={false} onEscapeKeyDown={(e) => { if (feePending || editorSaving) e.preventDefault(); }} onPointerDownOutside={(e) => { if (feePending || editorSaving) e.preventDefault(); }} className="w-full max-w-full overflow-y-auto bg-background p-5 sm:max-w-[30rem]">
         {appointment && status ? (
           <div className="grid gap-5">
-            <header className="flex items-start justify-between gap-3">
+            {/*
+              With the visit page on, the status line runs the full width, under the icons too, so its buttons
+              stay on one line. With it off the header is as it always was.
+            */}
+            <header className={visitPage ? "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3" : "flex items-start justify-between gap-3"}>
               <div className="min-w-0">
                 <p className="mb-1 text-xs text-muted-foreground">Appointment</p>
                 <SheetTitle className="text-balance font-serif text-2xl font-semibold"><span className="sr-only">Appointment · </span>{appointment.guestName || "Unnamed guest"}</SheetTitle>
-                <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} />
-                  {!editing && next ? (
-                    <Button variant={balanceDue ? "outline" : "default"} onClick={() => (next === "book_again" ? bookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
-                      {pending === next ? <Spinner className="text-current" /> : null}
-                      {next === "book_again" ? <><Repeat aria-hidden className="size-4" />Book again</> : ACTION_LABELS[next]}
-                    </Button>
-                  ) : null}
-                </SheetDescription>
+                {visitPage ? null : statusLine}
               </div>
+              {visitPage ? statusLine : null}
               <div className="flex shrink-0 items-center gap-0.5">
                 <Button size="icon" variant="ghost" aria-label="Edit appointment" disabled={feePending || pending !== null || editing} onClick={startEditing}><Pencil aria-hidden className="size-4" /></Button>
                 {!editing ? (
@@ -312,6 +330,7 @@ export function AppointmentSheet({
                       ) : null}
                     </Detail>
                   ) : null}
+                  {appointment.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : null}
                   {appointment.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${appointment.guestPhone}`}>{appointment.guestPhone}</a></Detail> : null}
                   {appointment.guestEmail ? <Detail label="Email"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${appointment.guestEmail}`}>{appointment.guestEmail}</a></Detail> : null}
                   {appointment.notes ? <Detail label="Notes"><span className="whitespace-pre-wrap">{appointment.notes}</span></Detail> : null}

@@ -49,6 +49,7 @@ import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$local
 import { Route as AdminCheckoutIndexRouteImport } from './routes/admin.checkout.index'
 import { Route as AdminCustomersIndexRouteImport } from './routes/admin.customers.index'
 import { Route as AdminCustomersIdRouteImport } from './routes/admin.customers.$id'
+import { Route as AdminCustomersSettingsRouteImport } from './routes/admin.customers.settings'
 import { Route as AdminCustomersTagsRouteImport } from './routes/admin.customers.tags'
 import { Route as AdminHotelIndexRouteImport } from './routes/admin.hotel.index'
 import { Route as AdminHotelStayAddonsRouteImport } from './routes/admin.hotel.stay-addons'
@@ -71,6 +72,8 @@ import { Route as AdminStockExpansionRouteImport } from './routes/admin.stock.ex
 import { Route as AdminStockProductsRouteImport } from './routes/admin.stock.products'
 import { Route as AdminStockValuationRouteImport } from './routes/admin.stock.valuation'
 import { Route as ApiAdminConfigStatusRouteImport } from './routes/api.admin.config-status'
+import { Route as ApiCustomerFileFileIdRouteImport } from './routes/api.customer-file.$fileId'
+import { Route as ApiCustomerFileUploadRouteImport } from './routes/api.customer-file.upload'
 import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal.villa-cache'
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
 import { Route as PartnersJoinTokenRouteImport } from './routes/partners.join.$token'
@@ -85,9 +88,11 @@ import { Route as Char123LocaleChar125BookingPayRouteImport } from './routes/{-$
 import { Route as Char123LocaleChar125BookingSuccessRouteImport } from './routes/{-$locale}.booking.success'
 import { Route as Char123LocaleChar125PayTokenRouteImport } from './routes/{-$locale}.pay.$token'
 import { Route as Char123LocaleChar125ReceiptTokenRouteImport } from './routes/{-$locale}.receipt.$token'
+import { Route as Char123LocaleChar125ResultsTokenRouteImport } from './routes/{-$locale}.results.$token'
 import { Route as Char123LocaleChar125RoomsIdRouteImport } from './routes/{-$locale}.rooms.$id'
 import { Route as Char123LocaleChar125TripIndexRouteImport } from './routes/{-$locale}.trip.index'
 import { Route as Char123LocaleChar125TripTokenRouteImport } from './routes/{-$locale}.trip.$token'
+import { Route as AdminCustomersVisitKeyRouteImport } from './routes/admin.customers.visit.$key'
 import { Route as AdminMarketingCouponsIndexRouteImport } from './routes/admin.marketing.coupons.index'
 import { Route as AdminMarketingCouponsIdRouteImport } from './routes/admin.marketing.coupons.$id'
 import { Route as AdminMarketingProfitabilityIndexRouteImport } from './routes/admin.marketing.profitability.index'
@@ -312,6 +317,11 @@ const AdminCustomersIdRoute = AdminCustomersIdRouteImport.update({
   path: '/customers/$id',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminCustomersSettingsRoute = AdminCustomersSettingsRouteImport.update({
+  id: '/customers/settings',
+  path: '/customers/settings',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminCustomersTagsRoute = AdminCustomersTagsRouteImport.update({
   id: '/customers/tags',
   path: '/customers/tags',
@@ -423,6 +433,16 @@ const ApiAdminConfigStatusRoute = ApiAdminConfigStatusRouteImport.update({
   path: '/api/admin/config-status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCustomerFileFileIdRoute = ApiCustomerFileFileIdRouteImport.update({
+  id: '/api/customer-file/$fileId',
+  path: '/api/customer-file/$fileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCustomerFileUploadRoute = ApiCustomerFileUploadRouteImport.update({
+  id: '/api/customer-file/upload',
+  path: '/api/customer-file/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiInternalVillaCacheRoute = ApiInternalVillaCacheRouteImport.update({
   id: '/api/internal/villa-cache',
   path: '/api/internal/villa-cache',
@@ -503,6 +523,12 @@ const Char123LocaleChar125ReceiptTokenRoute =
     path: '/{-$locale}/receipt/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const Char123LocaleChar125ResultsTokenRoute =
+  Char123LocaleChar125ResultsTokenRouteImport.update({
+    id: '/{-$locale}/results/$token',
+    path: '/{-$locale}/results/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const Char123LocaleChar125RoomsIdRoute =
   Char123LocaleChar125RoomsIdRouteImport.update({
     id: '/{-$locale}/rooms/$id',
@@ -521,6 +547,11 @@ const Char123LocaleChar125TripTokenRoute =
     path: '/{-$locale}/trip/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AdminCustomersVisitKeyRoute = AdminCustomersVisitKeyRouteImport.update({
+  id: '/customers/visit/$key',
+  path: '/customers/visit/$key',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminMarketingCouponsIndexRoute =
   AdminMarketingCouponsIndexRouteImport.update({
     id: '/coupons/',
@@ -647,6 +678,7 @@ export interface FileRoutesByFullPath {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/settings': typeof AdminCustomersSettingsRoute
   '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
@@ -663,6 +695,8 @@ export interface FileRoutesByFullPath {
   '/admin/stock/products': typeof AdminStockProductsRoute
   '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
+  '/api/customer-file/$fileId': typeof ApiCustomerFileFileIdRoute
+  '/api/customer-file/upload': typeof ApiCustomerFileUploadRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
@@ -675,6 +709,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/pay/$token': typeof Char123LocaleChar125PayTokenRoute
   '/{-$locale}/receipt/$token': typeof Char123LocaleChar125ReceiptTokenRoute
+  '/{-$locale}/results/$token': typeof Char123LocaleChar125ResultsTokenRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
@@ -688,6 +723,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/account/': typeof Char123LocaleChar125AccountIndexRoute
   '/{-$locale}/booking/': typeof Char123LocaleChar125BookingIndexRoute
   '/{-$locale}/trip/': typeof Char123LocaleChar125TripIndexRoute
+  '/admin/customers/visit/$key': typeof AdminCustomersVisitKeyRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
   '/admin/staff/profile/$staffId': typeof AdminStaffProfileStaffIdRoute
@@ -736,6 +772,7 @@ export interface FileRoutesByTo {
   '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/settings': typeof AdminCustomersSettingsRoute
   '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
@@ -752,6 +789,8 @@ export interface FileRoutesByTo {
   '/admin/stock/products': typeof AdminStockProductsRoute
   '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
+  '/api/customer-file/$fileId': typeof ApiCustomerFileFileIdRoute
+  '/api/customer-file/upload': typeof ApiCustomerFileUploadRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
@@ -764,6 +803,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/pay/$token': typeof Char123LocaleChar125PayTokenRoute
   '/{-$locale}/receipt/$token': typeof Char123LocaleChar125ReceiptTokenRoute
+  '/{-$locale}/results/$token': typeof Char123LocaleChar125ResultsTokenRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout': typeof AdminCheckoutIndexRoute
@@ -777,6 +817,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/account': typeof Char123LocaleChar125AccountIndexRoute
   '/{-$locale}/booking': typeof Char123LocaleChar125BookingIndexRoute
   '/{-$locale}/trip': typeof Char123LocaleChar125TripIndexRoute
+  '/admin/customers/visit/$key': typeof AdminCustomersVisitKeyRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
   '/admin/staff/profile/$staffId': typeof AdminStaffProfileStaffIdRoute
@@ -833,6 +874,7 @@ export interface FileRoutesById {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/customers/settings': typeof AdminCustomersSettingsRoute
   '/admin/customers/tags': typeof AdminCustomersTagsRoute
   '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
@@ -849,6 +891,8 @@ export interface FileRoutesById {
   '/admin/stock/products': typeof AdminStockProductsRoute
   '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
+  '/api/customer-file/$fileId': typeof ApiCustomerFileFileIdRoute
+  '/api/customer-file/upload': typeof ApiCustomerFileUploadRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
@@ -861,6 +905,7 @@ export interface FileRoutesById {
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/pay/$token': typeof Char123LocaleChar125PayTokenRoute
   '/{-$locale}/receipt/$token': typeof Char123LocaleChar125ReceiptTokenRoute
+  '/{-$locale}/results/$token': typeof Char123LocaleChar125ResultsTokenRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
@@ -874,6 +919,7 @@ export interface FileRoutesById {
   '/{-$locale}/account/': typeof Char123LocaleChar125AccountIndexRoute
   '/{-$locale}/booking/': typeof Char123LocaleChar125BookingIndexRoute
   '/{-$locale}/trip/': typeof Char123LocaleChar125TripIndexRoute
+  '/admin/customers/visit/$key': typeof AdminCustomersVisitKeyRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
   '/admin/staff/profile/$staffId': typeof AdminStaffProfileStaffIdRoute
@@ -931,6 +977,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/customers/settings'
     | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
@@ -947,6 +994,8 @@ export interface FileRouteTypes {
     | '/admin/stock/products'
     | '/admin/stock/valuation'
     | '/api/admin/config-status'
+    | '/api/customer-file/$fileId'
+    | '/api/customer-file/upload'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
@@ -959,6 +1008,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/success'
     | '/{-$locale}/pay/$token'
     | '/{-$locale}/receipt/$token'
+    | '/{-$locale}/results/$token'
     | '/{-$locale}/rooms/$id'
     | '/{-$locale}/trip/$token'
     | '/admin/checkout/'
@@ -972,6 +1022,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/account/'
     | '/{-$locale}/booking/'
     | '/{-$locale}/trip/'
+    | '/admin/customers/visit/$key'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
     | '/admin/staff/profile/$staffId'
@@ -1020,6 +1071,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment'
     | '/{-$locale}'
     | '/admin/customers/$id'
+    | '/admin/customers/settings'
     | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
@@ -1036,6 +1088,8 @@ export interface FileRouteTypes {
     | '/admin/stock/products'
     | '/admin/stock/valuation'
     | '/api/admin/config-status'
+    | '/api/customer-file/$fileId'
+    | '/api/customer-file/upload'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
@@ -1048,6 +1102,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/success'
     | '/{-$locale}/pay/$token'
     | '/{-$locale}/receipt/$token'
+    | '/{-$locale}/results/$token'
     | '/{-$locale}/rooms/$id'
     | '/{-$locale}/trip/$token'
     | '/admin/checkout'
@@ -1061,6 +1116,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/account'
     | '/{-$locale}/booking'
     | '/{-$locale}/trip'
+    | '/admin/customers/visit/$key'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
     | '/admin/staff/profile/$staffId'
@@ -1116,6 +1172,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/customers/settings'
     | '/admin/customers/tags'
     | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
@@ -1132,6 +1189,8 @@ export interface FileRouteTypes {
     | '/admin/stock/products'
     | '/admin/stock/valuation'
     | '/api/admin/config-status'
+    | '/api/customer-file/$fileId'
+    | '/api/customer-file/upload'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
@@ -1144,6 +1203,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/success'
     | '/{-$locale}/pay/$token'
     | '/{-$locale}/receipt/$token'
+    | '/{-$locale}/results/$token'
     | '/{-$locale}/rooms/$id'
     | '/{-$locale}/trip/$token'
     | '/admin/checkout/'
@@ -1157,6 +1217,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/account/'
     | '/{-$locale}/booking/'
     | '/{-$locale}/trip/'
+    | '/admin/customers/visit/$key'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
     | '/admin/staff/profile/$staffId'
@@ -1194,12 +1255,15 @@ export interface RootRouteChildren {
   ServiceFulfillmentIndexRoute: typeof ServiceFulfillmentIndexRoute
   Char123LocaleChar125IndexRoute: typeof Char123LocaleChar125IndexRoute
   ApiAdminConfigStatusRoute: typeof ApiAdminConfigStatusRoute
+  ApiCustomerFileFileIdRoute: typeof ApiCustomerFileFileIdRoute
+  ApiCustomerFileUploadRoute: typeof ApiCustomerFileUploadRoute
   ApiInternalVillaCacheRoute: typeof ApiInternalVillaCacheRoute
   ApiMessagingImageRoute: typeof ApiMessagingImageRoute
   Char123LocaleChar125BookingPayRoute: typeof Char123LocaleChar125BookingPayRoute
   Char123LocaleChar125BookingSuccessRoute: typeof Char123LocaleChar125BookingSuccessRoute
   Char123LocaleChar125PayTokenRoute: typeof Char123LocaleChar125PayTokenRoute
   Char123LocaleChar125ReceiptTokenRoute: typeof Char123LocaleChar125ReceiptTokenRoute
+  Char123LocaleChar125ResultsTokenRoute: typeof Char123LocaleChar125ResultsTokenRoute
   Char123LocaleChar125RoomsIdRoute: typeof Char123LocaleChar125RoomsIdRoute
   Char123LocaleChar125TripTokenRoute: typeof Char123LocaleChar125TripTokenRoute
   Char123LocaleChar125BookingIndexRoute: typeof Char123LocaleChar125BookingIndexRoute
@@ -1489,6 +1553,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCustomersIdRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/customers/settings': {
+      id: '/admin/customers/settings'
+      path: '/customers/settings'
+      fullPath: '/admin/customers/settings'
+      preLoaderRoute: typeof AdminCustomersSettingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/customers/tags': {
       id: '/admin/customers/tags'
       path: '/customers/tags'
@@ -1643,6 +1714,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminConfigStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/customer-file/$fileId': {
+      id: '/api/customer-file/$fileId'
+      path: '/api/customer-file/$fileId'
+      fullPath: '/api/customer-file/$fileId'
+      preLoaderRoute: typeof ApiCustomerFileFileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/customer-file/upload': {
+      id: '/api/customer-file/upload'
+      path: '/api/customer-file/upload'
+      fullPath: '/api/customer-file/upload'
+      preLoaderRoute: typeof ApiCustomerFileUploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/internal/villa-cache': {
       id: '/api/internal/villa-cache'
       path: '/api/internal/villa-cache'
@@ -1741,6 +1826,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LocaleChar125ReceiptTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/{-$locale}/results/$token': {
+      id: '/{-$locale}/results/$token'
+      path: '/{-$locale}/results/$token'
+      fullPath: '/{-$locale}/results/$token'
+      preLoaderRoute: typeof Char123LocaleChar125ResultsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/{-$locale}/rooms/$id': {
       id: '/{-$locale}/rooms/$id'
       path: '/{-$locale}/rooms/$id'
@@ -1761,6 +1853,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/{-$locale}/trip/$token'
       preLoaderRoute: typeof Char123LocaleChar125TripTokenRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/admin/customers/visit/$key': {
+      id: '/admin/customers/visit/$key'
+      path: '/customers/visit/$key'
+      fullPath: '/admin/customers/visit/$key'
+      preLoaderRoute: typeof AdminCustomersVisitKeyRouteImport
+      parentRoute: typeof AdminRoute
     }
     '/admin/marketing/coupons/': {
       id: '/admin/marketing/coupons/'
@@ -1983,6 +2082,7 @@ interface AdminRouteChildren {
   AdminTransfersRoute: typeof AdminTransfersRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCustomersIdRoute: typeof AdminCustomersIdRoute
+  AdminCustomersSettingsRoute: typeof AdminCustomersSettingsRoute
   AdminCustomersTagsRoute: typeof AdminCustomersTagsRoute
   AdminPropertiesIdRoute: typeof AdminPropertiesIdRoute
   AdminReceiptOrderIdRoute: typeof AdminReceiptOrderIdRoute
@@ -1990,6 +2090,7 @@ interface AdminRouteChildren {
   AdminCustomersIndexRoute: typeof AdminCustomersIndexRoute
   AdminPropertiesIndexRoute: typeof AdminPropertiesIndexRoute
   AdminReceiptIndexRoute: typeof AdminReceiptIndexRoute
+  AdminCustomersVisitKeyRoute: typeof AdminCustomersVisitKeyRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
@@ -2007,6 +2108,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTransfersRoute: AdminTransfersRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCustomersIdRoute: AdminCustomersIdRoute,
+  AdminCustomersSettingsRoute: AdminCustomersSettingsRoute,
   AdminCustomersTagsRoute: AdminCustomersTagsRoute,
   AdminPropertiesIdRoute: AdminPropertiesIdRoute,
   AdminReceiptOrderIdRoute: AdminReceiptOrderIdRoute,
@@ -2014,6 +2116,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminCustomersIndexRoute: AdminCustomersIndexRoute,
   AdminPropertiesIndexRoute: AdminPropertiesIndexRoute,
   AdminReceiptIndexRoute: AdminReceiptIndexRoute,
+  AdminCustomersVisitKeyRoute: AdminCustomersVisitKeyRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
@@ -2098,6 +2201,8 @@ const rootRouteChildren: RootRouteChildren = {
   ServiceFulfillmentIndexRoute: ServiceFulfillmentIndexRoute,
   Char123LocaleChar125IndexRoute: Char123LocaleChar125IndexRoute,
   ApiAdminConfigStatusRoute: ApiAdminConfigStatusRoute,
+  ApiCustomerFileFileIdRoute: ApiCustomerFileFileIdRoute,
+  ApiCustomerFileUploadRoute: ApiCustomerFileUploadRoute,
   ApiInternalVillaCacheRoute: ApiInternalVillaCacheRoute,
   ApiMessagingImageRoute: ApiMessagingImageRoute,
   Char123LocaleChar125BookingPayRoute: Char123LocaleChar125BookingPayRoute,
@@ -2105,6 +2210,7 @@ const rootRouteChildren: RootRouteChildren = {
     Char123LocaleChar125BookingSuccessRoute,
   Char123LocaleChar125PayTokenRoute: Char123LocaleChar125PayTokenRoute,
   Char123LocaleChar125ReceiptTokenRoute: Char123LocaleChar125ReceiptTokenRoute,
+  Char123LocaleChar125ResultsTokenRoute: Char123LocaleChar125ResultsTokenRoute,
   Char123LocaleChar125RoomsIdRoute: Char123LocaleChar125RoomsIdRoute,
   Char123LocaleChar125TripTokenRoute: Char123LocaleChar125TripTokenRoute,
   Char123LocaleChar125BookingIndexRoute: Char123LocaleChar125BookingIndexRoute,

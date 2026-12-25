@@ -19,7 +19,7 @@ const signOut = async () => undefined;
 const query = new URLSearchParams(location.search);
 const userId = query.get("clerkUser") ?? `user_${query.get("account") ?? "fixture"}`;
 export function useAuth() {
-  return { isLoaded: true, isSignedIn: true, userId, getToken, signOut };
+  return { isLoaded: true, isSignedIn: true, userId, sessionId: `sess_${userId}`, getToken, signOut };
 }
 export function ClerkProvider({ children }: { children?: ReactNode }) {
   return <>{children}</>;

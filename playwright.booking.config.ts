@@ -21,5 +21,7 @@ export default defineConfig({
     command: `bun run vite build --config ${viteConfig} && bun run vite preview --config ${viteConfig} --host 127.0.0.1 --port ${port} --strictPort`,
     url: `${baseURL}/tests/browser/index.html`,
     reuseExistingServer: false,
+    // It builds the pages and loads the test databases first, which takes over a minute on a busy machine.
+    timeout: 180_000,
   },
 });

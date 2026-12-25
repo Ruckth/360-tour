@@ -41,7 +41,8 @@ export const listAffiliates = marketingQuery({
         };
         for (const credit of credits.slice(0, SUMMARY_LIMIT)) {
           summary[credit.state]++;
-          summary.approvedNet += credit.approvedNet;
+          // What a partner sold is a sales figure; this list is also the partner picker.
+          if (access.capabilities.sales) summary.approvedNet += credit.approvedNet;
         }
         return {
           ...(canReadMarketingPersonalData(access) ? row : withoutPartnerPersonalData(row)),
@@ -61,7 +62,7 @@ export const listAffiliates = marketingQuery({
 });
 
 export const listCredits = marketingQuery({
-  permission: "view",
+  permission: "sales",
   args: {
     affiliateId: v.optional(v.id("marketingAffiliates")),
     state: v.optional(creditState),
@@ -95,7 +96,7 @@ export const listCredits = marketingQuery({
 });
 
 export const getCredit = marketingQuery({
-  permission: "view",
+  permission: "sales",
   args: { creditId: v.id("affiliateCredits") },
   handler: async (ctx, args) => {
     const access = ctx.marketing;

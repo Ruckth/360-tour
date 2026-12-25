@@ -1,6 +1,7 @@
 import { staffDate } from "@/shared/format/dates";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useRef, useState } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ export function BookingCleanupDialog({ properties, onClose, onCloseAutoFocus }: 
   const [refreshToken, setRefreshToken] = useState<string>();
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const active = useRef(false);
-  const candidates = useQuery(api.bookings.admin.listCleanupCandidates, { olderThanDays, refreshToken });
+  const candidates = useQuery(api.bookings.admin.listCleanupCandidates, useForReach({ olderThanDays, refreshToken }));
   const applyDays = () => {
     if (active.current || needsRefresh || draftDays === null || draftDays === olderThanDays) return;
     setSelected(new Map());

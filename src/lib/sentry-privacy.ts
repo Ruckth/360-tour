@@ -27,7 +27,9 @@ export const SENTRY_DATA_COLLECTION: DataCollection = {
  * values of `token`, `proposal`, the display's `pair` and the like, or a value pointing at a secret page,
  * become `[redacted]`. Encoded and localized forms count too.
  */
-export const redactSecrets = redactSecretText;
+/** A private file's address names its row (/api/customer-file/<id>); reports keep the route only. */
+const FILE_ADDRESS = /(\/api\/customer-file\/)(?!upload(?![\w-]))[^/?#\s"']+/g;
+export const redactSecrets = (text: string): string => redactSecretText(text).replace(FILE_ADDRESS, "$1[redacted]");
 
 /** A field named like a secret (`token`, `accessToken`, `proposal`, the display's `pair`): its value never goes. */
 const SECRET_FIELD = /token|secret|^proposal$|^pair$/i;
@@ -37,15 +39,18 @@ const SECRET_FIELD = /token|secret|^proposal$|^pair$/i;
  * value is replaced whatever it holds; deeper values are dropped.
  */
 function scrubValue(value: unknown, depth = 0): unknown {
-  if (typeof value === "string") return redactSecrets(value);
+  // The SDK writes a logged element as its selector, labels and all.
+  if (typeof value === "string") return value.includes("[HTMLElement: ") ? "[element]" : redactSecrets(value);
   if (!value || typeof value !== "object") return value;
+  // An element's own fields include what the page rendered it with, so none of it goes.
+  if ("nodeType" in value && "nodeName" in value) return "[element]";
   if (depth >= 4) return "[omitted]";
   if (Array.isArray(value)) return value.map((item) => scrubValue(item, depth + 1));
   return Object.fromEntries(Object.entries(value).map(([key, item]) =>
     [key, SECRET_FIELD.test(key) && item !== null && item !== undefined ? "[redacted]" : scrubValue(item, depth + 1)]));
 }
 
-type Crumb = { message?: string; data?: { [key: string]: unknown } };
+type Crumb = { category?: string; message?: string; data?: { [key: string]: unknown } };
 type ReportedEvent = {
   request?: { url?: string };
   transaction?: string;
@@ -58,8 +63,38 @@ type ReportedEvent = {
   tags?: { [key: string]: unknown };
 };
 
-/** The message and every string in the breadcrumb's data (navigation, fetch and XHR URLs, console arguments). */
-export function scrubBreadcrumb<T extends Crumb>(crumb: T): T {
+/*
+ * A click or keypress breadcrumb. The SDK describes the element with its `aria-label`, `title`, `alt` and
+ * `name`, which here hold results, names and phone numbers. Only the tag, id, role and test id may go.
+ */
+type ElementLike = { tagName?: unknown; getAttribute?: (name: string) => string | null; parentNode?: unknown };
+const PLAIN_PATH = /^[a-z][a-z0-9-]*(#[\w:«»-]+)?(\[role="[a-z]+"\])?(\[data-testid="[\w:-]+"\])?( > [a-z][a-z0-9-]*(#[\w:«»-]+)?(\[role="[a-z]+"\])?(\[data-testid="[\w:-]+"\])?)*$/;
+
+function elementPath(target: unknown): string | undefined {
+  const path: string[] = [];
+  for (let element = target as ElementLike | null | undefined; path.length < 5; element = element.parentNode as ElementLike | null) {
+    if (!element || typeof element.tagName !== "string" || !element.getAttribute) break;
+    const tag = element.tagName.toLowerCase();
+    if (tag === "html") break;
+    const id = element.getAttribute("id"), role = element.getAttribute("role"), testId = element.getAttribute("data-testid");
+    path.unshift(`${tag}${id ? `#${id}` : ""}${role ? `[role="${role}"]` : ""}${testId ? `[data-testid="${testId}"]` : ""}`);
+  }
+  const text = path.join(" > ");
+  return PLAIN_PATH.test(text) ? text : undefined;
+}
+
+/**
+ * The message and every string in the breadcrumb's data (navigation, fetch and XHR URLs, console arguments).
+ * A `ui.*` breadcrumb keeps no data, and its element is described again from the event the SDK hands over.
+ */
+export function scrubBreadcrumb<T extends Crumb>(crumb: T, hint?: { [key: string]: unknown }): T {
+  if (crumb.category?.startsWith("ui.")) {
+    const event = hint?.event as { target?: unknown } | undefined;
+    const kept = crumb.message && PLAIN_PATH.test(crumb.message) ? crumb.message : "[element]";
+    crumb.message = elementPath(event?.target ?? event) ?? kept;
+    delete crumb.data;
+    return crumb;
+  }
   if (crumb.message) crumb.message = redactSecrets(crumb.message);
   if (crumb.data) crumb.data = scrubValue(crumb.data) as T["data"];
   return crumb;
@@ -79,7 +114,7 @@ export function scrubEvent<T extends ReportedEvent>(event: T): T {
     if (exception.value) exception.value = redactSecrets(exception.value);
     if (exception.mechanism?.data) exception.mechanism.data = scrubValue(exception.mechanism.data) as typeof exception.mechanism.data;
   }
-  event.breadcrumbs?.forEach(scrubBreadcrumb);
+  event.breadcrumbs?.forEach((crumb) => scrubBreadcrumb(crumb));
   for (const field of ["extra", "contexts", "tags"] as const) {
     if (event[field]) event[field] = scrubValue(event[field]) as T[typeof field];
   }

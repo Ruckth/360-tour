@@ -1,5 +1,5 @@
 import type { CustomerLens } from "convex/shared/customerLens";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import type { CustomerDetail } from "@/components/checkout/types";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
@@ -12,20 +12,20 @@ import { ProfileDetails } from "./ProfileDetails";
 import { UnpaidBills } from "./ProfileBills";
 import { Failure } from "./customer-parts";
 import type { ProfileTab } from "./customer-ui";
-import type { ProfileData } from "./use-profile-data";
+import { ProfileTabsOnly, type ProfileData } from "./use-profile-data";
 
 const LABEL: Record<ProfileTab, string> = { transactions: "Transactions", balances: "Balances", activity: "Activity", details: "Details" };
 
 /**
  * The tabs a viewer's lens allows, in order. A tab with nothing the viewer may see is left out, never
- * drawn disabled: Transactions needs money, stays or due; Balances needs due. Activity and Details
- * always exist, and a merged profile has no balances.
+ * drawn disabled: Transactions needs money, Balances due, Activity contact, as the server asks for
+ * each. Details always exists, and a merged profile has no balances.
  */
 function visibleTabs(lens: CustomerLens, merged: boolean): ProfileTab[] {
   return [
-    ...(lens.money || lens.stays || lens.due ? ["transactions" as const] : []),
+    ...(lens.money ? ["transactions" as const] : []),
     ...(lens.due && !merged ? ["balances" as const] : []),
-    "activity" as const,
+    ...(lens.contact ? ["activity" as const] : []),
     "details" as const,
   ];
 }
@@ -41,7 +41,8 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged,
   onChoose: () => void; onEdit: () => void; onMerge: () => void;
 }) {
   const id = useId();
-  const tabs = visibleTabs(lens, merged);
+  const only = useContext(ProfileTabsOnly);
+  const tabs = visibleTabs(lens, merged).filter((value) => !only || only.includes(value));
   const current = shownTab(tabs, tab);
   const due = data.chase?.items.filter((item) => item.kind === "manual" && (item.dueState === "today" || item.dueState === "overdue")).length ?? 0;
   // A follow-up due shows as a small dot on Activity, named for screen readers.
@@ -88,7 +89,7 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged,
   } else if (current === "activity") {
     body = (
       <div className="grid gap-6">
-        {lens.due && !merged ? (
+        {lens.queues && !merged ? (
           <InlineErrorBoundary resetKey={customerId} message="Couldn't load To chase." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load what to chase for this customer." retry={retry} />}>
             <ChaseCard id="chase" customerId={customerId} name={profile.name} canAdd={!archived} onSaved={(message) => toast.show(message)} onViewLedger={lens.due ? viewLedger : undefined} />
           </InlineErrorBoundary>

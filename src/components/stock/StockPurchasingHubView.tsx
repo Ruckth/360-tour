@@ -41,12 +41,11 @@ import {
 } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
-import { StockVariantPickerDialog } from "./StockVariantPicker";
 import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker";
 
 import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { useMayReadStock } from "./use-may-read-stock";
-import { nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
+import { ItemFilterPicker, nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
 
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -521,7 +520,7 @@ export function StockPurchasingHubView() {
 
                 {reqFilterMode === "item" ? (
                   <div className="flex items-center gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)} {...nearby(ItemFilterPicker)}>
                       <Filter aria-hidden className="size-4" />
                       {filterItemLabel}
                     </Button>
@@ -571,7 +570,7 @@ export function StockPurchasingHubView() {
 
                 {orderFilterMode === "item" ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)} {...nearby(ItemFilterPicker)}>
                       <Filter aria-hidden className="size-4" />
                       {filterItemLabel}
                     </Button>
@@ -885,21 +884,23 @@ export function StockPurchasingHubView() {
         </div>
       )}
 
-      <StockVariantPickerDialog
-        open={reqItemPickerOpen}
-        onOpenChange={setReqItemPickerOpen}
-        branchId={branch.id}
-        title="Filter requests by item"
-        onSelect={(item) => updateSearch({ requestFilter: "item", requestVariantId: item.variantId })}
-      />
+      {reqItemPickerOpen ? (
+        <ItemFilterPicker
+          branchId={branch.id}
+          title="Filter requests by item"
+          onClose={() => setReqItemPickerOpen(false)}
+          onSelect={(item) => updateSearch({ requestFilter: "item", requestVariantId: item.variantId })}
+        />
+      ) : null}
 
-      <StockVariantPickerDialog
-        open={orderItemPickerOpen}
-        onOpenChange={setOrderItemPickerOpen}
-        branchId={branch.id}
-        title="Filter orders by item"
-        onSelect={(item) => updateSearch({ orderFilter: "item", variantId: item.variantId })}
-      />
+      {orderItemPickerOpen ? (
+        <ItemFilterPicker
+          branchId={branch.id}
+          title="Filter orders by item"
+          onClose={() => setOrderItemPickerOpen(false)}
+          onSelect={(item) => updateSearch({ orderFilter: "item", variantId: item.variantId })}
+        />
+      ) : null}
 
       {newRequestOpen ? (
         <RequestEditorSheet

@@ -1,5 +1,6 @@
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { roundMoney } from "convex/shared/orderMath";
 import { useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -108,7 +109,7 @@ function linkSummary(view: OrderView, change: OrderView["corrections"][number]) 
   return `${row} → ${link?.target.reference ?? "its booking"}${change.amount !== undefined ? ` · ${formatMoney(change.amount)}` : ""}`;
 }
 function Corrections({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
-  const page = usePaginatedQuery(api.pos.orderHistoryPages.corrections, { orderId }, { initialNumItems: 20 });
+  const page = usePaginatedQuery(api.pos.orderHistoryPages.corrections, useForReach({ orderId }), { initialNumItems: 20 });
   return <Page page={page} label="payment corrections" render={r => <>
     <p className="font-medium">{correctionTitle(r.kind)} · #{r.sequence}</p>{view && (r.kind === "linked" || r.kind === "unlinked") ? <p>{linkSummary(view, r)}</p> : r.amount !== undefined ? <p>Applied {formatMoney(r.amount)}</p> : null}<p>{r.reason}</p><p>Recorded {historyTime(r.recordedAt)} by {r.actor}</p>
     {r.tendersBefore ? <p>Before: {r.tendersBefore.map(t => `${TENDER_LABELS[t.method].short} ${formatMoney(t.amount)}${t.received !== undefined ? ` (handed over ${formatMoney(t.received)})` : ""}`).join(" + ")}</p> : null}

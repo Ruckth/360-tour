@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { formatNumber } from "@/shared/format";
 import Link from "@/platform/link";
 import { itemActivityHref, newTransferHref } from "./job-links";
-import { nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountSheet, whenOpened } from "./lazy-sheets";
+import { nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountSheet, whenOpened } from "./lazy-sheets";
 import { formatPackQuantity, formatUnits, packBreakdown } from "./purchase-pack";
 import { balanceStatusBadges, stockLotHref } from "./stock-format";
 
@@ -212,7 +212,7 @@ export function StockBalanceRow({
             label={`More actions for ${row.productName} ${row.label}`}
             className="@2xl/balances:size-8 pointer-coarse:size-11"
             onOpen={whenOpened(
-              access.lead && !row.lotTracked && StockAdjustSheet, access.receiver && ReceiveDeliverySheet,
+              access.lead && ReorderPointDialog, access.lead && !row.lotTracked && StockAdjustSheet, access.receiver && ReceiveDeliverySheet,
               access.requester && RequestEditorSheet, access.directOrder && OrderEditorSheet,
               !row.hasBalance && access.receiver && !row.lotTracked && StockCountSheet,
             )}

@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
 import { staffDateTime, staffDate } from "@/shared/format/dates";
@@ -613,7 +614,7 @@ function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: s
     const timer = setTimeout(() => setQuery(typed), 250);
     return () => clearTimeout(timer);
   }, [typed]);
-  const found = useQuery(api.bookings.admin.searchAttachableStays, query.length >= 2 && query === typed ? { query, date } : "skip");
+  const found = useQuery(api.bookings.admin.searchAttachableStays, useForReach(query.length >= 2 && query === typed ? { query, date } : "skip"));
   const all = (found?.stays ?? []).filter((stay) => stay.guestName.toLowerCase() !== typed.toLowerCase());
   // Stays that would read the same can't be told apart with one tap; the stay picker shows more.
   const count = new Map<string, number>();
@@ -653,7 +654,7 @@ function stayLabel(stay: AttachableStay) {
 
 export function StayAttachPicker({ date, value, onChange }: { date: string; value: AttachableStay | null; onChange: (stay: AttachableStay | null) => void }) {
   const [query, setQuery] = useState("");
-  const found = useQuery(api.bookings.admin.searchAttachableStays, query.trim().length >= 2 && !value ? { query: query.trim(), date } : "skip");
+  const found = useQuery(api.bookings.admin.searchAttachableStays, useForReach(query.trim().length >= 2 && !value ? { query: query.trim(), date } : "skip"));
   const eligible = found?.stays ?? [];
   const label = stayLabel;
   if (value) {

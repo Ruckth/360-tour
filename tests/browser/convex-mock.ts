@@ -305,8 +305,10 @@ function registeredMutation(name: string) {
 }
 export function useMutation(mutation?: Parameters<typeof getFunctionName>[0]) {
   const provided = useContext(Provided);
-  const backend = mutation ? backendFor(getFunctionName(mutation), mutationHandlers, provided) : undefined;
-  if (backend) return (args: Record<string, unknown>) => backend.write(getFunctionName(mutation!), args);
+  const name = mutation ? getFunctionName(mutation) : "";
+  // One function per mutation, as Convex's own hook returns: an effect that depends on it runs once.
+  const write = useCallback((args: Record<string, unknown>) => backendFor(name, mutationHandlers, provided)!.write(name, args), [name, provided]);
+  if (mutation && backendFor(name, mutationHandlers, provided)) return write;
   if (mutation && mutationHandlers.has(getFunctionName(mutation))) return registeredMutation(getFunctionName(mutation));
   return async (args: unknown) => {
     document.body.dataset.submission = JSON.stringify(args);

@@ -11,6 +11,7 @@ import { useCanShare } from "@/hooks/use-can-share";
 import { printOnlyCss } from "@/lib/print-only-css";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatMoney } from "@/shared/format";
+import { GuestPaper } from "./GuestPaper";
 import { advanceKey, receiptLineNotes } from "./line-notes";
 
 type ReceiptView = Extract<FunctionReturnType<typeof api.pos.receiptLinks.byToken>, { state: "receipt" }>;
@@ -38,8 +39,8 @@ export function GuestReceipt({ token }: { token: string }) {
   }, [opened, token, markOpened]);
   return (
     // The site shell already holds the page's one <main>.
-    <div data-testid="guest-receipt" data-state={view === undefined ? "loading" : view.state === "receipt" ? view.status : view.state} className="mx-auto w-full max-w-md px-4 pb-16 pt-24 sm:pt-28">
-      {view === undefined ? <ReceiptLoading /> : view.state === "unavailable" ? <ReceiptUnavailable /> : <Receipt view={view} />}
+    <div data-testid="guest-receipt" data-state={view === undefined ? "loading" : view.state === "unavailable" ? view.state : view.status} className="mx-auto w-full max-w-md px-4 pb-16 pt-24 sm:pt-28">
+      {view === undefined ? <ReceiptLoading /> : view.state === "unavailable" ? <ReceiptUnavailable /> : view.state === "paper" ? <GuestPaper view={view} token={token} /> : <Receipt view={view} />}
     </div>
   );
 }

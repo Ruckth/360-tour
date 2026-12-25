@@ -386,6 +386,8 @@ async function addSupplierInSheet(page: Page, picker: string | RegExp, name: str
   await page.getByRole("dialog").getByRole("button", { name: picker }).tap();
   const dialog = page.getByRole("dialog", { name: "Choose supplier" });
   await dialog.getByLabel("Search suppliers").fill(name);
+  // The dialog grows and shrinks while the list loads, which moves New: tap it once the search has answered.
+  await expect(dialog.getByText(`No active suppliers match “${name}”.`)).toBeVisible();
   await dialog.getByRole("button", { name: "New", exact: true }).tap();
   const add = page.getByRole("dialog", { name: "Add supplier" });
   await expect(add.getByLabel("Supplier name")).toHaveValue(name);
@@ -427,4 +429,16 @@ test("a supplier added while ordering is chosen, and the order isn't issued yet"
   await (await lastButton(page, "Issue order")).tap();
   await expect(page).toHaveURL(/orders/);
   await expect(main(page).getByText("Lamai Orchard").first()).toBeVisible();
+});
+
+test("each list's item filter opens its picker, which is loaded on the tap", async ({ page }) => {
+  for (const [query, title] of [["tab=requests&requestFilter=item", "Filter requests by item"], ["tab=orders&orderFilter=item", "Filter orders by item"]] as const) {
+    await open(page, `${HUB}?${query}`, "buyer");
+    await main(page).getByRole("button", { name: "Pick item…" }).tap();
+    const picker = page.getByRole("dialog", { name: title });
+    await expect(picker.getByRole("textbox").or(picker.getByRole("searchbox")).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(main(page).getByRole("button", { name: "Pick item…" })).toBeVisible();
+  }
 });

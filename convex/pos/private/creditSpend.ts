@@ -6,6 +6,7 @@ import { readDefaultBranch } from '../../commerce/model';
 import { canSpendVoucher, splitBenefitUse } from '../../shared/commerce';
 import { voucherSpendable } from './benefitUse';
 import { creditAt } from './customerCredit';
+import { reachReader } from './customerScope';
 import { paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 
 /**
@@ -106,6 +107,8 @@ export async function creditFunding(
   // The selling branch must be one this staff member works at, the order's own or the default one alike.
   await requireBranchAccess(ctx, actor, branch._id);
   const payer = await creditPayer(ctx, order);
+  // Whether an amount is covered tells what a customer has. A payment already reviewed and under way still finishes.
+  if (!expected && !await reachReader(ctx, actor).customer(payer._id)) paymentError('customer_unavailable', 'Ask someone who can open any customer.');
   // Bound to the payer and branch it was reviewed for: a relinked payer's credit is never spent instead.
   if (expected && (expected.customerId !== payer._id || expected.branchId !== branch._id)) {
     paymentError('credit_changed', "The guest's credit changed. Review the payment again.");

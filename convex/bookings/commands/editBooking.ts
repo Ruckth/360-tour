@@ -6,11 +6,12 @@ import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney'
 import { writeBooking } from '../private/money';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
 import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
-import { assertNotOnOpenOrder } from '../../pos/model';
+import { assertNotOnOpenOrder, onlyToday, reachReader, requireMoveWithinReach } from '../../pos/model';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
 import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -44,8 +45,12 @@ export const editBooking = adminMutation({
 		// A price correction always names the revision it was reviewed against.
 		assertBookingRevision(booking, args.expectedRevision, args.priceOverride !== undefined);
 		assertBookingEditable(booking);
+		await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, { checkIn: args.checkIn, checkOut: args.checkOut });
 
-		const guest = cleanGuestDetails(args);
+		// Someone who can't see how to reach the guest leaves it empty, and what is stored stays.
+		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
+		if (!contact && (args.guestPhone.trim() || args.guestEmail?.trim())) refuse('refused', CONTACT_HIDDEN);
+		const guest = cleanGuestDetails(contact ? args : { ...args, guestPhone: booking.guestPhone, guestEmail: booking.guestEmail });
 		const property = await ctx.db.get(args.propertyId);
 		if (!property) refuse('not_found', 'Property not found');
 		if (args.propertyId !== booking.propertyId && await bookingHasStayingGuests(ctx, booking)) {
@@ -103,7 +108,7 @@ export const editBooking = adminMutation({
 
 		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
 		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {
-			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email);
+			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email, { exact: onlyToday(ctx.operationsAccess) });
 		}
 
 		if (guest.guestEmail && notify && guestFacingChange) {

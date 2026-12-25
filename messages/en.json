@@ -1208,7 +1208,23 @@
       "deleteReceived": "We received your deletion request on {date}. The resort will reply by {respondBy}.",
       "deleteHandled": "Your earlier deletion request was handled on {date}.",
       "deleteFailed": "We couldn't send your request. Try again.",
-      "questions": "Other questions about your data? Email"
+      "questions": "Other questions about your data? Email",
+      "heldIntro": "The resort also holds these visit records. Ask the resort for a copy of them.",
+      "held": {
+        "visits": "Visits",
+        "forms": "Forms you filled in",
+        "bodyMaps": "Body maps",
+        "notes": "Notes our team keeps for your care",
+        "files": "Photos and documents",
+        "consents": "Health record agreements",
+        "results": "Health results",
+        "reviews": "Doctor's reviews",
+        "goals": "Health goals",
+        "links": "Links to your results",
+        "openings": "Times staff opened your health records or photos",
+        "companies": "Company details for invoices",
+        "taxPapers": "Invoices and tax papers"
+      }
     }
   },
   "GoogleReviews": {
@@ -1578,7 +1594,18 @@
     "lineDepositApplied": "{amount} applied from advance payment",
     "lineDepositSurplus": "{amount} surplus on the original deposit receipt",
     "advanceApplied": "Advance payment applied",
-    "replacementVoucher": "Given back on a replacement gift voucher"
+    "replacementVoucher": "Given back on a replacement gift voucher",
+    "paperKind": "{kind, select, receipt {Receipt} refund {Refund receipt} invoice {Invoice} taxInvoice {Receipt / Tax invoice} other {Credit note}}",
+    "paperToPay": "To pay: {amount}",
+    "paperDue": "By {date}",
+    "paperGivenBack": "Given back: {amount}",
+    "paperCancelled": "Cancelled",
+    "paperReplaced": "Replaced by a newer paper",
+    "paperClosed": "Closed: the bill changed",
+    "paperAsk": "Ask the front desk if you need the right one.",
+    "paperShow": "Show the details",
+    "paperHidden": "What it is for stays hidden until you tap.",
+    "paperKeep": "This link works for a year. Save a PDF to keep the paper for longer."
   },
   "Invite": {
     "title": "Invite friends",

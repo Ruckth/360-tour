@@ -56,9 +56,10 @@ export function canonicalPhone(value: string | undefined): string | undefined {
 
 /**
  * Unicode dashes (U+2010–2015, minus U+2212) and spaces (no-break, U+2000–200B, narrow no-break,
- * ideographic) as ASCII, so "081‑234‑5678" typed with non-breaking hyphens reads as a phone.
+ * ideographic) as ASCII, so "081‑234‑5678" typed with non-breaking hyphens reads as a phone. Every
+ * character keeps its place.
  */
-function asciiPhoneText(value: string): string {
+export function asciiPhoneText(value: string): string {
   return value.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00A0\u2000-\u200B\u202F\u3000]/g, " ");
 }
 

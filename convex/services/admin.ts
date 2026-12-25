@@ -18,6 +18,9 @@ import { addDays } from '../shared/dates';
 import { MAX_ACTIVE_CALENDAR_STAFF, MAX_ARCHIVED_CALENDAR_STAFF } from '../shared/calendarColors';
 import { DAY, MINUTE, SELECTED_STAFF_READ_LIMIT, ScheduleBlock, adminStarts, assertPageSize, boundedStaff, countUpcoming, loadAppointment } from './private/administration';
 import { refuse } from '../shared/refuse';
+import { reachesContact, reachReader, withoutErasing } from '../pos/model';
+import { seenOnArg } from '../shared/customerToday';
+import { isGuestContact, withoutGuestContact } from '../shared/customerPermissions';
 
 export const serviceSupplies = adminQuery({
   args: { serviceId: v.id('services') },
@@ -91,7 +94,7 @@ export const searchAppointments = adminQuery({
 		const byName = page ? page.page : await names.take(SEARCH_CANDIDATE_LIMIT);
 		for (const row of byName) found.set(row._id, row);
 		const sampled = page ? !page.isDone : byName.length === SEARCH_CANDIDATE_LIMIT;
-		const inWindow = [...found.values()].filter((row) => Math.abs(row.start - now) <= SEARCH_WINDOW_DAYS * DAY);
+		const inWindow = (await withoutErasing(ctx, [...found.values()], row => row.attendeeId)).filter((row) => Math.abs(row.start - now) <= SEARCH_WINDOW_DAYS * DAY);
 		const upcoming = inWindow.filter((row) => row.end >= now).sort((a, b) => a.start - b.start);
 		const past = inWindow.filter((row) => row.end < now).sort((a, b) => b.start - a.start);
 		const openable: Doc<'appointments'>[] = [];
@@ -193,7 +196,7 @@ export const listServices = adminQuery({
 export const listSchedule = adminQuery({
 	args: {
 		from: v.number(), to: v.number(), staffIds: v.optional(v.array(v.id('staff'))),
-		appointmentsOnly: v.optional(v.boolean())
+		appointmentsOnly: v.optional(v.boolean()), ...seenOnArg
 	},
 	handler: async (ctx, args) => {
 		if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to) || args.to <= args.from || args.to - args.from > 14 * DAY) refuse('refused', 'Schedule range must be at most 14 days');
@@ -226,7 +229,10 @@ export const listSchedule = adminQuery({
 		const archived = (await Promise.all(archivedIds.map((id) => ctx.db.get(id)))).filter((person): person is Doc<'staff'> => !!person);
 		const staff = [...active, ...archived];
 		const staffSet = new Set(staff.map((person) => person._id));
-		const appointments = inRange.filter((appointment) => staffSet.has(appointment.staffId));
+		// Someone with their own list sees who comes when; how to reach them and their notes by the contact rule.
+		const reach = reachReader(ctx, ctx.operationsAccess);
+		const appointments: Array<Doc<'appointments'> & { contactHidden?: true }> = await Promise.all(inRange.filter((appointment) => staffSet.has(appointment.staffId))
+			.map(async appointment => await reach.guestContact(appointment) ? appointment : withoutGuestContact(appointment)));
 		if (args.appointmentsOnly) {
 			return { staff: [], services: [], appointments, blocks: [], shifts: [], patternHistory: [] };
 		}
@@ -499,10 +505,12 @@ export const previewAppointmentTurnaround = adminQuery({
 });
 
 export const listAppointmentHistoryPage = adminQuery({
-	args: { appointmentId: v.id('appointments'), paginationOpts: paginationOptsValidator },
+	args: { appointmentId: v.id('appointments'), paginationOpts: paginationOptsValidator, ...seenOnArg },
 	handler: async (ctx, args) => {
 		assertPageSize(args.paginationOpts.numItems);
-		return await appointmentHistoryPage(ctx, args.appointmentId, args.paginationOpts);
+		const page = await appointmentHistoryPage(ctx, args.appointmentId, args.paginationOpts);
+		if (await reachesContact(ctx, ctx.operationsAccess, 'appointments', args.appointmentId)) return page;
+		return { ...page, page: page.page.map(row => ({ ...row, changes: row.changes.filter(change => !isGuestContact(change.field)) })) };
 	}
 });
 

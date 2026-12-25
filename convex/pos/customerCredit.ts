@@ -4,7 +4,7 @@ import { staffMutation, staffQuery } from '../auth/model';
 import { listBranchesForAccess } from '../branches/model';
 import { adjust } from '../commerce/model';
 import { editReasons } from '../shared/commerce/reasons';
-import { requireCustomerSection } from './private/customerAccess';
+import { assertNotErased, requireCustomerSection } from './private/customerAccess';
 import { maskVoucherCodes } from '../shared/voucherCode';
 import { CREDIT_ACCOUNTS_ALL, creditAccounts, creditAt, creditUsable, creditWriter, openCreditAccount } from './private/customerCredit';
 
@@ -63,6 +63,7 @@ export const adjustCredit = staffMutation({
 		if (!editReasons.some(reason => reason === args.reasonCode) || !reasonText) throw new ConvexError('Choose a reason and describe it.');
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) throw new ConvexError('Customer not found.');
+		assertNotErased(customer);
 		if (customer.mergedInto) throw new ConvexError('This profile was merged. Adjust credit on the profile it was merged into.');
 		if (customer.archivedAt) throw new ConvexError('Restore this profile before adjusting its credit.');
 		const kind = args.change === 'add' ? 'addGoodwill' as const : 'removeGoodwill' as const;

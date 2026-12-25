@@ -8,6 +8,7 @@ export const accessCurrentResult = v.union(v.object({
 "role": v.literal("admin"),
 "capabilities": v.object({
 "view": v.boolean(),
+"sales": v.boolean(),
 "draft": v.boolean(),
 "publish": v.boolean(),
 "spend": v.boolean(),
@@ -22,8 +23,10 @@ export const accessCurrentResult = v.union(v.object({
 }), v.object({
 "email": v.union(v.null(), v.string()),
 "role": v.union(v.null(), v.literal("manager"), v.literal("marketer"), v.literal("finance"), v.literal("viewer")),
+"personal": v.optional(v.literal(false)),
 "capabilities": v.object({
 "view": v.boolean(),
+"sales": v.boolean(),
 "draft": v.boolean(),
 "publish": v.boolean(),
 "spend": v.boolean(),

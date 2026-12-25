@@ -5,9 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import { marketingCapabilities } from 'convex/shared/marketingAccess';
+import { marketingCapabilities, marketingLimits } from 'convex/shared/marketingAccess';
+import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
-import { MarketingAccessGate, MarketingAccessProvider, useMarketingAccess, type MarketingAccess, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
+import { MarketingAccessGate, MarketingAccessProvider, SalesOnly, useMarketingAccess, type MarketingAccess, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { CampaignsView } from "@/components/admin/marketing/CampaignsView";
 import { LinkEditor } from "@/components/admin/marketing/LinkEditor";
 import { LinksView } from "@/components/admin/marketing/LinksView";
@@ -94,6 +95,25 @@ it.each(["viewer", "marketer", "finance", "manager"] as const)("shows spend edit
 it.each(["manager", "admin"] as const)("links no Access page for %s: Marketing roles are set on Settings › Team", async role => {
   await render(createElement(MarketingSectionNav, null, null), role);
   expect(document.querySelector('a[href="/admin/marketing/access"]')).toBeNull(); expect(document.querySelector('a[href="/admin/marketing/affiliates"]')).not.toBeNull(); expect(mocked.query.mock.calls.some(call => call[0] === "marketing/access:listGrants")).toBe(false);
+});
+
+it("keeps campaigns, links and coupons for someone whose own staff list has no money, and nothing with sales in it", async () => {
+  const limited = (role: MarketingRole, customerAccess: CustomerPermission[]): MarketingAccess => ({ ...access(role), capabilities: marketingCapabilities(role, marketingLimits({ role: "cashier", customerAccess })) });
+  const draw = async (value: MarketingAccess, node: ReactNode) => act(async () => root.render(createElement(ConfirmProvider, null, createElement(MarketingAccessProvider, { value }, node))));
+  const tabs = () => [...document.querySelectorAll<HTMLAnchorElement>('nav a')].map(link => link.textContent);
+  for (const role of ["viewer", "manager", "finance"] as const) {
+    await draw(limited(role, ["care", "openAll"]), createElement(MarketingSectionNav, null, null));
+    expect(tabs()).toEqual(["Campaigns", "Links & QR", "Coupons"]);
+    await draw(limited(role, ["money", "openAll"]), createElement(MarketingSectionNav, null, null));
+    const open = tabs();
+    await draw(access(role), createElement(MarketingSectionNav, null, null));
+    expect(tabs()).toEqual(open);
+  }
+  await draw(limited("manager", ["care"]), createElement(SalesOnly, null, createElement(ProtectedChild)));
+  expect(document.body.textContent).toContain("Sales figures aren’t open to you"); expect(mocked.childMount).not.toHaveBeenCalled();
+  expect(document.querySelector('a[href="/admin/marketing/campaigns"]')?.textContent).toBe("Open campaigns");
+  await draw(limited("manager", ["care"]), campaigns("active"));
+  expect(document.querySelector('a[href*="/admin/marketing/dashboard"]')).toBeNull(); expect(button("Campaign")).toBeDefined();
 });
 
 it.each([

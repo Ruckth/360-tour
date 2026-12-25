@@ -32,7 +32,8 @@ export type Customer = FunctionReturnType<Customers["searchCustomers"]>[number];
 /** A Checkout search result: a cashier's phone-ending matches carry a masked `contact` instead of the phone and email. */
 export type BrowsedCustomer = Customer & { contact?: MaskedContact };
 export type NewCustomer = FunctionArgs<Customers["createCustomer"]>;
-export type CustomerDetail = NonNullable<FunctionReturnType<Customers["getCustomer"]>>;
+/** `contact`: masked by the server, for someone whose own list closes how to reach the customer. */
+export type CustomerDetail = NonNullable<FunctionReturnType<Customers["getCustomer"]>> & { contact?: MaskedContact };
 /** A ?customer= payer waiting for the sale's first item: their name, or why they can't be linked. */
 export type PayerPreview = FunctionReturnType<Customers["payerPreview"]>;
 export type CustomerPage<T> = { results: T[]; status: OrdersPage["status"]; loadMore: (numItems: number) => void };

@@ -46,8 +46,12 @@ export function dueText(item: Pick<ChaseItem, "due" | "dueState">) {
   return item.dueState === "overdue" ? `Overdue · ${resortDateLabel(item.due)}` : resortDateLabel(item.due);
 }
 
-/** The reason with its amount or date: "Checkout balance · ฿8,500 across 2 bills", "Spa gift ends · last day 5 Dec". */
-export function reasonText(item: Pick<ChaseItem, "kind" | "reason" | "amount" | "date" | "count">) {
+/**
+ * The reason with its amount or date: "Checkout balance · ฿8,500 across 2 bills", "Spa gift ends · last day 5 Dec".
+ * `amount: false`: the visit page, where "To pay" is the one figure owed (this one counts open bills only).
+ */
+export function reasonText(item: Pick<ChaseItem, "kind" | "reason" | "amount" | "date" | "count">, { amount = true } = {}) {
+  if (item.kind === "balance" && !amount) return item.count > 1 ? `${item.reason}, ${pluralize(item.count, "bill")}` : item.reason;
   if (item.kind === "balance") return `${item.reason} · ${formatMoney(item.amount ?? 0)}${item.count > 1 ? ` across ${pluralize(item.count, "bill")}` : ""}`;
   if (item.kind === "expiring") return `${item.reason} · last day ${item.date ? resortDateLabel(item.date) : "soon"}${item.count > 1 ? ` (${item.count - 1} more ending soon)` : ""}`;
   return item.reason;

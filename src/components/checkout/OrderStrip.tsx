@@ -31,6 +31,7 @@ import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
 import { CustomerDetails } from "./CustomerDetails";
 import { useCustomerLens } from "@/components/admin/customers/use-customer-lens";
+import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
@@ -462,7 +463,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const actions = useCheckoutActions();
   const text = query.trim();
-  const rows = useQuery(api.pos.sourceReads.listAttachable, orderId || text.length >= 2 ? { orderId: orderId ?? undefined, query: text || undefined } : "skip");
+  const rows = useQuery(api.pos.sourceReads.listAttachable, useForToday(orderId || text.length >= 2 ? { orderId: orderId ?? undefined, query: text || undefined } : "skip"));
   const lookup = useQuery(api.pos.sourceReads.attachLookupStatus, { orderId: orderId ?? undefined, query: text || undefined });
   const searching = query.trim().length >= 2;
 

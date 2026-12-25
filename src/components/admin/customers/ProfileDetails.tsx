@@ -33,13 +33,13 @@ function Guarded({ id, message, children, tone = "card" }: { id: string; message
   );
 }
 
-function Notes({ profile, merged, onEdit }: { profile: CustomerDetail; merged: boolean; onEdit: () => void }) {
+function Notes({ profile, readOnly, onEdit }: { profile: CustomerDetail; readOnly: boolean; onEdit: () => void }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="grid content-start gap-2">
       <h3 id={id} className="text-lg font-semibold">Notes</h3>
       <p className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere]", !profile.notes && "text-muted-foreground")}>{profile.notes || "No notes yet."}</p>
-      {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onEdit}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
+      {readOnly ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onEdit}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
     </section>
   );
 }
@@ -69,11 +69,12 @@ export function ProfileDetails({ profile, lens, wide, merged, archived, toast, p
   const id = profile._id;
   const saved = (message: string) => toast.show(message);
   const left = <>
-    {lens.contact ? <Slot><Notes profile={profile} merged={merged} onEdit={onEdit} /></Slot> : null}
+    {/* Someone who reads care notes without the contact reads these too, and doesn't change them. */}
+    {lens.contact || profile.notes ? <Slot><Notes profile={profile} readOnly={merged || !lens.edit} onEdit={onEdit} /></Slot> : null}
     {lens.stays ? (
       <Slot>
         <Guarded id={id} message="Couldn't load this customer's stays.">
-          <CustomerStays id="stays" customerId={id} canLink={!merged && !archived && lens.edit} readOnly={merged} toast={toast} className="" />
+          <CustomerStays id="stays" customerId={id} canLink={!merged && !archived && lens.queues} readOnly={merged || !lens.queues} toast={toast} className="" />
         </Guarded>
       </Slot>
     ) : null}
@@ -83,7 +84,7 @@ export function ProfileDetails({ profile, lens, wide, merged, archived, toast, p
     {merged || !lens.due ? null : <Slot><Guarded id={id} message="Couldn't load this customer's membership."><MembershipCard customerId={id} /></Guarded></Slot>}
   </>;
   const right = <>
-    {merged || !lens.directory ? null : (
+    {merged || !lens.money ? null : (
       <Slot>
         <Guarded id={id} message="Couldn't load this customer's value.">
           <ValueCard id="value" customerId={id} className="grid content-start gap-3" />
@@ -94,8 +95,8 @@ export function ProfileDetails({ profile, lens, wide, merged, archived, toast, p
     {merged || !lens.consent ? null : (
       <Slot><Guarded id={id} message="Couldn't load this customer's marketing consent."><ConsentCard id="consent" customerId={id} canEdit={lens.edit} canGrant={!archived} className="" onSaved={saved} /></Guarded></Slot>
     )}
-    {merged || !lens.contact ? null : (
-      <Slot><Guarded id={id} message="Couldn't load what this guest set in their account."><GuestSelfServiceCard id="guest-preferences" customerId={id} className="" /></Guarded></Slot>
+    {merged || !lens.wishes ? null : (
+      <Slot><Guarded id={id} message="Couldn't load what this guest set in their account."><GuestSelfServiceCard id="guest-preferences" customerId={id} requests={lens.queues} className="" /></Guarded></Slot>
     )}
     {merged || !lens.contact ? null : <Slot><Guarded id={id} message="Couldn't load invites." tone="quiet"><CustomerInvites customerId={id} name={profile.name} /></Guarded></Slot>}
     {lens.chats ? <Slot><Guarded id={id} message="Couldn't load this customer's chats."><CustomerChats customerId={id} canLink={!merged && !archived} className="" onSaved={saved} /></Guarded></Slot> : null}
@@ -103,7 +104,7 @@ export function ProfileDetails({ profile, lens, wide, merged, archived, toast, p
       <Slot>
         <section id="history" aria-labelledby={`${id}-dup`} className="grid content-start gap-3">
           <h3 id={`${id}-dup`} className="text-lg font-semibold">Duplicates &amp; history</h3>
-          {!merged && lens.contact ? <Guarded id={id} message="Couldn't load the guest sign-in."><GuestAccountLink customerId={id} /></Guarded> : null}
+          {!merged && lens.queues ? <Guarded id={id} message="Couldn't load the guest sign-in."><GuestAccountLink customerId={id} /></Guarded> : null}
           {!merged && lens.merge ? (
             <div className="flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders and stays to the one you keep.</p>

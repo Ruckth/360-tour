@@ -1,15 +1,14 @@
 import { mergeGuestBinding } from './guestIdentity';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { customerPhoneError, looksLikePhone, maskContact, phoneEndingQuery, phoneLast4, phoneLookupDigits } from '../../shared/phone';
+import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../../shared/phone';
 import { stream } from 'convex-helpers/server/stream';
 import schema from '../../schema';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
 import { moveGuestLinks } from '../../bookings/model';
-import { assertValidEmail } from '../../shared/validation';
-import { canSeeCustomerStays, canSeeCustomerTags, pageSize } from './customerAccess';
+import { canSeeCustomerStays, canSeeCustomerTags, hasOwnList, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
 import { scheduleCustomerPoints } from './loyaltyQueue';
@@ -19,6 +18,9 @@ import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
 import { MEMBERSHIP_MERGE_BATCH, moveMemberships } from './membershipModel';
 import { moveTags } from './customerTagModel';
 import { appendRecordHistory } from '../../audit/model';
+import { customerValues, expectRevision } from './customerInput';
+
+export { NAME_MAX, EMAIL_MAX, cleanCustomer, customerValues, expectRevision } from './customerInput';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -27,14 +29,6 @@ import { appendRecordHistory } from '../../audit/model';
  */
 
 export const SEARCH_LIMIT = 20;
-
-export const NAME_MAX = 120;
-
-export const PHONE_MAX = 40;
-
-export const EMAIL_MAX = 200;
-
-export const NOTES_MAX = 1000;
 
 /** Links a checked customer to an editable order as its payer, with the same revision bump and audit row as linkCustomer. */
 export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, customer: Doc<'customers'>, actor: string) {
@@ -61,38 +55,11 @@ export const customerInput = {
 	notes: v.optional(v.string())
 };
 
-export function text(value: string | undefined, label: string, max: number) {
-	const trimmed = value?.trim();
-	if (trimmed && trimmed.length > max) throw new ConvexError(`${label} must be at most ${max} characters`);
-	return trimmed || undefined;
-}
-
-/** Trims and validates a profile, with its exact-lookup fields. */
-export function cleanCustomer(input: { name: string; phone?: string; email?: string; notes?: string }, previousPhone?: string) {
-	const name = text(input.name, 'Name', NAME_MAX);
-	if (!name) throw new ConvexError('Enter the customer name');
-	const phone = text(input.phone, 'Phone', PHONE_MAX);
-	// Unrelated edits must still work for profiles saved before phone validation existed.
-	const phoneError = phone !== previousPhone?.trim() ? customerPhoneError(phone) : undefined;
-	if (phoneError) throw new ConvexError(phoneError);
-	const email = text(input.email, 'Email', EMAIL_MAX);
-	if (email) assertValidEmail(email);
-	const phoneDigits = phone?.replace(/\D/g, '') || undefined;
-	return {
-		name,
-		phone,
-		phoneDigits,
-		// The only writer of phoneDigits, so the ending always matches it (Customers redesign PR 3).
-		phoneLast4: phoneLast4(phoneDigits),
-		email,
-		emailNormalized: email?.toLowerCase(),
-		notes: text(input.notes, 'Notes', NOTES_MAX)
-	};
-}
-
 export function customerCard(customer: Doc<'customers'>) {
 	return { _id: customer._id, name: customer.name, phone: customer.phone, email: customer.email,
-		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto };
+		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto,
+		// Only on an erased record, which can't be edited or restored.
+		...(customer.erasedAt !== undefined ? { erased: true as const } : {}) };
 }
 
 /** A card with the contact masked as the directory shows it (shared/phone maskContact): no full phone or email. */
@@ -161,15 +128,6 @@ export async function findCustomers(ctx: QueryCtx, query: string, archived: bool
 	return { ...result, page: result.page.filter(customer => customer.archivedAt !== undefined) };
 }
 
-export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {
-	return { name: customer.name, phone: customer.phone, email: customer.email, notes: customer.notes };
-}
-
-export function expectRevision(customer: Doc<'customers'>, expectedRevision: number | undefined) {
-	// Optional only for existing API callers. The production editor always sends its loaded revision.
-	if (expectedRevision !== undefined && expectedRevision !== (customer.revision ?? 0)) throw new ConvexError('This customer changed. Go back and reopen the profile before saving.');
-}
-
 /** One refusal for every protected kind, so staff without access can't tell which the profile holds. */
 const MERGE_ALIAS_ACCESS_LIMIT = 100;
 
@@ -183,6 +141,8 @@ export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
     const staff = await requireStaff(ctx, 'operations');
+    // A person's own list never includes merging: it moves records the list may not open.
+    if (hasOwnList(staff)) throw new ConvexError(MERGE_NEEDS_OWNER);
     if (canSeeCustomerStays(staff)) return;
     // Tags move for whoever may see them (the lens's tagsView: every desk role since PR 6). Their
     // tags_not_moved history names tags, which such a viewer may read.

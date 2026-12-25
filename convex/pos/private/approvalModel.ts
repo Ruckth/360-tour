@@ -16,11 +16,12 @@ import { ATTACHED_PRICE, FEE_FIXED, Line, Order, ReadCtx, appointmentLine, asser
 import { linkableRow } from './paidLinkModel';
 import { executeLinkPaidLine, executeUnlinkPaidLine } from './paidLinks';
 import { assertNoOpenReturn } from './returnGuards';
+import { requireSource } from './customerScope';
 import { executeAmendOrderPayment, executeVoidUnreceivedOrder } from './paymentCorrections';
 import { assertReceiptCorrectionSupported, readOrderProjection } from './orderLifecycle';
 
 /** Read-only proposal for the approval card. Execution still runs every original validation. */
-export async function previewStaffApproval(ctx: MutationCtx, order: Order, payload: ApprovalPayload) {
+export async function previewStaffApproval(ctx: MutationCtx, order: Order, payload: ApprovalPayload, staff: StaffActor) {
  if (payload.kind === 'refund') {
   const state = await refundState(ctx, { ...payload, amount: payload.amountSatang, orderId: order._id });
   const totalBefore = roundMoney(orderTotals(state.lines).total - state.refunds.reduce((sum, row) => sum + row.amount, 0));
@@ -79,6 +80,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
    amount = roundMoney(payload.price);
   } else if (payload.kind === 'customPrice' && payload.action === 'attachSource') {
    const source = oneSource(payload);
+   await requireSource(ctx, staff, order, source);
    const fresh = 'bookingId' in source ? await bookingLine(ctx, await requireBooking(ctx, source.bookingId)) : await appointmentLine(ctx, await requireAppointment(ctx, source.appointmentId));
    proposed.push({ ...fresh, _id: 'proposed' });
    const reduction = manualReduction(fresh);
@@ -107,10 +109,14 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
       (order.customerId ?? null) !== payload.customer.customerId && lines.some(line => line.membershipPlanId)) {
    throw new ConvexError(MEMBERSHIP_PAYER_FIXED);
   }
-  if (payload.action === 'linkPaidLine') amount = linkableRow(order, await ctx.db.get(payload.lineId)).amount;
+  if (payload.action === 'linkPaidLine') {
+   await requireSource(ctx, staff, order, oneSource(payload));
+   amount = linkableRow(order, await ctx.db.get(payload.lineId)).amount;
+  }
   if (payload.action === 'unlinkPaidLine') {
    const link = await ctx.db.get(payload.linkId);
    if (!link || link.orderId !== order._id || link.status !== 'active') throw new ConvexError('Link not found on this order');
+   await requireSource(ctx, staff, order, link.appointmentId ? { appointmentId: link.appointmentId } : { bookingId: link.bookingId! });
    amount = link.amount;
   }
  }

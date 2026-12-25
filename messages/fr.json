@@ -1208,7 +1208,23 @@
       "deleteReceived": "Nous avons reçu votre demande de suppression le {date}. Le resort répondra avant le {respondBy}.",
       "deleteHandled": "Votre précédente demande de suppression a été traitée le {date}.",
       "deleteFailed": "Impossible d'envoyer votre demande. Réessayez.",
-      "questions": "D'autres questions sur vos données ? Écrivez à"
+      "questions": "D'autres questions sur vos données ? Écrivez à",
+      "heldIntro": "L’établissement conserve aussi ces données de visite. Demandez-lui une copie.",
+      "held": {
+        "visits": "Visites",
+        "forms": "Formulaires remplis",
+        "bodyMaps": "Schémas corporels",
+        "notes": "Notes que notre équipe conserve pour vos soins",
+        "files": "Photos et documents",
+        "consents": "Accords pour les données de santé",
+        "results": "Résultats de santé",
+        "reviews": "Avis du médecin",
+        "goals": "Objectifs de santé",
+        "links": "Liens vers vos résultats",
+        "openings": "Consultations de vos données de santé ou photos par le personnel",
+        "companies": "Coordonnées d’entreprise pour les factures",
+        "taxPapers": "Factures et documents fiscaux"
+      }
     }
   },
   "GoogleReviews": {
@@ -1578,7 +1594,18 @@
     "lineDepositApplied": "{amount} déduit de l'acompte",
     "lineDepositSurplus": "{amount} d'excédent sur le reçu d'acompte d'origine",
     "advanceApplied": "Acompte déduit",
-    "replacementVoucher": "Rendu sur un bon cadeau de remplacement"
+    "replacementVoucher": "Rendu sur un bon cadeau de remplacement",
+    "paperKind": "{kind, select, receipt {Reçu} refund {Reçu de remboursement} invoice {Facture à payer} taxInvoice {Reçu / Facture fiscale} other {Avoir}}",
+    "paperToPay": "À payer : {amount}",
+    "paperDue": "Au plus tard le {date}",
+    "paperGivenBack": "Remboursé : {amount}",
+    "paperCancelled": "Annulé",
+    "paperReplaced": "Remplacé par un document plus récent",
+    "paperClosed": "Fermée : la note a changé",
+    "paperAsk": "Si vous avez besoin du bon document, demandez-le à la réception.",
+    "paperShow": "Afficher les détails",
+    "paperHidden": "Le contenu reste masqué jusqu’à ce que vous touchiez le bouton.",
+    "paperKeep": "Ce lien fonctionne pendant un an. Enregistrez un PDF pour conserver le document plus longtemps."
   },
   "Invite": {
     "title": "Inviter des amis",

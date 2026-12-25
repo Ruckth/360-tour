@@ -8,6 +8,7 @@ import type { OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
+import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { errorText } from "@/shared/format/errors";
 
@@ -70,22 +71,25 @@ function CheckoutPage() {
   const display = useShowOrderOnDisplay(shownOrder);
 
   return (
-    <CheckoutView
-      retail
-      ordersFilterScope={ordersFilterScope}
-      preferredRetailBranchId={workingBranch?.id}
-      orderId={orderId}
-      onOrderChange={onOrderChange}
-      onPaid={onPaid}
-      onNoticeRetry={linkFailed ? () => {
-        opened.current = null;
-        setOpenError(null);
-        setRetry((value) => value + 1);
-      } : display.error ? display.retry : undefined}
-      notice={source.kind === "invalid" ? source.reason : linkFailed ? openError.message : (display.error ?? undefined)}
-      customerDisplay={{ orderId: shownOrder }}
-      // ?customer=: the new sale's payer, linked by its first item; nothing is written before that.
-      pendingPayer={source.kind === "customer" ? { customerId: source.id, onClear: () => router.replace("/admin/checkout") } : undefined}
-    />
+    <>
+      <BackToCustomer orderId={orderId} />
+      <CheckoutView
+        retail
+        ordersFilterScope={ordersFilterScope}
+        preferredRetailBranchId={workingBranch?.id}
+        orderId={orderId}
+        onOrderChange={onOrderChange}
+        onPaid={onPaid}
+        onNoticeRetry={linkFailed ? () => {
+          opened.current = null;
+          setOpenError(null);
+          setRetry((value) => value + 1);
+        } : display.error ? display.retry : undefined}
+        notice={source.kind === "invalid" ? source.reason : linkFailed ? openError.message : (display.error ?? undefined)}
+        customerDisplay={{ orderId: shownOrder }}
+        // ?customer=: the new sale's payer, linked by its first item; nothing is written before that.
+        pendingPayer={source.kind === "customer" ? { customerId: source.id, onClear: () => router.replace("/admin/checkout") } : undefined}
+      />
+    </>
   );
 }

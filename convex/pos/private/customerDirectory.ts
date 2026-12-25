@@ -3,14 +3,18 @@ import type { PaginationOptions } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import type { StaffActor } from '../../auth/model';
 import schema from '../../schema';
 import { birthdayInMonth, FILTER_SCAN, filterProblem, SEARCH_CHECKED, filterRefusal, filterSource, tagsMatch, type DirectoryFilters, type DirectoryScope } from '../../shared/customerFilters';
 import type { CustomerLens } from '../../shared/customerLens';
 import { TAGS_PER_CUSTOMER } from '../../shared/customerTags';
 import { addDays } from '../../shared/dates';
-import { maskContact } from '../../shared/phone';
+import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../../shared/phone';
+import { refuse } from '../../shared/refuse';
+import { pageSize, withoutSpend } from './customerAccess';
 import { chaseRow } from './customerChaseQueue';
 import { findCustomers } from './customerModel';
+import { erasingProfiles, todayCustomers, withinReach } from './customerScope';
 import { rowTags, tagReader } from './customerTagModel';
 import { valueSummary } from './customerValue';
 import { valueRow } from './customerValueQueue';
@@ -132,19 +136,27 @@ export function checkFilters(lens: CustomerLens, filters: DirectoryFilters | und
 	if (problem) throw new ConvexError(problem);
 }
 
-/** A directory row, as listCustomers and listCustomerValues return them. `vip`: whether this viewer sees VIP. */
-async function directoryRows(ctx: QueryCtx, ids: Id<'customers'>[], check: Checker, today: string, options: { vip: boolean; tagsView: boolean }) {
-	const readTag = tagReader(ctx);
+type RowSource = { customer: (id: Id<'customers'>) => Promise<Doc<'customers'> | null>; metrics: (id: Id<'customers'>) => Promise<Metrics | null> };
+
+/**
+ * The one shape of a directory row, for every list, view, filter and search of the directory: a masked
+ * contact, spend only for a lens with money, VIP only for `vip`, tags only for a lens that shows them.
+ * A customer being erased has no row. `read` holds what the caller has read already.
+ */
+export async function directoryRows(ctx: QueryCtx, ids: Id<'customers'>[], today: string, lens: CustomerLens, options: { vip: boolean; read?: RowSource }) {
+	const readTag = tagReader(ctx), erasing = await erasingProfiles(ctx, ids);
+	const read = options.read ?? { customer: id => ctx.db.get(id), metrics: id => valueRow(ctx, id) };
 	const rows = await Promise.all(ids.map(async id => {
-		const customer = await check.customer(id);
+		const customer = erasing.has(id) ? null : await read.customer(id);
 		if (!customer) return null;
 		// Merged profiles have no value row: their value moved to the kept customer.
-		const value = customer.mergedInto ? null : await check.metrics(id);
+		const value = customer.mergedInto ? null : await read.metrics(id);
 		return {
 			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
 			archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null,
-			value: value ? { ...valueSummary(value, today), vip: options.vip ? value.vip : null } : null,
-			tags: options.tagsView ? await rowTags(ctx, customer._id, readTag) : [],
+			value: value ? { ...withoutSpend(valueSummary(value, today), lens), vip: options.vip ? value.vip : null } : null,
+			// Each row's active tags (≤ 20 links a row, each tag read once a page).
+			tags: lens.tagsView ? await rowTags(ctx, customer._id, readTag) : [],
 		};
 	}));
 	return rows.filter(row => row !== null);
@@ -160,7 +172,7 @@ export async function filteredDirectoryPage(ctx: QueryCtx, args: {
 	const { scope, filters, today, lens } = args;
 	checkFilters(lens, filters, scope);
 	const check = rowChecker(ctx, scope, filters, today);
-	const options = { vip: args.vip, tagsView: lens.tagsView };
+	const rowsOf = (ids: Id<'customers'>[]) => directoryRows(ctx, ids, today, lens, { vip: args.vip, read: check });
 	const query = args.query?.trim() ?? '';
 	if (query.length >= 2 && (scope === 'all' || scope === 'archived')) {
 		const hits = await findCustomers(ctx, query, scope === 'archived', { numItems: SEARCH_CHECKED, cursor: null });
@@ -169,11 +181,52 @@ export async function filteredDirectoryPage(ctx: QueryCtx, args: {
 			void check.customer(customer._id, customer);
 			if (await check.matches(customer._id)) kept.push(customer._id);
 		}
-		return { page: await directoryRows(ctx, kept, check, today, options), isDone: true, continueCursor: '', capped: false, searchLimited: !hits.isDone };
+		return { page: await rowsOf(kept), isDone: true, continueCursor: '', capped: false, searchLimited: !hits.isDone };
 	}
 	const result = await filteredIds(ctx, scope, filters, today, check, { numItems: args.paginationOpts.numItems, cursor: args.paginationOpts.cursor });
 	const ids = 'ids' in result ? result.ids : [];
 	// The read ceiling stopped this page before it filled: more may follow, and the page says so.
 	const capped = 'pageStatus' in result && result.pageStatus === 'SplitRequired' && ids.length < args.paginationOpts.numItems;
-	return { page: await directoryRows(ctx, ids, check, today, options), isDone: result.isDone, continueCursor: result.continueCursor, capped, searchLimited: false };
+	return { page: await rowsOf(ids), isDone: result.isDone, continueCursor: result.continueCursor, capped, searchLimited: false };
+}
+
+/** Checkout's and the directory's search over a few customers already read: whole email or phone, a phone's last digits, or name words. */
+export function matchesSearch(customer: Pick<Doc<'customers'>, 'name' | 'phoneDigits' | 'emailNormalized'>, query: string): boolean {
+	const raw = query.trim();
+	if (raw.length < 2) return true;
+	if (raw.includes('@')) return customer.emailNormalized === raw.toLowerCase();
+	const ending = phoneEndingQuery(raw);
+	if (ending) return customer.phoneDigits?.endsWith(ending) ?? false;
+	if (looksLikePhone(raw)) return customer.phoneDigits !== undefined && phoneLookupDigits(raw).includes(customer.phoneDigits);
+	const words = customer.name.toLowerCase().split(/\s+/);
+	return raw.toLowerCase().split(/\s+/).every(part => words.some(word => word.startsWith(part)));
+}
+
+/** What a list of today's customers says when the day holds more people than one read goes through. */
+type TodayFound = { customers: Doc<'customers'>[]; more: boolean };
+/** Search hits looked at beyond the first part of a very full day. */
+const SEARCHED = 50;
+
+/**
+ * Today's customers a search finds, active ones only. On a day too full for one read, the search also goes
+ * through the customer index and keeps who has a visit today, so typing a name finds anyone.
+ */
+export async function findToday(ctx: QueryCtx, staff: StaffActor, query: string): Promise<TodayFound> {
+	const { customers, complete } = await todayCustomers(ctx, staff);
+	const found = new Map(customers.filter(customer => customer.archivedAt === undefined && matchesSearch(customer, query)).map(customer => [customer._id, customer]));
+	if (complete || query.trim().length < 2) return { customers: [...found.values()], more: !complete };
+	const hits = await findCustomers(ctx, query, false, { numItems: SEARCHED, cursor: null });
+	for (const customer of await withinReach(ctx, staff, hits.page.filter(hit => !hit.mergedInto), hit => hit._id)) if (matchesSearch(customer, query)) found.set(customer._id, customer);
+	return { customers: [...found.values()].sort((a, b) => a.name.localeCompare(b.name)), more: !hits.isDone };
+}
+
+/** One page of today's customers for a search: a plain offset, since the list is short. `moreToday`: the day holds more people than were read. */
+export async function todayPage(ctx: QueryCtx, staff: StaffActor, query: string, page: { numItems: number; cursor: string | null }) {
+	pageSize(page.numItems);
+	if (query.trim().length > 200) refuse('refused', 'Search must be at most 200 characters');
+	const { customers: rows, more } = await findToday(ctx, staff, query);
+	const from = page.cursor === null ? 0 : Number(page.cursor);
+	if (!Number.isSafeInteger(from) || from < 0) refuse('refused', 'This page link is out of date. Go back to the first page.');
+	const end = from + page.numItems;
+	return { page: rows.slice(from, end), isDone: end >= rows.length, continueCursor: String(end), ...(more ? { moreToday: true as const } : {}) };
 }

@@ -4,6 +4,7 @@ import { internal } from '../../_generated/api';
 import type { MutationCtx } from '../../auth/model';
 import { bookingRevision } from '../../shared/bookingMoney';
 import { roundMoney } from '../../shared/orderMath';
+import { keepStayPayment } from '../../pos/model';
 import { writeBooking } from '../private/money';
 import { requestStayStripeRefund } from '../private/rangeRefunds';
 import { STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from '../private/stayOverlap';
@@ -86,7 +87,7 @@ export async function applyCapture(ctx: MutationCtx, args: Capture) {
   }
   // The payment writer checks the reviewed deposit or finalized balance again before booking money.
   if (!isPayable(booking) || expected !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) needsCaptureReview('Checkout amount mismatch');
-  const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key, rangeDeposit: booking.rangeOffer && !booking.rangeFinal ? expected : undefined });
+  const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key, tender, rangeDeposit: booking.rangeOffer && !booking.rangeFinal ? expected : undefined });
   if (!paymentId) refuse('refused', 'No checkout balance remaining');
   await ctx.db.patch(paymentId, { providerPaymentIntentId: args.paymentIntentId, provider: 'stripe', tender });
   await ctx.db.patch(booking._id, { stripePaymentIntentId: args.paymentIntentId, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutProcessingAt: undefined, checkoutRequest: undefined });
@@ -138,6 +139,7 @@ export async function receiveCapture(ctx: MutationCtx, args: Capture): Promise<{
       const payment = (await ctx.db.get(paymentId))!;
       await writeBooking(ctx, stay, { amountPaid: roundMoney(stay.amountPaid + args.amountTotal) },
         { actor: 'system:stripe', kind: 'unavailable_deposit_received', reason, details: { paymentId } });
+      await keepStayPayment(ctx, paymentId);
       await requestStayStripeRefund(ctx, payment, payment.amount, 'Nights unavailable after deposit hold expired');
       return {};
     }

@@ -37,20 +37,23 @@ function hold<Q extends Query>(client: ConvexReactClient, query: Q, args: Option
 /**
  * Owns the reads that `useKeptQuery` keeps after a page closes. Mount it inside the sign-in gate, for one session:
  * when it unmounts, everything kept is dropped at once, so the next person on a shared tablet never starts from it.
+ * `off`: for someone whose access to a customer ends by the clock (a new day, the end of a treatment), which no
+ * change in the database announces: nothing is held, and what was held is dropped.
  */
-export function KeptQueriesProvider({ children }: { children?: ReactNode }) {
+export function KeptQueriesProvider({ children, off = false }: { children?: ReactNode; off?: boolean }) {
   const client = useConvex();
   const kept = useRef(new Set<() => void>());
   const open = useRef(false);
   useLayoutEffect(() => {
     const drops = kept.current;
-    open.current = true;
+    open.current = !off;
+    if (off) for (const drop of [...drops]) drop();
     return () => {
       // First, so a page closing with this provider isn't kept after the loop below.
       open.current = false;
       for (const drop of [...drops]) drop();
     };
-  }, [client]);
+  }, [client, off]);
   const keep = useCallback<Keep>((query, args) => {
     if (!open.current) return;
     const drop = hold(client, query, args, () => { if (drop) kept.current.delete(drop); });

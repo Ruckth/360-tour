@@ -278,6 +278,8 @@ it("never asks for the measurement choice on a secret-link page", async () => {
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await navigate("/th/trip/SECRET-TOKEN");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await navigate("/th/results/SECRET-TOKEN");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   await navigate("/rooms/mossbell");
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   expect(requests).toEqual([]);

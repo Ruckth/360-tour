@@ -16,12 +16,17 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
-/** A whole-branch count of the 100 items, from Counts. The sheet ignores the second tap of a double tap, so wait it out. */
+/**
+ * A whole-branch count of the 100 items, from Counts. The sheet ignores the second tap of a double tap, for a moment
+ * that starts when it is on screen, so wait that out from there: its code can load late.
+ */
 async function startCount(page: Page) {
   await open(page, "/admin/stock/counts", "lead", "stocktake");
   await page.getByRole("button", { name: "Start a count" }).first().tap();
+  const start = page.getByRole("button", { name: "Start count", exact: true });
+  await expect(start).toBeVisible();
   await page.waitForTimeout(800);
-  await page.getByRole("button", { name: "Start count", exact: true }).tap();
+  await start.tap();
   await expect(page.getByText("0 of 100 counted")).toBeVisible();
 }
 

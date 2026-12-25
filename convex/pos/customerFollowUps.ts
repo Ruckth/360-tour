@@ -8,6 +8,7 @@ import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCustomerSection } from './private/customerAccess';
 import { addManualFollowUp, chaseActionArg, chaseExpectedArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, staffName } from './private/customerChase';
+import { erasingProfiles, withoutErasing } from './private/customerScope';
 import { openTasks } from './private/followUpModel';
 import { CHASE_CLAIM_AFTER_MS, chaseRow, markChaseStale } from './private/customerChaseQueue';
 
@@ -61,7 +62,7 @@ export const chaseQueue = staffQuery({
 			: await rows.withIndex('by_active_and_due', q => q.eq('active', true).gte('due', '0')).paginate(page);
 		const email = ctx.staff.email ?? '';
 		const kind = args.filter === 'all' || args.filter === 'dueNow' ? null : FILTER_KIND[args.filter];
-		const built = await Promise.all(result.page.map(async row => {
+		const built = await Promise.all((await withoutErasing(ctx, result.page, row => row.customerId)).map(async row => {
 			const customer = await ctx.db.get(row.customerId);
 			if (!customer) return null;
 			const items = chaseItems(row, await openTasks(ctx, row.customerId, row.outreachItems), args.today, email);
@@ -86,7 +87,7 @@ export const customerChase = staffQuery({
 		requireCustomerSection(ctx.staff, 'directory');
 		checkDate(args.today);
 		const row = await chaseRow(ctx, args.customerId);
-		if (!row) return null;
+		if (!row || (await erasingProfiles(ctx, [args.customerId])).size) return null;
 		const tasks = await openTasks(ctx, args.customerId, row.outreachItems);
 		return {
 			items: chaseItems(row, { ...tasks, manual: tasks.manual.slice(0, CARD_FOLLOW_UPS) }, args.today, ctx.staff.email ?? ''),
@@ -105,7 +106,7 @@ export const chaseDueCount = staffQuery({
 		checkDate(args.today);
 		// Operational items only: outreach is marketing and doesn't count toward Today.
 		const rows = await ctx.db.query('customerChase').withIndex('by_active_and_opsDue', q => q.eq('active', true).gte('opsDue', '0').lte('opsDue', args.today)).take(COUNT_CAP + 1);
-		return { count: Math.min(rows.length, COUNT_CAP), more: rows.length > COUNT_CAP };
+		return { count: Math.min((await withoutErasing(ctx, rows, row => row.customerId)).length, COUNT_CAP), more: rows.length > COUNT_CAP };
 	}
 });
 

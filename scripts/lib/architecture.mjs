@@ -24,7 +24,7 @@ const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'
 // Invocation accounting and backend configuration, not homes for business ctx implementations.
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
-const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
+const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits'];
 const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
 /** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions, branch identity and the history log.
  * They import no business domain; auth, branches and audit may use each other. */
@@ -101,6 +101,9 @@ export function inspectArchitecture(path, source, parsed) {
       // The locale JSON loader has a fixed path and extension outside the backend graph.
       const argument = ts.isCallExpression(node) ? node.arguments[0] : undefined;
       if (path === 'src/i18n/request.ts' && argument && ts.isTemplateExpression(argument) && argument.head.text === '../../messages/' && argument.templateSpans.length === 1 && argument.templateSpans[0].literal.text === '.json') continue;
+      // Asking again for a file the browser already refused (load-part's `anew`): the address is one a literal import() here wrote.
+      if (path === 'src/components/admin/customer-visit/load/load-part.ts' && argument && ts.isTemplateExpression(argument) && argument.head.text === '' && argument.templateSpans.length === 2
+        && argument.templateSpans[0].expression.getText(file) === 'new URL(file, here).href' && argument.templateSpans[0].literal.text === '?again=') continue;
       report('imports', node, `Use a literal module path for ${form}; computed module ownership cannot be verified.`);
       continue;
     }

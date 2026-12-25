@@ -21,17 +21,21 @@ import { TOUCH } from "./customer-ui";
  * those ending within 30 days are marked. Balances are the ones Checkout spends from.
  * `canAdjust`: a manager or owner may add or remove credit with a reason (Adjust credit).
  */
-export function CustomerLedger({ customerId, className, canAdjust = false, onSaved }: {
+export function CustomerLedger({ customerId, className, canAdjust = false, onSaved, visitPage = false, inDialog = false }: {
   customerId: Id<"customers">; className?: string; canAdjust?: boolean; onSaved?: (message: string) => void;
+  /** The visit page's Money tab reads through its own endpoint, open to a person with `money`. */
+  visitPage?: boolean;
+  /** Beside the profile's own section, so it takes no anchor. */
+  inDialog?: boolean;
 }) {
   const headingId = useId();
-  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
+  const balances = useQuery(visitPage ? api.pos.customerMoney.balances : api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
   const [adjusting, setAdjusting] = useState(false);
   const adjustButton = useRef<HTMLButtonElement>(null);
   return (
-    <section id="packages" aria-labelledby={headingId} className={cn("grid scroll-mt-4 content-start gap-3", className)}>
+    <section id={inDialog ? undefined : "packages"} aria-labelledby={headingId} className={cn("grid scroll-mt-4 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} className="text-lg font-semibold">Packages, vouchers &amp; credit</h3>
+        <h3 id={headingId} className="text-lg font-semibold">{visitPage ? "Balances" : "Packages, vouchers & credit"}</h3>
         {canAdjust ? <Button ref={adjustButton} variant="outline" className={TOUCH} onClick={() => setAdjusting(true)}>Adjust credit</Button> : null}
       </div>
       {balances === undefined ? <SkeletonRows label="Loading packages and vouchers" rows={2} />

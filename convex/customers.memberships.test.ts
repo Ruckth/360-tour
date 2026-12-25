@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { insertFixture } from './testing/completeFixture.test-support';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -81,6 +82,65 @@ describe('paid memberships, switch off', () => {
 });
 
 describe('paid memberships, switch on', () => {
+  it('asks a member on the Money tab what Checkout asks once the bill is theirs', async () => {
+    vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
+    const s = await setup();
+    const customerId = await s.create('Member');
+    await s.join(customerId, await s.plan());
+    const appointmentId = await s.t.run(async ctx => {
+      const staffId = await ctx.db.insert('staff', { name: 'Example Therapist', role: 'Therapist', color: '#abc', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
+      const serviceId = await ctx.db.insert('services', { slug: 'thai', name: 'Thai Massage', description: '', category: 'Wellness', durationMin: 60, bufferMin: 0, price: 100005, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+      const at = Date.now() - 3_600_000;
+      return await insertFixture(ctx, 'appointments', { serviceId, staffId, start: at, end: at + 3_600_000, blockedUntil: at + 3_600_000, guestName: 'Member', guestPhone: '0800000000', attendeeId: customerId,
+        price: 100005, currency: 'THB', status: 'completed', paymentStatus: 'unpaid', source: 'admin', confirmationCode: 'MEMBER', accessToken: 'member', createdAt: 1 });
+    });
+    const toPay = () => s.owner.query(api.pos.customerMoney.unpaid, { customerId, today: resortTodayIso() });
+    const [item] = (await toPay()).items;
+    expect(item).toMatchObject({ member: true, charge: 100005, owed: 90004 });
+    const { orderId } = await s.owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId, customerId });
+    expect((await s.view(orderId)).totals.due).toBe(item.owed);
+    expect(await toPay()).toMatchObject({ items: [], bills: [{ _id: orderId, due: item.owed }] });
+    vi.unstubAllEnvs();
+  });
+
+  it('quotes a member\'s bill of nobody\'s at the member price, and paying it from the tab leaves what the calendar leaves', async () => {
+    vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const paid = async (how: 'tab' | 'calendar') => {
+      const s = await setup();
+      const customerId = await s.create('Member');
+      await s.join(customerId, await s.plan());
+      const appointmentId = await s.t.run(async ctx => {
+        const staffId = await ctx.db.insert('staff', { name: 'Example Therapist', role: 'Therapist', color: '#abc', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
+        const serviceId = await ctx.db.insert('services', { slug: 'thai', name: 'Thai Massage', description: '', category: 'Wellness', durationMin: 60, bufferMin: 0, price: 100005, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+        const at = Date.now() - 3_600_000;
+        return await insertFixture(ctx, 'appointments', { serviceId, staffId, start: at, end: at + 3_600_000, blockedUntil: at + 3_600_000, guestName: 'Member', guestPhone: '0800000000', attendeeId: customerId,
+          price: 100005, currency: 'THB', status: 'completed', paymentStatus: 'unpaid', source: 'admin', confirmationCode: 'MEMBER', accessToken: 'member', createdAt: 1 });
+      });
+      // As the calendar opens it: at the list price, nobody on it.
+      const { orderId } = await s.owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
+      expect((await s.view(orderId)).totals.due).toBe(100005);
+      const toPay = await s.owner.query(api.pos.customerMoney.unpaid, { customerId, today: resortTodayIso() });
+      expect(toPay).toMatchObject({ otherBills: [{ _id: orderId, due: 90004 }], totals: [{ currency: 'THB', amount: 90004 }] });
+      if (how === 'tab') await s.owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { orderId, customerId });
+      else await s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
+      expect((await s.view(orderId)).totals.due).toBe(90004);
+      expect(await s.pay(orderId)).toMatchObject({ status: 'settled' });
+      const tables = await s.t.run(async ctx => {
+        const out: Record<string, unknown[]> = {};
+        for (const table of Object.keys(schema.tables).sort()) out[table] = await ctx.db.query(table as 'orders').collect();
+        return out;
+      });
+      // Codes and hashes are random; creation times count up inside one database.
+      return JSON.stringify(tables, (key, value: unknown) => key === '_creationTime' ? undefined : value)
+        .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, 'uuid').replace(/\b[0-9a-f]{64}\b/g, 'hash');
+    };
+    const [tab, calendar] = [await paid('tab'), await paid('calendar')];
+    expect(JSON.parse(tab)).toEqual(JSON.parse(calendar));
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
   it('approves the exact member-priced extra including rounding on a stacked row and refuses a changed quote', async () => {
     const s = await setup();
     const customerId = await s.create('Member');

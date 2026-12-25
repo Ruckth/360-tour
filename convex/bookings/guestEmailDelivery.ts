@@ -7,6 +7,8 @@ import {
 	resendBlocker, resendGuestEmail, sweepGuestEmails, type PreparedGuestEmail,
 } from './private/deliveryJobs';
 import { getEffectiveSettings } from '../settings/model';
+import { seenOnArg } from '../shared/customerToday';
+import { reachReader } from '../pos/model';
 import { readEnv } from '../lib/env';
 
 /**
@@ -80,18 +82,19 @@ const FAILED_LIMIT = 50;
 
 /** Guest and owner emails that ended without going out, newest first, for the bookings desk. */
 export const failed = adminQuery({
-	args: {},
+	args: seenOnArg,
 	handler: async (ctx) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) return [];
 		const rows = await ctx.db.query('guestEmailDeliveries').withIndex('by_state_and_nextAt', (q) => q.eq('state', 'failed')).order('desc').take(FAILED_LIMIT);
 		const settings = await getEffectiveSettings(ctx);
+		const reach = reachReader(ctx, ctx.operationsAccess);
 		return await Promise.all(rows.map(async (row) => {
 			const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 			const booking = bookingId ? await ctx.db.get(bookingId) : null;
 			const lastResend = [...row.audit].reverse().find((entry) => entry.action === 'resend');
 			return {
 				id: row._id, kind: row.kind, bookingId, guestName: booking?.guestName ?? null, checkIn: booking?.checkIn ?? null,
-				recipient: row.recipient, issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
+				recipient: await (booking ? reach.guestContact(booking) : reach.billContact(undefined)) ? row.recipient : 'the guest', issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
 				// False when a resend would be refused now (booking deleted, cancelled, or its address changed).
 				canResend: resendBlocker(row, booking, settings) === null,
 				needsProviderCheck: needsProviderCheck(row), lastResend: lastResend ? { at: lastResend.at, by: lastResend.by } : null,

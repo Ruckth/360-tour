@@ -8,7 +8,7 @@ import type { AdminProperty } from "../../admin-bookings-shared";
 import { adminMarketingPath } from "../../admin-routes";
 import { BookingSheet } from "../../BookingSheet";
 import { AudiencesCard } from "../AudiencesCard";
-import { useMarketingAccess } from "../MarketingAccess";
+import { SalesOnly, useMarketingAccess } from "../MarketingAccess";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import type { ReportData } from "convex/shared/marketingReport";
@@ -28,7 +28,7 @@ type DashboardScreenProps = { search?: URLSearchParams; onScopeChange?: (params:
 
 export function DashboardScreen(props: DashboardScreenProps = {}) {
   const access = useMarketingAccess();
-  return <DashboardRead key={`${access.email}:${access.role}`} {...props} />;
+  return <SalesOnly><DashboardRead key={`${access.email}:${access.role}`} {...props} /></SalesOnly>;
 }
 
 function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {

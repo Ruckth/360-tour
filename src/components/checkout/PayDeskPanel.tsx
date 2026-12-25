@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent } from "react";
@@ -723,7 +724,7 @@ function ReceivedOn({ value, open, locked, onToggle, onChange }: { value: string
 
 /** After Pay the room first: the stay's Shop & spa balance, one tap away. */
 function LinkedShop({ shopOrderId, onOpenOrder }: { shopOrderId: OrderId; onOpenOrder?: (orderId: OrderId) => void }) {
-  const shop = useQuery(api.pos.orders.getOrder, { orderId: shopOrderId });
+  const shop = useQuery(api.pos.orders.getOrder, useForReach({ orderId: shopOrderId }));
   if (!shop) return null;
   return (
     <div data-testid="linked-shop" className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm">

@@ -1,0 +1,52 @@
+{
+  "HealthConsent": {
+    "title": "Conservation de vos données de santé",
+    "intro": "Nous souhaitons conserver vos réponses sur votre santé et vos résultats, afin que notre équipe puisse s’occuper de vous lors de cette visite et des suivantes.",
+    "kept": "Ce que nous conservons : vos réponses aux questions de santé, les constantes, les résultats de l’analyse corporelle et de la prise de sang, la synthèse du médecin et les alertes de sécurité qui en découlent.",
+    "who": "Qui les voit : uniquement les membres de l’équipe qui en ont besoin pour s’occuper de vous.",
+    "no": "Vous pouvez refuser. Dans ce cas, nous ne conserverons pas ces données.",
+    "withdraw": "Vous pouvez changer d’avis à tout moment en le disant à un membre de l’équipe. Nous cesserons alors d’utiliser et d’afficher vos données de santé, et les liens vers vos résultats ne fonctionneront plus.",
+    "rights": "Vous pouvez demander à consulter, corriger ou supprimer vos données.",
+    "agree": "J’accepte que mes données de santé soient conservées et utilisées pour prendre soin de moi.",
+    "signature": "Signature",
+    "signHere": "Signez ici",
+    "clear": "Effacer"
+  },
+  "HealthResults": {
+    "pageTitle": "Vos résultats",
+    "loading": "Chargement de vos résultats",
+    "unavailableTitle": "Ce lien ne fonctionne pas",
+    "unavailableCopy": "Il a peut-être expiré ou été désactivé. Demandez-nous-en un nouveau.",
+    "summary": "Synthèse du médecin",
+    "nextCheck": "{months, plural, one {Prochain contrôle dans # mois} other {Prochain contrôle dans # mois}}",
+    "vitals": "Constantes",
+    "scan": "Analyse corporelle",
+    "lab": "Prise de sang",
+    "labRange": "Valeurs du laboratoire {range}",
+    "labUpTo": "Valeurs du laboratoire jusqu’à {value}",
+    "labFrom": "Valeurs du laboratoire à partir de {value}",
+    "goal": "Objectif {value}",
+    "lower": "{difference} de moins que le {date}",
+    "higher": "{difference} de plus que le {date}",
+    "same": "Identique au {date}",
+    "first": "Premier résultat",
+    "note": "Voici vos chiffres et les valeurs indiquées par le laboratoire. Cette page ne les interprète pas. Demandez à votre médecin.",
+    "expires": "Ce lien fonctionne jusqu’au {date}.",
+    "savePdf": "Enregistrer en PDF",
+    "metric": {
+      "sys": "Tension, chiffre du haut",
+      "dia": "Tension, chiffre du bas",
+      "pulse": "Pouls",
+      "temp": "Température",
+      "weight": "Poids",
+      "fat": "Graisse corporelle",
+      "muscle": "Muscle",
+      "visc": "Niveau de graisse abdominale",
+      "ra": "Muscle du bras droit",
+      "la": "Muscle du bras gauche",
+      "tr": "Muscle du tronc",
+      "rl": "Muscle de la jambe droite",
+      "ll": "Muscle de la jambe gauche"
+    }
+  }
+}

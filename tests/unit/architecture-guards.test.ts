@@ -420,6 +420,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "pos/customerValue:customerValueAccess": "Compatibility for the prior frontend bundle, which reads finance from it before the customer lens (pos/customers:customerLens). Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
+  "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

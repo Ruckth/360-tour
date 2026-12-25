@@ -188,17 +188,18 @@ describe('customer endpoints after the lens', () => {
 		expect(await accessRefusal(call(owner, ids))).toBeNull();
 	});
 
-	it('covers each endpoint once, and every endpoint that calls requireCustomerSection', () => {
+	it('covers each endpoint once, and every endpoint that asks the lens for everyone', () => {
 		const names = [...ENDPOINTS, ...DESK_OPEN, ...LENS_ONLY].map(([name]) => name);
 		expect(new Set(names).size).toBe(names.length);
-		// Each requireCustomerSection call, named by the endpoint registration it sits in.
+		// Each call that asks the lens, named by the endpoint registration it sits in. A line behind
+		// `hasOwnList` is only for people with their own list (visits/permissions.test.ts).
 		const callers = new Set<string>();
 		for (const [path, source] of Object.entries(SOURCES)) {
 			if (path.endsWith('.test.ts') || path.includes('/private/')) continue;
 			let endpoint: string | null = null;
 			for (const line of source.split('\n')) {
 				endpoint = /^export const (\w+) = \w+\(/.exec(line)?.[1] ?? endpoint;
-				if (/requireCustomerSection\(/.test(line) && !/^(import|export \{)/.test(line)) callers.add(`${path.slice(2, -3)}:${endpoint}`);
+				if (/(requireCustomerSection|openCustomerSection|openCustomer)\(/.test(line) && !/^(import|export \{)|hasOwnList\(/.test(line)) callers.add(`${path.slice(2, -3)}:${endpoint}`);
 			}
 		}
 		expect(callers.size).toBeGreaterThan(30);

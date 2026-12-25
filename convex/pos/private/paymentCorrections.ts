@@ -24,6 +24,7 @@ import { assertTenders, lineNet, orderTitle, roundMoney } from '../../shared/ord
 import { assertNoPosRefunds } from './orderRefunds';
 import { type StaffActor } from '../../auth/model';
 import { assertCustomerCanLink } from './customerAccess';
+import { requirePayerWithinReach, requireReach } from './customerScope';
 import { assertCustomerReviewed } from './customerModel';
 import { markCustomerValueStale, markOrderValueStale } from './customerValueQueue';
 import { Line, MISSING_PAYMENT_EVIDENCE, Order, amendOrderPaymentArgs, assertCorrectionRevision, cleanTender, correctionReplay, sourceRows, voidUnreceivedOrderArgs } from './orderModel';
@@ -31,6 +32,7 @@ import { linkReversal } from './paidLinkModel';
 import { readOrderProjection } from './orderLifecycle';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { orderAllows } from './orderStates';
+import { keepOrderCorrection, keepOrderVoid } from './paperSnapshots';
 
 type Amendment = Infer<typeof amendOrderPaymentArgs>;
 type AmendmentInput = Pick<Amendment, 'tenders' | 'effectiveAt' | 'customer'>;
@@ -48,6 +50,13 @@ async function relatedVisitOrders(ctx: MutationCtx, appointmentId: Id<'appointme
   return ids;
 }
 
+/** Someone with their own list moves a receipt only to a customer it reaches, and off one as they may on an open bill; keeping its payer is always fine. */
+export async function requireNewPayerReach(ctx: MutationCtx, staff: StaffActor, order: Order, customer: AmendmentInput['customer']) {
+	if (!customer || customer.customerId === (order.customerId ?? null)) return;
+	await requirePayerWithinReach(ctx, staff, order);
+	if (customer.customerId) await requireReach(ctx, staff, customer.customerId, { created: true });
+}
+
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAmendOrderPayment(ctx: MutationCtx, args: Amendment, admin: StaffActor) {
 	await requireCashierAction(ctx, admin, 'paymentFix');
@@ -59,6 +68,7 @@ export async function executeAmendOrderPayment(ctx: MutationCtx, args: Amendment
 	if (existing) return { sequence: existing.sequence, replayed: true };
 	if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order’s payment can be corrected.');
 	assertCorrectionRevision(order, args.expectedCorrectionRevision);
+	await requireNewPayerReach(ctx, admin, order, args.customer);
 	const reason = cleanReason(args.reason, 'Reason for the correction')!;
 	const prepared = await prepareAmendOrderPayment(ctx, order, args);
 	const { sequence } = await prepared.apply(key, reason, admin);
@@ -202,6 +212,7 @@ export async function prepareAmendOrderPayment(
 			}
 		}
     await bumpOrderCommerceRevision(ctx, relatedOrders);
+		await keepOrderCorrection(ctx, order, { reason, actor: admin.email });
 		return { sequence, correctionId };
 	};
 	return { correction, apply };
@@ -302,5 +313,6 @@ export async function executeVoidUnreceivedOrder(
 			await reverse(admin.email, `${orderTitle(order.orderNumber)} voided as recorded in error: ${reason}`);
 			await ctx.db.patch(link._id, { status: 'unlinked', unlinkedAt: now, unlinkedBy: admin.email, unlinkReason: `Order voided as recorded in error: ${reason}`, unlinkSequence: sequence });
 		}
+		await keepOrderVoid(ctx, order, admin.email, reason);
 		return { replayed: false, recollectionOrderId: commerceEffects.recollectionOrderId };
 }

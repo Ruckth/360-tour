@@ -10,10 +10,11 @@ export { createDateBlock, deleteDateBlock } from './private/dateBlockWrites';
 export { activeGuestCoupon, assertGuestSuppliedCoupon, quoteChatStay, couponSnapshotIdentity } from './private/chatCoupon';
 export { isDocumentedLiveRefund, type StayPaymentInput, recordStayPayment, markBookingPaid, queueBookingEmails, queueCancellationEmail, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, type GuestSuggestion, priceOverrideInput, refundInput, loadBooking, confirmStay, archivedVillaPolicy, cleanPriceOverride, assertBookingEditable, planBookingEditPricing, assertReviewedPrice, deleteBlocker, recordsBlocker, deleteBookingRecord, DAY_MS, CLEANUP_SCAN_LIMIT, MAX_BATCH_DELETE, dateBlockArgs, MAX_BLOCKED_NIGHTS_PER_CALL, dateBlockSnapshot, assertDateBlockUnchanged, blockReason, validateDateBlock, stayAttachProblem } from './private/stays';
 export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/money';
+export { recordStayStatusChange } from './private/stayStatus';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
 export { TRIP_RECEIPT_DAYS } from './private/tripAccess';
-export { applyGuestRule, moveGuestLinks } from './private/guestLinks';
+export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,
   // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).
@@ -33,3 +34,5 @@ export {
   STRIPE_API_VERSION, checkPromptPayEventVersion, currentPromptPayProof, embeddedPromptPayReadiness, notePromptPayProof, promptPayReadiness,
   recordEmbeddedPromptPayProof, stripeConfigKey, stripeConfigured, type PromptPayReadiness,
 } from './payments/config';
+export { latestRefunds } from './private/stripeHostedEvents';
+export { stayRegisterState } from './private/guestRegister';

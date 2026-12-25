@@ -151,7 +151,9 @@ it('a 100-row receipt can finish 20 returned products with two replacement vouch
   expect(final).toMatchObject({ status: 'completed', claims: [{ amount: 100000, method: 'cash', state: 'given' }], giftSlips: [{ amount: 50000 }, { amount: 50000 }] });
 });
 
-it.each(['direct', 'approved'] as const)('reverses the 100-line commerce void through the %s path within 500 writes', async mode => {
+/** 500 for the void, and the frozen copies of this older bill: as it was paid, and voided. */
+const VOID_WRITES = 502;
+it.each(['direct', 'approved'] as const)('reverses the 100-line commerce void through the %s path within 500 writes and its two papers', async mode => {
   const { t, owner, cashier, manager } = await setup();
   const fixture = await t.run(async ctx => {
     const { orderId, grants, issued } = await maximumPackages(ctx, false);
@@ -203,10 +205,10 @@ it.each(['direct', 'approved'] as const)('reverses the 100-line commerce void th
     const request = await cashier.mutation(api.pos.staffApprovals.create, {
       orderId: fixture.orderId, reason, payload: { kind: 'paymentFix', action: 'voidUnreceivedOrder' },
     });
-    expect(await measured('Approved commerce void at benefit and custody caps', { writes: 500 }, () =>
+    expect(await measured('Approved commerce void at benefit and custody caps', { writes: VOID_WRITES }, () =>
       manager.mutation(api.pos.staffApprovals.approve, { requestId: request.requestId }))).toMatchObject({ status: 'applied' });
   } else {
-    expect(await measured('Direct commerce void at benefit and custody caps', { writes: 500 }, () =>
+    expect(await measured('Direct commerce void at benefit and custody caps', { writes: VOID_WRITES }, () =>
       owner.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, {
         orderId: fixture.orderId, expectedCorrectionRevision: 0, reason, idempotencyKey: 'void-at-limit',
       }))).toHaveProperty('recollectionOrderId');

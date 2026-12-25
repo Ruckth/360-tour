@@ -1,11 +1,14 @@
 import { staffAccessListPeopleResult, staffAccessMyAccessResult } from './validators';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
-import { listAssignedBranches, listBranchesForAccess, readBranch } from '../branches/model';
+import { listAssignedBranches, listBranchesForAccess } from '../branches/model';
 import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
 import { cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
 import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
+import { customerPermissionsFor } from '../shared/customerPermissions';
+import { cashierRulesOf } from './private/customerAccess';
+import { chosenBranches, isVisitTeam, leftVisitTeam, linkOnClaim, MAX_REGISTER_VILLAS, opensCustomerPages, recordLeft, recordTillChosen, refuseLoneRefund, refuseTill, requireResendable, unlinkOnRevoke } from './private/visitTeam';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 import { refuse } from '../shared/refuse';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
@@ -24,15 +27,16 @@ export const myAccess = publicQuery({
   const { email, role, pendingInvitation, companyScope } = access;
   const [currentBranches, marketing] = await Promise.all([
     companyScope ? listBranchesForAccess(ctx, access) : assigned,
-    marketingAccessForIdentity(ctx, identity, companyScope),
+    marketingAccessForIdentity(ctx, identity, role && { role, customerAccess: access.customerAccess }),
   ]);
   // Told at sign-in, so a page can hold room for a stock read before it answers; every read still checks the role.
-  const stockBranchIds = grantId ? await branchesWithStockRole(ctx, grantId, companyScope ? currentBranches.map(branch => branch._id) : access.branchIds) : [];
+  // Stock is desk work: someone without the till has none of it, whatever roles they hold.
+  const stockBranchIds = grantId && access.capabilities.checkout ? await branchesWithStockRole(ctx, grantId, companyScope ? currentBranches.map(branch => branch._id) : access.branchIds) : [];
   const stock = role === 'cashier' && stockBranchIds.length > 0;
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
   const name = staffDisplayName(identity?.name);
   const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
-  return { ...publicAccess, ...(stockBranchIds.length ? { stockBranchIds } : {}), capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
+  return { ...publicAccess, ...(stockBranchIds.length ? { stockBranchIds } : {}), capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true }, ...(role && flags.customerVisit() ? { customerSwitches: { visit: true as const, health: flags.healthRecords(), tax: flags.taxDocuments() } } : {}), ...(opensCustomerPages(customerPermissionsFor(role, access.customerAccess)) && role !== 'owner' ? { customerPages: true as const } : {}), ...(access.customerAccess ? { ownList: true as const } : {}), ...(role && flags.customerVisit() && customerPermissionsFor(role, access.customerAccess).includes('setup') ? { customerSetup: true as const } : {}), cashierRules: cashierRulesOf(rules, access), marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
 } });
 
 export const syncMyDisplayName = authenticatedMutation({
@@ -80,16 +84,18 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   }
   if (invite.role === 'owner') await retireOwnerMarketingGrants(ctx, email, identity.tokenIdentifier, email);
   const branchIds = invite.role === 'owner' ? [] : invite.branchIds;
+  const staffId = await linkOnClaim(ctx, invite, identity.tokenIdentifier);
   await ctx.db.patch(invite._id, {
     tokenIdentifier: identity.tokenIdentifier,
     displayName,
+    ...(invite.pendingStaffId ? { pendingStaffId: undefined } : {}),
     ...(invite.role === 'owner' ? { inviteExpiresAt: undefined, branchIds } : {}),
     revision: (invite.revision ?? 0) + 1, updatedAt: now,
   });
   await appendRecordHistory(ctx, {
     entityType: 'staffGrant', entityId: invite._id, actor: email, kind: 'claimed',
     ...(existing ? { before: { retiredGrantId: existing._id, email: existing.email, role: existing.role, branchIds: existing.branchIds } } : {}),
-    after: { email: invite.email, role: invite.role, branchIds },
+    after: { email: invite.email, role: invite.role, branchIds, ...(invite.customerAccess ? { customerAccess: invite.customerAccess, staffId } : {}) },
   });
   return null;
 } });
@@ -113,6 +119,7 @@ export const listPeople = staffQuery({
     const separateMarketingAccount = grant?.role === 'owner' && isSeparateMarketingAccount(grant, storedMarketing);
     const marketingGrant = grant?.role === 'owner' && !separateMarketingAccount ? null : storedMarketing;
     return {
+      ...(grant && grant.role !== 'owner' && grant.customerAccess ? { customerAccess: grant.customerAccess } : {}),
       email, role: grant?.role ?? null, branchIds: grant?.branchIds ?? [], registrationPropertyIds: grant?.registrationPropertyIds, separateMarketingAccount,
       staffGrant: grant ? { id: grant._id, revision: grant.revision ?? 0, role: grant.role, ...status(grant, staffInvitationExpiry(grant)) } : null,
       marketingGrant: marketingGrant ? {
@@ -122,12 +129,17 @@ export const listPeople = staffQuery({
   });
 } });
 
-/** Invite, change a claimed role, or revoke. Updating an unclaimed invite never renews its deadline. */
+/**
+ * Invite, change a claimed role, or revoke. Updating an unclaimed invite never renews its deadline.
+ * A person's own list stays as it is. Giving Checkout to someone who is, or last was, Visit team needs
+ * `confirmTill`: without it the call is refused (`TILL_CHOICE`) and Team asks the owner.
+ */
 export const setGrant = staffMutation({
   capability: 'manageTeam', args: {
     email: v.string(), role: v.union(staffRole, v.null()), branchIds: v.array(v.id('branches')),
     registrationPropertyIds: v.optional(v.array(v.id('properties'))),
     expectedGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number() })),
+    confirmTill: v.optional(v.boolean()),
   },
   returns: v.union(v.id('staffGrants'), v.null()), handler: async (ctx, args) => {
   const actor = ctx.staff;
@@ -141,19 +153,23 @@ export const setGrant = staffMutation({
   }
   if (args.role === null) {
     if (old) {
-      await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: old._id, actor: actor.email, kind: 'revoked', before: { email, role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [] } });
+      const staffId = await unlinkOnRevoke(ctx, old);
+      await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: old._id, actor: actor.email, kind: 'revoked', before: { email, role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [], ...(old.customerAccess ? { customerAccess: old.customerAccess, staffId } : {}) } });
+      await recordLeft(ctx, old, actor.email);
       await ctx.db.delete(old._id);
     }
     return null;
   }
+  if (old?.customerAccess && args.role !== 'manager') refuseLoneRefund(old.customerAccess);
   const { branchIds } = args;
-  if (branchIds.length === 0) throw new ConvexError('Select at least one branch.');
-  if (new Set(branchIds).size !== branchIds.length) throw new ConvexError('Select each branch only once.');
-  const branches = await Promise.all(branchIds.map(id => readBranch(ctx, id)));
-  if (branches.some(branch => !branch || branch.state === 'archived')) throw new ConvexError('Select existing branches that are not archived.');
-  const registrationPropertyIds = args.role === 'manager' && branches.some(branch => branch?.key === RESORT_BRANCH_KEY)
+  const branches = await chosenBranches(ctx, branchIds);
+  const opensTill = old ? isVisitTeam(old) && !isVisitTeam({ ...old, role: args.role }) : await leftVisitTeam(ctx, email);
+  if (opensTill && !args.confirmTill) refuseTill();
+  // Villas are a resort manager's, or anyone's whose own list opens guest registration.
+  const opensRegister = args.role === 'manager' || customerPermissionsFor(args.role, old?.customerAccess).includes('ids');
+  const registrationPropertyIds = opensRegister && branches.some(branch => branch.key === RESORT_BRANCH_KEY)
     ? args.registrationPropertyIds ?? old?.registrationPropertyIds ?? [] : [];
-  if (registrationPropertyIds.length > 100 || new Set(registrationPropertyIds).size !== registrationPropertyIds.length) {
+  if (registrationPropertyIds.length > MAX_REGISTER_VILLAS || new Set(registrationPropertyIds).size !== registrationPropertyIds.length) {
     throw new ConvexError('Select at most 100 distinct villas.');
   }
   if (args.registrationPropertyIds?.length && (registrationPropertyIds.length === 0 ||
@@ -164,6 +180,7 @@ export const setGrant = staffMutation({
   const fields = { email, role: args.role, branchIds, registrationPropertyIds, revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: actor.email };
   const id = old ? old._id : await ctx.db.insert('staffGrants', { ...fields, inviteExpiresAt: now + STAFF_INVITATION_TTL_MS, createdAt: now });
   if (old) await ctx.db.patch(id, fields);
+  if (opensTill) await recordTillChosen(ctx, email, actor.email);
   await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: id, actor: actor.email, kind: old ? 'updated' : 'invited', ...(old ? { before: { role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [] } } : {}), after: { email, role: args.role, branchIds, registrationPropertyIds } });
   return id;
 } });
@@ -176,6 +193,7 @@ export const updateInvitation = staffMutation({
   if (grant?.role === 'owner') throw new ConvexError(OWNER_MANAGEMENT_MESSAGE);
   if (!grant || grant.tokenIdentifier) throw new ConvexError('No unclaimed invitation');
   if ((grant.revision ?? 0) !== args.expectedRevision) throw new ConvexError('Invitation changed. Review the current invitation before trying again.');
+  if (args.action === 'resend') await requireResendable(ctx, grant);
   const expiresAt = Date.now() + (args.action === 'resend' ? STAFF_INVITATION_TTL_MS : 0);
   await ctx.db.patch(grant._id, { inviteExpiresAt: expiresAt, revision: (grant.revision ?? 0) + 1, updatedAt: Date.now(), updatedByEmail: actor.email });
   await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: grant._id, actor: actor.email, kind: args.action, after: { expiresAt } });

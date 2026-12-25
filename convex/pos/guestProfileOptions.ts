@@ -1,9 +1,10 @@
-import { ConvexError, v } from 'convex/values';
-import { authenticatedMutation, authenticatedQuery, staffQuery } from '../auth/model';
+import { ConvexError, v, type Infer } from 'convex/values';
+import { authenticatedMutation, authenticatedQuery, canCustomer, deskCustomerQuery } from '../auth/model';
 import {
 	DIETARY_MAX, OCCASION_MAX, preferenceText, stayPreferencesInput, stayPreferencesView,
 } from '../shared/guestProfileOptions';
-import { requireCustomerSection } from './private/customerAccess';
+import { hasOwnList } from './private/customerAccess';
+import { openCustomer } from './private/customerScope';
 import { ownPreferencesRow, readPreferences } from './private/guestPreferences';
 import { guestActor, linkedGuest, requireLinkedGuest } from './private/guestSession';
 import { appendRecordHistory } from '../audit/model';
@@ -58,14 +59,21 @@ export const save = authenticatedMutation({
 	},
 });
 
-/** What the guest told the resort, on the staff profile (company-wide Customers staff). Read-only for staff. */
-export const forCustomer = staffQuery({
+const statedPreferences = v.object({ preferences: stayPreferencesView, set: v.boolean(), byGuest: v.boolean(), hidden: v.optional(v.array(v.literal('dietary'))) });
+/**
+ * What the guest told the resort, on the staff profile (company-wide Customers staff). Read-only for staff.
+ * With their own list: the pillow, the occasion and the language with "care" or "book"; what they can't eat
+ * is about their health and needs "care". `hidden` names what is left out, never whether the guest set it.
+ */
+export const forCustomer = deskCustomerQuery({
 	capability: 'customers',
+	permission: ['care', 'book'],
 	args: { customerId: v.id('customers') },
-	returns: v.object({ preferences: stayPreferencesView, set: v.boolean(), byGuest: v.boolean() }),
-	handler: async (ctx, { customerId }) => {
-		requireCustomerSection(ctx.staff, 'directory');
+	returns: statedPreferences,
+	handler: async (ctx, { customerId }): Promise<Infer<typeof statedPreferences>> => {
+		await openCustomer(ctx, ctx.staff, 'wishes', customerId);
 		const read = await readPreferences(ctx, customerId);
-		return { preferences: read.preferences, set: read.set, byGuest: read.by === 'guest' };
+		const shown = { preferences: read.preferences, set: read.set, byGuest: read.by === 'guest' };
+		return !hasOwnList(ctx.staff) || canCustomer(ctx.staff, 'care') ? shown : { ...shown, preferences: { ...read.preferences, dietary: null }, hidden: ['dietary'] };
 	},
 });

@@ -7,7 +7,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { adapters } from './channels';
-import { normalizeWhatsAppPhone } from './channels/whatsapp';
+import { findSocialSession, whatsappPhoneOf } from './socialSession';
 import { inboundContent, inboundValidator, likeOnly, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
 import { recordStaffEcho } from './channelEchoes';
 import { queueStaffAlert } from './staffRequests';
@@ -20,69 +20,6 @@ import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
 import { DELIVERY_UPDATE_BATCH, deliveryUpdates } from './deliveryStatus';
-
-function accountCompatible(row: Doc<'conversations'>, accountId?: string): boolean {
-  if (!accountId) return true;
-  const storedAccountId =
-    row.channelAccountId ??
-    row.lastDeliveryStatus?.accountId ??
-    (row.channel === 'facebook' ? row.lastDeliveryStatus?.pageId : undefined) ??
-    (row.channel === 'instagram' ? row.lastDeliveryStatus?.instagramAccountId : undefined) ??
-    (row.channel === 'whatsapp' ? row.lastDeliveryStatus?.phoneNumberId : undefined);
-  if (storedAccountId && storedAccountId !== accountId) return false;
-  return true;
-}
-
-function whatsappPhoneOf(channel: SocialChannel, event: InboundEvent) {
-  return channel === 'whatsapp' ? (normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(event.recipient)) : undefined;
-}
-
-async function findSocialSession(ctx: MutationCtx, channel: SocialChannel, event: InboundEvent): Promise<Doc<'conversations'> | null> {
-  const recipient = event.recipient!;
-  const accountId = event.accountId;
-  const recipientPhone = whatsappPhoneOf(channel, event);
-
-  // 1. Exact account-scoped canonical recipient lookup.
-  let session = await ctx.db
-    .query('conversations')
-    .withIndex('by_channel_and_channelAccountId_and_channelRecipientId', q =>
-      q.eq('channel', channel).eq('channelAccountId', accountId).eq('channelRecipientId', recipient),
-    )
-    .order('desc')
-    .first();
-
-  // 2. Match existing unscoped conversations keyed only by `${channel}:${recipient}`.
-  if (!session) {
-    const recipientCandidates = await ctx.db
-      .query('conversations')
-      .withIndex('by_visitor', q => q.eq('visitorId', `${channel}:${recipient}`))
-      .order('desc')
-      .take(10);
-    session = recipientCandidates.find(
-      row =>
-        row.channel === channel &&
-        accountCompatible(row, accountId) &&
-        (!row.channelRecipientId || row.channelRecipientId === recipient),
-    ) ?? null;
-  }
-
-  // 3. WhatsApp phone-only continuity when a previously phone-keyed conversation now includes a BSUID.
-  //    Never merge into a conversation already bound to a different BSUID or a different business account.
-  if (!session && channel === 'whatsapp' && recipientPhone && recipient !== recipientPhone) {
-    const phoneCandidates = await ctx.db
-      .query('conversations')
-      .withIndex('by_visitor', q => q.eq('visitorId', `whatsapp:${recipientPhone}`))
-      .order('desc')
-      .take(10);
-    session = phoneCandidates.find(
-      row =>
-        row.channel === 'whatsapp' &&
-        accountCompatible(row, accountId) &&
-        (!row.channelRecipientId || row.channelRecipientId === recipientPhone),
-    ) ?? null;
-  }
-  return session;
-}
 
 async function resolveOrCreateSocialSession(
   ctx: MutationCtx,

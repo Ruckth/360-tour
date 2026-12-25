@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import { adminMutation } from '../../auth/model';
+import { keepEntryCorrection } from '../../pos/model';
 import { assertBookingRevision, assertNoLiveCheckout, cleanReason } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { stayMoney } from '../../shared/stayMoney';
@@ -26,6 +27,7 @@ export const cancelPayment = adminMutation({
 		const now = Date.now();
 		let amount = 0;
 		let paymentId: Id<'bookingPayments'> | undefined;
+		let entry: Doc<'bookingPayments'> | undefined;
 		if (args.paymentId) {
 			const payment = await ctx.db.get(args.paymentId);
 			if (!payment || payment.bookingId !== booking._id) refuse('refused', 'That payment belongs to another booking.');
@@ -34,10 +36,12 @@ export const cancelPayment = adminMutation({
 			await ctx.db.patch(payment._id, { status: 'cancelled', cancelledAt: now, cancelledBy: admin.email, cancelReason: reason });
 			amount = payment.amount;
 			paymentId = payment._id;
+			entry = payment;
 		}
 
 		const gross = roundMoney(money.gross - amount);
 		await writeBooking(ctx, booking, await stayPaymentReversalPatch(ctx, booking, gross),
 			{ actor: admin.email, kind: 'payment_cancelled', reason, details: { amount, paymentId } });
+		if (entry) await keepEntryCorrection(ctx, entry, admin.email, reason);
 	}
 });

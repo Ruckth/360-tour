@@ -77,6 +77,8 @@ type StayPolicy = {
 	 * follows from `source`, so chat bookings (even from staff-owned channels mapped to 'admin') stay at the max.
 	 */
 	staffCapacity?: boolean;
+	/** Entered by someone who opens only customers with a visit today (applyGuestRule). */
+	exactGuestLink?: boolean;
 	/** Accept an archived (not draft) villa, for recording a past stay there. */
 	allowArchivedProperty?: boolean;
 };
@@ -305,7 +307,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	await ctx.db.patch(bookingId, {affiliateSnapshot});
 	await syncAffiliateCredit(ctx, {bookingId}, actor);
 	// The staying guest's customer profile, when the contact matches exactly one (guestLinks.ts).
-	await applyGuestRule(ctx, (await ctx.db.get(bookingId))!, actor);
+	await applyGuestRule(ctx, (await ctx.db.get(bookingId))!, actor, { exact: policy.exactGuestLink });
 	const created = (await ctx.db.get(bookingId))!;
 	if (input.source !== 'admin' || rangeOffer) {
 		await blockBookingDates(ctx, created, bookingId);

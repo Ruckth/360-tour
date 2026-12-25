@@ -9,6 +9,8 @@ import { addOnsChange, loadAppointment, serviceChange } from '../private/adminis
 import { serviceMinutes } from '../../shared/appointmentWindow';
 import { addOnsChanges, sameAddOnIds } from '../../shared/serviceAddOns';
 import { refuse } from '../../shared/refuse';
+import { reachReader } from '../../pos/model';
+import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 
 /**
  * Guest details, notes and optionally the service or its add-ons, validated together and saved in one write.
@@ -27,7 +29,11 @@ export const updateAppointmentDetails = adminMutation({
 		const admin = ctx.admin;
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		assertFresh(appointment, args.expectedRevision);
-		const details = guestDetails(args, { requireContact: appointment.source !== 'admin' || Boolean(appointment.chatSessionId) });
+		// Someone who can't see how to reach the guest leaves it and the notes empty, and what is stored stays.
+		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(appointment);
+		if (!contact && (args.guestPhone.trim() || args.guestEmail?.trim() || args.notes?.trim())) refuse('refused', CONTACT_HIDDEN);
+		const { guestPhone, guestEmail, notes } = contact ? args : appointment;
+		const details = guestDetails({ guestName: args.guestName, guestPhone, guestEmail, notes }, { requireContact: appointment.source !== 'admin' || Boolean(appointment.chatSessionId) });
 		const serviceId = args.serviceId ?? appointment.serviceId;
 		const changingService = serviceId !== appointment.serviceId
 			|| (args.durationMin !== undefined && args.durationMin !== serviceMinutes(appointment));
@@ -35,7 +41,7 @@ export const updateAppointmentDetails = adminMutation({
 		if (serviceId !== appointment.serviceId) {
 			const target = await ctx.db.get(serviceId);
 			const intake = target ? await resolveAppointmentIntake(ctx, target) : null;
-			if (intake?.fields.length || await appointmentIntake(ctx, appointment._id)) {
+			if (intake?.fields.length || await appointmentIntake(ctx, appointment)) {
 				refuse('refused', 'This service requires its own intake details. Cancel this appointment and book the new service.');
 			}
 			// A contact-only service change has no answers to migrate.
@@ -44,7 +50,7 @@ export const updateAppointmentDetails = adminMutation({
 		const booked = (appointment.addOns ?? []).map(addOn => addOn.addOnId);
 		const addOnIds = args.addOnIds && [...new Set(args.addOnIds)];
 		const changingAddOns = addOnIds !== undefined && !sameAddOnIds(addOnIds, booked);
-		const terms: AppointmentPatch = changingService
+		const terms: Omit<AppointmentPatch, 'status'> = changingService
 			? await serviceChange(ctx, appointment, serviceId, { expected: args.expectedService, durationMin: args.durationMin, addOnIds, expectedAddOns: args.expectedAddOns })
 			: changingAddOns ? await addOnsChange(ctx, appointment, addOnIds, args.expectedAddOns) : {};
 		const addOnRows = 'addOns' in terms ? addOnsChanges(appointment.addOns ?? [], terms.addOns ?? []) : [];

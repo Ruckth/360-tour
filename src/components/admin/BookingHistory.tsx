@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
 import { usePaginatedQuery } from "convex/react";
@@ -123,7 +124,7 @@ export function BookingHistory({
   /** The stay's other records (payments, past orders, price), shown above the changes in the same section. */
   children?: ReactNode;
 }) {
-  const { results, status, loadMore } = usePaginatedQuery(api.bookings.admin.bookingHistory, { bookingId }, { initialNumItems: PAGE });
+  const { results, status, loadMore } = usePaginatedQuery(api.bookings.admin.bookingHistory, useForReach({ bookingId }), { initialNumItems: PAGE });
 
   return (
     // One closed section per record (rule 4).

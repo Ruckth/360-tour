@@ -1,6 +1,6 @@
 import { maskContact } from "convex/shared/phone";
 import type { CustomerLens } from "convex/shared/customerLens";
-import type { ReactNode, Ref } from "react";
+import { useContext, type ReactNode, type Ref } from "react";
 import type { CustomerDetail } from "@/components/checkout/types";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { CustomerTagRow } from "./CustomerTags";
 import { TierBadge } from "./TierBadge";
 import { contactLabel, initials, TOUCH } from "./customer-ui";
-import type { ProfileData } from "./use-profile-data";
+import { ProfileTabsOnly, type ProfileData } from "./use-profile-data";
 
 const TEXT_LINK = cn("inline-flex items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
 
@@ -39,12 +39,16 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
   const hasContact = Boolean(profile.phone || profile.email);
   const revealed = Boolean(lens?.contact) && contact.revealed;
   const vip = Boolean(lens?.finance) && data.value?.finance?.vip;
+  // The customer visit page already names them above its tabs: here the name is for a screen reader and focus.
+  const named = useContext(ProfileTabsOnly) !== null && !compact;
+  // There it is no second heading either, only the place focus returns to.
+  const Name = named ? "p" : Heading;
   return (
-    <header aria-busy={busy} className={cn("grid items-start gap-x-4 gap-y-3", "grid-cols-[auto_minmax(0,1fr)]", !compact && !!actions && "max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-2 lg:grid-cols-[auto_minmax(0,1fr)_auto]")}>
-      <span aria-hidden className={cn("grid place-items-center rounded-full bg-muted font-semibold", compact ? "size-12 text-base" : "size-14 text-lg sm:size-16 sm:text-xl")}>{initials(profile.name)}</span>
+    <header aria-busy={busy} className={cn("grid items-start gap-x-4 gap-y-3", named ? "grid-cols-[minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]", !named && !compact && !!actions && "max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-2 lg:grid-cols-[auto_minmax(0,1fr)_auto]")}>
+      {named ? null : <span aria-hidden className={cn("grid place-items-center rounded-full bg-muted font-semibold", compact ? "size-12 text-base" : "size-14 text-lg sm:size-16 sm:text-xl")}>{initials(profile.name)}</span>}
       <div className="grid min-w-0 gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Heading ref={headingRef} id={headingId} tabIndex={-1} className="text-2xl font-semibold outline-none [overflow-wrap:anywhere]">{profile.name}</Heading>
+          <Name ref={headingRef} id={headingId} tabIndex={-1} className={named ? "sr-only" : "text-2xl font-semibold outline-none [overflow-wrap:anywhere]"}>{profile.name}</Name>
           {merged ? <Badge variant="muted">Merged</Badge> : archived ? <Badge variant="muted">Archived</Badge> : <TierBadge tier={data.value?.tier} />}
           {vip ? <Badge variant="gold" title="VIP: Gold tier and above">VIP</Badge> : null}
         </div>
@@ -52,7 +56,7 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
           {revealed ? <>
             {profile.phone ? <a href={`tel:${profile.phone}`} className={cn(TEXT_LINK, "text-foreground [overflow-wrap:anywhere]")}>{profile.phone}</a> : null}
             {profile.email ? <a href={`mailto:${profile.email}`} className={cn(TEXT_LINK, "text-foreground [overflow-wrap:anywhere]")}>{profile.email}</a> : null}
-          </> : <span>{contactLabel(maskContact(profile.phone, profile.email))}</span>}
+          </> : <span>{contactLabel(profile.contact ?? maskContact(profile.phone, profile.email))}</span>}
           {hasContact && lens?.contact ? (
             <Button variant="link" className={cn("h-auto p-0", TOUCH)} aria-expanded={revealed} onClick={contact.toggle}>
               {revealed ? "Hide contact" : "Show contact"}

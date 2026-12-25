@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
 import { swapOwnerArgs, editableOrder, refreshOrder } from '../private/orderModel';
+import { requirePayerWithinReach } from '../private/customerScope';
 import { memberPricesStale } from '../private/membershipModel';
 
 export const unlinkCustomer = staffMutation({
@@ -10,6 +11,7 @@ export const unlinkCustomer = staffMutation({
 		const admin = ctx.staff;
 		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
 		if (!order.customerId) return { orderId: order._id };
+		await requirePayerWithinReach(ctx, admin, order);
 		const now = Date.now();
 		await ctx.db.patch(order._id, { customerId: undefined, revision: order.revision + 1, updatedAt: now });
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'customer_unlinked', customerId: order.customerId });

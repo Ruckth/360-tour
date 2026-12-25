@@ -1,13 +1,15 @@
 import { v } from 'convex/values';
-import { adminMutation, canAccessResortDesk } from '../../auth/model';
-import { assertCustomerCanLink } from '../../pos/model';
-import { assertFresh, cleanReason, recordAppointmentChange } from '../private/appointmentChanges';
+import { adminMutation, canAccessResortDesk, canCustomer, requireListed } from '../../auth/model';
+import { requireReach, requireVisitReach } from '../../pos/model';
+import { afterRelink, relinkState, toldRule } from '../../visits/model';
 import { loadAppointment } from '../private/administration';
+import { linkAppointmentCustomer } from '../private/appointmentCommands';
 import { refuse } from '../../shared/refuse';
 
-const ORDER_LINE_LIMIT = 50;
-
-/** Staff confirm the actual attendee of one visit, including old and desk bookings. */
+/**
+ * Staff confirm the actual attendee of one visit, including old and desk bookings. While the visit page is
+ * on, the answer says the new person's doctor's rule (`hold`, `gentle`; `doctor` without `care`), so it is told at once.
+ */
 export const setAppointmentAttendee = adminMutation({
 	args: {
 		appointmentId: v.id('appointments'),
@@ -15,25 +17,18 @@ export const setAppointmentAttendee = adminMutation({
 		customerId: v.union(v.id('customers'), v.null()),
 		reason: v.string(),
 	},
-	returns: v.null(),
+	returns: v.union(v.null(), v.literal('hold'), v.literal('gentle'), v.literal('doctor')),
 	handler: async (ctx, args) => {
 		if (!ctx.operationsAccess.capabilities.checkout || !await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Not authorized');
-		const appointment = await loadAppointment(ctx, args.appointmentId);
-		assertFresh(appointment, args.expectedRevision);
-		const attendeeId = args.customerId ?? undefined;
-		if (appointment.attendeeId === attendeeId) return null;
-		const reason = cleanReason(args.reason);
-		if (!reason) refuse('refused', 'Record how you verified the attendee or why the link should be removed.');
-		const lines = await ctx.db.query('orderLines')
-			.withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id))
-			.take(ORDER_LINE_LIMIT + 1);
-		if (lines.length > ORDER_LINE_LIMIT) refuse('refused', 'This appointment has too much order history to safely change the attendee.');
-		if (appointment.coverage || appointment.restoredCoverageAt !== undefined || lines.some(line => line.coverage) ||
-			await ctx.db.query('sessionUses').withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', appointment._id)).first()) {
-			refuse('refused', 'Review this appointment’s package session in Checkout before changing the attendee.');
-		}
-		if (attendeeId) assertCustomerCanLink(await ctx.db.get(attendeeId));
-		await recordAppointmentChange(ctx, appointment, { attendeeId }, { actor: ctx.admin.email, kind: 'details', reason });
-		return null;
-	},
+		// Their own list: linking takes `book`, and only a visit and a customer they may already open.
+		requireListed(ctx.operationsAccess, 'book');
+		await requireVisitReach(ctx, ctx.operationsAccess, await loadAppointment(ctx, args.appointmentId));
+		if (args.customerId) await requireReach(ctx, ctx.operationsAccess, args.customerId);
+		const appointment = await ctx.db.get(args.appointmentId);
+		// The same person again changes nothing and says nothing.
+		const changes = appointment?.attendeeId !== (args.customerId ?? undefined);
+		const before = await relinkState(ctx, appointment);
+		await linkAppointmentCustomer(ctx, args, ctx.admin.email);
+		return changes ? toldRule(await afterRelink(ctx, args.appointmentId, before, ctx.admin.email), canCustomer(ctx.operationsAccess, 'care')) : null;
+	}
 });

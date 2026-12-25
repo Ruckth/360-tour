@@ -11,7 +11,7 @@ import { readReportSales } from './reportRead';
  * The lists ask once and share the result for five minutes, not as a subscription.
  */
 export const listResults = marketingQuery({
-	permission: 'view',
+	permission: 'sales',
 	args: { from: v.string(), to: v.string() },
 	returns: listResultsValidator,
 	handler: async (ctx, { from, to }) => {

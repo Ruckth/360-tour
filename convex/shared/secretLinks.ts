@@ -15,10 +15,10 @@
 export const QUERY_SECRET_PATHS = ['/booking/pay', '/booking/success'] as const;
 
 /**
- * New links: the next path segment is the secret. Bill pay, trip, receipt, gift, villa ordering, the
+ * New links: the next path segment is the secret. Bill pay, trip, receipt, health results, gift, villa ordering, the
  * printed villa menu and a partner's invite link; their routes land with the cards that own them.
  */
-export const SECRET_PATH_PREFIXES = ['/pay', '/trip', '/receipt', '/gift', '/villa', '/menu', '/partners/join'] as const;
+export const SECRET_PATH_PREFIXES = ['/pay', '/trip', '/receipt', '/results', '/gift', '/villa', '/menu', '/partners/join'] as const;
 
 /** Query keys that carry a secret on any URL (the old links, and the display pairing secret). */
 export const SECRET_QUERY_KEYS = ['token', 'bookingtoken', 'booking_token', 'accesstoken', 'access_token', 'proposal', 'pair'] as const;

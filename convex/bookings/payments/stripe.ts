@@ -395,6 +395,16 @@ export const getRangedRefund = internalQuery({
   },
 });
 
+/** Stripe took the request and named the refund. `sequence`: of the request it was asked for, so a later one never gets this id. */
+export const noteRangedRefund = internalMutation({
+  args: { paymentId: v.id('bookingPayments'), sequence: v.number(), refundId: v.string() },
+  handler: async (ctx, { paymentId, sequence, refundId }) => {
+    if ((await ctx.db.get(paymentId))?.rangeRefund?.refundedBefore !== sequence) return;
+    const request = await ctx.db.query('stayRefundRequests').withIndex('by_paymentId', q => q.eq('paymentId', paymentId)).unique();
+    if (request) await ctx.db.patch(request._id, { refundId });
+  },
+});
+
 export const failRangedRefund = internalMutation({
   args: { paymentId: v.id('bookingPayments') },
   handler: async (ctx, { paymentId }) => {
@@ -419,8 +429,12 @@ export const refundRangedPayment = internalAction({
         body: new URLSearchParams({ payment_intent: refund.paymentIntentId, amount: String(refund.amount) }),
       });
       if (result.ok) {
-        const state: { status?: string } = await result.json();
-        if (state.status !== 'failed' && state.status !== 'canceled') return; // The signed refund event is payment evidence.
+        const state: { id?: string; status?: string } = await result.json();
+        if (state.status !== 'failed' && state.status !== 'canceled') {
+          // Only erasing asks for the id, and waits its full time without one: a note that fails neither sends the refund again nor calls it failed.
+          if (state.id) await ctx.runMutation(internal.bookings.payments.stripe.noteRangedRefund, { paymentId: args.paymentId, sequence: refund.sequence, refundId: state.id }).catch(() => null);
+          return; // The signed refund event is payment evidence.
+        }
       }
       refuse('refused', 'Stripe did not accept the refund.');
     } catch {

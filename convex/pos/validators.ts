@@ -5,6 +5,7 @@ import { storedRefundMethod, tenderMethod } from '../shared/financeValidators';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { stayAddOnChargeUnitValidator, stayAddOnLimitValidator, stayAddOnPropertyScopeValidator } from '../shared/stayAddOns';
 import { LINE_KINDS } from '../shared/orderMath';
+import { guestPaper } from './paperTables';
 
 const catalogPrice = { price: v.number(), rangedPrice: v.optional(rangedPriceValidator) };
 const catalogItem = { name: v.string(), currency: v.string(), imageUrl: v.optional(v.string()) };
@@ -303,6 +304,6 @@ export const receiptLinksByTokenResult = v.union(v.object({
 "amountPaid": v.number(),
 "refunded": v.number(),
 "replacementVoucher": v.boolean(),
-}));
+}), guestPaper);
 
 export const receiptLinksMarkOpenedResult = v.null();

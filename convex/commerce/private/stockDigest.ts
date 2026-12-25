@@ -136,6 +136,20 @@ const ACT_RANK = { none: 0, order: 1, request: 2 } as const;
  * how many were left out.
  */
 export async function digestRecipients(ctx: QueryCtx, branchId: Id<'branches'>): Promise<{ recipients: DigestRecipient[]; dropped: number }> {
+  const all = await everyRecipient(ctx, branchId);
+  return { recipients: all.slice(0, STAFF_EMAIL_MAX_RECIPIENTS), dropped: Math.max(0, all.length - STAFF_EMAIL_MAX_RECIPIENTS) };
+}
+
+/**
+ * The people a digest was claimed for who may still get it, with the link their roles allow now: an hour (or a
+ * maintenance) can lie between the claim and the send, and someone may have lost their access or the till meanwhile.
+ */
+export async function stillRecipients(ctx: QueryCtx, branchId: Id<'branches'>, claimed: readonly DigestRecipient[]): Promise<DigestRecipient[]> {
+  const live = new Map((await everyRecipient(ctx, branchId)).map(row => [row.email, row]));
+  return claimed.flatMap(({ email }) => live.get(email) ?? []);
+}
+
+async function everyRecipient(ctx: QueryCtx, branchId: Id<'branches'>): Promise<DigestRecipient[]> {
   const [leads, buyers, policy] = await Promise.all([
     stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_lead', q => q.eq('branchId', branchId).eq('roles.lead', true)).take(DIGEST_ROLE_READ)),
     stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_buyer', q => q.eq('branchId', branchId).eq('roles.buyer', true)).take(DIGEST_ROLE_READ)),
@@ -155,8 +169,7 @@ export async function digestRecipients(ctx: QueryCtx, branchId: Id<'branches'>):
     const known = byEmail.get(email);
     if (!known || ACT_RANK[act ?? 'none'] > ACT_RANK[known.act ?? 'none']) byEmail.set(email, act ? { email, act } : { email });
   }
-  const all = [...byEmail.values()].sort((a, b) => (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
-  return { recipients: all.slice(0, STAFF_EMAIL_MAX_RECIPIENTS), dropped: Math.max(0, all.length - STAFF_EMAIL_MAX_RECIPIENTS) };
+  return [...byEmail.values()].sort((a, b) => (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
 }
 
 function usableEmail(raw: string) {

@@ -23,11 +23,13 @@ const PAGE = 10;
  */
 export function CouponLedger({ code, redemptions }: { code: string; redemptions: RedemptionRow[] }) {
   const id = useId();
+  const { sales } = useMarketingAccess().capabilities;
   const [filter, setFilter] = useState<RedemptionState | "all">("all");
   const [shown, setShown] = useState(PAGE);
   const counts = redemptionCounts(redemptions);
   const rows = [...redemptions].sort((a, b) => b.createdAt - a.createdAt).filter((row) => filter === "all" || row.state === filter);
   const overLimit = redemptions.filter((row) => row.overLimit).length;
+  if (!sales) return <SideCard id={`${id}-ledger`} title="Usage ledger"><p className="px-4 py-3 text-sm text-muted-foreground">Each use is a sale, and sales figures aren’t open to you.</p></SideCard>;
 
   return (
     <SideCard id={`${id}-ledger`} title="Usage ledger" description="Bookings and sales that used the code, newest first">

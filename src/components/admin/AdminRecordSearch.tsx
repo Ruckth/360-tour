@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { Component, type ReactNode } from "react";
@@ -80,7 +81,7 @@ function SearchLoading({ label }: { label: string }) {
 const linkClass = "flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2 text-sm hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring";
 
 function StayResults({ text, onOpen }: ResultProps) {
-  const result = useQuery(api.bookings.admin.searchBookings, { query: text });
+  const result = useQuery(api.bookings.admin.searchBookings, useForReach({ query: text }));
   if (result === undefined) return <SearchLoading label="stays" />;
   const stayRows = result.slice(0, SHOWN);
   return stayRows.length ? (

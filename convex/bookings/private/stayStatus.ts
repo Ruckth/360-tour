@@ -1,0 +1,48 @@
+import type { Id } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
+import { markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { bookingRevision, assertBookingRevision } from '../../shared/bookingMoney';
+import { refuse } from '../../shared/refuse';
+import { resortTodayIso } from '../../shared/time';
+import { appendBookingHistory } from './money';
+import { loadBooking } from './stays';
+
+/**
+ * Records check-in (key handed over) or check-out. The caller must have checked that the actor may record
+ * it (today: an operations admin account). `actor.tokenIdentifier` recognises a repeated tap;
+ * `actor.email` is written to the history. Observations only: availability, billing and access are unchanged.
+ */
+export async function recordStayStatusChange(ctx: MutationCtx, { bookingId, expectedRevision, status, reason }: {
+	bookingId: Id<'bookings'>; expectedRevision: number; status: 'checked_in' | 'checked_out'; reason?: string;
+}, actor: { tokenIdentifier: string; email: string }): Promise<void> {
+	const booking = await loadBooking(ctx, bookingId);
+	if (booking.status !== 'confirmed') refuse('refused', 'Only confirmed bookings can record a stay status.');
+	const revision = bookingRevision(booking);
+	const note = reason?.trim() || undefined;
+	const replay = booking.stayStatusTransition;
+	if (booking.stayStatus === status && revision === expectedRevision + 1
+		&& replay?.revision === revision && replay.actor === actor.tokenIdentifier && replay.reason === note) return;
+	assertBookingRevision(booking, expectedRevision);
+	if (booking.stayStatus === status) refuse('refused', 'This stay status is already recorded.');
+
+	const now = Date.now();
+	const today = resortTodayIso(now);
+	const requiresReason = status === 'checked_in'
+		? booking.stayStatus === 'checked_out' || today !== booking.checkIn
+		: booking.stayStatus !== 'checked_in' || today !== booking.checkOut;
+	if (requiresReason && !note) refuse('refused', 'Enter a reason for an early, late or out-of-order transition.');
+	if (note && note.length > 500) refuse('refused', 'Use at most 500 characters for the reason.');
+	await ctx.db.patch(bookingId, {
+		stayStatus: status, revision: revision + 1,
+		stayStatusTransition: { revision: revision + 1, actor: actor.tokenIdentifier, reason: note, at: now }
+	});
+	await appendBookingHistory(ctx, bookingId, {
+		kind: 'stay_status_changed', actor: actor.email, reason: note, effectiveAt: now,
+		before: { stayStatus: booking.stayStatus ?? null }, after: { stayStatus: status }
+	});
+	// Check-in and check-out change the guest's stay status, last stay and lifecycle.
+	await markCustomerValueStale(ctx, [booking.customerId]);
+	if (booking.customerId) await schedulePointsSource(ctx, `stay:${booking._id}`);
+	// A started stay's money now counts toward the tier for the payers of its receipts too.
+	await markBookingPayersStale(ctx, bookingId);
+}

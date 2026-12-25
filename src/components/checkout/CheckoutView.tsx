@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach, useForToday } from "@/components/admin/customers/use-for-today";
 import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronUp, ReceiptText, X } from "lucide-react";
@@ -84,10 +85,10 @@ function CheckoutContent({
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
   const commerceAccess = useCommerceAccess();
   const catalog = useCatalog();
-  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId, view: "checkout" } : "skip");
+  const view = useQuery(api.pos.orders.getOrder, useForReach(orderId ? { orderId, view: "checkout" as const } : "skip"));
   const actions = useCheckoutActions();
   const payerKey = orderId === null ? pendingPayer?.customerId ?? null : null;
-  const preview = useQuery(api.pos.customers.payerPreview, payerKey ? { customerId: payerKey } : "skip");
+  const preview = useQuery(api.pos.customers.payerPreview, useForToday(payerKey ? { customerId: payerKey } : "skip"));
   const payerPreview = payerKey ? preview : null;
   // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
   // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
@@ -414,7 +415,7 @@ export function useCatalog(): Catalog | undefined {
 
 /** A late refusal can belong to another order; validate it without moving the cashier there. */
 function DiscountNoticeTarget({ orderId }: { orderId: OrderId }) {
-  const view = useQuery(api.pos.orders.getOrder, { orderId, view: "checkout" });
+  const view = useQuery(api.pos.orders.getOrder, useForReach({ orderId, view: "checkout" as const }));
   const approvals = useQuery(api.pos.staffApprovals.forOrder, { orderId });
   useCheckoutDraftOrder(orderId, view, approvals);
   return null;

@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { CONSENT_CHANNELS, CONSENT_WORDING, WITHDRAWAL_WORDING, type ConsentChannel, type StoredConsentSource } from '../../shared/customerConsent';
 import { syncChase } from './followUpModel';
 import { chaseRow, markChaseStale } from './customerChaseQueue';
+import { assertNotErased } from './customerAccess';
 
 /**
  * Marketing consent (Customers Phase 4b, PDPA). `customerConsents` is append-only: each grant or
@@ -30,6 +31,7 @@ export async function activeChannels(ctx: QueryCtx, customerId: Id<'customers'>)
 export function consentCustomer(customer: Doc<'customers'> | null) {
 	if (!customer) throw new ConvexError('Customer not found');
 	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open the kept customer.');
+	assertNotErased(customer);
 	return customer;
 }
 

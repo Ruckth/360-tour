@@ -1,5 +1,6 @@
 import { useConvex, useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { FunctionArgs, PaginationResult } from "convex/server";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AdjustTarget, ApprovalId, CustomerPage, HistoryAudience, HistoryEntry, OrderId, PaymentAttemptView, Returnable, ReturnLookup, ReturnLotOptions, ReturnRecord, ReturnRequestArgs, ReturnRequestStatus } from "./types";
@@ -195,11 +196,11 @@ export function useHistory(target: AdjustTarget | null, audience: HistoryAudienc
 }
 
 // The receipt's status cards read getOrder's own projection: the same subscription ReceiptView
-// already holds ({ orderId }), so they add no reads.
+// already holds (useForReach({ orderId })), so they add no reads.
 
 /** The receipt's settled payment attempt; null when it has none. */
 export function useReceiptAttempt(orderId: OrderId | null): PaymentAttemptView | null | undefined {
-  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : SKIP);
+  const view = useQuery(api.pos.orders.getOrder, useForReach(orderId ? { orderId } : SKIP));
   const mappers = useReaders(orderId !== null);
   const settled = useMemo(() => (view === undefined || !mappers ? undefined : view ? mappers.receiptAttempt(view) : null), [mappers, view]);
   return orderId ? settled : null;
@@ -207,7 +208,7 @@ export function useReceiptAttempt(orderId: OrderId | null): PaymentAttemptView |
 
 /** What on the receipt can be returned, and its open return. */
 export function useReturnable(orderId: OrderId | null): Returnable | null | undefined {
-  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : SKIP);
+  const view = useQuery(api.pos.orders.getOrder, useForReach(orderId ? { orderId } : SKIP));
   const mappers = useReaders();
   return useMemo(() => (view === undefined || !mappers ? undefined : view ? mappers.receiptReturnable(view) : null), [mappers, view]);
 }

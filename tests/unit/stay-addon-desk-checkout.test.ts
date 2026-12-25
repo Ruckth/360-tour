@@ -159,6 +159,27 @@ describe("Checkout Extras tab & Stay add-on quantity sheet", () => {
     });
   });
 
+  it("asks for the stays again at Bangkok midnight, and yesterday's guests go at once", async () => {
+    vi.setSystemTime(new Date("2026-12-23T16:58:30.000Z"));
+    const backend = await createFixtureBackend();
+    const days: unknown[] = [];
+    const stay = { bookingId: "stay_1", name: "Villa Pearl", guestName: "Nicha Sutham", checkIn: "2026-12-23", checkOut: "2026-12-25", nights: 2 };
+    backend.override(api.pos.sourceReads.listStayReferences, (args) => {
+      days.push(args.seenOn);
+      return (args.seenOn === "2026-12-24" ? undefined : [stay]) as never;
+    });
+    await show(backend, createElement(CatalogPane, { catalog: sampleCatalog([bbqAddOn]), lines: [], onAdd: vi.fn() }));
+    const button = (text: string, inside = "button") => [...document.querySelectorAll<HTMLButtonElement>(inside)].find((el) => el.textContent?.includes(text))!;
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.trim() === "Extras")!.click());
+    await openStayAddOnTile(button("BBQ set", "#checkout-catalog button"));
+    await act(async () => button("Link to a stay").click());
+    expect(days.at(-1)).toBe("2026-12-23");
+    expect(document.body.textContent).toContain("Nicha Sutham");
+    await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+    expect(days.at(-1)).toBe("2026-12-24");
+    expect(document.body.textContent).not.toContain("Nicha Sutham");
+  });
+
   it("blocks adding when the stay add-on maximum is already reached on the order", async () => {
     const onAdd = vi.fn();
     const existingLine = {

@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { staffMutation, staffQuery } from '../auth/model';
 import { identityPhone, maskContact, phoneLookupDigits, phoneMatchDigits } from '../shared/phone';
 import { assertCustomerCanLink, requireCustomerSection } from './private/customerAccess';
+import { erasingProfiles, withoutErasing } from './private/customerScope';
 import { appendRecordHistory } from '../audit/model';
 
 /**
@@ -62,7 +63,7 @@ async function phoneSuggestion(ctx: QueryCtx, chat: Doc<'conversations'>) {
 		}
 		if (found.size > 1) return null;
 	}
-	const [only] = found.values();
+	const [only] = await withoutErasing(ctx, [...found.values()], customer => customer._id);
 	return only && identityPhone(only.phone) === e164 ? only : null;
 }
 
@@ -85,6 +86,7 @@ export const customerConversations = staffQuery({
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
 		requireCustomerSection(ctx.staff, 'chats');
+		if ((await erasingProfiles(ctx, [customerId])).size) return { items: [], more: false };
 		const rows = await ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q => q.eq('customerId', customerId)).order('desc').take(CONVERSATIONS + 1);
 		return { items: rows.slice(0, CONVERSATIONS).map(chatView), more: rows.length > CONVERSATIONS };
 	}
@@ -100,7 +102,7 @@ export const conversationChoices = staffQuery({
 	handler: async (ctx, args) => {
 		requireCustomerSection(ctx.staff, 'chats');
 		const customer = await ctx.db.get(args.customerId);
-		if (!customer) return [];
+		if (!customer || (await erasingProfiles(ctx, [customer._id])).size) return [];
 		const typed = args.query?.trim().slice(0, 100) ?? '';
 		const terms = typed.length >= 2 ? [typed] : [...(customer.phone ? phoneLookupDigits(customer.phone) : []), ...(customer.email ? [customer.email.trim().toLowerCase()] : [])];
 		const found = new Map<string, Doc<'conversations'>>();
@@ -113,7 +115,7 @@ export const conversationChoices = staffQuery({
 		for (const term of terms.slice(0, 9)) {
 			for (const chat of await ctx.db.query('conversations').withSearchIndex('search_adminSearchText', q => q.search('adminSearchText', term)).take(CHOICES_PER_FORM)) found.set(chat._id, chat);
 		}
-		const chats = [...found.values()].filter(chat => chat.customerId !== customer._id).slice(0, CHOICES);
+		const chats = (await withoutErasing(ctx, [...found.values()], chat => chat.customerId)).filter(chat => chat.customerId !== customer._id).slice(0, CHOICES);
 		const names = await customerNames(ctx, chats.map(chat => chat.customerId));
 		return chats.map(chat => ({ ...chatView(chat), linkedTo: chat.customerId ? names.get(chat.customerId) ?? null : null, contact: maskContact(chat.visitorPhone, chat.visitorEmail) }));
 	}
@@ -127,8 +129,9 @@ export const conversationCustomer = staffQuery({
 		requireCustomerSection(ctx.staff, 'chats');
 		const chat = await ctx.db.get(conversationId);
 		if (!chat) return null;
-		const customer = chat.customerId ? await ctx.db.get(chat.customerId) : null;
-		const suggested = customer ? null : await phoneSuggestion(ctx, chat);
+		const erasing = (await erasingProfiles(ctx, [chat.customerId])).size > 0;
+		const customer = chat.customerId && !erasing ? await ctx.db.get(chat.customerId) : null;
+		const suggested = customer || erasing ? null : await phoneSuggestion(ctx, chat);
 		return {
 			link: linkOf(chat), linkedAt: chat.customerLink?.at ?? null,
 			customer: customer ? { _id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), mergedInto: customer.mergedInto ?? null } : null,

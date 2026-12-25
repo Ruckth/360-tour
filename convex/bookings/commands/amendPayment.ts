@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
+import { keepEntryCorrection } from '../../pos/model';
 import { assertBookingRevision, cleanReason, effectiveTime, type BookingPatch } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { manualPaymentMethod } from '../../shared/financeValidators';
@@ -41,5 +42,6 @@ export const amendPayment = adminMutation({
 			actor: admin.email, kind: 'payment_amended', reason, effectiveAt,
 			details: { paymentId: payment._id, before: { method: payment.method, effectiveAt: payment.effectiveAt, note: payment.note ?? null }, after: { method, effectiveAt, note: note ?? null } }
 		});
+		await keepEntryCorrection(ctx, payment, admin.email, reason);
 	}
 });

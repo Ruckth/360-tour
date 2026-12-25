@@ -25,6 +25,7 @@ import { changeSchedule } from '../../shared/serviceSchedule';
 import { type StaffActor } from '../../auth/model';
 import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
+import { requireSource } from './customerScope';
 import { orderAllows } from './orderStates';
 import { flags } from '../../lib/env';
 import { isSellerLine } from '../../shared/staffPay/lines';
@@ -165,6 +166,7 @@ export async function executeLinkTripStay(ctx: MutationCtx, args: Infer<typeof l
 		await logOrder(ctx, order._id, admin.email, 'trip_stay_unlinked', { before });
 		return { orderId: order._id };
 	}
+	await requireSource(ctx, admin, args.orderId ? await ctx.db.get(args.orderId) : null, { bookingId: args.tripBookingId });
 	const booking = await ctx.db.get(args.tripBookingId);
 	if (!booking) throw new ConvexError('Booking not found');
 	if (booking.status === 'cancelled') throw new ConvexError('This booking was cancelled.');

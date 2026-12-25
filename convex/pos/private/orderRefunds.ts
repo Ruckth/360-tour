@@ -15,6 +15,7 @@ import { markOrderValueStale } from './customerValueQueue';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { appendRecordHistory } from '../../audit/model';
 import { orderAllows } from './orderStates';
+import { keepOrderRefund } from './paperSnapshots';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -133,5 +134,8 @@ export async function executeOrderRefund(ctx: MutationCtx, input: OrderRefundInp
   await syncAffiliateCredit(ctx, { orderId: order._id }, actor.email);
   await markOrderValueStale(ctx, order);
   await scheduleOrderCommission(ctx, order._id, now, 'refund', actor.email);
+  await keepOrderRefund(ctx, order, {
+    of: { refundId }, rows: [{ lineId: args.lineId, amount: args.amount }], tenders: [{ method: args.method, amount: args.amount }], at: now, by: actor.email, reason: args.reason,
+  });
   return { refund: orderRefundView((await ctx.db.get(refundId))!), replayed: false };
 }

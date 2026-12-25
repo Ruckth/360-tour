@@ -1,3 +1,4 @@
+import type { WithoutSystemFields } from 'convex/server';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { flags } from '../../lib/env';
@@ -46,6 +47,14 @@ export async function readReceiptLink(ctx: QueryCtx, token: string, now: number)
 	if (!shaped) return null;
 	const link = await ctx.db.query('receiptLinks').withIndex('by_secretHash', (q) => q.eq('secretHash', secretHash)).unique();
 	return link && now < link.expiresAt ? link : null;
+}
+
+/** The only way a link is stored: it opens exactly one thing, so a paper's link never opens the order's receipt. */
+export function insertReceiptLink(ctx: MutationCtx, link: WithoutSystemFields<Doc<'receiptLinks'>>) {
+	if ([link.orderId, link.snapshotId, link.documentId].filter((id) => id !== undefined).length !== 1) {
+		throw new Error('A receipt link names exactly one order, snapshot or document'); // invariant-only: programming invariant
+	}
+	return ctx.db.insert('receiptLinks', link);
 }
 
 /** One order's links (never more than RECEIPT_LINKS_PER_ORDER). */

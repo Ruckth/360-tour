@@ -24,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { givenBackRows, REFUND_REASONS } from "./refund-summary";
+import { ReasonField } from "@/components/ui/reason-field";
 
 type Appointment = Doc<"appointments">;
 type Finance = FunctionReturnType<typeof api.services.admin.getAppointmentFinancials>;
@@ -206,7 +208,11 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
 }
 
 /** Captures the reviewed revision, attempt key and draft once, including ambiguous network retries. */
-export function AppointmentMoneyDialog({ appointment, revision, data, dialog, onClose }: { appointment: Appointment; revision: number; data?: Finance; dialog: Dialog; onClose: () => void }) {
+export function AppointmentMoneyDialog({ appointment, revision, data, dialog, onClose, quickReasons = false }: {
+  appointment: Appointment; revision: number; data?: Finance; dialog: Dialog; onClose: () => void;
+  /** The customer page: a refund offers the usual reasons and says what is given back and what stays. */
+  quickReasons?: boolean;
+}) {
   const [original] = useState({ appointment, revision });
   const [key] = useState(() => crypto.randomUUID());
   const retry = useRef<(() => Promise<unknown>) | null>(null);
@@ -387,7 +393,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
     dirty={dirty}
     title={title}
     description={description}
-    rows={isFinalize
+    rows={quickReasons && isRefund && data ? givenBackRows(data.money, parsedAmount, appointment.currency) : isFinalize
       ? [
         { label: "Final total", before: format(appointment.price), after: format(finalizeTotal) },
         { label: "Deposit credit", before: format(finalizeNetPaid), after: format(finalizeNetPaid) },
@@ -486,7 +492,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
         ) : null}
         {dialog.kind === "pay" || isDeposit ? <ReceivedAtField id="af" label="Payment date" value={effective} /> : <EffectiveTimeFields id="af" label={isRefund ? "Refund date" : "Payment date"} value={effective} />}
       </> : null}
-      {!isFinalize && !isDeposit && !isLinkStripe && dialog.kind !== "pay" ? <div className="grid gap-2"><Label htmlFor="af-reason">Reason (required)</Label><Textarea id="af-reason" maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></div> : null}
+      {!isFinalize && !isDeposit && !isLinkStripe && dialog.kind !== "pay" ? quickReasons && isRefund ? <ReasonField id="af-reason" chipsLabel="Quick reasons" label="Reason (required)" chips={REFUND_REASONS} maxLength={500} value={reason} onChange={setReason} /> : <div className="grid gap-2"><Label htmlFor="af-reason">Reason (required)</Label><Textarea id="af-reason" maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></div> : null}
     </fieldset>
     {submitted ? <p className="text-sm text-muted-foreground">Retry sends the same details. Reopen this dialog to enter a different correction.</p> : null}
   </ChangeConfirmDialog>;

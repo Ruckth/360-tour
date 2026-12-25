@@ -303,6 +303,11 @@ export function formatTimeOff(range: { start: number; end: number }) {
 export const isoWeekdayShort = (iso: string) =>
   getDateFormatter("en-US", { weekday: "short", timeZone: "UTC" }).format(Date.parse(`${iso}T00:00:00Z`));
 
+/** A sleeping computer stops timers too, so the day is looked at again at least this often. */
+const DAY_CHECK_MS = 60_000;
+/** Coming back to the page, however that shows: the tab, the window, the page kept by Back, the network. */
+const RETURNS = [["visibilitychange", () => document], ["focus", () => window], ["pageshow", () => window], ["online", () => window]] as const;
+
 /** Advances the desk day at Bangkok midnight (or earlier by advanceMs), including on tab resume. */
 export function useResortBusinessDate(advanceMs = 0) {
   const [day, setDay] = useState(() => resortTodayIso(Date.now() + advanceMs));
@@ -313,13 +318,13 @@ export function useResortBusinessDate(advanceMs = 0) {
       const now = Date.now() + advanceMs;
       const next = resortTodayIso(now);
       setDay(next);
-      timer = setTimeout(update, resortMidnight(next) + DAY_MS - now);
+      timer = setTimeout(update, Math.min(resortMidnight(next) + DAY_MS - now, DAY_CHECK_MS));
     }
     update();
-    document.addEventListener("visibilitychange", update);
+    for (const [name, target] of RETURNS) target().addEventListener(name, update);
     return () => {
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", update);
+      for (const [name, target] of RETURNS) target().removeEventListener(name, update);
     };
   }, [advanceMs]);
   return day;

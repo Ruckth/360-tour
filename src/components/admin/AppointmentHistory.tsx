@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
 import { usePaginatedQuery } from "convex/react";
@@ -62,7 +63,7 @@ export function AppointmentHistory({
   staffName: (id: string) => string;
   serviceName: (id: string) => string;
 }) {
-  const { results: history, status, loadMore } = usePaginatedQuery(api.services.admin.listAppointmentHistoryPage, { appointmentId }, { initialNumItems: 25 });
+  const { results: history, status, loadMore } = usePaginatedQuery(api.services.admin.listAppointmentHistoryPage, useForReach({ appointmentId }), { initialNumItems: 25 });
 
   function show(field: string, value: Value, currency: string): string {
     if (value === null || value === "") return "—";

@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
@@ -189,7 +190,7 @@ function HotelBookings() {
   // Wait for the picker to validate a remembered selection before reading its calendar.
   const rangeArgs = selectedVilla ? { ...range, propertyId: selectedVilla._id } : range;
   const data = useKeptQuery(api.bookings.admin.listForAdmin,
-    storedVilla !== "all" && picker === undefined ? "skip" : rangeArgs);
+    useForReach(storedVilla !== "all" && picker === undefined ? "skip" : rangeArgs));
   const properties = storedVilla === "all" ? data?.properties : picker;
   const profile = useKeptQuery(api.settings.settings.publicProfile, {});
   const checkInTime = profile?.checkInTime ?? DEFAULT_CHECK_IN;
@@ -663,7 +664,7 @@ export function MoveBookingDialog({
 }) {
   const { propertyId, checkIn, checkOut } = move;
   const editBooking = useMutation(api.bookings.commands.editBooking.editBooking);
-  const detail = useQuery(api.bookings.admin.getForAdmin, { bookingId: move.booking._id });
+  const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: move.booking._id }));
   const [reviewedRevision, setReviewedRevision] = useState(move.booking.revision);
   const [refreshKey, setRefreshKey] = useState<string>();
   const booking = detail ?? move.booking;
@@ -777,7 +778,7 @@ export function MoveBookingDialog({
               ) : null}
               </>}
             </div>
-            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} checked={notify} onChange={setNotifyChoice} action="the new dates" />
+            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" />
           </div>
         )}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -827,7 +828,7 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
     return () => clearTimeout(id);
   }, [text]);
   const active = query.length >= 2 && text.trim() === query;
-  const results = useQuery(api.bookings.admin.searchBookings, active ? { query } : "skip");
+  const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
   const upcoming = results?.filter((row) => row.checkOut >= today).sort((a, b) => {
     if (a.checkIn <= today && b.checkIn <= today) return b.checkIn.localeCompare(a.checkIn);

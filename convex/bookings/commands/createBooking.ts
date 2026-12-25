@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireListed } from '../../auth/model';
 import { blockBookingDates } from '../private/availabilityWrites';
 import { attemptKey, cleanReason, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -10,6 +10,7 @@ import { normalizeCouponCode } from '../../shared/offers';
 import { cleanPriceOverride, priceOverrideInput, queueBookingEmails } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 import { heardFromValidator } from '../../shared/heardFrom';
+import { onlyToday } from '../../pos/model';
 
 /**
  * Manual / phone booking entered by the host. Pending ones are exempt from the 24h expiry.
@@ -39,6 +40,7 @@ export const createBooking = adminMutation({
 	},
 	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, ...args }) => {
 		const admin = ctx.admin;
+		requireListed(ctx.operationsAccess, 'book');
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
 		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : [])]);
@@ -57,7 +59,7 @@ export const createBooking = adminMutation({
 		const { bookingId } = await createBookingRecord(
 			ctx,
 			{ ...args, source: 'admin', actor: admin.email, guestEmailsOff: !notify, archivedVillaReason: archived ? cleanReason(archived, 'Reason') : undefined },
-			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true }
+			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true, exactGuestLink: onlyToday(ctx.operationsAccess) }
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
 		let booking = (await ctx.db.get(bookingId))!;

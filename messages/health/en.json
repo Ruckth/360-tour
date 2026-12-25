@@ -1,0 +1,52 @@
+{
+  "HealthConsent": {
+    "title": "Keeping your health records",
+    "intro": "We would like to keep your health answers and test results, so our team can look after you at this visit and later ones.",
+    "kept": "What we keep: your answers to health questions, vital signs, body scan and blood test results, the doctor’s summary and any safety warning from them.",
+    "who": "Who sees it: only team members who need it for your care.",
+    "no": "You can say no. If you do, we will not keep these records.",
+    "withdraw": "You can change your mind at any time by telling any team member. From then on we stop using and showing your health records, and links to your results stop working.",
+    "rights": "You can ask us to see, correct or delete your records.",
+    "agree": "I agree that my health records are kept and used for my care.",
+    "signature": "Signature",
+    "signHere": "Sign here",
+    "clear": "Clear"
+  },
+  "HealthResults": {
+    "pageTitle": "Your results",
+    "loading": "Loading your results",
+    "unavailableTitle": "This link doesn’t work",
+    "unavailableCopy": "It may have run out or been stopped. Ask us for a new one.",
+    "summary": "Doctor’s summary",
+    "nextCheck": "{months, plural, one {Next check in # month} other {Next check in # months}}",
+    "vitals": "Vital signs",
+    "scan": "Body scan",
+    "lab": "Blood test",
+    "labRange": "Lab range {range}",
+    "labUpTo": "Lab range up to {value}",
+    "labFrom": "Lab range from {value}",
+    "goal": "Goal {value}",
+    "lower": "{difference} lower than {date}",
+    "higher": "{difference} higher than {date}",
+    "same": "Same as {date}",
+    "first": "First result",
+    "note": "These are your numbers and the ranges printed by the laboratory. This page does not say what they mean. Ask your doctor.",
+    "expires": "This link works until {date}.",
+    "savePdf": "Save as PDF",
+    "metric": {
+      "sys": "Blood pressure, upper",
+      "dia": "Blood pressure, lower",
+      "pulse": "Pulse",
+      "temp": "Temperature",
+      "weight": "Weight",
+      "fat": "Body fat",
+      "muscle": "Muscle",
+      "visc": "Belly fat level",
+      "ra": "Right arm muscle",
+      "la": "Left arm muscle",
+      "tr": "Trunk muscle",
+      "rl": "Right leg muscle",
+      "ll": "Left leg muscle"
+    }
+  }
+}

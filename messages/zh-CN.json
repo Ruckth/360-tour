@@ -1208,7 +1208,23 @@
       "deleteReceived": "我们已于 {date} 收到您的删除请求。度假村将在 {respondBy} 前回复。",
       "deleteHandled": "您之前的删除请求已于 {date} 处理。",
       "deleteFailed": "无法发送请求，请重试。",
-      "questions": "对您的数据还有其他问题？请发邮件至"
+      "questions": "对您的数据还有其他问题？请发邮件至",
+      "heldIntro": "度假村还保存以下到访记录。如需副本，请向度假村索取。",
+      "held": {
+        "visits": "到访",
+        "forms": "您填写的表格",
+        "bodyMaps": "身体示意图",
+        "notes": "我们团队为照护您而保存的备注",
+        "files": "照片和文件",
+        "consents": "健康记录同意书",
+        "results": "健康检查结果",
+        "reviews": "医生评估",
+        "goals": "健康目标",
+        "links": "查看结果的链接",
+        "openings": "员工查看您健康记录或照片的次数",
+        "companies": "开具发票的公司信息",
+        "taxPapers": "发票和税务文件"
+      }
     }
   },
   "GoogleReviews": {
@@ -1578,7 +1594,18 @@
     "lineDepositApplied": "已从预付款抵扣 {amount}",
     "lineDepositSurplus": "原押金收据上多出 {amount}",
     "advanceApplied": "已抵扣预付款",
-    "replacementVoucher": "已退至一张替换礼品券"
+    "replacementVoucher": "已退至一张替换礼品券",
+    "paperKind": "{kind, select, receipt {收据} refund {退款收据} invoice {付款通知单} taxInvoice {收据 / 税务发票} other {贷记单}}",
+    "paperToPay": "待付 {amount}",
+    "paperDue": "请在 {date} 前（含当日）付款",
+    "paperGivenBack": "已退 {amount}",
+    "paperCancelled": "已取消",
+    "paperReplaced": "已由新单据取代",
+    "paperClosed": "已关闭：账单已更改",
+    "paperAsk": "如需正确的单据，请联系前台。",
+    "paperShow": "查看明细",
+    "paperHidden": "点按之前不会显示具体项目。",
+    "paperKeep": "此链接有效期为一年。如需保存更久，请存为 PDF。"
   },
   "Invite": {
     "title": "邀请好友",

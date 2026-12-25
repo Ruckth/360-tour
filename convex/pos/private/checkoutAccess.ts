@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import type { StaffActor } from '../../auth/model';
+import { cashierRulesOf, type StaffActor } from '../../auth/model';
 import { cashierRules } from '../../settings/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { percentageOf } from '../../shared/money';
@@ -12,7 +12,7 @@ import { resortTodayIso } from '../../shared/time';
 import { isOpenOrder, isSettledOrder } from './orderLinks';
 
 export async function requireCashierAction(ctx: QueryCtx | MutationCtx, actor: StaffActor, action: CashierAction) {
-  if (actor.role === 'cashier' && (await cashierRules(ctx))[action] !== 'cashier')
+  if (actor.role === 'cashier' && cashierRulesOf(await cashierRules(ctx), actor)[action] !== 'cashier')
     throw new ConvexError({ code: 'NEEDS_APPROVAL', kind: action, message: 'Ask a manager to approve this action.' });
 }
 

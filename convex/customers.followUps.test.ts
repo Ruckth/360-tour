@@ -116,12 +116,12 @@ describe('To chase queue', () => {
 			let paginate = 0;
 			const query = ctx.db.query.bind(ctx.db);
 			vi.spyOn(ctx.db, 'query').mockImplementation(((table: Parameters<typeof query>[0]) => {
-				seen.push(table);
+				if (table !== 'customers') seen.push(table);
 				const range = query(table);
-				const wrap = <T extends object>(target: T): T => new Proxy(target, { get(object, property, receiver) {
+				const wrap = <T extends object>(target: T, first = true): T => new Proxy(target, { get(object, property, receiver) {
 					const value = Reflect.get(object, property, receiver);
 					if (typeof value !== 'function') return value;
-					return (...args: unknown[]) => { if (property === 'paginate') paginate++; const out = value.apply(object, args); return out && typeof out === 'object' && typeof (out as { then?: unknown }).then !== 'function' ? wrap(out) : out; };
+					return (...args: unknown[]) => { if (property === 'paginate') paginate++; if (first && table === 'customers') seen.push(`customers.${String(args[0])}`); const out = value.apply(object, args); return out && typeof out === 'object' && typeof (out as { then?: unknown }).then !== 'function' ? wrap(out, false) : out; };
 				} });
 				return wrap(range);
 			}) as typeof ctx.db.query);
@@ -131,8 +131,8 @@ describe('To chase queue', () => {
 			expect(paginate).toBe(1);
 			return seen;
 		});
-		// Besides the caller's own staff grant: To chase rows and their follow-ups only, never a customer range.
-		expect(new Set(tables)).toEqual(new Set(['staffGrants', 'customerChase', 'followUps']));
+		// Besides the caller's own staff grant and who is being erased (nobody, almost always): To chase rows and their follow-ups only, never a customer range.
+		expect(new Set(tables)).toEqual(new Set(['staffGrants', 'customers.by_erasingAt', 'customerChase', 'followUps']));
 	});
 
 	it('marks the row stale from every hook: draft edits, payer links, discards, archive and value hooks, instrument changes', async () => {

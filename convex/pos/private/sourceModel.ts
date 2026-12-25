@@ -5,6 +5,7 @@ import { activeOrderFor, insertOrder, linkedOpenOrder, openOrderCharging, type O
 import { openShopOrder, readRoomRoute, updateRoomRoute } from './stayPaymentRouting';
 import { paymentGet } from './paymentAttempt';
 import { type StaffActor } from '../../auth/model';
+import { requireSource } from './customerScope';
 import { ATTACH_SCAN, PAYABLE_LOOKUP_SCAN, ReadCtx, appointmentAttachable, attachTo, bookingClosedReason, bookingPayable, editableOrder, lastPaidOrder } from './orderModel';
 
 /** Contacts searched by both the results and their completeness indicator. */
@@ -119,6 +120,7 @@ export async function findSources(ctx: ReadCtx, order: Doc<'orders'> | null, que
  * charges what is still owed. An appointment that is part of a stay goes on the stay's order.
  */
 export async function openSourceOrder(ctx: MutationCtx, source: OrderSource, actor: StaffActor) {
+	await requireSource(ctx, actor, null, source);
   if ('bookingId' in source) {
     const route = await readRoomRoute(ctx, source.bookingId);
     if (route) {

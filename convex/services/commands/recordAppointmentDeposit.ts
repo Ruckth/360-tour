@@ -1,6 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
-import { assertNotOnOpenOrder } from '../../pos/model';
+import { assertNotOnOpenOrder, keepVisitPayment } from '../../pos/model';
 import { attemptKey, effectiveTime } from '../../shared/bookingMoney';
 import { locales } from '../../shared/conciergeCopy';
 import { manualPaymentMethod } from '../../shared/financeValidators';
@@ -90,6 +90,7 @@ export const recordAppointmentDeposit = adminMutation({
 				{ field: 'method', from: null, to: args.method },
 			],
 		});
+		await keepVisitPayment(ctx, paymentId);
 		return { paymentId, replayed: false };
 	},
 });

@@ -1,5 +1,5 @@
 import { Undo2, X, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -101,6 +101,7 @@ export function Toast({
   run,
   dismiss,
   className,
+  style,
 }: {
   current: ToastState | null;
   busy?: boolean;
@@ -108,6 +109,8 @@ export function Toast({
   run?: () => void | Promise<void>;
   dismiss?: () => void;
   className?: string;
+  /** Where it stands, when a page measures its own bars. */
+  style?: CSSProperties;
 }) {
   const action = current?.action;
   const ActionIcon = action?.icon ?? Undo2;
@@ -118,6 +121,7 @@ export function Toast({
       aria-live="polite"
       data-testid="toast"
       data-slot="toast"
+      style={style}
       className={cn(
         "pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-tab-bar,0px)+1rem)] z-[60] flex justify-center sm:left-auto sm:right-6 sm:justify-end",
         // While a modal dialog or sheet is open, a page's notice steps aside too: it never covers

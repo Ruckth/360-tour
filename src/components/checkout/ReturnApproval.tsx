@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ApprovalRow } from "./ApprovalRow";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function ReturnQueueItem({ request, onSelect }: { request: ReturnQueueRow
  */
 export default function ReturnApprovalItem({ request, onResult }: { request: ReturnQueueRow; onResult: (text: string) => void }) {
   const actions = useReturnActions();
-  const order = useQuery(api.pos.orders.getOrder, { orderId: request.orderId });
+  const order = useQuery(api.pos.orders.getOrder, useForReach({ orderId: request.orderId }));
   const detail = useQuery(api.pos.staffApprovals.detail, { requestId: request._id });
   const now = useNow(10_000);
   const title = order?.order.title ?? "Order";

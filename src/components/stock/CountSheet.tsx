@@ -39,7 +39,7 @@ import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
 import { useScanParticipant } from "./scan/scan-run";
 import { useScanTarget, type ScanDoubt, type ScanRead } from "./scan/use-scan-target";
-import { SendForReviewSheet } from "./SendForReviewSheet";
+import { nearby, SendForReviewSheet, useWarmOnTouch } from "./lazy-sheets";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
 
 type Filter = "all" | "pending" | "counted" | "different" | "recount";
@@ -163,6 +163,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const lockPending = autosave.lock === "pending";
   useEffect(() => { if (!lockPending) onHeld?.(held); }, [onHeld, held, lockPending]);
   useEffect(() => () => onHeld?.(0), [onHeld]);
+  useWarmOnTouch(header.permissions.canSend, SendForReviewSheet);
   const now = useNow();
   const recount = header.state === "recount";
   const title = recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName });
@@ -454,7 +455,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
             {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span>
               : offline ? <span className="text-sm text-muted-foreground">{t("offline.sendBlocked")}</span> : null}
             <Button
-              type="button" className="min-h-11" disabled={autosave.status.invalid > 0 || offline}
+              type="button" className="min-h-11" disabled={autosave.status.invalid > 0 || offline} {...nearby(SendForReviewSheet)}
               onClick={() => { void autosave.flush(); setSending(true); }}
             >
               {recount ? t("send.sendRecount") : t("send.review")}

@@ -6,12 +6,14 @@ import { useDebounced } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { AppHref } from "@/platform/href";
 import Link from "@/platform/link";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { canOpenCustomers } from "../admin-access";
 import { useStaffAccess } from "../staff-access";
 import { contactLabel, customerPath, TOUCH } from "./customer-ui";
+import { PageLink } from "./PageLink";
 
 const RESULTS = 5;
 
@@ -45,12 +47,13 @@ function ChatCustomerPanel({ conversationId }: { conversationId: Id<"conversatio
   if (data === undefined) return <p className="text-sm text-muted-foreground">Loading customer…</p>;
   if (data === null) return null;
   const { customer } = data;
+  const view = (href: AppHref) => <Link href={href} className={cn("inline-flex items-center underline underline-offset-4", TOUCH)}>View customer: {customer?.name}</Link>;
   return (
     <div className="grid gap-2 text-sm">
       <p className="font-medium">Customer</p>
       {customer ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Link href={customerPath(customer.mergedInto ?? customer._id)} className={cn("inline-flex items-center underline underline-offset-4", TOUCH)}>View customer: {customer.name}</Link>
+          <PageLink target={{ customerId: customer.mergedInto ?? customer._id }} closed={<span>{customer.name}</span>} off={view(customerPath(customer.mergedInto ?? customer._id))}>{view}</PageLink>
           <Button variant="link" className={cn("h-auto p-0", TOUCH)} disabled={pending} onClick={() => void run(() => unlink({ conversationId, expected: data.link }))}>Unlink</Button>
         </div>
       ) : data.suggestion ? (

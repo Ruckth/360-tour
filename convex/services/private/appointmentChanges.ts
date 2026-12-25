@@ -92,7 +92,8 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		.map((field) => ({ field, from: appointment[field] ?? null, to: patch[field] ?? null })), ...(entry.details ?? [])];
 	const untrackedKeys = Object.keys(patch).filter((field) => !(TRACKED as readonly string[]).includes(field));
 	if (!changes.length && !untrackedKeys.length) return false;
-	if (patch.status !== appointment.status && (patch.status === 'in_service' || patch.status === 'completed')) {
+	// Asked at the start, and closed from then on: a running treatment whose guest changed can still be finished.
+	if (patch.status !== appointment.status && appointment.status !== 'in_service' && (patch.status === 'in_service' || patch.status === 'completed')) {
 		await assertBeforeServiceComplete(ctx, appointment);
 	}
 	const effectiveAt = entry.effectiveAt ?? Date.now();

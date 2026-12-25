@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { branchState } from '../shared/branchTypes';
 import { marketingRole } from '../shared/affiliateTypes';
+import { customerAccessList } from '../shared/customerPermissions';
 import { resolvedCashierRulesValidator, staffRole } from '../shared/staffTypes';
 
 export const grantRole = v.union(v.literal('owner'), staffRole);
@@ -24,7 +25,7 @@ export const staffAccessMyAccessResult = v.object({
   pendingInvitation: v.union(
     v.null(),
     v.object({ role: v.literal('owner'), expiresAt: v.null(), branchIds, branches: invitedBranches }),
-    v.object({ role: staffRole, expiresAt: v.number(), branchIds, branches: invitedBranches }),
+    v.object({ role: staffRole, expiresAt: v.number(), branchIds, branches: invitedBranches, visitTeam: v.optional(v.literal(true)) }),
   ),
   capabilities: v.object({
     marketing: v.boolean(),
@@ -45,7 +46,17 @@ export const staffAccessMyAccessResult = v.object({
     reports: v.boolean(),
     /** Staff pay (Pay tab, profiles): the owner, while STAFF_PAY_ENABLED is on. */
     staffPay: v.optional(v.boolean()),
+    /** Set only for someone who opens the customer visit page and no desk area. */
+    customerVisit: v.optional(v.boolean()),
   }),
+  /** The customer visit page's switches that are on. Absent while the page is off, and for people with no role. */
+  customerSwitches: v.optional(v.object({ visit: v.literal(true), health: v.boolean(), tax: v.boolean() })),
+  /** Their own list opens customer pages (shared/customerPermissions). Absent for the owner, for people without a list and while the page is off. */
+  customerPages: v.optional(v.literal(true)),
+  /** Customer settings opens for them (the `setup` switch), while the visit page is on. */
+  customerSetup: v.optional(v.literal(true)),
+  /** They have their own list, so what they see of a guest depends on who has a visit today. Absent for everyone else. */
+  ownList: v.optional(v.literal(true)),
   /** The branches where this person holds any stock role. */
   stockBranchIds: v.optional(v.array(v.id('branches'))),
   cashierRules: resolvedCashierRulesValidator,
@@ -57,6 +68,8 @@ const grantStatus = { claimed: v.boolean(), expiresAt: expiry, expired: v.boolea
 export const staffAccessListPeopleResult = v.array(v.object({
   email: v.string(),
   role: v.union(v.null(), grantRole),
+  /** Their own list of customer page switches; without `money` in it they are Visit team, without Checkout. */
+  customerAccess: v.optional(customerAccessList),
   branchIds,
   registrationPropertyIds: v.optional(v.array(v.id('properties'))),
   staffGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number(), role: grantRole, ...grantStatus })),

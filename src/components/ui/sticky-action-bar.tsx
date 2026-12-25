@@ -22,6 +22,7 @@ export function StickyActionBar({
   return (
     <div
       ref={barRef}
+      data-slot="sticky-action-bar"
       className={cn(
         "bottom-[var(--admin-tab-bar,0px)] z-20 flex flex-wrap items-center gap-3 border-t border-border bg-card px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] sm:rounded-xl sm:border sm:shadow-sm",
         position === "fixed" ? "fixed inset-x-0" : "sticky -mx-4 sm:mx-0",
