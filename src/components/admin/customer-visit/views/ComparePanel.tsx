@@ -10,6 +10,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CameraPanel } from "../files/pieces/LazyCamera";
 import { useOpenedFiles } from "../files/use-files";
+import { RESULTS, useOpenedResults } from "../health/ui/common";
 import { LAB_VIEWS, Reports } from "../health/ui/LabViews";
 import { NUMBER_VIEWS, Numbers } from "../health/ui/NumbersViews";
 import { Muscle, SCAN_VIEWS } from "../health/ui/ScanViews";
@@ -19,7 +20,7 @@ import { closedSet, comparablePhotos, type PhotoAngle } from "./compare-rules";
 import { ANSWER_VIEWS, AnswersCompare, type FormAnswers } from "./pieces/AnswersCompare";
 import { BODY_VIEWS, BodyHistory, VISIT_VIEWS, VisitHistory } from "./pieces/HistoryViews";
 import { PHOTO_VIEWS, PhotoCompare } from "./pieces/PhotoCompare";
-import { photosQuery } from "./pieces/photos-query";
+import { FIRST_PHOTOS, photosQuery } from "./pieces/photos-query";
 import { useRememberedView } from "./remember-view";
 
 const TYPES = [
@@ -91,19 +92,20 @@ function useOne<T>(request: RequestForQueries[string] | null): T | Error | undef
 }
 
 function Photos({ visit, customerId, permissions, setting }: BodyProps & { setting?: string }) {
-  const opened = useOpenedFiles(customerId, useMemo(() => permissions.filter((item) => item === "photoSee"), [permissions]));
+  const opened = useOpenedFiles(customerId, useMemo(() => permissions.filter((item) => item === "photoSee"), [permissions]), { first: FIRST_PHOTOS });
   const request = useMemo(() => opened.ready ? photosQuery(customerId) : null, [opened.ready, customerId]);
   const answer = useOne<FunctionReturnType<typeof api.visits.files.list>>(request);
   const [view, setView] = useRememberedView("cmp", ids(PHOTO_VIEWS), setting);
   const [camera, setCamera] = useState<{ angle?: PhotoAngle; area?: string } | null>(null);
   if (answer instanceof Error) return lost("these photos");
   if (opened.failed) return failed;
-  if (!answer) return loading;
+  const files = answer?.page ?? opened.first;
+  if (!files) return loading;
   return (
     <>
-      {answer.isDone ? null : <p className="text-xs text-muted-foreground">Only the newest 100 photos are shown.</p>}
-      <PhotoCompare full files={answer.page} view={view} setView={setView} onTake={permissions.includes("photoAdd") ? (angle, area) => setCamera({ angle, area }) : undefined} />
-      {camera ? <CameraPanel customerId={customerId} earlier={comparablePhotos(answer.page)} area={camera.area ?? visit.activityKey} visit={visit} startAngle={camera.angle} onClose={() => setCamera(null)} /> : null}
+      {answer && !answer.isDone ? <p className="text-xs text-muted-foreground">Only the newest 100 photos are shown.</p> : null}
+      <PhotoCompare full files={files} view={view} setView={setView} onTake={permissions.includes("photoAdd") ? (angle, area) => setCamera({ angle, area }) : undefined} />
+      {camera ? <CameraPanel customerId={customerId} earlier={comparablePhotos(files)} area={camera.area ?? visit.activityKey} visit={visit} startAngle={camera.angle} onClose={() => setCamera(null)} /> : null}
     </>
   );
 }
@@ -111,11 +113,13 @@ function Photos({ visit, customerId, permissions, setting }: BodyProps & { setti
 type Health = FunctionReturnType<typeof api.visits.health.results>;
 
 function HealthView({ customerId, type, setting }: BodyProps & { type: Type; setting?: string }) {
-  const opened = useOpenedFiles(customerId, HEALTH_SEE);
-  const request = useMemo(() => opened.ready ? { query: api.visits.health.results, args: { customerId, limit: 100 } } : null, [opened.ready, customerId]);
-  const data = useOne<Health>(request);
-  if (data instanceof Error) return lost("these results");
+  const healthOn = useStaffAccess().customerSwitches?.health === true;
+  const opened = useOpenedResults(customerId, healthOn);
+  const request = useMemo(() => opened.ready ? { query: api.visits.health.results, args: { customerId, limit: RESULTS } } : null, [opened.ready, customerId]);
+  const live = useOne<Health>(request);
+  if (!healthOn || live instanceof Error) return lost("these results");
   if (opened.failed) return failed;
+  const data = live ?? opened.answer;
   if (!data) return loading;
   if (data.consent?.state !== "agreed") return <p role="status" className="text-sm">The customer hasn’t agreed to keeping health records, so nothing is shown.</p>;
   return (

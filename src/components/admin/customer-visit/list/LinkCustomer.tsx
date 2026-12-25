@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
+import { useMyPermissions } from "../use-my-permissions";
 import NewCustomerForm, { tryAgain } from "./parts/NewCustomerForm";
 import { RULE_TEXT } from "./parts/rules";
 
@@ -43,13 +44,12 @@ export default function LinkCustomer({ visit, name, what, className, onLinked }:
 
 function LinkForm({ visit, name, what, onClose, onLinked }: LinkCustomerProps & { onClose: () => void }) {
   const link = useMutation(api.visits.day.linkCustomer);
-  const mine = useQuery(api.visits.access.mine, {});
   const confirm = useConfirm();
   const [match, setMatch] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const everyone = mine?.permissions.includes("openAll") ?? false;
+  const everyone = useMyPermissions().includes("openAll");
   async function run(pick: { customerId?: Id<"customers">; match?: string }, several = false) {
     setBusy(true);
     setError("");

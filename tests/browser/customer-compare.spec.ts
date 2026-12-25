@@ -9,6 +9,7 @@ type Fixture = {
     customers: Record<string, string>;
     run(person: string, name: string, args: Record<string, unknown>): Promise<void>;
     answer(name: string, value: unknown): void;
+    mayOnly(permissions: string[]): Promise<void>;
   };
   __blobs: Set<string>;
 };
@@ -289,7 +290,7 @@ test.describe("answers, body maps and visits", () => {
     await page.evaluate(() => (window as unknown as { fixtureRouter: { push(href: string): void } }).fixtureRouter.push(`/admin/customers/${(window as unknown as Fixture).visitFixture.customers.somchai}?compare=cmp`));
     const panel = compare(page);
     await expect(panel.getByRole("img", { name: /Back photo/ })).toHaveCount(2);
-    await page.evaluate(() => (window as unknown as Fixture).visitFixture.answer("visits/access:mine", { owner: false, permissions: ["care", "forms"] }));
+    await page.evaluate(() => (window as unknown as Fixture).visitFixture.mayOnly(["care", "forms"]));
     await expect(panel.getByRole("img")).toHaveCount(0);
     await expect(panel.getByText("You can’t see this. Ask a manager if you need it.")).toBeVisible();
     await expect.poll(async () => await held(page) - await card(page, "Photos and files").locator("img[src^=blob]").count()).toBeLessThanOrEqual(0);

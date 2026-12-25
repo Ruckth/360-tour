@@ -87,8 +87,7 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   // Only someone with their own list gets here without company scope: they find today's customers, or
   // everyone with `openAll`, and none of the company-wide queues (To chase, Archived, Needs review).
   const companyWide = staff.companyScope;
-  const { data: mine, status: mineStatus } = useQueryStatus(api.visits.access.mine, companyWide ? "skip" : {});
-  const reach: Reach = companyWide ? "company" : mine?.permissions.includes("openAll") ? "everyone" : "today";
+  const reach: Reach = companyWide ? "company" : staff.customerPermissions?.includes("openAll") ? "everyone" : "today";
   // A failed count or access read only drops it from the view options; the directory keeps working.
   const { data: reviewCount } = useKeptQueryStatus(api.bookings.guestLinks.linkReviewCount, companyWide ? {} : "skip");
   const access = useCustomerLens();
@@ -113,10 +112,7 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   const owner = staff.email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
   // A shared link to a list this person doesn't have opens the one they do have.
-  if (!companyWide && (props.archived || props.review || props.chase || (reach === "today" && (view || props.sort || hasUrlFilters(filters))))) {
-    if (mineStatus === "pending") return <SkeletonRows label="Loading customers" rows={6} />;
-    return <LeaveList />;
-  }
+  if (!companyWide && (props.archived || props.review || props.chase || (reach === "today" && (view || props.sort || hasUrlFilters(filters))))) return <LeaveList />;
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} filters={hasUrlFilters(filters) ? filters : undefined} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={tagsView}
     money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters}
     reach={reach} manageTags={Boolean(access.lens?.tagsManage)} addCustomer={companyWide || Boolean(access.lens?.edit || access.lens?.money)} />;

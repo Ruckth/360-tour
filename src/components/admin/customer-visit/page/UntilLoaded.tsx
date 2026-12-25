@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 /** Shown at the latest after this, so a part that never finishes loading hides nothing for long. */
 const LATEST_MS = 2000;
 /** Quiet for this long with no placeholder left: one part's placeholder can follow another's. */
-const QUIET_MS = 150;
+const QUIET_MS = 50;
 
 /**
  * What is under the open step, unseen until the step and the cards have loaded once, so nothing that is

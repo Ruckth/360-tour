@@ -21,6 +21,8 @@ import { fileDay, fileTitle, useOpenedFiles } from "./use-files";
 /** Without one of these, no file can be opened or added, so there is no card. */
 const FILE_PERMISSIONS: readonly string[] = ["photoSee", "photoAdd", "healthSee", "healthAdd", "forms"];
 
+const SHOWN = 6;
+
 /** Photos and forms of this kind of visit: the newest six. */
 const FilesCard: VisitCardComponent = ({ visit, customerId, permissions }) => !permissions.some(permission => FILE_PERMISSIONS.includes(permission)) ? null : (
   <section aria-label="Photos and files" className="grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4">
@@ -35,9 +37,9 @@ const FilesCard: VisitCardComponent = ({ visit, customerId, permissions }) => !p
 export default FilesCard;
 
 function Recent({ visit, customerId, permissions }: Pick<VisitCardProps, "visit" | "permissions"> & { customerId: Id<"customers"> }) {
-  const opened = useOpenedFiles(customerId, permissions);
+  const opened = useOpenedFiles(customerId, permissions, { first: { area: visit.activityKey, limit: SHOWN } });
   const { results, status, loadMore } = usePaginatedQuery(api.visits.files.list,
-    opened.ready ? { customerId, bin: false, order: "newest" as const, area: visit.activityKey } : "skip", { initialNumItems: 6 });
+    opened.ready ? { customerId, bin: false, order: "newest" as const, area: visit.activityKey } : "skip", { initialNumItems: SHOWN });
   const [viewing, setViewing] = useState<string | null>(null);
   const [camera, setCamera] = useState(false);
   const noFiles = useNoFilesWords(customerId, permissions);
@@ -49,11 +51,12 @@ function Recent({ visit, customerId, permissions }: Pick<VisitCardProps, "visit"
   const returnToRef = useRef<string | null>(null);
   const tile = () => rootRef.current?.querySelector<HTMLElement>(returnToRef.current ? `[data-file="${returnToRef.current}"]` : "[data-add]") ?? rootRef.current?.querySelector<HTMLElement>("a") ?? null;
   if (opened.failed) throw new Error("Files are not open");
-  const files = results.slice(0, 6);
+  const coming = !opened.ready || status === "LoadingFirstPage";
+  const files = coming ? opened.first ?? [] : results.slice(0, SHOWN);
   return (
     <div ref={rootRef} className="grid min-w-0 gap-3">
       <Pending customerId={customerId} />
-      {!opened.ready || status === "LoadingFirstPage" || (!results.length && noFiles === undefined) ? <SkeletonRows label="Loading files" rows={2} />
+      {!files.length && (coming || noFiles === undefined) ? <SkeletonRows label="Loading files" rows={2} />
         : files.length ? (
           <ul className="grid grid-cols-3 gap-2">
             {files.map(file => (

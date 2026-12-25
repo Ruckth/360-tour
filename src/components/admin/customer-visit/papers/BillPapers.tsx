@@ -2,9 +2,9 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useState } from "react";
-import { useStaffAccess } from "@/components/admin/staff-access";
 import { PAPER_TITLES } from "@/components/receipt/paper-words";
 import { Button } from "@/components/ui/button";
+import { useMyPermissions } from "../use-my-permissions";
 import PaperView from "./PaperView";
 import type { PaperRef } from "./SendPaper";
 
@@ -13,8 +13,7 @@ import type { PaperRef } from "./SendPaper";
  * Money tab, so this is where they are found. Only for people who may open every customer and see money.
  */
 export default function BillPapers({ orderId }: { orderId: Id<"orders"> }) {
-  const on = useStaffAccess().customerSwitches?.visit === true;
-  const permissions = useQuery(api.visits.access.mine, on ? {} : "skip")?.permissions ?? [];
+  const permissions = useMyPermissions();
   const may = permissions.includes("openAll") && permissions.includes("money");
   const papers = useQuery(api.pos.taxDocuments.list, may ? { customerId: null, source: { orderId }, limit: 30 } : "skip")?.papers;
   const [shown, setShown] = useState<PaperRef | null>(null);

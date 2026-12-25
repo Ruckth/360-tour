@@ -15,7 +15,8 @@ import LinkCustomer from "../LinkCustomer";
 import { useNextVisit } from "../use-next-visit";
 import NewCustomerForm from "./NewCustomerForm";
 import StopSharingDialog from "./StopSharingDialog";
-import { grouped, NO_FILTER, rowHref, type Filter } from "./rows";
+import RowLink from "./RowLink";
+import { grouped, NO_FILTER, type Filter } from "./rows";
 import { useTodayRows } from "./use-today";
 import VisitRow from "./VisitRow";
 
@@ -114,9 +115,9 @@ export default function TodayList({ permissions, current, beside = false }: { pe
         </div>
       ) : null}
       {next ? (
-        <Link href={rowHref(next)} onClick={open} className="flex min-h-11 items-center gap-2 rounded-xl border border-primary px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+        <RowLink row={next} onClick={open} className="flex min-h-11 items-center gap-2 rounded-xl border border-primary px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
           <span className="min-w-0 [overflow-wrap:anywhere]">Next for you: <strong>{next.name}</strong>{next.step ? `, ${next.step.label}` : ""}</span>
-        </Link>
+        </RowLink>
       ) : null}
       <Groups groups={groups} current={current} canBook={permissions.includes("book")} onOpen={open} onLinked={linked} />
       {groups.length ? null : day.rows.length ? (

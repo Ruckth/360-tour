@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, type ComponentType } from "react";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { staffTime } from "@/shared/format/dates";
-import { byTime, rowHref } from "./rows";
+import RowLink from "./RowLink";
+import { byTime } from "./rows";
 import { useTodayRows } from "./use-today";
 
 const CHIP = "flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -31,11 +32,11 @@ const TodayStrip: ComponentType<{ current?: string }> = ({ current }) => {
       <Link href="/admin/customers?scope=today" className={cn(CHIP, "border-border bg-card font-semibold hover:bg-muted")}>Today</Link>
       <div ref={strip} className="relative flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none]">
         {rows.map((row) => (
-          <Link key={row.visit} href={rowHref(row)} aria-current={row.visit === current ? "page" : undefined}
+          <RowLink key={row.visit} row={row} aria-current={row.visit === current ? "page" : undefined}
             className={cn(CHIP, "border-transparent hover:bg-muted aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:shadow-sm")}>
             <span className="text-xs text-muted-foreground tabular-nums">{row.start === null ? "Stay" : staffTime(row.start)}</span>
             <span className="font-semibold">{row.name.split(" ")[0]}</span>
-          </Link>
+          </RowLink>
         ))}
         <span ref={room} aria-hidden className="-ml-2 shrink-0" />
       </div>

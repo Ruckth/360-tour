@@ -22,6 +22,7 @@ import { StepFrameContext } from "../steps/frame";
 import HandOverButton from "../steps/hand-over/HandOverButton";
 import { useHandOver } from "../steps/hand-over/lock";
 import type { VisitData } from "../types";
+import { whenIdle } from "../load/when-idle";
 import { VISIT_PARTS } from "./parts";
 import { useShortcuts } from "./use-shortcuts";
 import { day, visitBadge } from "./visit-status";
@@ -58,13 +59,7 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
   // Fetched while the page is idle, so the first tap on a photo button opens at once.
   const mayShoot = visit.today && !!customer && can("photoAdd");
   useEffect(() => {
-    if (!mayShoot) return;
-    if (typeof requestIdleCallback === "function") {
-      const idle = requestIdleCallback(CameraPanel.preload, { timeout: 4000 });
-      return () => cancelIdleCallback(idle);
-    }
-    const timer = setTimeout(CameraPanel.preload, 1500);
-    return () => clearTimeout(timer);
+    if (mayShoot) return whenIdle(CameraPanel.preload);
   }, [mayShoot]);
   const actions: { key: string; label: string; short: string; icon: LucideIcon; brief?: boolean; run: () => void }[] = !customer ? [] : [
     ...(can("book") && customer.canContact ? [{ key: "c", label: "Call or message", short: "Contact", icon: MessageCircle, brief: true, run: () => setPanel({ kind: "contact" }) }] : []),

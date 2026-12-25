@@ -8,6 +8,28 @@ type Entry = { name: string; args: Record<string, unknown>; person: string; seen
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
+ * `?net=300`: an answer to a page's read takes at least this many milliseconds, as over a slow line, and every read is
+ * kept in `window.fixtureReads`. `wave` is how many answers in a row it waited for: 1 = asked at once, 2 = asked only
+ * after an answer of wave 1 had come. `startReads()` begins a new count, at a tap for example.
+ */
+type FixtureRead = { name: string; args: Record<string, unknown>; asked: number; answered?: number; wave: number };
+declare global { interface Window { fixtureReads: FixtureRead[]; startReads: () => void } }
+const net = Number(new URLSearchParams(location.search).get("net")) || 0;
+let waves = 0, counting = 0;
+window.fixtureReads = [];
+window.startReads = () => { window.fixtureReads = []; waves = 0; counting += 1; };
+function watchRead(name: string, args: Record<string, unknown>) {
+  const read: FixtureRead = { name, args, asked: performance.now(), wave: waves + 1 };
+  const count = counting;
+  window.fixtureReads.push(read);
+  return async () => {
+    if (net) await new Promise((resolve) => setTimeout(resolve, Math.max(0, read.asked + net - performance.now())));
+    read.answered = performance.now();
+    if (count === counting) waves = Math.max(waves, read.wave);
+  };
+}
+
+/**
  * The Stock database behind the page (tests/support/stock-backend.ts): every query and mutation is answered by the
  * app's own Convex function, as the person signed in. After a write, and again once the jobs it scheduled have run,
  * every query still on screen is read again, as the live client would.
@@ -24,7 +46,7 @@ export async function openFixtureDatabase<Person extends string>(harness: "stock
   let person: string = start;
   // One pass over the page's queries. An entry the page didn't read in the latest pass is off screen.
   let pass = 0;
-  const cache = new Map<string, Entry>();
+  const cache = new Map<string, Entry>(), watching = new Map<string, number>();
   /** Every query the server refused or failed on, by name: a page must not ask for what the person may not see. */
   const refused: string[] = [];
 
@@ -44,7 +66,8 @@ export async function openFixtureDatabase<Person extends string>(harness: "stock
     pass += 1;
     notifyFixtureStore();
     await nextTask();
-    for (const [key, entry] of cache) if (entry.seen < pass) cache.delete(key);
+    // What is only asked ahead isn't on screen yet, and stays as in the real client.
+    for (const [key, entry] of cache) if (entry.seen < pass && !(net && watching.get(key))) cache.delete(key);
     await Promise.all([...cache.values()].map(load));
     notifyFixtureStore();
   }
@@ -62,13 +85,24 @@ export async function openFixtureDatabase<Person extends string>(harness: "stock
 
   registerFixtureBackend({
     handles: () => true,
+    watch(name, args) {
+      const key = JSON.stringify([person, name, args]);
+      watching.set(key, (watching.get(key) ?? 0) + 1);
+      return () => {
+        const left = watching.get(key)! - 1;
+        watching.set(key, left);
+        // One the next page takes over in the same moment stays, as in the real client.
+        if (net && !left) setTimeout(() => { if (!watching.get(key)) cache.delete(key); }, 0);
+      };
+    },
     read(name, args) {
       const key = JSON.stringify([person, name, args]);
       let entry = cache.get(key);
       if (!entry) {
         entry = { name, args, person, seen: pass, value: undefined };
         cache.set(key, entry);
-        void load(entry).then(notifyFixtureStore);
+        const answered = watchRead(name, args);
+        void load(entry).then(answered).then(notifyFixtureStore);
       }
       entry.seen = pass;
       if (entry.error) throw entry.error;

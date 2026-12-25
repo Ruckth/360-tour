@@ -1,6 +1,4 @@
-import { useQuery } from "convex/react";
 import { LayoutGrid } from "lucide-react";
-import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
@@ -10,12 +8,15 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import Link from "@/platform/link";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { OpenVisitContext } from "../list/open-visit";
+import { whenIdle } from "../load/when-idle";
+import { useMyPermissions } from "../use-my-permissions";
 import { VISIT_PARTS } from "./parts";
 import { BookingMovedContext } from "./booking-moved";
 import { usePageData } from "./use-page-data";
 import VisitHeader, { type Panel } from "./VisitHeader";
 import VisitTab from "./VisitTab";
 import WhileOpen from "./WhileOpen";
+import { loadTabCode } from "./visit-code";
 import { customerVisitPath, linkedTab, visitTabsFor } from "./visit-links";
 import type { VisitSearch } from "./visit-url";
 
@@ -45,14 +46,14 @@ function showWhenDrawn(selector: string, frames = 180) {
  * and the four tabs. The Visit tab is VisitTab.tsx.
  */
 export default function VisitPage({ customerId, tab: asked, visit, doc, children }: Props) {
-  const mine = useQuery(api.visits.access.mine, {});
+  const permissions = useMyPermissions();
+  const opens = permissions.length > 0;
   const [hash] = useState(() => typeof window === "undefined" ? "" : window.location.hash);
-  if (!mine) return <SkeletonRows label="Loading customer" rows={5} />;
-  if (!mine.permissions.length) return children;
+  if (!opens) return children;
   const id = customerId as Id<"customers"> | null;
   return (
-    <WhileOpen customerId={id} visit={visit} everyone={mine.permissions.includes("openAll")}>
-      <Pages id={id} asked={asked} visit={visit} doc={doc} hash={hash} permissions={mine.permissions}>{children}</Pages>
+    <WhileOpen customerId={id} visit={visit} everyone={permissions.includes("openAll")}>
+      <Pages id={id} asked={asked} visit={visit} doc={doc} hash={hash} permissions={permissions}>{children}</Pages>
     </WhileOpen>
   );
 }
@@ -64,6 +65,9 @@ function Pages({ id, asked, visit, doc, hash, permissions, children }: Pick<Visi
   const tabs = visitTabsFor(permissions);
   // An address of a tab this person doesn't have opens the visit.
   const tab = tabs.find((item) => item.id === linkedTab(asked, doc, hash))?.id ?? "visit";
+  // The other tabs' code, so a tap waits only for what is in them.
+  const others = id ? tabs.map((item) => item.id).join() : "";
+  useEffect(() => whenIdle(() => loadTabCode(others.split(","))), [others]);
   const page = usePageData(id, visit);
   const shown = page.data?.visit ?? null;
   const tellList = useContext(OpenVisitContext);
