@@ -91,15 +91,37 @@ test("nurse: the form that is the next customer's step is there already", async 
   await page.goto(address("nurse", "/admin/customers?scope=today"));
   const row = page.getByRole("main").getByRole("link", { name: /Somchai/ }).first();
   await expect(row).toBeVisible({ timeout: 40_000 });
+  const visit = /visit=([^&]+)/.exec((await row.getAttribute("href"))!)![1]!;
   await settled(page);
   await startReads(page);
   await row.click();
   await expect(page.getByRole("heading", { level: 2, name: "Questions" })).toBeVisible();
   await settled(page);
-  const asked = (await reads(page)).filter((read) => !onRecord(read.name) && !EACH_TIME.includes(read.name)).map((read) => read.name);
+  const { somchai } = await page.evaluate(() => (window as unknown as Ahead).visitFixture.customers);
+  const about = (await reads(page)).filter((read) => read.args.includes(somchai!) || read.args.includes(visit));
+  expect(about).not.toEqual([]);
+  const asked = about.filter((read) => !onRecord(read.name) && !EACH_TIME.includes(read.name)).map((read) => read.name);
   // The answers from last time come after the form: reading them may go on record.
   for (const name of ["visits/visit:open", "visits/health:status", "visits/answers:prepare", "visits/health:standing"]) expect(asked).not.toContain(name);
   expect(await refused(page)).toEqual([]);
+});
+
+test("changing the tab asks for that tab alone, and again for nobody kept ready beside it", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto(address("owner", "/admin/customers?scope=today"));
+  await page.getByRole("main").getByRole("link", { name: /Nicha/ }).first().click({ timeout: 40_000 });
+  await expect(page.getByRole("heading", { level: 1, name: /Nicha/ })).toBeVisible();
+  await settled(page);
+  const { nicha } = await page.evaluate(() => (window as unknown as Ahead).visitFixture.customers);
+  const tabs = page.getByRole("navigation", { name: "Customer page" });
+  // Opening Files is a write, after which all answers come anew, with this person's own switches among them.
+  for (const name of [/Files/, /Visit/]) {
+    await startReads(page);
+    await tabs.getByRole("link", { name }).click();
+    await expect(tabs.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+    await settled(page);
+    expect((await reads(page)).filter((read) => !read.args.includes(nicha!)), `${name}`).toEqual([]);
+  }
 });
 
 for (const as of ["owner", "therapist"]) {
