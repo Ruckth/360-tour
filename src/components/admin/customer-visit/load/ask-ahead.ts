@@ -15,7 +15,7 @@ type Ask = <Query extends FunctionReference<"query">>(query: Query, args: Functi
 /** Asks now, and keeps the answer for the page that is about to ask the same (five seconds). */
 export const asker = (client: Pick<Client, "prewarmQuery">): Ask => (query, args) => { client.prewarmQuery({ query, args }); };
 const mayOf = (permissions: readonly CustomerPermission[]) => (...any: CustomerPermission[]) => any.some((permission) => permissions.includes(permission));
-const visitArgs = ({ customerId, visit }: Known) => ({ ...(customerId ? { customerId } : {}), ...(visit ? { visit } : {}), seenOn: resortTodayIso() });
+export const visitArgs = ({ customerId, visit }: Known) => ({ ...(customerId ? { customerId } : {}), ...(visit ? { visit } : {}), seenOn: resortTodayIso() });
 
 /*
  * What is asked before the part of the page that shows it does. Only what this person may ask, and never what goes
@@ -68,11 +68,8 @@ export function askAhead(client: Client, permissions: readonly CustomerPermissio
   if (ready) afterVisit(ask, permissions, ready);
 }
 
-/**
- * Keeps one visit live, with what its page asks for, until the function it answers is called: opening it then waits
- * for nothing but what goes on record as opened. A read the server refuses is let go, so the page asks it anew.
- */
-export function keepReady(client: Client, permissions: readonly CustomerPermission[], known: Known): () => void {
+/** Keeps answers live until `letGo`. A read the server refuses is let go by itself, so the page asks it anew. */
+function keeper(client: Client) {
   const held = new Set<() => void>();
   let over = false;
   function hold<Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>, then?: (answer: FunctionReturnType<Query>) => void) {
@@ -89,6 +86,31 @@ export function keepReady(client: Client, permissions: readonly CustomerPermissi
     held.add(drop);
     look();
   }
+  return {
+    hold,
+    letGo: () => {
+      over = true;
+      for (const drop of [...held]) drop();
+    },
+  };
+}
+
+/**
+ * Keeps the visit alone live, until the function it answers is called: its name and steps are there at once, and the
+ * tap asks for all the rest together (`askAhead`).
+ */
+export function keepVisit(client: Client, known: Known): () => void {
+  const { hold, letGo } = keeper(client);
+  hold(api.visits.visit.open, visitArgs(known));
+  return letGo;
+}
+
+/**
+ * Keeps one visit live with what its page asks for, until the function it answers is called: opening it then waits
+ * for nothing but what goes on record as opened.
+ */
+export function keepReady(client: Client, permissions: readonly CustomerPermission[], known: Known): () => void {
+  const { hold, letGo } = keeper(client);
   let asked = "";
   hold(api.visits.visit.open, visitArgs(known), ({ visit }) => {
     // Once for each step it stands at: the next step asks other things.
@@ -97,8 +119,5 @@ export function keepReady(client: Client, permissions: readonly CustomerPermissi
     afterVisit(hold, permissions, visit);
   });
   besideVisit(hold, permissions, known);
-  return () => {
-    over = true;
-    for (const drop of [...held]) drop();
-  };
+  return letGo;
 }

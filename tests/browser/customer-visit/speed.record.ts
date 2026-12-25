@@ -82,13 +82,13 @@ for (const size of ["phone", "desktop"] as const) for (const as of ["owner", "th
     test.setTimeout(400_000);
     const context = await browser.newContext({ viewport: VIEWPORTS[size], hasTouch: size === "phone", isMobile: size === "phone" });
     const page = await context.newPage();
-    const press = (name: RegExp, root = page.locator("body")) => { const link = root.getByRole("link", { name }).first(); return size === "phone" ? link.tap() : link.click(); };
+    const press = (name: RegExp, root = page.locator("body"), only = "a") => { const link = root.locator(only).and(page.getByRole("link", { name })).first(); return size === "phone" ? link.tap() : link.click(); };
     await open(page, as, "/admin/customers?scope=today");
     await expect(page.getByRole("link", { name: /Nicha/ }).first()).toBeVisible({ timeout: 120_000 });
     await settled(page);
     await measure(page, size, as, "list to first customer", "Nicha", { name: null, step: null, card: null, cards: null }, () => press(/Nicha/));
     const beside = page.getByLabel("Today’s visits").first();
-    await measure(page, size, as, "to the next customer", "Somchai", { name: null, step: null, card: null, cards: null }, () => press(/Somchai/, beside));
+    await measure(page, size, as, "to another who is here", "Somchai", { name: null, step: null, card: null, cards: null }, () => press(/Somchai/, beside));
     await measure(page, size, as, "back to an earlier customer", "Nicha", { name: null, step: null, card: null, cards: null }, () => press(/Nicha/, beside));
     const tabs = page.getByRole("navigation", { name: "Customer page" });
     if (as === "owner") {
@@ -97,6 +97,7 @@ for (const size of ["phone", "desktop"] as const) for (const as of ["owner", "th
       await measure(page, size, as, "Profile tab", "", { "profile": null }, () => press(/Profile/, tabs));
       await measure(page, size, as, "back to the Visit tab", "Nicha", { step: null, card: null, cards: null }, () => press(/Visit/, tabs));
     }
+    await measure(page, size, as, "to the next of the day", "Anna", { name: null, step: null, card: null, cards: null }, () => press(/Anna/, beside, "a[href*='visit=a_']"));
     await measure(page, size, as, "back to the list", "", { list: null }, () => size === "phone" ? press(/^Today$/, beside) : page.goBack());
     await context.close();
   });

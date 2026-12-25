@@ -1,11 +1,13 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { useConvex } from "convex/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { refusalData } from "@/shared/format/errors";
 import { unsent } from "../files/unsent";
+import { answered, visitArgs } from "../load/ask-ahead";
 import { forgetNotes } from "../massage/pieces/note-draft";
 import { useHideRest } from "../steps/hand-over/hide-rest";
 
@@ -38,9 +40,11 @@ export default function WhileOpen({ customerId, visit, everyone, panels = true, 
   const again = useCallback(() => setAsk((before) => ({ ask: Math.max(before.ask + 1, Date.now()), ...clocks() })), []);
   const about = customerId ? { customerId } : { visit: visit! };
   const { data, error } = useQueryStatus(api.visits.access.until, useForToday(everyone ? "skip" : { ...about, ask }));
-  // A first "no" is left to the page itself, which says so in its own words.
+  const client = useConvex();
+  // A first "no" is left to the page itself, which says so in its own words; unless it shows an answer from before,
+  // kept ready beside the list (list/parts/use-ready).
   const [was, setWas] = useState<"new" | "open" | "closed">("new");
-  const now = everyone || data ? "open" : refusalData(error)?.code && was !== "new" ? "closed" : was;
+  const now = everyone || data ? "open" : refusalData(error)?.code && (was !== "new" || answered(client, api.visits.visit.open, visitArgs({ customerId, visit }))) ? "closed" : was;
   if (now !== was) setWas(now);
   const [person, setPerson] = useState<Id<"customers"> | null>(customerId);
   if (data?.customerId && data.customerId !== person) setPerson(data.customerId);

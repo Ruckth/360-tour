@@ -92,6 +92,8 @@ export const client = {
     if (database) return {
       localQueryResult: () => database.read(named, args) as never,
       onUpdate(callback: () => void) {
+        // The real client asks as it subscribes; a refusal is for who looks at the answer.
+        try { database.read(named, args); } catch { /* localQueryResult throws it */ }
         const end = database.watch?.(named, args), stop = subscribeStore(callback);
         return () => { stop(); end?.(); };
       },

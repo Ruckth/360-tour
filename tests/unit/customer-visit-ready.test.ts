@@ -14,7 +14,8 @@ const watchQuery = vi.hoisted(() => (query: FunctionReference<"query">, args: { 
   return {
     localQueryResult: () => { const answer = client.answers[key]; if (answer instanceof Error) throw answer; return answer; },
     onUpdate: (hear: () => void) => {
-      client.asked.push(key);
+      // As in the real client, one answer for all who watch the same.
+      if (!client.live.includes(key)) client.asked.push(key);
       client.live.push(key);
       client.heard.push(hear);
       return () => { client.live.splice(client.live.indexOf(key), 1); client.heard.splice(client.heard.indexOf(hear), 1); };
@@ -27,17 +28,21 @@ vi.mock("@/components/admin/customer-visit/use-my-permissions", () => ({ useMyPe
 vi.mock("@/components/admin/customer-visit/load/when-idle", () => ({ whenIdle: (run: () => void) => { const timer = setTimeout(run, 10); return () => clearTimeout(timer); } }));
 const { likelyNext, useReady } = await import("@/components/admin/customer-visit/list/parts/use-ready");
 
-const row = (visit: string, start: number, more: Partial<Row> = {}) => ({ visit: `a_${visit}`, customerId: `c-${visit}`, activityKey: "massage", name: visit, start, group: "coming", myTurn: false, unconfirmed: false, ...more }) as Row;
+const NOON = Date.parse("2026-12-23T12:00:00+07:00"), DAY_MS = 86_400_000;
+const row = (visit: string, start: number, more: Partial<Row> = {}) => ({ visit: `a_${visit}`, customerId: `c-${visit}`, activityKey: "massage", name: visit, start: NOON + start, group: "coming", myTurn: false, unconfirmed: false, ...more }) as Row;
 const DAY = [row("ann", 1), row("bo", 2, { group: "finished" }), row("cy", 3), row("di", 4, { group: "here" }), row("ed", 5, { unconfirmed: true })];
-/** Whose visit is kept ready. */
-const ready = () => client.live.filter((key) => key.startsWith("visits/visit:open")).map((key) => key.split("a_")[1]).sort();
+/** Whose page is kept ready, and whose visit alone. */
+const visits = () => [...new Set(client.live.filter((key) => key.startsWith("visits/visit:open")).map((key) => key.split("a_")[1]!))].sort();
+const whole = (name: string) => client.live.includes(`visits/care:current a_${name}`);
+const ready = () => visits().filter(whole);
+const alone = () => visits().filter((name) => !whole(name));
 
 let host: HTMLDivElement, root: Root;
 function List({ rows, current }: { rows?: Row[]; current?: string }) { useReady(rows, current); return null; }
 const draw = async (rows: Row[] | undefined, current?: string) => { await act(async () => root.render(createElement(List, { rows, current }))); await act(async () => { await vi.advanceTimersByTimeAsync(20); }); };
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: NOON });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(client, { live: [], asked: [], answers: {}, heard: [] });
   mine.permissions = ["care", "treat", "money"];
@@ -64,6 +69,8 @@ describe("what is kept ready", () => {
   it("the open one, the next one, and for a minute the one just left", async () => {
     await draw(DAY, "a_ann");
     expect(ready()).toEqual(["ann", "cy"]);
+    // Whoever else is in the house: the visit, not what its page asks for.
+    expect(alone()).toEqual(["di"]);
     await draw(DAY, "a_cy");
     expect(ready()).toEqual(["ann", "cy", "di"]);
     // Nothing that was live is asked for a second time.
@@ -76,7 +83,7 @@ describe("what is kept ready", () => {
     await draw(DAY, "a_ann");
     await draw(DAY, "a_cy");
     await draw(DAY.filter((item) => item.visit !== "a_ann"), "a_cy");
-    expect(ready()).toEqual(["cy", "di"]);
+    expect(visits()).toEqual(["cy", "di"]);
     await draw([], "a_cy");
     expect(client.live).toEqual([]);
     await draw(DAY, "a_cy");
@@ -92,9 +99,34 @@ describe("what is kept ready", () => {
     expect(client.live).toEqual([]);
   });
 
+  it("of a full house the first six, and nobody who isn't there yet", async () => {
+    const house = Array.from({ length: 9 }, (_, index) => row(`h${9 - index}`, 9 - index, { group: index % 2 ? "here" : "inProgress" }));
+    await draw([...house, row("late", 90), row("later", 91)], "a_late");
+    expect(ready()).toEqual(["late", "later"]);
+    expect(alone()).toEqual(["h1", "h2", "h3", "h4", "h5", "h6"]);
+  });
+
+  it("one going on from yesterday isn't kept for someone it closes to some hours later", async () => {
+    const late = row("late", -DAY_MS / 2 - 1, { group: "inProgress" }), stay = row("stay", 0, { start: null, group: "inProgress" });
+    await draw([late, stay, DAY[0]!], "a_late");
+    expect(visits()).toEqual(["ann", "stay"]);
+    mine.permissions = ["openAll", "care"];
+    await draw([late, stay, DAY[0]!], "a_late");
+    expect(visits()).toEqual(["ann", "late", "stay"]);
+    // Asked for the day: all of it again on a new one, where today's have become yesterday's.
+    mine.permissions = ["care", "treat", "money"];
+    await draw([DAY[0]!, stay], "a_ann");
+    expect(visits()).toEqual(["ann", "stay"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(DAY_MS / 2 + 1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(visits()).toEqual(["stay"]);
+    expect(client.asked.filter((key) => key === "visits/visit:open a_stay").length).toBeGreaterThan(1);
+  });
+
   it("asks for the open step's own parts once the visit is there, lets go of a refusal, and asks for nothing that goes on record", async () => {
     client.answers["visits/warnings:list c-ann"] = new Error("Not authorized");
     await draw(DAY.slice(0, 1), "a_ann");
+    expect(client.asked).toContain("visits/warnings:list c-ann");
     expect(client.live).not.toContain("visits/warnings:list c-ann");
     expect(client.live).not.toContain("visits/care:packages c-ann");
     client.answers["visits/visit:open a_ann"] = { visit: { key: "a_ann", customerId: "c-ann", currentStepId: "body", steps: [{ id: "body", kind: "body" }], cards: [{ id: "pack" }] } };
