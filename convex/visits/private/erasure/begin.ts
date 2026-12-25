@@ -6,7 +6,7 @@ import { DAY_MS } from '../../../shared/time';
 import { refuse } from '../../../shared/refuse';
 import { stopLinks } from '../health';
 import { hasRoom, TOO_MANY } from './before';
-import { rememberChat } from './echoes';
+import { closedChat, rememberChat } from './echoes';
 import { ERASED_NAME } from './identity';
 import type { Row } from './paths';
 import { restart } from './restart';
@@ -50,7 +50,7 @@ async function closeForms(ctx: MutationCtx, customerId: Id<'customers'>) {
 async function closeChats(ctx: MutationCtx, customerId: Id<'customers'>, chats: Set<string>) {
   for (const chat of await ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q => q.eq('customerId', customerId)).order('desc').take(RECENT)) {
     rememberChat(chats, chat as unknown as Row);
-    await ctx.db.patch(chat._id, { guestTokenHash: undefined, visitorId: `erased:${chat._id}`, channelRecipientId: undefined, adminStatus: 'resolved', inboxState: 'done', aiPaused: true });
+    await ctx.db.patch(chat._id, { ...closedChat(chat._id), guestTokenHash: undefined, channelRecipientId: undefined });
   }
 }
 

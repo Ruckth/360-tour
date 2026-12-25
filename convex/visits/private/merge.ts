@@ -6,36 +6,34 @@ import { CUSTOMER_ID_LIMIT, customerIdSet } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
 import { stopLinks } from './health';
 
-/** Whether this profile holds care, health, files or papers of the customer visit page. */
-const CARE_TABLES = ['visits', 'visitFormAnswers', 'customerWarnings', 'bodyMaps', 'careNotes', 'customerFiles', 'healthConsents', 'healthResults', 'healthReviews', 'healthGoals', 'resultLinks', 'taxDocuments', 'customerCompanies', 'setAsideIntakeAnswers'] as const;
+/** The care, health, files and papers of the customer visit page: the first row of one profile. */
+const CARE = {
+  visits: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('visits').withIndex('by_customerId_and_date', q => q.eq('customerId', id)).first(),
+  visitFormAnswers: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('visitFormAnswers').withIndex('by_customerId_and_at', q => q.eq('customerId', id)).first(),
+  customerWarnings: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('customerWarnings').withIndex('by_customerId_and_open', q => q.eq('customerId', id)).first(),
+  bodyMaps: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('bodyMaps').withIndex('by_customerId_and_date', q => q.eq('customerId', id)).first(),
+  careNotes: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('careNotes').withIndex('by_customerId_and_date', q => q.eq('customerId', id)).first(),
+  customerFiles: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_takenAt', q => q.eq('customerId', id)).first(),
+  healthConsents: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('healthConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', id)).first(),
+  healthResults: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('healthResults').withIndex('by_customerId_and_date', q => q.eq('customerId', id)).first(),
+  healthReviews: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('healthReviews').withIndex('by_customerId_and_at', q => q.eq('customerId', id)).first(),
+  healthGoals: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('healthGoals').withIndex('by_customerId_and_metric_and_at', q => q.eq('customerId', id)).first(),
+  resultLinks: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('resultLinks').withIndex('by_customerId_and_expiresAt', q => q.eq('customerId', id)).first(),
+  taxDocuments: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('taxDocuments').withIndex('by_customerId_and_issuedAt', q => q.eq('customerId', id)).first(),
+  customerCompanies: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('customerCompanies').withIndex('by_customerId_and_archivedAt', q => q.eq('customerId', id)).first(),
+  setAsideIntakeAnswers: (ctx: MutationCtx, id: Id<'customers'>) => ctx.db.query('setAsideIntakeAnswers').withIndex('by_customerId_and_at', q => q.eq('customerId', id)).first(),
+};
 /** Profiles one customer may be put together from once the visit page is in use, well below what a read takes. */
 const MERGED_AT_MOST = 100;
 
 /** Whether the visit page holds anything about anybody. */
 async function anyCare(ctx: MutationCtx) {
-  for (const table of CARE_TABLES) if (await ctx.db.query(table).first()) return true;
+  for (const table of Object.keys(CARE) as (keyof typeof CARE)[]) if (await ctx.db.query(table).first()) return true;
   return false;
 }
 
-async function holdsCare(ctx: MutationCtx, customerId: Id<'customers'>) {
-  const rows = await Promise.all([
-    ctx.db.query('visits').withIndex('by_customerId_and_date', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('visitFormAnswers').withIndex('by_customerId_and_at', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('customerWarnings').withIndex('by_customerId_and_open', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('bodyMaps').withIndex('by_customerId_and_date', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('careNotes').withIndex('by_customerId_and_date', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_takenAt', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('healthConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('healthResults').withIndex('by_customerId_and_date', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('healthReviews').withIndex('by_customerId_and_at', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('healthGoals').withIndex('by_customerId_and_metric_and_at', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('resultLinks').withIndex('by_customerId_and_expiresAt', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('taxDocuments').withIndex('by_customerId_and_issuedAt', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('customerCompanies').withIndex('by_customerId_and_archivedAt', q => q.eq('customerId', customerId)).first(),
-    ctx.db.query('setAsideIntakeAnswers').withIndex('by_customerId_and_at', q => q.eq('customerId', customerId)).first(),
-  ]);
-  return rows.some(row => row !== null);
-}
+const holdsCare = async (ctx: MutationCtx, customerId: Id<'customers'>) =>
+  (await Promise.all(Object.values(CARE).map(first => first(ctx, customerId)))).some(row => row !== null);
 
 /**
  * The visit page's part of a merge, before any record moves. Nothing of it moves: it is read through

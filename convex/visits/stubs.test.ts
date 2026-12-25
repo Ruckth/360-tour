@@ -12,8 +12,7 @@ import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 
 /**
  * The endpoints of the customer visit page: which switch and permission each one needs, and that each
- * checks the customer or visit it is given. A part that builds an endpoint only adds its name to
- * BUILT; the access tests keep covering it.
+ * checks the customer or visit it is given.
  */
 // Vite names this folder's own files './x.ts'; convex-test looks every one up from one root.
 const modules = Object.fromEntries(Object.entries(import.meta.glob('../**/*.ts')).map(([path, load]) => [path.replace(/^\.\//, '../visits/'), load]));
@@ -65,11 +64,6 @@ const POLICY: Record<string, Policy> = {
   'pos/customerCompanies:list': { need: 'money', feature: 'tax' }, 'pos/customerCompanies:save': { need: 'money', feature: 'tax' },
 };
 const NAMES = Object.keys(POLICY) as `${string}:${string}`[];
-const BUILT = ['visits/access:until', 'visits/pageLink:target', 'visits/pageLink:erased', 'visits/visit:arrive', 'visits/visit:start', 'visits/visit:finish', 'visits/visit:confirmRead', 'visits/visit:completeStep', 'visits/visit:skipStep', 'visits/visit:undoStep', 'visits/visit:pastForms', 'visits/visit:pastBookings', 'visits/access:people', 'visits/access:setPerson', 'visits/access:invite', 'visits/access:seeAs', 'visits/access:seeAsPage', 'visits/files:open', 'visits/health:open', 'visits/warnings:rules', 'visits/health:status', 'visits/health:standing', 'visits/health:saveResult', 'visits/health:results', 'visits/health:saveReview', 'visits/health:setGoal', 'visits/health:consent', 'visits/health:share', 'visits/health:stopShare', 'visits/warnings:list', 'visits/warnings:open', 'visits/warnings:close', 'visits/activities:list', 'visits/activities:options', 'visits/activities:save', 'visits/activities:archive', 'visits/forms:list', 'visits/forms:save', 'visits/forms:archive', 'visits/answers:prepare', 'visits/answers:save', 'visits/answers:last', 'visits/answers:compare', 'visits/files:list', 'visits/files:beginUpload', 'visits/files:remove', 'visits/files:restore', 'visits/files:mark', 'visits/files:correct', 'visits/files:moveTargets', 'visits/files:openedBy', 'visits/visit:open', 'visits/stay:handKey', 'visits/stay:details', 'visits/stay:registrationState', 'visits/stay:balance', 'visits/care:saveMap', 'visits/care:savePreferences', 'visits/care:saveNote', 'visits/care:history', 'visits/care:current', 'visits/care:packages',
-  ...['list', 'get', 'issue', 'cancel', 'replace', 'creditFor', 'skipCredit', 'printed', 'sendLink', 'stopLink', 'settings', 'saveSettings'].map(name => `pos/taxDocuments:${name}`), 'pos/customerCompanies:list', 'pos/customerCompanies:save',
-  ...['transactions', 'payments', 'unpaid', 'balances', 'refundTargets'].map(name => `pos/customerMoney:${name}`),
-  ...['list', 'next', 'contact', 'updateContact', 'freeTimes', 'bookOptions', 'bookNext', 'moveNext', 'cancelNext', 'linkCustomer', 'createCustomer', 'stopSharing'].map(name => `visits/day:${name}`)];
-const NOT_BUILT = new Set<string>(NAMES.filter(name => !BUILT.includes(name)));
 
 type ArgType = { type: string; value?: unknown; tableName?: string };
 type World = Awaited<ReturnType<typeof visitWorld>>;
@@ -160,16 +154,6 @@ describe.each(NAMES)('%s', name => {
       else await expect(answer, key).resolves.toBe(closed);
     }
   });
-
-  it.runIf(NOT_BUILT.has(name))('says it isn\'t built yet to someone who may use it', async () => {
-    const world = await setup();
-    const client = need === 'manageTeam' ? world.owner : await world.person('allowed', need === 'any' ? ['care'] : need === 'refund' ? ['money', 'refund'] : [need]);
-    if (name === 'visits/health:results') {
-      await expect(call(client, name, world.ids)).rejects.toThrow('Open this customer\'s health results first');
-      await call(client, 'visits/health:open', world.ids);
-    }
-    await expect(call(client, name, { ...world.ids, given: 'match' })).rejects.toThrow('isn\'t built yet');
-  });
 });
 
 it('visits/access:mine answers with the person\'s own switches, and refuses while the page is off', async () => {
@@ -229,8 +213,6 @@ const CHECKS: Record<string, Check[]> = {
   
   'visits/warnings:list': ['customer'], 'visits/warnings:rules': ['customer'], 'visits/warnings:open': ['customer'], 'visits/warnings:close': ['row'],
 };
-/** Past the checks: a built endpoint answers, a stub says so. */
-const expectPast = (name: string, result: Promise<unknown>) => NOT_BUILT.has(name) ? expect(result).rejects.toThrow('isn\'t built yet') : result;
 const withCheck = (check: Check) => Object.keys(CHECKS).filter(name => CHECKS[name].includes(check)) as `${string}:${string}`[];
 type Fields = Record<string, unknown>;
 const argNames = (name: string) => argsOf(name).value as Fields;
@@ -289,7 +271,6 @@ describe('seen', () => {
     // reason (the sample names no form or step), never because the page is stale.
     const past = save(world.owner, name, world.ids.visit, other);
     if (name.startsWith('visits/care:')) await expect(past).resolves.toMatchObject({ revision: 2 });
-    else if (NOT_BUILT.has(name)) await expect(past).rejects.toThrow('isn\'t built yet');
     // The sample visit is an appointment, which the key of a stay refuses for that.
     else if (name === 'visits/stay:handKey') await expect(past).rejects.toThrow('isn\'t a stay');
     else expect(await past.then(() => '', (error: Error) => error.message)).not.toContain(STALE);
@@ -319,14 +300,14 @@ describe('careRead', () => {
     const { open, refusal } = READS[name];
     await expect(call(world.owner, name, ids)).rejects.toThrow(refusal);
     await call(world.owner, open, ids);
-    await expectPast(name, call(world.owner, name, ids));
+    await call(world.owner, name, ids);
   });
 
   it('asks nothing of a reader whose answer holds nothing private: no switch for it, or a form without health questions', async () => {
     const world = await setup();
     const care = await world.person('care', ['care']);
     for (const name of ['visits/answers:last', 'visits/answers:compare', 'visits/files:list'] as const) {
-      await expectPast(name, call(care, name, { ...world.ids, formKey: 'healthq' }));
+      await call(care, name, { ...world.ids, formKey: 'healthq' });
     }
     for (const name of ['visits/answers:last', 'visits/answers:compare'] as const) await expect(call(world.owner, name, { ...world.ids, formKey: 'massagec' })).resolves.toBeDefined();
   });

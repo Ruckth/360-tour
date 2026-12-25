@@ -20,7 +20,7 @@ import { moveTags } from './customerTagModel';
 import { appendRecordHistory } from '../../audit/model';
 import { customerValues, expectRevision } from './customerInput';
 
-export { NAME_MAX, PHONE_MAX, EMAIL_MAX, NOTES_MAX, text, cleanCustomer, customerValues, expectRevision } from './customerInput';
+export { NAME_MAX, EMAIL_MAX, cleanCustomer, customerValues, expectRevision } from './customerInput';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -29,10 +29,6 @@ export { NAME_MAX, PHONE_MAX, EMAIL_MAX, NOTES_MAX, text, cleanCustomer, custome
  */
 
 export const SEARCH_LIMIT = 20;
-
-
-
-
 
 /** Links a checked customer to an editable order as its payer, with the same revision bump and audit row as linkCustomer. */
 export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, customer: Doc<'customers'>, actor: string) {

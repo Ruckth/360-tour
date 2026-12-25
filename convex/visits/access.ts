@@ -12,6 +12,7 @@ import { staffRole } from '../shared/staffTypes';
 import { hasVisitToday, requireCustomerSubject, type CustomerSubject } from './private/customerSubject';
 import { requireVisitSubject } from './private/visits';
 import { customerPage, openResult } from './private/visitView';
+import { maskedContact } from './validators';
 
 /** Who may do what on the customer visit page. Part A owns this file. */
 
@@ -128,10 +129,6 @@ export const invite = staffMutation({
 });
 
 const SHOWN_AS = 20;
-const maskedContact = v.union(
-  v.object({ kind: v.literal('phone'), last4: v.string() }), v.object({ kind: v.literal('email'), masked: v.string() }),
-  v.object({ kind: v.literal('phoneOnFile') }), v.object({ kind: v.literal('none') }),
-);
 const seeAsResult = v.union(v.null(), v.object({
   name: v.union(v.string(), v.null()), email: v.string(), role: v.union(v.literal('owner'), staffRole),
   permissions, checkout: v.boolean(),

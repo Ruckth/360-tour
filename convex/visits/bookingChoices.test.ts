@@ -139,3 +139,15 @@ it('with the visit page off, and for a booking of nobody’s, only the booking k
   await nobody.calendar({ pressure: 'Firm', scent: 'Coconut' });
   expect([...await nobody.rows('bodyMaps'), ...await nobody.rows('visits')]).toEqual([]);
 });
+
+it('for a booking still linked to an erased customer, only the booking keeps the answers, and the next guest’s map is their own', async () => {
+  const world = await booked();
+  await world.t.run(ctx => ctx.db.patch(world.customerId, { erasedAt: 1, archivedAt: 1 }));
+  await world.calendar({ pressure: 'Firm', scent: 'Coconut' });
+  expect([...await world.rows('bodyMaps'), ...await world.rows('visits')]).toEqual([]);
+  const next = await world.t.run(ctx => ctx.db.insert('customers', { name: 'Next Example', createdBy: 'test', createdAt: 1, updatedAt: 1 }));
+  await world.t.run(ctx => ctx.db.patch(world.id, { attendeeId: next }));
+  await world.pick('gentle', 'Lemongrass');
+  expect(await world.map()).toEqual(['gentle', 'Lemongrass']);
+  expect(await world.rows('bodyMaps')).toEqual([expect.objectContaining({ customerId: next })]);
+});

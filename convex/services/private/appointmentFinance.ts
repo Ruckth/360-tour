@@ -179,7 +179,7 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
     effectiveAt,
     [{ field: 'paymentId', from: null, to: paymentId }, { field: 'method', from: null, to: input.method ?? 'unrecorded' }],
   );
-  await keepVisitPayment(ctx, a._id, paymentId);
+  await keepVisitPayment(ctx, paymentId);
   return { paymentId, replayed: false };
 }
 

@@ -1,19 +1,19 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { worksAtResort, type CustomerActor } from '../../auth/model';
+import { readOnce } from '../../lib/readBudget';
 import { customerProfiles, erasingProfiles, hasVisitToday, staysWithoutErasing } from '../../pos/model';
 import { staffForLogin } from '../../services/model';
 import { addDays, MAX_STAY_NIGHTS } from '../../shared/dates';
 import { appointmentToday, LATE_VISIT_MS, stayOpensCustomer, stayToday } from '../../shared/customerToday';
 import { resortDayRange } from '../../shared/time';
-import { activityByKey, activityForService, startsDuringHold, STAY_ACTIVITY, stepsFor, type ActivityConfig, type VisitStep } from '../../shared/visitActivities';
+import { activityByKey, activityForService, startsDuringHold, STAY_ACTIVITY, type ActivityConfig, type VisitStep } from '../../shared/visitActivities';
 import { visitKey } from '../../shared/visitKey';
 import { currentStep, isMyTurn, isOwnStep, stepStates, warningActive, type VisitStatus } from '../../shared/visitSteps';
 import { openWarnings, ruleRuns } from './gate';
-import { stepTurn } from './stepTurn';
-import { stayRides } from './stayRide';
+import { stepsShown, stepTurn } from './stepTurn';
 import { readActivities } from './settings';
-import { factsOf } from './visitView';
+import { factsOf, nights } from './visitView';
 import { appointmentSource, readVisit, stillFits, type VisitSource } from './visits';
 
 /**
@@ -44,15 +44,6 @@ export type DayRow = {
 };
 /** What `next` also needs; never sent to the browser. */
 export type DayEntry = { row: DayRow; status: VisitStatus; stepKind: VisitStep['kind'] | null; othersWorking: boolean };
-
-function once<Key, Value>(load: (key: Key) => Promise<Value>) {
-  const found = new Map<Key, Promise<Value>>();
-  return (key: Key) => {
-    let value = found.get(key);
-    if (!value) found.set(key, value = load(key));
-    return value;
-  };
-}
 
 /** Whether the person sees anyone at all: someone at the resort, or with `openAll`. */
 export const seesToday = async (ctx: QueryCtx, actor: CustomerActor) => actor.permissions.includes('openAll') || await worksAtResort(ctx, actor);
@@ -91,14 +82,14 @@ export async function dayReader(ctx: QueryCtx, actor: CustomerActor) {
   ]);
   const byAppointment = new Map(records.flatMap(row => row.appointmentId ? [[row.appointmentId, row] as const] : []));
   const byStay = new Map(records.flatMap(row => row.bookingId ? [[row.bookingId, row] as const] : []));
-  const service = once((id: Id<'services'>) => ctx.db.get(id));
-  const staff = once((id: Id<'staff'>) => ctx.db.get(id));
-  const property = once((id: Id<'properties'>) => ctx.db.get(id));
+  const service = readOnce((id: Id<'services'>) => ctx.db.get(id));
+  const staff = readOnce((id: Id<'staff'>) => ctx.db.get(id));
+  const property = readOnce((id: Id<'properties'>) => ctx.db.get(id));
   // Too many merged profiles must not stop the whole list: such a row keeps the booked name.
-  const profiles = once(async (id: Id<'customers'>) => {
+  const profiles = readOnce(async (id: Id<'customers'>) => {
     try { return await customerProfiles(ctx, id); } catch { return []; }
   });
-  const warningsOf = once(async (id: Id<'customers'>) => openWarnings(ctx, (await profiles(id)).map(profile => profile._id)));
+  const warningsOf = readOnce(async (id: Id<'customers'>) => openWarnings(ctx, (await profiles(id)).map(profile => profile._id)));
 
   async function entry(about: VisitSource, erasing: ReadonlySet<Id<'customers'>>): Promise<DayEntry | null> {
     if (about.customerId && erasing.has(about.customerId)) return null;
@@ -126,9 +117,7 @@ export async function dayReader(ctx: QueryCtx, actor: CustomerActor) {
     const serviceRef = appointment ? { _id: appointment.serviceId, name: booked?.name ?? appointment.serviceNameSnapshot ?? 'Service' } : null;
     const activity: ActivityConfig = record ? activityByKey(activities, record.activityKey)
       : serviceRef ? activityForService(activities, serviceRef) : activityByKey(activities, STAY_ACTIVITY);
-    // As on the page: no ride booked, no airport car step to get past.
-    const noRide = booking !== null && !(await stayRides(ctx, booking._id)).length;
-    const steps = stepsFor(activity, serviceRef).filter(step => (step.kind !== 'pay' || can('money')) && !(noRide && step.id === 'car'));
+    const steps = await stepsShown(ctx, actor, activity, serviceRef, booking);
     const recorded = record?.steps ?? [];
     const current = currentStep(steps, facts, recorded);
     const states = stepStates(steps, facts, recorded);
@@ -155,7 +144,7 @@ export async function dayReader(ctx: QueryCtx, actor: CustomerActor) {
       name: kept?.name ?? (appointment ? appointment.guestName : booking!.guestName),
       group,
       activityKey: activity.key, activityName: activity.name,
-      what: appointment ? serviceRef!.name : `Stay, ${booking!.nights} ${booking!.nights === 1 ? 'night' : 'nights'}`,
+      what: appointment ? serviceRef!.name : nights(booking!.nights),
       start: appointment?.start ?? null,
       withName: appointment ? person?.name ?? appointment.staffNameSnapshot ?? null : null,
       place: villa?.name ?? null,

@@ -633,7 +633,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 				{ field: 'method', from: null, to: 'stripe' },
 			],
 		});
-		await keepVisitPayment(ctx, appointment._id, paymentId);
+		await keepVisitPayment(ctx, paymentId);
 		return;
 	}
 
@@ -689,7 +689,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 			{ field: 'method', from: null, to: 'stripe' },
 		],
 	});
-	await keepVisitPayment(ctx, appointment._id, paymentId);
+	await keepVisitPayment(ctx, paymentId);
 }
 
 export const completeCheckout = internalMutation({

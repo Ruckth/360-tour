@@ -4,7 +4,7 @@ import type { MutationCtx } from '../../../_generated/server';
 import { unlinkTag } from '../../../pos/model';
 import { answersLeftBy, askedAgain } from '../../../services/model';
 import { dropUnownedBytes } from '../fileRules';
-import { rememberChat, rememberEvent, rememberNumber } from './echoes';
+import { closedChat, rememberChat, rememberEvent, rememberNumber } from './echoes';
 import { invitesOf, searched, WHOLE } from './find';
 import { addContacts, ERASED_NAME, nameFits } from './identity';
 import type { Line } from './lines';
@@ -45,16 +45,13 @@ function eraseContact(table: TableNames, next: Row, contact: NonNullable<ReturnT
   for (const path of [...contact.phone ?? [], ...contact.email ?? []]) clear(table, next, path);
 }
 
-/** Nobody gets back into the chat: a later message from the same number starts a new one of nobody's. */
-function closeChat(next: Row) {
-  delete next.guestTokenHash;
-  Object.assign(next, { visitorId: `erased:${next._id}`, adminStatus: 'resolved', inboxState: 'done', aiPaused: true });
-}
+/** The questions of an appointment are the resort's own, and are still to be answered. */
+const keepQuestions = (ctx: MutationCtx, subject: Subject, table: TableNames, row: Row) => save(ctx, subject, table, row, without(askedAgain(row as never) as Row, 'beforeServiceAnswers'));
 
 /** What they answered on an appointment that was given to somebody else, or to nobody, while the visit page was off: the questions stay, to be answered. */
 export async function eraseLeftAnswers(ctx: MutationCtx, subject: Subject, table: TableNames, row: Row): Promise<boolean> {
   if (table !== 'appointmentIntakeAnswers' || !await answersLeftBy(ctx, row as unknown as Doc<'appointmentIntakeAnswers'>, subject.ids)) return false;
-  return save(ctx, subject, table, row, without(askedAgain(row as never) as Row, 'beforeServiceAnswers'));
+  return keepQuestions(ctx, subject, table, row);
 }
 
 /** The table's whole rule on a row of theirs. `decided`: the owner said a contact under another name is theirs too. */
@@ -76,10 +73,7 @@ export async function eraseOwn(ctx: MutationCtx, subject: Subject, table: TableN
   }
   if (table === 'appointmentIntakeAnswers') {
     const intake = row as unknown as Doc<'appointmentIntakeAnswers'>, visit = await rowOf(ctx, subject, 'appointments', intake.appointmentId);
-    // The questions are the resort's own, and are still to be answered.
-    if (visit && ['booked', 'arrived', 'in_service'].includes(visit.status as string)) {
-      return save(ctx, subject, table, row, without(askedAgain(row as never) as Row, 'beforeServiceAnswers'));
-    }
+    if (visit && ['booked', 'arrived', 'in_service'].includes(visit.status as string)) return keepQuestions(ctx, subject, table, row);
   }
   if (rule.drop) {
     await remove(ctx, subject, row);
@@ -106,7 +100,7 @@ export async function eraseOwn(ctx: MutationCtx, subject: Subject, table: TableN
   for (const path of rule.name ?? []) eachAt(next, parts(path), (holder, key) => { holder[key] = ERASED_NAME; });
   for (const path of rule.erase ?? []) clear(table, next, path);
   dropInvites(next, subject.ids);
-  if (table === 'conversations') closeChat(next);
+  if (table === 'conversations') { delete next.guestTokenHash; Object.assign(next, closedChat(row._id)); }
   if (table === 'setAsideIntakeAnswers') delete next.customerId;
   if (table === 'referralInviters') Object.assign(next, { code: `ERASED-${row._id}`, status: 'blocked' });
   // Links sent before stop opening.

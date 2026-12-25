@@ -77,7 +77,7 @@ export async function copyMissing(ctx: MutationCtx, job: PaperJob, error: unknow
 export const jobKey = (job: PaperJob) => job.kind === 'orderRefund' ? job.key : `${job.kind}:${'orderId' in job ? job.orderId : 'paymentId' in job ? job.paymentId : job.refundId}`;
 
 /** The branch that sold it, or the resort's own branch (stays and visits have none of their own). */
-async function paperBranch(ctx: ReadCtx, branchId?: Id<'branches'>) {
+export async function paperBranch(ctx: ReadCtx, branchId?: Id<'branches'>) {
   return (branchId ? await readBranch(ctx, branchId) : null) ?? await readBranchByKey(ctx, PRIMARY_BRANCH.key);
 }
 
@@ -203,7 +203,7 @@ type PartPaper = Pick<NewSnapshot, 'lines' | 'totals' | 'receiptNumber'>;
  * One payment of one price: what it covers, what had come before, and the VAT so far less the VAT already on
  * papers. The number is the one the visit or stay shows today; a later payment that would repeat it adds its place.
  */
-function partPaper(line: Pick<PaperLine, 'key' | 'name' | 'nameTh' | 'detail'>, price: number, amount: number, earlier: Awaited<ReturnType<typeof earlierOf>>, part: PaperLine['part'], number: string | undefined): PartPaper {
+function partPaper(line: PartLine, price: number, amount: number, earlier: Awaited<ReturnType<typeof earlierOf>>, part: PaperLine['part'], number: string | undefined): PartPaper {
   const before = Math.min(price - amount, earlier.money);
   const lines: PaperLine[] = [{
     ...line, ...(part ? { part } : amount < price ? { part: before + amount === price ? 'balance' as const : 'deposit' as const } : {}), qty: 1, unitPrice: price, amount: price, covered: amount,
@@ -211,14 +211,23 @@ function partPaper(line: Pick<PaperLine, 'key' | 'name' | 'nameTh' | 'detail'>, 
   }];
   return { lines, totals: paperTotalsOf(lines, partVat(earlier.money, amount, earlier.vat)), ...(number ? { receiptNumber: earlier.uses(number) ? `${number}-${earlier.place}` : number } : {}) };
 }
+/** The row of a visit or a stay on every paper of it. */
+export type PartLine = Pick<PaperLine, 'key' | 'name' | 'nameTh' | 'detail'>;
+export function visitLine({ _id, start, serviceNameSnapshot: name }: Doc<'appointments'>): PartLine {
+  const { date, time } = resortLocalParts(start);
+  return { key: _id, name, nameTh: thaiName('service', name), detail: `${date} ${time}` };
+}
+export const stayDates = (stay: Pick<Doc<'bookings'>, 'checkIn' | 'checkOut'>) => `${stay.checkIn} → ${stay.checkOut}`;
+export async function stayLine(ctx: ReadCtx, stay: Doc<'bookings'>): Promise<PartLine> {
+  const name = (await ctx.db.get(stay.propertyId))?.name ?? 'Stay';
+  return { key: stay._id, name, nameTh: thaiName('booking', name), detail: stayDates(stay) };
+}
 async function visitPaper(ctx: ReadCtx, visit: Doc<'appointments'>, payment: Doc<'appointmentPayments'>) {
-  const { date, time } = resortLocalParts(visit.start), name = visit.serviceNameSnapshot;
-  return partPaper({ key: visit._id, name, nameTh: thaiName('service', name), detail: `${date} ${time}` }, payment.kind === 'deposit' ? payment.amount : Math.max(visit.price, payment.amount), payment.amount,
+  return partPaper(visitLine(visit), payment.kind === 'deposit' ? payment.amount : Math.max(visit.price, payment.amount), payment.amount,
     await earlierOf(ctx, { appointmentId: visit._id }, payment._id), payment.kind === 'deposit' || payment.kind === 'balance' ? payment.kind : undefined, visit.receiptNumber ?? visit.confirmationCode);
 }
 async function stayPaper(ctx: ReadCtx, stay: Doc<'bookings'>, payment: Doc<'bookingPayments'>) {
-  const name = (await ctx.db.get(stay.propertyId))?.name ?? 'Stay';
-  return partPaper({ key: stay._id, name, nameTh: thaiName('booking', name), detail: `${stay.checkIn} → ${stay.checkOut}` }, payment.priceStage === 'deposit' ? payment.amount : Math.max(stay.total, payment.amount), payment.amount,
+  return partPaper(await stayLine(ctx, stay), payment.priceStage === 'deposit' ? payment.amount : Math.max(stay.total, payment.amount), payment.amount,
     await earlierOf(ctx, { bookingId: stay._id }, payment._id), payment.priceStage, stay.receiptNumber ?? stay.confirmationCode);
 }
 
@@ -239,7 +248,7 @@ async function writeStay(ctx: MutationCtx, stay: Doc<'bookings'>, payment: Doc<'
   });
 }
 /** One payment of a visit (all, deposit or balance) = one receipt. A bill's payment of a visit is on the bill's receipt. */
-export const keepVisitPayment = (ctx: MutationCtx, _appointmentId: Id<'appointments'>, paymentId: Id<'appointmentPayments'>) => keep(ctx, { kind: 'visitPayment', paymentId });
+export const keepVisitPayment = (ctx: MutationCtx, paymentId: Id<'appointmentPayments'>) => keep(ctx, { kind: 'visitPayment', paymentId });
 /** One payment of a stay = one receipt. What a bill took for a stay (`pos`) is on the bill's receipt. */
 export const keepStayPayment = (ctx: MutationCtx, paymentId: Id<'bookingPayments'>) => keep(ctx, { kind: 'stayPayment', paymentId });
 

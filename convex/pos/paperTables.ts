@@ -7,7 +7,7 @@ export { paperBuyer, paperLanguage, paperLine, paperSeller, paperSize, paperTend
 /**
  * Papers of the customer visit page: what a receipt said when it was paid, and the tax papers made from
  * it. All money is integer satang. A paper is drawn from these copies, never from live settings.
- * `customerId` is the customer as written then; read with customerIdSet (private/customerSubject).
+ * `customerId` is the customer as written then; read with customerIdSet (private/customerIds).
  */
 
 export const taxDocumentKind = v.union(v.literal('invoice'), v.literal('taxInvoice'), v.literal('creditNote'));

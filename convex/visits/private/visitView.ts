@@ -2,6 +2,7 @@ import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { stayRegisterState } from '../../bookings/model';
+import { readOnce } from '../../lib/readBudget';
 import { customerIdSet, usableSessions, reachReader } from '../../pos/model';
 import { answersTo, appointmentIntake, appointmentMoney, missingBeforeServiceAnswers, opensQuestion } from '../../services/model';
 import { customerPermission } from '../../shared/customerPermissions';
@@ -9,7 +10,7 @@ import { addDays } from '../../shared/dates';
 import { applicableIntakeFields, intakeAnswersValidator, intakeFieldValidator } from '../../shared/intakeRules';
 import { resortDayRange, resortTodayIso } from '../../shared/time';
 import { askedOnStep, HEALTH_CARD_FORMS } from '../../shared/visitAnswers';
-import { activityForService, STAY_ACTIVITY, stepsFor, VISIT_CARDS, visitCard, type ActivityConfig } from '../../shared/visitActivities';
+import { activityForService, STAY_ACTIVITY, VISIT_CARDS, visitCard, type ActivityConfig } from '../../shared/visitActivities';
 import { currentStep, isOwnStep, stepStates, visitClosed, visitStarted, type VisitFacts, type VisitStatus } from '../../shared/visitSteps';
 import { stepKind } from '../validators';
 import { appointmentToday, stayToday, type CustomerSubject } from './customerSubject';
@@ -20,7 +21,7 @@ import { staffNames } from './staffNames';
 import { stayRides } from './stayRide';
 import { stayHasToCollect } from './stay';
 import { readActivities, readForms } from './settings';
-import { stepTurn } from './stepTurn';
+import { stepsShown, stepTurn } from './stepTurn';
 import { appointmentSource, bookingOf, readVisitSource, sourceKey, visitState, type VisitSource } from './visits';
 
 /** What visits/visit:open answers. It sends only what this person may see, and nobody's contact details. */
@@ -123,7 +124,7 @@ const STAYS = 30;
 type Found = { entry: Entry; rank: number };
 
 const stayStatusOf = (booking: Doc<'bookings'>): VisitStatus => booking.status === 'cancelled' ? 'cancelled' : booking.stayStatus ? 'arrived' : 'booked';
-const nights = (count: number) => `Stay, ${count} ${count === 1 ? 'night' : 'nights'}`;
+export const nights = (count: number) => `Stay, ${count} ${count === 1 ? 'night' : 'nights'}`;
 
 /** Between the stay and finished treatments. */
 const AFTER_STAY = 3.5;
@@ -147,11 +148,7 @@ async function customerVisits(ctx: QueryCtx, customerIds: readonly Id<'customers
     Promise.all(customerIds.map(id => ctx.db.query('bookings')
       .withIndex('by_customerId_and_checkIn', q => q.eq('customerId', id).lte('checkIn', day.date)).order('desc').take(STAYS))),
   ]);
-  const services = new Map<Id<'services'>, Promise<Doc<'services'> | null>>();
-  const serviceOf = (id: Id<'services'>) => {
-    if (!services.has(id)) services.set(id, ctx.db.get(id));
-    return services.get(id)!;
-  };
+  const serviceOf = readOnce((id: Id<'services'>) => ctx.db.get(id));
   const found: Found[] = [];
   const has = (activityKey: string) => found.some(item => item.entry.activityKey === activityKey);
   const lastYear = addDays(day.date, -365);
@@ -209,9 +206,7 @@ export async function visitViewOf(ctx: QueryCtx, actor: Actor, source: VisitSour
   const appointment = source.kind === 'appointment' ? source.appointment : null;
   const booking = source.kind === 'stay' ? source.booking : null;
   const name = staffNames(ctx);
-  // No ride booked, no airport car step to get past.
-  const noRide = booking !== null && !(await stayRides(ctx, booking._id)).length;
-  const steps = stepsFor(activity, service).filter(step => (step.kind !== 'pay' || can('money')) && !(noRide && step.id === 'car'));
+  const steps = await stepsShown(ctx, actor, activity, service, booking);
   const recorded = visit?.steps ?? [];
   const byId = new Map(recorded.map(record => [record.id, record]));
   const [staff, property] = await Promise.all([

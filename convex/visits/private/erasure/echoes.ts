@@ -39,6 +39,9 @@ export function rememberEvent(chats: Set<string>, row: Row) {
   if (event.channel !== 'web') remember(chats, event.channel, event.accountId, recipientsOf(event));
 }
 
+/** What closes a chat: nobody gets back in, and a later message from the same number starts a new one of nobody's. */
+export const closedChat = (id: string) => ({ visitorId: `erased:${id}`, adminStatus: 'resolved', inboxState: 'done', aiPaused: true }) as const;
+
 /** The chat an event without one belongs to, as long as that still says who it is with. */
 export async function chatOf(ctx: QueryCtx, row: Row): Promise<Row | null> {
   const event = row as unknown as Event;

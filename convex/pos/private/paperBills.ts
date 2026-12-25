@@ -1,20 +1,18 @@
 import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { PRIMARY_BRANCH, readBranch, readBranchByKey } from '../../branches/model';
 import { appointmentMoney } from '../../services/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { includedVat, lineBalance, lineVatBase, stillToCollect } from '../../shared/orderMath';
-import { paperTotalsOf, partVat, thaiName, type BillState, type PaperLine, type PaperTotals } from '../../shared/papers';
+import { paperTotalsOf, partVat, type BillState, type PaperLine, type PaperTotals } from '../../shared/papers';
 import { stayMoney } from '../../shared/stayMoney';
-import { resortLocalParts } from '../../shared/time';
 import type { paperSource } from '../paperTables';
 import { fundedAmounts } from './creditSpend';
 import { customerIdSet } from './customerIds';
 import { openOrderCharging } from './orderLinks';
 import { draftExemptVariants } from './orderLifecycle';
 import { orderLines } from './orderLines';
-import { billVat, earlierOf, orderPaperLines } from './paperSnapshots';
+import { billVat, earlierOf, orderPaperLines, paperBranch, stayDates, stayLine, visitLine, type PartLine } from './paperSnapshots';
 import type { TaxDocument } from './taxPapers';
 
 /**
@@ -53,33 +51,33 @@ export async function readBill(ctx: ReadCtx, source: PaperSource): Promise<Bill 
     const paper = orderPaperLines(order, rows, undefined, await draftExemptVariants(ctx, rows)), lines = paper.lines.filter(line => (line.covered ?? line.amount) > 0);
     const totals = paperTotalsOf(lines, await billVat(ctx, paper)), branchId = orderSellingBranch(order);
     return {
-      customerId: order.customerId, branch: (branchId ? await readBranch(ctx, branchId) : null) ?? await readBranchByKey(ctx, PRIMARY_BRANCH.key), revision: order.revision ?? 0, currency: order.currency, lines, totals,
+      customerId: order.customerId, branch: await paperBranch(ctx, branchId), revision: order.revision ?? 0, currency: order.currency, lines, totals,
       problem: order.status === 'paid' ? PAID : order.status !== 'draft' ? 'This bill is closed.' : order.activeAttemptId || order.activeOnlineAttemptId ? PAYING : totals.total ? null : PAID,
     };
   }
-  const branch = await readBranchByKey(ctx, PRIMARY_BRANCH.key);
+  const branch = await paperBranch(ctx);
   if ('appointmentId' in source) {
     const visit = await ctx.db.get(source.appointmentId);
     if (!visit) return null;
-    const { owed, net, pendingFinalPrice } = appointmentMoney(visit), { date, time } = resortLocalParts(visit.start);
+    const { owed, net, pendingFinalPrice } = appointmentMoney(visit);
     return {
       customerId: visit.attendeeId, branch, revision: visit.revision ?? 0, currency: visit.currency,
-      ...await due(ctx, source, { key: visit._id, name: visit.serviceNameSnapshot, nameTh: thaiName('service', visit.serviceNameSnapshot), detail: `${date} ${time}` }, visit.price, owed, net),
+      ...await due(ctx, source, visitLine(visit), visit.price, owed, net),
       problem: visit.status === 'cancelled' || visit.status === 'no_show' ? 'This visit is cancelled.' : pendingFinalPrice ? 'Set the final price first.' : !owed ? PAID : await openOrderCharging(ctx, source) ? ON_BILL : null,
     };
   }
   const stay = await ctx.db.get(source.bookingId);
   if (!stay) return null;
-  const { owed, net } = stayMoney(stay), name = (await ctx.db.get(stay.propertyId))?.name ?? 'Stay';
+  const { owed, net } = stayMoney(stay);
   return {
     customerId: stay.customerId, branch, revision: stay.revision ?? 0, currency: stay.currency,
-    ...await due(ctx, source, { key: stay._id, name, nameTh: thaiName('booking', name), detail: `${stay.checkIn} → ${stay.checkOut}` }, stay.total, owed, net),
+    ...await due(ctx, source, await stayLine(ctx, stay), stay.total, owed, net),
     problem: stay.status === 'cancelled' ? 'This stay is cancelled.' : stay.rangeOffer && !stay.rangeFinal ? 'Set the final price first.' : !owed ? PAID : await openOrderCharging(ctx, source) ? ON_BILL : null,
   };
 }
 
 /** The rest of one price: its VAT is the VAT of all of it, less what the papers of the earlier payments hold. */
-async function due(ctx: ReadCtx, source: Exclude<PaperSource, { orderId: unknown }>, line: Pick<PaperLine, 'key' | 'name' | 'nameTh' | 'detail'>, price: number, owed: number, net: number): Promise<Pick<Bill, 'lines' | 'totals'>> {
+async function due(ctx: ReadCtx, source: Exclude<PaperSource, { orderId: unknown }>, line: PartLine, price: number, owed: number, net: number): Promise<Pick<Bill, 'lines' | 'totals'>> {
   if (!owed) return { lines: [], totals: paperTotalsOf([]) };
   const amount = Math.max(price, owed), before = Math.max(0, Math.min(amount - owed, net)), earlier = net > 0 ? await earlierOf(ctx, source) : null;
   const lines: PaperLine[] = [{ ...line, ...(net > 0 ? { part: 'balance' as const } : {}), qty: 1, unitPrice: amount, amount, covered: owed, ...(before ? { before } : {}), vatProfile: 'standard', vatBase: owed }];
@@ -112,7 +110,7 @@ export async function invoiceState(ctx: ReadCtx, invoice: TaxDocument): Promise<
   }
   const stay = await ctx.db.get(source.bookingId);
   if (!stay || stay.status === 'cancelled' || !await samePerson(ctx, stay.customerId, invoice.customerId)) return CLOSED;
-  if (stay.rangeOffer && !stay.rangeFinal || Math.max(stay.total, total) !== asked?.amount || asked.detail !== `${stay.checkIn} → ${stay.checkOut}`) return CLOSED;
+  if (stay.rangeOffer && !stay.rangeFinal || Math.max(stay.total, total) !== asked?.amount || asked.detail !== stayDates(stay)) return CLOSED;
   return settled(stayMoney(stay).owed);
 }
 /** The bill was touched since: whether it still asks for the same money for the same rows, as before anything was paid at the desk. */

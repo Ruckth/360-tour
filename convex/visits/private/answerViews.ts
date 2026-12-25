@@ -1,11 +1,12 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { readOnce } from '../../lib/readBudget';
 import { mayReadAnswer, questionPrivacy, takesAnswer } from '../../shared/visitAnswers';
-import type { FormConfig, FormQuestion } from '../../shared/visitActivities';
-import { requireCareRead } from './careReads';
+import type { FormConfig } from '../../shared/visitActivities';
+import { hasCareRead } from './careReads';
 import type { CustomerSubject } from './customerSubject';
-import { healthOpen } from './health';
-import { readFormVersion, readForms } from './settings';
+import { healthOpen } from './gate';
+import { readFormVersion } from './settings';
 import { staffNames } from './staffNames';
 
 /** Stored answers as one person may read them: what they may not see leaves only its question key in `hidden`. */
@@ -18,18 +19,17 @@ export async function answerRows(ctx: QueryCtx, customerIds: readonly Id<'custom
   return { rows: rows.slice(0, limit), more: rows.length > limit };
 }
 
-export async function answerViews(ctx: QueryCtx, { actor, customer, customerIds }: CustomerSubject, formKey: string, rows: readonly Doc<'visitFormAnswers'>[], opts: { labelsOnlyWithAnswers?: boolean } = {}) {
-  const form: FormConfig | undefined = (await readForms(ctx)).find(item => item.key === formKey);
+/** `form`: as it is now; undefined once it is gone. */
+export async function answerViews(ctx: QueryCtx, { actor, customer, customerIds }: CustomerSubject, formKey: string, form: FormConfig | undefined, rows: readonly Doc<'visitFormAnswers'>[], opts: { labelsOnlyWithAnswers?: boolean } = {}) {
   // Health values only for someone who opened them today; otherwise they stay out, and the form still opens.
-  const health = !!await healthOpen(ctx, customerIds) && await requireCareRead(ctx, actor, customerIds, 'health').then(() => true, () => false);
+  const health = !!await healthOpen(ctx, customerIds) && await hasCareRead(ctx, actor, customerIds, 'health');
   const need = form?.need ?? 'forms';
-  const versions = new Map<number, Promise<{ name: string; questions: FormQuestion[] } | null>>();
+  const versionOf = readOnce((version: number) => readFormVersion(ctx, formKey, version));
   const name = staffNames(ctx);
   // Who answered, and when, is for people who work with forms.
   const signedBy = actor.permissions.includes('forms');
   return Promise.all(rows.map(async row => {
-    if (!versions.has(row.version)) versions.set(row.version, readFormVersion(ctx, formKey, row.version));
-    const asked = await versions.get(row.version)!;
+    const asked = await versionOf(row.version);
     const questions = asked?.questions ?? [];
     const answers: Record<string, string | number | boolean> = {};
     const hidden: string[] = [];

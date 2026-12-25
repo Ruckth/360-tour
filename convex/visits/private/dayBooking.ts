@@ -8,7 +8,8 @@ import { addDays } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { resortLocalParts, resortTodayIso } from '../../shared/time';
 import { hasCareRead } from './careReads';
-import { healthOpen, latestReview } from './health';
+import { healthOpen } from './gate';
+import { latestReview } from './health';
 
 /** Booking again: what is already booked, what to book, and when the chosen person is free. */
 

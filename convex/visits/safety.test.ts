@@ -1039,6 +1039,20 @@ describe('another guest on the same appointment', () => {
     expect(await world.statusNow()).toBe('arrived');
   });
 
+  it.each(['on', 'off'])('one finished by mistake after its guest changed goes straight back to running, the page %s', async page => {
+    const world = await booked();
+    await world.save({ oil: 'Herbal' });
+    await world.start();
+    await world.link(world.other);
+    if (page === 'off') vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
+    await world.forward('completed');
+    await world.correct('in_service');
+    expect(await world.statusNow()).toBe('in_service');
+    // Taken back to before the start, it is asked again.
+    await world.correct('arrived');
+    await expect(world.correct('in_service')).rejects.toThrow('Complete before-service details first');
+  });
+
   it('changed while the page was off and again while it is on: still nobody’s', async () => {
     const world = await booked();
     await world.save({ oil: 'Herbal' });

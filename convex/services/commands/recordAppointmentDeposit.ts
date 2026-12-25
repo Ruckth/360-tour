@@ -90,7 +90,7 @@ export const recordAppointmentDeposit = adminMutation({
 				{ field: 'method', from: null, to: args.method },
 			],
 		});
-		await keepVisitPayment(ctx, appointment._id, paymentId);
+		await keepVisitPayment(ctx, paymentId);
 		return { paymentId, replayed: false };
 	},
 });

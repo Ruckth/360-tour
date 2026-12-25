@@ -752,7 +752,6 @@ import type * as shared_membership from "../shared/membership.js";
 import type * as shared_messagingImages from "../shared/messagingImages.js";
 import type * as shared_metaErrors from "../shared/metaErrors.js";
 import type * as shared_money from "../shared/money.js";
-import type * as shared_notBuilt from "../shared/notBuilt.js";
 import type * as shared_offers from "../shared/offers.js";
 import type * as shared_orderMath from "../shared/orderMath.js";
 import type * as shared_overlap from "../shared/overlap.js";
@@ -1633,7 +1632,6 @@ declare const fullApi: ApiFromModules<{
   "shared/messagingImages": typeof shared_messagingImages;
   "shared/metaErrors": typeof shared_metaErrors;
   "shared/money": typeof shared_money;
-  "shared/notBuilt": typeof shared_notBuilt;
   "shared/offers": typeof shared_offers;
   "shared/orderMath": typeof shared_orderMath;
   "shared/overlap": typeof shared_overlap;

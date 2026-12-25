@@ -21,24 +21,25 @@ const RECENT = 200;
 type Job = Doc<'careErasureJobs'>;
 type Person = { name?: unknown; phone?: unknown; email?: unknown };
 
+const addFormer = (identity: Identity, person: Person) => { addWords(identity, person); addContacts(identity.before, person); };
+
 /** Names, numbers and addresses on the profile now, and those it had before or came with from merged ones. */
 async function profileWords(ctx: MutationCtx, ids: readonly Id<'customers'>[]): Promise<Identity> {
   const identity = emptyIdentity();
-  const former = (person: Person) => { addWords(identity, person); addContacts(identity.before, person); };
   for (const [index, id] of ids.entries()) {
     const profile = await ctx.db.get(id);
     if (!profile) continue;
     addWords(identity, profile);
     addContacts(index ? identity.before : identity.now, profile);
     const history = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', id)).order('desc').take(RECENT);
-    for (const row of history) for (const value of [row.before, row.after] as (Person | undefined)[]) if (value) former(value);
+    for (const row of history) for (const value of [row.before, row.after] as (Person | undefined)[]) if (value) addFormer(identity, value);
     for (const job of await ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', id)).take(RECENT)) {
-      former(job.before.source);
-      former(job.before.destination);
+      addFormer(identity, job.before.source);
+      addFormer(identity, job.before.destination);
     }
     for (const account of await ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', id)).take(20)) {
       const change = await ctx.db.query('guestContactChanges').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', account.tokenIdentifier)).first();
-      if (change?.from) former(change.kind === 'email' ? { email: change.from } : { phone: change.from });
+      if (change?.from) addFormer(identity, change.kind === 'email' ? { email: change.from } : { phone: change.from });
     }
   }
   return identity;
@@ -50,10 +51,9 @@ async function collect(ctx: MutationCtx, subject: Subject, table: (typeof COLLEC
   const { identity } = subject;
   if (table === 'guestAccounts') {
     const account = row as unknown as Doc<'guestAccounts'>;
-    const verified = (person: Person) => { addWords(identity, person); addContacts(identity.before, person); };
-    verified({ name: account.stayIdentityName, email: account.emailNormalized });
-    for (const later of account.laterStayNames ?? []) verified({ name: later.name });
-    for (const previous of account.previousEmails ?? []) verified({ email: previous.email });
+    addFormer(identity, { name: account.stayIdentityName, email: account.emailNormalized });
+    for (const later of account.laterStayNames ?? []) addFormer(identity, { name: later.name });
+    for (const previous of account.previousEmails ?? []) addFormer(identity, { email: previous.email });
     return;
   }
   if (table === 'referralInviters') { const { code } = row as unknown as Doc<'referralInviters'>; if (code && !identity.codes.includes(code)) identity.codes.push(code); return; }

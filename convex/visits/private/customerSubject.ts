@@ -1,9 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { requireCustomerPermission, worksAtResort, type CustomerActor, type CustomerCtx, type CustomerRequirement } from '../../auth/model';
-import { customerProfiles, exactCustomer, hasVisitToday, refuseCustomer, visitTodayUntil } from '../../pos/model';
+import { customerProfiles, exactCustomer, hasVisitToday, madeToday, refuseCustomer, visitTodayUntil } from '../../pos/model';
 import { phoneLookupDigits } from '../../shared/phone';
-import { resortDayRange } from '../../shared/time';
 
 // The same "today" and the same answer as every older customer endpoint (pos/private/customerScope).
 export { hasVisitToday, refuseCustomer, visitTodayUntil };
@@ -98,9 +97,7 @@ export async function findLinkTarget(ctx: QueryCtx, actor: CustomerActor, target
     const profiles = await customerProfiles(ctx, target.customerId);
     if (!profiles.length || profiles.some(profile => profile.erasingAt !== undefined)) return null;
     given = profiles[0];
-    const { start, end } = resortDayRange();
-    const own = given.createdBy === actor.email && given.createdAt >= start && given.createdAt < end;
-    if (own || actor.permissions.includes('openAll')) return given.archivedAt === undefined ? given : null;
+    if (madeToday(actor, given) || actor.permissions.includes('openAll')) return given.archivedAt === undefined ? given : null;
   }
   const found = await exactCustomer(ctx, target.match);
   return found && (!given || given._id === found._id) ? found : null;

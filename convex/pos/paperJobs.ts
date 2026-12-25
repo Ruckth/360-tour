@@ -73,7 +73,7 @@ export const creditNotes = internalMutation({
 
 const LOOK_BACK_MS = 2 * DAY_MS, KEPT_MS = 30 * DAY_MS, PAGE = 50, RETRIES = 20, PURGE = 200;
 const PHASES = ['gaps', 'orders', 'orderRefunds', 'returns', 'visitPayments', 'visitRefunds', 'stayPayments', 'stayRefunds', 'creditNotes', 'requests'] as const;
-const phase = v.union(v.literal('gaps'), v.literal('orders'), v.literal('orderRefunds'), v.literal('returns'), v.literal('visitPayments'), v.literal('visitRefunds'), v.literal('stayPayments'), v.literal('stayRefunds'), v.literal('creditNotes'), v.literal('requests'));
+const phase = v.union(...PHASES.map(name => v.literal(name)));
 
 /**
  * Nightly, in chained pages: what is on record as missing first, then the money of the last two days beside its

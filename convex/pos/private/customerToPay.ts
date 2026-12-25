@@ -2,6 +2,7 @@ import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
+import { readOnce } from '../../lib/readBudget';
 import { appointmentMoney } from '../../services/model';
 import { appointmentToday } from '../../shared/customerToday';
 import { bookingBalance, bookingChargeTotal, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
@@ -62,7 +63,7 @@ type Found = { source: OrderSource; item: ToPayItem };
 async function staysOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[], now: number, owners: Owners) {
 	const found: Found[] = [];
 	let cut = false;
-	const properties = new Map<Id<'properties'>, Promise<Doc<'properties'> | null>>();
+	const propertyOf = readOnce((id: Id<'properties'>) => ctx.db.get(id));
 	const today = resortDayRange(now).date;
 	for (const id of customerIds) {
 		const rows = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', id)).order('desc').take(STAYS + 1);
@@ -73,15 +74,13 @@ async function staysOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[],
 			const { owed, paid } = bookingBalance(booking);
 			const unpriced = Boolean(booking.rangeOffer && !booking.rangeFinal) && booking.checkOut <= today;
 			if (owed <= 0 && !unpriced) continue;
-			let property = properties.get(booking.propertyId);
-			if (!property) properties.set(booking.propertyId, property = ctx.db.get(booking.propertyId));
 			const closed = bookingClosedReason(booking);
 			const note = unpriced ? 'Set the final price on the booking first.'
 				: closed ? `${closed}.` : bookingCheckoutBlock(booking) ?? (booking.currency !== 'THB' ? 'Checkout takes THB only. Record it on the booking.' : null);
 			found.push({
 				source: { bookingId: booking._id },
 				item: {
-					key: booking._id, kind: 'stay', bookingId: booking._id, appointmentId: null, title: `Stay at ${(await property)?.name ?? 'Villa'}`, checkIn: booking.checkIn, checkOut: booking.checkOut,
+					key: booking._id, kind: 'stay', bookingId: booking._id, appointmentId: null, title: `Stay at ${(await propertyOf(booking.propertyId))?.name ?? 'Villa'}`, checkIn: booking.checkIn, checkOut: booking.checkOut,
 					at: Date.parse(`${booking.checkIn}T00:00:00+07:00`) || booking._creationTime, currency: booking.currency,
 					owed: unpriced ? null : owed, charge: bookingChargeTotal(booking), paid, note, elsewhere: false, counted: !unpriced && !closed, member: false, goesOn: null, shared: false,
 				},

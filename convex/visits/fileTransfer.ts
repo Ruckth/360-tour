@@ -8,7 +8,8 @@ import { customerActor, internalMutation, requireCustomerPermission, type Mutati
 import { sha256 } from '../shared/displayTokens';
 import { hasCareRead, recordCareRead } from './private/careReads';
 import { requireCustomerSubject } from './private/customerSubject';
-import { canAddFile, canSeeFile, dropUnownedBytes, fileConsent, isHealthFile, refuseFile } from './private/fileRules';
+import { canAddFile, canSeeFile, dropUnownedBytes, isHealthFile, refuseFile } from './private/fileRules';
+import { healthOpen } from './private/gate';
 import { bookingOf, readVisit, readVisitSource } from './private/visits';
 import { fileType } from './validators';
 
@@ -22,7 +23,7 @@ export const openForViewing = internalMutation({
     const file = id && await ctx.db.get(id);
     if (!file || file.deletedAt !== undefined) refuseFile();
     const { actor, customer, customerIds } = await requireCustomerSubject(ctx, 'any', file.customerId);
-    if (!canSeeFile(actor, file, !isHealthFile(file) || !!await fileConsent(ctx, customerIds))) refuseFile();
+    if (!canSeeFile(actor, file, !isHealthFile(file) || !!await healthOpen(ctx, customerIds))) refuseFile();
     for (const what of [...(file.kind === 'photo' ? ['photos' as const] : []), ...(isHealthFile(file) ? ['health' as const] : [])]) {
       // Opening counts every time; a grid of thumbnails only makes sure today's record exists.
       if (args.size === 'full' || !await hasCareRead(ctx, actor, customerIds, what)) await recordCareRead(ctx, actor, customer._id, what);
@@ -49,7 +50,7 @@ async function liveTicket(ctx: MutationCtx, ticket: string) {
 
 async function requireUpload(ctx: MutationCtx, row: Doc<'customerFileTickets'>) {
   const { actor, customer, customerIds } = await requireCustomerSubject(ctx, 'any', row.customerId);
-  const consent = await fileConsent(ctx, customerIds);
+  const consent = await healthOpen(ctx, customerIds);
   if (!canAddFile(actor, row.purpose, !!consent)) refuseFile();
   return { actor, customer, customerIds, consent };
 }

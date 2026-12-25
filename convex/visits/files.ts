@@ -9,8 +9,10 @@ import { allowedTypes, BIN_DAYS, FILE_NAME_MAX, fileSensitivity, MAX_FILE_BYTES,
 import { randomSecret, sha256 } from '../shared/displayTokens';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 import { refuse } from '../shared/refuse';
+import { DAY_MS } from '../shared/time';
 import { hasCareRead } from './private/careReads';
-import { canAddFile, canSeeFile, fileConsent, fileUse, isHealthFile, refuseFile } from './private/fileRules';
+import { canAddFile, canSeeFile, fileUse, isHealthFile, refuseFile } from './private/fileRules';
+import { healthOpen } from './private/gate';
 import { staffNames } from './private/staffNames';
 import { assertSeenBooking, readVisitSource } from './private/visits';
 import { recordCareRead, requireCareRead, requireCustomerSubject, requireRowSubject } from './model';
@@ -84,7 +86,7 @@ export const list = customerQuery({
     // Whenever photos can be in the answer.
     if ((args.kind === undefined || args.kind === 'photo') && actor.permissions.includes('photoSee')) await requireCareRead(ctx, actor, customerIds, 'photos');
     const healthRead = actor.permissions.includes('healthSee') && await hasCareRead(ctx, actor, customerIds, 'health');
-    const consented = healthRead && !!await fileConsent(ctx, customerIds);
+    const consented = healthRead && !!await healthOpen(ctx, customerIds);
     const words = args.search?.trim().toLowerCase().slice(0, FILE_NAME_MAX);
     const visible = (file: Doc<'customerFiles'>) => (args.kind === undefined || file.kind === args.kind)
       && (args.area === undefined || file.area === args.area) && (!words || !!file.name?.toLowerCase().includes(words)) && canSeeFile(actor, file, consented);
@@ -105,6 +107,11 @@ export const list = customerQuery({
   },
 });
 
+/** A device's clock may be a day ahead. */
+function checkTakenAt(at: number) {
+  if (!Number.isFinite(at) || at < Date.parse('2000-01-01') || at > Date.now() + DAY_MS) refuse('refused', 'Check the date.');
+}
+
 /** Unused tickets one person may hold for one customer: a batch of photos, not a flood. */
 const OPEN_TICKETS = 40;
 
@@ -119,7 +126,7 @@ export const beginUpload = customerMutation({
     const { purpose } = args;
     if (args.takenBy !== undefined && args.takenBy.trim().toLowerCase() !== actor.email.toLowerCase()) refuse('not_authorized', 'Someone else is signed in. This was not sent.');
     const sensitivity = fileSensitivity(purpose.kind, purpose.sensitivity);
-    const consented = !isHealthFile(purpose) || !!await fileConsent(ctx, customerIds);
+    const consented = !isHealthFile(purpose) || !!await healthOpen(ctx, customerIds);
     if (!canAddFile(actor, purpose, consented)) {
       if (!consented && canAddFile(actor, purpose, true)) refuse('consent_needed', 'The customer has not agreed to keeping health records.');
       refuse('not_authorized', 'Not authorized');
@@ -127,7 +134,7 @@ export const beginUpload = customerMutation({
     const area = purpose.area.trim(), name = purpose.name?.trim();
     if (!area || area.length > 60 || name && name.length > FILE_NAME_MAX) refuse('refused', 'Give a shorter name.');
     const now = Date.now();
-    if (!Number.isFinite(args.takenAt) || args.takenAt < Date.parse('2000-01-01') || args.takenAt > now + 86_400_000) refuse('refused', 'Check the date.');
+    checkTakenAt(args.takenAt);
     if (purpose.visit) {
       const source = await readVisitSource(ctx, purpose.visit);
       if (!source?.customerId || !customerIds.includes(source.customerId)) refuse('visit_changed', 'This visit is not this customer\'s. Open it again.');
@@ -153,7 +160,7 @@ export const beginUpload = customerMutation({
 async function fileToChange(ctx: MutationCtx, key: 'del' | 'any', fileId: Id<'customerFiles'>, { consentNeeded }: { consentNeeded: boolean }) {
   const file = await ctx.db.get(fileId);
   const subject = await requireRowSubject(ctx, key, file);
-  const consented = !consentNeeded || !isHealthFile(file!) || !!await fileConsent(ctx, subject.customerIds);
+  const consented = !consentNeeded || !isHealthFile(file!) || !!await healthOpen(ctx, subject.customerIds);
   // A signature is evidence of what was agreed: never changed or removed here.
   if (!canSeeFile(subject.actor, file!, consented) || file!.kind === 'signature') refuseFile();
   return { ...subject, file: file! };
@@ -195,7 +202,7 @@ export const restore = customerMutation({
     const { actor, file } = await fileToChange(ctx, 'del', args.fileId, { consentNeeded: false });
     if (file.deletedAt === undefined) return { revision: file.revision };
     expect(file, args.expectedRevision);
-    if (file.deletedAt <= Date.now() - BIN_DAYS * 86_400_000) refuseFile();
+    if (file.deletedAt <= Date.now() - BIN_DAYS * DAY_MS) refuseFile();
     await ctx.db.patch(file._id, { deletedAt: undefined, deletedBy: undefined, revision: file.revision + 1 });
     await history(ctx, file._id, actor, 'restored');
     return { revision: file.revision + 1 };
@@ -252,8 +259,7 @@ export const correct = customerMutation({
     if (file.deletedAt !== undefined) refuseFile();
     expect(file, args.expectedRevision);
     if (!args.reason.trim()) refuse('refused', 'Say why.');
-    const now = Date.now();
-    if (args.takenAt !== undefined && (!Number.isFinite(args.takenAt) || args.takenAt < Date.parse('2000-01-01') || args.takenAt > now + 86_400_000)) refuse('refused', 'Check the date.');
+    if (args.takenAt !== undefined) checkTakenAt(args.takenAt);
 
     const kind = args.kind ?? file.kind;
     const retyped = kind !== file.kind;
@@ -269,7 +275,7 @@ export const correct = customerMutation({
     if (moved || retyped) {
       for (const row of sharing) await requireUnused(ctx, row._id);
       if (isHealthFile(next)) {
-        consent = await fileConsent(ctx, moved ? moved.customerIds : customerIds);
+        consent = await healthOpen(ctx, moved ? moved.customerIds : customerIds);
         if (!consent) refuse('consent_needed', `${moved ? 'That' : 'The'} customer has not agreed to keeping health records.`);
       }
     }
@@ -337,7 +343,7 @@ export const openedBy = customerQuery({
   handler: async (ctx, args) => {
     const file = await ctx.db.get(args.fileId);
     const { actor, customerIds } = await requireRowSubject(ctx, 'setup', file);
-    if (file!.deletedAt !== undefined || !canSeeFile(actor, file!, !isHealthFile(file!) || !!await fileConsent(ctx, customerIds))) refuseFile();
+    if (file!.deletedAt !== undefined || !canSeeFile(actor, file!, !isHealthFile(file!) || !!await healthOpen(ctx, customerIds))) refuseFile();
     const what = isHealthFile(file!) ? 'health' : file!.kind === 'photo' ? 'photos' : null;
     if (!what) return [];
     const reads = (await Promise.all(customerIds.map(id => ctx.db.query('careReads').withIndex('by_customerId_and_lastAt', q => q.eq('customerId', id)).order('desc').take(100))))

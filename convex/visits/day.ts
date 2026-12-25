@@ -17,13 +17,13 @@ import { identityPhone, maskContact } from '../shared/phone';
 import { refuse } from '../shared/refuse';
 import { appointmentAddOnsMinutes } from '../shared/serviceAddOns';
 import { resortDayRange } from '../shared/time';
-import { visitKey } from '../shared/visitKey';
+import { parseVisitKey, visitKey } from '../shared/visitKey';
 import { afterRelink, findLinkTarget, healthConsent, profilesByContact, relinkState, requireCustomerSubject, requireVisitSubject, toldRule, wholeContact, type LinkedRule } from './model';
 import { bookableServices, comingAppointments, extrasStillSold, freeStarts, lastAppointment, planMonths } from './private/dayBooking';
 import { DAY_LIMIT, DAY_MAX, dayReader, lateAppointments, nextEntry, seesToday, todaysAppointments, todaysStays, type DayRow } from './private/dayRows';
 import { countGuess, guessWait } from './private/guessLimit';
 import { stopLinks } from './private/health';
-import { language } from './validators';
+import { language, maskedContact } from './validators';
 
 /** Today's list, the next customer, contact and booking again. Part H owns this file. */
 
@@ -221,7 +221,8 @@ export const bookOptions = customerQuery({
     const [services, coming, last, months] = await Promise.all([
       bookableServices(ctx), comingAppointments(ctx, customerIds), lastAppointment(ctx, customerIds), planMonths(ctx, actor, customerIds),
     ]);
-    const given = args.visit?.startsWith('a_') ? ctx.db.normalizeId('appointments', args.visit.slice(2)) : null;
+    const address = parseVisitKey(args.visit);
+    const given = address?.kind === 'appointment' ? ctx.db.normalizeId('appointments', address.appointmentId) : null;
     const shown = given ? await ctx.db.get(given) : null;
     const source = shown?.attendeeId && customerIds.includes(shown.attendeeId) ? shown : last;
     const before = source && services.find(service => service._id === source.serviceId);
@@ -380,10 +381,6 @@ export const linkCustomer = customerMutation({
   },
 });
 
-const maskedContact = v.union(
-  v.object({ kind: v.literal('phone'), last4: v.string() }), v.object({ kind: v.literal('email'), masked: v.string() }),
-  v.object({ kind: v.literal('phoneOnFile') }), v.object({ kind: v.literal('none') }),
-);
 const createCustomerResult = v.union(
   v.object({ kind: v.literal('created'), customerId: v.id('customers') }),
   /** Someone has this phone or email already, so nothing was made. Without `openAll` the list is empty. */
