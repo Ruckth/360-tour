@@ -1,5 +1,5 @@
 import { withSearch, type AppHref } from "@/platform/href";
-import { sanitizeStockReturnTo } from "./stock-format";
+import { sanitizeStockReturnTo } from "./stock-return";
 
 export const PURCHASING_HUB_PATH = "/admin/stock/purchasing";
 

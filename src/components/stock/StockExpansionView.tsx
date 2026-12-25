@@ -33,10 +33,10 @@ import {
   createOperationKey,
   parseStockError,
   parseWholeQuantity,
-  sanitizeStockReturnTo,
   STOCK_PAGE_SIZE,
   stockReturnLabel,
 } from "./stock-format";
+import { sanitizeStockReturnTo } from "./stock-return";
 import { useResolvedStockVariants, useStockDirtyGuard } from "./StockFormGuard";
 import { lotCodeText } from "./ExpiredLotsCard";
 import { LotDetailPanel } from "./StockLotDetailPanel";
