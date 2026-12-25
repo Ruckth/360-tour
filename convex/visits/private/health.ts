@@ -4,10 +4,9 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { resortTodayIso } from '../../shared/time';
-import { visitClosed } from '../../shared/visitSteps';
 import { healthConsent } from './gate';
 import { stepsAfterAnswer } from './saveAnswers';
-import { assertSeenBooking, ensureVisit, readVisit, readVisitSource, saveVisit, USED, visitState } from './visits';
+import { assertHappening, assertSeenBooking, ensureVisit, readVisit, readVisitSource, saveVisit, USED, visitState } from './visits';
 
 /** What health results, reviews, warnings and the customer's results page share. Every read takes customerIdSet. */
 
@@ -33,9 +32,7 @@ export async function visitOfCustomer(ctx: QueryCtx, { visit: address, booking }
   const source = await readVisitSource(ctx, address);
   if (!source || !source.customerId || !customerIds.includes(source.customerId)) refuse('visit_changed', 'This visit isn’t this customer’s any more. Check the visit and try again.');
   assertSeenBooking(source, booking);
-  if (visitClosed(source.kind === 'appointment' ? source.appointment.status : source.booking.status === 'cancelled' ? 'cancelled' : 'booked')) {
-    refuse('visit_closed', 'This booking was cancelled or marked as a no-show, so nothing can be added to it.');
-  }
+  assertHappening(source);
   return (await readVisit(ctx, source))?._id;
 }
 

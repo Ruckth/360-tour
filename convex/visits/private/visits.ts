@@ -30,6 +30,12 @@ export function sourceKey(source: VisitSource): string {
 /** The day and service a visit is for, as one word the page sends back with every write (`seen.booking`). */
 export const bookingOf = (source: VisitSource) => source.kind === 'appointment' ? `${source.date} ${source.appointment.serviceId}` : source.date;
 
+/** Refuses a write on a visit that isn't happening. */
+export function assertHappening(source: VisitSource) {
+  const status = source.kind === 'appointment' ? source.appointment.status : source.booking.status === 'cancelled' ? 'cancelled' : 'booked';
+  if (visitClosed(status)) refuse('visit_closed', 'This booking was cancelled or marked as a no-show, so nothing can be added to it.');
+}
+
 /** Refuses a write from a page that showed another day or service. The answer carries what it is now, for the next try. */
 export function assertSeenBooking(source: VisitSource, booking: string | undefined) {
   const now = bookingOf(source);
@@ -257,8 +263,7 @@ export type SeenByWrite = Pick<Seen, 'customerId'> & { revision: number | 'only-
 export async function ensureVisit(ctx: MutationCtx, about: VisitSource, by: string, seen: SeenByWrite | 'no-page'): Promise<Doc<'visits'>> {
   // Some callers build the source from the appointment itself, so the rule is asked here too.
   const source = await asNewPerson(ctx, about);
-  const status = source.kind === 'appointment' ? source.appointment.status : source.booking.status === 'cancelled' ? 'cancelled' : 'booked';
-  if (visitClosed(status)) refuse('visit_closed', 'This booking was cancelled or marked as a no-show, so nothing can be added to it.');
+  assertHappening(source);
   const [live, { activity, visit }] = await Promise.all([liveVisit(ctx, source), visitState(ctx, source)]);
   const customerIds = source.customerId ? await customerIdSet(ctx, source.customerId) : [];
   if (seen !== 'no-page') {
