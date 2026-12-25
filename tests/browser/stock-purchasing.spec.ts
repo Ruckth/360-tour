@@ -386,6 +386,8 @@ async function addSupplierInSheet(page: Page, picker: string | RegExp, name: str
   await page.getByRole("dialog").getByRole("button", { name: picker }).tap();
   const dialog = page.getByRole("dialog", { name: "Choose supplier" });
   await dialog.getByLabel("Search suppliers").fill(name);
+  // The dialog grows and shrinks while the list loads, which moves New: tap it once the search has answered.
+  await expect(dialog.getByText(`No active suppliers match “${name}”.`)).toBeVisible();
   await dialog.getByRole("button", { name: "New", exact: true }).tap();
   const add = page.getByRole("dialog", { name: "Add supplier" });
   await expect(add.getByLabel("Supplier name")).toHaveValue(name);

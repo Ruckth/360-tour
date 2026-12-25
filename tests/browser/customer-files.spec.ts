@@ -139,6 +139,8 @@ for (const size of SIZES) {
       await page.getByRole("button", { name: /Paper/ }).tap();
       await expect(page.getByRole("dialog").getByRole("link", { name: "Open the PDF" })).toBeVisible();
       await page.getByRole("dialog").getByRole("button", { name: "Delete this file" }).tap();
+      // The empty list takes Select away, which moves Bin on a phone.
+      await expect(page.getByText("No files yet")).toBeVisible();
       await page.getByRole("button", { name: "Bin" }).tap();
       await expect(page.getByRole("button", { name: "Put back" })).toBeVisible();
       await page.getByRole("button", { name: "Put back" }).tap();
