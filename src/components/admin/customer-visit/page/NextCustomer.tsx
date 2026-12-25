@@ -1,11 +1,10 @@
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "@/platform/link";
-import type { AppHref } from "@/platform/href";
 import { staffTime } from "@/shared/format/dates";
 import { useNextVisit } from "../list/use-next-visit";
 import type { VisitData } from "../types";
-import { customerVisitPath } from "./visit-url";
+import { visitPath } from "./visit-url";
 
 /** Shown once nothing on this visit is left for this person. */
 export default function NextCustomer({ visit }: { visit: VisitData }) {
@@ -16,7 +15,7 @@ export default function NextCustomer({ visit }: { visit: VisitData }) {
       <p className="text-sm font-medium">Nothing left for you on this visit.</p>
       {data ? (
         <Button asChild className="min-h-11 justify-self-start">
-          <Link href={data.customerId ? customerVisitPath(data.customerId, { visit: data.visit }) : `/admin/customers/visit/${data.visit}` as AppHref}>
+          <Link href={visitPath(data.visit, data.customerId)}>
             {`Next: ${data.name}${data.start === null ? "" : `, ${staffTime(data.start)}`}`}<ArrowRight aria-hidden className="size-4" />
           </Link>
         </Button>

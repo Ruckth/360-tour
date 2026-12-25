@@ -54,3 +54,6 @@ export function customerVisitPath(customerId: string, { tab, visit, compare, doc
   const params = new URLSearchParams(Object.entries({ tab, visit, compare, doc }).flatMap(([key, value]) => value ? [[key, value]] : []));
   return params.size ? `/admin/customers/${customerId}?${params}` : `/admin/customers/${customerId}`;
 }
+
+/** One visit: on its customer's page, or on its own for a visit without one. */
+export const visitPath = (visit: string, customerId: string | null): AppHref => customerId ? customerVisitPath(customerId, { visit }) : `/admin/customers/visit/${visit}`;

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ComponentType } from "react";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { staffTime } from "@/shared/format/dates";
-import { rowHref } from "./rows";
+import { byTime, rowHref } from "./rows";
 import { useTodayRows } from "./use-today";
 
 const CHIP = "flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -12,7 +12,7 @@ const TodayStrip: ComponentType<{ current?: string }> = ({ current }) => {
   const { day } = useTodayRows();
   const strip = useRef<HTMLDivElement>(null);
   const room = useRef<HTMLSpanElement>(null);
-  const rows = day ? [...day.rows].sort((a, b) => (a.start ?? Number.MAX_SAFE_INTEGER) - (b.start ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)) : [];
+  const rows = day ? [...day.rows].sort(byTime) : [];
   const loaded = !!day;
   // The open one is in sight, about the middle, and the row starts at the start of a name, never in one: past the
   // last name there is room for that. Only the row moves, never the page.

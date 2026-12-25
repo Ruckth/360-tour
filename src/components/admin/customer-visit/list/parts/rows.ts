@@ -2,7 +2,7 @@ import type { api } from "convex/_generated/api";
 import { parseVisitKey } from "convex/shared/visitKey";
 import { bookingPath } from "@/components/admin/customers/customer-stays";
 import type { FunctionReturnType } from "convex/server";
-import { customerVisitPath } from "../../page/visit-url";
+import { visitPath } from "../../page/visit-url";
 
 export type Row = FunctionReturnType<typeof api.visits.day.list>["rows"][number];
 
@@ -17,10 +17,10 @@ export const NO_FILTER: Filter = { text: "", mine: false, activity: "", unpaid: 
 export const rowHref = (row: Pick<Row, "customerId" | "visit" | "unconfirmed">) => {
   const stay = row.unconfirmed ? parseVisitKey(row.visit) : null;
   if (stay?.kind === "stay") return bookingPath(stay.bookingId);
-  return row.customerId ? customerVisitPath(row.customerId, { visit: row.visit }) : `/admin/customers/visit/${row.visit}` as const;
+  return visitPath(row.visit, row.customerId);
 };
 
-const byTime = (a: Row, b: Row) => (a.start ?? Number.MAX_SAFE_INTEGER) - (b.start ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name);
+export const byTime = (a: Row, b: Row) => (a.start ?? Number.MAX_SAFE_INTEGER) - (b.start ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name);
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name) || byTime(a, b);
 
 /** The rows that pass the search and filters, in their groups; empty groups are left out. */

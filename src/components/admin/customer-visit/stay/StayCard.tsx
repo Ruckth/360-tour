@@ -9,7 +9,7 @@ import { statusMeta } from "@/components/admin/status-tones";
 import Link from "@/platform/link";
 import { staffDateTime } from "@/shared/format/dates";
 import { day } from "../page/visit-status";
-import { customerVisitPath } from "../page/visit-url";
+import { visitPath } from "../page/visit-url";
 import type { VisitCardComponent } from "../types";
 
 const LINK = "inline-flex min-h-11 items-center underline underline-offset-4";
@@ -39,7 +39,7 @@ function Stay({ visitKey, customerId }: { visitKey: string; customerId: string |
               <span>{staffDateTime(car.start)}{car.withName ? ` · ${car.withName}` : ""}</span>
               <StatusBadge {...statusMeta("appointment", car.status)} />
             </span>
-            <Link className={LINK} href={car.own && customerId ? customerVisitPath(customerId, { visit: car.visit }) : `/admin/customers/visit/${car.visit}`}>Open the ride</Link>
+            <Link className={LINK} href={visitPath(car.visit, car.own ? customerId : null)}>Open the ride</Link>
           </Row>
         ) : null}
         {preferences?.pillow ? <Row label="Pillow">{PILLOW_LABELS[preferences.pillow]}</Row> : null}
