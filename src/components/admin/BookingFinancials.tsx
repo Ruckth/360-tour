@@ -460,7 +460,8 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
   const [amountText, setAmountText] = useState(String(satangToBaht(cap)));
   const thaiQr = paidByThaiQr(data);
   // A Thai QR stay starts with no method, so staff say how the money went back; never "Stripe".
-  const [method, setMethod] = useState<RefundMethod | null>(thaiQr ? null : chosen?.stripe ? "stripe" : "cash");
+  const [picked, setPicked] = useState<RefundMethod | null>(null);
+  const method = picked ?? (thaiQr ? null : chosen?.method ?? "cash");
   const giveBack = thaiQr ? THAI_QR_REFUND_NOTE : "Recording does not return money: give it back first (for Stripe payments, refund in the Stripe dashboard).";
   const [reason, setReason] = useState("");
   const when = useEffectiveTime();
@@ -468,12 +469,12 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
   const amountProblem = amount === null || amount <= 0 ? "Enter an amount, at most 2 decimals." : amount > cap ? `At most ${formatMoney(cap, money.currency)}.` : null;
   const after = amount !== null ? money.net - amount : money.net;
   const done = useDone(onClose, "Refund recorded. Remember: recording it does not return the money.");
-  const [opening] = useState({ target, amountText, method });
+  const [opening] = useState({ target, amountText });
 
   return (
     <ChangeConfirmDialog
       title="Record refund"
-      dirty={target !== opening.target || amountText !== opening.amountText || method !== opening.method || when.edited || reason !== ""}
+      dirty={target !== opening.target || amountText !== opening.amountText || picked !== null || when.edited || reason !== ""}
       description={
         money.refundContext === "credit"
           ? `Record money given back for what the guest paid above the price of the stay. ${giveBack}`
@@ -511,7 +512,7 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
           {amountProblem ?? `Up to ${formatMoney(cap, money.currency)} can be refunded.`}
         </p>
       </div>
-      <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
+      <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setPicked} />
       {method === null ? <p className="text-xs text-muted-foreground">{PICK_REFUND_METHOD}</p> : null}
       <EffectiveTimeFields id="refund-when" label="Refunded on" value={when} />
       {quickReasons ? <ReasonField id="refund-reason" chipsLabel="Quick reasons" label="Reason (required)" chips={REFUND_REASONS} maxLength={500} value={reason} onChange={setReason} /> : <div className="grid gap-2">
