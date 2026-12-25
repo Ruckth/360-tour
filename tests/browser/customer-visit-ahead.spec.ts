@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /*
- * What a tap on a customer of today asks for ahead of the page (customer-visit/load/ask-ahead.ts): the page must then
- * ask for the very same, or each is read twice; and nobody asks for what they may not see.
+ * What is asked for ahead of the page: as a customer of today is pressed, for the one who is likely next
+ * (customer-visit/load/ask-ahead.ts), and as a tab is pressed (load/ask-tabs.ts). The page must then ask for the very
+ * same, or each is read twice; and nobody asks for what they may not see.
  */
 type Ahead = { fixtureReads: { name: string; args: Record<string, unknown>; answered?: number; wave: number }[]; startReads: () => void; visitFixture: { refused: string[] } };
 const reads = (page: Page) => page.evaluate(() => (window as unknown as Ahead).fixtureReads.map(({ name, args, wave }) => ({ name, args: JSON.stringify(args), wave })));
@@ -19,34 +20,48 @@ const address = (as: string, path: string) => `/tests/browser/customer-visit.htm
 const AHEAD = ["visits/visit:open", "visits/care:current", "visits/stay:details", "visits/warnings:list", "visits/health:status", "visits/care:history", "visits/visit:pastForms", "visits/visit:pastBookings"];
 /** Goes on record as opened, so never before the page shows it. */
 const ON_RECORD = ["visits/files:list", "visits/health:results"];
+const OF_DETAILS = ["bookings/guestLinks:customerStays", "pos/guestProfileOptions:forCustomer"];
+const onRecord = (name: string) => ON_RECORD.includes(name) || name.endsWith(":open") && name !== "visits/visit:open";
+/** Names asked with more than one set of arguments, or more than once. */
+const twice = (asked: { name: string; args: string }[]) => asked.filter(({ name }, index) => asked.findIndex((read) => read.name === name) !== index).map(({ name, args }) => `${name} ${args}`);
+const startReads = (page: Page) => page.evaluate(() => (window as unknown as Ahead).startReads());
+const refused = (page: Page) => page.evaluate(() => (window as unknown as Ahead).visitFixture.refused);
+const beside = (page: Page) => page.getByLabel("Today’s visits").first();
 
 for (const as of ["owner", "nurse", "doctor", "therapist", "frontdesk"]) {
   test(`${as}: what a tap asks for is what the page asks for, once`, async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto(address(as, "/admin/customers?scope=today"));
     const rows = page.getByRole("main").locator("a[href*='visit=']");
-    await expect(rows.first()).toBeVisible({ timeout: 40_000 });
-    await settled(page);
+    const list = async () => {
+      await page.goto(address(as, "/admin/customers?scope=today"));
+      await expect(rows.first()).toBeVisible({ timeout: 40_000 });
+      await settled(page);
+    };
+    await list();
     const links = [...new Set(await rows.evaluateAll((all) => all.map((link) => link.getAttribute("href")!)))];
     expect(links.length).toBeGreaterThan(2);
     // One treatment and one stay at least, when the person has both.
     for (const href of [links.find((link) => link.includes("visit=a_")), links.find((link) => link.includes("visit=b_"))]) {
       if (!href) continue;
-      await page.evaluate(() => (window as unknown as Ahead).startReads());
+      await list();
+      // The one who is likely next has been asked for already, with the list.
+      const [, customer, visit] = /customers\/([^/?]+)\?.*visit=([^&]+)/.exec(href)!;
+      const about = ({ args }: { args: string }) => {
+        const asks = JSON.parse(args) as { customerId?: string; visit?: string; before?: string };
+        return asks.visit ?? asks.before ? (asks.visit ?? asks.before) === visit : asks.customerId === customer;
+      };
+      const already = (await reads(page)).filter(about);
+      expect(already.filter((read) => onRecord(read.name))).toEqual([]);
+      await startReads(page);
       await rows.and(page.locator(`a[href="${href}"]`)).first().click();
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
       await settled(page);
-      const asked = await reads(page);
-      for (const name of AHEAD) {
-        const own = asked.filter((read) => read.name === name);
-        expect(own.length, `${name} for ${href}: ${own.map((read) => read.args).join(" and ")}`).toBeLessThanOrEqual(1);
-        if (own[0]) expect(own[0].wave, `${name} waits for another answer`).toBe(1);
-      }
-      expect(asked.filter((read) => read.name === "visits/visit:open")).toHaveLength(1);
-      expect(await page.evaluate(() => (window as unknown as Ahead).visitFixture.refused)).toEqual([]);
-      await page.goBack();
-      await expect(rows.first()).toBeVisible();
-      await settled(page);
+      const asked = (await reads(page)).filter(about);
+      // WhileOpen asks each time it is drawn from the start, which the fixture counts and the real client doesn't.
+      expect(twice([...already, ...asked].filter((read) => !onRecord(read.name) && read.name !== "visits/access:until")), href).toEqual([]);
+      expect(asked.filter((read) => AHEAD.includes(read.name) && read.wave > 1).map((read) => read.name), "waits for another answer").toEqual([]);
+      expect([...already, ...asked].filter((read) => read.name === "visits/visit:open")).toHaveLength(1);
+      expect(await refused(page)).toEqual([]);
     }
   });
 }
@@ -56,15 +71,64 @@ test("nothing that goes on record as opened is asked for by the press alone", as
   const row = page.getByRole("main").getByRole("link", { name: /Nicha/ }).first();
   await expect(row).toBeVisible({ timeout: 40_000 });
   await settled(page);
-  await page.evaluate(() => (window as unknown as Ahead).startReads());
+  const already = await reads(page);
+  await startReads(page);
   // Pressed, and moved away before letting go: no page opens.
   await row.hover();
   await page.mouse.down();
   await page.mouse.move(2, 2);
   await page.mouse.up();
   await page.waitForTimeout(600);
-  const asked = (await reads(page)).map((read) => read.name);
+  const asked = [...already, ...await reads(page)].map((read) => read.name);
   expect(asked).toContain("visits/visit:open");
-  expect(asked.filter((name) => ON_RECORD.includes(name) || name.endsWith(":open") && name !== "visits/visit:open")).toEqual([]);
+  expect(asked.filter(onRecord)).toEqual([]);
   await expect(page).toHaveURL(/scope(=|%3D)today/);
 });
+
+for (const as of ["owner", "therapist"]) {
+  test(`${as}: the next customer is there already, but for what goes on record`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto(address(as, "/admin/customers?scope=today"));
+    await page.getByRole("main").getByRole("link", { name: /Nicha/ }).first().click({ timeout: 40_000 });
+    await expect(page.getByRole("heading", { level: 1, name: /Nicha/ })).toBeVisible();
+    await settled(page);
+    const next = beside(page).getByRole("link", { name: /Somchai/ }).first();
+    await expect(next).toBeVisible();
+    await startReads(page);
+    await next.click();
+    await expect(page.getByRole("heading", { level: 1, name: /Somchai/ })).toBeVisible();
+    await settled(page);
+    const somchai = (await reads(page)).filter((read) => read.args.includes("somchai"));
+    expect(somchai.filter((read) => !onRecord(read.name)).map((read) => `${read.name} ${read.args}`)).toEqual([]);
+    // And the one just left, for who comes back at once.
+    await startReads(page);
+    await beside(page).getByRole("link", { name: /Nicha/ }).first().click();
+    await expect(page.getByRole("heading", { level: 1, name: /Nicha/ })).toBeVisible();
+    await settled(page);
+    expect((await reads(page)).filter((read) => AHEAD.includes(read.name) && read.args.includes("nicha")).map((read) => `${read.name} ${read.args}`)).toEqual([]);
+    expect(await refused(page)).toEqual([]);
+  });
+
+  test(`${as}: a tab asks for all of it as it is pressed, once`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto(address(as, "/admin/customers/nicha"));
+    const tabs = page.getByRole("navigation", { name: "Customer page" });
+    await expect(tabs).toBeVisible({ timeout: 40_000 });
+    await settled(page);
+    for (const tab of ["Money", "Profile"]) {
+      const link = tabs.getByRole("link", { name: tab });
+      if (!await link.count()) continue;
+      await startReads(page);
+      await link.click();
+      await expect(link).toHaveAttribute("aria-current", "page");
+      await settled(page);
+      // The profile has two lists of stays, one of them of earlier ones. Its Details, which come first for who may not
+      // see the contact, ask once the profile is there.
+      const asked = (await reads(page)).filter((read) => !read.args.includes('"range":"earlier"'));
+      expect(asked.length, tab).toBeGreaterThan(0);
+      expect(twice(asked), tab).toEqual([]);
+      expect(asked.filter((read) => read.wave > 1 && !OF_DETAILS.includes(read.name)).map((read) => read.name), `${tab} waits for another answer`).toEqual([]);
+    }
+    expect(await refused(page)).toEqual([]);
+  });
+}

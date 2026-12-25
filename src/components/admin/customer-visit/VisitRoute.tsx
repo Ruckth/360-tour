@@ -1,4 +1,5 @@
 import { useConvex } from "convex/react";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { askAhead, askVisit } from "./load/ask-ahead";
@@ -31,5 +32,7 @@ export default function VisitRoute({ customerId, children, ...search }: VisitSea
     if (tab === "visit") askAhead(client, permissions, known);
     else askVisit(client, known);
   }, [client, permissions, customerId, visit, tab]);
+  // What this person may see of a profile, the same for every customer: the Profile tab asks for its parts by it.
+  useEffect(() => permissions.length ? client.watchQuery(api.pos.customers.customerLens, {}).onUpdate(() => {}) : undefined, [client, permissions]);
   return <Suspense><ListBeside visit={visit}><VisitPage key={customerId ?? visit} customerId={customerId} {...search}>{children}</VisitPage></ListBeside></Suspense>;
 }

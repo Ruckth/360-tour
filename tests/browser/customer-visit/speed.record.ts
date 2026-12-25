@@ -28,6 +28,8 @@ const WATCH = `(() => {
   const ready = {
     name: (want) => [...document.querySelectorAll("h1")].some((title) => seen(title) && title.textContent.includes(want)),
     step: () => { const step = document.querySelector("[data-step-card] section"); return seen(step) && !document.querySelector("[data-step-card] [data-loading]"); },
+    // Cards show one by one from the top (page/UntilLoaded.tsx): the first of them, and all.
+    card: () => [...document.querySelectorAll("[data-column] section")].some(seen),
     cards: () => [...document.querySelectorAll("[data-column]")].some(seen),
     list: () => [...document.querySelectorAll("a[href*='visit']")].some(seen),
     // The tab's own page, and nothing in it still loading.
@@ -84,16 +86,16 @@ for (const size of ["phone", "desktop"] as const) for (const as of ["owner", "th
     await open(page, as, "/admin/customers?scope=today");
     await expect(page.getByRole("link", { name: /Nicha/ }).first()).toBeVisible({ timeout: 120_000 });
     await settled(page);
-    await measure(page, size, as, "list to first customer", "Nicha", { name: null, step: null, cards: null }, () => press(/Nicha/));
+    await measure(page, size, as, "list to first customer", "Nicha", { name: null, step: null, card: null, cards: null }, () => press(/Nicha/));
     const beside = page.getByLabel("Today’s visits").first();
-    await measure(page, size, as, "to the next customer", "Somchai", { name: null, step: null, cards: null }, () => press(/Somchai/, beside));
-    await measure(page, size, as, "back to an earlier customer", "Nicha", { name: null, step: null, cards: null }, () => press(/Nicha/, beside));
+    await measure(page, size, as, "to the next customer", "Somchai", { name: null, step: null, card: null, cards: null }, () => press(/Somchai/, beside));
+    await measure(page, size, as, "back to an earlier customer", "Nicha", { name: null, step: null, card: null, cards: null }, () => press(/Nicha/, beside));
     const tabs = page.getByRole("navigation", { name: "Customer page" });
     if (as === "owner") {
       await measure(page, size, as, "Files tab", "", { page: "Add files", files: null }, () => press(/Files/, tabs));
       await measure(page, size, as, "Money tab", "", { transactions: null }, () => press(/Money/, tabs));
       await measure(page, size, as, "Profile tab", "", { "profile": null }, () => press(/Profile/, tabs));
-      await measure(page, size, as, "back to the Visit tab", "Nicha", { step: null, cards: null }, () => press(/Visit/, tabs));
+      await measure(page, size, as, "back to the Visit tab", "Nicha", { step: null, card: null, cards: null }, () => press(/Visit/, tabs));
     }
     await measure(page, size, as, "back to the list", "", { list: null }, () => size === "phone" ? press(/^Today$/, beside) : page.goBack());
     await context.close();
@@ -103,11 +105,11 @@ test("a page opened by its address", async ({ browser }) => {
   test.setTimeout(400_000);
   for (const size of ["phone", "desktop"] as const) {
     const page = await browser.newPage({ viewport: VIEWPORTS[size] });
-    await page.addInitScript(`${WATCH};addEventListener("DOMContentLoaded", () => window.watchFor("Nicha", { name: null, step: null, cards: null }))`);
+    await page.addInitScript(`${WATCH};addEventListener("DOMContentLoaded", () => window.watchFor("Nicha", { name: null, step: null, card: null, cards: null }))`);
     await open(page, "therapist", "/admin/customers/nicha");
     await page.waitForFunction(() => window.fixtureReads?.length > 0, undefined, { timeout: 60_000 });
     await page.evaluate(() => { (window as unknown as { first: number }).first = window.fixtureReads[0]!.asked - (window as unknown as { from: number }).from; });
-    await expect.poll(() => page.evaluate(() => Object.keys((window as unknown as { marks: object }).marks).length), { timeout: 60_000 }).toBe(3);
+    await expect.poll(() => page.evaluate(() => Object.keys((window as unknown as { marks: object }).marks).length), { timeout: 60_000 }).toBe(4);
     await settled(page);
     const { marks, reads } = await page.evaluate(() => ({ marks: (window as unknown as { marks: Marks }).marks, reads: window.fixtureReads.map((read) => `${read.wave} ${read.name}`) }));
     // From the first read on: the fixture's own start is not the app's.

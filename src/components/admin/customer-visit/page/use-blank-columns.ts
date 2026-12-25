@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 /** A card's slot draws nothing when it holds no element, or is a card with nothing in it that is hidden. */
-const drawsNothing = (slot: Element) => {
+export const drawsNothing = (slot: Element) => {
   const { display } = getComputedStyle(slot);
   return display === "none" || (display === "contents" && !slot.childElementCount);
 };

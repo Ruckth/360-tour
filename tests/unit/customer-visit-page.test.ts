@@ -10,7 +10,7 @@ import type { StaffAccessView } from "@/components/admin/admin-access";
 import type { VisitCardProps, VisitData } from "@/components/admin/customer-visit/types";
 
 const state = vi.hoisted(() => ({ mine: [] as CustomerPermission[], role: "owner" as "owner" | "manager", queries: [] as string[], ahead: [] as string[], params: {} as Record<string, string>, search: {} as Record<string, unknown>, broken: true }));
-vi.mock("convex/react", () => ({ useConvex: () => ({ prewarmQuery: ({ query }: { query: FunctionReference<"query"> }) => { state.ahead.push(getFunctionName(query)); } }), useQuery: (ref: FunctionReference<"query">) => { state.queries.push(getFunctionName(ref)); return getFunctionName(ref) === "visits/pageLink:erased" ? false : undefined; }, useQueries: (requests: Record<string, { query: FunctionReference<"query"> }>) => Object.fromEntries(Object.entries(requests).map(([name, { query }]) => { state.queries.push(getFunctionName(query)); return [name, state.mine]; })) }));
+vi.mock("convex/react", () => ({ useConvex: () => ({ prewarmQuery: ({ query }: { query: FunctionReference<"query"> }) => { state.ahead.push(getFunctionName(query)); }, watchQuery: (query: FunctionReference<"query">) => ({ localQueryResult: () => undefined, onUpdate: () => { state.ahead.push(getFunctionName(query)); return () => {}; } }) }), useQuery: (ref: FunctionReference<"query">) => { state.queries.push(getFunctionName(ref)); return getFunctionName(ref) === "visits/pageLink:erased" ? false : undefined; }, useQueries: (requests: Record<string, { query: FunctionReference<"query"> }>) => Object.fromEntries(Object.entries(requests).map(([name, { query }]) => { state.queries.push(getFunctionName(query)); return [name, state.mine]; })) }));
 vi.mock("@/components/admin/customers/CustomerProfile", () => ({ CustomerProfile: ({ customerId, tab }: { customerId: string; tab?: string }) => createElement("p", null, `Today's profile ${customerId} ${tab ?? "default"}`) }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/admin/customers/settings" }));
 vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
@@ -86,7 +86,7 @@ describe("the switch", () => {
   it("on: someone with a list gets the page, its tabs, and Settings with `setup`", async () => {
     expect(await open("customer", true, { id: "c1" }, { visit: "a_k1" })).toContain("Visit");
     // Asked for together with the page's code: the visit and what it shows first, and nothing that goes on record as opened.
-    expect(state.ahead).toEqual(["visits/visit:open", "visits/care:current", "visits/warnings:list", "visits/visit:pastForms", "visits/visit:pastBookings"]);
+    expect(state.ahead).toEqual(["visits/visit:open", "visits/care:current", "visits/warnings:list", "visits/visit:pastForms", "visits/visit:pastBookings", "pos/customers:customerLens"]);
     expect([...host.querySelectorAll("nav a")].map((link) => link.getAttribute("href"))).toEqual(["visit", "files", "money", "profile"].map((tab) => `/admin/customers/c1?tab=${tab}&visit=a_k1`));
     expect(await open("customer", true, { id: "c1" }, { tab: "details" })).toContain("Today's profile c1 details");
     expect(await open("visit", true, { key: "a_k1" })).not.toContain("Page not found");

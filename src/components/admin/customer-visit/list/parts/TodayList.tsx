@@ -17,6 +17,7 @@ import NewCustomerForm from "./NewCustomerForm";
 import StopSharingDialog from "./StopSharingDialog";
 import RowLink from "./RowLink";
 import { grouped, NO_FILTER, type Filter } from "./rows";
+import { useReady } from "./use-ready";
 import { useTodayRows } from "./use-today";
 import VisitRow from "./VisitRow";
 
@@ -52,6 +53,7 @@ const Groups = memo(function Groups({ groups, current, canBook, onOpen, onLinked
 export default function TodayList({ permissions, current, beside = false }: { permissions: readonly CustomerPermission[]; current?: string; beside?: boolean }) {
   const router = useRouter();
   const { day, showMore } = useTodayRows();
+  useReady(day?.rows, current);
   // The open visit is never offered as the next one.
   const { data: next } = useNextVisit(current);
   const [filter, setFilter] = useState<Filter>(NO_FILTER);

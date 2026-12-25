@@ -4,6 +4,7 @@ import Link from "@/platform/link";
 import { staffTime } from "@/shared/format/dates";
 import RowLink from "./RowLink";
 import { byTime } from "./rows";
+import { useReady } from "./use-ready";
 import { useTodayRows } from "./use-today";
 
 const CHIP = "flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -11,6 +12,7 @@ const CHIP = "flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3
 /** Phone and tablet: today's customers in a row on top, so the next one is one tap. It scrolls inside itself. */
 const TodayStrip: ComponentType<{ current?: string }> = ({ current }) => {
   const { day } = useTodayRows();
+  useReady(day?.rows, current);
   const strip = useRef<HTMLDivElement>(null);
   const room = useRef<HTMLSpanElement>(null);
   const rows = day ? [...day.rows].sort(byTime) : [];
