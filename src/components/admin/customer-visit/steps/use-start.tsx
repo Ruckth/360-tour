@@ -73,10 +73,9 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   // Pressure and scent can be asked by the form on the step and by the booking's own questions: they are
   // then asked once, by the form, and what is picked there is the booking's answer too.
   const prepared = useQuery(api.visits.answers.prepare, visit.ask && visit.customerId && before ? { visit: visit.key, formKey: visit.ask } : "skip");
-  const twice = before && prepared?.canFill ? before.fields.filter((field) => (field.key === "pressure" || field.key === "scent") && field.type === "choice"
-    && prepared.questions.some((question) => question.key === field.key && question.type === "choice" && question.sensitivity === "plain"
-      // A required one is left out only while every choice of the form can answer it.
-      && (!field.required || question.choices?.every((choice) => field.choices?.includes(choice))))) : [];
+  const twice = prepared?.canFill ? asksMap.filter((field) => prepared.questions.some((question) => question.key === field.key && question.type === "choice" && question.sensitivity === "plain"
+    // A required one is left out only while every choice of the form can answer it.
+    && (!field.required || question.choices?.every((choice) => field.choices?.includes(choice))))) : [];
   /** What this step itself put into the booking's answers, to take back when the choice is taken back. */
   const copied = useRef(new Set<string>());
   function copyToBooking(picked: Record<string, string | undefined>) {
@@ -209,5 +208,5 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
       ) : null}
     </>
   );
-  return { questions, go, check, busy, error: error || blocked, unanswered, short, reading };
+  return { questions, go, check, busy, error: error || blocked, unanswered, /** "Start anyway" is offered. */ short: short && !askBlocks && !reading, reading };
 }

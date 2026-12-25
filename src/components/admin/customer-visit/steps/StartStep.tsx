@@ -23,7 +23,6 @@ export default function StartStep(props: StepBodyProps) {
   const count = visit.missingCount - (visit.ask ? 1 : 0);
   const next = others[0];
   const blocks = visit.ask ? others.some((form) => form.mustAnswer) : visit.missingBlocks;
-  const askBlocks = visit.missing.some((form) => form.key === visit.ask && form.mustAnswer);
   const stopped = visit.held || blocks;
 
   return (
@@ -46,7 +45,7 @@ export default function StartStep(props: StepBodyProps) {
       ) : null}
       {answering ? null : (
         <StepActions error={error}>
-          {!stopped && (count || short && !askBlocks && !reading) ? (
+          {!stopped && (count || short) ? (
             <Button type="button" variant="outline" disabled={busy || unanswered > 0} onClick={() => void go({ anyway: true })}>{reading ? "Start with this warning" : "Start anyway"}</Button>
           ) : null}
           {count ? (
