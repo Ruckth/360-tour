@@ -7,6 +7,7 @@ import { internal } from '../_generated/api';
 import { internalMutation } from '../auth/model';
 import { appendRecordHistory } from '../audit/model';
 import { BIN_DAYS } from '../shared/customerFiles';
+import { DAY_MS } from '../shared/time';
 import { dropUnownedBytes, fileUse } from './private/fileRules';
 
 const BATCH = 50;
@@ -17,7 +18,7 @@ export const purgeBin = internalMutation({
   args: {},
   returns: v.number(),
   handler: async ctx => {
-    const before = Date.now() - BIN_DAYS * 86_400_000;
+    const before = Date.now() - BIN_DAYS * DAY_MS;
     const rows = await ctx.db.query('customerFiles').withIndex('by_deletedAt', q => q.gt('deletedAt', 0).lte('deletedAt', before)).take(BATCH);
     for (const row of rows) {
       // A record still uses it: it comes back out of the bin and stays.

@@ -2,9 +2,10 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { internalMutation } from '../auth/model';
+import { DAY_MS } from '../shared/time';
 
 const BATCH = 50;
-export const LINK_KEPT_MS = 30 * 86_400_000;
+export const LINK_KEPT_MS = 30 * DAY_MS;
 
 export const purgeExpired = internalMutation({
   args: {},

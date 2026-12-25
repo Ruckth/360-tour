@@ -9,6 +9,7 @@ import { allowedTypes, BIN_DAYS, FILE_NAME_MAX, fileSensitivity, MAX_FILE_BYTES,
 import { randomSecret, sha256 } from '../shared/displayTokens';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 import { refuse } from '../shared/refuse';
+import { DAY_MS } from '../shared/time';
 import { hasCareRead } from './private/careReads';
 import { canAddFile, canSeeFile, fileUse, isHealthFile, refuseFile } from './private/fileRules';
 import { healthOpen } from './private/gate';
@@ -106,6 +107,11 @@ export const list = customerQuery({
   },
 });
 
+/** A device's clock may be a day ahead. */
+function checkTakenAt(at: number) {
+  if (!Number.isFinite(at) || at < Date.parse('2000-01-01') || at > Date.now() + DAY_MS) refuse('refused', 'Check the date.');
+}
+
 /** Unused tickets one person may hold for one customer: a batch of photos, not a flood. */
 const OPEN_TICKETS = 40;
 
@@ -128,7 +134,7 @@ export const beginUpload = customerMutation({
     const area = purpose.area.trim(), name = purpose.name?.trim();
     if (!area || area.length > 60 || name && name.length > FILE_NAME_MAX) refuse('refused', 'Give a shorter name.');
     const now = Date.now();
-    if (!Number.isFinite(args.takenAt) || args.takenAt < Date.parse('2000-01-01') || args.takenAt > now + 86_400_000) refuse('refused', 'Check the date.');
+    checkTakenAt(args.takenAt);
     if (purpose.visit) {
       const source = await readVisitSource(ctx, purpose.visit);
       if (!source?.customerId || !customerIds.includes(source.customerId)) refuse('visit_changed', 'This visit is not this customer\'s. Open it again.');
@@ -196,7 +202,7 @@ export const restore = customerMutation({
     const { actor, file } = await fileToChange(ctx, 'del', args.fileId, { consentNeeded: false });
     if (file.deletedAt === undefined) return { revision: file.revision };
     expect(file, args.expectedRevision);
-    if (file.deletedAt <= Date.now() - BIN_DAYS * 86_400_000) refuseFile();
+    if (file.deletedAt <= Date.now() - BIN_DAYS * DAY_MS) refuseFile();
     await ctx.db.patch(file._id, { deletedAt: undefined, deletedBy: undefined, revision: file.revision + 1 });
     await history(ctx, file._id, actor, 'restored');
     return { revision: file.revision + 1 };
@@ -253,8 +259,7 @@ export const correct = customerMutation({
     if (file.deletedAt !== undefined) refuseFile();
     expect(file, args.expectedRevision);
     if (!args.reason.trim()) refuse('refused', 'Say why.');
-    const now = Date.now();
-    if (args.takenAt !== undefined && (!Number.isFinite(args.takenAt) || args.takenAt < Date.parse('2000-01-01') || args.takenAt > now + 86_400_000)) refuse('refused', 'Check the date.');
+    if (args.takenAt !== undefined) checkTakenAt(args.takenAt);
 
     const kind = args.kind ?? file.kind;
     const retyped = kind !== file.kind;

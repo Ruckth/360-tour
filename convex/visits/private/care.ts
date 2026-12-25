@@ -10,15 +10,16 @@ import { isBodyZone, sortSpots, type BodySpot } from '../../shared/bodyMap';
 import type { IntakeAnswers } from '../../shared/intakeRules';
 import { pressureAllowed, tooFirm } from '../../shared/massagePressure';
 import { refuse } from '../../shared/refuse';
-import { resortDateTime, resortDayRange, resortTodayIso } from '../../shared/time';
+import { DAY_MS, resortDayRange, resortMidnight, resortTodayIso } from '../../shared/time';
 import { activityForService, type ActivityConfig, type FormQuestion } from '../../shared/visitActivities';
+import { visitKey } from '../../shared/visitKey';
 import { activityForms, visitClosed } from '../../shared/visitSteps';
 import type { pressure as pressureValidator } from '../validators';
 import { gentleRuns } from './gate';
 import { rowFeed, type RowFeed } from './rowFeeds';
 import { readActivities, readForms, readFormVersion } from './settings';
 import { staffNames } from './staffNames';
-import { appointmentSource, asNewPerson, ensureVisit, readVisitSource, sourceKey, visitState, type VisitSubject } from './visits';
+import { appointmentSource, asNewPerson, ensureVisit, readVisitSource, visitState, type VisitSubject } from './visits';
 
 /** Body map, pressure and scent, and the note of a visit: reading them, and keeping what an edit replaces. */
 
@@ -186,8 +187,6 @@ async function stayFits(ctx: QueryCtx, visit: Doc<'visits'>, customerIds: readon
     && visit.date >= booking.checkIn && visit.date <= booking.checkOut;
 }
 
-const dayStart = (date: string) => resortDateTime(date, '00:00');
-
 /**
  * The customer's visits that happened or have something written on them, newest first. A map or note
  * stays with the person it was written about: when its booking has moved on to another person, day or
@@ -204,7 +203,7 @@ export async function careHistory(
   if (before !== undefined) {
     const source = await readVisitSource(ctx, before);
     if (!source?.customerId || !customerIds.includes(source.customerId)) refuse('invalid_input', 'Open the visit again.');
-    cut = { at: source.kind === 'appointment' ? source.appointment.start : dayStart(source.date), date: source.date };
+    cut = { at: source.kind === 'appointment' ? source.appointment.start : resortMidnight(source.date), date: source.date };
   }
   // A row at a time, a resort day at a time, newest first: it stops as soon as the list is full.
   const feeds = await Promise.all(customerIds.map(async id => ({
@@ -252,11 +251,11 @@ export async function careHistory(
         // Written for a booking that moved on before anything began: it did not happen.
         continue;
       }
-      const key = visit.appointmentId ? `a_${visit.appointmentId}` : sourceKey({ kind: 'stay', booking: { _id: visit.bookingId! } as Doc<'bookings'>, date: visit.date, customerId: undefined });
+      const key = visitKey(visit.appointmentId ? { kind: 'appointment', appointmentId: visit.appointmentId } : { kind: 'stay', bookingId: visit.bookingId!, date: visit.date });
       entries.set(visitId, {
         visitId, key, date: visit.date, activityKey: visit.activityKey,
         what: fits ? await serviceName(appointment) : named(visit.activityKey, activities),
-        at: fits ? appointment.start : dayStart(visit.date),
+        at: fits ? appointment.start : resortMidnight(visit.date),
         staffId: fits ? appointment.staffId : null, withSnapshot: fits ? appointment.staffNameSnapshot ?? null : null,
         ...(fits ? { appointment } : {}),
       });
@@ -269,7 +268,7 @@ export async function careHistory(
       if (recorded.has(appointment._id) || appointment.status !== 'completed' && appointment.status !== 'in_service') continue;
       const what = await serviceName(appointment);
       entries.set(appointment._id, {
-        visitId: null, key: `a_${appointment._id}`, date: resortTodayIso(appointment.start),
+        visitId: null, key: visitKey({ kind: 'appointment', appointmentId: appointment._id }), date: resortTodayIso(appointment.start),
         activityKey: activityForService(activities, { _id: appointment.serviceId, name: what }).key, what, at: appointment.start,
         staffId: appointment.staffId, withSnapshot: appointment.staffNameSnapshot ?? null, appointment,
       });
@@ -291,11 +290,11 @@ export async function careHistory(
     for (const feed of feeds) {
       read.push({
         appointments: await takeDay(feed.appointments, startDay, day, row => row.start),
-        maps: await takeDay(feed.maps, written, day, row => dayStart(row.date) + 86_400_000),
-        notes: await takeDay(feed.notes, written, day, row => dayStart(row.date) + 86_400_000),
+        maps: await takeDay(feed.maps, written, day, row => resortMidnight(row.date) + DAY_MS),
+        notes: await takeDay(feed.notes, written, day, row => resortMidnight(row.date) + DAY_MS),
       });
     }
-    if (dayStart(day) + 86_400_000 <= horizon) break;
+    if (resortMidnight(day) + DAY_MS <= horizon) break;
     all.push(...(await entriesOf(read))
       // Listed for its note alone: only for who may read the note.
       .filter(entry => (care || entry.map || entry.appointment) && entry.at < cut.at && entry.at >= horizon && (activityKey === undefined || entry.activityKey === activityKey))
