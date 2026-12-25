@@ -1,7 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { readOnce } from '../../lib/readBudget';
 import { mayReadAnswer, questionPrivacy, takesAnswer } from '../../shared/visitAnswers';
-import type { FormConfig, FormQuestion } from '../../shared/visitActivities';
+import type { FormConfig } from '../../shared/visitActivities';
 import { hasCareRead } from './careReads';
 import type { CustomerSubject } from './customerSubject';
 import { healthOpen } from './gate';
@@ -23,13 +24,12 @@ export async function answerViews(ctx: QueryCtx, { actor, customer, customerIds 
   // Health values only for someone who opened them today; otherwise they stay out, and the form still opens.
   const health = !!await healthOpen(ctx, customerIds) && await hasCareRead(ctx, actor, customerIds, 'health');
   const need = form?.need ?? 'forms';
-  const versions = new Map<number, Promise<{ name: string; questions: FormQuestion[] } | null>>();
+  const versionOf = readOnce((version: number) => readFormVersion(ctx, formKey, version));
   const name = staffNames(ctx);
   // Who answered, and when, is for people who work with forms.
   const signedBy = actor.permissions.includes('forms');
   return Promise.all(rows.map(async row => {
-    if (!versions.has(row.version)) versions.set(row.version, readFormVersion(ctx, formKey, row.version));
-    const asked = await versions.get(row.version)!;
+    const asked = await versionOf(row.version);
     const questions = asked?.questions ?? [];
     const answers: Record<string, string | number | boolean> = {};
     const hidden: string[] = [];

@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { canCustomer, worksAtResort, type StaffAccess } from '../../auth/model';
+import { readOnce } from '../../lib/readBudget';
 import type { CustomerSection } from '../../shared/customerLens';
 import { appointmentToday, appointmentTodayUntil, LATE_VISIT_MS, onlyTyped, stayOpensCustomer, stayToday } from '../../shared/customerToday';
 import { addDays, MAX_STAY_NIGHTS } from '../../shared/dates';
@@ -67,15 +68,11 @@ export async function allErasing(ctx: QueryCtx): Promise<ReadonlySet<Id<'custome
  */
 function erasingReader(ctx: QueryCtx) {
 	let all: ReturnType<typeof allErasing> | undefined;
-	const each = new Map<Id<'customers'>, Promise<boolean>>();
-	const marked = async (id: Id<'customers'>) => (await Promise.all((await groupIds(ctx, id) ?? [id]).map(profile => ctx.db.get(profile)))).some(profile => profile?.erasingAt !== undefined);
+	const marked = readOnce(async (id: Id<'customers'>) => (await Promise.all((await groupIds(ctx, id) ?? [id]).map(profile => ctx.db.get(profile)))).some(profile => profile?.erasingAt !== undefined));
 	return async (id: MaybeCustomer) => {
 		if (!id) return false;
 		const closed = await (all ??= allErasing(ctx));
-		if (closed) return closed.has(id);
-		let answer = each.get(id);
-		if (!answer) each.set(id, answer = marked(id));
-		return await answer;
+		return closed ? closed.has(id) : await marked(id);
 	};
 }
 

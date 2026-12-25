@@ -1,6 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { worksAtResort, type CustomerActor } from '../../auth/model';
+import { readOnce } from '../../lib/readBudget';
 import { customerProfiles, erasingProfiles, hasVisitToday, staysWithoutErasing } from '../../pos/model';
 import { staffForLogin } from '../../services/model';
 import { addDays, MAX_STAY_NIGHTS } from '../../shared/dates';
@@ -45,15 +46,6 @@ export type DayRow = {
 /** What `next` also needs; never sent to the browser. */
 export type DayEntry = { row: DayRow; status: VisitStatus; stepKind: VisitStep['kind'] | null; othersWorking: boolean };
 
-function once<Key, Value>(load: (key: Key) => Promise<Value>) {
-  const found = new Map<Key, Promise<Value>>();
-  return (key: Key) => {
-    let value = found.get(key);
-    if (!value) found.set(key, value = load(key));
-    return value;
-  };
-}
-
 /** Whether the person sees anyone at all: someone at the resort, or with `openAll`. */
 export const seesToday = async (ctx: QueryCtx, actor: CustomerActor) => actor.permissions.includes('openAll') || await worksAtResort(ctx, actor);
 
@@ -91,14 +83,14 @@ export async function dayReader(ctx: QueryCtx, actor: CustomerActor) {
   ]);
   const byAppointment = new Map(records.flatMap(row => row.appointmentId ? [[row.appointmentId, row] as const] : []));
   const byStay = new Map(records.flatMap(row => row.bookingId ? [[row.bookingId, row] as const] : []));
-  const service = once((id: Id<'services'>) => ctx.db.get(id));
-  const staff = once((id: Id<'staff'>) => ctx.db.get(id));
-  const property = once((id: Id<'properties'>) => ctx.db.get(id));
+  const service = readOnce((id: Id<'services'>) => ctx.db.get(id));
+  const staff = readOnce((id: Id<'staff'>) => ctx.db.get(id));
+  const property = readOnce((id: Id<'properties'>) => ctx.db.get(id));
   // Too many merged profiles must not stop the whole list: such a row keeps the booked name.
-  const profiles = once(async (id: Id<'customers'>) => {
+  const profiles = readOnce(async (id: Id<'customers'>) => {
     try { return await customerProfiles(ctx, id); } catch { return []; }
   });
-  const warningsOf = once(async (id: Id<'customers'>) => openWarnings(ctx, (await profiles(id)).map(profile => profile._id)));
+  const warningsOf = readOnce(async (id: Id<'customers'>) => openWarnings(ctx, (await profiles(id)).map(profile => profile._id)));
 
   async function entry(about: VisitSource, erasing: ReadonlySet<Id<'customers'>>): Promise<DayEntry | null> {
     if (about.customerId && erasing.has(about.customerId)) return null;

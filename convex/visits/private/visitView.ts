@@ -2,6 +2,7 @@ import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { stayRegisterState } from '../../bookings/model';
+import { readOnce } from '../../lib/readBudget';
 import { customerIdSet, usableSessions, reachReader } from '../../pos/model';
 import { answersTo, appointmentIntake, appointmentMoney, missingBeforeServiceAnswers, opensQuestion } from '../../services/model';
 import { customerPermission } from '../../shared/customerPermissions';
@@ -147,11 +148,7 @@ async function customerVisits(ctx: QueryCtx, customerIds: readonly Id<'customers
     Promise.all(customerIds.map(id => ctx.db.query('bookings')
       .withIndex('by_customerId_and_checkIn', q => q.eq('customerId', id).lte('checkIn', day.date)).order('desc').take(STAYS))),
   ]);
-  const services = new Map<Id<'services'>, Promise<Doc<'services'> | null>>();
-  const serviceOf = (id: Id<'services'>) => {
-    if (!services.has(id)) services.set(id, ctx.db.get(id));
-    return services.get(id)!;
-  };
+  const serviceOf = readOnce((id: Id<'services'>) => ctx.db.get(id));
   const found: Found[] = [];
   const has = (activityKey: string) => found.some(item => item.entry.activityKey === activityKey);
   const lastYear = addDays(day.date, -365);
