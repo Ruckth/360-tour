@@ -1,19 +1,13 @@
 /** Who may open or add one file, checked against stored data. Every view, list and write of files uses these. */
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { customerFeatureOn, type CustomerActor } from '../../auth/model';
+import type { CustomerActor } from '../../auth/model';
 import { addFileNeeds, fileSensitivity, seeFileNeeds, type FileKindName, type FileSensitivity } from '../../shared/customerFiles';
 import { refuse } from '../../shared/refuse';
-import { healthConsent } from './gate';
 
 /** One answer for "no such file", "not yours", "binned" and "withdrawn", so a refusal tells nothing. */
 export function refuseFile(): never {
   refuse('file_unavailable', 'This file isn\'t open to you.');
-}
-
-/** The consent that counts for health files now, or null (also while health records are switched off). */
-export async function fileConsent(ctx: QueryCtx, customerIds: readonly Id<'customers'>[]): Promise<Doc<'healthConsents'> | null> {
-  return customerFeatureOn('health') ? healthConsent(ctx, customerIds) : null;
 }
 
 export const isHealthFile = (file: { kind: FileKindName; sensitivity: FileSensitivity }) => fileSensitivity(file.kind, file.sensitivity) === 'health';

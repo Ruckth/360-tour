@@ -2,9 +2,10 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { canCustomer, type CustomerActor } from '../../auth/model';
 import { NEEDS_CARE, questionPrivacy } from '../../shared/visitAnswers';
-import { requireCareRead } from './careReads';
+import { hasCareRead } from './careReads';
 import type { UnreadAnswer } from '../validators';
-import { fromHealth, healthOpen, RULE_TEXT } from './health';
+import { healthOpen } from './gate';
+import { fromHealth, RULE_TEXT } from './health';
 import { readForms, readFormVersion } from './settings';
 
 /** A warning's words for one person with `care`, and the new answers of a visit. */
@@ -15,8 +16,7 @@ const PLAIN_OTHER = 'Ask the customer before treatment';
 export async function warningWords(ctx: QueryCtx, actor: CustomerActor, customerIds: readonly Id<'customers'>[]) {
   const readable = !!await healthOpen(ctx, customerIds);
   // The words of a health answer also need `healthSee` and a recorded reading today.
-  const opened = readable && canCustomer(actor, 'healthSee')
-    && await requireCareRead(ctx, actor, [...customerIds], 'health').then(() => true, () => false);
+  const opened = readable && canCustomer(actor, 'healthSee') && await hasCareRead(ctx, actor, customerIds, 'health');
   return (row: Pick<Doc<'customerWarnings'>, 'text' | 'detail' | 'sensitivity' | 'consentId' | 'source' | 'rule'>) => {
     const hidden = fromHealth(row) && !readable;
     return {

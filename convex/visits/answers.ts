@@ -14,7 +14,8 @@ import {
 } from './model';
 import { keepAnsweredChoices } from './private/care';
 import { answerRows, answerViews } from './private/answerViews';
-import { fromHealth, healthOpen, repeated } from './private/health';
+import { healthOpen } from './private/gate';
+import { fromHealth, repeated } from './private/health';
 import { answeredAgain, checkAnswers, checkSignature, keptAnswers, openFormWarnings, stepsAfterAnswer, writeFormWarnings } from './private/saveAnswers';
 import { bookingOf, newestAnswer } from './private/visits';
 import { answerOutcome, answers, language, seen, formWording } from './validators';

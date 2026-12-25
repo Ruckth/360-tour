@@ -33,6 +33,5 @@ export async function hasCareRead(ctx: QueryCtx, actor: CustomerActor, customerI
 
 /** Refuses with `not_opened` until recordCareRead ran today. Give it customerIds: a merge since then doesn't close it. */
 export async function requireCareRead(ctx: QueryCtx, actor: CustomerActor, customerIds: readonly Id<'customers'>[], what: ReadKind) {
-  for (const id of customerIds) if (await readRow(ctx, id, actor.email, what)) return;
-  refuse('not_opened', what === 'health' ? 'Open this customer\'s health results first.' : 'Open this customer\'s photos first.');
+  if (!await hasCareRead(ctx, actor, customerIds, what)) refuse('not_opened', what === 'health' ? 'Open this customer\'s health results first.' : 'Open this customer\'s photos first.');
 }

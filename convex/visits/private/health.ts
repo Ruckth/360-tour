@@ -1,7 +1,6 @@
 import { compareValues, type Value } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { customerFeatureOn } from '../../auth/model';
 import { isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { resortTodayIso } from '../../shared/time';
@@ -17,11 +16,6 @@ export async function requireHealthConsent(ctx: QueryCtx, customerIds: readonly 
   const consent = await healthConsent(ctx, customerIds);
   if (!consent) refuse('health_consent', 'Record the customer’s agreement to keep health records first.');
   return consent;
-}
-
-/** The consent health words may be read and kept under now: health records on and the customer agrees; else null. */
-export async function healthOpen(ctx: QueryCtx, customerIds: readonly Id<'customers'>[]) {
-  return customerFeatureOn('health') ? await healthConsent(ctx, customerIds) : null;
 }
 
 /**
