@@ -7,7 +7,7 @@ import { PAPER_TITLES } from "@/components/receipt/paper-words";
 import { Button } from "@/components/ui/button";
 import { buildEmailHref, buildWhatsAppHref } from "@/lib/contact-links";
 import { errorText } from "@/shared/format/errors";
-import { useOperationKey } from "../../papers/MakePaper";
+import { useOperationKey } from "../../use-operation-key";
 import { linkOf, paperMessage } from "../../papers/SendPaper";
 import { addressWords, paperName, sendAddress, type Paper } from "../model";
 

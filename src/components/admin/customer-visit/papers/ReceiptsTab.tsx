@@ -17,7 +17,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
-import { Field, LanguagePicker, useOperationKey } from "./MakePaper";
+import { useOperationKey } from "../use-operation-key";
+import { Field, LanguagePicker } from "./MakePaper";
 import PaperView from "./PaperView";
 
 type Branch = FunctionReturnType<typeof api.pos.taxDocuments.settings>[number];

@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import Link from "@/platform/link";
 import { staffDate } from "@/shared/format/dates";
-import { errorText } from "@/shared/format/errors";
 import MakePaper, { type MadePaper } from "../../papers/MakePaper";
 import { paperName, primaryPaper, type Paper } from "../model";
 import SendRow from "./SendRow";
@@ -110,7 +109,7 @@ function MakeInvoice({ customerId, orderId, person, onDone, onClose }: { custome
     <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent className="w-full max-w-full sm:w-[min(36rem,calc(100vw-2rem))] sm:max-w-none" header={<><SheetTitle>Make an invoice</SheetTitle><SheetDescription>To be paid later.</SheetDescription></>}>
         {view === undefined ? <SkeletonRows label="Loading the bill" rows={3} />
-          : view === null ? <p role="alert" className="text-sm">{errorText(null, "This bill can't be opened here. Open it in Checkout.")}</p>
+          : view === null ? <p role="alert" className="text-sm">This bill can&apos;t be opened here. Open it in Checkout.</p>
           : <MakePaper customerId={customerId} task={{ kind: "invoice", source: { orderId }, revision: view.order.revision ?? 0 }} person={person} onDone={onDone} onCancel={onClose} />}
       </SheetContent>
     </Sheet>

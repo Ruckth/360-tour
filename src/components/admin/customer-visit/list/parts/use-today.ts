@@ -8,7 +8,7 @@ import type { Row } from "./rows";
 const PAGE = 200;
 const MOST = 1000;
 
-type Day = { rows: Row[]; date: string; more: boolean };
+type Day = { rows: Row[]; more: boolean };
 
 /** One read for the appointments and one for the stays, both of today, so the list turns over at midnight. */
 export function useTodayRows() {
@@ -18,7 +18,7 @@ export function useTodayRows() {
   const [shown, setShown] = useState<{ appointments: unknown; stays: unknown; day: Day } | null>(null);
   // While more rows load, the ones on screen stay.
   if (appointments && stays && (shown?.appointments !== appointments || shown.stays !== stays)) {
-    setShown({ appointments, stays, day: { rows: [...appointments.rows, ...stays.rows], date: appointments.date, more: appointments.more || stays.more } });
+    setShown({ appointments, stays, day: { rows: [...appointments.rows, ...stays.rows], more: appointments.more || stays.more } });
   }
   return { day: shown?.day ?? null, showMore: shown?.day.more && limit < MOST ? () => setLimit((now) => Math.min(now + PAGE, MOST)) : undefined };
 }

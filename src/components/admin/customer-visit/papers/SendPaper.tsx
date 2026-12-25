@@ -13,7 +13,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { buildEmailHref, buildWhatsAppHref } from "@/lib/contact-links";
 import { shareHref } from "@/lib/invite/invite-text";
 import { errorText } from "@/shared/format/errors";
-import { Field, FormButtons, useOperationKey } from "./MakePaper";
+import { useOperationKey } from "../use-operation-key";
+import { Field, FormButtons } from "./MakePaper";
 
 type Paper = FunctionReturnType<typeof api.pos.taxDocuments.get>["paper"];
 type Ref = Paper["ref"];

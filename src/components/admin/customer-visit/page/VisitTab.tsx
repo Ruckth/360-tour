@@ -71,10 +71,9 @@ export default function VisitTab({ customerId, visit: visitKey, permissions, pag
   const toast = useToast();
   const router = useRouter();
   const phone = useIsMobile();
-  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [bar, setSlot] = useState<HTMLDivElement | null>(null);
   const [aside, setAside] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
-  const bar = slot;
   const frame = useMemo(() => ({ bar, aside, notify: toast.show }), [bar, aside, toast.show]);
   useDockRoom(dock);
   const quickAt = useCallback((node: HTMLDivElement | null) => { setDock(node); onDock(node); }, [onDock]);

@@ -5,7 +5,6 @@ import type { FunctionReturnType } from "convex/server";
 import type { Value } from "convex/values";
 import { useMemo, useState } from "react";
 import { useForToday } from "@/components/admin/customers/use-for-today";
-import type { TransactionFilter } from "@/components/admin/customers/customer-transactions";
 
 /** How many pages are read by themselves, for search, sort and matching papers; "Show older" goes on past it. */
 export const MAX_PAGES = 10;
@@ -41,9 +40,8 @@ function useChain<Page extends { next: string | null }>(scope: string, build: (c
 }
 
 type FeedPage = FunctionReturnType<typeof api.pos.customerMoney.transactions>;
-export function useFeed(customerId: Id<"customers">, filter: TransactionFilter, today: string) {
-  const kind = filter === "all" ? null : filter;
-  const chain = useChain<FeedPage>(`${customerId}:${filter}:${today}`, (cursor) => ({ query: api.pos.customerMoney.transactions, args: { customerId, cursor, kind, today } as Record<string, Value> }));
+export function useFeed(customerId: Id<"customers">, today: string) {
+  const chain = useChain<FeedPage>(`${customerId}:${today}`, (cursor) => ({ query: api.pos.customerMoney.transactions, args: { customerId, cursor, kind: null, today } as Record<string, Value> }));
   const seen = new Set<string>();
   const rows = chain.pages.flatMap((page) => page.rows).filter((row) => !seen.has(row.key) && seen.add(row.key));
   const about = new Map(chain.pages.flatMap((page) => page.about ?? []).map((one) => [one.key, one]));
@@ -54,5 +52,5 @@ type PaperPage = FunctionReturnType<typeof api.pos.taxDocuments.list>;
 export function usePapers(customerId: Id<"customers">) {
   const asked = useForToday({ customerId, limit: 30 });
   const chain = useChain<PaperPage>(`${customerId}:${asked.seenOn}`, (after) => ({ query: api.pos.taxDocuments.list, args: { ...asked, ...(after ? { after } : {}) } as Record<string, Value> }));
-  return { ...chain, papers: chain.pages.flatMap((page) => page.papers), defaults: chain.pages[0]?.defaults };
+  return { ...chain, papers: chain.pages.flatMap((page) => page.papers) };
 }

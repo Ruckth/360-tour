@@ -35,8 +35,6 @@ const FIX_REASONS = ["Wrong name", "Wrong address", "Wrong tax ID"] as const, PA
 /** The refunds of the payment a tax invoice is for, each with its live credit note. */
 type Renews = FunctionReturnType<typeof api.pos.taxDocuments.get>["paper"]["renews"];
 
-export { useOperationKey };
-
 /**
  * Who a paper is made out to, and the paper: a tax invoice for a receipt, an invoice for something to pay later, or
  * a corrected one in place of a wrong one. The Money tab uses it too.

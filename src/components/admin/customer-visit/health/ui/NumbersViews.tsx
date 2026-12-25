@@ -81,15 +81,18 @@ export function Numbers({ data, view, setView, customerId, add, correct, full = 
       ) : null}
       {shown === "all" ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {metrics.filter((item) => item.key !== "dia").map((item) => (
-            <figure key={item.key} className="min-w-0">
-              <figcaption className="text-sm">
-                {item.key === "sys" ? "Blood pressure" : item.label}: <b className="tabular-nums">{number(latest(item).at.value)}{item.key === "sys" && latest(metrics.find((other) => other.key === "dia") ?? item).at ? `/${number(latest(metrics.find((other) => other.key === "dia") ?? item).at.value)}` : ""}</b> {item.unit}
-                {older(latest(item).at) ? <span className="text-muted-foreground">, measured {day(latest(item).at.date)}</span> : null}
-              </figcaption>
-              <Chart results={results} item={item} goal={goal(item.key)} />
-            </figure>
-          ))}
+          {metrics.filter((item) => item.key !== "dia").map((item) => {
+            const { at } = latest(item), lower = item.key === "sys" ? series(results, "dia").at(-1) : undefined;
+            return (
+              <figure key={item.key} className="min-w-0">
+                <figcaption className="text-sm">
+                  {item.key === "sys" ? "Blood pressure" : item.label}: <b className="tabular-nums">{number(at.value)}{lower ? `/${number(lower.value)}` : ""}</b> {item.unit}
+                  {older(at) ? <span className="text-muted-foreground">, measured {day(at.date)}</span> : null}
+                </figcaption>
+                <Chart results={results} item={item} goal={goal(item.key)} />
+              </figure>
+            );
+          })}
         </div>
       ) : null}
       {shown === "goal" ? <Goals data={data} metrics={metrics} points={(item) => latest(item).points} customerId={customerId} add={add} /> : null}
@@ -114,7 +117,7 @@ export function Numbers({ data, view, setView, customerId, add, correct, full = 
           </table>
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">{[...new Set(results.slice(0, 1).map((result) => `Latest entry by ${result.by}, ${day(result.date)}`))]}</p>
+      <p className="text-xs text-muted-foreground">{`Latest entry by ${results[0].by}, ${day(results[0].date)}`}</p>
     </div>
   );
 }

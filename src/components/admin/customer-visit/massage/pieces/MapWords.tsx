@@ -12,11 +12,11 @@ export function MarkSign({ mark }: { mark: BodyMark }) {
 }
 
 /** A map in words, the same everywhere. `avoid` first when something must be left alone. */
-export default function MapWords({ spots, className }: { spots: readonly BodySpot[]; className?: string }) {
+export default function MapWords({ spots }: { spots: readonly BodySpot[] }) {
   const lines = MARKS.map(([mark, label]) => ({ mark, label, words: spotWords(spots, mark) })).filter((line) => line.words);
-  if (!lines.length) return <p className={cn("text-sm text-muted-foreground", className)}>Nothing marked on the body map</p>;
+  if (!lines.length) return <p className="text-sm text-muted-foreground">Nothing marked on the body map</p>;
   return (
-    <ul className={cn("grid gap-0.5 text-sm", className)}>
+    <ul className="grid gap-0.5 text-sm">
       {lines.map(({ mark, label, words }) => (
         <li key={mark} className="flex min-w-0 items-baseline gap-1.5">
           <MarkSign mark={mark} />
