@@ -1,5 +1,5 @@
 import { api } from "convex/_generated/api";
-import { CUSTOMER_PERMISSION_GROUPS } from "@/components/admin/customer-visit/permission-labels";
+import { permissionLabel } from "@/components/admin/customer-visit/permission-labels";
 import { HEALTH_CARD_FORMS } from "convex/shared/visitAnswers";
 import { isOwnStep, visitClosed } from "convex/shared/visitSteps";
 import { useMutation } from "convex/react";
@@ -32,7 +32,6 @@ const BODIES: Partial<Record<Step["kind"], ComponentType<StepBodyProps>>> = {
   body: BodyStep, note: NoteStep, register: RegisterStep, key: KeyStep,
 };
 const HEALTH_KINDS: Record<string, "vitals" | "scan" | "review"> = { vitals: "vitals", bodyscan: "scan", review: "review" };
-const SWITCHES = new Map(CUSTOMER_PERMISSION_GROUPS.flatMap((group) => group.permissions.map(({ key, label }) => [key, label] as const)));
 
 /** The health forms draw their own Save: its row stays at the foot of the screen, above a phone's dock. */
 const PINNED_SAVE = "min-w-0 [&_form_div:has(>button[type=submit])]:sticky [&_form_div:has(>button[type=submit])]:bottom-[calc(var(--admin-tab-bar,0px)+var(--visit-dock,0px))] md:[&_form_div:has(>button[type=submit])]:bottom-0 [&_form_div:has(>button[type=submit])]:z-10 [&_form_div:has(>button[type=submit])]:bg-card [&_form_div:has(>button[type=submit])]:py-2";
@@ -161,7 +160,7 @@ function Body(props: StepBodyProps) {
   // The body stays the same element when its step is done, so what it is still saving isn't lost.
   if (openedToFill) return <>{behind ? <Who step={step} /> : null}<Content {...props} /></>;
   if (behind) return <Behind {...props} />;
-  if (!step.mine) return note(step.waiting ? `Waiting for ${step.waiting}.` : `Someone else does this. It needs “${SWITCHES.get(step.need)}”.`);
+  if (!step.mine) return note(step.waiting ? `Waiting for ${step.waiting}.` : `Someone else does this. It needs “${permissionLabel(step.need)}”.`);
   if (step.kind === "arrive" || step.kind === "run" && step.state === "running") return <StatusStep {...props} />;
   if (step.kind === "run") return <StartStep {...props} />;
   if (step.kind === "pay") return <PayStep {...props} />;

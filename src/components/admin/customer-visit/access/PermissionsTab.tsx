@@ -1,6 +1,6 @@
 import { api } from "convex/_generated/api";
 import { cleanCustomerAccess, type CustomerPermission } from "convex/shared/customerPermissions";
-import { CUSTOMER_PERMISSION_GROUPS } from "@/components/admin/customer-visit/permission-labels";
+import { permissionLabel } from "@/components/admin/customer-visit/permission-labels";
 import { ChevronLeft, ChevronRight, UserPlus } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, SearchBox, SkeletonRows } from "@/components/admin/admin-bulk";
@@ -110,8 +110,7 @@ function Permissions() {
     if (person.access === null) return setPanel({ kind: "person", id: person.grantId });
     // Guest registration opens nothing until villas are chosen, so their list opens with it.
     if (key === "ids" && on && !person.registrationPropertyIds.length) setPanel({ kind: "person", id: person.grantId });
-    const label = CUSTOMER_PERMISSION_GROUPS.flatMap((group) => group.permissions).find((entry) => entry.key === key)!.label;
-    void change(person, { access: cleanCustomerAccess(withSwitch(person.access, key, on)) }, `${nameOf(person)}: “${label}” is ${on ? "on" : "off"}.`);
+    void change(person, { access: cleanCustomerAccess(withSwitch(person.access, key, on)) }, `${nameOf(person)}: “${permissionLabel(key)}” is ${on ? "on" : "off"}.`);
   };
   const begin = (person: Person) => void change(person, { access: firstList(person, me.cashierRules) }, `${nameOf(person)} has their own list.`, true);
   async function reset(person: Person) {

@@ -28,3 +28,5 @@ export const CUSTOMER_PERMISSION_GROUPS: readonly { label: string; permissions: 
   ] },
   { label: 'Setup', permissions: [{ key: 'setup', label: 'Change these settings' }] },
 ];
+/** One permission in those words. */
+export const permissionLabel = (key: string) => CUSTOMER_PERMISSION_GROUPS.flatMap((group) => group.permissions).find((item) => item.key === key)?.label ?? key;

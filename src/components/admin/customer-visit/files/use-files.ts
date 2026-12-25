@@ -6,7 +6,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { type CustomerPermission } from "convex/shared/customerPermissions";
-import { CUSTOMER_PERMISSION_GROUPS } from "@/components/admin/customer-visit/permission-labels";
+import { permissionLabel } from "@/components/admin/customer-visit/permission-labels";
 import { activityByKey, PRESET_ACTIVITIES } from "convex/shared/visitActivities";
 import { staffDate, staffTime } from "@/shared/format/dates";
 
@@ -25,9 +25,8 @@ export const KIND_LABELS: Record<CustomerFile["kind"], string> = { photo: "Photo
 /** What a file is called on screen. A typed name can say something private, so it stays out of labels and titles. */
 export const fileTitle = (file: CustomerFile) => file.kind === "photo" && file.angle ? `${angleLabel(file.angle)} photo` : KIND_LABELS[file.kind];
 
-const SWITCHES = CUSTOMER_PERMISSION_GROUPS.flatMap(group => group.permissions);
 /** "Who can open it", in the words of the permission lists. */
-export const whoOpens = (needs: readonly string[]) => `People with ${needs.map(need => `“${SWITCHES.find(item => item.key === need)?.label ?? need}”`).join(" and ")}${needs.includes("healthSee") ? ", while the customer agrees to health records" : ""}`;
+export const whoOpens = (needs: readonly string[]) => `People with ${needs.map(need => `“${permissionLabel(need)}”`).join(" and ")}${needs.includes("healthSee") ? ", while the customer agrees to health records" : ""}`;
 
 export const fileDay = (at: number) => staffDate(at);
 export const fileTime = staffTime;
