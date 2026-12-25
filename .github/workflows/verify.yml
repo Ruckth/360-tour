@@ -3,15 +3,15 @@ on:
   push:
     branches: [main]
   pull_request:
-    # ready_for_review runs the full lanes when a draft is marked ready.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Drafts run every lane too, so marking a PR ready starts no second run.
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Every event runs static. Pushes to main and draft PRs run only static; the other lanes run once a PR is ready.
+  # Every event runs static. Every PR push, draft or ready, runs the other lanes too; pushes to main run only static.
   static:
     runs-on: ubuntu-24.04
     steps:
@@ -68,7 +68,7 @@ jobs:
         run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:eslint lint:types knip check:cycles
 
   unit:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -83,7 +83,7 @@ jobs:
         run: node .github/scripts/unit-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
   components:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request'
     # Booking component suites run against Vite with mocked Clerk and router: no backend, no credentials.
     runs-on: ubuntu-24.04
     strategy:
@@ -97,7 +97,7 @@ jobs:
       - run: node .github/scripts/booking-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
   e2e:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request'
     # TanStack Start build, E2E projects (3 isolated local-Convex shards), route tree check and initial JS budgets.
     # Forks receive no secrets and fail preflight; a skipped job must not imply verification.
     # No pull_request_target or authenticated artifact upload.
@@ -153,8 +153,8 @@ jobs:
       - name: Require every job that should run to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          # Ready PRs run every lane; draft PRs and pushes to main run only static.
-          FULL_RUN: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+          # PRs run every lane; pushes to main run only static.
+          FULL_RUN: ${{ github.event_name == 'pull_request' }}
         run: |
           node --input-type=module <<'JS'
           const jobs = JSON.parse(process.env.NEEDS_JSON);

@@ -132,6 +132,9 @@ const env = {
   CI: supplied.CI ?? "",
   CONVEX_AGENT_MODE: "anonymous",
   CONVEX_TELEMETRY_DISABLED: "1",
+  // The local backend caps writes at 4 MiB per second, as a small cloud deployment does. Pushing the
+  // functions and seeding right after can pass that, and the seed then fails with TooManyWrites.
+  MAX_BYTES_WRITTEN_PER_SECOND: String(1024 ** 3),
   NEXT_PUBLIC_CONVEX_URL: url,
   VITE_CONVEX_URL: url,
   VITE_CONVEX_SITE_URL: `http://127.0.0.1:${site}`,
