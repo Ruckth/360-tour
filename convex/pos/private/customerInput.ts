@@ -7,9 +7,9 @@ import { assertValidEmail } from '../../shared/validation';
 // here may import another domain (customerModel imports bookings, which imports pos/model).
 
 export const NAME_MAX = 120;
-export const PHONE_MAX = 40;
+const PHONE_MAX = 40;
 export const EMAIL_MAX = 200;
-export const NOTES_MAX = 1000;
+const NOTES_MAX = 1000;
 
 export function text(value: string | undefined, label: string, max: number) {
 	const trimmed = value?.trim();
