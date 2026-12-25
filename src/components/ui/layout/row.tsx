@@ -117,7 +117,7 @@ export function Row(props: RowProps) {
             {content}
           </button>
         )}
-        {trailing ? <div className={cn("relative flex shrink-0 items-center gap-1", inset.trailing)}>{trailing}</div> : null}
+        {trailing ? <div className={cn("relative flex shrink-0 items-center gap-1 empty:hidden", inset.trailing)}>{trailing}</div> : null}
       </div>
       {body ? <div className={cn("grid gap-2", inset.x, inset.end)}>{body}</div> : null}
       {controls ? <div className={cn("relative grid gap-2 empty:hidden", inset.x, inset.end)}>{controls}</div> : null}

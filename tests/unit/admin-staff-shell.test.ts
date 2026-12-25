@@ -28,9 +28,10 @@ const state = vi.hoisted(() => ({
   /** Reads the shell keeps after a page closes: one entry until it is let go. */
   kept: new Set<object>(),
   client: {},
+  user: 'user_lek',
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
-  useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
+  useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: state.user } }),
   UserButton: () => null,
   SignInButton: () => null,
   SignOutButton: ({ children }: { children: ReactNode }) => children,
@@ -249,6 +250,34 @@ it('keeps a closed page’s read for the way back, and drops it as soon as acces
   await open(null);
   expect(document.body.textContent).toContain('Your access has changed');
   expect(state.kept.size).toBe(0);
+});
+
+it.each([
+  ['nothing is kept for someone with their own list, whose access ends by the clock', { ownList: true }, 'user_lek', 0],
+  ['the next person to sign in on the tablet starts without what the last one read', {}, 'user_nok', 0],
+  ['the same person on their way back still has it', {}, 'user_lek', 1],
+] as const)('%s', async (_, more, next, held) => {
+  state.kept.clear();
+  state.user = 'user_lek';
+  state.client = { watchQuery: () => ({
+    localQueryResult: () => 'loaded',
+    onUpdate: () => {
+      const read = {};
+      state.kept.add(read);
+      return () => state.kept.delete(read);
+    },
+  }) };
+  function Board() {
+    useKeptQuery(makeFunctionReference<'query', { day: string }, string>('desk:get'), { day: '24 Dec' });
+    return null;
+  }
+  state.access = { ...staffAccessFor('manager'), ...more };
+  const open = (page: ReactNode) => act(async () => root.render(createElement(AdminShell, null, page)));
+  await open(createElement(Board));
+  await open(null);
+  state.user = next;
+  await open(null);
+  expect(state.kept.size).toBe(held);
 });
 
 it('says access changed when a member is removed mid-session', async () => {

@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 import { CalendarClock, Check, Link2, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { formatMoney } from "@/shared/format";
+import { useForToday } from "@/components/admin/customers/use-for-today";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
@@ -104,7 +105,7 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
   const [notifyGuest, setNotifyGuest] = useState(false);
   const [selectionEdited, setSelectionEdited] = useState(false);
   const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || notifyGuest);
-  const candidates = useQuery(api.pos.sourceReads.linkCandidates, { orderId: view.order._id, lineId: line._id, query: query.trim() || undefined });
+  const candidates = useQuery(api.pos.sourceReads.linkCandidates, useForToday({ orderId: view.order._id, lineId: line._id, query: query.trim() || undefined }));
   const cashier = useStaffAccess().role === "cashier";
   // The only appointment or stay that fits opens straight on its review; Back still shows the list.
   const [autoPicked, setAutoPicked] = useState(false);

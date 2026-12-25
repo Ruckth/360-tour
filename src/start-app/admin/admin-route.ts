@@ -95,6 +95,8 @@ const ADMIN_PAGE_NAMES: Readonly<Record<string, string>> = {
   "/admin/receipt/$orderId": "Receipt",
   "/admin/customers/$id": "Customer",
   "/admin/customers/tags": "Manage tags",
+  "/admin/customers/settings": "Customer settings",
+  "/admin/customers/visit/$key": "Visit",
   "/admin/properties/$id": "Property",
   "/admin/staff/profile/$staffId": "Staff profile",
   "/admin/marketing/access": "Marketing access",

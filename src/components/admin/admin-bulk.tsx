@@ -123,7 +123,7 @@ export const STACKED_TABLE = {
 /** Placeholder rows while a list loads; announced once to screen readers. */
 export function SkeletonRows({ label, rows = 4 }: { label: string; rows?: number }) {
   return (
-    <div role="status" className="divide-y divide-border">
+    <div role="status" data-loading className="divide-y divide-border">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="grid gap-2 px-4 py-4">

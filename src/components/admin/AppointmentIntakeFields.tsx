@@ -5,15 +5,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 export function AppointmentIntakeFields({
-  prefix, fields, stage, answers, onChange,
+  prefix, fields, stage, answers, onChange, only,
 }: {
   prefix: string;
   fields: IntakeField[];
   stage: IntakeStage;
   answers: IntakeAnswers;
   onChange: (answers: IntakeAnswers) => void;
+  /** The ones to draw here, when the others are asked beside it. `fields` still has all: which apply hangs on every answer. */
+  only?: (field: IntakeField) => boolean;
 }) {
-  const visible = applicableIntakeFields(fields, stage, "desk", answers);
+  const visible = applicableIntakeFields(fields, stage, "desk", answers).filter(field => !only || only(field));
   function update(field: IntakeField, raw: string) {
     const next = { ...answers };
     if (!raw) delete next[field.key];

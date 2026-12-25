@@ -13,5 +13,8 @@ export async function requestStayStripeRefund(
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > payment.amount - payment.refunded) refuse('refused', 'Invalid Stripe refund amount.');
   if (payment.rangeRefund && payment.rangeRefund.status !== 'succeeded') refuse('refused', 'Review the existing Stripe refund first.');
   await ctx.db.patch(payment._id, { rangeRefund: { amount, reason, status: 'pending', refundedBefore: payment.refunded } });
+  const noted = await ctx.db.query('stayRefundRequests').withIndex('by_paymentId', q => q.eq('paymentId', payment._id)).unique();
+  if (noted) await ctx.db.patch(noted._id, { requestedAt: Date.now(), refundId: undefined });
+  else await ctx.db.insert('stayRefundRequests', { paymentId: payment._id, requestedAt: Date.now() });
   await ctx.scheduler.runAfter(0, internal.bookings.payments.stripe.refundRangedPayment, { paymentId: payment._id, attempt: 0 });
 }

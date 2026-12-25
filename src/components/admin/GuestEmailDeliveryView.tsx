@@ -2,6 +2,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ const KIND: Record<Failed["kind"], string> = {
  * confirm they checked the provider's history first. Shows nothing until there is something to show.
  */
 export function GuestEmailDeliveryView() {
-  const failed = useQuery(api.bookings.guestEmailDelivery.failed, {});
+  const failed = useQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
   if (failed === undefined || failed.length === 0) return null;
   return (
     <Card className="space-y-3 p-4">

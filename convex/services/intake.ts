@@ -1,11 +1,15 @@
 import type { UserIdentity } from 'convex/server';
 import { v } from 'convex/values';
-import { accessForIdentity, adminMutation, adminQuery, authenticatedQuery, findStaffGrantByEmail, requireOwner, validStaffEmail } from '../auth/model';
+import { accessForIdentity, adminMutation, adminQuery, authenticatedQuery, canCustomer, customerFeatureOn, findStaffGrantByEmail, requireOwner, validStaffEmail } from '../auth/model';
 import { resolveAppointmentIntake } from '../settings/model';
 import type { QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
-import { intakeAnswersValidator, validateIntakeAnswers } from '../shared/intakeRules';
-import { appointmentIntake, missingBeforeServiceAnswers, canEditBeforeServiceAnswers } from './private/intake';
+import { seenOnArg } from '../shared/customerToday';
+import { intakeAnswersValidator } from '../shared/intakeRules';
+import { answersTo, appointmentIntake, missingBeforeServiceAnswers, canEditBeforeServiceAnswers, opensQuestion, readsIntake, saveBeforeServiceAnswersRecord } from './private/intake';
+import { reachReader, requireVisitReach } from '../pos/model';
+import { keepBookingChoices } from '../visits/model';
+import { appointmentRevision } from '../shared/appointmentWindow';
 import { refuse } from '../shared/refuse';
 
 export const bookingFields = adminQuery({
@@ -17,24 +21,31 @@ export const bookingFields = adminQuery({
 });
 
 export const appointmentDetails = adminQuery({
-	args: { appointmentId: v.id('appointments') },
+	args: { appointmentId: v.id('appointments'), ...seenOnArg },
 	handler: async (ctx, { appointmentId }) => {
-		const row = await appointmentIntake(ctx, appointmentId);
-		if (!row || !await ctx.db.get(appointmentId)) return null;
+		const access = ctx.operationsAccess;
+		if (!readsIntake(access)) return null;
+		const appointment = await ctx.db.get(appointmentId), row = appointment && await appointmentIntake(ctx, appointment);
+		if (!row || !appointment || !await reachReader(ctx, access).visit(appointment)) return null;
 		const { snapshot, bookingAnswers, beforeServiceAnswers, revision } = row;
-		return { snapshot, bookingAnswers, beforeServiceAnswers, revision };
+		// Sent back with a save while the visit page is on: the booking the page showed.
+		const shown = customerFeatureOn('visit') ? { appointmentRevision: appointmentRevision(appointment) } : {};
+		const fields = snapshot.fields.filter(opensQuestion(access));
+		if (fields.length === snapshot.fields.length) return { ...shown, snapshot, bookingAnswers, beforeServiceAnswers, revision };
+		return { ...shown, snapshot: { ...snapshot, fields }, bookingAnswers: answersTo(fields, bookingAnswers), beforeServiceAnswers: beforeServiceAnswers && answersTo(fields, beforeServiceAnswers), revision };
 	}
 });
 
 export const saveBeforeServiceAnswers = adminMutation({
-	args: { appointmentId: v.id('appointments'), expectedRevision: v.number(), answers: intakeAnswersValidator },
-	handler: async (ctx, { appointmentId, expectedRevision, answers }) => {
-		const appointment = await ctx.db.get(appointmentId);
-		const row = await appointmentIntake(ctx, appointmentId);
-		if (!row || !appointment || !canEditBeforeServiceAnswers(appointment.status)) refuse('refused', 'This appointment is unavailable for intake updates.');
-		if (row.revision !== expectedRevision) refuse('refused', 'The service answers changed. Review the current answers before saving.');
-		const normalized = validateIntakeAnswers(row.snapshot.fields, 'beforeService', 'desk', answers);
-		await ctx.db.patch(row._id, { beforeServiceAnswers: normalized, revision: row.revision + 1 });
+	args: { appointmentId: v.id('appointments'), expectedRevision: v.number(), expectedAppointmentRevision: v.optional(v.number()), answers: intakeAnswersValidator },
+	handler: async (ctx, { expectedAppointmentRevision, ...args }) => {
+		// The desk writes standard questions only, so whoever reads those may save them.
+		if (!readsIntake(ctx.operationsAccess)) refuse('not_authorized', 'Not authorized');
+		const appointment = await ctx.db.get(args.appointmentId);
+		if (appointment) await requireVisitReach(ctx, ctx.operationsAccess, appointment);
+		const before = appointment && (await appointmentIntake(ctx, appointment))?.beforeServiceAnswers;
+		await saveBeforeServiceAnswersRecord(ctx, { ...args, seenAppointment: { revision: expectedAppointmentRevision } });
+		if (appointment) await keepBookingChoices(ctx, appointment, { before: before ?? {}, by: ctx.admin.email, operationKey: `booking:${appointment._id}:${args.expectedRevision}` });
 		return null;
 	}
 });
@@ -65,45 +76,52 @@ function canFulfill(status: Doc<'appointments'>['status']) {
 	return canEditBeforeServiceAnswers(status) || status === 'in_service';
 }
 
+/** Someone with their own list needs one of these for the work assigned to them: the link to a service person alone opens nothing. */
+const ASSIGNED_WORK = ['care', 'treat', 'forms'] as const;
+
+/** The signed-in service person, which visits their list reaches (the visit subject rule: branch and today), and which questions it opens. */
 async function assignedStaff(ctx: QueryCtx, identity: UserIdentity) {
 	const access = await accessForIdentity(ctx, identity);
 	if (!access.role) return null;
+	if (access.customerAccess && (!ASSIGNED_WORK.some(key => canCustomer(access, key)) || !access.capabilities.checkout && !customerFeatureOn('visit'))) return null;
 	const link = await ctx.db.query('serviceStaffIdentities').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique();
 	if (!link) return null;
 	const staff = await ctx.db.get(link.staffId);
-	return staff?.status === 'active' ? staff : null;
+	return staff?.status === 'active' ? { staff, reach: reachReader(ctx, access), opens: opensQuestion(access) } : null;
 }
 
 export const listAssignedFulfillment = authenticatedQuery({
-	args: {},
+	args: seenOnArg,
 	handler: async ctx => {
-		const staff = await assignedStaff(ctx, ctx.identity);
-		if (!staff) return null;
+		const assigned = await assignedStaff(ctx, ctx.identity);
+		if (!assigned) return null;
+		const { staff, reach } = assigned;
 		const today = Date.now() - 86_400_000;
 		const rows = await Promise.all(assignedStatuses.map(status => ctx.db.query('appointments')
 			.withIndex('by_staffId_and_status_and_start', q => {
 				const statusRange = q.eq('staffId', staff._id).eq('status', status);
 				return status === 'booked' ? statusRange.gte('start', today) : statusRange;
 			}).take(30)));
-		return rows.flat().sort((a, b) => a.start - b.start).map(appointment => ({
+		const open = await Promise.all(rows.flat().map(async row => await reach.visit(row) ? [row] : []));
+		return open.flat().sort((a, b) => a.start - b.start).map(appointment => ({
 			id: appointment._id, service: appointment.serviceNameSnapshot ?? 'Service', start: appointment.start, status: appointment.status,
 		}));
 	}
 });
 
 export const assignedFulfillment = authenticatedQuery({
-	args: { appointmentId: v.string() },
+	args: { appointmentId: v.string(), ...seenOnArg },
 	handler: async (ctx, { appointmentId }) => {
-		const staff = await assignedStaff(ctx, ctx.identity);
+		const assigned = await assignedStaff(ctx, ctx.identity);
 		const id = ctx.db.normalizeId('appointments', appointmentId);
-		if (!staff || !id) return null;
+		if (!assigned || !id) return null;
 		const appointment = await ctx.db.get(id);
-		if (appointment?.staffId !== staff._id || !canFulfill(appointment.status)) return null;
-		const row = await appointmentIntake(ctx, id);
+		if (appointment?.staffId !== assigned.staff._id || !canFulfill(appointment.status) || !await assigned.reach.visit(appointment)) return null;
+		const row = await appointmentIntake(ctx, appointment);
 		const booking = row?.bookingAnswers ?? {};
 		const later = row?.beforeServiceAnswers ?? {};
 		const fields = row?.snapshot.fields ?? [];
-		const shared = fields.filter(field => field.visibility === 'standard' && field.fulfillmentAudience === 'assigned');
+		const shared = fields.filter(field => field.visibility === 'standard' && field.fulfillmentAudience === 'assigned' && assigned.opens(field));
 		const answers = shared.flatMap(field => {
 			const value = field.stage === 'booking' ? booking[field.key] : later[field.key];
 			return value === undefined ? [] : [{ key: field.key, label: field.label, value }];

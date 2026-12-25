@@ -1208,7 +1208,23 @@
       "deleteReceived": "Wir haben Ihre Löschanfrage am {date} erhalten. Das Resort antwortet bis {respondBy}.",
       "deleteHandled": "Ihre frühere Löschanfrage wurde am {date} bearbeitet.",
       "deleteFailed": "Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen.",
-      "questions": "Weitere Fragen zu Ihren Daten? E-Mail an"
+      "questions": "Weitere Fragen zu Ihren Daten? E-Mail an",
+      "heldIntro": "Das Resort speichert auch diese Besuchsdaten. Fragen Sie beim Resort nach einer Kopie.",
+      "held": {
+        "visits": "Besuche",
+        "forms": "Ausgefüllte Formulare",
+        "bodyMaps": "Körperkarten",
+        "notes": "Notizen unseres Teams für Ihre Betreuung",
+        "files": "Fotos und Dokumente",
+        "consents": "Einwilligungen zu Gesundheitsdaten",
+        "results": "Gesundheitsergebnisse",
+        "reviews": "Ärztliche Beurteilungen",
+        "goals": "Gesundheitsziele",
+        "links": "Links zu Ihren Ergebnissen",
+        "openings": "Aufrufe Ihrer Gesundheitsdaten oder Fotos durch das Personal",
+        "companies": "Firmendaten für Rechnungen",
+        "taxPapers": "Rechnungen und Steuerbelege"
+      }
     }
   },
   "GoogleReviews": {
@@ -1578,7 +1594,18 @@
     "lineDepositApplied": "{amount} aus der Vorauszahlung angerechnet",
     "lineDepositSurplus": "{amount} Überschuss auf dem ursprünglichen Anzahlungsbeleg",
     "advanceApplied": "Vorauszahlung angerechnet",
-    "replacementVoucher": "Als Ersatz-Geschenkgutschein zurückgegeben"
+    "replacementVoucher": "Als Ersatz-Geschenkgutschein zurückgegeben",
+    "paperKind": "{kind, select, receipt {Beleg} refund {Erstattungsbeleg} invoice {Rechnung} taxInvoice {Beleg / Steuerrechnung} other {Gutschrift}}",
+    "paperToPay": "Zu zahlen: {amount}",
+    "paperDue": "Bis {date}",
+    "paperGivenBack": "Erstattet: {amount}",
+    "paperCancelled": "Storniert",
+    "paperReplaced": "Durch ein neueres Dokument ersetzt",
+    "paperClosed": "Geschlossen: Die Rechnung wurde geändert",
+    "paperAsk": "Fragen Sie an der Rezeption nach dem richtigen Dokument.",
+    "paperShow": "Details anzeigen",
+    "paperHidden": "Wofür es ist, bleibt verborgen, bis Sie tippen.",
+    "paperKeep": "Dieser Link funktioniert ein Jahr lang. Speichern Sie ein PDF, um das Dokument länger aufzubewahren."
   },
   "Invite": {
     "title": "Freunde einladen",

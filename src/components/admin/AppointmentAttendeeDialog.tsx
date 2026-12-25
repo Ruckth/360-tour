@@ -4,6 +4,8 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
 import { useDebounced } from "@/components/admin/admin-bulk";
+import { useForToday } from "@/components/admin/customers/use-for-today";
+import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -20,9 +22,12 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const query = useDebounced(q.trim());
-  const attendees = useQuery(api.pos.customers.searchCustomers, query.length >= 2 ? { query } : "skip");
-  const current = useQuery(api.pos.customers.getCustomer, appointment.attendeeId ? { customerId: appointment.attendeeId } : "skip");
+  const attendees = useQuery(api.pos.customers.searchCustomers, useForToday(query.length >= 2 ? { query } : "skip"));
+  const current = useQuery(api.pos.customers.getCustomer, useForToday(appointment.attendeeId ? { customerId: appointment.attendeeId } : "skip"));
   const setAttendee = useMutation(api.services.commands.setAppointmentAttendee.setAppointmentAttendee);
+
+  /** The linked person's doctor's rule: told before the dialog closes. Null while the visit page is off. */
+  const [rule, setRule] = useState<"hold" | "gentle" | "doctor">();
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,8 +35,9 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
     setPending(true);
     setError("");
     try {
-      await setAttendee({ appointmentId: appointment._id, expectedRevision, customerId: selection.id, reason });
-      onClose();
+      const said = await setAttendee({ appointmentId: appointment._id, expectedRevision, customerId: selection.id, reason });
+      if (said) setRule(said);
+      else onClose();
     } catch (err) {
       setError(errorText(err, "Could not update the attendee."));
     } finally {
@@ -46,7 +52,12 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
           <DialogTitle>Verify attendee</DialogTitle>
           <DialogDescription>Confirm who actually attended or will attend this appointment. The selected customer may see this visit in their guest account.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={save} className="grid gap-3">
+        {rule ? (
+          <div className="grid gap-3">
+            <p role="alert" className="text-sm font-medium">Saved. {RULE_TEXT[rule]}</p>
+            <Button type="button" className="justify-self-end" onClick={onClose}>Done</Button>
+          </div>
+        ) : <form onSubmit={save} className="grid gap-3">
           {appointment.attendeeId ? <p className="text-sm">Current attendee · {current === undefined ? "Loading…" : current?.name ?? "Customer unavailable"}</p> : null}
           {selection ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -92,7 +103,7 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
             <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={!selection || !reason.trim() || pending}>{pending ? "Saving…" : "Save attendee"}</Button>
           </div>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );

@@ -16,7 +16,7 @@ import { monthLabel, plural, resortMonth } from "./affiliates/programme-copy";
 import { CountBadge, useNeedsDecision } from "./affiliates/ReviewCountBadge";
 import { ReviewTab } from "./affiliates/ReviewTab";
 import { SettingsTab } from "./affiliates/SettingsTab";
-import { useMarketingAccess } from "./MarketingAccess";
+import { SalesOnly, useMarketingAccess } from "./MarketingAccess";
 
 type Tab = "overview" | "review" | "guests" | "payouts" | "settings";
 const TABS: readonly SegmentedTab<Tab>[] = [
@@ -33,6 +33,10 @@ const isTab = (value: string | null): value is Tab => TABS.some((tab) => tab.val
  * default). Each tab owns its own queries.
  */
 export function AffiliatesScreen() {
+  return <SalesOnly><Affiliates /></SalesOnly>;
+}
+
+function Affiliates() {
   const router = useRouter();
   const params = usePageSearchParams();
   const requested = params.get("tab");

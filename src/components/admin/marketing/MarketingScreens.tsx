@@ -128,16 +128,17 @@ function useToday() {
  * Bookings and net per campaign, link and coupon for the lists: a report read is too large to keep
  * subscribed, so it is read once and shared by Links, Campaigns and Coupons for five minutes.
  * Nothing is read while the list is empty (`enabled` false). `undefined` while loading, `null` when
- * it failed.
+ * it failed or sales figures aren't open to this person.
  */
 function useListResults(enabled: boolean): ListResultsState {
   const convex = useConvex();
-  const { email, role } = useMarketingAccess();
+  const { email, role, capabilities } = useMarketingAccess();
+  const read = enabled && capabilities.sales;
   const { from, to } = listResultsRange(useToday());
   const key = `${email}|${role}|${from}|${to}`;
   const [loaded, setLoaded] = useState<{ key: string; value: ListResults | null } | null>(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!read) return;
     let active = true;
     sharedListResults(key, () => convex.query(api.marketing.listResults.listResults, { from, to })).then(
       (value) => {
@@ -150,8 +151,8 @@ function useListResults(enabled: boolean): ListResultsState {
     return () => {
       active = false;
     };
-  }, [convex, enabled, key, from, to]);
-  if (!enabled) return undefined;
+  }, [convex, read, key, from, to]);
+  if (!read) return enabled ? null : undefined;
   return loaded?.key === key ? loaded.value : cachedListResults(key);
 }
 

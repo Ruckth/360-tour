@@ -1,5 +1,5 @@
 import { SelectField } from "@/components/ui/select-field";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { staffDateTime } from "@/shared/format/dates";
+import { cn } from "@/lib/utils";
 
 import GuestDocumentScan from "./GuestDocumentScan";
 
@@ -40,6 +41,10 @@ type RosterProps = {
   target: Target;
   villa: string;
   reference: string;
+  /** For a page that draws the roster inside its own box. */
+  className?: string;
+  /** Typed but unconfirmed details, for a page that guards leaving. */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 export function StayingGuests(props: RosterProps) {
@@ -47,7 +52,7 @@ export function StayingGuests(props: RosterProps) {
   return roster ? <GuestRoster key={[props.target.propertyId, props.target.bookingId, roster.canEdit].join(":")} {...props} roster={roster} /> : null;
 }
 
-function GuestRoster({ target, villa, reference, roster }: RosterProps & { roster: Roster }) {
+function GuestRoster({ target, villa, reference, roster, className, onDirtyChange }: RosterProps & { roster: Roster }) {
   const addGuest = useMutation(api.bookings.occupantRegistration.addGuest);
   const openForEdit = useMutation(api.bookings.occupantRegistration.openForEdit);
   const addRequest = useRef<string | null>(null);
@@ -105,7 +110,7 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
     roster.guests.some(guest => guest.id === selection.guest.id && guest.status !== "expired");
 
   return (
-    <Card className="grid gap-2 p-3 shadow-none sm:p-4">
+    <Card className={cn("grid gap-2 p-3 shadow-none sm:p-4", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} ref={section} tabIndex={-1} className="text-sm font-semibold">Staying guests</h3>
         {roster.canAdd ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={adding} onClick={() => void add()}>{adding ? "Adding guest…" : "Add staying guest"}</Button> : null}
@@ -164,6 +169,7 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
               scannerDocuments={roster.guests.some(guest => guest.id === selection.guest.id && guest.status === "pending")
                 ? read.data.scannerDocuments.filter(document => roster.scannerDocuments.includes(document)) : []}
               onReload={() => void load(selection.guest)}
+              onDirtyChange={onDirtyChange}
             />
           ) : (
             <>
@@ -235,7 +241,8 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
   );
 }
 
-function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange, scannerDocuments, guestContext }: EditorProps & {
+function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange, scannerDocuments, guestContext, onDirtyChange }: EditorProps & {
+  onDirtyChange?: (dirty: boolean) => void;
   initial: OpenRegistration;
   scannerDocuments: string[];
   guestContext: string;
@@ -253,6 +260,8 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
   const fields = applicableIntakeFields(initial.fields, "arrival", "registration", values);
   const guestKey = target.bookingId + ":" + target.occupantId;
   const canKeepNumber = initial.hasSavedDocumentNumber && values.documentType === initial.answers.documentType;
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial.answers);
+  useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
 
   async function save(event: FormEvent) {
     event.preventDefault();

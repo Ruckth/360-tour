@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { canOpenCustomers } from "../admin-access";
 import { useStaffAccess } from "../staff-access";
 import { contactLabel, customerPath, TOUCH } from "./customer-ui";
+import { PageLink } from "./PageLink";
 
 const RESULTS = 5;
 
@@ -50,7 +51,9 @@ function ChatCustomerPanel({ conversationId }: { conversationId: Id<"conversatio
       <p className="font-medium">Customer</p>
       {customer ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Link href={customerPath(customer.mergedInto ?? customer._id)} className={cn("inline-flex items-center underline underline-offset-4", TOUCH)}>View customer: {customer.name}</Link>
+          <PageLink target={{ customerId: customer.mergedInto ?? customer._id }} closed={<span>{customer.name}</span>} off={<Link href={customerPath(customer.mergedInto ?? customer._id)} className={cn("inline-flex items-center underline underline-offset-4", TOUCH)}>View customer: {customer.name}</Link>}>
+            {href => <Link href={href} className={cn("inline-flex items-center underline underline-offset-4", TOUCH)}>View customer: {customer.name}</Link>}
+          </PageLink>
           <Button variant="link" className={cn("h-auto p-0", TOUCH)} disabled={pending} onClick={() => void run(() => unlink({ conversationId, expected: data.link }))}>Unlink</Button>
         </div>
       ) : data.suggestion ? (

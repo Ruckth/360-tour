@@ -1,17 +1,16 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { internalMutation, staffQuery } from '../auth/model';
+import { deskCustomerQuery, internalMutation } from '../auth/model';
 import { addDays, isCalendarDate } from '../shared/dates';
-import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
-import { pageSize, requireCustomerSection } from './private/customerAccess';
+import { openCustomerSection, pageSize } from './private/customerAccess';
+import { openCustomer } from './private/customerScope';
 import { readCustomerLens } from './private/customerLensRead';
-import { rowTags, tagReader } from './private/customerTagModel';
 import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
-import { checkFilters, filteredDirectoryPage } from './private/customerDirectory';
+import { checkFilters, directoryRows, filteredDirectoryPage } from './private/customerDirectory';
 
 /**
  * Customer value for the Customers pages (company-wide staff, as the rest of Customers): earned
@@ -37,21 +36,23 @@ function checkDate(today: string) {
 }
 
 /** Whether this person sees value scores, margin and VIP (for the VIP view and the score panel). */
-export const customerValueAccess = staffQuery({
+export const customerValueAccess = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'any',
 	args: {},
 	handler: async ctx => {
-		requireCustomerSection(ctx.staff, 'directory');
+		openCustomerSection(ctx.staff, 'directory');
 		return { finance: (await readCustomerLens(ctx, ctx.staff)).finance };
 	}
 });
 
 /** A profile's Value card: null until the customer's first recompute. Finance fields only for finance. */
-export const customerValue = staffQuery({
+export const customerValue = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'money',
 	args: { customerId: v.id('customers'), today: dateArg },
 	handler: async (ctx, { customerId, today }) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		await openCustomer(ctx, ctx.staff, 'money', customerId);
 		checkDate(today);
 		const row = await valueRow(ctx, customerId);
 		if (!row) return null;
@@ -71,11 +72,12 @@ const viewValidator = v.union(v.literal('inHouse'), v.literal('arriving'), v.lit
  * money. `filters` (Customers redesign PR 3) keep the view's range and order, checking each row
  * (pos/private/customerDirectory).
  */
-export const listCustomerValues = staffQuery({
+export const listCustomerValues = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'openAll',
 	args: { view: viewValidator, today: dateArg, filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		openCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
 		checkDate(args.today);
 		const lens = await readCustomerLens(ctx, ctx.staff);
@@ -96,21 +98,8 @@ export const listCustomerValues = staffQuery({
 			: args.view === 'vip' ? await rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc').paginate(page)
 			: args.view === 'byLastStay' ? await rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc').paginate(page)
 			: await rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc').paginate(page);
-		const customers = await Promise.all(result.page.map(row => ctx.db.get(row.customerId)));
-		// The same tags as the search list's rows (pos/customers listCustomers).
-		const readTag = tagReader(ctx);
-		const tags = await Promise.all(result.page.map(row => lens.tagsView ? rowTags(ctx, row.customerId, readTag) : []));
-		return {
-			...result,
-			page: result.page.flatMap((row, i) => {
-				const customer = customers[i];
-				if (!customer) return [];
-				return [{
-					_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: false, mergedInto: null,
-					value: { ...valueSummary(row, today), vip: finance ? row.vip : null }, tags: tags[i],
-				}];
-			}),
-		};
+		const read = new Map(result.page.map(row => [row.customerId, row]));
+		return { ...result, page: await directoryRows(ctx, [...read.keys()], today, lens, { vip: finance, read: { customer: id => ctx.db.get(id), metrics: async id => read.get(id) ?? null } }) };
 	}
 });
 

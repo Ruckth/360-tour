@@ -8,6 +8,8 @@ import { assertStayFree } from '../private/bookingWrites';
 import { demoCode } from '../../shared/codes';
 import { archivedVillaPolicy, loadBooking, queueBookingEmails } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { onlyToday, requireMoveWithinReach } from '../../pos/model';
+import { customerWhenReopened } from '../private/guestLinks';
 
 /**
  * Reopens a cancelled, expired or refunded stay. Its refund records and payments stay; money still
@@ -27,6 +29,8 @@ export const reopenBooking = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const booking = await loadBooking(ctx, args.bookingId);
+		// Cancelling takes an automatic link off, and opening again puts it back: it is that customer who would open. An online stay always reopens confirmed.
+		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, { status: 'confirmed', customerId: await customerWhenReopened(ctx, booking) });
 		assertBookingRevision(booking, args.expectedRevision);
 		if (booking.status !== 'cancelled') refuse('refused', 'Only cancelled, expired or refunded bookings can be reopened.');
 		assertNoLiveCheckout(booking);

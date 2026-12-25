@@ -5,7 +5,9 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../../_generated/server';
 import { listAssignedBranches, PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
 import { STAFF_INVITATION_TTL_MS, staffCapabilities, type StaffRole } from '../../shared/staffTypes';
+import { closesDesk, customerPermissionsFor, type CustomerPermission } from '../../shared/customerPermissions';
 import { refuse } from '../../shared/refuse';
+import { flags } from '../../lib/env';
 
 export { staffCapabilities, type StaffRole } from '../../shared/staffTypes';
 
@@ -14,7 +16,7 @@ export type StaffCapability = keyof ReturnType<typeof staffCapabilities>;
 type PendingStaffInvitation = {
   branchIds: Id<'branches'>[];
   branches: { id: Id<'branches'>; name: string }[];
-} & ({ role: 'owner'; expiresAt: null } | { role: 'manager' | 'cashier'; expiresAt: number });
+} & ({ role: 'owner'; expiresAt: null } | { role: 'manager' | 'cashier'; expiresAt: number; /** A list without the till. */ visitTeam?: true });
 
 export type StaffAccess = {
   email: string | null; tokenIdentifier: string | null; role: StaffRole;
@@ -22,6 +24,8 @@ export type StaffAccess = {
   branchIds: Id<'branches'>[];
   companyScope: boolean;
   pendingInvitation: PendingStaffInvitation | null;
+  /** The person's customer page list, only when their grant has one. Read it through customerPermissionsFor. */
+  customerAccess?: CustomerPermission[];
 };
 
 export type StaffActor = StaffAccess & { email: string; tokenIdentifier: string; grantId?: Id<'staffGrants'> };
@@ -75,12 +79,26 @@ export async function pendingStaffInvitation(ctx: QueryCtx, grant: Doc<'staffGra
     role: grant.role, expiresAt,
     branchIds: branches.map(branch => branch._id),
     branches: branches.map(({ _id: id, name }) => ({ id, name })),
+    ...(closesDesk(grant.role, grant.customerAccess) ? { visitTeam: true as const } : {}),
   };
 }
 
 async function pendingOwnerInvitationForEmail(ctx: QueryCtx, email: string): Promise<StaffAccess['pendingInvitation']> {
   const invite = await findStaffGrantByEmail(ctx, email);
   return invite?.role === 'owner' ? await pendingStaffInvitation(ctx, invite) : null;
+}
+
+/**
+ * The one place a grant becomes capabilities. A customerAccess list without `money` keeps its
+ * restriction while the visit page is off: that person then opens nothing, never the till.
+ */
+function grantAccess(grant: Doc<'staffGrants'>, role: StaffRole): Pick<StaffAccess, 'capabilities' | 'customerAccess'> {
+  const list = grant.role === 'owner' ? undefined : grant.customerAccess;
+  const { customerVisit, ...desk } = staffCapabilities(role, list);
+  return {
+    capabilities: { ...desk, ...(customerVisit && flags.customerVisit() ? { customerVisit } : {}) },
+    ...(list ? { customerAccess: list } : {}),
+  };
 }
 
 type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number; grantId?: Id<'staffGrants'>; displayName?: string | null };
@@ -106,7 +124,7 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
   if (scope === 'selectedBranch') {
     const role = companyScope || grant.branchIds.length ? grant.role : null;
     return {
-      access: { ...denied.access, role, companyScope, branchIds: grant.branchIds, capabilities: staffCapabilities(role) },
+      access: { ...denied.access, role, companyScope, branchIds: grant.branchIds, ...grantAccess(grant, role) },
       branches: [],
       accessReads: 1,
       grantId: grant._id, displayName: grant.displayName,
@@ -123,7 +141,7 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
   }
   return {
     access: {
-      ...denied.access, role: grant.role, capabilities: staffCapabilities(grant.role), companyScope,
+      ...denied.access, role: grant.role, ...grantAccess(grant, grant.role), companyScope,
       branchIds: branches.map(branch => branch._id), pendingInvitation,
     },
     branches,
@@ -145,16 +163,25 @@ export async function staffAccess(ctx: QueryCtx | MutationCtx | ActionCtx): Prom
 export async function canAccessResortDesk(ctx: QueryCtx & { operationsAccess?: StaffAccess }, capability: 'chats' | 'bookings') {
   const actor = ctx.operationsAccess ?? await staffAccess(ctx);
   if (!actor.capabilities[capability]) return false;
+  return await worksAtResort(ctx, actor);
+}
+
+/** Stays and appointments carry no branch: they belong to the primary branch. Company scope, or membership in it while it is unarchived. */
+export async function worksAtResort(ctx: QueryCtx, actor: Pick<StaffAccess, 'companyScope' | 'branchIds'>) {
   if (actor.companyScope) return true;
   const branch = await readBranchByKey(ctx, PRIMARY_BRANCH.key);
   return !!branch && branch.state !== 'archived' && actor.branchIds.includes(branch._id);
 }
 
-/** Villa registers are accessible to owners and explicitly assigned resort managers. */
+/**
+ * Villa registers are accessible to owners, explicitly assigned resort managers, and people whose own
+ * list has `ids`, at the resort branch and only for the villas chosen for them.
+ */
 export async function canAccessGuestRegistration(ctx: QueryCtx, actor: StaffActor, propertyId: Id<'properties'>) {
-  if (!actor.capabilities.guestRegistration) return false;
+  const listed = actor.customerAccess && customerPermissionsFor(actor.role, actor.customerAccess).includes('ids');
+  if (listed === false || !(listed && flags.customerVisit()) && !actor.capabilities.guestRegistration) return false;
   if (actor.companyScope) return true;
-  if (!actor.grantId || !await canAccessResortDesk({ ...ctx, operationsAccess: actor }, 'bookings')) return false;
+  if (!actor.grantId || !await worksAtResort(ctx, actor)) return false;
   const grant = await ctx.db.get(actor.grantId);
   return grant?.registrationPropertyIds?.includes(propertyId) === true;
 }
@@ -170,6 +197,25 @@ export async function staffActorForToken(ctx: QueryCtx, tokenIdentifier: string)
   const { access, grantId } = await resolveStaffAccess(ctx, { tokenIdentifier, email: grant.email, emailVerified: true });
   if (!access.role || !access.email || !access.tokenIdentifier) return null;
   return { ...access, email: access.email, tokenIdentifier: access.tokenIdentifier, ...(grantId ? { grantId } : {}) };
+}
+
+/**
+ * What a stored grant opens, as if that person asked now: for the owner's "See the page as". Reads only:
+ * never let anyone act as this. Null once the grant is gone or has no branch left.
+ */
+export async function actorOfGrant(ctx: QueryCtx, grantId: Id<'staffGrants'>): Promise<{ actor: StaffActor; name: string | null } | null> {
+  const grant = await ctx.db.get(grantId);
+  if (!grant) return null;
+  const companyScope = grant.role === 'owner';
+  const branches = companyScope ? [] : await listAssignedBranches(ctx, grant.branchIds);
+  if (!companyScope && !branches.length) return null;
+  return {
+    actor: {
+      email: grant.email, tokenIdentifier: grant.tokenIdentifier ?? '', role: grant.role, ...grantAccess(grant, grant.role),
+      companyScope, branchIds: branches.map(branch => branch._id), pendingInvitation: null, grantId,
+    },
+    name: grant.displayName ?? null,
+  };
 }
 
 export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capability: StaffCapability, scope?: 'selectedBranch'): Promise<StaffActor & { accessReads: number }> {

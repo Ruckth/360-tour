@@ -4,7 +4,7 @@ import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { staffCapabilities, type StaffActor } from '../../auth/model';
+import { cashierRulesOf, staffCapabilities, type StaffActor } from '../../auth/model';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { applyAffiliatePayout, snapshotRefers } from '../../marketing/model';
@@ -33,6 +33,7 @@ import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFin
 import { coversBranch } from './creditSpend';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
 import { orderAllows } from './orderStates';
+import { keepOrderRefund } from './paperSnapshots';
 
 type ReadCtx = MutationCtx | QueryCtx;
 type Order = Doc<'orders'>;
@@ -257,7 +258,7 @@ async function prepare(ctx: ReadCtx, order: Order, args: ReturnInput, now: numbe
     const lotAllocations = 'units' in part ? allocationsByPart.get(part) : undefined;
     return lotAllocations ? { ...part, lotAllocations } : part;
   });
-  return { parts, stock, money, review, amount, previouslyReturned, confirmedParts };
+  return { parts, stock, money, review, amount, previouslyReturned, confirmedParts, lines };
 }
 
 async function pendingPayoutSummary(ctx: ReadCtx, order: Order, money: Awaited<ReturnType<typeof planReturnMoney>>) {
@@ -398,6 +399,7 @@ async function startReturn(
   await bumpOrderCommerceRevision(ctx, changedOrders);
   await returnAudit(ctx, row, actor, pending ? 'return_authorized' : 'return_completed', { amount: prepared.amount });
   if (approvalId) await setApproval(ctx, approvalId, pending ? 'authorized' : 'applied', now, actor);
+  if (!pending) await keepReturnPaper(ctx, order, row, parts.rows, now, actor.email);
   return {
     ...await returnView(ctx, row, actor, args.tillId), replayed: false,
     instruction: firstInstruction ? publicReturnClaim(claims[0]) : null,
@@ -407,7 +409,7 @@ async function startReturn(
 
 export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input: ReturnInput & { destinations?: ExternalTender[] }) {
   if (!manager(actor) && (actor.role !== 'cashier' ||
-      (await readOrderProjection(ctx, () => cashierRules(ctx))).refund !== 'cashier')) {
+      cashierRulesOf(await readOrderProjection(ctx, () => cashierRules(ctx)), actor).refund !== 'cashier')) {
     returnError('RETURN_MANAGER_REQUIRED', 'Ask a manager to authorize this return.');
   }
   const args = validateInput(input);
@@ -428,6 +430,14 @@ export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input
   if (prepared.parts.creditTaken.size && !manager(actor)) returnError('RETURN_MANAGER_REQUIRED', 'Ask a manager to refund credit.');
   return await startReturn(ctx, order, args, prepared, actor,
     actor.tokenIdentifier, key, payloadFingerprint, now, input.destinations);
+}
+
+/** One finished return = one paper: every row, and every way the money or voucher value went back. */
+function keepReturnPaper(ctx: MutationCtx, order: Order, row: Pick<OrderReturn, '_id' | 'claims' | 'voucherCredits' | 'reason'>, rows: ReadonlyArray<{ line: Doc<'orderLines'>; amount: number }>, at: number, by: string) {
+  return keepOrderRefund(ctx, order, {
+    of: { returnId: row._id }, rows: rows.map(({ line, amount }) => ({ lineId: line._id, amount })), at, by, reason: row.reason,
+    tenders: [...row.claims.map(({ method, amount }) => ({ method, amount })), ...row.voucherCredits.map(({ paid }) => ({ method: 'voucher', amount: paid }))].filter(({ amount }) => amount > 0),
+  });
 }
 
 function hasReplacementEffects(effects: OrderReturn['effectsApplied'], credits: OrderReturn['voucherCredits']) {
@@ -729,6 +739,7 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
       patch.status = 'completed';
       patch.completedAt = now;
       if (row.approvalId) await setApproval(ctx, row.approvalId, 'applied', now);
+      await keepReturnPaper(ctx, order, reconciled, planned.rows, givenAt, actor.email);
     }
   }
   reserveWrites(ctx, 1);

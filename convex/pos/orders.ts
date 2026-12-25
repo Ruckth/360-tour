@@ -1,5 +1,6 @@
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
+import { seenOnArg } from '../shared/customerToday';
 import { requireBranchAccess } from '../branches/model';
 import { readStockAvailability } from '../commerce/model';
 import { packedPart } from './validators';
@@ -25,6 +26,7 @@ import { type OrderPromotionView } from '../shared/posCoupons';
 import { usesExpandedTargets } from '../shared/guestCouponScope';
 import { MAX_STAY_ROWS } from '../bookings/model';
 import { customerCard } from './private/customerModel';
+import { correctionsWithinReach, payerLine, reachReader } from './private/customerScope';
 import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
 import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
@@ -169,7 +171,7 @@ export const getOrder = staffQuery({
   capability: 'checkout',
 	// Deep links are untrusted strings. Normalize after auth so a bad link is recoverable,
 	// rather than failing argument validation before checkout can render its recovery controls.
-	args: { orderId: v.string(), view: v.optional(v.literal('checkout')) },
+	args: { orderId: v.string(), view: v.optional(v.literal('checkout')), ...seenOnArg },
 	handler: async (ctx, args) => {
 		const actor = ctx.staff;
 		const orderId = ctx.db.normalizeId('orders', args.orderId);
@@ -227,11 +229,20 @@ export const getOrder = staffQuery({
 		const replacementSlips = commerce && order.status === 'paid' && returnedAmountSatang > 0 && await read(() => ctx.db.query('orderReturns')
 			.withIndex('by_orderId_and_hasReplacementSlips', q => q.eq('orderId', order._id).eq('hasReplacementSlips', true)).first()) !== null;
 		const reads = orderReads(ctx);
-		const [sources, tripStay, tripStayAddOnUsedMap] = await Promise.all([
+		// Someone with their own list reads phone and email only of a customer they reach, with `book`; names and totals always.
+		const reach = reachReader(ctx, actor);
+		const payerOpen = await reach.billContact(order.customerId);
+		// A corrected receipt was issued to somebody else, whose profile the order no longer names.
+		const issuedOpen = order.amendedCustomer === undefined ? payerOpen : await reach.billContact(undefined);
+		const [allSources, tripStay, tripStayAddOnUsedMap] = await Promise.all([
 			orderSourceRefs(ctx, order, lines, reads),
 			order.tripBookingId ? tripStayView(ctx, order.tripBookingId, reads) : null,
 			open && order.tripBookingId ? stayAddOnUsedByStay(ctx, order.tripBookingId, { excludeOrderId: order._id, metered: true }) : null,
 		]);
+		const sources = await Promise.all(allSources.map(async source => {
+			const row = source.kind === 'booking' ? await reads.booking(source.id as Id<'bookings'>) : await reads.appointment(source.id as Id<'appointments'>);
+			return !row || await reach.guestContact(row) ? source : { ...source, guestPhone: undefined, guestEmail: undefined };
+		}));
 		const tripStayAddOnUsed = tripStayAddOnUsedMap
 			? [...tripStayAddOnUsedMap.entries()].map(([stayAddOnId, qty]) => ({ stayAddOnId, qty }))
 			: [];
@@ -316,12 +327,18 @@ export const getOrder = staffQuery({
 			terms: promotionVersion.terms ?? null,
 			...(usesExpandedTargets(promotionVersion) ? { expandedScope: true } : {}),
 		} : null;
+		const paymentRecord = maskedPaymentRecord(orderPaymentRecord(order, payments), credit);
 		return {
-			order: { ...order, title: orderTitle(order.orderNumber), state: orderState(order) },
+			order: {
+				...order,
+				...(order.customerSnapshot ? { customerSnapshot: payerLine(order.customerSnapshot, issuedOpen) } : {}),
+				...(order.amendedCustomer ? { amendedCustomer: payerLine(order.amendedCustomer, payerOpen) } : {}),
+				title: orderTitle(order.orderNumber), state: orderState(order),
+			},
 			/** The linked profile as it is now. */
-			customer: customer ? customerCard(customer) : order.customerId ? { _id: order.customerId, name: 'Deleted customer', phone: undefined, email: undefined } : null,
+			customer: customer ? payerLine(customerCard(customer), payerOpen) : order.customerId ? { _id: order.customerId, name: 'Deleted customer', phone: undefined, email: undefined } : null,
 			/** Who the receipt names: frozen at payment, never the live profile. */
-			receiptCustomer: order.customerSnapshot ?? null,
+			receiptCustomer: payerLine(order.customerSnapshot ?? null, issuedOpen),
 			/** The order's booking as shown in its header: its own, else the first it charges (see orderSourceRefs). */
 			source: sources[0] ?? null,
 			/** Every booking the order is for, its own first. */
@@ -367,14 +384,14 @@ export const getOrder = staffQuery({
 			 * `correctionRevision` is what a correction must send back.
 			 */
 			paymentRecord: {
-				...maskedPaymentRecord(orderPaymentRecord(order, payments), credit),
+				...paymentRecord, customer: payerLine(paymentRecord.customer, order.amendedCustomer === undefined ? issuedOpen : payerOpen),
 				tendersAmended: order.amendedTenders !== undefined,
 				customerAmended: order.amendedCustomer !== undefined,
 				correctionRevision: order.correctionRevision ?? 0,
 				voidUnreceived: order.voidUnreceived ?? false
 			},
 			/** Audited corrections, newest first (prepaid credit restorations by amount only). */
-			corrections: await maskedCorrections(ctx, corrections),
+			corrections: await maskedCorrections(ctx, await correctionsWithinReach(reach, corrections)),
 			/**
 			 * Paid rows applied to an appointment or stay after payment (pos.linkPaidLine), newest first,
 			 * with links since undone. The receipt and its rows never change; scheduling is tracked here.

@@ -5,6 +5,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
+import { closesDesk } from "convex/shared/customerPermissions";
 import type { CashierRules } from "convex/shared/staffTypes";
 import { Check, Info, RotateCw, UserPlus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -21,12 +22,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { errorText } from "@/shared/format/errors";
+import { errorText, refusalData } from "@/shared/format/errors";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import Link from "@/platform/link";
 import { useConfirm } from "./ConfirmDialog";
 import { personLabel } from "./person-label";
-import { MARKETING_ROLE_LABELS, ROLE_LABELS, useStaffAccess } from "./staff-access";
+import { MARKETING_ROLE_LABELS, ROLE_LABELS, useStaffAccess, VISIT_TEAM_LABEL } from "./staff-access";
+import { PERMISSIONS_PATH } from "./customer-visit/access/permissions-path";
 import { StatusBadge } from "./StatusBadge";
 import { TONES } from "./status-tones";
 import { NumberField } from "./marketing/MarketingBits";
@@ -57,6 +60,11 @@ const DESK_OPTIONS: { value: StaffRole; label: string }[] = [
   { value: "manager", label: ROLE_LABELS.manager },
   { value: "cashier", label: ROLE_LABELS.cashier },
 ];
+const VISIT_TEAM_OPTIONS = DESK_OPTIONS.map((option) => option.value === "cashier" ? { ...option, label: VISIT_TEAM_LABEL } : option);
+
+/** Someone with their own list and no Checkout; stored as a cashier, never shown as one. */
+const onVisitTeam = (person: Person) => person.staffGrant !== null && closesDesk(person.staffGrant.role, person.customerAccess);
+const deskLabel = (person: Person) => onVisitTeam(person) ? VISIT_TEAM_LABEL : person.staffGrant ? ROLE_LABELS[person.staffGrant.role] : "";
 const MARKETING_OPTIONS = (Object.keys(MARKETING_ROLE_LABELS) as MarketingRole[]).map((value) => ({ value, label: MARKETING_ROLE_LABELS[value] }));
 
 function RoleSelect<T extends string>({ id, label, value, disabled, onChange, options, empty }: { id: string; label?: string; value: T | ""; disabled: boolean; onChange: (value: T | "") => void; options: { value: T; label: string }[]; empty: string }) {
@@ -145,7 +153,7 @@ export function TeamSettings({ onDirtyChange, confirmDiscard, filterMarketing }:
         onDirtyChange={setInviteDirty}
         confirmDiscard={confirmDiscard ?? localGuard.confirmDiscard}
       />
-      <CashierRulesPanel onDirtyChange={setRulesDirty} hasCashiers={people === undefined ? undefined : people.some((person) => person.role === "cashier")} />
+      <CashierRulesPanel onDirtyChange={setRulesDirty} hasCashiers={people === undefined ? undefined : people.some((person) => person.role === "cashier" && !onVisitTeam(person))} />
       {/* Below the rules, so the discount limit starts on screen on phones and iPads. */}
       <OwnersRecoveryPanel owners={people === undefined ? undefined : owners} />
     </div>
@@ -231,7 +239,23 @@ function PeoplePanel({
   onDirtyChange: (dirty: boolean) => void;
   confirmDiscard: () => Promise<boolean>;
 }) {
-  const setStaffGrant = useMutation(api.auth.staffAccess.setGrant);
+  const saveStaffGrant = useMutation(api.auth.staffAccess.setGrant);
+  /** Someone from the Visit team only gets Checkout when the owner says so: the server refuses until then. */
+  async function setStaffGrant(args: Parameters<typeof saveStaffGrant>[0]) {
+    try {
+      return await saveStaffGrant(args);
+    } catch (err) {
+      if (refusalData(err)?.code !== "TILL_CHOICE") throw err;
+      const name = personLabel(args.email);
+      const give = await confirm({
+        title: `Give ${name} Checkout?`,
+        description: `${name} is Visit team, without Checkout. As ${args.role ? ROLE_LABELS[args.role] : "desk staff"} they take payments and see bills. To keep them without Checkout, use Customer settings › Permissions.`,
+        confirmLabel: "Give Checkout", cancelLabel: "Keep without Checkout",
+      });
+      if (!give) throw new Error(`Nothing changed. ${name} has no Checkout.`, { cause: err });
+      return saveStaffGrant({ ...args, confirmTill: true });
+    }
+  }
   const resortBranch = useStaffAccess().branches.find(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived");
   const villas = useQuery(api.catalog.properties.adminList, resortBranch ? {} : "skip");
   const updateInvitation = useMutation(api.auth.staffAccess.updateInvitation);
@@ -319,7 +343,9 @@ function PeoplePanel({
     const current = person.staffGrant?.role;
     const lost = current && current !== role ? deskRoleReduction(current, role) : [];
     if (lost.length > 0 && current) {
-      const description = `${name} changes from ${ROLE_LABELS[current]} to ${ROLE_LABELS[role]} and loses ${lost.join(", ")} now, on every device. Checkout stays.`;
+      // Their own list comes with them; without the money switch it closes Checkout for a cashier.
+      const tillGoes = closesDesk(role, person.customerAccess);
+      const description = `${name} changes from ${ROLE_LABELS[current]} to ${tillGoes ? VISIT_TEAM_LABEL : ROLE_LABELS[role]} and loses ${lost.join(", ")} now, on every device. ${tillGoes ? "Checkout goes too: seeing money is off on their list." : "Checkout stays."}`;
       if (!(await confirm({ title: `Make ${name} a ${ROLE_LABELS[role]}?`, description, confirmLabel: `Change to ${ROLE_LABELS[role]}`, cancelLabel: `Keep ${ROLE_LABELS[current]}`, destructive: true }))) return false;
     }
     const baseDone = person.staffGrant ? `${name} is now ${ROLE_LABELS[role]}.` : `Invited ${name} to the desk as ${ROLE_LABELS[role]}.`;
@@ -339,7 +365,7 @@ function PeoplePanel({
     const removed = liveBranchIds(person.branchIds, branchById).filter((id) => !unique.includes(id));
     if (removed.length > 0) {
       const lostPlaces = branchNamesFor(removed);
-      const description = `${name} loses ${ROLE_LABELS[role]} access at ${lostPlaces} now, on every device. Other branches stay.`;
+      const description = `${name} loses ${deskLabel(person)} access at ${lostPlaces} now, on every device. Other branches stay.`;
       if (!(await confirm({ title: `Remove ${name} from ${lostPlaces}?`, description, confirmLabel: "Remove branch", cancelLabel: "Keep branch", destructive: true }))) return false;
     }
     const places = branchNamesFor(unique);
@@ -539,6 +565,7 @@ function InviteForm({
   onCancel: () => void;
 }) {
   const id = useId();
+  const visitPage = useStaffAccess().customerSwitches?.visit === true;
   const [email, setEmail] = useState("");
   const [desk, setDesk] = useState<StaffRole | "">("cashier");
   const [marketing, setMarketing] = useState<MarketingRole | "">("");
@@ -607,6 +634,11 @@ function InviteForm({
           />
         </div>
       ) : null}
+      {visitPage ? (
+        <p className="min-w-0 break-words text-xs text-muted-foreground sm:col-span-3">
+          For a doctor, nurse or therapist without Checkout, invite them in <Link href={PERMISSIONS_PATH} className="font-medium text-foreground underline underline-offset-2">Customer settings › Permissions</Link>.
+        </p>
+      ) : null}
       <p className="min-w-0 break-words text-xs text-muted-foreground sm:col-span-3">
         They sign in with this email to activate it. The invite expires in 14 days; editing its role or branches doesn’t change that.
       </p>
@@ -628,7 +660,7 @@ function inviteState(grant: Grant | null, prefix = "") {
 
 /** "Cashier · Marketing Viewer": a person's roles as one line of text. */
 function rolesText(person: Person) {
-  const desk = person.staffGrant ? ROLE_LABELS[person.staffGrant.role] : null;
+  const desk = deskLabel(person) || null;
   const marketing = person.marketingGrant ? `Marketing ${MARKETING_ROLE_LABELS[person.marketingGrant.role]}` : null;
   return [desk, marketing].filter(Boolean).join(" · ") || "No access";
 }
@@ -791,7 +823,7 @@ function PersonRow({
                 if (!grant) setNewDesk(value ? { role: value, branchIds: newDesk?.branchIds ?? [...defaultBranchIds] } : null);
                 else void changeRole(() => onDesk(value || null));
               }}
-              options={DESK_OPTIONS}
+              options={onVisitTeam(person) ? VISIT_TEAM_OPTIONS : DESK_OPTIONS}
               empty="None"
             />
           </div> : null}

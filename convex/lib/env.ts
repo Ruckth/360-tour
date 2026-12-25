@@ -54,5 +54,13 @@ export const flags = {
   guestInvites: () => process.env.GUEST_INVITES_ENABLED === 'true',
   /** Withholding tax on partner statements and 50 ทวิ certificates. Off = no tax lines. */
   affiliateWithholding: () => process.env.AFFILIATE_WITHHOLDING_ENABLED === 'true',
+  /** Customer visit page (convex/visits). Off = today's customer pages, and every new endpoint refuses. */
+  customerVisit: () => process.env.CUSTOMER_VISIT_ENABLED === 'true',
+  /** Saving health results and answers; needs the visit page on too (auth/model requireCustomerFeature). */
+  healthRecords: () => process.env.HEALTH_RECORDS_ENABLED === 'true',
+  /** Tax invoices, invoices and credit notes; needs the visit page on too. Off = receipts say they are not a tax invoice. */
+  taxDocuments: () => process.env.TAX_DOCUMENTS_ENABLED === 'true',
+  /** Erasing a customer for good (visits/erasure). Off = not offered and not started; one already begun can still be read and finished. */
+  customerErase: () => process.env.CUSTOMER_ERASE_ENABLED === 'true',
   staffPay: () => process.env.STAFF_PAY_ENABLED === 'true',
 };

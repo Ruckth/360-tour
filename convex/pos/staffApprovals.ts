@@ -14,6 +14,7 @@ import {
 } from './private/staffApprovalState';
 import { APPROVAL_TTL_MS, approvalPayload } from '../shared/staffTypes';
 import { executeStaffApproval, previewStaffApproval } from './private/approvalModel';
+import { requireNewPayerReach } from './private/paymentCorrections';
 import { assertReceiptCorrectionSupported, openOrderReturn, readOrderProjection } from './private/orderLifecycle';
 import { orderTitle } from '../shared/orderMath';
 import { resortTodayIso } from '../shared/time';
@@ -67,7 +68,8 @@ export const create = staffMutation({
     if (status === 'pending') throw new ConvexError({ code: 'PENDING_APPROVAL', message: 'Resolve the existing request first.', requestId: request._id });
     await resolve(ctx, request, status, actor.email);
   }
-  const preview = await previewStaffApproval(ctx, order, args.payload);
+  if (args.payload.kind === 'paymentFix' && args.payload.action === 'amendOrderPayment') await requireNewPayerReach(ctx, actor, order, args.payload.customer);
+  const preview = await previewStaffApproval(ctx, order, args.payload, actor);
   const rules = await cashierRules(ctx);
   const requester = await requesterFingerprint(ctx, actor.tokenIdentifier);
   const createdAt = Date.now();
@@ -107,7 +109,7 @@ export const approve = staffMutation({
   if (request.payload.kind === 'customPrice' || request.payload.kind === 'discount') {
     const order = await ctx.db.get(request.orderId);
     if (order?.customerId) {
-      const preview = await previewStaffApproval(ctx, order, request.payload);
+      const preview = await previewStaffApproval(ctx, order, request.payload, actor);
       if (preview.totalAfter !== request.totalAfter) {
         await resolve(ctx, request, 'stale', actor.email);
         return { status: 'stale' as const, replayed: false };

@@ -116,7 +116,7 @@ describe("request boundary (real Start pipeline)", () => {
     for (const path of [
       "/booking/pay?token=s3cret", "/ZH-cn/Booking/Pay/?token=s3cret", "/booking/pay//?token=s3cret", // the pay route
       "/th/trip/s3cret", "/TRIP/s3cret/", // My trip (W2a-1)
-      "/th/receipt/s3cret", "/booking%2Fpay?token=s3cret", // no route: the not-found page
+      "/th/receipt/s3cret", "/results/s3cret", "/booking%2Fpay?token=s3cret", // no route: the not-found page
     ]) {
       const { response, privacy } = await serve(path);
       expect(response.status, path).not.toBe(500);
@@ -173,6 +173,8 @@ describe("secret route policy", () => {
       ["/pay/abc123", "/pay/$token"],
       ["/ru/trip/abc123", "/trip/$token"],
       ["/receipt/abc123", "/receipt/$token"],
+      ["/results/abc123", "/results/$token"],
+      ["/th/Results/abc123/", "/results/$token"],
       ["/gift/abc123", "/gift/$token"],
       ["/villa/abc123", "/villa/$token"],
       ["/menu/abc123", "/menu/$token"],
@@ -241,10 +243,10 @@ function robotsAllows(path: string) {
 
 describe("search engines", () => {
   it("blocks exactly the secret-link pages, never a public lookalike", () => {
-    for (const path of ["/trip/abc", "/th/trip/abc", "/zh-CN/menu/abc", "/pay/abc", "/receipt/abc", "/ko/gift/abc", "/villa/abc", "/booking/pay", "/ru/booking/success", "/partners/join/abc"]) {
+    for (const path of ["/trip/abc", "/th/trip/abc", "/zh-CN/menu/abc", "/pay/abc", "/receipt/abc", "/results/abc", "/th/results/abc", "/ko/gift/abc", "/villa/abc", "/booking/pay", "/ru/booking/success", "/partners/join/abc"]) {
       expect(robotsAllows(path), path).toBe(false);
     }
-    for (const path of ["/", "/rooms/pay", "/rooms/pay/", "/th/rooms/trip/", "/trip", "/gifts", "/th/gifts/abc", "/menu", "/booking", "/payment/abc", "/partners", "/partners/settings"]) {
+    for (const path of ["/", "/rooms/pay", "/rooms/pay/", "/th/rooms/trip/", "/trip", "/results", "/gifts", "/th/gifts/abc", "/menu", "/booking", "/payment/abc", "/partners", "/partners/settings"]) {
       expect(robotsAllows(path), path).toBe(true);
     }
   });

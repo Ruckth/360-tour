@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
 import { TAG_CAP_CUSTOMER, TAGS_PER_CUSTOMER } from '../../shared/customerTags';
 import { refuse } from '../../shared/refuse';
+import { assertNotErased } from './customerAccess';
 
 /**
  * Customer tags: reading a customer's tags, writing links with the tag's customer count, and the
@@ -21,7 +22,7 @@ export const TAG_HISTORY = 'customerTag';
  * A customer's links, at most one more than the cap (the cap holds, so a full read is ≤ 20 rows; the
  * extra row only shows if something ever broke it). Oldest first by when each tag was added.
  */
-async function customerTagLinks(ctx: ReadCtx, customerId: Id<'customers'>) {
+export async function customerTagLinks(ctx: ReadCtx, customerId: Id<'customers'>) {
 	const links = await ctx.db.query('customerTagLinks').withIndex('by_customerId_and_tagId', q => q.eq('customerId', customerId)).take(TAGS_PER_CUSTOMER + 1);
 	return links.sort((a, b) => a.addedAt - b.addedAt || a._creationTime - b._creationTime);
 }
@@ -59,6 +60,7 @@ export async function taggableCustomer(ctx: MutationCtx, customerId: Id<'custome
 	const customer = await ctx.db.get(customerId);
 	if (!customer) refuse('not_found', 'Customer not found');
 	if (customer.mergedInto) refuse('customer_merged', 'This profile was merged. Open the kept customer to change its tags.');
+	assertNotErased(customer);
 	if (customer.archivedAt) refuse('customer_archived', 'Restore this customer before changing its tags.');
 	return customer;
 }

@@ -6,7 +6,7 @@ import { isCredit } from '../../shared/commerce';
 import { isCalendarDate } from '../../shared/dates';
 import { formatReceiptNumber, orderTitle, roundMoney } from '../../shared/orderMath';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
-import { nameReader, ownedBenefits, voucherLabel, type Owner } from './customerLedger';
+import { keepBranches, nameReader, ownedBenefits, voucherLabel, type Owner } from './customerLedger';
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { openOrderReturn, readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
@@ -69,8 +69,12 @@ export type TransactionKind = (typeof TRANSACTION_KINDS)[number];
  * read, so the cursor, the read budget and the partial flag work as for the whole timeline.
  * `money`: when given, each stay, bill, receipt and visit row on the page also gets its money from it.
  * `tags`: whether the viewer's lens shows tags (tagsView); without it, tag rows name no tag.
+ * `chats: false` leaves chats out; `scope` leaves out bills, receipts, packages, vouchers and credit
+ * of branches the viewer's own list doesn't reach.
  */
-export type TimelineView<M = unknown> = { only?: 'transactions' | 'activity'; kind?: TransactionKind | null; money?: TimelineMoney<M>; tags?: boolean };
+export type TimelineView<M = unknown> = { only?: 'transactions' | 'activity'; kind?: TransactionKind | null; money?: TimelineMoney<M>; tags?: boolean; chats?: boolean; scope?: BranchScope };
+/** The branches whose sales and balances a viewer with their own list sees. */
+export type BranchScope = { order: (order: Doc<'orders'>) => boolean; branch: (id: Id<'branches'>) => boolean };
 
 /** Reads one row's money while the page is built, within the same read budget (customerTransactions). */
 export type TimelineMoney<M> = {
@@ -215,7 +219,8 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 		if (read) money.set(built.key, await read());
 		return built;
 	};
-	const reads = (group: SourceGroup) => viewReads(view, group);
+	const reads = (group: SourceGroup) => viewReads(view, group) && !(group === 'chat' && view.chats === false);
+	const inScope = (order: Doc<'orders'>) => view.scope?.order(order) ?? true;
 	const read = budgetedReads(ctx, () => { partial = true; });
 	const found: Found[] = [];
 	const names = nameReader(ctx, read);
@@ -290,13 +295,13 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 			if (!bound) return open;
 			const at = bound.value as number;
 			return bound.op === 'eq' ? open.gte('_creationTime', at).lt('_creationTime', bound.ct) : bound.op === 'lt' ? open.lt('_creationTime', at) : open.lte('_creationTime', at);
-		}).order('desc').take(TIMELINE_PAGE + 1), order => order._creationTime, order => withMoney(async () => ({
+		}).order('desc').take(TIMELINE_PAGE + 1), order => order._creationTime, order => !inScope(order) ? null : withMoney(async () => ({
 			kind: 'bill' as const, key: order._id, at: order._creationTime, from, orderId: order._id, title: orderTitle(order.orderNumber), currency: order.currency,
 		}), pricing && (() => pricing.bill(order))));
 
 		if (reads('receipt')) await source(`c-receipt:${owner._id}`, bound => ctx.db.query('orders').withIndex('by_customerId_and_paidAt', q =>
 			within(q.eq('customerId', owner._id), 'paidAt', bound, 0)).order('desc').take(TIMELINE_PAGE + 1), order => order.paidAt ?? 0,
-		order => order.status !== 'paid' && order.status !== 'void' ? null : withMoney(async () => ({
+		order => (order.status !== 'paid' && order.status !== 'void') || !inScope(order) ? null : withMoney(async () => ({
 			kind: 'receipt' as const, key: order._id, at: order.paidAt ?? 0, from, orderId: order._id, title: receiptTitle(order), total: order.total, currency: order.currency,
 			refunded: order.status === 'void' ? 0 : await receiptRefunded(ctx, order, () => { partial = true; }, pricing?.classify), voided: order.status === 'void', noMoneyReceived: order.voidUnreceived === true,
 		}), pricing && (() => pricing.receipt(order))));
@@ -341,6 +346,7 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 		if (!reads('benefit')) return;
 		const owned = await ownedBenefits(ctx, [owner], discovery, Number.MAX_SAFE_INTEGER);
 		if (owned.historyCut || owned.liveCut) partial = true;
+		if (view.scope) keepBranches(owned, view.scope.branch);
 		for (const { grant } of owned.grants) {
 			await source(`f-package:${instrumentKey(grant)}`, bound => ctx.db.query('sessionUses').withIndex('by_grantId_and_createdAt', q =>
 				within(q.eq('grantId', grant._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), use => use.createdAt, use => async () => ({

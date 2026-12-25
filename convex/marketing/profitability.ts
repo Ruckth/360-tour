@@ -6,6 +6,7 @@ import { ReadBudgetExceeded, readBudget, readRangeWithinBudget } from '../lib/re
 import { profitReportResult } from './profitValidators';
 import { latestMonth, readServiceFinanceFacts } from './private/serviceFinanceFacts';
 import { readView, requireView, retireView } from './private/profitViews';
+import { erasingProfiles, withoutErasing } from '../pos/model';
 import { recordAppointmentChange } from '../services/model';
 import { isIsoDate } from '../shared/dates';
 import { phoneLookupDigits } from '../shared/phone';
@@ -492,7 +493,7 @@ export const findCustomers = marketingQuery({
       .query('customers')
       .withSearchIndex('search_name', (q) => q.search('name', query).eq('archivedAt', undefined))
       .take(15);
-    return matches
+    return (await withoutErasing(ctx, matches, (c) => c._id))
       .filter((c) => !c.mergedInto)
       .map((c) => ({
         id: c._id,
@@ -551,9 +552,10 @@ export const suggestCustomers = marketingQuery({
         : [],
     ]);
     const found = new Map<Id<'customers'>, { id: Id<'customers'>; name: string; phoneEnding: string; match: CustomerMatch }>();
+    const erasing = await erasingProfiles(ctx, [current, ...byPhone, ...byEmail, ...byName].map((row) => row?._id));
     const add = (rows: typeof byPhone, match: (name: string) => CustomerMatch) => {
       for (const c of rows) {
-        if (c.mergedInto || c.archivedAt !== undefined) continue;
+        if (c.mergedInto || c.archivedAt !== undefined || erasing.has(c._id)) continue;
         const next = match(c.name);
         const seen = found.get(c._id);
         if (!seen || matchRank[next] < matchRank[seen.match])
@@ -561,7 +563,7 @@ export const suggestCustomers = marketingQuery({
       }
     };
     // The customer already assigned is listed even if it no longer matches, so it can be kept.
-    if (current) found.set(current._id, { id: current._id, name: current.name, phoneEnding: current.phoneDigits?.slice(-4) ?? '', match: 'current' });
+    if (current && !erasing.has(current._id)) found.set(current._id, { id: current._id, name: current.name, phoneEnding: current.phoneDigits?.slice(-4) ?? '', match: 'current' });
     add(byPhone, () => 'phone');
     add(byEmail, () => 'email');
     add(byName, (name) => (sameName(name, guestName) ? 'name' : 'similar'));

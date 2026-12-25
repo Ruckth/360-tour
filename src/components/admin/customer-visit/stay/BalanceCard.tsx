@@ -1,0 +1,69 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { useState } from "react";
+import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { useStayCheckout } from "@/components/admin/stay-spa";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { formatMoney } from "@/shared/format";
+import { errorText } from "@/shared/format/errors";
+import { saveReturn } from "../money/pieces/return-link";
+import type { VisitCardComponent } from "../types";
+
+const HEADLINE = {
+  due: "Balance due", deposit: "Deposit due", deposit_paid: "Deposit received · final price pending",
+  credit: "Credit", paid: "Paid in full", cancelled: "Cancelled stay", failed: "Payment failed",
+} as const;
+
+const LOCKED = { transfer: "A bank transfer from the guest is waiting to be checked.", online: "An online payment is in progress." } as const;
+
+/** The stay's balance, the booking page's own figure, and the way to Checkout. Back returns here. */
+const BalanceCard: VisitCardComponent = ({ visit, permissions, customerId }) =>
+  visit.bookingId && permissions.includes("money") ? <Balance visitKey={visit.key} customerId={customerId} /> : null;
+
+function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"customers"> | null }) {
+  const balance = useQuery(api.visits.stay.balance, { visit: visitKey });
+  const openCheckout = useStayCheckout();
+  const [opening, setOpening] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  if (!balance) return <SkeletonRows label="Loading balance" rows={2} />;
+  const money = (value: number) => formatMoney(value, balance.currency);
+
+  async function collect() {
+    if (opening || !balance) return;
+    setOpening(true);
+    setProblems([]);
+    try {
+      // The sale is theirs and Checkout then leads back to them, as from the Money tab.
+      setProblems(await openCheckout(balance.bookingId, (orderId) => { if (customerId) saveReturn(customerId, orderId, visitKey); }, customerId ?? undefined));
+    } catch (error) {
+      setProblems([errorText(error, "Couldn’t open checkout for this stay.")]);
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  return (
+    <section aria-label="Balance" className="grid min-w-0 gap-2 rounded-xl border border-border p-4">
+      <h2 className="text-base font-semibold">Balance</h2>
+      <div>
+        <p className="text-xs text-muted-foreground">{HEADLINE[balance.state]}</p>
+        <p className="text-3xl font-semibold tabular-nums [overflow-wrap:anywhere]">{money(balance.amount)}</p>
+        {balance.state === "due" ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.paid)} of {money(balance.total)} paid for the stay.</p> : null}
+        {balance.spa > 0 && balance.state === "due" ? <p className="text-sm text-muted-foreground tabular-nums">Stay {money(balance.stayOwed)} · Spa {money(balance.spa)}</p> : null}
+      </div>
+      {balance.collect !== null ? (
+        <Button className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>
+          {opening ? <Spinner className="text-current" /> : null}
+          Collect {money(balance.collect)}
+        </Button>
+      ) : null}
+      {balance.state === "failed" ? <p className="text-sm text-muted-foreground">Nothing can be collected until the booking is reopened.</p> : null}
+      {balance.locked ? <p className="text-sm text-muted-foreground">{LOCKED[balance.locked]}</p> : null}
+      {problems.map((problem) => <p key={problem} role="alert" className="text-sm text-destructive">{problem}</p>)}
+    </section>
+  );
+}
+
+export default BalanceCard;

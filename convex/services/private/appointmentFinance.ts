@@ -7,7 +7,7 @@ import { includedServiceVat } from '../../shared/serviceVat';
 import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
-import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, markOrderValueStale, openOrderCharging } from '../../pos/model';
+import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, keepEntryCorrection, keepVisitPayment, keepVisitRefund, markOrderValueStale, openOrderCharging } from '../../pos/model';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { syncAffiliateCredit } from '../../marketing/model';
@@ -115,7 +115,7 @@ export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
   };
 }
 
-async function write(ctx: MutationCtx, a: Appointment, patch: AppointmentPatch, actor: string, reason: string | undefined, effectiveAt: number, details?: Array<{ field: string; from: string | number | null; to: string | number | null }>) {
+async function write(ctx: MutationCtx, a: Appointment, patch: Omit<AppointmentPatch, 'status'>, actor: string, reason: string | undefined, effectiveAt: number, details?: Array<{ field: string; from: string | number | null; to: string | number | null }>) {
   await recordAppointmentChange(ctx, a, { ...patch, financialRevision: (a.financialRevision ?? 0) + 1 }, { actor, kind: 'payment', reason, effectiveAt, details });
 }
 
@@ -179,6 +179,7 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
     effectiveAt,
     [{ field: 'paymentId', from: null, to: paymentId }, { field: 'method', from: null, to: input.method ?? 'unrecorded' }],
   );
+  await keepVisitPayment(ctx, a._id, paymentId);
   return { paymentId, replayed: false };
 }
 
@@ -246,6 +247,7 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
     // A refund from a receipt comes off its payer's value.
     await markOrderValueStale(ctx, await ctx.db.get(orderId));
   }
+  await keepVisitRefund(ctx, refundId);
   return { refundId, replayed: false };
 }
 
@@ -299,5 +301,6 @@ export async function correctAppointmentPayment(ctx: MutationCtx, a: Appointment
     await write(ctx, a, { ...(payment.kind === 'deposit' ? { depositPaidAt: effectiveAt } : { paidAt: effectiveAt }) }, actor, reason, effectiveAt, [{ field: 'method', from: payment.method, to: input.method ?? payment.method }, { field: 'paymentId', from: null, to: payment._id }]);
   }
   await ctx.db.insert('appointmentPaymentCorrections', { appointmentId: a._id, paymentId: input.paymentId, idempotencyKey: key, requestFingerprint, actor, recordedAt: Date.now(), reason });
+  await keepEntryCorrection(ctx, payment, actor, reason);
   return { replayed: false };
 }

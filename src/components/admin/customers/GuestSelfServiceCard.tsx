@@ -13,10 +13,11 @@ import { cn } from "@/lib/utils";
  * and their personal-data requests. A deletion request is worked as a follow-up in To chase; its
  * state here follows that task. Staff notes are never part of this card or of the guest's view.
  */
-export function GuestSelfServiceCard({ customerId, className, id }: { customerId: Id<"customers">; className?: string; id?: string }) {
+/** `requests`: also the guest's personal-data requests, for those who work the To chase queue. */
+export function GuestSelfServiceCard({ customerId, className, id, requests: asks = true }: { customerId: Id<"customers">; className?: string; id?: string; requests?: boolean }) {
   const headingId = useId();
   const read = useQuery(api.pos.guestProfileOptions.forCustomer, { customerId });
-  const requests = useQuery(api.pos.guestPrivacy.requestsForCustomer, { customerId });
+  const requests = useQuery(api.pos.guestPrivacy.requestsForCustomer, asks ? { customerId } : "skip");
   const open = requests?.find((request) => request.status === "received");
   return (
     <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)} data-testid="guest-self-service-card">
@@ -27,7 +28,7 @@ export function GuestSelfServiceCard({ customerId, className, id }: { customerId
       ) : (
         <div className="grid gap-1">
           <dl className="grid divide-y divide-border text-sm">
-            <Row label="Dietary" value={read.preferences.dietary} />
+            {read.hidden?.includes("dietary") ? null : <Row label="Dietary" value={read.preferences.dietary} />}
             <Row label="Pillow" value={read.preferences.pillow ? PILLOW_LABELS[read.preferences.pillow] : null} />
             <Row label="Occasion" value={read.preferences.occasion} />
             <Row label="Message language" value={read.preferences.messageLanguage ? MESSAGE_LANGUAGE_NAMES[read.preferences.messageLanguage] : null} />
@@ -35,7 +36,7 @@ export function GuestSelfServiceCard({ customerId, className, id }: { customerId
           {read.preferences.updatedAt !== null ? <p className="text-xs text-muted-foreground">Updated {staffDateTime(read.preferences.updatedAt)}{read.byGuest ? " · by the guest" : ""}</p> : null}
         </div>
       )}
-      <div className="grid gap-2 border-t border-border pt-3">
+      {asks ? <div className="grid gap-2 border-t border-border pt-3">
         <h4 className="text-sm font-semibold">Personal data requests</h4>
         {requests === undefined ? <SkeletonRows label="Loading data requests" rows={1} /> : requests.length === 0 ? (
           <p className="text-sm text-muted-foreground">No requests.</p>
@@ -55,7 +56,7 @@ export function GuestSelfServiceCard({ customerId, className, id }: { customerId
           </ul>
         )}
         {open ? <p className="text-xs text-muted-foreground">Work it in To chase: mark the follow-up done once you have replied. The guest then sees it as handled. Records the law requires, such as tax receipts, are kept.</p> : null}
-      </div>
+      </div> : null}
     </section>
   );
 }

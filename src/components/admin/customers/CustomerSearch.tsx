@@ -186,7 +186,7 @@ function OptionBody({ option }: { option: Option }) {
     </>);
     case "tag": return (<>
       <TagChip name={option.hit.name} color={option.hit.color} />
-      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{option.hit.customers === 1 ? "1 customer" : `${option.hit.customers.toLocaleString("en")} customers`}</span>
+      {option.hit.customers === undefined ? null : <span className="ml-auto shrink-0 text-xs text-muted-foreground">{option.hit.customers === 1 ? "1 customer" : `${option.hit.customers.toLocaleString("en")} customers`}</span>}
     </>);
     case "record": {
       const Icon = option.hit.kind === "booking" ? BedDouble : ReceiptText;

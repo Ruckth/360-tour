@@ -78,10 +78,10 @@ export function balanceText(total: number, booking: Parameters<typeof bookingBal
  * Confirm-dialog copy for cancelling an unpaid booking from the calendar. Paid bookings are
  * cancelled from the booking sheet, which asks whether to keep the payment or record a refund.
  */
-export function cancelConfirmOptions(booking: { guestEmail?: string; notifyByDefault: boolean }): ConfirmOptions {
-  const email = booking.guestEmail
+export function cancelConfirmOptions(booking: { guestEmail?: string; notifyByDefault: boolean; contactHidden?: true }): ConfirmOptions {
+  const email = booking.guestEmail || booking.contactHidden
     ? booking.notifyByDefault
-      ? " The guest is emailed about the cancellation."
+      ? booking.contactHidden ? " The guest is emailed about the cancellation if an email is on file." : " The guest is emailed about the cancellation."
       : " The guest is not emailed (past stay)."
     : "";
   return {

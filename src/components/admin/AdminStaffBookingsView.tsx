@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
@@ -221,7 +222,7 @@ function StaffCalendar() {
     }
   }, [linkKey, targetDay]);
 
-  const data = useKeptQuery(api.services.admin.listSchedule, openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS });
+  const data = useKeptQuery(api.services.admin.listSchedule, useForReach(openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS }));
 
   const staffById = useMemo(() => new Map((data?.staff ?? []).map((s) => [s._id as string, s])), [data?.staff]);
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);

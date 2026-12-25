@@ -5,9 +5,11 @@ import type { StockPerson } from "../support/stock-people";
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 const errors: string[] = [];
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
   errors.length = 0;
   page.on("pageerror", (error) => errors.push(error.message));
+  // The browser lists only the first 250 files unless told otherwise, and these pages load more.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
 });
 test.afterEach(() => { expect(errors).toEqual([]); });
 

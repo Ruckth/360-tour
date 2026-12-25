@@ -63,7 +63,7 @@ async function assertPartnerReferences(ctx: MutationCtx, next: ProgrammeSettings
 }
 
 export const current = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   args: {},
   handler: async ctx => {
     const now = Date.now();
@@ -99,7 +99,7 @@ export const current = marketingQuery({
 });
 
 export const history = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     const now = Date.now();

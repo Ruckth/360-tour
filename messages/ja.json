@@ -1208,7 +1208,23 @@
       "deleteReceived": "{date} に削除のご依頼を受け付けました。リゾートは {respondBy} までに回答します。",
       "deleteHandled": "以前の削除のご依頼は {date} に対応済みです。",
       "deleteFailed": "依頼を送信できませんでした。もう一度お試しください。",
-      "questions": "データについてその他のご質問は、メールで"
+      "questions": "データについてその他のご質問は、メールで",
+      "heldIntro": "施設では次のご来店記録も保管しています。写しが必要な場合は施設にお申し出ください。",
+      "held": {
+        "visits": "ご来店",
+        "forms": "ご記入いただいた用紙",
+        "bodyMaps": "ボディマップ",
+        "notes": "お客様のケアのためにスタッフが残しているメモ",
+        "files": "写真と書類",
+        "consents": "健康記録への同意",
+        "results": "健康チェックの結果",
+        "reviews": "医師の所見",
+        "goals": "健康目標",
+        "links": "結果を見るためのリンク",
+        "openings": "スタッフが健康記録や写真を開いた回数",
+        "companies": "請求書用の会社情報",
+        "taxPapers": "請求書と税務書類"
+      }
     }
   },
   "GoogleReviews": {
@@ -1578,7 +1594,18 @@
     "lineDepositApplied": "前払い金から {amount} を充当",
     "lineDepositSurplus": "元の前受金レシートに {amount} の超過分",
     "advanceApplied": "前払い金を充当",
-    "replacementVoucher": "代わりのギフト券で返金"
+    "replacementVoucher": "代わりのギフト券で返金",
+    "paperKind": "{kind, select, receipt {領収書} refund {返金の領収書} invoice {請求書} taxInvoice {領収書／税務請求書} other {クレジットノート（返金明細書）}}",
+    "paperToPay": "お支払い額 {amount}",
+    "paperDue": "お支払い期限 {date}",
+    "paperGivenBack": "返金額 {amount}",
+    "paperCancelled": "取り消し済み",
+    "paperReplaced": "新しい書類に差し替えられました",
+    "paperClosed": "終了：会計内容が変わりました",
+    "paperAsk": "正しい書類が必要な場合は、フロントにお申し付けください。",
+    "paperShow": "詳細を表示",
+    "paperHidden": "内容はタップするまで表示されません。",
+    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。"
   },
   "Invite": {
     "title": "友だちを招待",

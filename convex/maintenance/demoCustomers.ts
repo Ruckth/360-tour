@@ -3,9 +3,10 @@ import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import { requireLocalBackend } from './localOnly';
+import { flags } from '../lib/env';
 import { resolveCommerceSettings } from '../commerce/model';
 import { insertOrder, markCustomerValueStale } from '../pos/model';
-import { resortTodayIso } from '../shared/time';
+import { resortDateTime, resortTodayIso } from '../shared/time';
 import { tagNameKey, type TagColor } from '../shared/customerTags';
 
 /**
@@ -81,6 +82,32 @@ async function tagIds(ctx: MutationCtx, now: number) {
     ids.set(name, await ctx.db.insert('customerTags', { name, nameKey: tagNameKey(name), color, customers: 0, createdBy: ACTOR, createdAt: now }));
   }
   return ids;
+}
+
+/** Today's treatments for the first three customers, and two things staff should see. All invented. */
+async function addVisitDay(ctx: MutationCtx, now: number, made: Id<'customers'>[]) {
+  const today = resortTodayIso(now);
+  const service = await ctx.db.query('services').first();
+  const staff = await ctx.db.query('staff').first();
+  if (service && staff) {
+    for (const [index, time] of ['11:00', '14:00', '16:30'].entries()) {
+      const customer = (await ctx.db.get(made[index]))!;
+      const start = resortDateTime(today, time);
+      const end = start + service.durationMin * 60_000;
+      await ctx.db.insert('appointments', {
+        serviceId: service._id, staffId: staff._id, serviceNameSnapshot: service.name, staffNameSnapshot: staff.name, attendeeId: customer._id,
+        guestName: customer.name, guestPhone: customer.phone ?? '', guestPhoneDigits: digits(customer.phone ?? ''), source: 'admin', status: 'booked', paymentStatus: 'unpaid',
+        start, end, blockedUntil: end, price: service.price, currency: service.currency, amountPaid: 0, amountRefunded: 0,
+        confirmationCode: `DEMO-${index + 1}`, accessToken: `demo-${customer._id}`, createdBy: ACTOR, createdAt: now,
+      });
+    }
+  }
+  const warnings = [['Allergic to peanuts', made[0]], ['Sore lower back: gentle pressure', made[1]]] as const;
+  for (const [text, customerId] of warnings) {
+    await ctx.db.insert('customerWarnings', {
+      customerId, text, sensitivity: 'care', source: { kind: 'manual' }, from: today, open: true, revision: 1, operationKey: `demo:${customerId}`, by: ACTOR, at: now,
+    });
+  }
 }
 
 export const addDemoCustomers = internalMutation({
@@ -173,6 +200,8 @@ export const addDemoCustomers = internalMutation({
         await ctx.db.insert('followUps', { customerId, kind: 'manual', title: demo.followUp.title, status: 'open', due, openDue: due, revision: 0, createdAt: now, createdBy: ACTOR, ownerEmail: ACTOR, ownerName: 'Demo' });
       }
     }
+    // The visit page: today's visits and two warnings, only where the page is on.
+    if (flags.customerVisit()) await addVisitDay(ctx, now, made);
     // Tiers and To chase rows: queue each customer's recompute (they run a few seconds after this returns).
     await markCustomerValueStale(ctx, made);
     return { customers: made.length, stays: stayCount, today };

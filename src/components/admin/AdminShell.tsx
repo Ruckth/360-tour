@@ -16,10 +16,11 @@ import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChooser, BranchLinkRefusedBanner, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
-import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
+import { ROLE_LABELS, StaffAccessProvider, useStaffAccess, VISIT_TEAM_LABEL } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { KeptQueriesProvider } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  return <AdminAccessGate userEmail={user.primaryEmailAddress?.emailAddress}>{children}</AdminAccessGate>;
+  // Keyed: a session that changes without signing out starts the next person from nothing.
+  return <AdminAccessGate key={user.id} userEmail={user.primaryEmailAddress?.emailAddress}>{children}</AdminAccessGate>;
 }
 
 /**
@@ -116,7 +118,7 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
   if (!allowed) return <NoAccessCard email={access.email ?? userEmail ?? null} changed={hadAccess} />;
   return (
     <StaffAccessProvider access={access}>
-      <KeptQueriesProvider>
+      <KeptQueriesProvider off={access.ownList === true}>
         <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
       </KeptQueriesProvider>
     </StaffAccessProvider>
@@ -128,7 +130,8 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
   const claim = useMutation(api.auth.staffAccess.claimInvite);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState("");
-  const role = access.pendingInvitation ? ROLE_LABELS[access.pendingInvitation.role] : "";
+  const invited = access.pendingInvitation;
+  const role = !invited ? "" : "visitTeam" in invited && invited.visitTeam ? VISIT_TEAM_LABEL : ROLE_LABELS[invited.role];
   return (
     <GateCard title="Activate your access">
       <p>{access.email} is invited as {role}{access.pendingInvitation?.branches.length
@@ -178,6 +181,16 @@ export function AdminFrame(props: { userEmail?: string; children: ReactNode }) {
   );
 }
 
+const CUSTOMERS_MENU = "admin.customers.menu";
+/** Whether the menu was left open there; given a value, keeps it. A browser that keeps nothing says no. */
+function customersMenu(open?: boolean) {
+  try {
+    if (open === undefined) return localStorage.getItem(CUSTOMERS_MENU) === "open";
+    localStorage.setItem(CUSTOMERS_MENU, open ? "open" : "closed");
+  } catch { /* nothing kept */ }
+  return false;
+}
+
 function AdminFrameBody({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
   const pathname = usePathname();
   const branch = useAdminBranch();
@@ -213,6 +226,12 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
   const checkoutFlow = checkout || /^\/admin\/receipt(\/|$)/.test(pathname);
   const [open, setOpen] = useState(true);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  // Customer pages with the visit page have today's list beside them. Until there is room for both, the menu
+  // starts as its rail there; opening it is remembered on this device, for these pages only.
+  const under1280 = useIsMobile(1280), under1536 = useIsMobile(1536);
+  const customersRail = !!access.customerSwitches?.visit && /^\/admin\/customers(\/|$)/.test(pathname) && under1536 && !under1280;
+  const [customersOpen, setCustomersOpen] = useState(() => customersMenu());
+  const openCustomers = (value: boolean) => { setCustomersOpen(value); customersMenu(value); };
 
   // What covers the top of an admin page: only the notch's safe area, as the admin has no top bar.
   // Set on <html>, since sheets and toasts are portaled outside the frame.
@@ -229,8 +248,8 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
 
   return (
     <SidebarProvider
-      open={checkoutFlow ? checkoutOpen : open}
-      onOpenChange={checkoutFlow ? setCheckoutOpen : setOpen}
+      open={checkoutFlow ? checkoutOpen : customersRail ? customersOpen : open}
+      onOpenChange={checkoutFlow ? setCheckoutOpen : customersRail ? openCustomers : setOpen}
       className={cn(
         // --admin-tab-bar: the phone tab bar's height, so bars pinned to the bottom sit above it;
         // 3.5rem more while the approvals bell floats above it (phones only, AdminTabBar).

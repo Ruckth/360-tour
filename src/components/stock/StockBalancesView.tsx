@@ -39,7 +39,6 @@ import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared
 import { withSearch } from "@/platform/href";
 import { countsToReviewHref, readStockJobParams } from "./job-links";
 import { newRequestLine } from "./purchase-request-lines";
-import { ReorderPointDialog } from "./ReorderPointDialog";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
 import { CompareTabLabel, StockCompareSection } from "./StockCompareView";
@@ -56,7 +55,7 @@ import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
-import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";

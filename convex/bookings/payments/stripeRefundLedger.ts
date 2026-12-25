@@ -5,6 +5,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../auth/model';
 import { assertBookingRevision } from '../../shared/bookingMoney';
 import { roundMoney } from '../../shared/orderMath';
+import { keepStayRefund } from '../../pos/model';
 import { stayMoney } from '../../shared/stayMoney';
 import { resortDateLabel, resortTodayIso } from '../../shared/time';
 import { writeBooking } from '../private/money';
@@ -278,14 +279,14 @@ export async function applyRecordRefund(ctx: MutationCtx, snapshot: RecordRefund
   if (payment && roundMoney(payment.refunded + applied + linkedSourceAmount) > payment.amount) throw new Error('Provider refund exceeds remaining source payment money'); // invariant-only: Stripe webhook reconciliation
   if (applied > moneyState.net) throw new Error('Provider refund exceeds remaining recorded money'); // invariant-only: Stripe webhook reconciliation
   const effectiveAt = args.eventCreated * 1000;
-  if (delta > 0) await ctx.db.insert('bookingRefunds', {
+  const refundId = delta > 0 ? await ctx.db.insert('bookingRefunds', {
     bookingId: booking._id, amount: delta, currency: booking.currency, method: 'stripe',
     reason: `Refund confirmed by Stripe ${args.eventType ?? 'charge.refunded'}`,
     context: booking.status === 'cancelled' ? 'cancellation' : 'credit', ...(payment ? { paymentId: payment._id } : {}),
     providerChargeId: args.chargeId, providerEventId: args.eventId, providerCumulative: args.amountRefunded,
     effectiveAt, recordedAt: Date.now(), recordedBy: 'system:stripe', idempotencyKey: `stripe:${args.chargeId}:${args.amountRefunded}`,
     netBefore: moneyState.net, netAfter: roundMoney(moneyState.net - applied)
-  });
+  }) : null;
   if (payment && (applied || linkedSourceAmount)) {
     const refunded = roundMoney(payment.refunded + applied + linkedSourceAmount);
     const refund = payment.rangeRefund;
@@ -315,6 +316,7 @@ export async function applyRecordRefund(ctx: MutationCtx, snapshot: RecordRefund
   else await ctx.db.insert('stripeRefundCharges', state);
   // W1a-2: a failed or returned refund this count now covers tells staff so (Stripe sends events in any order).
   await refreshRefundNotes(ctx, source?.tender, args.paymentIntentId, args.chargeId, args.amountRefunded);
+  if (refundId) await keepStayRefund(ctx, refundId);
 }
 
 export async function applyRecordRefundState(

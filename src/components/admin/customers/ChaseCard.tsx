@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Plus, TriangleAlert } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { AddFollowUpForm, ChaseItemActions } from "./ChaseActions";
 import { ChaseShareAction } from "./ChaseShare";
 import { dueText, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseCardData } from "./customer-chase";
 import { TOUCH } from "./customer-ui";
+import { ProfileTabsOnly } from "./use-profile-data";
 
 /**
  * The profile's To chase card, beside Money: what is due for this customer, earliest first, each with
@@ -48,6 +49,9 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, on
 }
 
 function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void; onViewLedger?: () => void }) {
+  const visitPage = useContext(ProfileTabsOnly) !== null;
+  // On the visit page, no row at all means nothing is queued to work it out: it isn't on its way.
+  if (!data && visitPage) return <p className="text-sm text-muted-foreground">Not worked out for this customer yet.</p>;
   // No row yet, or not counted yet: say it is updating rather than "nothing to chase".
   if (!data || (!data.counted && data.items.length === 0)) return <p className="text-sm text-muted-foreground">Updating…</p>;
   return <>
@@ -60,7 +64,7 @@ function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: Ch
           return (
             <li key={item.key} className="grid gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
               <div className="grid min-w-0 gap-0.5 text-sm">
-                <span className="font-medium [overflow-wrap:anywhere]">{reasonText(item)}</span>
+                <span className="font-medium [overflow-wrap:anywhere]">{reasonText(item, { amount: !visitPage })}</span>
                 <span className="text-xs text-muted-foreground">
                   <span className={cn(item.dueState === "overdue" && "font-medium text-destructive")}>{dueText(item)}</span> · {ownerText(item)}
                   {item.snoozedUntil ? <Badge variant="muted" className="ml-2">Snoozed</Badge> : null}

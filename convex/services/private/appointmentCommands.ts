@@ -1,0 +1,115 @@
+import { ConvexError } from 'convex/values';
+import type { Id } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
+import { stayAttachProblem } from '../../bookings/model';
+import { assertCustomerCanLink } from '../../pos/model';
+import { canBookAgain, canCorrectAppointmentTime, movedWindow } from '../../shared/appointmentWindow';
+import { refuse } from '../../shared/refuse';
+import { blocksTime } from '../../shared/schedule';
+import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
+import { resortLocalParts } from '../../shared/time';
+import { loadAppointment } from './administration';
+import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked } from './appointmentChanges';
+import { setAnswersAside } from './intake';
+import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, historicalWarnings, type AppointmentInput } from './serviceSlots';
+
+const ORDER_LINE_LIMIT = 50;
+
+export type DeskAppointmentInput = Omit<AppointmentInput, 'source' | 'actor' | 'attendeeId' | 'contactOnlyChatQuote'> & { historicalReason?: string };
+
+export type DeskAppointmentCaller = {
+	actor: string;
+	canAttachStay: boolean;
+	/** For a time that has already ended: 'record' enters it as completed, without deposit or intake checks. */
+	past: 'record' | 'refuse';
+};
+
+/**
+ * A booking made by staff, including past ones. The caller must have checked that the actor may create
+ * appointments, and say whether they may read stays (`canAttachStay`, resort desk bookings access).
+ * A customer is never set here: link one with `linkAppointmentCustomer`.
+ */
+export async function createDeskAppointment(ctx: MutationCtx, args: DeskAppointmentInput, { actor, canAttachStay, past }: DeskAppointmentCaller) {
+	const original = args.rebookedFromId ? await ctx.db.get(args.rebookedFromId) : null;
+	if (args.rebookedFromId && (!original || !canBookAgain(original))) refuse('refused', 'Only cancelled or no-show appointments can be booked again');
+	// D19: an attached stay is checked in this transaction (exists, not cancelled, covers the appointment date).
+	// Without access the actor gets the same answer as for a missing stay.
+	if (args.bookingId) {
+		const booking = canAttachStay ? await ctx.db.get(args.bookingId) : null;
+		const problem = stayAttachProblem(booking, resortLocalParts(args.start).date);
+		if (problem) refuse('refused', problem);
+	}
+	// Field by field: an extra property on `args` (a customer id) must not reach the record.
+	const created = await createAppointmentRecord(ctx, {
+		source: 'admin',
+		serviceId: args.serviceId, durationMin: args.durationMin, addOnIds: args.addOnIds, expectedAddOns: args.expectedAddOns,
+		expectedPrice: args.expectedPrice, expectedRange: args.expectedRange, intakeRevision: args.intakeRevision, intakeAnswers: args.intakeAnswers,
+		start: args.start, staffId: args.staffId, guestName: args.guestName, guestPhone: args.guestPhone, guestEmail: args.guestEmail,
+		bookingId: args.bookingId, chatSessionId: args.chatSessionId, rebookedFromId: args.rebookedFromId,
+	}, { kind: 'admin_historical', reason: args.historicalReason, checkedActor: actor, ended: past });
+	if (original) await recordRebooked(ctx, original, created.confirmationCode, actor);
+	return created;
+}
+
+/**
+ * Staff confirm the actual attendee of one visit, including old and desk bookings. The caller must have
+ * checked that the actor may link customers (today: Checkout and resort desk bookings access).
+ */
+export async function linkAppointmentCustomer(ctx: MutationCtx, args: {
+	appointmentId: Id<'appointments'>; expectedRevision: number; customerId: Id<'customers'> | null; reason: string;
+}, actor: string): Promise<null> {
+	const appointment = await loadAppointment(ctx, args.appointmentId);
+	assertFresh(appointment, args.expectedRevision);
+	const attendeeId = args.customerId ?? undefined;
+	if (appointment.attendeeId === attendeeId) return null;
+	const reason = cleanReason(args.reason);
+	if (!reason) refuse('refused', 'Record how you verified the attendee or why the link should be removed.');
+	const lines = await ctx.db.query('orderLines')
+		.withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id))
+		.take(ORDER_LINE_LIMIT + 1);
+	if (lines.length > ORDER_LINE_LIMIT) refuse('refused', 'This appointment has too much order history to safely change the attendee.');
+	if (appointment.coverage || appointment.restoredCoverageAt !== undefined || lines.some(line => line.coverage) ||
+		await ctx.db.query('sessionUses').withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', appointment._id)).first()) {
+		refuse('refused', 'Review this appointment’s package session in Checkout before changing the attendee.');
+	}
+	if (attendeeId) assertCustomerCanLink(await ctx.db.get(attendeeId));
+	await setAnswersAside(ctx, appointment);
+	await recordAppointmentChange(ctx, appointment, { attendeeId }, { actor, kind: 'details', reason });
+	return null;
+}
+
+/**
+ * Corrects an appointment's time/staff in any status. Financial terms stay as booked. Past roster gaps
+ * are logged; historical overlaps need a reason; current/future occupancy is strict. The caller must have
+ * checked that the actor may change appointments (today: an operations admin account).
+ */
+export async function moveAppointment(ctx: MutationCtx, args: {
+	appointmentId: Id<'appointments'>; expectedRevision: number; start: number; staffId: Id<'staff'>; historicalReason?: string;
+}, actor: string): Promise<void> {
+	const appointment = await loadAppointment(ctx, args.appointmentId);
+	assertFresh(appointment, args.expectedRevision);
+	if (!canCorrectAppointmentTime(appointment, Date.now())) refuse('refused', 'This appointment cannot be rescheduled');
+	if (args.start === appointment.start && args.staffId === appointment.staffId) refuse('refused', 'Nothing to change: choose another time or staff member');
+	if (appointment.rangeOffer && args.start !== appointment.start && serviceCheckoutExpiresAt(appointment) > Date.now()) {
+		throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before changing the start time.');
+	}
+	assertAppointmentStart(args.start, { kind: 'admin_historical' });
+	const service = await ctx.db.get(appointment.serviceId);
+	if (!service) refuse('refused', 'Service unavailable');
+	const staff = await ctx.db.get(args.staffId);
+	if (!staff) refuse('not_found', 'Staff member not found');
+	const window = movedWindow(appointment, args.start);
+	const historical = window.blockedUntil <= Date.now();
+	const reason = cleanReason(args.historicalReason);
+	let warnings: string[] = [];
+	if (historical) {
+		const review = await historicalWarnings(ctx, staff, service, window.start, window.blockedUntil, appointment._id);
+		warnings = review.warnings;
+		if (review.needsReason && !reason) refuse('refused', 'Explain the historical appointment overlap before saving');
+	} else {
+		// The existing assignment is booked truth even when the template was later archived/reassigned.
+		if (args.staffId !== appointment.staffId && (!service.staffIds.includes(args.staffId) || service.status !== 'active')) refuse('refused', `${staff.name} doesn't perform ${service.name}`);
+		if (blocksTime(appointment)) await assertStaffFree(ctx, staff, window.start, window.blockedUntil, appointment._id);
+	}
+	await recordAppointmentChange(ctx, appointment, { staffId: args.staffId, staffNameSnapshot: args.staffId === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings });
+}

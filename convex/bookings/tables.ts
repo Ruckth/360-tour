@@ -125,6 +125,17 @@ export const bookingsTables = {
   .index('by_objectId', ['objectId'])
   .index('by_paymentIntentId', ['paymentIntentId']),
 
+ /**
+  * When a Stripe refund of a stay payment was last asked for, which erasing waits by. Apart from the payment:
+  * it is written whatever the switches say, and the old version's schema would refuse a new field there.
+  * A pending refund without a row is from before these were kept.
+  */
+ stayRefundRequests: defineTable({
+		paymentId: v.id('bookingPayments'), requestedAt: v.number(),
+		/** Stripe's own id of this refund, once it has taken the request: only news about it counts. */
+		refundId: v.optional(v.string()),
+	}).index('by_paymentId', ['paymentId']),
+
  stripeCaptureReviews: defineTable({
   bookingReference: v.string(), sessionId: v.string(), paymentIntentId: v.string(),
   amount: v.number(), currency: v.string(), reason: v.string(),

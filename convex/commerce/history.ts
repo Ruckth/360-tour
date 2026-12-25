@@ -9,7 +9,7 @@ import type { AdjustmentTarget } from './private/adjustments';
 import { assertPageBytes, listGuestCommerceHistory, listStaffCommerceHistory } from './private/history';
 import { staffHistoryEntry, type HistoryEntryView } from './private/historyView';
 import { adjustmentTarget } from './validators';
-import { canReadCheckoutOrder } from '../pos/model';
+import { canReadCheckoutOrder, reachReader } from '../pos/model';
 
 const benefitTarget = v.union(
   v.object({ targetType: v.literal('voucher'), targetId: v.id('vouchers') }),
@@ -31,7 +31,8 @@ async function get<T extends TableNames>(ctx: QueryCtx, id: Id<T>) {
 
 /**
  * Who may open an item's History. A receipt or room charge follows the receipt rule (a cashier sees
- * today's receipts only); a voucher, package or stock card opens only within the staff member's branch scope.
+ * today's receipts only); a voucher, package or stock card opens only within the staff member's branch scope,
+ * and someone's voucher or package, for staff with their own list, only for a customer they reach.
  */
 async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: AdjustmentTarget) {
   switch (target.targetType) {
@@ -44,9 +45,12 @@ async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: Adjustme
     // Prepaid credit's history is the company-scoped Customers timeline only (Phase 4c), never Checkout's.
     case 'voucher': {
       const voucher = await get(ctx, target.targetId);
-      return !voucher || !isCredit(voucher);
+      return !voucher || !isCredit(voucher) && (!voucher.customerId || await reachReader(ctx, actor).customer(voucher.customerId));
     }
-    case 'grant': return true;
+    case 'grant': {
+      const grant = await get(ctx, target.targetId);
+      return !grant || await reachReader(ctx, actor).customer(grant.ownerId);
+    }
     case 'stock': {
       const stock = await get(ctx, target.targetId);
       if (!stock || (!actor.companyScope && !actor.branchIds.includes(stock.branchId))) return false;

@@ -293,7 +293,7 @@ describe("admin payout run", () => {
 
   it("refuses the tab to roles without payouts", async () => {
     const { MarketingAccessProvider } = await import("@/components/admin/marketing/MarketingAccess");
-    const capabilities = { view: true, draft: true, publish: true, spend: false, partners: true, reviewCredits: false, manageAccess: false, programme: false, payouts: false };
+    const capabilities = { view: true, sales: true, draft: true, publish: true, spend: false, partners: true, reviewCredits: false, manageAccess: false, programme: false, payouts: false };
     // eslint-disable-next-line react/no-children-prop -- the provider's props type requires children.
     await render(createElement(MarketingAccessProvider, { value: { email: null, role: "marketer", pendingInvitation: null, capabilities }, children: createElement(PayoutsTab) }));
     expect(document.body.textContent).toContain("Payouts are for the owner and finance");

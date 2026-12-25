@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { canAccessGuestRegistration, staffMutation, staffQuery } from "../auth/model";
+import { canAccessGuestRegistration, deskCustomerMutation, staffQuery } from "../auth/model";
 import { accumulateScanEvent, scanCountsValidator, scanDeviceValidator, scanEventValidator } from "../shared/guestDocumentScanMetrics";
 import { intakeDocumentTypeValidator } from "../shared/intakeRules";
 import { DAY_MS, RESORT_OFFSET_MS } from "../shared/time";
@@ -16,8 +16,9 @@ function dayLabel(dayNumber: number) {
   return new Date(dayNumber * DAY_MS).toISOString().slice(0, 10);
 }
 
-export const record = staffMutation({
+export const record = deskCustomerMutation({
   capability: "guestRegistration",
+  permission: "ids",
   args: { ...PROPERTY, document: intakeDocumentTypeValidator, device: scanDeviceValidator, event: scanEventValidator },
   returns: v.null(),
   handler: async (ctx, { propertyId, document, device, event }) => {

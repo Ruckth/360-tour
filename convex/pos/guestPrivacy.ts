@@ -6,7 +6,7 @@ import { storedConsentSource, consentChannel } from '../shared/customerConsent';
 import { addDays } from '../shared/dates';
 import {
 	DELETION_RESPONSE_DAYS, DELETION_TASK_TITLE, DELETION_WORDING_VERSION, GUEST_EXPORT_FORMAT, GUEST_EXPORT_PAGE, GUEST_EXPORT_PARTS,
-	guestExportPart, stayPreferencesView, type GuestExportPart,
+	guestExportPart, heldCategory, stayPreferencesView, type GuestExportPart,
 } from '../shared/guestProfileOptions';
 import { pointsEntryKind } from '../shared/loyalty';
 import { roundMoney } from '../shared/orderMath';
@@ -17,6 +17,7 @@ import { syncChase } from './private/followUpModel';
 import { canSeeGuestStay, guestActor, guestOwners, guestPointsSource, linkedGuest, requireLinkedGuest, type LinkedGuest } from './private/guestSession';
 import { readPreferences } from './private/guestPreferences';
 import { appendRecordHistory } from '../audit/model';
+import { heldRecords } from '../visits/model';
 
 /**
  * The signed-in guest's personal data: a complete download of what their account holds, and a
@@ -71,13 +72,17 @@ export const exportSummary = authenticatedQuery({
 		parts: v.array(guestExportPart), owners: v.number(),
 		/** False when more merged records exist than one export reads: the file says to ask the resort for the rest. */
 		complete: v.boolean(),
+		/** What the resort's visit records hold, by kind; absent when there are none. */
+		held: v.optional(v.array(v.object({ category: heldCategory, count: v.optional(v.number()), more: v.boolean() }))),
 	})),
 	handler: async ctx => {
 		const guest = await linkedGuest(ctx);
 		if (!guest) return null;
 		const { ids, partial } = await ownerIds(ctx, guest);
 		const { customer } = guest;
+		const held = await heldRecords(ctx, ids);
 		return {
+			...(held.length ? { held } : {}),
 			format: GUEST_EXPORT_FORMAT, generatedAt: Date.now(),
 			profile: {
 				name: customer.name, email: guest.email, phone: customer.phone ?? null, birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null,

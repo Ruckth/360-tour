@@ -1,19 +1,21 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { internalMutation, staffMutation, staffQuery, type MutationCtx } from '../auth/model';
+import { deskCustomerMutation, deskCustomerQuery, internalMutation, staffMutation, type MutationCtx } from '../auth/model';
 import { appendRecordHistory } from '../audit/model';
 import { tagColorValidator, tagName, tagNameKey, tagNameProblem, TAG_CAP_TOTAL, TAGS_TOTAL } from '../shared/customerTags';
 import { refuse } from '../shared/refuse';
-import { requireCustomerSection, staffCustomerLens } from './private/customerAccess';
-import { customerTagChips, linkTag, moveTagLinks, TAG_HISTORY, taggableCustomer, unlinkTag } from './private/customerTagModel';
+import { hasOwnList, openCustomerSection, requireCustomerSection, staffCustomerLens } from './private/customerAccess';
+import { allErasing, openCustomer } from './private/customerScope';
+import { customerTagChips, customerTagLinks, linkTag, moveTagLinks, TAG_HISTORY, taggableCustomer, unlinkTag } from './private/customerTagModel';
 
 /**
  * Customer tags (Customers redesign PR 2). Every endpoint asks the customer lens: tagsView to read,
  * tagsEdit to add or remove a tag on a customer, tagsManage to create, rename, recolour, archive,
  * restore or merge tags (D1: front desk picks from the shared list; owners and managers shape it).
  * The Checkout capability is only the door: the lens decides, so PR 6 opens tagsEdit to branch staff
- * by changing the lens alone.
+ * by changing the lens alone. Someone with their own list sees tags with any switch and adds or
+ * removes them with `book`, on the customers they may open; the shared list stays with the owner.
  */
 
 const tagFields = {
@@ -28,34 +30,39 @@ const tagFields = {
  * Active tags by name, for the picker; `archived`: the archived ones instead, for Manage tags (tagsManage).
  * Each tag's customer count goes to company-wide staff only (directory or tagsManage), never to front desk.
  */
-export const listTags = staffQuery({
+export const listTags = deskCustomerQuery({
 	capability: 'checkout',
+	permission: 'any',
 	args: { archived: v.optional(v.boolean()) },
 	returns: v.array(v.object(tagFields)),
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, args.archived ? 'tagsManage' : 'tagsView');
+		openCustomerSection(ctx.staff, args.archived ? 'tagsManage' : 'tagsView');
 		const lens = staffCustomerLens(ctx.staff);
 		// Front desk sees a tag list to pick from, not how many customers carry each tag.
-		const counts = lens.tagsManage || lens.directory;
+		// The stored count still holds customers who are being erased; while more are than one read takes there is no count.
+		const erasing = !hasOwnList(ctx.staff) && (lens.tagsManage || lens.directory) ? await allErasing(ctx) : null;
 		const tags = await ctx.db.query('customerTags').withIndex('by_archivedAt_and_name', q => args.archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).take(TAGS_TOTAL);
 		const names = new Map(tags.map(tag => [tag._id, tag.name]));
+		const leaving = new Map<Id<'customerTags'>, number>();
+		for (const id of erasing ?? []) for (const link of await customerTagLinks(ctx, id)) leaving.set(link.tagId, (leaving.get(link.tagId) ?? 0) + 1);
 		const targets = await Promise.all(tags.map(async tag => tag.mergingInto ? names.get(tag.mergingInto) ?? (await ctx.db.get(tag.mergingInto))?.name ?? null : null));
 		return tags
-			.map((tag, i) => ({ _id: tag._id, name: tag.name, color: tag.color, ...(counts ? { customers: tag.customers } : {}), archived: tag.archivedAt !== undefined, mergingInto: targets[i] }))
+			.map((tag, i) => ({ _id: tag._id, name: tag.name, color: tag.color, ...(erasing ? { customers: Math.max(0, tag.customers - (leaving.get(tag._id) ?? 0)) } : {}), archived: tag.archivedAt !== undefined, mergingInto: targets[i] }))
 			.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 	},
 });
 
 /** A customer's tags in the order they were added, archived ones marked; `full`: it has 20. */
-export const customerTags = staffQuery({
+export const customerTags = deskCustomerQuery({
 	capability: 'checkout',
+	permission: 'any',
 	args: { customerId: v.id('customers') },
 	returns: v.object({
 		tags: v.array(v.object({ _id: v.id('customerTags'), name: v.string(), color: tagColorValidator, archived: v.boolean() })),
 		full: v.boolean(),
 	}),
 	handler: async (ctx, { customerId }) => {
-		requireCustomerSection(ctx.staff, 'tagsView');
+		await openCustomer(ctx, ctx.staff, 'tagsView', customerId);
 		return await customerTagChips(ctx, customerId);
 	},
 });
@@ -70,12 +77,13 @@ async function usableTag(ctx: MutationCtx, tagId: Id<'customerTags'>) {
 }
 
 /** Puts a tag from the shared list on a customer. Already there: nothing changes. */
-export const addTag = staffMutation({
+export const addTag = deskCustomerMutation({
 	capability: 'checkout',
+	permission: 'book',
 	args: { customerId: v.id('customers'), tagId: v.id('customerTags') },
 	returns: v.null(),
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'tagsEdit');
+		await openCustomer(ctx, ctx.staff, 'tagsEdit', args.customerId);
 		const customer = await taggableCustomer(ctx, args.customerId);
 		await linkTag(ctx, customer, await usableTag(ctx, args.tagId), ctx.staff.email);
 		return null;
@@ -83,12 +91,13 @@ export const addTag = staffMutation({
 });
 
 /** Takes a tag off a customer (archived or merging tags too). Not there: nothing changes. */
-export const removeTag = staffMutation({
+export const removeTag = deskCustomerMutation({
 	capability: 'checkout',
+	permission: 'book',
 	args: { customerId: v.id('customers'), tagId: v.id('customerTags') },
 	returns: v.null(),
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'tagsEdit');
+		await openCustomer(ctx, ctx.staff, 'tagsEdit', args.customerId);
 		const customer = await taggableCustomer(ctx, args.customerId);
 		await unlinkTag(ctx, customer, args.tagId, ctx.staff.email);
 		return null;

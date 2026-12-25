@@ -7,7 +7,7 @@ type Props = {
   /** When this changes (e.g. the search text), a failed part tries again by itself. */
   resetKey?: string;
   retryLabel?: string;
-  renderFallback?: (retry: () => void) => ReactNode;
+  renderFallback?: (retry: () => void, error: unknown) => ReactNode;
 };
 
 /**
@@ -15,11 +15,11 @@ type Props = {
  * retry, instead of replacing the whole checkout with the page error. Retrying remounts the
  * children, so their queries subscribe again.
  */
-export class InlineErrorBoundary extends Component<Props, { failed: boolean }> {
-  state = { failed: false };
+export class InlineErrorBoundary extends Component<Props, { failed: boolean; error?: unknown }> {
+  state: { failed: boolean; error?: unknown } = { failed: false };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, error };
   }
 
   componentDidUpdate(previous: Props) {
@@ -28,7 +28,7 @@ export class InlineErrorBoundary extends Component<Props, { failed: boolean }> {
 
   render() {
     if (!this.state.failed) return this.props.children;
-    if (this.props.renderFallback) return this.props.renderFallback(() => this.setState({ failed: false }));
+    if (this.props.renderFallback) return this.props.renderFallback(() => this.setState({ failed: false }), this.state.error);
     return (
       <div role="alert" className="grid gap-3 text-sm">
         <p className="text-destructive">{this.props.message}</p>

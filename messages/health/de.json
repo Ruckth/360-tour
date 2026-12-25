@@ -1,0 +1,52 @@
+{
+  "HealthConsent": {
+    "title": "Speicherung Ihrer Gesundheitsdaten",
+    "intro": "Wir möchten Ihre Angaben zur Gesundheit und Ihre Untersuchungsergebnisse speichern, damit unser Team Sie bei diesem und späteren Besuchen betreuen kann.",
+    "kept": "Was wir speichern: Ihre Antworten auf Gesundheitsfragen, Vitalwerte, Ergebnisse von Körperanalyse und Bluttest, die Zusammenfassung der Ärztin oder des Arztes und daraus folgende Sicherheitshinweise.",
+    "who": "Wer die Daten sieht: nur Teammitglieder, die sie für Ihre Betreuung brauchen.",
+    "no": "Sie können ablehnen. Dann speichern wir diese Daten nicht.",
+    "withdraw": "Sie können Ihre Meinung jederzeit ändern, indem Sie es einem Teammitglied sagen. Danach nutzen und zeigen wir Ihre Gesundheitsdaten nicht mehr, und Links zu Ihren Ergebnissen funktionieren nicht mehr.",
+    "rights": "Sie können Auskunft, Berichtigung oder Löschung Ihrer Daten verlangen.",
+    "agree": "Ich bin einverstanden, dass meine Gesundheitsdaten gespeichert und für meine Betreuung genutzt werden.",
+    "signature": "Unterschrift",
+    "signHere": "Hier unterschreiben",
+    "clear": "Löschen"
+  },
+  "HealthResults": {
+    "pageTitle": "Ihre Ergebnisse",
+    "loading": "Ergebnisse werden geladen",
+    "unavailableTitle": "Dieser Link funktioniert nicht",
+    "unavailableCopy": "Er ist vielleicht abgelaufen oder wurde gesperrt. Bitten Sie uns um einen neuen.",
+    "summary": "Zusammenfassung der Ärztin oder des Arztes",
+    "nextCheck": "{months, plural, one {Nächste Untersuchung in # Monat} other {Nächste Untersuchung in # Monaten}}",
+    "vitals": "Vitalwerte",
+    "scan": "Körperanalyse",
+    "lab": "Bluttest",
+    "labRange": "Laborbereich {range}",
+    "labUpTo": "Laborbereich bis {value}",
+    "labFrom": "Laborbereich ab {value}",
+    "goal": "Ziel {value}",
+    "lower": "{difference} niedriger als am {date}",
+    "higher": "{difference} höher als am {date}",
+    "same": "Wie am {date}",
+    "first": "Erstes Ergebnis",
+    "note": "Hier stehen Ihre Werte und die vom Labor angegebenen Bereiche. Diese Seite deutet sie nicht. Fragen Sie Ihre Ärztin oder Ihren Arzt.",
+    "expires": "Dieser Link gilt bis {date}.",
+    "savePdf": "Als PDF speichern",
+    "metric": {
+      "sys": "Blutdruck, oberer Wert",
+      "dia": "Blutdruck, unterer Wert",
+      "pulse": "Puls",
+      "temp": "Temperatur",
+      "weight": "Gewicht",
+      "fat": "Körperfett",
+      "muscle": "Muskelmasse",
+      "visc": "Bauchfettstufe",
+      "ra": "Muskel rechter Arm",
+      "la": "Muskel linker Arm",
+      "tr": "Muskel Rumpf",
+      "rl": "Muskel rechtes Bein",
+      "ll": "Muskel linkes Bein"
+    }
+  }
+}

@@ -24,6 +24,15 @@ export function stayMoney(booking: Booking) {
 	};
 }
 
+/**
+ * The stay's spa still to be charged: booked or done, not yet paid, in the stay's currency. The booking
+ * page's "Balance due" is stayMoney().owed plus `total` (the same appointments checkout attaches).
+ */
+export function unpaidStaySpa<T extends Pick<Doc<'appointments'>, 'status' | 'paymentStatus' | 'currency' | 'price'>>(appointments: readonly T[], currency: string) {
+	const unpaid = appointments.filter(a => a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' && a.currency === currency);
+	return { unpaid, total: roundMoney(unpaid.reduce((sum, a) => sum + a.price, 0)) };
+}
+
 /** What online checkout may collect now. Returned provider money is waived, never silently presented for collection again. */
 export function checkoutBalance(booking: Booking) {
 	if (booking.rangeOffer && !booking.rangeFinal) {

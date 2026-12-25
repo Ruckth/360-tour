@@ -3,7 +3,7 @@ import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
 import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
-import { assertNotOnOpenOrder } from '../../pos/model';
+import { assertNotOnOpenOrder, keepVisitPayment, keepVisitRefund } from '../../pos/model';
 import { appointmentRevision, serviceMinutes } from '../../shared/appointmentWindow';
 import { demoCode } from '../../shared/codes';
 import { locales } from '../../shared/conciergeCopy';
@@ -633,6 +633,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 				{ field: 'method', from: null, to: 'stripe' },
 			],
 		});
+		await keepVisitPayment(ctx, appointment._id, paymentId);
 		return;
 	}
 
@@ -688,6 +689,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 			{ field: 'method', from: null, to: 'stripe' },
 		],
 	});
+	await keepVisitPayment(ctx, appointment._id, paymentId);
 }
 
 export const completeCheckout = internalMutation({
@@ -854,6 +856,7 @@ export const recordRefund = internalMutation({
 					{ field: 'refundAmount', from: null, to: delta },
 				],
 			});
+			await keepVisitRefund(ctx, refundId);
 		} else if (linkedUnappliedOnPayment > 0) {
 			await ctx.db.patch(payment._id, { refunded: roundMoney(payment.refunded + linkedUnappliedOnPayment) });
 		}

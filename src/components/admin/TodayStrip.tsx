@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { ChevronDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { addDaysIso } from "@/lib/booking/dates";
 import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +19,9 @@ import { errorText } from "@/shared/format/errors";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
+import { useStaffAccess } from "./staff-access";
+import { PageLink } from "./customers/PageLink";
+import { visitKey } from "convex/shared/visitKey";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
@@ -46,7 +50,8 @@ export function todayBookingArgs(today: string) {
 /** Arriving · Leaving · In house · Balance due. A tile lists its guests; a guest opens their stay's actions. */
 export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => string; onOpen: (booking: AdminBooking, element: Element) => void }) {
   const today = useResortBusinessDate();
-  const data = useKeptQuery(api.bookings.admin.listForAdmin, todayBookingArgs(today));
+  const visitOn = useStaffAccess().customerSwitches?.visit === true;
+  const data = useKeptQuery(api.bookings.admin.listForAdmin, useForReach(todayBookingArgs(today)));
   // `?today=arriving` (from the Today page) opens with that group's guests listed.
   const linked = useSearchParams().get("today");
   const [open, setOpen] = useState<TodayGroup | null>(() => GROUPS.find(({ key }) => key === linked)?.key ?? null);
@@ -95,12 +100,19 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
             <Row
               key={booking._id}
               onClick={(event) => onOpen(booking, event.currentTarget)}
-              title={<span className="block truncate">{booking.guestName}</span>}
-              subtitle={<span className="block truncate">
+              // With the visit link beside it a long name wraps rather than being cut off.
+              title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
+              subtitle={<span className={cn("block", !visitOn && "truncate")}>
                 {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
               </span>}
+              trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: booking.checkOut < today ? booking.checkOut : today }) }} off={null}>
+                {(href, customerId) => <span className="flex items-center gap-2">
+                  {customerId && profiles.has(booking._id) ? <TierBadge tier={profiles.get(booking._id)!.tier} /> : null}
+                  <Link href={href} aria-label={`Open visit: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium whitespace-nowrap underline underline-offset-4", TOUCH)}>Open visit</Link>
+                </span>}
+              </PageLink> : undefined}
               controls={<>
-                {profiles.has(booking._id) ? <span className="flex items-center gap-2">
+                {!visitOn && profiles.has(booking._id) ? <span className="flex items-center gap-2">
                   <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
@@ -115,7 +127,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
 }
 
 function StayPayment({ booking }: { booking: AdminBooking }) {
-  const detail = useQuery(api.bookings.admin.getForAdmin, { bookingId: booking._id });
+  const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: booking._id }));
   const spa = useStaySpa(booking);
   const checkout = useStayCheckout();
   const busy = useRef(false);

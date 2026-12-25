@@ -2,7 +2,8 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { canAccessGuestRegistration, internalMutation, staffMutation, staffQuery, type StaffActor } from '../auth/model';
+import { canAccessGuestRegistration, deskCustomerMutation, deskCustomerQuery, internalMutation, type StaffActor } from '../auth/model';
+import { reachesStay } from '../pos/model';
 import { registrationRevealPurpose } from './validators';
 import { resolvePropertyIntake } from '../settings/model';
 import { applicableIntakeFields, intakeAnswersValidator, intakeFieldValidator, validateIntakeAnswers } from '../shared/intakeRules';
@@ -18,7 +19,7 @@ const correctionReason = v.union(v.literal('duplicate'), v.literal('did_not_stay
 
 async function authorizedBooking(ctx: RegistrationCtx, args: { bookingId: Id<'bookings'>; propertyId: Id<'properties'> }) {
   const booking = await ctx.db.get(args.bookingId);
-  if (!booking || booking.propertyId !== args.propertyId || !await canAccessGuestRegistration(ctx, ctx.staff, booking.propertyId)) return null;
+  if (!booking || booking.propertyId !== args.propertyId || !await canAccessGuestRegistration(ctx, ctx.staff, booking.propertyId) || !await reachesStay(ctx, ctx.staff, booking)) return null;
   return booking;
 }
 
@@ -75,8 +76,9 @@ function audit(
   });
 }
 
-export const roster = staffQuery({
+export const roster = deskCustomerQuery({
   capability: 'guestRegistration',
+  permission: 'ids',
   args: target,
   returns: v.union(v.null(), v.object({
     canAdd: v.boolean(), canEdit: v.boolean(), scannerDocuments: v.array(v.string()),
@@ -105,8 +107,9 @@ export const roster = staffQuery({
   },
 });
 
-export const addGuest = staffMutation({
+export const addGuest = deskCustomerMutation({
   capability: 'guestRegistration',
+  permission: 'ids',
   args: { ...target, requestId: v.string() },
   returns: v.id('stayingGuests'),
   handler: async (ctx, args) => {
@@ -131,8 +134,9 @@ export const addGuest = staffMutation({
   },
 });
 
-export const openForEdit = staffMutation({
+export const openForEdit = deskCustomerMutation({
   capability: 'guestRegistration',
+  permission: 'ids',
   args: occupantTarget,
   returns: v.object({
     revision: v.number(), profileRevision: v.string(), fields: v.array(intakeFieldValidator),
@@ -160,8 +164,9 @@ export const openForEdit = staffMutation({
   },
 });
 
-export const revealDocumentNumber = staffMutation({
+export const revealDocumentNumber = deskCustomerMutation({
   capability: 'guestRegistration',
+  permission: 'ids',
   args: { ...occupantTarget, expectedRevision: v.number(), purpose: registrationRevealPurpose },
   returns: v.string(),
   handler: async (ctx, args) => {
@@ -183,8 +188,9 @@ export const revealDocumentNumber = staffMutation({
   },
 });
 
-export const confirmRegistration = staffMutation({
+export const confirmRegistration = deskCustomerMutation({
   capability: 'guestRegistration',
+  permission: 'ids',
   args: { ...occupantTarget, expectedRevision: v.number(), profileRevision: v.string(), requestId: v.string(), answers: intakeAnswersValidator },
   returns: v.number(),
   handler: async (ctx, args) => {
@@ -230,8 +236,9 @@ export const confirmRegistration = staffMutation({
   },
 });
 
-export const removeGuest = staffMutation({
+export const removeGuest = deskCustomerMutation({
   capability: 'guestRegistration',
+  permission: 'ids',
   args: { ...occupantTarget, expectedRevision: v.number(), requestId: v.string(), reason: correctionReason },
   returns: v.null(),
   handler: async (ctx, args) => {

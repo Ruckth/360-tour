@@ -428,3 +428,15 @@ test("a supplier added while ordering is chosen, and the order isn't issued yet"
   await expect(page).toHaveURL(/orders/);
   await expect(main(page).getByText("Lamai Orchard").first()).toBeVisible();
 });
+
+test("each list's item filter opens its picker, which is loaded on the tap", async ({ page }) => {
+  for (const [query, title] of [["tab=requests&requestFilter=item", "Filter requests by item"], ["tab=orders&orderFilter=item", "Filter orders by item"]] as const) {
+    await open(page, `${HUB}?${query}`, "buyer");
+    await main(page).getByRole("button", { name: "Pick item…" }).tap();
+    const picker = page.getByRole("dialog", { name: title });
+    await expect(picker.getByRole("textbox").or(picker.getByRole("searchbox")).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(main(page).getByRole("button", { name: "Pick item…" })).toBeVisible();
+  }
+});

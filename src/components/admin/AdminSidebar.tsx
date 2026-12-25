@@ -1,4 +1,4 @@
-import { UserButton } from "@clerk/tanstack-react-start";
+import { AccountButton } from "@/components/admin/customer-visit/files/pieces/AccountButton";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarCheck, ChevronRight, PanelLeft, Search, Shield, Wallet } from "lucide-react";
@@ -149,7 +149,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
         </SidebarContent>
         <SidebarFooter className="items-center gap-2 p-1 pb-2">
           <RailBranchButton />
-          <UserButton appearance={USER_BUTTON_APPEARANCE} />
+          <AccountButton appearance={USER_BUTTON_APPEARANCE} />
         </SidebarFooter>
       </Sidebar>
     );
@@ -308,7 +308,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
           ) : null}
         </SidebarMenu>
         <div className="flex items-center gap-2 px-2 py-2 group-data-[collapsible=icon]:justify-center">
-          <UserButton appearance={USER_BUTTON_APPEARANCE} />
+          <AccountButton appearance={USER_BUTTON_APPEARANCE} />
           <span className="min-w-0 break-all text-xs text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">
             {userEmail ?? "Admin account"}
           </span>

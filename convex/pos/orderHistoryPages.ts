@@ -5,7 +5,9 @@ import { type QueryCtx, type StaffActor, staffQuery } from '../auth/model';
 import { orderRefundView } from './private/orderRefunds';
 import { openOrderReturn } from './private/orderLifecycle';
 import { isCredit } from '../shared/commerce';
+import { seenOnArg } from '../shared/customerToday';
 import { maskedCorrections } from './private/creditViews';
+import { correctionsWithinReach, reachReader } from './private/customerScope';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 
 const args = { orderId: v.id('orders'), paginationOpts: paginationOptsValidator };
@@ -21,13 +23,13 @@ async function authorize(ctx: QueryCtx, actor: StaffActor, orderId: Id<'orders'>
 
 /** Independent cursors preserve each ledger's ordering and original documents. */
 export const corrections = staffQuery({
-  capability: 'checkout', args, handler: async (ctx, input) => {
+  capability: 'checkout', args: { ...args, ...seenOnArg }, handler: async (ctx, input) => {
   await authorize(ctx, ctx.staff, input.orderId, input.paginationOpts.numItems);
   // Staff pay: a seller change moves no money, so it is not a payment correction (order history shows it).
   const page = await ctx.db.query('orderCorrections').withIndex('by_orderId_and_sellerAfter_and_sequence', q =>
     q.eq('orderId', input.orderId).eq('sellerAfter', undefined)).order('desc').paginate(input.paginationOpts);
   // The same masked projection as the receipt: prepaid credit restorations name no account.
-  return { ...page, page: await maskedCorrections(ctx, page.page) };
+  return { ...page, page: await maskedCorrections(ctx, await correctionsWithinReach(reachReader(ctx, ctx.staff), page.page)) };
 } });
 
 export const audit = staffQuery({

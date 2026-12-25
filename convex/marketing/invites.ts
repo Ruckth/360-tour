@@ -6,7 +6,7 @@ import { appendRecordHistory } from '../audit/model';
 import { authenticatedMutation, authenticatedQuery, internalMutation, marketingAccess, marketingMutation, marketingQuery, publicMutation, publicQuery, staffQuery } from '../auth/model';
 import { flags } from '../lib/env';
 import { enforceRateLimit } from '../messaging/model';
-import { activeMemberships, customerTiers, guestOwnerIds, linkedGuest } from '../pos/model';
+import { activeMemberships, customerTiers, guestOwnerIds, linkedGuest, requireReach, withoutErasing } from '../pos/model';
 import { stayState, tierAtLeast } from '../shared/customerValue';
 import { friendOfferView, inviteCodeCandidates, inviteFirstName, invitePath } from '../shared/inviteOffers';
 import { canReadMarketingPersonalData } from '../shared/marketingPrivacy';
@@ -250,7 +250,7 @@ export const listInviters = marketingQuery({
 		const fullDetail = canReadMarketingPersonalData(ctx.marketing);
 		const rows = await ctx.db.query('referralInviters').order('desc').take(INVITER_LIMIT + 1);
 		return {
-			rows: await Promise.all(rows.slice(0, INVITER_LIMIT).map(async (row: Doc<'referralInviters'>) => ({
+			rows: await Promise.all((await withoutErasing(ctx, rows.slice(0, INVITER_LIMIT), row => row.customerId)).map(async (row: Doc<'referralInviters'>) => ({
 				_id: row._id, code: row.code, status: row.status, opens: row.opens, customerId: row.customerId,
 				label: fullDetail ? (await ctx.db.get(row.customerId))?.name ?? 'Guest' : 'Guest',
 				statusReason: fullDetail ? row.statusReason ?? null : null, reasonHidden: !fullDetail && row.statusReason !== undefined,
@@ -319,6 +319,7 @@ export const forCustomer = staffQuery({
 	})),
 	handler: async (ctx, args) => {
 		if (!flags.guestInvites()) return null;
+		await requireReach(ctx, ctx.staff, args.customerId);
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return null;
 		const { settings } = await inviteProgramme(ctx);
@@ -354,7 +355,7 @@ const BLOCKED = ['own_invite', 'not_new_guest', 'invite_used'] as const;
  * refused at checkout by reason, and the top inviters (first name or initial only).
  */
 export const programmeSummary = marketingQuery({
-	permission: 'view',
+	permission: 'sales',
 	args: { period: v.union(v.literal('month'), v.literal('quarter'), v.literal('year')) },
 	returns: v.object({
 		enabled: v.boolean(),
@@ -392,7 +393,8 @@ export const programmeSummary = marketingQuery({
 			creditGiven += credit;
 			if (won || credit) rows.push({ customerId: inviter.customerId, friends: won, credit });
 		}
-		const top = await Promise.all(rows.sort((a, b) => b.friends - a.friends || b.credit - a.credit).slice(0, 5).map(async row => {
+		// Even an initial with a sum is about one guest: not for someone whose own list opens only today's customers.
+		const top = 'personal' in ctx.marketing ? [] : await Promise.all(rows.sort((a, b) => b.friends - a.friends || b.credit - a.credit).slice(0, 5).map(async row => {
 			const name = (await ctx.db.get(row.customerId))?.name ?? '';
 			return { ...row, name: fullName ? inviteFirstName(name) || 'Guest' : `${nameInitial(name)}***` };
 		}));

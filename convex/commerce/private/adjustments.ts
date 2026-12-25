@@ -4,7 +4,7 @@ import { ConvexError, convexToJson, type Infer } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { staffCapabilities, type StaffActor } from '../../auth/model';
+import { cashierRulesOf, staffCapabilities, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { cashierRules } from '../../settings/model';
@@ -197,7 +197,7 @@ async function approvalRules(ctx: MutationCtx) {
 /** Shared rule decision for benefit writers, including D14 no-show waivers. */
 export async function cashierAdjustmentRoute(ctx: MutationCtx, actor: StaffActor, rule: CashierRule) {
   if (!actor.capabilities.checkout || !actor.role) refuse('ADJUSTMENT_FORBIDDEN', 'Staff access is required.');
-  return actor.role === 'cashier' && (await approvalRules(ctx))[rule] !== 'cashier' ? 'approval' : 'direct';
+  return actor.role === 'cashier' && cashierRulesOf(await approvalRules(ctx), actor)[rule] !== 'cashier' ? 'approval' : 'direct';
 }
 
 function adjustmentPermission(actor: StaffActor, { target, kind, input }: AdjustmentCommand): 'direct' | 'approval' | CashierRule {

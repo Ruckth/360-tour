@@ -14,6 +14,7 @@ import { consentChannel, storedConsentSource, outreachTrigger } from '../shared/
 import { MEMBERSHIP_CATEGORIES } from '../shared/membership';
 import { guestAccountTables } from './guestAccountTables';
 import { onlinePaymentTables } from './onlinePaymentTables';
+import { paperTables } from './paperTables';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -247,6 +248,10 @@ export const posTables = {
 		mergedAt: v.optional(v.number()),
 		mergeKey: v.optional(v.string()),
 		mergeReason: v.optional(v.string()),
+		/** Set while this person's care data is being erased (visits careErasureJobs): the visit page refuses them at once. */
+		erasingAt: v.optional(v.number()),
+		/** Erased (visits/erasure): the record holds no words about anyone any more. */
+		erasedAt: v.optional(v.number()),
 		name: v.string(),
 		phone: v.optional(v.string()),
 		/** Digits of `phone`, for exact lookup. */
@@ -269,6 +274,8 @@ export const posTables = {
 		updatedAt: v.number()
 	})
 		.index('by_mergedInto', ['mergedInto'])
+		// The few people being erased right now, left out of every list and search.
+		.index('by_erasingAt', ['erasingAt'])
 		// Archive state follows the contact, so an active or archived lookup pages without filtering.
 		.index('by_phoneDigits_and_archivedAt', ['phoneDigits', 'archivedAt'])
 		.index('by_phoneLast4_and_archivedAt', ['phoneLast4', 'archivedAt'])
@@ -966,7 +973,10 @@ export const posTables = {
 	 * RECEIPT_LINKS_PER_ORDER for one order.
 	 */
 	receiptLinks: defineTable({
-		orderId: v.id('orders'),
+		/** An order's receipt; absent on a link to one paper, which must never open the order's receipt instead. */
+		orderId: v.optional(v.id('orders')),
+		/** One tax paper, or one receipt as it was printed (paperTables). */
+		documentId: v.optional(v.id('taxDocuments')), snapshotId: v.optional(v.id('receiptSnapshots')),
 		secretHash: v.string(),
 		createdAt: v.number(),
 		/** Nothing opens after this: a year after payment, as long as My trip keeps receipts. */
@@ -976,8 +986,10 @@ export const posTables = {
 	})
 		.index('by_secretHash', ['secretHash'])
 		.index('by_orderId', ['orderId'])
+		.index('by_documentId', ['documentId']).index('by_snapshotId', ['snapshotId'])
 		/** The nightly purge (pos/receiptLinks.ts purgeExpired). */
 		.index('by_expiresAt', ['expiresAt']),
 	...guestAccountTables,
 	...onlinePaymentTables,
+	...paperTables,
 };

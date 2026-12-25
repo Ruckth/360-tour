@@ -1,10 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Suspense } from "react";
+import { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
+import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import type { OrderId } from "@/components/checkout/types";
 import { orderPath } from "@/components/checkout/checkout-source";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { useRouter } from "@/platform/navigation";
 import { StartAdminViewError } from "../admin/AdminBoundaries";
+
+const BillPapers = lazyPart(() => import("@/components/admin/customer-visit/papers/BillPapers"));
 
 export const Route = createFileRoute("/admin/receipt/$orderId")({
   component: StartAdminReceiptRoute,
@@ -17,6 +22,7 @@ function StartAdminReceiptRoute() {
   const timing = useCheckoutTiming();
   return (
     <>
+      <BackToCustomer orderId={orderId} />
       {timing.timed(
         <ReceiptView
           orderId={orderId as OrderId}
@@ -25,6 +31,7 @@ function StartAdminReceiptRoute() {
           onOpenOrder={(id) => router.push(orderPath(id))}
         />,
       )}
+      <Suspense fallback={null}><BillPapers orderId={orderId as OrderId} /></Suspense>
       {timing.readout}
     </>
   );

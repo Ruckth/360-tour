@@ -1,15 +1,23 @@
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { customerLens, type CustomerLens, type CustomerSection, type CustomerViewer } from '../../shared/customerLens';
+import { customerFeatureOn, type StaffAccess } from '../../auth/model';
+import { customerLens, type CustomerLens, type CustomerSection } from '../../shared/customerLens';
+import { customerPermissionsFor } from '../../shared/customerPermissions';
 
 /** Customer access and paging rules shared with other domains through pos/model (no ctx, no cycles). */
 
-type CustomerStaff = Omit<CustomerViewer, 'finance'>;
+export type CustomerStaff = Pick<StaffAccess, 'role' | 'companyScope' | 'capabilities' | 'customerAccess'>;
+
+/** Someone the owner gave their own list of switches. Never the owner; people without one keep today's rules. */
+export const hasOwnList = (staff: Pick<StaffAccess, 'customerAccess'>) => staff.customerAccess !== undefined;
 
 /** The lens for this staff member. `finance`: whether they hold service finance access (readCustomerLens reads it). */
 export function staffCustomerLens(staff: CustomerStaff, finance = false): CustomerLens {
-	return customerLens({ role: staff.role, companyScope: staff.companyScope, capabilities: staff.capabilities, finance });
+	return customerLens({
+		role: staff.role, companyScope: staff.companyScope, capabilities: staff.capabilities, finance,
+		...(staff.customerAccess ? { own: { permissions: customerPermissionsFor(staff.role, staff.customerAccess), visitOn: customerFeatureOn('visit') } } : {}),
+	});
 }
 
 /**
@@ -22,13 +30,33 @@ const SECTION_REFUSALS: Partial<Record<CustomerSection, string>> = {
 	adjustCredit: 'Adjusting credit needs a manager.',
 };
 
+const LIST_REFUSAL = 'Your access doesn\'t include this part of a customer.';
+
+/** Work on the whole customer list (merging): never in a person's own list, whatever their role. */
+export function requireNoOwnList(staff: Pick<StaffAccess, 'customerAccess'>) {
+	if (hasOwnList(staff)) throw new ConvexError(LIST_REFUSAL);
+}
+
+/** requireCustomerSection where a person's own list may open the section. Anything about one customer: openCustomer. */
+export function openCustomerSection(staff: CustomerStaff, section: Exclude<CustomerSection, 'finance'>) {
+	if (!hasOwnList(staff)) return requireCustomerSection(staff, section);
+	if (!staffCustomerLens(staff)[section]) throw new ConvexError(LIST_REFUSAL);
+}
+
 /**
  * Refuses unless the lens shows this section. Staff without the Customers pages get today's
  * company-wide refusal; others get the section's own. Finance needs a Marketing read, so it is
  * never required here: strip finance fields with readCustomerLens instead.
+ *
+ * It names no customer, so for someone with their own list it opens only what today's rule opens too.
+ * An endpoint the list may open asks openCustomerSection or openCustomer (customerScope) instead.
  */
 export function requireCustomerSection(staff: CustomerStaff, section: Exclude<CustomerSection, 'finance'>) {
 	const lens = staffCustomerLens(staff);
+	if (hasOwnList(staff)) {
+		if (lens[section] && staffCustomerLens({ ...staff, customerAccess: undefined })[section]) return;
+		throw new ConvexError(LIST_REFUSAL);
+	}
 	if (lens[section]) return;
 	throw new ConvexError(lens.directory ? SECTION_REFUSALS[section] ?? 'Your role can\'t open this part of a customer.' : COMPANY_WIDE_ONLY);
 }
@@ -74,9 +102,30 @@ export function withoutStayCounts<T>(value: T): T {
 	return rest as T;
 }
 
+/** A customer history row for someone with their own list: a merge says that it happened, not whose details or how many bills moved. */
+export function withoutMergeDetails<T extends { kind: string; before?: unknown; after?: unknown }>(row: T): T {
+	return row.kind === 'merged' || row.kind === 'merge_started' ? { ...row, before: undefined, after: undefined } : row;
+}
+
+/** A value summary without its money, for a lens without `money`. */
+export function withoutSpend<T extends { spend: number; tierSpend: number }>(value: T, lens: Pick<CustomerLens, 'money'>): Omit<T, 'spend' | 'tierSpend'> & Partial<Pick<T, 'spend' | 'tierSpend'>> {
+	if (lens.money) return value;
+	const rest: Record<string, unknown> = { ...value };
+	delete rest.spend;
+	delete rest.tierSpend;
+	return rest as Omit<T, 'spend' | 'tierSpend'>;
+}
+
+/** An erased record keeps its stays and bills and takes nothing new: the same person again is a new profile. */
+export function assertNotErased(customer: Pick<Doc<'customers'>, 'erasedAt'>) {
+	if (customer.erasedAt !== undefined) throw new ConvexError('This customer was erased. Add a new customer instead.');
+}
+
 /** POS integration seam: never silently redirect an explicit customer selection. */
 export function assertCustomerCanLink(customer: Doc<'customers'> | null) {
-	if (!customer) throw new ConvexError('Customer not found');
+	// Someone being erased is gone for everyone: nothing new is hung on them.
+	if (!customer || customer.erasingAt !== undefined) throw new ConvexError('Customer not found');
+	assertNotErased(customer);
 	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open and review the kept customer before linking.');
 	if (customer.archivedAt) throw new ConvexError('Restore this customer before linking it.');
 	return customer;

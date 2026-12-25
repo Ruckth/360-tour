@@ -1,4 +1,7 @@
 import { Phone, RotateCcw } from "lucide-react";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import { useEffect, useId, useRef, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import type { CustomerDetail, CustomerId } from "@/components/checkout/types";
@@ -15,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { customerPath, type ProfileTab } from "./customer-ui";
 import { OpenBills, OpenCheckout } from "./ProfileBills";
+import { ErasedRecord, EraseCustomer } from "./EraseCustomer";
 import { ProfileAlerts } from "./ProfileAlerts";
 import { ProfileHeader } from "./ProfileHeader";
 import { ProfileStats } from "./ProfileStats";
@@ -22,12 +26,13 @@ import { ProfileTabs } from "./ProfileTabs";
 import { useCustomerLens } from "./use-customer-lens";
 import { useProfileData } from "./use-profile-data";
 
-type Dialogs = "edit" | "notes" | "merge" | "bills" | null;
+type Dialogs = "edit" | "notes" | "merge" | "bills" | "erase" | null;
 const DIALOG_COPY = {
   edit: { title: "Edit profile", description: "Issued receipts keep the details they were issued with." },
   notes: { title: "Notes", description: "For staff only. Issued receipts keep the details they were issued with." },
   merge: { title: "Merge into another profile", description: "Use this when the same person was saved twice." },
   bills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills, or start a new one." },
+  erase: { title: "Erase customer", description: "For a customer who asked to be deleted." },
   archivedBills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills." },
 } as const;
 
@@ -82,7 +87,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
     return done;
   };
   const openDialog = (next: Exclude<Dialogs, null>) => { setError(""); setDialog(next); };
-  const openFromMenu = (next: "edit" | "notes" | "merge") => { fromMenu.current = true; openDialog(next); };
+  const openFromMenu = (next: "edit" | "notes" | "merge" | "erase") => { fromMenu.current = true; openDialog(next); };
   /** Archive offers Undo in its toast; Restore moves focus to the name, since the Restore button goes away. */
   async function setArchived(value: boolean, revision = profile.revision) {
     const done = await write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision, archived: value }), "");
@@ -101,21 +106,30 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
   const closeDialog = () => { setError(""); setDialog(null); };
   const copy = dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog] : null;
   const restore = <Button disabled={pending} onClick={() => void setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
-  const checkout = <OpenCheckout customerId={profile._id} onChoose={() => openDialog("bills")} />;
+  const checkout = staffAccess.capabilities.checkout ? <OpenCheckout customerId={profile._id} onChoose={() => openDialog("bills")} /> : null;
   // Nothing gated draws before the lens has loaded.
-  const canEdit = Boolean(lens?.edit);
+  const erased = "erased" in profile;
+  const canEdit = Boolean(lens?.edit) && !erased;
+  // The owner's own. The server says whether it is offered (its switch, and the customer page or records
+  // of it); asked only once the owner opens the menu.
+  const erasable = !erased && !merged && staffAccess.capabilities.manageTeam === true;
+  const [menuOpened, setMenuOpened] = useState(false);
+  const offered = useQuery(api.visits.erasure.available, erasable && menuOpened ? { customerId: profile._id as Id<"customers"> } : "skip");
+  const canErase = erasable && offered === true;
 
   const headerActions = merged ? null : <>
-    {archived ? <span className={cn(!drawer && "max-sm:hidden")}>{restore}</span> : <span className={cn(!drawer && "max-sm:hidden")}>{checkout}</span>}
+    {erased ? null : archived ? <span className={cn(!drawer && "max-sm:hidden")}>{restore}</span> : <span className={cn(!drawer && "max-sm:hidden")}>{checkout}</span>}
     <MoreMenu
       buttonRef={moreButton}
       label="More customer actions"
+      onOpen={() => setMenuOpened(true)}
       disabled={pending}
       items={[
         { label: "Edit profile", hidden: !canEdit, onSelect: () => openFromMenu("edit") },
         { label: "Notes…", hidden: !canEdit, onSelect: () => openFromMenu("notes") },
         { label: "Merge into another profile", hidden: !lens?.merge, onSelect: () => openFromMenu("merge") },
         { label: archived ? "Restore customer" : "Archive customer", destructive: !archived, hidden: !canEdit, onSelect: () => void setArchived(!archived) },
+        { label: "Erase customer…", destructive: true, hidden: !canErase, onSelect: () => openFromMenu("erase") },
       ]}
     />
   </>;
@@ -135,6 +149,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
       {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <MergeProgress profile={profile} pending={pending} onResume={() => void run(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
       {mergedNotice}
+      {erased && !merged ? <ErasedRecord customerId={profile._id as CustomerId} /> : null}
       {lens ? <>
         {merged ? null : <>
           <InlineErrorBoundary resetKey={profile._id} message="Couldn't load the numbers." renderFallback={() => null}>
@@ -149,7 +164,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
         ? <Failure message="Couldn't check what you can see here. Refresh to try again." retry={() => window.location.reload()} />
         : <div aria-hidden className="h-40 animate-pulse rounded-xl bg-muted" />}
 
-      {!merged && !drawer ? (
+      {!merged && !erased && !drawer && (archived ? canEdit : checkout || hasContact && lens?.contact) ? (
         <StickyActionBar className="flex-nowrap sm:hidden">
           {hasContact && lens?.contact ? <Button variant="outline" size="icon" className="size-11 shrink-0" aria-label="Contact" onClick={contact}><Phone aria-hidden className="size-4" /></Button> : null}
           <span className="flex min-w-0 flex-1 [&>*]:min-h-11 [&>*]:flex-1">{archived ? restore : checkout}</span>
@@ -157,7 +172,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
       ) : null}
 
       <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open && !pending) closeDialog(); }}>
-        <DialogContent panel={dialog === "merge"} onCloseAutoFocus={(event) => {
+        <DialogContent panel={dialog === "merge" || dialog === "erase"} onCloseAutoFocus={(event) => {
           if (!fromMenu.current) return;
           fromMenu.current = false;
           event.preventDefault();
@@ -170,6 +185,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo }: 
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
           {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.")) setJustMerged(true); }} /> : null}
+          {dialog === "erase" ? <EraseCustomer customerId={profile._id} name={profile.name} onCancel={closeDialog} onStarted={closeDialog} /> : null}
           {dialog === "bills" ? (
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load this customer's open bills." >
               <OpenBills customerId={profile._id as CustomerId} canStart={!archived} />

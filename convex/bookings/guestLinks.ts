@@ -3,8 +3,8 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { internalMutation, staffMutation, staffQuery } from '../auth/model';
-import { cappedPage, customerTiers, pageSize, requireCustomerSection } from '../pos/model';
+import { deskCustomerQuery, internalMutation, staffMutation, staffQuery } from '../auth/model';
+import { cappedPage, customerTiers, erasingProfiles, openCustomer, pageSize, requireCustomerSection, withoutErasing } from '../pos/model';
 import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
 import { applyGuestRule, confirmsGuest, guestCandidates, linkableStay, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
 
@@ -38,7 +38,7 @@ const customerRow = (customer: Customer) => ({
  * exact email) and its phone as "+66 …1234", so a near miss (+66 vs +687) is visible.
  */
 async function candidatesFor(ctx: QueryCtx, booking: Doc<'bookings'>) {
-	return (await guestCandidates(ctx, booking)).map(customer => ({ ...customerRow(customer), confirms: confirmsGuest(customer, booking), phoneHint: phoneHint(customer.phone) }));
+	return (await withoutErasing(ctx, await guestCandidates(ctx, booking), customer => customer._id)).map(customer => ({ ...customerRow(customer), confirms: confirmsGuest(customer, booking), phoneHint: phoneHint(customer.phone) }));
 }
 
 /** Villa names for a page of stays, read once per villa. */
@@ -59,11 +59,12 @@ const stayRow = (booking: Doc<'bookings'>, villa: string) => ({
  * soonest first) or `earlier` (check-in on or before `today`, latest first: stays in progress, then
  * past ones). The next arrival is always on the first upcoming page.
  */
-export const customerStays = staffQuery({
+export const customerStays = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'any',
 	args: { customerId: v.id('customers'), range: v.union(v.literal('upcoming'), v.literal('earlier')), today: v.string(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		await openCustomer(ctx, ctx.staff, 'stays', args.customerId);
 		pageSize(args.paginationOpts.numItems);
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(args.today)) throw new ConvexError('Invalid date');
 		const result = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => args.range === 'upcoming'
@@ -87,14 +88,14 @@ export const staySuggestions = staffQuery({
 	handler: async (ctx, { customerId }) => {
 		requireCustomerSection(ctx.staff, 'directory');
 		const customer = await ctx.db.get(customerId);
-		if (!customer) return [];
+		if (!customer || (await erasingProfiles(ctx, [customerId])).size) return [];
 		const email = customer.emailNormalized;
 		const reads = [
 			...(customer.phone ? phoneLookupDigits(customer.phone) : []).map(digits => ctx.db.query('bookings').withIndex('by_guestPhoneDigits', q => q.eq('guestPhoneDigits', digits)).order('desc').take(SUGGESTIONS_PER_FORM)),
 			...(email ? [ctx.db.query('bookings').withIndex('by_guestEmailNormalized', q => q.eq('guestEmailNormalized', email)).order('desc').take(SUGGESTIONS_PER_FORM)] : []),
 		];
 		const found = new Map<Id<'bookings'>, Doc<'bookings'>>();
-		for (const booking of (await Promise.all(reads)).flat()) {
+		for (const booking of await withoutErasing(ctx, (await Promise.all(reads)).flat(), stay => stay.customerId)) {
 			const staffUnlinked = !booking.customerId && booking.customerLink?.source === 'staff';
 			if (booking.customerId !== customerId && !staffUnlinked) found.set(booking._id, booking);
 		}
@@ -116,14 +117,15 @@ export const bookingCustomer = staffQuery({
 		requireCustomerSection(ctx.staff, 'directory');
 		const booking = await ctx.db.get(bookingId);
 		if (!booking) return null;
-		const customer = booking.customerId ? await ctx.db.get(booking.customerId) : null;
+		const erasing = (await erasingProfiles(ctx, [booking.customerId])).size > 0;
+		const customer = booking.customerId && !erasing ? await ctx.db.get(booking.customerId) : null;
 		// The earned tier only (no VIP flag or money), for hospitality at the desk.
 		const tier = customer ? (await customerTiers(ctx, [customer._id])).get(customer._id)! : null;
 		return {
 			customer: customer ? { ...customerRow(customer), tier } : null,
 			link: booking.customerLink ?? null,
 			state: linkState(booking),
-			candidates: customer ? [] : await candidatesFor(ctx, booking),
+			candidates: customer || erasing ? [] : await candidatesFor(ctx, booking),
 			guestPhoneHint: phoneHint(booking.guestPhone),
 		};
 	}
@@ -196,7 +198,7 @@ export const todayCustomerLinks = staffQuery({
 	handler: async (ctx, { bookingIds }) => {
 		requireCustomerSection(ctx.staff, 'directory');
 		if (bookingIds.length > TODAY_LINKS_MAX) throw new ConvexError(`Ask about at most ${TODAY_LINKS_MAX} stays at once.`);
-		const bookings = await Promise.all(bookingIds.map(id => ctx.db.get(id)));
+		const bookings = await withoutErasing(ctx, await Promise.all(bookingIds.map(id => ctx.db.get(id))), booking => booking?.customerId);
 		const linked = bookings.flatMap(booking => booking?.customerId ? [{ bookingId: booking._id, customerId: booking.customerId }] : []);
 		const tiers = await customerTiers(ctx, linked.map(link => link.customerId));
 		return linked.map(link => ({ ...link, tier: tiers.get(link.customerId)! }));

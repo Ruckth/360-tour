@@ -9,6 +9,7 @@ import { coversBranch, creditBranchId, creditPayer, spendableCredit } from './pr
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
+import { reachReader } from './private/customerScope';
 
 /**
  * Prepaid guest credit at Checkout (Customers Phase 4c-b): the payer's credit to spend, and a top-up
@@ -46,6 +47,7 @@ export const payerCredit = staffQuery({
     if (!await creditUsable(ctx, ctx.staff)) return null;
     const branch = await sellingBranch(ctx, ctx.staff, order, preferred);
     if (!branch) return null;
+    if (!await reachReader(ctx, ctx.staff).customer(order.customerId)) return null;
     const where = { customerId: order.customerId, branchId: branch._id };
     try {
       const payer = await creditPayer(ctx, order);

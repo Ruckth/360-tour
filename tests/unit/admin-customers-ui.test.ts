@@ -833,8 +833,8 @@ describe("Customer quick view", () => {
     state.lens = { ...ownerLens(), money: false, due: false, adjustCredit: false, finance: false };
     await render("cust_1");
     expect(stat("Lifetime spend")).toBeUndefined();
-    expect(stat("Stays")).toBeDefined();
-    expect(tabNames()).toEqual(["Transactions", "Activity", "Details"]);
+    expect(stat("Stays")).toBeUndefined();
+    expect(tabNames()).toEqual(["Activity", "Details"]);
   });
 
   it("ignores ?qv= for a lens without quick view", async () => {
@@ -1523,12 +1523,12 @@ describe("Customer profile", () => {
     state.lens = { ...ownerLens(), money: false, due: false, adjustCredit: false, finance: false, contact: false, consent: false, chats: false, merge: false };
     profileTab = "details";
     await render();
-    // Stays still opens Transactions, but Balances is gone, and so are the amounts and what is due.
-    expect(tabNames()).toEqual(["Transactions", "Activity", "Details"]);
+    // The server answers Transactions and every number of the strip only with money, and Activity only with contact.
+    expect(tabNames()).toEqual(["Details"]);
     expect(stat("Lifetime spend")).toBeUndefined();
     expect(stat("Unpaid")).toBeUndefined();
     expect(stat("Credit & vouchers")).toBeUndefined();
-    expect(stat("Stays")).toBe("2");
+    expect(stat("Stays")).toBeUndefined();
     expect(alertLines()).toEqual([]);
     expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][disabled]')).toBeNull();
     expect(text()).not.toContain("Consent");
@@ -1537,7 +1537,7 @@ describe("Customer profile", () => {
     // A tab the lens removed falls back to the first one the viewer has.
     profileTab = "balances";
     await render();
-    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Transactions");
+    expect(document.querySelector('[aria-label="Customer profile"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Details");
   });
 
   it("shows Follow-up due as one line that opens Activity, and the tab says how many are due", async () => {

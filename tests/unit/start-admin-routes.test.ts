@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type {} from "@/start-app/routeTree.gen";
 import {
   isStartClerkConfigured,
@@ -230,6 +230,20 @@ describe("start admin route helpers and server logic", () => {
 describe("start admin route lifecycle with mocked TanStack Start runtime", () => {
   const getRequest = vi.fn();
   const setResponseStatus = vi.fn();
+
+  // Turning the routes into code the first time takes seconds on a busy machine, which is not what a test's time limit is for.
+  // Each test still imports them afresh, with its own stand-ins.
+  beforeAll(async () => {
+    await Promise.all([
+      import("@/start-app/routes/admin"),
+      import("@/start-app/routes/admin.settings"),
+      import("@/start-app/routes/admin.checkout.index"),
+      import("@/start-app/routes/admin.marketing.access"),
+      import("@/start-app/routes/admin.staff.$tab"),
+      import("@/start-app/routes/admin.staff.profile.$staffId"),
+      import("@/start-app/routes/admin.$"),
+    ]);
+  }, 60_000);
 
   beforeEach(() => {
     vi.resetModules();

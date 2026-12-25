@@ -11,13 +11,17 @@ import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { customerPath, TOUCH, type ProfileTab } from "./customer-ui";
+import { PageLink } from "./PageLink";
+import type { AppHref } from "@/platform/href";
 import { ProfileView } from "./ProfileView";
 import { DeskQuickView } from "./DeskQuickView";
 import { useCustomerLens } from "./use-customer-lens";
+import { useForToday } from "./use-for-today";
 import { useResortBusinessDate } from "@/shared/format/dates";
+import { refusalData } from "@/shared/format/errors";
 
 /** The customer read the quick view and its profile share (skipped in desk mode, which never reads the profile). */
-const useCustomerDetail = (customerId: CustomerId, skip = false) => useQuery(api.pos.customers.getCustomer, skip ? "skip" : { customerId });
+const useCustomerDetail = (customerId: CustomerId, skip = false) => useQuery(api.pos.customers.getCustomer, useForToday(skip ? "skip" : { customerId }));
 
 /**
  * A customer's quick view (Customers redesign PR 5): the profile's header, numbers, alert lines and tabs
@@ -53,6 +57,12 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   // The profile panel is only reached from the Customers pages, so it keeps the link while the lens loads.
   const full = desk ? Boolean(lens?.directory) : lens ? lens.directory : true;
   const target = desk ? shown : customerId;
+  const fullLink = (href: AppHref) => (
+    <Link href={href} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) onOpenFull?.(); }}
+      className={cn("ml-auto inline-flex items-center gap-1 rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>
+      Open full profile <ExternalLink aria-hidden className="size-3.5" />
+    </Link>
+  );
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
@@ -78,14 +88,10 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
           : "A summary of this customer with tabs for transactions, balances, activity and details."}</DialogDescription>
         <div className="flex min-h-9 items-center gap-3 pr-10">
           <span className="admin-eyebrow">Quick view</span>
-          {full ? (
-            <Link href={customerPath(target)} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) onOpenFull?.(); }}
-              className={cn("ml-auto inline-flex items-center gap-1 rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>
-              Open full profile <ExternalLink aria-hidden className="size-3.5" />
-            </Link>
-          ) : null}
+          <PageLink target={{ customerId: target }} off={full ? fullLink(customerPath(target)) : null}>{href => fullLink(href)}</PageLink>
         </div>
-        <InlineErrorBoundary resetKey={target} message="Couldn't load this customer." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load this customer. Try again." retry={retry} />}>
+        <InlineErrorBoundary resetKey={`${target} ${today}`} message="Couldn't load this customer." renderFallback={(retry, error) => refusalData(error)?.code === "customer_unavailable" ? <EmptyState compact>This customer isn’t open to you today.</EmptyState>
+          : <Failure className="p-0" message="Couldn't load this customer. Try again." retry={retry} />}>
           {!desk ? <QuickProfile profile={profile} headingId={headingId} tab={tab} onTab={setTab} />
             : lens ? <DeskQuickView key={shown} view={quick} headingId={headingId} lens={lens} onOpenBill={onOpenBill} onOpenCustomer={setShown} />
             : status === "error" ? <Failure className="p-0" message="Couldn't check what you can see here. Close this and try again." retry={() => window.location.reload()} />

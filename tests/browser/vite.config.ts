@@ -35,8 +35,8 @@ export default defineConfig({
           const input = JSON.parse(raw);
           let value: unknown;
           if (input.kind === 'create') {
-            // Return items (W2B·L3) and Stock seed their own databases.
-            const harness = { returns: '/tests/support/returns-desk-harness.ts', stock: '/tests/support/stock-backend.ts' }[String(input.harness)];
+            // Return items (W2B·L3), Stock and the customer visit page seed their own databases.
+            const harness = { returns: '/tests/support/returns-desk-harness.ts', stock: '/tests/support/stock-backend.ts', visit: '/tests/support/visit-backend.ts' }[String(input.harness)];
             const fixtureModule = await server.ssrLoadModule(harness ?? '/tests/support/checkout-backend.ts');
             const backend = await fixtureModule.createFixtureBackend(input.options);
             value = crypto.randomUUID(); sessions.set(String(value), backend);
@@ -64,6 +64,13 @@ export default defineConfig({
     },
   },
   define: { "process.env": "{}" },
+  // The customer visit fixture's switches: convex code in the test server reads them per database (tests/support/visit-backend.ts).
+  environments: {
+    ssr: {
+      define: Object.fromEntries(["CUSTOMER_VISIT_ENABLED", "HEALTH_RECORDS_ENABLED", "TAX_DOCUMENTS_ENABLED", "GUEST_RECEIPT_LINKS_ENABLED", "CUSTOMER_ERASE_ENABLED"]
+        .map((name) => [`process.env.${name}`, `globalThis.__${name}`])),
+    },
+  },
   optimizeDeps: {
     entries: ["tests/browser/*.html"],
     // Calendar and checkout dependencies must be ready before parallel fixture pages load.

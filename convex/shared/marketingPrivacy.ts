@@ -1,8 +1,9 @@
 import type { MarketingRole } from './marketingAccess';
 
 /** Marketing read access alone does not include guest identity or partner contact details. */
-export function canReadMarketingPersonalData(access: { role: MarketingRole | 'admin' | null }) {
-  return access.role === 'admin' || access.role === 'manager' || access.role === 'finance';
+/** `personal` false: this person's own staff list opens only today's customers (marketingLimits). */
+export function canReadMarketingPersonalData(access: { role: MarketingRole | 'admin' | null; personal?: boolean }) {
+  return access.personal !== false && (access.role === 'admin' || access.role === 'manager' || access.role === 'finance');
 }
 
 export function withoutPartnerPersonalData<T extends { contactEmail?: string; contactPhone?: string; lineId?: string; notes?: string; updatedByEmail?: string }>(row: T): T {

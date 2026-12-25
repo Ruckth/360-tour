@@ -1,3 +1,8 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
+import { PageLink } from "@/components/admin/customers/PageLink";
+import { useResortBusinessDate } from "@/shared/format/dates";
+import { visitKey } from "convex/shared/visitKey";
+import { stayToday } from "convex/shared/customerToday";
 import { Switch } from "@/components/ui/switch";
 import { satangToBaht } from "convex/shared/money";
 import { capacityFor, staffCapacityLabel } from "convex/shared/guestCapacity";
@@ -15,7 +20,7 @@ import { VillaPicker } from "@/components/admin/VillaPicker";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -42,6 +47,7 @@ import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSource";
 import { hasTrackedLink } from "convex/shared/heardFrom";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
+import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { bookingEditPrice, reviewedPrice, type BookingEditQuoteState } from "./booking-edit-price";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
@@ -104,7 +110,7 @@ export function BookingSheet({
   onCloseAutoFocus?: (event: Event) => void;
   onBookSpa?: (booking: BookingDetail) => void;
 }) {
-  const booking = useQuery(api.bookings.admin.getForAdmin, bookingId ? { bookingId } : "skip");
+  const booking = useQuery(api.bookings.admin.getForAdmin, useForReach(bookingId ? { bookingId } : "skip"));
   const currentBooking = useRef(booking);
   useEffect(() => {
     currentBooking.current = booking;
@@ -182,6 +188,7 @@ function BookingDetails({
   beforeLeave: () => Promise<boolean>;
   onBookSpa?: () => Promise<void>;
 }) {
+  const today = useResortBusinessDate();
   const recordStayStatus = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
   const [stayReason, setStayReason] = useState("");
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
@@ -424,17 +431,24 @@ function BookingDetails({
             {booking.nights} {booking.nights === 1 ? "night" : "nights"} · {booking.guests}{" "}
             {booking.guests === 1 ? "guest" : "guests"}
           </span>
+          {stayToday(booking, today) ? (
+            <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: today }) }} off={null}>
+              {href => <ButtonLink href={href} variant="outline" size="sm" className="mt-2 mr-2">Open visit</ButtonLink>}
+            </PageLink>
+          ) : null}
           {onBookSpa ? (
             <Button size="sm" variant="outline" className="mt-2" disabled={pending !== null} onClick={() => void onBookSpa()}>
               Book spa
             </Button>
           ) : null}
         </Detail>
+        {booking.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : <>
         <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail>
         <Detail label="Email">
           {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
           {booking.guestEmail && booking.guestEmailsOff ? <span className="block text-muted-foreground">Entered without guest emails</span> : null}
         </Detail>
+        </>}
         <Detail label="Source">
           {sourceLabel(booking.source)}
           <BookingMarketingSource attribution={booking.marketingAttribution} resultsLink={staffAccess.capabilities.marketing} />
@@ -481,7 +495,7 @@ function BookingDetails({
         </Card>
       ) : null}
 
-      <Card className="grid gap-2 p-4 shadow-none">
+      {booking.contactHidden ? null : <Card className="grid gap-2 p-4 shadow-none">
         <Label className="text-[13px] text-muted-foreground" htmlFor="booking-notes">Notes (staff only)</Label>
         <Textarea
           id="booking-notes"
@@ -526,7 +540,7 @@ function BookingDetails({
           </Button>
         ) : null}
         {notesNotice ? <p role="status" className="text-sm text-muted-foreground">{notesNotice}</p> : null}
-      </Card>
+      </Card>}
       </BookingFinancials>
 
       {dialog === "edit" ? <EditBookingDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
@@ -689,6 +703,7 @@ export function EditBookingDialog({
               {property ? <p id="eb-guests-hint" className="text-xs text-muted-foreground">Max {staffCapacityLabel(property)}</p> : null}
             </div>
           </div>
+          {booking.contactHidden ? <p className="text-sm text-muted-foreground">{CONTACT_NOT_SHOWN} Saving keeps them.</p> : <>
           <div className="grid gap-2">
             <Label htmlFor="eb-phone">Phone</Label>
             <Input id="eb-phone" type="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} required />
@@ -697,6 +712,7 @@ export function EditBookingDialog({
             <Label htmlFor="eb-email">Email (optional)</Label>
             <Input id="eb-email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} />
           </div>
+          </>}
 
           {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
@@ -765,8 +781,8 @@ export function EditBookingDialog({
             ) : null}
           </div>
 
-          {guestFacing && guestEmail.trim() ? (
-            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} checked={notify} onChange={setNotifyChoice} action="this change" />
+          {guestFacing && (guestEmail.trim() || booking.contactHidden) ? (
+            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" />
           ) : null}
 
           {customProblem ? <p className={cn("text-sm text-destructive")}>{customProblem}</p> : null}

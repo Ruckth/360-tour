@@ -127,3 +127,13 @@ export function validateIntakeFields(fields: IntakeField[]) {
     }
   }
 }
+
+/** What was typed over `from`, on the answers as they are now: only what the person changed is kept. */
+export function typedOver(from: IntakeAnswers, typed: IntakeAnswers, now: IntakeAnswers): IntakeAnswers {
+  const kept = { ...now };
+  for (const key of new Set([...Object.keys(from), ...Object.keys(typed)])) {
+    if (typed[key] === from[key]) continue;
+    if (typed[key] === undefined) delete kept[key]; else kept[key] = typed[key];
+  }
+  return kept;
+}

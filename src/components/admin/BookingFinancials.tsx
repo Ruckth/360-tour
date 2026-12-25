@@ -30,6 +30,8 @@ import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, u
 import { BookingHistory } from "./BookingHistory";
 import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { formatMoney } from "@/shared/format";
+import { givenBackRows, REFUND_REASONS } from "./refund-summary";
+import { ReasonField } from "@/components/ui/reason-field";
 import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,
@@ -436,13 +438,17 @@ export function RecordPaymentDialog({ booking, owed, onClose }: { booking: Booki
         <Input id="pay-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Slip number, who took it…" />
       </div>
       {firstConfirmation ? (
-        <NotifyGuestField id="pay-notify" guestEmail={booking.guestEmail} checked={notify} onChange={setNotify} action="the confirmed booking" />
+        <NotifyGuestField id="pay-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" />
       ) : null}
     </ChangeConfirmDialog>
   );
 }
 
-function RefundDialog({ booking, data, initialTarget, onClose }: { booking: BookingDetail; data: Financials; initialTarget?: string; onClose: (done?: string) => void }) {
+export function RefundDialog({ booking, data, initialTarget, onClose, quickReasons = false }: {
+  booking: BookingDetail; data: Financials; initialTarget?: string; onClose: (done?: string) => void;
+  /** The customer page: the usual reasons as one tap, and what is given back and what stays. */
+  quickReasons?: boolean;
+}) {
   const recordRefund = useMutation(api.bookings.commands.recordRefund.recordRefund);
   const { money } = data;
   const [reviewed] = useState(() => ({ revision: data.revision, key: newAttemptKey("refund") }));
@@ -473,7 +479,7 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
           ? `Record money given back for what the guest paid above the price of the stay. ${giveBack}`
           : `Record money given back on this cancelled stay. ${giveBack} Any amount not refunded stays kept.`
       }
-      rows={[
+      rows={quickReasons ? givenBackRows(money, amountProblem ? null : amount, money.currency) : [
         { label: "Paid", before: formatMoney(money.net, money.currency), after: formatMoney(after, money.currency) },
         { label: "Refunded", before: formatMoney(money.refunded, money.currency), after: formatMoney(money.refunded + (amount ?? 0), money.currency) },
       ]}
@@ -508,10 +514,10 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
       <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
       {method === null ? <p className="text-xs text-muted-foreground">{PICK_REFUND_METHOD}</p> : null}
       <EffectiveTimeFields id="refund-when" label="Refunded on" value={when} />
-      <div className="grid gap-2">
+      {quickReasons ? <ReasonField id="refund-reason" chipsLabel="Quick reasons" label="Reason (required)" chips={REFUND_REASONS} maxLength={500} value={reason} onChange={setReason} /> : <div className="grid gap-2">
         <Label htmlFor="refund-reason">Reason (required)</Label>
         <Textarea id="refund-reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Left a night early, goodwill…" />
-      </div>
+      </div>}
       </fieldset>
     </ChangeConfirmDialog>
   );

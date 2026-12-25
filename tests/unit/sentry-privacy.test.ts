@@ -21,6 +21,8 @@ describe("pairing secrets in Sentry reports", () => {
     expect(redactSecrets(`/booking/success?bookingToken=${SECRET}#top`)).toBe("/booking/success");
     expect(redactSecrets(`(see /booking/pay?proposal=${SECRET}&coupon=X)`)).toBe("(see /booking/pay)");
     expect(redactSecrets(`url:/trip/${SECRET}`)).toBe("url:/trip/$token");
+    expect(redactSecrets(`https://shop.test/th/results/${SECRET}?x=1`)).toBe("https://shop.test/results/$token");
+    expect(redactSecrets(`GET /%72esults/${SECRET}% failed`)).toBe("GET /results/$token failed");
     expect(redactSecrets(`resort.example/trip/${SECRET}`)).toBe("resort.example/trip/$token");
     expect(redactSecrets(`https://r.example/#/trip/${SECRET}`)).toBe("https://r.example/#/trip/$token");
     expect(redactSecrets(`https://r.example/#/pay/${SECRET}?x=1`)).toBe("https://r.example/#/pay/$token");

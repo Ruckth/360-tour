@@ -85,8 +85,8 @@ function StatusPage({ day }: { day: string }) {
   drawn.push(read.data ?? read.status);
   return null;
 }
-const show = (page: ReactNode, session = "mint") => act(async () => root.render(
-  createElement(ConvexProvider, { client }, session ? createElement(KeptQueriesProvider, { key: session }, page) : null),
+const show = (page: ReactNode, session = "mint", off = false) => act(async () => root.render(
+  createElement(ConvexProvider, { client }, session ? createElement(KeptQueriesProvider, { key: session, off }, page) : null),
 ));
 
 beforeEach(async () => {
@@ -159,6 +159,29 @@ it("drops everything when another person's session replaces this one", async () 
   await show(null);
   expect(days()).toEqual(["24 Dec"]);
   await show(null, "nok");
+  expect(days()).toEqual([]);
+});
+
+it("holds nothing while it is off, so nothing is drawn from before a new day or the end of a treatment", async () => {
+  await show(createElement(Page, { day: "24 Dec" }), "mint", true);
+  await settle();
+  await answer("24 Dec", "Alice at 10:00");
+  await show(null, "mint", true);
+  expect(days()).toEqual([]);
+  await settle();
+  // No change in the database says their time with the customer is over: the return asks the server.
+  drawn = [];
+  await show(createElement(Page, { day: "24 Dec" }), "mint", true);
+  expect(drawn[0]).toBe("loading");
+});
+
+it("drops what it held as soon as it is switched off", async () => {
+  await show(createElement(Page, { day: "24 Dec" }));
+  await settle();
+  await answer("24 Dec", "Alice at 10:00");
+  await show(null);
+  expect(days()).toEqual(["24 Dec"]);
+  await show(null, "mint", true);
   expect(days()).toEqual([]);
 });
 

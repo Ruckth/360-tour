@@ -6,6 +6,7 @@ import { MAX_QTY, roundMoney } from "convex/shared/orderMath";
 import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty, stayAddOnQtyOnOrder } from "convex/shared/stayAddOns";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
+import { useForToday } from "@/components/admin/customers/use-for-today";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -40,10 +41,10 @@ function StayReferencePicker({
   useEffect(() => {
     searchRef.current?.focus({ preventScroll: true });
   }, []);
-  const stays = useQuery(api.pos.sourceReads.listStayReferences, {
+  const stays = useQuery(api.pos.sourceReads.listStayReferences, useForToday({
     ...(orderId ? { orderId } : {}),
     ...(deferred ? { query: deferred } : {}),
-  });
+  }));
   return (
     <div className="grid gap-2 rounded-xl border border-border bg-muted/30 p-3">
       <div className="flex items-center justify-between gap-2">

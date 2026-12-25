@@ -4,7 +4,7 @@ import { post } from "./checkout-transport";
 import { notifyFixtureStore, registerFixtureBackend } from "./convex-mock";
 
 type StockBackend = Awaited<ReturnType<typeof createFixtureBackend>>;
-type Entry = { name: string; args: Record<string, unknown>; person: StockPerson; seen: number; value: unknown; error?: unknown };
+type Entry = { name: string; args: Record<string, unknown>; person: string; seen: number; value: unknown; error?: unknown };
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
@@ -13,13 +13,20 @@ const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
  * every query still on screen is read again, as the live client would.
  */
 export async function openStockDatabase(options: StockFixtureOptions, start: StockPerson) {
-  const session = await post<string>({ kind: "create", harness: "stock", options });
-  const call = <K extends keyof StockBackend>(method: K, ...args: Parameters<StockBackend[K]>) =>
+  return openFixtureDatabase<StockPerson>("stock", options, start);
+}
+
+/** The same for any fixture database whose backend has these methods (the customer visit fixture). */
+export async function openFixtureDatabase<Person extends string>(harness: "stock" | "visit", options: object, start: Person) {
+  const session = await post<string>({ kind: "create", harness, options });
+  const call = <K extends keyof StockBackend>(method: K, ...args: unknown[]) =>
     post<Awaited<ReturnType<StockBackend[K]>>>({ kind: "call", session, method, args });
-  let person = start;
+  let person: string = start;
   // One pass over the page's queries. An entry the page didn't read in the latest pass is off screen.
   let pass = 0;
   const cache = new Map<string, Entry>();
+  /** Every query the server refused or failed on, by name: a page must not ask for what the person may not see. */
+  const refused: string[] = [];
 
   async function load(entry: Entry) {
     try {
@@ -29,6 +36,7 @@ export async function openStockDatabase(options: StockFixtureOptions, start: Sto
       // The page is leaving (its request was dropped): keep the last answer.
       if (error instanceof TypeError) return;
       entry.error = error;
+      refused.push(entry.name);
     }
   }
   /** Keeps the queries on screen and reads them again; forgets the rest. */
@@ -70,10 +78,17 @@ export async function openStockDatabase(options: StockFixtureOptions, start: Sto
   });
   return {
     ...await call("branches"),
+    /** Any other method of the fixture backend, for data a page can't make through the app yet. */
+    extra: <T>(method: string, ...args: unknown[]) => call(method as keyof StockBackend, ...args) as Promise<T>,
+    /** Any other backend method, as the person signed in (the customer visit fixture's file requests). */
+    callAsPerson: <T>(method: string, ...args: unknown[]) => call(method as keyof StockBackend, person, ...args) as Promise<T>,
+    refused,
     /** Reads what is on screen again and forgets the rest, a page that failed included. */
     refresh,
+    /** A write as the person signed in, for something a colleague does while a page is open. */
+    write,
     /** From now on the page reads and writes as this person, on the same database. */
-    signIn(next: StockPerson) {
+    signIn(next: Person) {
       person = next;
       cache.clear();
     },

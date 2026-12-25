@@ -6,6 +6,7 @@ import { FEE_LABEL, assertFeeAmount, feeBlocker, liveFees, otherFeeMessage, type
 import { isOpenOrder } from '../private/orderLinks';
 import { assertPrice } from '../../shared/orderMath';
 import { resortLocalParts } from '../../shared/time';
+import { requireSource } from '../private/customerScope';
 import { CURRENCY, LineFields, assertRoom, editableOrder, lineSnapshot, logOrder, refreshOrder, swapOwnerArgs } from '../private/orderModel';
 import { appendRecordHistory } from '../../audit/model';
 
@@ -49,6 +50,7 @@ export const addAppointmentFee = adminMutation({
 				return { orderId: prior.orderId, lineId: prior.lineId, replayed: true };
 			}
 		}
+		await requireSource(ctx, ctx.operationsAccess, args.orderId ? await ctx.db.get(args.orderId) : null, { appointmentId: args.appointmentId });
 		const kind: FeeKind = args.kind;
 		const appointment = await ctx.db.get(args.appointmentId);
 		assertVisitReturnAvailable(appointment);

@@ -2,6 +2,7 @@ import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -126,6 +127,25 @@ it("retries a link whose answer was lost with the same attempt key, and links on
   expect(link.mock.calls[1][0]).toMatchObject({ lineId: link.mock.calls[0][0].lineId, appointmentId: link.mock.calls[0][0].appointmentId, reason: "Booked under another name" });
   await expect(link.mock.results[1].value).resolves.toMatchObject({ replayed: true });
   expect(document.querySelector('[data-testid="line-link"]')?.textContent?.trim()).toBe("Linked · SVC-0002");
+});
+
+it("asks for the appointments that fit again at Bangkok midnight, and yesterday's go at once", async () => {
+  const { backend } = await paidMassage();
+  const days: unknown[] = [];
+  backend.override(api.pos.sourceReads.linkCandidates, (args, next) => {
+    days.push(args.seenOn);
+    return args.seenOn === "2026-11-11" ? undefined : next(args);
+  });
+  await click("Link appointment");
+  await click("Back");
+  const candidates = () => document.querySelectorAll('[data-testid="link-candidate"]').length;
+  expect(days.at(-1)).toBe("2026-11-10");
+  expect(candidates()).toBeGreaterThan(0);
+  // The till slept past midnight; the cashier comes back to the tab.
+  vi.setSystemTime(new Date("2026-11-10T17:00:05Z"));
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(days.at(-1)).toBe("2026-11-11");
+  expect(candidates()).toBe(0);
 });
 
 function ReceiptWithConfirm(props: ReceiptProps<typeof ReceiptView>) { return createElement(ConfirmProvider, null, createElement(ReceiptView, props)); }

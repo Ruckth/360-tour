@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -56,7 +57,7 @@ export function BookingQuickActions({
   onNotice: (notice: { text: string; error?: boolean }) => void;
 }) {
   const { booking, rect } = target;
-  const detail = useQuery(api.bookings.admin.getForAdmin, { bookingId: booking._id });
+  const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: booking._id }));
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
   const confirm = useConfirm();
   const editable = canEditBooking(booking);

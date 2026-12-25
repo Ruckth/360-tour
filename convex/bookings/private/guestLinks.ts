@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { assertCustomerCanLink, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { assertCustomerCanLink, exactCustomer, markCustomerValueStale, schedulePointsSource, withoutErasing } from '../../pos/model';
 import { identityPhone, phoneLookupDigits } from '../../shared/phone';
 import { bookingHoldExpiresAt } from '../../shared/siteSettings';
 import { appendRecordHistory } from '../../audit/model';
@@ -151,21 +151,38 @@ export async function applyGuestEligibility(ctx: MutationCtx, before: Doc<'booki
 	if (!linkableStay(before)) await applyGuestRule(ctx, after, actor);
 }
 
+/** Whether an automatic link stays as it is: its customer is active and still confirms the contact. */
+async function keepsLink(ctx: QueryCtx, booking: Doc<'bookings'>) {
+	const linked = booking.customerId && await ctx.db.get(booking.customerId);
+	return Boolean(linked && !linked.archivedAt && !linked.mergedInto && confirmsGuest(linked, booking));
+}
+
+const ruleCandidates = async (ctx: QueryCtx, booking: Doc<'bookings'>) => await withoutErasing(ctx, await guestCandidates(ctx, booking), customer => customer._id);
+
+/** Who a cancelled stay will be for once it is opened again: what applyGuestRule decides then. */
+export async function customerWhenReopened(ctx: QueryCtx, booking: Doc<'bookings'>): Promise<Id<'customers'> | undefined> {
+	if (booking.customerLink?.source === 'staff' || await keepsLink(ctx, booking)) return booking.customerId;
+	return guestRuleOutcome(await ruleCandidates(ctx, booking), booking).customerId;
+}
+
 /**
  * The contact rule. Runs when a booking is created, when its guest identity changes, and when a
  * stay becomes eligible again (`applyGuestEligibility`). Leaves staff decisions alone, and keeps
  * an auto link whose customer still confirms the contact; otherwise the auto link and review flag
  * follow the contact, and a cancelled stay or lapsed hold gets neither. Returns what the booking ends up with.
+ * `exact`: for someone who opens only customers with a visit today, whom this link may open: it is made only
+ * where the visit page would make it (exactCustomer), and goes to review otherwise.
  */
-export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string): Promise<'staff' | 'linked' | 'review' | 'none'> {
+export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string, { exact = false } = {}): Promise<'staff' | 'linked' | 'review' | 'none'> {
 	if (booking.customerLink?.source === 'staff') return 'staff';
 	// A cancelled stay or lapsed hold keeps no auto link and leaves Needs review.
 	if (!linkableStay(booking)) { await clearAutoDecision(ctx, booking, actor); return 'none'; }
-	if (booking.customerId) {
-		const linked = await ctx.db.get(booking.customerId);
-		if (linked && !linked.archivedAt && !linked.mergedInto && confirmsGuest(linked, booking)) return 'linked';
+	if (await keepsLink(ctx, booking)) return 'linked';
+	let outcome = guestRuleOutcome(await ruleCandidates(ctx, booking), booking);
+	if (exact && outcome.customerId) {
+		const people = await Promise.all([booking.guestPhone, booking.guestEmailNormalized].map(contact => exactCustomer(ctx, contact)));
+		if (!people.some(person => person?._id === outcome.customerId)) outcome = { review: 'pending' };
 	}
-	const outcome = guestRuleOutcome(await guestCandidates(ctx, booking), booking);
 	const result = outcome.customerId ? 'linked' : outcome.review ? 'review' : 'none';
 	if (outcome.customerId === booking.customerId && outcome.review === booking.customerLinkReview) return result;
 	await writeLink(ctx, booking, {

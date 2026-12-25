@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -62,7 +63,7 @@ export function OrderLifecycle({ orderId, onDone, onPending, onOpen }: {
   orderId: OrderId; onDone: () => void;
   onPending: (pending: boolean) => void; onOpen: (id: OrderId) => void;
 }) {
-  const view = useQuery(api.pos.orders.getOrder, { orderId });
+  const view = useQuery(api.pos.orders.getOrder, useForReach({ orderId }));
   const review = useQuery(api.pos.orders.restoreCheck, { orderId });
   const actions = useCheckoutActions();
   const [attempt, setAttempt] = useState<Parameters<CheckoutActions["restoreOrder"]>[0] | null>(null);

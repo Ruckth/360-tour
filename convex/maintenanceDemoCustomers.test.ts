@@ -47,3 +47,18 @@ it('refuses on a deployment that is not local, and without the demo resort', asy
   await expect(t.mutation(internal.maintenance.demoCustomers.addDemoCustomers, { confirm: 'DEMO-CUSTOMERS' })).rejects.toThrow('Seed the demo resort first');
   expect(await t.run(ctx => ctx.db.query('customers').first())).toBeNull();
 });
+
+it('adds today’s visits and warnings only where the visit page is on', async () => {
+  vi.stubEnv('CONVEX_CLOUD_URL', LOCAL);
+  for (const on of [false, true]) {
+    vi.stubEnv('CUSTOMER_VISIT_ENABLED', on ? 'true' : '');
+    const t = createHarness(convexTest);
+    await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+    const before = await t.run(async ctx => (await ctx.db.query('appointments').collect()).length);
+    await t.mutation(internal.maintenance.demoCustomers.addDemoCustomers, { confirm: 'DEMO-CUSTOMERS' });
+    const after = await t.run(async ctx => ({
+      appointments: (await ctx.db.query('appointments').collect()).length, warnings: (await ctx.db.query('customerWarnings').collect()).length,
+    }));
+    expect(after).toEqual({ appointments: before + (on ? 3 : 0), warnings: on ? 2 : 0 });
+  }
+});

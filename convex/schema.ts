@@ -11,6 +11,7 @@ import { conciergeTables } from './concierge/tables';
 import { messagingTables } from './messaging/tables';
 import { marketingTables } from './marketing/tables';
 import { settingsTables } from './settings/tables';
+import { visitsTables } from './visits/tables';
 
 // Table ownership follows the architecture plan. Function moves are separate Phase 3b PRs.
 export default defineSchema({
@@ -26,4 +27,5 @@ export default defineSchema({
 	...messagingTables,
 	...marketingTables,
 	...settingsTables,
+	...visitsTables,
 });

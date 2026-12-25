@@ -22,6 +22,7 @@ import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource }
 import { pendingApproval } from './staffApprovalState';
 import { appendRecordHistory, firstRecordActor } from '../../audit/model';
 import { orderAllows } from './orderStates';
+import { keepOrderPayment } from './paperSnapshots';
 
 /**
  * W1b-1: one finishing step for every paid order. Endpoints authorize their caller; this posts the
@@ -159,6 +160,7 @@ export async function writeOrderPayment(
 				after: { feeKind: line.fee.kind, amount: lineNet(line), currency: line.currency, orderId: order._id, receiptNumber }
 			});
 		}
+		await keepOrderPayment(ctx, order, { lines, tenders, receiptNumber, key, at: effectiveAt, by: admin.email, customer: customerSnapshot ?? null, paidShares, vatBases: options.vatBases });
 		return { receiptNumber, replayed: false };
 }
 

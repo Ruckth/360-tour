@@ -20,7 +20,7 @@ export function MarketingSectionNav({ children }: { children: ReactNode }) {
   const decisions = useNeedsDecision(access.capabilities.reviewCredits);
   // Access moved to Settings › Team; its old address redirects there.
   const sections = ADMIN_MARKETING_PAGES
-    .filter(({ id }) => id !== "access" && (id !== "profitability" || access.capabilities.spend))
+    .filter(({ id }) => id !== "access" && (id !== "profitability" || access.capabilities.spend) && (access.capabilities.sales || id !== "dashboard" && id !== "affiliates"))
     .map(({ id, label }) => ({
       value: id,
       label: id === "affiliates" && decisions ? <>{label}<CountBadge count={decisions.count} more={decisions.more} /></> : label,

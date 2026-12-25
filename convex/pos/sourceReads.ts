@@ -3,12 +3,14 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { staffQuery, type StaffActor } from '../auth/model';
 import { appointmentMoney } from '../services/model';
+import { seenOnArg } from '../shared/customerToday';
 import { bookingRevision } from '../shared/bookingMoney';
 import { openOrderCharging, type OrderSource } from './private/orderLinks';
 import { bookingBalance, bookingChargeTotal, lineNet, orderTitle } from '../shared/orderMath';
 import { resortLocalParts, resortTodayIso } from '../shared/time';
 import { ATTACH_SCAN, LINK_TARGET, appointmentAttachable, bookedServiceName, bookingCheckoutBlock, bookingClosed, bookingPayable, orderReads, stayAddOnUsedByStay, tripStayView } from './private/orderModel';
 import { appointmentLinkProblem, bookingLinkProblem } from './private/paidLinkModel';
+import { openSources } from './private/customerScope';
 import { attachContacts, contactBookings, findSources } from './private/sourceModel';
 import { assertReceiptCorrectionSupported } from './private/orderLifecycle';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
@@ -39,10 +41,10 @@ export const attachLookupStatus = staffQuery({
  */
 export const listAttachable = staffQuery({
   capability: 'checkout',
-	args: { orderId: v.optional(v.id('orders')), query: v.optional(v.string()) },
+	args: { orderId: v.optional(v.id('orders')), query: v.optional(v.string()), ...seenOnArg },
 	handler: async (ctx, args) => {
 		const order = await attachmentOrder(ctx, ctx.staff, args.orderId);
-		const { bookings, appointments } = await findSources(ctx, order, args.query);
+		const { bookings, appointments } = await openSources(ctx, ctx.staff, order, await findSources(ctx, order, args.query));
 		const charging = async (source: OrderSource, unavailableReason: string | null) => {
 			const other = await openOrderCharging(ctx, source);
 			if (other && !canAccessCheckoutOrderBranch(ctx.staff, other)) {
@@ -92,7 +94,7 @@ export const listAttachable = staffQuery({
  */
 export const linkCandidates = staffQuery({
   capability: 'checkout',
-	args: { orderId: v.id('orders'), lineId: v.id('orderLines'), query: v.optional(v.string()) },
+	args: { orderId: v.id('orders'), lineId: v.id('orderLines'), query: v.optional(v.string()), ...seenOnArg },
 	handler: async (ctx, args) => {
 		const actor = ctx.staff;
 		await requireCashierAction(ctx, actor, 'paymentFix');
@@ -103,7 +105,7 @@ export const linkCandidates = staffQuery({
 		await assertReceiptCorrectionSupported(ctx, order);
 		if (!LINK_TARGET[line.kind] || line.fee) return null;
 		const amount = lineNet(line);
-		const { bookings, appointments } = await findSources(ctx, order, args.query);
+		const { bookings, appointments } = await openSources(ctx, ctx.staff, order, await findSources(ctx, order, args.query));
 		const rows: Array<{
 			kind: 'appointment' | 'booking'; id: string; name: string; detail: string; reference?: string; guestName: string; price: number; owed: number;
 			currency: string; date: string | null; revision: number; problem: string | null;
@@ -143,7 +145,7 @@ export const linkCandidates = staffQuery({
  */
 export const listStayReferences = staffQuery({
 	capability: 'checkout',
-	args: { orderId: v.optional(v.id('orders')), query: v.optional(v.string()) },
+	args: { orderId: v.optional(v.id('orders')), query: v.optional(v.string()), ...seenOnArg },
 	handler: async (ctx, args) => {
 		const order = await attachmentOrder(ctx, ctx.staff, args.orderId);
 		const contacts = await attachContacts(ctx, order, args.query);
@@ -193,7 +195,7 @@ export const listStayReferences = staffQuery({
 			}
 		}
 
-		const candidates = [...bookingsById.values()];
+		const candidates = [...(await openSources(ctx, ctx.staff, order, { bookings: bookingsById, appointments: new Map() })).bookings.values()];
 		if (emptySearch) {
 			const rank = (booking: Doc<'bookings'>) => {
 				const inHouse = booking.stayStatus === 'checked_in' || (booking.checkIn <= today && booking.checkOut > today);

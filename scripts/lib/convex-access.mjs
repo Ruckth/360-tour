@@ -9,6 +9,10 @@ export const ACCESS_BUILDERS = new Set([
   'marketingQuery', 'marketingMutation',
   // A Clerk sign-in bound to one partner (auth/private/partnerAccess requirePartner).
   'partnerQuery', 'partnerMutation',
+  // Customer visit page: its switch, then the person's own list (auth/private/customerAccess requireCustomerPermission).
+  'customerQuery', 'customerMutation',
+  // Older customer endpoints: today's desk capability, or the person's own list when they have one (requireDeskOrList).
+  'deskCustomerQuery', 'deskCustomerMutation',
 ]);
 // Callable without a login: their responses must be explicitly validated projections.
 const NO_LOGIN = new Set(['publicQuery', 'publicMutation', 'publicAction', 'guestQuery', 'guestMutation', 'deviceQuery', 'deviceMutation']);
@@ -97,7 +101,7 @@ export function inspectConvexAccess(path, source, parsed) {
             if (ACCESS_BUILDERS.has(builder)) {
               const options = call.arguments[0];
               if (NO_LOGIN.has(builder) && !options.properties.some(p => !ts.isSpreadAssignment(p) && p.name.getText(file).replaceAll(/["']/g, '') === 'returns')) fail(declaration, `no-login ${builder} ${declaration.name.text} must declare returns: so it exposes only validated fields`);
-              const policy = Object.fromEntries(options.properties.filter(ts.isPropertyAssignment).filter(p => ['reason', 'capability', 'permission'].includes(p.name.getText(file).replaceAll(/["']/g, ''))).map(p => [p.name.getText(file).replaceAll(/["']/g, ''), ts.isStringLiteral(p.initializer) ? p.initializer.text : undefined]));
+              const policy = Object.fromEntries(options.properties.filter(ts.isPropertyAssignment).filter(p => ['reason', 'capability', 'permission', 'feature'].includes(p.name.getText(file).replaceAll(/["']/g, ''))).map(p => [p.name.getText(file).replaceAll(/["']/g, ''), ts.isStringLiteral(p.initializer) ? p.initializer.text : undefined]));
               registrations.push({ name: declaration.name.text, builder, policy, location: location(declaration) });
             }
           }

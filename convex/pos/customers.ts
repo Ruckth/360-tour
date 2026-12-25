@@ -1,23 +1,24 @@
 import { paginationOptsValidator } from 'convex/server';
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type Value } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminMutation, adminQuery, internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
+import { adminMutation, canCustomer, deskCustomerMutation, deskCustomerQuery, internalMutation } from '../auth/model';
 import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../audit/model';
-import { cleanCustomer, customerCard, maskedCustomerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { customerCard, maskedCustomerCard, customerInput, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
-import { valueSummary } from './private/customerValue';
+import { createCustomerRecord, updateCustomerRecord } from './private/customerWrites';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
-import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, pageSize, requireCustomerSection, staffCustomerLens, withoutStayCounts, withoutTagNames } from './private/customerAccess';
-import { rowTags, tagReader } from './private/customerTagModel';
+import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, hasOwnList, openCustomerSection, pageSize, requireNoOwnList, staffCustomerLens, withoutMergeDetails, withoutStayCounts, withoutTagNames } from './private/customerAccess';
+import { erasingProfiles, onlyToday, openCustomer, refuseCustomer, requireReach, withinReach, withoutErasing } from './private/customerScope';
+import { prepareCareMerge } from '../visits/model';
 import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
 import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
-import { filteredDirectoryPage } from './private/customerDirectory';
+import { directoryRows, filteredDirectoryPage, findToday, todayPage } from './private/customerDirectory';
 import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
@@ -41,8 +42,9 @@ const CONTACT_MATCHES = 10;
  * Which parts of a customer the signed-in staff member may see (shared/customerLens): flags only, no
  * customer data, so any desk role can read its own. The server checks the same lens on every read.
  */
-export const customerLens = staffQuery({
+export const customerLens = deskCustomerQuery({
 	capability: 'checkout',
+	permission: 'any',
 	args: {},
 	returns: customerLensValidator,
 	handler: async ctx => await readCustomerLens(ctx, ctx.staff),
@@ -52,15 +54,18 @@ export const customerLens = staffQuery({
  * Exact contact search, phone-ending search or name search for Checkout, with full contact details.
  * A cashier's phone-ending search ("4821") matches everyone sharing those digits, so it shows them
  * with the contact masked, as the directory does; full numbers, emails and names keep full details.
+ * Someone with their own list finds the customers it reaches (customerScope), masked without `book`.
  */
-export const browseCustomers = staffQuery({
+export const browseCustomers = deskCustomerQuery({
   capability: 'checkout',
+	permission: 'money',
 	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		if (ctx.staff.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
-		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
-		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null;
-		return { ...result, page: result.page.map(customer => masked ? maskedCustomerCard(customer) : customerCard(customer)) };
+		if (onlyToday(ctx.staff) && args.archived) return { page: [], isDone: true, continueCursor: '' };
+		const result = onlyToday(ctx.staff) ? await todayPage(ctx, ctx.staff, args.query, args.paginationOpts) : await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null || hasOwnList(ctx.staff) && !staffCustomerLens(ctx.staff).contact;
+		return { ...result, page: (await withoutErasing(ctx, result.page, customer => customer._id)).map(customer => masked ? maskedCustomerCard(customer) : customerCard(customer)) };
 	}
 });
 
@@ -69,35 +74,30 @@ export const browseCustomers = staffQuery({
  * and each customer's value summary (tier, stay status, last stay, spend; one indexed read a row).
  * `filters` (Customers redesign PR 3): tags, tiers, has unpaid, birthday month and consent, combined
  * with All or Archived (pos/private/customerDirectory); the lens refuses filters this viewer may not use.
+ * Someone with their own list: the customers it reaches, with spend only with `money`. Filters read
+ * everyone, so they need `openAll`.
  */
-export const listCustomers = staffQuery({
+export const listCustomers = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'any',
 	// `today`: the resort date stay status and lifecycle are worked out for (the directory sends it).
 	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		openCustomerSection(ctx.staff, 'directory');
 		const today = args.today ?? resortTodayIso();
 		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
 		const lens = staffCustomerLens(ctx.staff);
+		const reach = onlyToday(ctx.staff);
+		if (reach && (args.archived || hasFilters(args.filters))) return { page: [], isDone: true, continueCursor: '' };
 		if (hasFilters(args.filters)) {
 			pageSize(numItems);
 			return await filteredDirectoryPage(ctx, { scope: args.archived ? 'archived' : 'all', filters: args.filters, today, lens, vip: false, query: args.query, paginationOpts: { numItems, cursor } });
 		}
-		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
-		// Each row's active tags (≤ 20 links a row, each tag read once a page), when the lens shows tags.
-		const tagsView = lens.tagsView;
-		const readTag = tagReader(ctx);
-		const page = await Promise.all(result.page.map(async customer => {
-			// Merged profiles have no value row: their value moved to the kept customer.
-			const row = customer.mergedInto ? null : await valueRow(ctx, customer._id);
-			return {
-				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
-				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, value: row ? { ...valueSummary(row, today), vip: null } : null,
-				tags: tagsView ? await rowTags(ctx, customer._id, readTag) : []
-			};
-		}));
+		const result = reach ? await todayPage(ctx, ctx.staff, args.query, { numItems, cursor }) : await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
+		const read = new Map(result.page.map(customer => [customer._id, customer]));
+		const page = await directoryRows(ctx, [...read.keys()], today, lens, { vip: false, read: { customer: async id => read.get(id) ?? null, metrics: id => valueRow(ctx, id) } });
 		return { ...result, page };
 	}
 });
@@ -113,17 +113,20 @@ export const listCustomers = staffQuery({
  * types return rows: ≤ 504 ranges and ≈ 8,624 business documents, plus the auth reads.
  * `partial` says when a cap hid anything.
  */
-export const customerMoney = staffQuery({
+export const customerMoney = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'money',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		requireCustomerSection(ctx.staff, 'money');
+		await openCustomer(ctx, ctx.staff, 'money', customerId);
 		const orders = (status: 'paid' | 'void' | 'draft', limit: number) => ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', status).eq('hasItems', true)).order('desc').take(limit + 1);
+		// A person's list never opens another branch's sales. Owners, who had this page before, work at every branch.
+		const ofMyBranches = (rows: Doc<'orders'>[]) => rows.filter(order => canAccessCheckoutOrderBranch(ctx.staff, order));
 		const [paid, voided, open, merging] = await Promise.all([
-			orders('paid', MONEY_ORDER_LIMIT),
-			orders('void', MONEY_ORDER_LIMIT),
-			orders('draft', OPEN_BILLS_LIMIT),
+			orders('paid', MONEY_ORDER_LIMIT).then(ofMyBranches),
+			orders('void', MONEY_ORDER_LIMIT).then(ofMyBranches),
+			orders('draft', OPEN_BILLS_LIMIT).then(ofMyBranches),
 			ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customerId).eq('status', 'running')).first()
 		]);
 		// As the marketing report: a voided receipt still counts unless the void said no money was received.
@@ -152,40 +155,46 @@ export const customerMoney = staffQuery({
 });
 
 /** A customer's open bills (unpaid orders with items), newest first, with Checkout's bill total. */
-export const customerOpenBills = staffQuery({
+export const customerOpenBills = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'money',
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		await openCustomer(ctx, ctx.staff, 'due', args.customerId);
 		pageSize(args.paginationOpts.numItems);
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
 			.order('desc').paginate(cappedPage(args.paginationOpts, OPEN_BILLS_LIMIT));
-		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), total: order.total, currency: order.currency, updatedAt: order.updatedAt })) };
+		return { ...result, page: result.page.filter(order => canAccessCheckoutOrderBranch(ctx.staff, order)).map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), total: order.total, currency: order.currency, updatedAt: order.updatedAt })) };
 	}
 });
 
+const refusalText = ({ data }: ConvexError<Value>) => data && typeof data === 'object' && 'message' in data ? String(data.message) : String(data);
+
 /** Checkout's ?customer= payer before the sale's first item: their name, or why they can't be linked. */
-export const payerPreview = staffQuery({
+export const payerPreview = deskCustomerQuery({
 	capability: 'checkout',
+	permission: 'money',
 	args: { customerId: v.string() },
 	handler: async (ctx, args) => {
 		const id = ctx.db.normalizeId('customers', args.customerId);
 		try {
+			if (id) await requireReach(ctx, ctx.staff, id, { created: true });
 			const customer = assertCustomerCanLink(id ? await ctx.db.get(id) : null);
 			return { customerId: customer._id, name: customer.name, problem: null };
 		} catch (error) {
-			return { customerId: null, name: null, problem: error instanceof ConvexError ? String(error.data) : 'Customer not found' };
+			return { customerId: null, name: null, problem: error instanceof ConvexError ? refusalText(error) : 'Customer not found' };
 		}
 	}
 });
 
 /** Existing customers with this phone (any stored form) or email, active or archived, masked, for New customer. */
-export const contactMatches = staffQuery({
+export const contactMatches = deskCustomerQuery({
 	capability: 'customers',
+	permission: 'book',
 	args: { phone: v.string(), email: v.string() },
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'directory');
+		openCustomerSection(ctx.staff, 'edit');
 		const email = args.email.trim().toLowerCase();
 		const reads = [
 			...phoneLookupDigits(args.phone).map(digits => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', q => q.eq('phoneDigits', digits)).take(CONTACT_MATCHES)),
@@ -193,7 +202,8 @@ export const contactMatches = staffQuery({
 		];
 		const found = new Map<Id<'customers'>, Doc<'customers'>>();
 		for (const customer of (await Promise.all(reads)).flat()) found.set(customer._id, customer);
-		return await Promise.all([...found.values()].slice(0, CONTACT_MATCHES).map(async customer => ({
+		const shown = await withinReach(ctx, ctx.staff, [...found.values()], customer => customer.mergedInto ?? customer._id);
+		return await Promise.all(shown.slice(0, CONTACT_MATCHES).map(async customer => ({
 			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null,
 			// Whether a merged profile's kept customer is archived (linking it would be refused).
 			keptArchived: customer.mergedInto ? Boolean((await ctx.db.get(customer.mergedInto))?.archivedAt) : false
@@ -202,12 +212,15 @@ export const contactMatches = staffQuery({
 });
 
 /** By exact phone (digits) or email, and by name words. Same-name results are listed separately. */
-export const searchCustomers = staffQuery({
+export const searchCustomers = deskCustomerQuery({
   capability: 'checkout',
+	permission: 'money',
 	args: { query: v.string() },
 	handler: async (ctx, args) => {
 		const raw = args.query.trim();
 		if (raw.length < 2) return [];
+		const card = hasOwnList(ctx.staff) && !staffCustomerLens(ctx.staff).contact ? maskedCustomerCard : customerCard;
+		if (onlyToday(ctx.staff)) return (await findToday(ctx, ctx.staff, raw)).customers.slice(0, SEARCH_LIMIT).map(card);
 		const email = raw.toLowerCase();
 		const [byPhone, byEmail, byName] = await Promise.all([
 			Promise.all((looksLikePhone(raw) ? phoneLookupDigits(raw) : []).map(form => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', (q) => q.eq('phoneDigits', form)).take(SEARCH_LIMIT))).then(rows => rows.flat()),
@@ -217,7 +230,7 @@ export const searchCustomers = staffQuery({
 		const found = new Map<Id<'customers'>, Doc<'customers'>>();
 		for (const customer of [...byPhone, ...byEmail, ...byName]) found.set(customer._id, customer);
 
-		return [...found.values()].filter(c => !c.archivedAt && !c.mergedInto).slice(0, SEARCH_LIMIT).map(customerCard);
+		return (await withoutErasing(ctx, [...found.values()], c => c._id)).filter(c => !c.archivedAt && !c.mergedInto).slice(0, SEARCH_LIMIT).map(card);
 	}
 });
 
@@ -230,14 +243,16 @@ export const searchCustomers = staffQuery({
  * Merged and archived profiles give their name only (a merged one names the kept live profile).
  * getCustomer stays the owner and manager profile.
  */
-export const customerQuickView = staffQuery({
+export const customerQuickView = deskCustomerQuery({
 	capability: 'checkout',
+	permission: 'money',
 	// The client date refreshes the subscription at midnight. Only the server clock decides what is visible.
 	args: { customerId: v.id('customers'), today: v.string() },
 	returns: quickViewValidator,
 	handler: async (ctx, args) => {
-		requireCustomerSection(ctx.staff, 'quickView');
+		openCustomerSection(ctx.staff, 'quickView');
 		if (!isCalendarDate(args.today)) throw new ConvexError('Invalid date');
+		await requireReach(ctx, ctx.staff, args.customerId, { created: true });
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return null;
 		const now = Date.now();
@@ -245,32 +260,50 @@ export const customerQuickView = staffQuery({
 	}
 });
 
-/** A profile, with its merge progress. Orders page separately (listCustomerOrders). */
-export const getCustomer = adminQuery({
+/**
+ * A profile, with its merge progress. Orders page separately (listCustomerOrders). For someone with
+ * their own list: the contact only with `book`, the notes with `book` or `care`, and no merge record
+ * (it holds the other profile's details).
+ */
+export const getCustomer = deskCustomerQuery({
+	capability: 'operations',
+	permission: 'any',
 	// A string, so a profile URL holding some other id reads as "not found" instead of failing validation.
 	args: { customerId: v.string() },
 	handler: async (ctx, args) => {
 		const id = ctx.db.normalizeId('customers', args.customerId);
-		const customer = id ? await ctx.db.get(id) : null;
-		if (!customer) return null;
+		const found = id ? await ctx.db.get(id) : null;
+		// Someone being erased is gone for everyone; with their own list, "no such customer" and "not open to you" are one answer.
+		const customer = found && (await erasingProfiles(ctx, [found._id])).size ? null : found;
+		if (!customer) return hasOwnList(ctx.staff) ? refuseCustomer() : null;
+		if (hasOwnList(ctx.staff)) {
+			await requireReach(ctx, ctx.staff, customer._id);
+			const { contact } = staffCustomerLens(ctx.staff);
+			const card = contact ? customerCard(customer) : maskedCustomerCard(customer);
+			return { ...card, notes: contact || canCustomer(ctx.staff, 'care') ? customer.notes : undefined, mergeProgress: null };
+		}
 		const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique();
 		return {
 			...customerCard(customer),
 			notes: customer.notes,
 			// Stays are Customers data: staff without company scope don't see how many moved.
-			mergeProgress: canSeeCustomerStays(ctx.operationsAccess) ? job : withoutStayCounts(job)
+			mergeProgress: canSeeCustomerStays(ctx.staff) ? job : withoutStayCounts(job)
 		};
 	}
 });
 
-export const listCustomerOrders = adminQuery({
+export const listCustomerOrders = deskCustomerQuery({
+	capability: 'operations',
+	permission: 'money',
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
-		const actor = await requireStaff(ctx, 'operations');
+		const actor = ctx.staff;
+		if (hasOwnList(actor)) await openCustomer(ctx, actor, 'money', args.customerId);
 		const result = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', args.customerId)).order('desc').paginate(cappedPage(args.paginationOpts, ORDERS_PAGE_MAX));
 		const page = [];
 		for (const order of result.page) {
+			if (hasOwnList(actor) && !canAccessCheckoutOrderBranch(actor, order)) continue;
 			// Checkout's orders-list amounts; the Money card is the one net-spend figure.
 			const refundedAmountSatang = await orderRefundTotal(ctx, order._id);
 			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
@@ -281,14 +314,19 @@ export const listCustomerOrders = adminQuery({
 });
 
 /** Dedicated reader avoids depending on regenerated shared api types. Only customer business history. */
-export const customerHistory = adminQuery({
+export const customerHistory = deskCustomerQuery({
+	capability: 'operations',
+	permission: 'book',
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
+		if (hasOwnList(ctx.staff)) openCustomerSection(ctx.staff, 'edit');
+		await requireReach(ctx, ctx.staff, args.customerId);
 		const result = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
-		const stays = canSeeCustomerStays(ctx.operationsAccess);
+		if (hasOwnList(ctx.staff)) return { ...result, page: result.page.map(withoutMergeDetails) };
+		const stays = canSeeCustomerStays(ctx.staff);
 		// Tags are Customers data too: a manager without company scope sees that a tag changed, not which.
-		const tags = canSeeCustomerTags(ctx.operationsAccess);
+		const tags = canSeeCustomerTags(ctx.staff);
 		if (stays && tags) return result;
 		return { ...result, page: result.page.map(row => {
 			const shown = tags ? row : withoutTagNames(row);
@@ -297,19 +335,15 @@ export const customerHistory = adminQuery({
 	}
 });
 
-export const createCustomer = staffMutation({
+/** New customer, at the till or from the customers list. The profile's notes need the right to edit it. */
+export const createCustomer = deskCustomerMutation({
   capability: 'checkout',
+	permission: ['book', 'money'],
 	args: customerInput,
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
-		if (admin.role === 'cashier' && args.notes?.trim()) refuse('not_authorized', 'Not authorized');
-		const now = Date.now();
-		const profile = cleanCustomer(args);
-		const id = await ctx.db.insert('customers', { ...profile, revision: 0, createdBy: admin.email, createdAt: now, updatedAt: now });
-		await appendRecordHistory(ctx, { entityType: 'customer', entityId: id, actor: admin.email, kind: 'created', after: profile });
-		// Its value row, so the directory's sorted views list the new customer too.
-		await markCustomerValueStale(ctx, [id]);
-		return id;
+		if ((hasOwnList(admin) ? !staffCustomerLens(admin).edit : admin.role === 'cashier') && args.notes?.trim()) refuse('not_authorized', 'Not authorized');
+		return await createCustomerRecord(ctx, args, admin.email);
 	}
 });
 
@@ -318,20 +352,17 @@ export const createCustomer = staffMutation({
  * The customer revision changes without traversing orders. Settlement checks the exact revision
  * reviewed by the cashier, so unseen profile edits require renewed review.
  */
-export const updateCustomer = adminMutation({
+export const updateCustomer = deskCustomerMutation({
+	capability: 'operations',
+	permission: 'book',
 	args: { customerId: v.id('customers'), expectedRevision: v.optional(v.number()), ...customerInput },
 	handler: async (ctx, { customerId, expectedRevision, ...input }) => {
-		const admin = ctx.admin;
+		// The sign-in's own spelling, as this history has always named its actor.
+		const admin = { email: (await ctx.auth.getUserIdentity())?.email ?? ctx.staff.email };
+		if (hasOwnList(ctx.staff)) await openCustomer(ctx, ctx.staff, 'edit', customerId);
 		const customer = await ctx.db.get(customerId);
 		if (!customer) throw new ConvexError('Customer not found');
-		if (customer.mergedInto) throw new ConvexError('This profile was merged. Open the kept customer to edit it.');
-		expectRevision(customer, expectedRevision);
-		const next = cleanCustomer(input, customer.phone);
-		if (JSON.stringify(customerValues(next)) === JSON.stringify(customerValues(customer))) return;
-		const now = Date.now();
-		await ctx.db.patch(customerId, { ...next, revision: (customer.revision ?? 0) + 1, updatedAt: now });
-		if (next.name !== customer.name || next.emailNormalized !== customer.emailNormalized) await scheduleCustomerPoints(ctx, [customerId]);
-		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customerId, actor: admin.email, kind: 'edited', before: customerValues(customer), after: customerValues(next) });
+		await updateCustomerRecord(ctx, customer, expectedRevision, input, admin.email);
 	}
 });
 
@@ -339,9 +370,11 @@ export const setCustomerArchived = adminMutation({
 	args: { customerId: v.id('customers'), archived: v.boolean(), expectedRevision: v.number() },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
+		if (hasOwnList(ctx.operationsAccess)) await openCustomer(ctx, ctx.operationsAccess, 'edit', args.customerId);
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) throw new ConvexError('Customer not found');
 		if (customer.mergedInto) throw new ConvexError('Merged profiles cannot be restored. Open the kept customer.');
+		if (customer.erasedAt !== undefined) throw new ConvexError('An erased customer can’t be restored.');
 		expectRevision(customer, args.expectedRevision);
 		if (Boolean(customer.archivedAt) === args.archived) return;
 		// Orders and stays are still moving onto this profile; archiving it now would strand them.
@@ -373,13 +406,21 @@ export const continueMerge = internalMutation({
 export const resumeCustomerMerge = adminMutation({
     args: { sourceId: v.id('customers') },
     handler: async (ctx, { sourceId }) => {
+        requireNoOwnList(ctx.operationsAccess);
         const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique();
         if (!job) throw new ConvexError('No merge to resume');
         await requireStayMergeAccess(ctx, sourceId);
+        await prepareCareMerge(ctx, sourceId, job.destinationId);
         await moveMergeBatch(ctx, job._id);
         const after = await ctx.db.get(job._id);
         return { stopped: after?.stopped ? mergeStoppedMessage(after.stopped) : null };
     }
 });
 
-export const mergeCustomers = adminMutation({ args: mergeInput, handler: mergeCustomerRecords });
+export const mergeCustomers = adminMutation({
+    args: mergeInput,
+    handler: async (ctx, args) => {
+        await prepareCareMerge(ctx, args.sourceId, args.destinationId);
+        return await mergeCustomerRecords(ctx, args);
+    }
+});

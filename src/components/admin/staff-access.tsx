@@ -44,4 +44,7 @@ export function useAdminNav() {
 /** A role's name as staff read it. */
 export const ROLE_LABELS = { owner: "Owner", manager: "Manager", cashier: "Cashier" } as const;
 
+/** Someone with their own list and no Checkout. The role stored for them is cashier, which they never are. */
+export const VISIT_TEAM_LABEL = "Visit team";
+
 export const MARKETING_ROLE_LABELS: Record<MarketingRole, string> = { manager: "Lead", marketer: "Editor", finance: "Finance", viewer: "Viewer" };

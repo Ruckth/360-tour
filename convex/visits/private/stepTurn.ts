@@ -1,0 +1,14 @@
+import type { Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
+import { canAccessGuestRegistration, type CustomerActor } from '../../auth/model';
+import type { VisitStep } from '../../shared/visitActivities';
+
+/**
+ * Whether this person can do a step, for the page and for today's list alike: they have its switch, and for
+ * the guest register also the villa. `waiting` names who does it when the switch is there but the villa isn't.
+ */
+export async function stepTurn(ctx: QueryCtx, actor: CustomerActor, step: Pick<VisitStep, 'kind' | 'need'>, propertyId: Id<'properties'> | undefined): Promise<{ mine: boolean; waiting?: string }> {
+  if (!actor.permissions.includes(step.need)) return { mine: false };
+  if (step.kind !== 'register' || !propertyId || await canAccessGuestRegistration(ctx, actor, propertyId)) return { mine: true };
+  return { mine: false, waiting: 'the owner or villa manager' };
+}

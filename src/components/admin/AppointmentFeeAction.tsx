@@ -5,6 +5,7 @@ import type { Doc } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { newAttemptKey } from "@/components/checkout/pay-desk";
 import type { CheckoutActions, OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
@@ -37,7 +38,7 @@ export function AppointmentFeeControls({ appointment, onPendingChange }: { appoi
   const [attempt, setAttempt] = useState<Parameters<CheckoutActions["addAppointmentFee"]>[0] | null>(null);
   const kind = reviewed.status === "no_show" ? "no_show" : "late_cancellation";
   const voidFee = fees?.find(f => f.order.state === "void");
-  const voidView = useQuery(api.pos.orders.getOrder, voidFee ? { orderId: voidFee.order._id } : "skip");
+  const voidView = useQuery(api.pos.orders.getOrder, useForReach(voidFee ? { orderId: voidFee.order._id } : "skip"));
   const active = fees?.find(f => f.order.state === "unpaid" || f.order.state === "paid") ?? (voidFee && voidView && !voidView.paymentRecord.voidUnreceived ? voidFee : undefined);
   const checking = fees === undefined || Boolean(voidFee && voidView === undefined);
   const changed = appointmentRevision(appointment) !== appointmentRevision(reviewed) || appointment.status !== reviewed.status || appointment.price !== reviewed.price || appointment.paymentStatus !== reviewed.paymentStatus || appointment.currency !== reviewed.currency;

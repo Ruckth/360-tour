@@ -42,3 +42,9 @@ export const resortMidnight = (date: string) => resortDateTime(date, '00:00');
 /** The resort midnight that starts the day an instant falls on. */
 export const resortDay = (instant: number) => resortMidnight(resortTodayIso(instant));
 export const resortTime24 = (instant: number) => resortLocalParts(instant).time;
+/** The resort day an instant falls on, for "a visit today" rules: its date, and its instants from `start` up to (not including) `end`. */
+export function resortDayRange(now = Date.now()): { date: string; start: number; end: number } {
+	const date = resortTodayIso(now);
+	const start = resortMidnight(date);
+	return { date, start, end: start + DAY_MS };
+}

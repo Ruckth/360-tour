@@ -36,6 +36,7 @@ export function SheetContent({
   onOpenAutoFocus,
   onCloseAutoFocus,
   onPointerDownOutside,
+  onEscapeKeyDown,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
@@ -75,6 +76,11 @@ export function SheetContent({
         {...props}
         {...focus}
         onPointerDownOutside={ignoreDialogPress(onPointerDownOutside)}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event);
+          // Escape in an open menu closes the menu (it does that itself), not the panel around it.
+          if (event.target instanceof Element && event.target.closest('[role="menu"]')) event.preventDefault();
+        }}
       >
         {hasHeader && (
           // The zero minimum keeps a long word in a spanning row from widening the header.

@@ -1,9 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Suspense } from "react";
+import LoadFailed, { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { DIRECTORY_SORTS, parseQuickView, VALUE_VIEWS, type DirectorySort, type ValueView } from "@/components/admin/customers/customer-ui";
 import { CHASE_FILTERS, type ChaseFilter } from "@/components/admin/customers/customer-chase";
+import { listScope } from "@/components/admin/customer-visit/list/parts/scope";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { UnfinishedErasures } from "@/components/admin/customers/EraseCustomer";
 import { filterSearch, hasUrlFilters, parseUrlFilters, type UrlFilters } from "@/components/admin/customers/customer-filters";
 import { StartAdminViewError } from "../admin/AdminBoundaries";
+
+const VisitList = lazyPart(() => import("@/components/admin/customer-visit/list/VisitList"), "default", {
+  failed: ({ children }, failure) => <><div className="px-4 py-2 sm:px-6"><LoadFailed {...failure} /></div>{children}</>,
+});
 
 type DirectorySearch = { view?: "archived" | "review" | "chase" | ValueView; sort?: DirectorySort; filter?: ChaseFilter; tags?: string; match?: "all"; tier?: string; unpaid?: "1"; birthday?: "1"; consent?: string; qv?: string };
 
@@ -33,5 +42,8 @@ function StartAdminCustomersRoute() {
   const filters: UrlFilters = parseUrlFilters(search);
   // To chase and Needs review are their own queues: the directory filters don't apply there.
   const listFilters = view === "chase" || view === "review" || !hasUrlFilters(filters) ? undefined : filters;
-  return <CustomersDirectory archived={view === "archived"} review={view === "review"} chase={view === "chase" ? filter ?? "all" : undefined} view={valueView} sort={view ? undefined : sort} filters={listFilters} qv={qv} />;
+  const visitPage = useStaffAccess().customerSwitches?.visit === true;
+  const directory = <CustomersDirectory archived={view === "archived"} review={view === "review"} chase={view === "chase" ? filter ?? "all" : undefined} view={valueView} sort={view ? undefined : sort} filters={listFilters} qv={qv} />;
+  // Today's list for people who have it; everyone else gets the directory (VisitList decides).
+  return <><UnfinishedErasures />{visitPage ? <Suspense><VisitList scope={listScope(search)}>{directory}</VisitList></Suspense> : directory}</>;
 }

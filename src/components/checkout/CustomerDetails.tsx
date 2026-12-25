@@ -12,12 +12,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatMoney } from "@/shared/format";
 import { canOpenCustomers } from "@/components/admin/admin-access";
 import { contactLabel, customerPath } from "@/components/admin/customers/customer-ui";
+import { PageLink } from "@/components/admin/customers/PageLink";
 import Link from "@/platform/link";
 import { customerPhoneError, maskContact } from "convex/shared/phone";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { errorText } from "@/shared/format/errors";
 import { newAttemptKey } from "./pay-desk";
 import type { CheckoutActions, CustomerDetail, CustomerId, CustomerPage, OrderId, NewCustomer } from "./types";
+import { useForToday } from "@/components/admin/customers/use-for-today";
 import { useCustomerPage } from "./customer-page";
 import { useCheckoutActions } from "./checkout-actions";
 import { historyTime } from "./OrderHistory";
@@ -27,7 +29,7 @@ import { mergeStoppedMessage } from "convex/shared/customerMerge";
 export function CustomerDetails({ customerId, onBack, onOpen, onOpenOrder, onPending }: {
   customerId: CustomerId; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void;
 }) {
-  const profile = useQuery(api.pos.customers.getCustomer, { customerId });
+  const profile = useQuery(api.pos.customers.getCustomer, useForToday({ customerId }));
   return <>
     <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate. Issued receipts keep their original details.</DialogDescription></DialogHeader>
     {profile === undefined ? <Spinner label="Loading customer" /> : profile === null ? <p role="alert">Customer not found.</p> : <Profile key={customerId} profile={profile} onBack={onBack} onOpen={onOpen} onOpenOrder={onOpenOrder} onPending={onPending} />}
@@ -86,7 +88,9 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
         <Button variant="outline" disabled={pending} onClick={() => void write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: profile.revision, archived: !profile.archivedAt }), profile.archivedAt ? "Customer restored." : "Customer archived.")}>{profile.archivedAt ? "Restore customer" : "Archive customer"}</Button>
         <Button variant="ghost" disabled={pending} onClick={() => setMode("merge")}>Merge into another profile…</Button>
       </div> : null}
-      {fullProfile ? <ButtonLink href={customerPath(profile._id)} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink> : null}
+      <PageLink target={{ customerId: profile._id }} off={fullProfile ? <ButtonLink href={customerPath(profile._id)} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink> : null}>
+        {href => <ButtonLink href={href} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink>}
+      </PageLink>
       <InlineErrorBoundary resetKey={profile._id} message="Couldn't load customer orders. Try again."><CustomerOrders customerId={profile._id} onOpenOrder={onOpenOrder} /></InlineErrorBoundary>
       <InlineErrorBoundary resetKey={profile._id} message="Couldn't load customer history. Try again."><CustomerHistory customerId={profile._id} /></InlineErrorBoundary>
     </>}

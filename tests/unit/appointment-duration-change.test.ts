@@ -86,6 +86,21 @@ it('saves guest details alone without touching the service or its length', async
   expect(mocks.update.mock.calls[0][0]).not.toHaveProperty('serviceId');
 });
 
+it('says when the guest\'s contact isn\'t shown, and saves the visit without sending an empty one as a change', async () => {
+  const hidden = { ...appointment, guestPhone: '', contactHidden: true as const };
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
+    appointment: hidden, services: [thai], staffById: new Map(), serviceById: new Map([[thai._id, thai]]), onBookAgain: vi.fn(), onClose: vi.fn(),
+  })))));
+  expect(document.body.textContent).toContain('You can’t see this guest’s phone, email or notes.');
+  await act(async () => button('Edit appointment').click());
+  expect(document.body.textContent).toContain('Saving keeps them.');
+  expect(document.querySelector('form input[type="tel"], form input[type="email"], form textarea')).toBeNull();
+  await act(async () => document.querySelector('form')!.requestSubmit());
+  expect(mocks.update).toHaveBeenCalledOnce();
+  expect(mocks.update.mock.calls[0][0]).toMatchObject({ guestName: 'Somchai', guestPhone: '' });
+  expect(mocks.update.mock.calls[0][0].guestEmail || mocks.update.mock.calls[0][0].notes || undefined).toBeUndefined();
+});
+
 it('asks before closing the sheet or opening its editor loses typed service details answers', async () => {
   mocks.intake = {
     snapshot: { fields: [{ key: 'pressure', label: 'Pressure', type: 'text', purpose: 'care', subject: 'occupant', stage: 'beforeService', audience: ['desk'], visibility: 'standard', required: false }] },

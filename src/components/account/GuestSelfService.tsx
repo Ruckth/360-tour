@@ -209,6 +209,7 @@ function DataDownload() {
   const t = useTranslations("AccountSelfService");
   const convex = useConvex();
   const [state, setState] = useState<"idle" | "working" | "done" | "partial" | "failed">("idle");
+  const [held, setHeld] = useState<NonNullable<NonNullable<FunctionReturnType<typeof api.pos.guestPrivacy.exportSummary>>["held"]>>([]);
 
   async function download() {
     setState("working");
@@ -235,6 +236,7 @@ function DataDownload() {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setHeld(summary.held ?? []);
       setState(summary.complete ? "done" : "partial");
     } catch {
       setState("failed");
@@ -250,6 +252,14 @@ function DataDownload() {
       <p role="status" className="text-sm text-foreground empty:hidden">
         {state === "done" ? t("data.downloaded") : state === "partial" ? t("data.downloadPartial") : ""}
       </p>
+      {held.length ? (
+        <div className="grid gap-1 text-sm text-foreground" data-testid="held-records">
+          <p>{t("data.heldIntro")}</p>
+          <ul className="list-disc pl-5">
+            {held.map((row) => <li key={row.category}>{t(`data.held.${row.category}`)}{row.count === undefined ? "" : ` · ${row.count}${row.more ? "+" : ""}`}</li>)}
+          </ul>
+        </div>
+      ) : null}
       {state === "failed" ? <Notice tone="warn" role="alert">{t("data.downloadFailed")}</Notice> : null}
     </div>
   );

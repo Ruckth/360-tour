@@ -13,7 +13,7 @@ import { assertStayPrice, bookingRevision, cleanReason, effectiveTime, resolveNo
 import { demoCode } from '../../shared/codes';
 import { resortTodayIso } from '../../shared/time';
 import { refundMethod } from '../../shared/financeValidators';
-import { deletePlaceholderOrders, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
+import { deletePlaceholderOrders, keepStayPayment, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
 import { roundMoney } from '../../shared/orderMath';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
@@ -24,6 +24,7 @@ import { assertBookableProperty, assertStayDates, assertStayFree, PROPERTY_UNAVA
 import { appendBookingHistory, bookingSnapshot, writeBooking } from './money';
 import { assertNoBookingOverlap } from './stayOverlap';
 import { appendRecordHistory } from '../../audit/model';
+import { withoutGuestContact } from '../../shared/customerPermissions';
 
 function assertNotCancelled(booking: Doc<'bookings'>): void {
 	if (booking.status === 'cancelled') {
@@ -57,6 +58,8 @@ export type StayPaymentInput = {
 	orderId?: Id<'orders'>;
 	idempotencyKey?: string;
 	note?: string;
+	/** How the guest paid on the gateway's page. */
+	tender?: Doc<'bookingPayments'>['tender'];
 	/** Undefined: default (online always; staff paths per lib/bookingMoney resolveNotify). */
 	notifyGuest?: boolean;
 	/** The amount staff reviewed; refused if the stay now owes something else. */
@@ -121,6 +124,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		effectiveAt, recordedAt: now, recordedBy: input.actor,
 		...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
 		...(input.note ? { note: input.note } : {}),
+		...(input.tender ? { tender: input.tender } : {}),
 		refunded: 0, status: 'recorded',
 		...(booking.rangeOffer && unpriced
 			? { priceStage: 'deposit', depositOffer: booking.rangeOffer }
@@ -146,6 +150,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		}
 	});
 
+	await keepStayPayment(ctx, paymentId);
 	// The guest started an online payment themselves, so it is always confirmed to them.
 	const notify = input.origin === 'online' ? (input.notifyGuest ?? true) : resolveNotify(input.notifyGuest, booking);
 	if (notify && !unpriced) await queueBookingEmails(ctx, booking);
@@ -173,7 +178,7 @@ export async function queueCancellationEmail(ctx: MutationCtx, booking: Doc<'boo
 
 export const SEARCH_SCAN_LIMIT = 1000;
 
-export function toAdminBooking(booking: Doc<'bookings'>) {
+function bookingRow(booking: Doc<'bookings'>) {
 	return {
 		_id: booking._id,
 		propertyId: booking.propertyId,
@@ -207,7 +212,10 @@ export function toAdminBooking(booking: Doc<'bookings'>) {
 	};
 }
 
-export type AdminBooking = ReturnType<typeof toAdminBooking>;
+export type AdminBooking = ReturnType<typeof bookingRow> & { contactHidden?: true };
+
+/** `contact` false: for someone with their own list who may not see how to reach this guest. */
+export const toAdminBooking = (booking: Doc<'bookings'>, contact = true): AdminBooking => contact ? bookingRow(booking) : withoutGuestContact(bookingRow(booking));
 
 /** The calendar asks for at most ~6 weeks; this leaves room without letting one call read a year. */
 export const MAX_CALENDAR_DAYS = 62;

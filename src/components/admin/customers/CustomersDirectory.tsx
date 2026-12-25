@@ -35,6 +35,7 @@ import { useListReturn } from "./useListReturn";
 import { useKeptQuery, useKeptQueryStatus } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useCustomerLens } from "./use-customer-lens";
+import { useForToday } from "./use-for-today";
 import { MANAGE_TAGS_PATH } from "./TagPicker";
 import { CustomerQuickView } from "./CustomerQuickView";
 import { withSearch } from "@/platform/href";
@@ -82,8 +83,14 @@ const sameFilters = (a: UrlFilters | undefined, b: UrlFilters | undefined) => fi
 
 export function CustomersDirectory({ view: requested, filters: requestedFilters, ...props }: DirectoryProps) {
   const router = useRouter();
+  const staff = useStaffAccess();
+  // Only someone with their own list gets here without company scope: they find today's customers, or
+  // everyone with `openAll`, and none of the company-wide queues (To chase, Archived, Needs review).
+  const companyWide = staff.companyScope;
+  const { data: mine, status: mineStatus } = useQueryStatus(api.visits.access.mine, companyWide ? "skip" : {});
+  const reach: Reach = companyWide ? "company" : mine?.permissions.includes("openAll") ? "everyone" : "today";
   // A failed count or access read only drops it from the view options; the directory keeps working.
-  const { data: reviewCount } = useKeptQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
+  const { data: reviewCount } = useKeptQueryStatus(api.bookings.guestLinks.linkReviewCount, companyWide ? {} : "skip");
   const access = useCustomerLens();
   const finance = Boolean(access.lens?.finance);
   // VIP shows only once finance access is confirmed; until then the page is All, so All is selected and no
@@ -103,16 +110,31 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   const cleanHref = !checkingFilters && requestedFilters && !sameFilters(filters, requestedFilters)
     ? withFilters(props.archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : props.sort), filters) : null;
   useEffect(() => { if (cleanHref) router.replace(cleanHref, { onlyWhileOn: "/admin/customers" }); }, [cleanHref, router]);
-  const owner = useStaffAccess().email ?? "";
+  const owner = staff.email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
+  // A shared link to a list this person doesn't have opens the one they do have.
+  if (!companyWide && (props.archived || props.review || props.chase || (reach === "today" && (view || props.sort || hasUrlFilters(filters))))) {
+    if (mineStatus === "pending") return <SkeletonRows label="Loading customers" rows={6} />;
+    return <LeaveList />;
+  }
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} filters={hasUrlFilters(filters) ? filters : undefined} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={tagsView}
-    money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters} />;
+    money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters}
+    reach={reach} manageTags={Boolean(access.lens?.tagsManage)} addCustomer={companyWide || Boolean(access.lens?.edit || access.lens?.money)} />;
+}
+
+/** Company-wide staff, or how far someone's own list lets them look: everyone, or today's customers. */
+type Reach = "company" | "everyone" | "today";
+
+function LeaveList() {
+  const router = useRouter();
+  useEffect(() => { router.replace(viewPath("all"), { onlyWhileOn: "/admin/customers" }); }, [router]);
+  return <SkeletonRows label="Loading customers" rows={6} />;
 }
 
 /** The customer whose quick view this tab opened with a push (not a refresh or link); lasts across the profile and back. */
 let pushedQuickView: string | null = null;
 
-function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused }: DirectoryProps & {
+function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused, reach, manageTags, addCustomer }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
   finance: boolean;
@@ -124,6 +146,9 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   checkingVip: boolean;
   /** Filters wait for the lens: no list is asked for yet. */
   paused: boolean;
+  reach: Reach;
+  manageTags: boolean;
+  addCustomer: boolean;
 }) {
   const router = useRouter();
   const createButton = useRef<HTMLButtonElement>(null);
@@ -154,9 +179,10 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   }, [owner, archived, search, cursors, view, sort, today, chase, review, checkingVip, paused, savedFilters]);
   // Grouped suggestions for what is typed (they wait for the same pause as the list).
   const [suggesting, setSuggesting] = useState(false);
-  const suggestions = useQueryStatus(api.pos.customerSearch.customerSuggest, suggesting && search ? { query: search } : "skip");
+  const suggestions = useQueryStatus(api.pos.customerSearch.customerSuggest, useForToday(suggesting && search ? { query: search } : "skip"));
   const suggestionsPending = suggesting && Boolean(search) && suggestions.status === "pending";
-  const filterable = !chase && !review;
+  const todayOnly = reach === "today";
+  const filterable = !chase && !review && !todayOnly;
   const tagList = useKeptQueryStatus(api.pos.customerTags.listTags, tagsView && filterable ? {} : "skip");
   const serverFilter = serverFilters(filters, today);
   // A value view lists its own index; a search uses search order, so a sort applies to the unsearched All view only.
@@ -165,12 +191,14 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
     : { kind: "search", query: search, archived };
   // Switching between the customer lists keeps the filters; To chase and Needs review are their own queues.
   const views = [
-    { value: "all", label: "All customers", href: withFilters(directoryPath(false), filters) },
-    ...VALUE_OPTIONS.map((item) => ({ ...item, href: withFilters(viewPath(item.value), filters) })),
-    { value: "chase", label: "To chase", href: chasePath() },
+    { value: "all", label: todayOnly ? "Today’s customers" : "All customers", href: withFilters(directoryPath(false), filters) },
+    ...(todayOnly ? [] : VALUE_OPTIONS.map((item) => ({ ...item, href: withFilters(viewPath(item.value), filters) }))),
+    ...(reach === "company" ? [{ value: "chase", label: "To chase", href: chasePath() }] : []),
     ...(finance ? [{ value: "vip", label: "VIP", href: withFilters(viewPath("vip"), filters) }] : []),
-    { value: "archived", label: "Archived", href: withFilters(directoryPath(true), filters) },
-    { value: "review", label: reviewLabel(reviewCount), href: REVIEW_PATH },
+    ...(reach === "company" ? [
+      { value: "archived", label: "Archived", href: withFilters(directoryPath(true), filters) },
+      { value: "review", label: reviewLabel(reviewCount), href: REVIEW_PATH },
+    ] : []),
   ];
   const currentView = review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all";
   const viewLabel = views.find((item) => item.value === currentView)?.label;
@@ -180,7 +208,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   // A tag filter on a newest-first list reads the tags' links, so it lists the most recently tagged first.
   const listScope = archived ? "archived" : view ?? (sort === "spend" ? "bySpend" : sort === "lastStay" ? "byLastStay" : "all");
   const tagOrder = !search && filterSource(listScope, serverFilter) === "tags";
-  const sorted = tagOrder ? "Most recently tagged first" : currentView === "all" && !search ? SORT_TEXT[sort ?? "newest"] : null;
+  const sorted = todayOnly ? null : tagOrder ? "Most recently tagged first" : currentView === "all" && !search ? SORT_TEXT[sort ?? "newest"] : null;
   // Never the search text itself: it can be a phone number or email, and the label shows on the profile.
   const baseLabel = canSearch && search ? `${archived ? "Archived" : "Customers"} · search results`
     : currentView === "all" ? (sort ? `All customers · ${sort === "spend" ? "by spend" : "by last stay"}` : "Customers")
@@ -235,29 +263,29 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
         {canSearch ? (
           <div className="min-w-0 flex-1">
             <CustomerSearch value={query} onChange={setQuery} open={suggesting} onOpenChange={onSuggestOpen} search={search} suggestions={suggestions.data} inputRef={searchInput}
-              hint={query.trim().length === 1 ? "Type at least 2 characters to search." : null} onCustomer={openCustomer}
+              hint={query.trim().length === 1 ? "Type at least 2 characters to search." : suggestions.data && "moreToday" in suggestions.data ? "More people match today. Type more of the name." : null} onCustomer={openCustomer}
               onTag={(tagId) => { setQuery(""); setFilters({ ...filters, tags: [...new Set([...(filters?.tags ?? []), tagId])] }); }} />
           </div>
         ) : <h2 className="flex min-h-11 min-w-0 flex-1 items-center font-semibold">{viewLabel}</h2>}
-        <DirectoryFilters views={views} currentView={currentView} chase={chase} />
-        {tagsView ? (
+        {views.length > 1 ? <DirectoryFilters views={views} currentView={currentView} chase={chase} /> : null}
+        {manageTags ? (
           <ButtonLink href={MANAGE_TAGS_PATH} variant="outline" className="h-11 w-11 px-0" title="Manage tags" aria-label="Manage tags">
             <Tags aria-hidden className="size-5" />
           </ButtonLink>
         ) : null}
-        <Button ref={createButton} className="h-11 max-sm:w-11 max-sm:px-0" title="New customer" onClick={() => setCreating(canSearch ? query.trim() : "")}>
+        {addCustomer ? <Button ref={createButton} className="h-11 max-sm:w-11 max-sm:px-0" title="New customer" onClick={() => setCreating(canSearch ? query.trim() : "")}>
           <UserRoundPlus aria-hidden className="size-5" /><span className="max-sm:sr-only">New customer</span>
-        </Button>
+        </Button> : null}
       </div>
       {/* The working views in plain sight (the filter dialog keeps sort and the To chase reason too). */}
-      <nav aria-label="Customer views" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      {views.length > 1 ? <nav aria-label="Customer views" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {views.map((item) => (
           <Link key={item.value} href={item.href} aria-current={item.value === currentView ? "page" : undefined}
             className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-border bg-card px-3 text-sm whitespace-nowrap hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground pointer-coarse:min-h-11">
             {item.label}
           </Link>
         ))}
-      </nav>
+      </nav> : null}
       {filterable ? <DirectoryFilterBar filters={filters ?? {}} onChange={setFilters} tags={tagList.data} tagsView={tagsView} money={money} consent={consent} /> : null}
       {/* The list's scope in words: the view's own heading already names the other views. */}
       {canSearch || chase || (filters && filterable) ? (
@@ -266,7 +294,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
             <span className="font-medium text-foreground">{chase ? `Reason: ${FILTER_LABELS[chase]}` : search ? `${viewLabel} matching “${search}”` : viewLabel}</span>
             {chase ? " · earliest due first" : sorted ? ` · ${sorted}` : ""}
           </p>
-          {currentView === "all" && !search ? (
+          {currentView === "all" && !search && !todayOnly ? (
             <SortMenu value={sort ?? "newest"} options={sortOptions} disabled={tagOrder} note={tagOrder ? "A tag filter lists the most recently tagged first." : undefined}
               onChange={(chosen) => router.replace(withFilters(viewPath("all", DIRECTORY_SORTS.find((value) => value === chosen)), filters))} />
           ) : null}
@@ -302,6 +330,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
               today={today}
               origin={{ href: listHref, label: listLabel }}
               quickView={quickView}
+              money={reach === "company" || money}
               selected={qv}
               onQuickView={openQuick}
               rememberRef={remember}
@@ -317,7 +346,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
                     {`No ${archived ? "archived " : ""}customers match “${search}”.`}
                     {looksLikePhone(search) ? " Try the full phone number, or its last 4 to 6 digits." : ""}
                   </EmptyState>
-                ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
+                ) : archived ? <EmptyState>No archived customers.</EmptyState> : todayOnly ? <EmptyState>No customers today. This list shows everyone with a visit or stay today.</EmptyState> : (
                   <EmptyState>
                     No customers yet. Use New customer to add one.
                   </EmptyState>
@@ -349,9 +378,9 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, selected, onQuickView, rememberRef, cursors, onCursors, empty }: {
+function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, money, selected, onQuickView, rememberRef, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; /** The spend column. */ money: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
   // Filters only when set, so an unfiltered list asks exactly what it always did.
@@ -384,9 +413,11 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   const capped = "capped" in shown && shown.capped;
   const searchLimited = "searchLimited" in shown && shown.searchLimited;
   // A capped page with no rows says so in the list itself (below), not twice.
-  const notes = searchLimited || (capped && shown.page.length > 0) ? (
+  // The day holds more people than one read goes through: a search by name still finds them (customerDirectory findToday).
+  const moreToday = "moreToday" in shown && shown.moreToday;
+  const notes = searchLimited || moreToday || (capped && shown.page.length > 0) ? (
     <p className="border-b border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
-      {searchLimited ? `Checked the first ${SEARCH_CHECKED} matches for this search against the filters. Narrow the search to check the rest.` : "Showing the first matches. Narrow the filters to see the rest, or go to the next page."}
+      {moreToday ? "More people today. Search by name." : searchLimited ? `Checked the first ${SEARCH_CHECKED} matches for this search against the filters. Narrow the search to check the rest.` : "Showing the first matches. Narrow the filters to see the rest, or go to the next page."}
     </p>
   ) : null;
   if (shown.page.length === 0 && first && !hasNext) return <>{status}{notes}{empty}</>;
@@ -406,12 +437,12 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
               <th scope="col" className={STACKED_TABLE.th}>Customer</th>
               <th scope="col" className={STACKED_TABLE.th}>Stay status</th>
               <th scope="col" className={STACKED_TABLE.th}>Last stay</th>
-              <th scope="col" className={STACKED_TABLE.th}>Lifetime spend</th>
+              {money ? <th scope="col" className={STACKED_TABLE.th}>Lifetime spend</th> : null}
               <th scope="col" className={STACKED_TABLE.th}><span className="sr-only">Open</span></th>
             </tr>
           </thead>
           <tbody className={STACKED_TABLE.body}>
-            {shown.page.map((row) => <CustomerRow key={row._id} row={row} today={today} selected={row._id === selected} onQuickView={quickView ? onQuickView : undefined} />)}
+            {shown.page.map((row) => <CustomerRow key={row._id} row={row} today={today} money={money} selected={row._id === selected} onQuickView={quickView ? onQuickView : undefined} />)}
           </tbody>
         </table>
       )}
@@ -435,7 +466,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
  * at lg it is a real table row, which Safari won't position (WebKit 240961), so the name and a
  * chevron cell are the links and the overlay never applies.
  */
-function CustomerRow({ row, today, selected, onQuickView }: { row: Row; today: string; selected: boolean; onQuickView?: (customerId: string) => void }) {
+function CustomerRow({ row, today, money, selected, onQuickView }: { row: Row; today: string; money: boolean; selected: boolean; onQuickView?: (customerId: string) => void }) {
   // Before the first calculation lands (or before the customer has a value row at all) there is nothing to
   // show yet, not ฿0 and no stay. Merged profiles have no value of their own.
   const value = row.value?.counted ? row.value : null;
@@ -479,15 +510,15 @@ function CustomerRow({ row, today, selected, onQuickView }: { row: Row; today: s
       <td data-label="Last stay" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "max-sm:text-xs", !value && "max-lg:hidden")}>
         {value?.lastStay ? resortDateLabel(value.lastStay) : <span className="text-muted-foreground">{value ? "No stay yet" : "—"}</span>}
       </td>
-      <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums [overflow-wrap:anywhere] max-sm:text-xs", !value && "max-lg:hidden")}>
-        {value ? formatMoney(value.spend) : "—"}
+      {money ? <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums [overflow-wrap:anywhere] max-sm:text-xs", !value && "max-lg:hidden")}>
+        {value?.spend !== undefined ? formatMoney(value.spend) : "—"}
         {/* Beside the figure (and so in the stacked phone row): a partial or THB-only total isn't the whole story. */}
         {qualifiers.map((qualifier) => (
           <Badge key={qualifier.label} variant="muted" title={qualifier.why} className="ml-1.5 align-middle font-normal max-lg:relative max-lg:z-10">
             {qualifier.label}<span className="sr-only">: {qualifier.why}</span>
           </Badge>
         ))}
-      </td>
+      </td> : null}
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
         {/* Not a tab stop: the name link before it goes to the same place. */}
         <Link data-return-link {...quick} href={customerPath(row._id)} aria-label={`Open ${row.name}`} tabIndex={-1} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">

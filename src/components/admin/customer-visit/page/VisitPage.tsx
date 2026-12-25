@@ -1,0 +1,129 @@
+import { useQuery } from "convex/react";
+import { LayoutGrid } from "lucide-react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { ProfileTabsOnly } from "@/components/admin/customers/use-profile-data";
+import { Button, ButtonLink } from "@/components/ui/button";
+import Link from "@/platform/link";
+import type { CustomerPermission } from "convex/shared/customerPermissions";
+import { OpenVisitContext } from "../list/open-visit";
+import { VISIT_PARTS } from "./parts";
+import { BookingMovedContext } from "./booking-moved";
+import { usePageData } from "./use-page-data";
+import VisitHeader, { type Panel } from "./VisitHeader";
+import VisitTab from "./VisitTab";
+import WhileOpen from "./WhileOpen";
+import { customerVisitPath, linkedTab, visitTabsFor, type VisitSearch } from "./visit-url";
+
+const PROFILE_TABS = ["activity", "details"] as const;
+
+type Props = VisitSearch & {
+  /** Null on `/admin/customers/visit/$key`, for a visit without a linked customer. */
+  customerId: string | null;
+  /** What this address showed before the visit page: for people it isn't open to, and the Profile tab. */
+  children: ReactNode;
+};
+
+/**
+ * Scrolls to the note's box once the step has drawn it, which takes a few frames while it loads. On a phone
+ * it goes to the middle of the screen, clear of the bars at the foot.
+ */
+function showWhenDrawn(selector: string, frames = 180) {
+  requestAnimationFrame(() => {
+    const box = document.querySelector(selector);
+    if (box) box.scrollIntoView({ block: window.matchMedia("(max-width: 767px)").matches ? "center" : "nearest" });
+    else if (frames > 0) showWhenDrawn(selector, frames - 1);
+  });
+}
+
+/**
+ * The customer visit page, only drawn while CUSTOMER_VISIT_ENABLED is on. This is its shell: who gets it,
+ * and the four tabs. The Visit tab is VisitTab.tsx.
+ */
+export default function VisitPage({ customerId, tab: asked, visit, doc, children }: Props) {
+  const mine = useQuery(api.visits.access.mine, {});
+  const [hash] = useState(() => typeof window === "undefined" ? "" : window.location.hash);
+  if (!mine) return <SkeletonRows label="Loading customer" rows={5} />;
+  if (!mine.permissions.length) return children;
+  const id = customerId as Id<"customers"> | null;
+  return (
+    <WhileOpen customerId={id} visit={visit} everyone={mine.permissions.includes("openAll")}>
+      <Pages id={id} asked={asked} visit={visit} doc={doc} hash={hash} permissions={mine.permissions}>{children}</Pages>
+    </WhileOpen>
+  );
+}
+
+/** The header, which is the same above every tab, the tabs, and the tab that is open. */
+function Pages({ id, asked, visit, doc, hash, permissions, children }: Pick<VisitSearch, "visit" | "doc"> & {
+  id: Id<"customers"> | null; asked: VisitSearch["tab"]; hash: string; permissions: readonly CustomerPermission[]; children: ReactNode;
+}) {
+  const tabs = visitTabsFor(permissions);
+  // An address of a tab this person doesn't have opens the visit.
+  const tab = tabs.find((item) => item.id === linkedTab(asked, doc, hash))?.id ?? "visit";
+  const page = usePageData(id, visit);
+  const shown = page.data?.visit ?? null;
+  const tellList = useContext(OpenVisitContext);
+  useEffect(() => tellList(shown?.key), [shown?.key, tellList]);
+  const away = !!id && !visit && !!shown && page.data!.visits.every((item) => !item.today);
+  const person = shown ? `${shown.key}:${shown.customerId ?? ""}` : "";
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [picked, setPicked] = useState<{ visit: string; step: string } | null>(null);
+  // What is open over the page belongs to one visit of one person: it never follows to another.
+  const [open, setOpen] = useState<{ person: string; panel: Panel } | null>(null);
+  const setPanel = useCallback((panel: Panel | null) => setOpen(panel && { person, panel }), [person]);
+  const note = shown?.steps.find((item) => item.kind === "note" && item.mine && item.state === "open");
+  return (
+    <BookingMovedContext.Provider value={page.acceptBooking}><div className="grid min-w-0 content-start gap-3">
+      {page.data && shown ? (
+        <div className="mx-auto w-full min-w-0 max-w-6xl px-4 pt-4 sm:px-6">
+          <InlineErrorBoundary message="Couldn’t show who this is." resetKey={person}>
+            <VisitHeader key={person} customer={page.data.customer} visit={shown} warnings={page.data.warnings} permissions={permissions} away={away}
+              panel={open?.person === person ? open.panel : null} onPanel={setPanel} dock={dock}
+              // The note step, when this visit has one still to fill in; else the note opens over the page.
+              onNoteStep={tab === "visit" && note ? () => {
+                setPicked({ visit: shown.key, step: note.id });
+                showWhenDrawn(`section[aria-label="${note.label}"] textarea`);
+              } : undefined} />
+          </InlineErrorBoundary>
+        </div>
+      ) : null}
+      {id ? (
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6"><div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 border-b border-border">
+          <nav aria-label="Customer page" className="flex flex-wrap gap-x-5">
+            {tabs.map((item) => (
+              <Link key={item.id} href={customerVisitPath(id, { tab: item.id, visit })} aria-current={item.id === tab ? "page" : undefined} className="inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground">
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+          {shown && tab === "visit" && permissions.includes("setup") && (
+            <Link href={`/admin/customers/settings?tab=activities&activity=${encodeURIComponent(shown.activityKey)}`} className="inline-flex min-h-11 min-w-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+              <LayoutGrid aria-hidden className="size-4" />Layout
+            </Link>
+          )}
+        </div></div>
+      ) : null}
+      <Suspense fallback={<SkeletonRows label="Loading customer" rows={5} />}>
+        {!id || tab === "visit" ? (
+          <InlineErrorBoundary message="Couldn’t open this visit." resetKey={`${id ?? ""}:${visit ?? ""}`} renderFallback={(retry) => (
+            // Closed, gone or not this person's to open: the way back is there, as on the Profile tab.
+            <div role="alert" className="mx-auto grid w-full max-w-6xl justify-items-start gap-3 px-4 text-sm sm:px-6">
+              <p className="text-destructive">Couldn&apos;t open this visit. It may belong to someone else now; you can open customers who have a visit today.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={retry}>Try again</Button>
+                <ButtonLink href="/admin/customers" variant="outline">Back to customers</ButtonLink>
+              </div>
+            </div>
+          )}>
+            <VisitTab customerId={id} visit={visit} permissions={permissions} page={page} away={away} picked={picked} onPick={setPicked} onForm={(formKey) => setPanel({ kind: "form", formKey })} onDock={setDock} />
+          </InlineErrorBoundary>
+        ) : tab === "files" ? <VISIT_PARTS.FilesTab customerId={id} permissions={permissions} />
+          : tab === "money" ? <VISIT_PARTS.MoneyTab customerId={id} permissions={permissions} openDoc={doc} />
+          : <ProfileTabsOnly.Provider value={PROFILE_TABS}>{children}</ProfileTabsOnly.Provider>}
+      </Suspense>
+    </div></BookingMovedContext.Provider>
+  );
+}

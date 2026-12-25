@@ -450,10 +450,10 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
             ) : null}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground">
               <span>Opens count visits to its short links, bots excluded.</span>
-              <Link href={resultsHref("campaign", today)} className="inline-flex min-h-9 items-center gap-0.5 font-semibold text-foreground underline-offset-2 hover:underline">
+              {access.capabilities.sales ? <Link href={resultsHref("campaign", today)} className="inline-flex min-h-9 items-center gap-0.5 font-semibold text-foreground underline-offset-2 hover:underline">
                 Results by campaign
                 <ChevronRight aria-hidden className="size-3.5" />
-              </Link>
+              </Link> : null}
             </div>
           </>
         )}
@@ -665,10 +665,10 @@ export function CampaignEditor({
               {label}
             </Button>
           ))}
-          <Link href={resultsHref("campaign", today, campaign._id)} className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
+          {access.capabilities.sales ? <Link href={resultsHref("campaign", today, campaign._id)} className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
             Results
             <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
-          </Link>
+          </Link> : null}
         </div>
       ) : null}
 

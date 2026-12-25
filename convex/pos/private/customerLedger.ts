@@ -58,6 +58,12 @@ export async function ownedBenefits(ctx: QueryCtx, owners: readonly Owner[], rea
 	return owned;
 }
 
+/** Drops the instruments of branches outside a viewer's own list. */
+export function keepBranches(owned: Owned, includes: (id: Id<'branches'>) => boolean) {
+	owned.grants = owned.grants.filter(({ grant }) => includes(grant.branchId));
+	owned.vouchers = owned.vouchers.filter(({ voucher }) => includes(voucher.branchId));
+}
+
 /**
  * What `ownedBenefits` found, filled in as it reads: a caller that owns it keeps the instruments of
  * the profiles read before the budget stopped it part way through a merge chain.

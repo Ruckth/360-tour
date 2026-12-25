@@ -75,3 +75,12 @@ export type GuestExportPart = (typeof GUEST_EXPORT_PARTS)[number];
 export const guestExportPart = v.union(v.literal('stays'), v.literal('services'), v.literal('points'), v.literal('consents'));
 /** Rows per export page. */
 export const GUEST_EXPORT_PAGE = 100;
+
+/** Kinds of record of the customer visit page, as the download lists them (visits/private/held). */
+export const HELD_CATEGORIES = [
+	'visits', 'forms', 'bodyMaps', 'notes', 'files', 'consents', 'results', 'reviews', 'goals', 'links', 'openings', 'companies', 'taxPapers',
+] as const;
+export type HeldCategory = (typeof HELD_CATEGORIES)[number];
+export const heldCategory = v.union(...HELD_CATEGORIES.map(category => v.literal(category)));
+/** Counted up to this many of a kind; more is said as "200+". */
+export const HELD_LIMIT = 200;

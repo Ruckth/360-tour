@@ -95,10 +95,11 @@ async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'
 	}
 }
 
-export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number; owed: number }> {
+/** `quoted`: the rows as they would be once something is done to the bill (the Money tab's quote), in place of the stored ones. */
+export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings, quoted?: Doc<'orderLines'>[]): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number; owed: number }> {
 	const budget = readBudget(ctx);
 	budget.range();
-	const lines = await orderLines(ctx, order._id);
+	const lines = quoted ?? await orderLines(ctx, order._id);
 	for (const line of lines) budget.document(line);
 	// The stays this bill charges: its header's, and every stay row's (an attached stay leaves the header unset).
 	const stays = [...new Set([order.bookingId, ...lines.map(line => line.bookingId)].filter((id): id is Id<'bookings'> => Boolean(id)))];

@@ -68,7 +68,14 @@ export function assertAppointmentStart(start: number, policy?: AdminHistoricalPo
 }
 
 /** Only passed explicitly by an authenticated admin endpoint. Public/chat callers omit it. */
-export type AdminHistoricalPolicy = { kind: 'admin_historical'; reason?: string };
+export type AdminHistoricalPolicy = {
+	kind: 'admin_historical';
+	reason?: string;
+	/** The actor the caller has already checked permission for; never empty. Without it an admin account is required. */
+	checkedActor?: string;
+	/** A time that has already ended is recorded as completed unless this is 'refuse'. */
+	ended?: 'record' | 'refuse';
+};
 
 /** Retrospective evidence is not today's roster. Overlaps need a deliberate, logged explanation. */
 export async function historicalWarnings(ctx: ReadCtx, staff: Doc<'staff'>, service: Doc<'services'>, start: number, blockedUntil: number, ignoreAppointmentId?: Id<'appointments'>) {
@@ -323,7 +330,8 @@ export function appointmentLookupFields(guest: { guestPhone: string; guestEmail?
 }
 
 export async function createAppointmentRecord(ctx: MutationCtx, input: AppointmentInput, policy?: AdminHistoricalPolicy) {
-	const admin = policy ? await requireAdmin(ctx) : null;
+	if (policy?.checkedActor !== undefined && !policy.checkedActor.trim()) refuse('not_authorized', 'Not authorized');
+	const admin = policy && policy.checkedActor === undefined ? await requireAdmin(ctx) : null;
 	assertAppointmentStart(input.start, policy);
 	const { guestName, guestPhone, guestEmail } = guestDetails(input, { requireContact: input.source !== 'admin' || Boolean(input.chatSessionId) });
 	const service = await ctx.db.get(input.serviceId);
@@ -338,6 +346,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!historical && service.status !== 'active') refuse('refused', 'Service unavailable');
 	if (historical && !input.staffId) refuse('refused', 'Choose the staff member who actually performed the historical service');
 	const completed = policy && input.source === 'admin' && end < Date.now();
+	if (completed && policy.ended === 'refuse') refuse('refused', 'This time is already over. Choose a later time.');
 	const intake = completed || input.contactOnlyChatQuote ? null : await resolveAppointmentIntake(ctx, service);
 	if (intake && input.intakeRevision !== undefined && intake.revision !== input.intakeRevision) {
 		refuse('refused', 'The service questions changed. Review the current questions before booking.');
@@ -375,7 +384,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const reason = policy?.reason?.trim();
 	if (reason && reason.length > 500) refuse('refused', 'Reason must be at most 500 characters');
 	if (review.needsReason && !reason) refuse('refused', 'Explain the historical appointment overlap before saving');
-	const actor = admin?.email ?? input.actor ?? `system:${input.source}`;
+	const actor = policy?.checkedActor ?? admin?.email ?? input.actor ?? `system:${input.source}`;
 	const accessToken = crypto.randomUUID();
 	const lookup = appointmentLookupFields({ guestPhone, guestEmail });
 	const now = Date.now();

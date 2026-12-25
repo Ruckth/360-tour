@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { linkSourceText, type LinkState } from "./customer-stays";
 import { contactLabel, customerPath, REVIEW_PATH, TOUCH } from "./customer-ui";
+import { PageLink } from "./PageLink";
 import { TierBadge } from "./TierBadge";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
@@ -112,9 +113,13 @@ function CustomerChoice({ customer, guestName, disabled, onLink }: {
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm">
       <span className="grid min-w-0 flex-1">
-        <a href={customerPath(customer._id)} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
+        <PageLink target={{ customerId: customer._id }} closed={<span className="truncate font-medium">{customer.name}</span>} off={<a href={customerPath(customer._id)} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
           <span className="truncate">{customer.name}</span>
-        </a>
+        </a>}>
+          {href => <a href={href} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
+            <span className="truncate">{customer.name}</span>
+          </a>}
+        </PageLink>
         <span className="truncate text-xs text-muted-foreground">{contactLabel(customer.contact)}</span>
       </span>
       <Button size="sm" variant="outline" disabled={disabled} aria-label={`Link ${guestName} to ${customerLabel(customer)}`} onClick={onLink}>Link</Button>
@@ -268,7 +273,9 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
               {contactLabel(linked.contact)}{data.link ? ` · ${linkSourceText(data.link)} ${staffDateTime(data.link.at)}` : ""}
             </span>
           </span>
-          <ButtonLink href={customerPath(linked.mergedInto ?? linked._id)} size="sm" variant="outline" aria-label={`View customer ${linked.name}`}>View customer</ButtonLink>
+          <PageLink target={{ customerId: linked.mergedInto ?? linked._id }} off={<ButtonLink href={customerPath(linked.mergedInto ?? linked._id)} size="sm" variant="outline" aria-label={`View customer ${linked.name}`}>View customer</ButtonLink>}>
+            {href => <ButtonLink href={href} size="sm" variant="outline" aria-label={`View customer ${linked.name}`}>View customer</ButtonLink>}
+          </PageLink>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

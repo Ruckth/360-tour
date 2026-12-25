@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { BedDouble } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -39,6 +40,8 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
   const [linking, setLinking] = useState(false);
   const write = useGuestLinks(toast);
   const today = useResortBusinessDate();
+  // The Hotel page is not everyone's.
+  const hotel = useStaffAccess().capabilities.bookings;
   const upcoming = usePaginatedQuery(api.bookings.guestLinks.customerStays, { customerId, range: "upcoming", today }, { initialNumItems: PAGE });
   const earlier = usePaginatedQuery(api.bookings.guestLinks.customerStays, { customerId, range: "earlier", today }, { initialNumItems: PAGE });
   // Recorded attendance decides first in both ranges: a stay checked in early is Staying now.
@@ -88,7 +91,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
                           </div>
                           {stay.status === "cancelled" ? <Badge variant="muted">Cancelled</Badge> : null}
                           <div className="flex flex-wrap gap-2">
-                            <ButtonLink href={bookingPath(stay._id)} variant="outline" size="sm" aria-label={`Open booking: ${name}`}>Open booking</ButtonLink>
+                            {hotel ? <ButtonLink href={bookingPath(stay._id)} variant="outline" size="sm" aria-label={`Open booking: ${name}`}>Open booking</ButtonLink> : null}
                             {readOnly ? null : <Button variant="ghost" size="sm" disabled={write.busy} aria-label={`Unlink stay: ${name}`} onClick={() => void remove(stay)}>{write.pending === stay._id ? "Unlinking…" : "Unlink"}</Button>}
                           </div>
                         </div>

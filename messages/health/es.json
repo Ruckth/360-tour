@@ -1,0 +1,52 @@
+{
+  "HealthConsent": {
+    "title": "Conservación de sus datos de salud",
+    "intro": "Queremos conservar sus respuestas sobre salud y sus resultados, para que nuestro equipo pueda atenderle en esta visita y en las siguientes.",
+    "kept": "Qué conservamos: sus respuestas a las preguntas de salud, las constantes vitales, los resultados del análisis corporal y de sangre, el resumen del médico y los avisos de seguridad que surjan de ellos.",
+    "who": "Quién lo ve: solo los miembros del equipo que lo necesitan para atenderle.",
+    "no": "Puede decir que no. En ese caso no conservaremos estos datos.",
+    "withdraw": "Puede cambiar de opinión en cualquier momento diciéndoselo a cualquier miembro del equipo. A partir de entonces dejaremos de usar y mostrar sus datos de salud, y los enlaces a sus resultados dejarán de funcionar.",
+    "rights": "Puede pedirnos ver, corregir o eliminar sus datos.",
+    "agree": "Acepto que se conserven y usen mis datos de salud para atenderme.",
+    "signature": "Firma",
+    "signHere": "Firme aquí",
+    "clear": "Borrar"
+  },
+  "HealthResults": {
+    "pageTitle": "Sus resultados",
+    "loading": "Cargando sus resultados",
+    "unavailableTitle": "Este enlace no funciona",
+    "unavailableCopy": "Puede que haya caducado o se haya desactivado. Pídanos uno nuevo.",
+    "summary": "Resumen del médico",
+    "nextCheck": "{months, plural, one {Próxima revisión en # mes} other {Próxima revisión en # meses}}",
+    "vitals": "Constantes vitales",
+    "scan": "Análisis corporal",
+    "lab": "Análisis de sangre",
+    "labRange": "Rango del laboratorio {range}",
+    "labUpTo": "Rango del laboratorio hasta {value}",
+    "labFrom": "Rango del laboratorio desde {value}",
+    "goal": "Objetivo {value}",
+    "lower": "{difference} menos que el {date}",
+    "higher": "{difference} más que el {date}",
+    "same": "Igual que el {date}",
+    "first": "Primer resultado",
+    "note": "Estas son sus cifras y los rangos impresos por el laboratorio. Esta página no dice lo que significan. Consulte a su médico.",
+    "expires": "Este enlace funciona hasta el {date}.",
+    "savePdf": "Guardar como PDF",
+    "metric": {
+      "sys": "Tensión, cifra alta",
+      "dia": "Tensión, cifra baja",
+      "pulse": "Pulso",
+      "temp": "Temperatura",
+      "weight": "Peso",
+      "fat": "Grasa corporal",
+      "muscle": "Músculo",
+      "visc": "Nivel de grasa abdominal",
+      "ra": "Músculo del brazo derecho",
+      "la": "Músculo del brazo izquierdo",
+      "tr": "Músculo del tronco",
+      "rl": "Músculo de la pierna derecha",
+      "ll": "Músculo de la pierna izquierda"
+    }
+  }
+}

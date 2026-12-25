@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   replace: vi.fn(),
 }));
 
+/** A fixed answer, or one worked out from the arguments, as the server gives another day another answer. */
+const answer = (value: unknown, args: unknown) => typeof value === "function" ? (value as (args: unknown) => unknown)(args) : value;
 vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => {
     const name = getFunctionName(query);
@@ -27,14 +29,14 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customerTags:listTags") return [key, state.tags];
     if (name === "pos/customerSearch:customerSuggest") {
       state.suggestArgs.push(args);
-      return [key, state.suggest];
+      return [key, answer(state.suggest, args)];
     }
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     const name = getFunctionName(ref);
-    if (name === "pos/customers:listCustomers") { state.listArgs.push(args); return state.list; }
+    if (name === "pos/customers:listCustomers") { state.listArgs.push(args); return answer(state.list, args); }
     if (name === "pos/customerValue:listCustomerValues") { state.valueArgs.push(args); return state.list; }
     return undefined;
   },
@@ -95,13 +97,45 @@ const key = (name: string) => act(async () => { input().dispatchEvent(new Keyboa
 const options = () => [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
 
+describe("Bangkok midnight on an open tab", () => {
+  const EVENING = Date.parse("2026-12-23T23:58:30+07:00");
+  /** What is on screen of yesterday's people: the list below, and the suggestions of an open search. */
+  const names = () => ["Nicha Sutham", "Emma Clarke"].filter((name) => document.body.textContent?.includes(name));
+  const onDay = (day: string, value: unknown) => (args: { today?: string; seenOn?: string }) => (args.today ?? args.seenOn) === day ? value : undefined;
+  beforeEach(() => {
+    vi.setSystemTime(EVENING);
+    Object.assign(state, { list: onDay("2026-12-23", state.list), suggest: onDay("2026-12-23", suggestions) });
+  });
+  const open = async () => { await render(); await type("em"); expect(names()).toEqual(["Nicha Sutham", "Emma Clarke"]); };
+
+  it("asks again for the new day and takes the old names away at once, before the new answer is there", async () => {
+    await open();
+    await act(async () => { await vi.advanceTimersByTimeAsync(80_000); });
+    expect(names()).toEqual(["Nicha Sutham", "Emma Clarke"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+    expect(state.suggestArgs.at(-1)).toEqual({ query: "em", seenOn: "2026-12-24" });
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "em", today: "2026-12-24" });
+    expect(names()).toEqual([]);
+  });
+
+  it.each([["focus", () => window], ["visibilitychange", () => document], ["pageshow", () => window], ["online", () => window]] as const)("does the same on coming back (%s) to a tab whose timers slept", async (name, target) => {
+    await open();
+    // The computer slept through midnight: the clock moved on, no timer ran.
+    vi.setSystemTime(EVENING + 8 * 3_600_000);
+    expect(names()).not.toEqual([]);
+    await act(async () => { target().dispatchEvent(new Event(name)); });
+    expect(state.suggestArgs.at(-1)).toMatchObject({ seenOn: "2026-12-24" });
+    expect(names()).toEqual([]);
+  });
+});
+
 describe("Customers search box", () => {
   it("is a combobox whose grouped suggestions say why each matched, picked with the arrow keys and Enter", async () => {
     await render();
     expect(input().getAttribute("aria-expanded")).toBe("false");
     expect(input().placeholder).toBe("Search customers");
     await type("4821");
-    expect(state.suggestArgs.at(-1)).toEqual({ query: "4821" });
+    expect(state.suggestArgs.at(-1)).toEqual({ query: "4821", seenOn: resortTodayIso() });
     expect(input().getAttribute("aria-expanded")).toBe("true");
     const listbox = document.getElementById(input().getAttribute("aria-controls")!)!;
     expect(listbox.getAttribute("role")).toBe("listbox");

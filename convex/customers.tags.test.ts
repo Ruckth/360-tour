@@ -115,7 +115,7 @@ describe('tag access by lens flag', () => {
 		const none: CustomerLens = {
 			directory: false, contact: false, edit: false, merge: false, stays: false, due: false, money: false, adjustCredit: false, finance: false,
 			consent: false, chats: false, tagsView: false, tagsEdit: false, tagsManage: false, quickView: false,
-			quickContact: false, quickStays: false, quickDue: false, quickBalances: false,
+			quickContact: false, quickStays: false, quickDue: false, quickBalances: false, queues: false, wishes: false,
 		};
 		const cashierLens = (flags: Partial<CustomerLens>) => { lensOverride.current = viewer => viewer.role === 'cashier' ? { ...none, ...flags } : null; };
 

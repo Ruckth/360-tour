@@ -1,3 +1,4 @@
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
@@ -17,6 +18,8 @@ import { useStaffAccess } from "./staff-access";
 import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
+import { PageLink } from "./customers/PageLink";
+import { visitKey } from "convex/shared/visitKey";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
@@ -60,6 +63,7 @@ function CountLink({ href, label, count }: { href: AppHref; label: string; count
  */
 export function AdminTodayView() {
   const access = useStaffAccess();
+  const visitOn = access.customerSwitches?.visit === true;
   const canOpenHotel = canOpenResortDesk(access, "bookings");
   const canOpenChats = canOpenResortDesk(access, "chats");
   const canOpenSpa = access.capabilities.services;
@@ -67,8 +71,8 @@ export function AdminTodayView() {
   const today = useResortBusinessDate();
   const now = useNow();
   const start = resortMidnight(today);
-  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, canOpenHotel ? todayBookingArgs(today) : "skip");
-  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip");
+  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel ? todayBookingArgs(today) : "skip"));
+  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, useForReach(canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
   const hotelFailed = stayResult.status === "error";
   const spaFailed = scheduleResult.status === "error";
   const stays = stayResult.data;
@@ -136,7 +140,14 @@ export function AdminTodayView() {
                     href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
                     title={<span className="block wrap-anywhere">{stay.guestName}</span>}
                     meta={stay.owed > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
-                    controls={profiles.has(stay._id) ? <span className="flex items-center gap-2">
+                    // Beside the name, so it needs no line of its own. Off: the rows are as they were.
+                    trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: stay._id, date: today }) }} off={null}>
+                      {(href, customerId) => <span className="flex items-center gap-2">
+                        {customerId && profiles.has(stay._id) ? <TierBadge tier={profiles.get(stay._id)!.tier} /> : null}
+                        <Link href={href} aria-label={`Open visit: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>
+                      </span>}
+                    </PageLink> : undefined}
+                    controls={!visitOn && profiles.has(stay._id) ? <span className="flex items-center gap-2">
                       <Link href={customerPath(profiles.get(stay._id)!.customerId)} aria-label={`View customer: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link>
                       <TierBadge tier={profiles.get(stay._id)!.tier} />
                     </span> : null}
@@ -156,6 +167,9 @@ export function AdminTodayView() {
                     title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
                     subtitle={serviceWithAddOnsLabel(appointment.serviceNameSnapshot, appointment)}
                     meta={<span className="tabular-nums">{staffTime(appointment.start)}</span>}
+                    trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
+                      {href => <Link href={href} aria-label={`Open visit: ${appointmentGuestLabel(appointment)}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>}
+                    </PageLink> : undefined}
                   />
                 ))}
               </ul>

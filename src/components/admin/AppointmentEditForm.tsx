@@ -2,8 +2,10 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { useEffect, useState, type FormEvent } from "react";
+import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { appointmentRevision, bookingWindow, serviceMinutes, turnaroundMinutes } from "convex/shared/appointmentWindow";
 import { addOnLink, appointmentAddOnsMinutes, appointmentAddOnsTotal } from "convex/shared/serviceAddOns";
+import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { serviceSummary } from "@/components/admin/ServicePhoto";
 import { DurationChoice } from "@/components/services/DurationChoice";
@@ -18,7 +20,7 @@ import { hasDurations, serviceAndAddOnsName, serviceOption, serviceOptions } fro
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
 
-type Appointment = Doc<"appointments">;
+type Appointment = Doc<"appointments"> & { contactHidden?: true };
 type Service = Doc<"services">;
 type AddOn = NonNullable<Appointment["addOns"]>[number];
 
@@ -65,10 +67,12 @@ export function AppointmentEditForm({
   onBusyChange: (busy: boolean) => void;
 }) {
   const updateDetails = useMutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails);
-  const intake = useQuery(api.services.intake.appointmentDetails, appointment.intakeRevision ? { appointmentId: appointment._id } : "skip");
+  const intake = useQuery(api.services.intake.appointmentDetails, useForReach(appointment.intakeRevision ? { appointmentId: appointment._id } : "skip"));
   const [original] = useState(appointment);
   const booked = original.addOns ?? [];
   const catalogue = useQuery(api.services.addOns.listAddOns, booked.length ? {} : "skip");
+  // Someone whose list doesn't open this guest's contact leaves it out, and what is stored stays.
+  const contactHidden = original.contactHidden === true;
   const contactRequired = original.source !== "admin" || Boolean(original.chatSessionId);
   const revision = appointmentRevision(original);
   const confirm = useConfirm();
@@ -200,6 +204,7 @@ export function AppointmentEditForm({
           <Label htmlFor="ap-name">Guest name{contactRequired ? "" : " (optional)"}</Label>
           <Input id="ap-name" name="guestName" required={contactRequired} aria-describedby={contactRequired ? undefined : "ap-guest-hint"} defaultValue={appointment.guestName} />
         </div>
+        {contactHidden ? <p className="text-sm text-muted-foreground">{CONTACT_NOT_SHOWN} Saving keeps them.</p> : <>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="ap-phone">Phone{contactRequired ? "" : " (optional)"}</Label>
@@ -221,6 +226,7 @@ export function AppointmentEditForm({
             placeholder="Allergies, pressure preference, room number…"
           />
         </div>
+        </>}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onCancel}>

@@ -14,7 +14,7 @@ import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
 
 export const getReport = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
   returns: reportDataValidator,
 	args: { from: v.string(), to: v.string(), basis: reportBasisValidator },
 	handler: async (ctx, args) => {
@@ -40,7 +40,7 @@ export const getReport = marketingQuery({
 });
 
 export const listSpend = marketingQuery({
-  permission: 'view',
+  permission: 'sales',
 	args: { campaignId: v.id('marketingCampaigns') },
 	handler: async (ctx, args): Promise<ReportSpend[]> => {
 		const rows = await readRangeWithinBudget(ctx, ctx.db.query('marketingSpend').withIndex('by_campaignId_and_from', q => q.eq('campaignId', args.campaignId)).order('desc'));

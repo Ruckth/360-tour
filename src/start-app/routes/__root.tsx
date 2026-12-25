@@ -10,9 +10,10 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
 import { IntlProvider } from "use-intl";
 import { Providers } from "@/components/global/Providers";
+import { isStaffRoute } from "@/components/admin/customer-visit/steps/hand-over/staff-routes";
 import { localizeHref } from "@/i18n/routing";
 import { themeInitScript } from "@/lib/theme";
 import { isServerFnRpcRequest } from "../guest/room-route";
@@ -27,6 +28,17 @@ import { documentLang, pathLocale } from "../request-locale";
 import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import cssUrl from "../start.css?url";
 
+// Its own chunk: guest pages never load it.
+const HandOverGate = lazy(() => import("@/components/admin/customer-visit/steps/hand-over/HandOverGate").catch(() => ({ default: NoGate })));
+// If the gate can't be fetched, staff pages stay usable, and none shows while this browser is handed to a customer
+// (the key is steps/hand-over/lock's). Kept here and small: every page carries it.
+const lookAgain = (changed: () => void) => clearInterval.bind(null, setInterval(changed, 500));
+const handedOver = () => localStorage.getItem("visitHandOver") !== null;
+function NoGate({ children }: { children: ReactNode }) {
+  return useSyncExternalStore(lookAgain, handedOver, () => true)
+    ? <button type="button" className="min-h-11 p-4" onClick={() => location.reload()}>Reload to continue</button>
+    : children;
+}
 const LazyPublicSiteShell = lazyRouteComponent(() => import("@/components/global/SiteShell"), "PublicSiteShell");
 // Guest pages: start fetching the shell chunk as soon as the entry runs, not when React first renders it,
 // so the header, footer and chat button hydrate as early as they did when the shell was in the entry chunk.
@@ -184,7 +196,9 @@ function Site() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const convexUrl = import.meta.env.VITE_CONVEX_URL;
   if (!convexUrl) throw new Error("VITE_CONVEX_URL is required");
-  const content = publicShell ? (
+  // By the matched route, so no spelling of an address gets past the lock.
+  const staff = useRouterState({ select: (state) => state.matches.some((match) => isStaffRoute(match.routeId)) });
+  const page = publicShell ? (
     <Suspense fallback={null}>
       <LazyPublicSiteShell><Outlet /></LazyPublicSiteShell>
     </Suspense>
@@ -193,6 +207,7 @@ function Site() {
   ) : (
     <Outlet />
   );
+  const content = staff ? <Suspense fallback={null}><HandOverGate>{page}</HandOverGate></Suspense> : page;
   return (
     <IntlProvider locale={locale} messages={messages} timeZone="Asia/Bangkok">
       <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}>

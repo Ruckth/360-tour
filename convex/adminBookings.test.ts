@@ -864,6 +864,16 @@ describe("Desk attendance", () => {
     expect(history).toHaveLength(2);
     expect(history.map((row) => row.reason)).toEqual(["Guest arrived early", "Guest departed early"]);
   });
+  it("refuses check-in for an unconfirmed, unknown or already recorded stay, in order", async () => {
+    const { t, admin } = await setup();
+    const record = api.bookings.commands.updateBooking.recordStayStatus;
+    const pending = await admin.mutation(api.bookings.commands.createBooking.createBooking, stay);
+    await expect(admin.mutation(record, { bookingId: pending, expectedRevision: 99, status: "checked_in" })).rejects.toThrow("Only confirmed bookings can record a stay status.");
+    await t.run(ctx => ctx.db.patch(pending, { status: "confirmed", stayStatus: "checked_in" }));
+    const revision = (await admin.query(api.bookings.admin.getForAdmin, { bookingId: pending }))!.revision;
+    await expect(admin.mutation(record, { bookingId: pending, expectedRevision: revision, status: "checked_in" })).rejects.toThrow("This stay status is already recorded.");
+    await expect(admin.mutation(record, { bookingId: pending, expectedRevision: revision, status: "checked_out", reason: "x".repeat(501) })).rejects.toThrow("Use at most 500 characters for the reason.");
+  });
 });
 
 describe("Desk review", () => {

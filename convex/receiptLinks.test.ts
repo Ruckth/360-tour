@@ -7,7 +7,7 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { resolveCommerceSettings } from './commerce/model';
 import { termsOf } from './pos/private/paymentCommerce';
-import { RECEIPT_LINKS_PER_ORDER } from './pos/private/receiptLinkModel';
+import { insertReceiptLink, RECEIPT_LINKS_PER_ORDER } from './pos/private/receiptLinkModel';
 import { PAID_SHOWN_MS } from './shared/displayTypes';
 import { randomSecret, sha256 } from './shared/displayTokens';
 import { DAY_MS } from './shared/time';
@@ -314,5 +314,26 @@ describe('purging receipt links', () => {
 		vi.setSystemTime(link.expiresAt);
 		expect(await t.mutation(internal.pos.receiptLinks.purgeExpired, {})).toEqual({ deleted: 1 });
 		expect(kept).toBeTruthy();
+	});
+
+	it('a link to one paper opens no order receipt', async () => {
+		const t = convexTest(schema, modules);
+		const token = 'a'.repeat(43);
+		const { receiptTokenHash } = await import('./pos/private/receiptLinkModel');
+		const secretHash = await receiptTokenHash(token);
+		await t.run((ctx) => ctx.db.insert('receiptLinks', { secretHash, createdAt: 1, expiresAt: Date.now() + 1000 }));
+		expect(await t.query(api.pos.receiptLinks.byToken, { token })).toEqual({ state: 'unavailable' });
+	});
+});
+
+it('a link names exactly one thing: an order, a printed receipt or a tax paper', async () => {
+	const { t, sell } = await setup();
+	const { orderId } = await sell();
+	await t.run(async (ctx) => {
+		const link = { secretHash: 'h', createdAt: 1, expiresAt: 2 };
+		for (const bad of [link, { orderId, snapshotId: orderId as never, ...link }, { orderId, documentId: orderId as never, ...link }])
+			await expect(async () => insertReceiptLink(ctx, bad)).rejects.toThrow('exactly one');
+		await insertReceiptLink(ctx, { orderId, ...link });
+		expect(await ctx.db.query('receiptLinks').take(5)).toHaveLength(1);
 	});
 });

@@ -20,3 +20,10 @@ export { needsPagedProfitSource, profitVisitPage, profitVisits, visitRecognizedR
 
 export { staffForLogin } from './private/staffLogin';
 export { scheduleOrderCommission } from './private/pay/ledger';
+
+export { changeAppointmentStatus, type AppointmentStatusChange } from './private/appointmentStatus';
+export { activeServiceStaff } from './private/serviceSlots';
+export { createDeskAppointment, linkAppointmentCustomer, moveAppointment, type DeskAppointmentInput, type DeskAppointmentCaller } from './private/appointmentCommands';
+export { saveBeforeServiceAnswersRecord } from './private/intake';
+/** For the visit page's forms, which show what booking already asked. */
+export { answeredBookings, answersLeftBy, answersTo, appointmentIntake, askedAgain, missingBeforeServiceAnswers, opensQuestion } from './private/intake';

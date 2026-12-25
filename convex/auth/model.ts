@@ -11,8 +11,11 @@ import { type MarketingPermission } from '../shared/marketingAccess';
 import { requireOperationsContext } from './private/adminAuth';
 import { requireStaff, type StaffCapability } from './private/staffAccess';
 import { refuse } from '../shared/refuse';
+import { seenOnArg } from '../shared/customerToday';
 import { requireGuestToken } from './private/guestSession';
 import { requirePartner } from './private/partnerAccess';
+import { requireCustomerFeature, requireCustomerPermission, requireDeskOrList, type CustomerFeature, type CustomerRequirement } from './private/customerAccess';
+import type { CustomerPermission } from '../shared/customerPermissions';
 
 
 // Never re-export raw public builders through this seam.
@@ -64,6 +67,34 @@ export const staffQuery = customQuery(rawQuery, staffAccess);
 export const staffMutation = customMutation(rawMutation, staffAccess);
 export const staffAction = customAction(rawAction, staffAccess);
 
+// Customer visit page: the page's switch, then `feature`'s own (health, tax), then the person's list.
+// It never says which customer; handlers add requireCustomerSubject or requireVisitSubject (visits/model).
+type CustomerNeeds = { permission: CustomerRequirement; feature?: CustomerFeature };
+const customerStaffOf = async (ctx: QueryCtx | MutationCtx, { permission, feature }: CustomerNeeds) => {
+  operational();
+  requireCustomerFeature(feature ?? 'visit');
+  return { customerStaff: await requireCustomerPermission(ctx, permission) };
+};
+/** Takes `seenOn` beside its own arguments and drops it (shared/customerToday): whose pages open depends on the day. */
+export const customerQuery = customQuery(rawQuery, {
+  args: seenOnArg, input: async (ctx: QueryCtx, _args, needs: CustomerNeeds) => ({ ctx: await customerStaffOf(ctx, needs), args: {} }),
+});
+export const customerMutation = customMutation(rawMutation, customCtx(customerStaffOf));
+
+// Customer endpoints from before the visit page: `capability` for people without their own list, exactly
+// as staffQuery; `permission` from the list for people with one. It never says which customer: handlers
+// add openCustomer (pos/model), which also reads nothing for people without a list.
+type DeskCustomerNeeds = { capability: StaffCapability; permission: CustomerRequirement | readonly CustomerPermission[] };
+const deskCustomerStaff = async (ctx: QueryCtx | MutationCtx, { capability, permission }: DeskCustomerNeeds) => {
+  operational();
+  return { staff: await requireDeskOrList(ctx, capability, permission) };
+};
+/** Also takes `seenOn`, as customerQuery. */
+export const deskCustomerQuery = customQuery(rawQuery, {
+  args: seenOnArg, input: async (ctx: QueryCtx, _args, needs: DeskCustomerNeeds) => ({ ctx: await deskCustomerStaff(ctx, needs), args: {} }),
+});
+export const deskCustomerMutation = customMutation(rawMutation, customCtx(deskCustomerStaff));
+
 // Marketing grants are independent of desk roles. Never require a staff grant here.
 const marketingContext = customCtx(async (ctx: QueryCtx | MutationCtx, { permission }: { permission: MarketingPermission }) => {
   operational();
@@ -113,8 +144,10 @@ export const httpAction: HttpActionBuilder = handler => rawHttpAction((ctx, requ
 );
 // Auth-owned plain ctx implementations. Registrations stay in users.ts/staffAccess.ts.
 export { requireAdmin, requireOwner } from './private/adminAuth';
-export { accessForIdentity, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
+export { accessForIdentity, actorOfGrant, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, worksAtResort, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
 
+export { canCustomer, cashierRulesOf, customerActor, customerFeatureOn, requireCustomerFeature, requireCustomerPermission, requireListed, type CustomerActor, type CustomerCtx, type CustomerFeature, type CustomerRequirement } from './private/customerAccess';
+export { inviteVisitTeam, readGrantLists, readOtherAccess, saveGrantList } from './private/visitTeam';
 export { manualReduction } from '../shared/staffDiscount';
 export { branchesWithStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
 export { stockGrantRoles } from './validators';

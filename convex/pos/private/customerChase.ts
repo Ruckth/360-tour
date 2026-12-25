@@ -15,6 +15,7 @@ import { clientKey, deriveOutreach, mergingInto } from './outreachModel';
 import { valueRow } from './customerValueQueue';
 import { consentChannel, CHANNEL_LABELS, monthDayLabel, type ConsentChannel, type OutreachTrigger } from '../../shared/customerConsent';
 import { appendRecordHistory } from '../../audit/model';
+import { assertNotErased } from './customerAccess';
 
 /**
  * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (bills Unpaid
@@ -205,6 +206,7 @@ function futureDate(value: string, today: string, label: string) {
 function customerOpen(customer: Doc<'customers'> | null) {
 	if (!customer) throw new ConvexError('Customer not found');
 	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open the kept customer.');
+	assertNotErased(customer);
 	return customer;
 }
 

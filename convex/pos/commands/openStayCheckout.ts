@@ -1,20 +1,37 @@
 import { v, ConvexError } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
-import { staffMutation } from '../../auth/model';
+import type { MutationCtx } from '../../_generated/server';
+import { requireCustomerFeature, staffMutation, type StaffActor } from '../../auth/model';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../../services/model';
 import { paymentGet } from '../private/paymentAttempt';
 import { openShopOrder } from '../private/stayPaymentRouting';
 import { openOrderCharging } from '../private/orderLinks';
+import { requireReach } from '../private/customerScope';
+import { putPayer } from '../private/putPayer';
 import { openSourceOrder } from '../private/sourceModel';
 import { editableOrder, attachTo, appointmentAttachable } from '../private/orderModel';
 import { paymentLocked } from '../private/orderPaymentClaim';
 
-/** Opens the stay and attaches its appointments atomically, using the ordinary checkout guards. */
+/**
+ * Opens the stay and attaches its appointments atomically, using the ordinary checkout guards.
+ * `customerId`: collected from that customer's visit page; the bill gets them as Money's "Take payment" would.
+ */
 export const openStayCheckout = staffMutation({
   capability: 'checkout',
-	args: { bookingId: v.id('bookings') },
-	handler: async (ctx, { bookingId }) => {
-		const actor = ctx.staff;
+	args: { bookingId: v.id('bookings'), customerId: v.optional(v.id('customers')) },
+	handler: async (ctx, { bookingId, customerId }) => {
+		if (customerId) {
+			requireCustomerFeature('visit');
+			// Refused before anything is opened, for someone who isn't theirs to open as for nobody at all.
+			await requireReach(ctx, ctx.staff, customerId, { created: true });
+		}
+		const opened = await openStay(ctx, bookingId, ctx.staff);
+		if (customerId) await putPayer(ctx, opened.orderId, customerId, ctx.staff);
+		return opened;
+	}
+});
+
+async function openStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: StaffActor) {
 		const appointments = await readStayAppointments(ctx, bookingId);
 		if (appointments.length > MAX_STAY_APPOINTMENTS) {
 			throw new ConvexError(`This stay has more than ${MAX_STAY_APPOINTMENTS} appointments. Review them in checkout individually.`);
@@ -54,5 +71,4 @@ export const openStayCheckout = staffMutation({
 			else added.push(appointment._id);
 		}
 		return { orderId: opened.orderId, added, skipped };
-	}
-});
+}

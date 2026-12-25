@@ -178,7 +178,8 @@ export const getCoupon = marketingQuery({
 		const versions = await ctx.db.query('couponVersions').withIndex('by_coupon_and_version', q => q.eq('couponId', coupon._id)).order('desc').take(500);
 		const links = await ctx.db.query('marketingLinks').withIndex('by_couponId', q => q.eq('couponId', coupon._id)).take(500);
 		const rows = await ctx.db.query('couponRedemptions').withIndex('by_couponId_and_createdAt', q => q.eq('couponId', coupon._id)).order('desc').take(50);
-		const redemptions: RedemptionRow[] = await Promise.all(rows.map(async row => {
+		// Each use is a sale with its amounts: only with the sales figures.
+		const redemptions: RedemptionRow[] = !access.capabilities.sales ? [] : await Promise.all(rows.map(async row => {
 			const booking = row.bookingId ? await ctx.db.get(row.bookingId) : null;
 			const order = row.orderId ? await ctx.db.get(row.orderId) : null;
 			return {

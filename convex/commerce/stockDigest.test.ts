@@ -443,6 +443,30 @@ it('holds a claimed digest through maintenance and sends it on its own once main
   expect(sent.line).toHaveLength(1);
 });
 
+it('never goes to someone whose own permission list has no till, when choosing the people and again when sending', async () => {
+  const f = await stockedBranch();
+  const visitTeam = { role: 'cashier' as const, customerAccess: ['care' as const] };
+  await f.staff('nurse@example.com', { lead: true, buyer: true }, visitTeam);
+  await f.staff('desk@example.com', { lead: true }, { role: 'cashier', customerAccess: ['book', 'money'] });
+  expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toEqual({ emailConfigured: true, count: 3 });
+  await f.runMorning();
+  expect((await f.digests())[0]!.recipients.map(row => row.email)).toEqual(['buyer@example.com', 'desk@example.com', 'lead@example.com']);
+  expect(sent.emails.map(email => email.to)).toEqual(['buyer@example.com', 'desk@example.com', 'lead@example.com']);
+
+  // The next day's digest is chosen while they still have the till, and sent after they lost it.
+  const later = await stockedBranch();
+  const digestId = await claimed(later);
+  sent.emails = [];
+  await later.t.run(async ctx => {
+    const lead = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'lead@example.com')).unique())!;
+    await ctx.db.patch(lead._id, visitTeam);
+  });
+  await later.t.action(digest.send, { digestId });
+  await later.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(sent.emails).toEqual([]);
+  expect((await later.digests()).map(row => [row.status, row.line])).toEqual([['done', 'sent']]);
+});
+
 it('drops a claimed digest that maintenance held past its Bangkok day, unsent', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const f = await stockedBranch();

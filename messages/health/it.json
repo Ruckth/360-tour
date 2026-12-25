@@ -1,0 +1,52 @@
+{
+  "HealthConsent": {
+    "title": "Conservazione dei tuoi dati sanitari",
+    "intro": "Vorremmo conservare le tue risposte sulla salute e i risultati degli esami, così il nostro team potrà seguirti in questa visita e nelle prossime.",
+    "kept": "Cosa conserviamo: le risposte alle domande sulla salute, i parametri vitali, i risultati dell’analisi corporea e del sangue, il riepilogo del medico e gli eventuali avvisi di sicurezza che ne derivano.",
+    "who": "Chi li vede: solo i membri del team che ne hanno bisogno per assisterti.",
+    "no": "Puoi dire di no. In tal caso non conserveremo questi dati.",
+    "withdraw": "Puoi cambiare idea in qualsiasi momento dicendolo a un membro del team. Da allora smetteremo di usare e mostrare i tuoi dati sanitari e i link ai risultati non funzioneranno più.",
+    "rights": "Puoi chiederci di vedere, correggere o cancellare i tuoi dati.",
+    "agree": "Acconsento alla conservazione e all’uso dei miei dati sanitari per la mia assistenza.",
+    "signature": "Firma",
+    "signHere": "Firma qui",
+    "clear": "Cancella"
+  },
+  "HealthResults": {
+    "pageTitle": "I tuoi risultati",
+    "loading": "Caricamento dei risultati",
+    "unavailableTitle": "Questo link non funziona",
+    "unavailableCopy": "Potrebbe essere scaduto o disattivato. Chiedicene uno nuovo.",
+    "summary": "Riepilogo del medico",
+    "nextCheck": "{months, plural, one {Prossimo controllo tra # mese} other {Prossimo controllo tra # mesi}}",
+    "vitals": "Parametri vitali",
+    "scan": "Analisi corporea",
+    "lab": "Esame del sangue",
+    "labRange": "Intervallo del laboratorio {range}",
+    "labUpTo": "Intervallo del laboratorio fino a {value}",
+    "labFrom": "Intervallo del laboratorio da {value}",
+    "goal": "Obiettivo {value}",
+    "lower": "{difference} in meno rispetto al {date}",
+    "higher": "{difference} in più rispetto al {date}",
+    "same": "Uguale al {date}",
+    "first": "Primo risultato",
+    "note": "Questi sono i tuoi numeri e gli intervalli stampati dal laboratorio. La pagina non ne spiega il significato. Chiedi al tuo medico.",
+    "expires": "Questo link funziona fino al {date}.",
+    "savePdf": "Salva come PDF",
+    "metric": {
+      "sys": "Pressione, valore alto",
+      "dia": "Pressione, valore basso",
+      "pulse": "Polso",
+      "temp": "Temperatura",
+      "weight": "Peso",
+      "fat": "Grasso corporeo",
+      "muscle": "Muscolo",
+      "visc": "Livello di grasso addominale",
+      "ra": "Muscolo del braccio destro",
+      "la": "Muscolo del braccio sinistro",
+      "tr": "Muscolo del tronco",
+      "rl": "Muscolo della gamba destra",
+      "ll": "Muscolo della gamba sinistra"
+    }
+  }
+}

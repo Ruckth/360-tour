@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
+import { useForToday } from "@/components/admin/customers/use-for-today";
 import { api } from "convex/_generated/api";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { staffDateTime } from "@/shared/format/dates";
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/service-fulfillment/$appointmentId")({
 function AssignedService() {
   const { appointmentId } = Route.useParams();
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const service = useQuery(api.services.intake.assignedFulfillment, isAuthenticated ? { appointmentId } : "skip");
+  const service = useQuery(api.services.intake.assignedFulfillment, useForToday(isAuthenticated ? { appointmentId } : "skip"));
 
   return (
     <main className="mx-auto grid max-w-xl gap-4 px-5 py-12">

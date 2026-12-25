@@ -2,7 +2,8 @@ import { leadsSaveResult } from './validators';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
-import { adminMutation, adminQuery, publicMutation, type QueryCtx } from '../auth/model';
+import { adminMutation, adminQuery, publicMutation, type QueryCtx, type StaffAccess } from '../auth/model';
+import { refuse } from '../shared/refuse';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { recordLead } from './leadWriter';
 import { enforceRateLimit } from './rateLimit';
@@ -61,15 +62,24 @@ function leadsMatching(ctx: QueryCtx, { source, email }: LeadFilters) {
 }
 const leadFilterArgs = { source: v.optional(leadSource), email: v.optional(v.string()) };
 
+/** Leads are people nobody links to a visit: someone with their own list reads them only with `openAll`, like chats. */
+function assertLeads(ctx: { operationsAccess: StaffAccess }) {
+	if (!ctx.operationsAccess.capabilities.chats) refuse('not_authorized', 'Not authorized');
+}
+
 export const list = adminQuery({
 	args: { paginationOpts: paginationOptsValidator, ...leadFilterArgs },
-	handler: async (ctx, args) => await leadsMatching(ctx, args).order('desc').paginate(args.paginationOpts)
+	handler: async (ctx, args) => {
+		assertLeads(ctx);
+		return await leadsMatching(ctx, args).order('desc').paginate(args.paginationOpts);
+	}
 });
 
 /** Every lead for the same filters (newest first, capped) for the CSV export. */
 export const exportRows = adminQuery({
 	args: leadFilterArgs,
 	handler: async (ctx, args) => {
+		assertLeads(ctx);
 		const rows = await leadsMatching(ctx, args).order('desc').take(EXPORT_LIMIT + 1);
 		return { rows: rows.slice(0, EXPORT_LIMIT), truncated: rows.length > EXPORT_LIMIT, limit: EXPORT_LIMIT };
 	}
@@ -78,6 +88,7 @@ export const exportRows = adminQuery({
 export const remove = adminMutation({
 	args: { leadId: v.id('leads') },
 	handler: async (ctx, args) => {
+		assertLeads(ctx);
 		if (await ctx.db.get(args.leadId)) await ctx.db.delete(args.leadId);
 		return null;
 	}

@@ -36,16 +36,16 @@ function balanceParts(summary: Balances["summary"]): { value: string; sub: strin
 }
 
 /** Which items the quick view keeps when it has room for four, most useful first. */
-const COMPACT_ORDER = ["Lifetime spend", "Unpaid", "Credit & vouchers", "Now / next", "Stays", "Last stay"];
+const COMPACT_ORDER = ["Lifetime spend", "Unpaid", "To pay", "Credit & vouchers", "Now / next", "Stays", "Last stay"];
 
 /**
  * The profile's one strip of numbers (Customers redesign PR 5). Each item comes from the lens: lifetime
- * spend needs `money` and the value read (`directory`); Unpaid needs `due` or `money`; Credit & vouchers
- * needs `due`; the stay items need `stays`. An item the viewer can't see isn't drawn, and the others
+ * spend and the stay items need `money`, which the value read asks for; Unpaid needs `due` or `money`;
+ * Credit & vouchers needs `due`. An item the viewer can't see isn't drawn, and the others
  * close the gap. Loading shows "…".
  */
 function profileStatItems(lens: CustomerLens, data: ProfileData): Item[] {
-  const { value, unpaid, balances, today } = data;
+  const { value, unpaid, balances, today, toPay } = data;
   const counted = value?.counted ? value : null;
   const pending = "…";
   const credit = balances ? balanceParts(balances.summary) : null;
@@ -56,13 +56,24 @@ function profileStatItems(lens: CustomerLens, data: ProfileData): Item[] {
         <Badge key={mark.label} variant="muted" title={mark.why} className="ml-1.5 align-middle text-xs font-normal">{mark.label}<span className="sr-only">: {mark.why}</span></Badge>
       ))}</>
     ) : "Updating…" },
-    (lens.due || lens.money) && { label: "Unpaid", value: unpaid === undefined ? pending : unpaidHeadline(unpaid).value, tone: unpaid?.bills.length ? "warn" : undefined },
+    toPay !== undefined ? toPay !== null && { label: "To pay", value: toPay.value, tone: toPay.owed ? "warn" : undefined }
+      : (lens.due || lens.money) && { label: "Unpaid", value: unpaid === undefined ? pending : unpaidHeadline(unpaid).value, tone: unpaid?.bills.length ? "warn" : undefined },
     lens.due && { label: "Credit & vouchers", value: balances === undefined ? pending : credit?.value ?? "None", sub: credit?.sub },
-    lens.stays && lens.directory && { label: "Stays", value: value === undefined ? pending : counted ? String(counted.stays) : "—" },
-    lens.stays && lens.directory && { label: "Last stay", value: value === undefined ? pending : counted?.lastStay ? resortDateLabel(counted.lastStay) : "—" },
-    lens.stays && lens.directory && { label: "Now / next", value: value === undefined ? pending : nowNext ?? "—", title: nowNext ?? undefined },
+    lens.stays && lens.money && { label: "Stays", value: value === undefined ? pending : counted ? String(counted.stays) : "—" },
+    lens.stays && lens.money && { label: "Last stay", value: value === undefined ? pending : counted?.lastStay ? resortDateLabel(counted.lastStay) : "—" },
+    lens.stays && lens.money && { label: "Now / next", value: value === undefined ? pending : nowNext ?? "—", title: nowNext ?? undefined },
   ];
   return items.filter((item): item is Item => item !== false);
+}
+
+/**
+ * On the visit page's Profile tab the numbers stand in even rows by the room the strip has: two across,
+ * then three, then all in one. A row that isn't full stretches, so no empty block shows.
+ */
+function fitted(count: number) {
+  if (count <= 3) return "basis-[calc(50%-1px)] @[24rem]:basis-0";
+  if (count === 4) return "basis-[calc(50%-1px)] @[36rem]:basis-0";
+  return "basis-[calc(50%-1px)] @[24rem]:basis-[calc(33.333%-1px)] @[54rem]:basis-0";
 }
 
 export function ProfileStats({ lens, data, compact = false, className }: { lens: CustomerLens; data: ProfileData; /** The quick view: at most four items. */ compact?: boolean; className?: string }) {
@@ -71,18 +82,21 @@ export function ProfileStats({ lens, data, compact = false, className }: { lens:
   const items = keep ? all.filter((item) => keep.has(item.label)) : all;
   if (!items.length) return null;
   const counted = data.value?.counted ? data.value : null;
-  const notes = [...(lens.money && counted ? valueNotes(counted) : []), ...(lens.due && data.unpaid ? unpaidNotes(data.unpaid) : [])];
+  const notes = [...(lens.money && counted ? valueNotes(counted) : []), ...(lens.due && data.unpaid && data.toPay === undefined ? unpaidNotes(data.unpaid) : [])];
+  // `toPay` is only read on the visit page's Profile tab; elsewhere the strip stays as it was.
+  const fit = !compact && data.toPay !== undefined;
   return (
-    <div className={cn("grid gap-2", className)}>
+    <div className={cn("grid gap-2", fit && "@container", className)}>
       {/* A phone scrolls the strip sideways in one row (flex); from 640px up the items share the row (the quick view, four across). */}
       <dl aria-label="Customer numbers" className={cn(
-        "flex gap-px overflow-x-auto rounded-lg border border-border bg-border sm:grid sm:overflow-hidden",
-        compact ? "sm:grid-cols-4" : "sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]",
+        "flex gap-px rounded-lg border border-border bg-border",
+        fit ? "flex-wrap overflow-hidden" : "overflow-x-auto sm:grid sm:overflow-hidden",
+        !fit && (compact ? "sm:grid-cols-4" : "sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]"),
       )}>
         {items.map((item) => (
-          <div key={item.label} className="grid min-w-0 content-start gap-0.5 bg-background px-3 py-2.5 max-sm:w-[8.5rem] max-sm:shrink-0">
+          <div key={item.label} className={cn("grid min-w-0 content-start gap-0.5 bg-background px-3 py-2.5", fit ? ["grow", fitted(items.length)] : "max-sm:w-[8.5rem] max-sm:shrink-0")}>
             <dt className="text-xs text-muted-foreground">{item.label}</dt>
-            <dd title={item.title} className={cn("text-base font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]", item.title && "truncate", item.tone === "warn" && "text-destructive")}>{item.value}</dd>
+            <dd title={item.title} className={cn("text-base font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]", item.title && !fit && "truncate", item.tone === "warn" && "text-destructive")}>{item.value}</dd>
             {item.sub ? <dd className="text-xs text-muted-foreground">{item.sub}</dd> : null}
           </div>
         ))}

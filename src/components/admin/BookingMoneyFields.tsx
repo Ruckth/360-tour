@@ -138,25 +138,28 @@ export function MethodPicker<T extends string>({
 export function NotifyGuestField({
   id,
   guestEmail,
+  hidden = false,
   checked,
   onChange,
   action,
 }: {
   id: string;
   guestEmail?: string;
+  /** The viewer may not see the guest's contact, so whether an email is on file is unknown here. */
+  hidden?: boolean;
   checked: boolean;
   onChange: (checked: boolean) => void;
   /** What the email is about, e.g. "the cancellation". */
   action: string;
 }) {
-  if (!guestEmail) return <p className="text-xs text-muted-foreground">No guest email on file.</p>;
+  if (!guestEmail && !hidden) return <p className="text-xs text-muted-foreground">No guest email on file.</p>;
   return (
     <div className="grid gap-1">
       <label htmlFor={id} className="flex min-h-12 items-center justify-between gap-3 text-sm">
         <span>Email guest about {action}</span>
         <Switch id={id} checked={checked} onCheckedChange={onChange} aria-describedby={`${id}-email`} />
       </label>
-      <p id={`${id}-email`} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{guestEmail}</p>
+      <p id={`${id}-email`} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{guestEmail || "Sent only if an email is on file. You can’t see it."}</p>
     </div>
   );
 }

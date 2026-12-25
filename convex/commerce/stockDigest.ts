@@ -10,7 +10,7 @@ import { loadSettings } from '../settings/model';
 import { resortTodayIso } from '../shared/time';
 import { morningDigestOn, readPolicyForSave, writeStockPolicy } from './private/stockAccess';
 import {
-  digestRecipients, digestWanted, emptyDigestSection, readExpiryLots, readReorderAlerts, readUntrackedLots,
+  digestRecipients, digestWanted, emptyDigestSection, readExpiryLots, readReorderAlerts, readUntrackedLots, stillRecipients,
 } from './private/stockDigest';
 import { digestHasNews, renderStockDigest, type DigestSections } from './private/stockDigestText';
 import { stockDigestRequestItem, stockDigestSection } from './stockCoreTables';
@@ -109,7 +109,8 @@ export const queued = internalQuery({
     const digest = await ctx.db.get(digestId);
     if (digest?.status !== 'queued') return null;
     const branch = await readBranch(ctx, digest.branchId);
-    const { branchId, day, recipients, requestVariantIds, expired, out, low, expiring, untracked } = digest;
+    const recipients = await stillRecipients(ctx, digest.branchId, digest.recipients);
+    const { branchId, day, requestVariantIds, expired, out, low, expiring, untracked } = digest;
     return { branchId, branchName: branch?.name ?? 'your branch', day, recipients, requestVariantIds, expired, out, low, expiring, untracked };
   },
 });
