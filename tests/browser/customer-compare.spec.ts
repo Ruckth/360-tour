@@ -239,6 +239,8 @@ test.describe("answers, body maps and visits", () => {
       });
       fixture.answer("visits/answers:compare", { answers: [answer("b", "2026-12-02", { pressure: "Gentle", scent: "Lemongrass" }), answer("a", "2026-11-14", { pressure: "Firm", scent: "Lemongrass" })], more: false });
     });
+    // The name shows before the visit under it has loaded, and only the loaded visit hears the key.
+    await expect(card(page, "Photos and files")).toBeVisible();
     await page.keyboard.press("c");
     const panel = compare(page);
     await expect(panel).toBeVisible();
