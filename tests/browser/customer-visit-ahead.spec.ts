@@ -87,6 +87,21 @@ test("nothing that goes on record as opened is asked for by the press alone", as
   await expect(page).toHaveURL(/scope(=|%3D)today/);
 });
 
+test("nurse: the form that is the next customer's step is there already", async ({ page }) => {
+  await page.goto(address("nurse", "/admin/customers?scope=today"));
+  const row = page.getByRole("main").getByRole("link", { name: /Somchai/ }).first();
+  await expect(row).toBeVisible({ timeout: 40_000 });
+  await settled(page);
+  await startReads(page);
+  await row.click();
+  await expect(page.getByRole("heading", { level: 2, name: "Questions" })).toBeVisible();
+  await settled(page);
+  const asked = (await reads(page)).filter((read) => !onRecord(read.name) && !EACH_TIME.includes(read.name)).map((read) => read.name);
+  // The answers from last time come after the form: reading them may go on record.
+  for (const name of ["visits/visit:open", "visits/health:status", "visits/answers:prepare", "visits/health:standing"]) expect(asked).not.toContain(name);
+  expect(await refused(page)).toEqual([]);
+});
+
 for (const as of ["owner", "therapist"]) {
   test(`${as}: the next customer is there already, but for what goes on record`, async ({ page }) => {
     test.setTimeout(120_000);

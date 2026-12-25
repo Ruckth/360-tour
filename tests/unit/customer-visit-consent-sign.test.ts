@@ -16,6 +16,7 @@ vi.mock("@/components/admin/customer-visit/forms/SignaturePad", () => ({
 }));
 
 const { AskSheet } = await import("@/components/admin/customer-visit/health/ConsentPanel");
+const { ConfirmProvider } = await import("@/components/admin/ConfirmDialog");
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -30,7 +31,7 @@ const tap = (name: string) => act(async () => button(name).click());
 
 it("a signature that couldn't be read is asked for again, in words, on an empty pad", async () => {
   const onClose = vi.fn();
-  await act(async () => root.render(createElement(AskSheet, { customerId: "c1" as never, standing: null, preferred: "en", canSign: true, onClose })));
+  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(AskSheet, { customerId: "c1" as never, standing: null, preferred: "en", canSign: true, onClose }))));
   await vi.waitFor(async () => { await act(async () => {}); expect(button("Sign here").disabled).toBe(false); });
   await tap("Sign here");
   await tap("Pad");

@@ -4,6 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { resortTodayIso } from "convex/shared/time";
+import { HEALTH_CARD_FORMS } from "convex/shared/visitAnswers";
 import { parseVisitKey } from "convex/shared/visitKey";
 import type { VisitData } from "../types";
 
@@ -43,8 +44,11 @@ function besideVisit(ask: Ask, permissions: readonly CustomerPermission[], { cus
 function afterVisit(ask: Ask, permissions: readonly CustomerPermission[], visit: VisitData) {
   const { customerId, key } = visit;
   const may = mayOf(permissions), card = (id: VisitData["cards"][number]["id"]) => visit.cards.some((item) => item.id === id);
-  const step = visit.steps.find((item) => item.id === visit.currentStepId)?.kind;
-  if (visit.ask && customerId) ask(api.visits.answers.prepare, { visit: key, formKey: visit.ask });
+  const open = visit.steps.find((item) => item.id === visit.currentStepId), step = open?.kind;
+  // The questions asked on the step itself, and the form that is a step. The health cards' own forms ask for none.
+  const form = step === "form" && open?.mine && open.formKey && !HEALTH_CARD_FORMS.includes(open.formKey) ? open.formKey : null;
+  if (customerId) for (const formKey of new Set([visit.ask, form])) if (formKey) ask(api.visits.answers.prepare, { visit: key, formKey });
+  if (card("plan") && customerId && may("healthSee", "healthAdd")) ask(api.visits.health.standing, { customerId });
   if (may("treat") && customerId && (step === "body" || step === "run" || card("prefs"))) ask(api.visits.warnings.rules, { customerId });
   if (card("pack") && customerId) ask(api.visits.care.packages, { customerId });
   if ((card("due") || step === "key") && visit.bookingId && may("money")) ask(api.visits.stay.balance, { visit: key });

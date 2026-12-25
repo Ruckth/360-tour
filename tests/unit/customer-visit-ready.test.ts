@@ -132,7 +132,17 @@ describe("what is kept ready", () => {
     client.answers["visits/visit:open a_ann"] = { visit: { key: "a_ann", customerId: "c-ann", currentStepId: "body", steps: [{ id: "body", kind: "body" }], cards: [{ id: "pack" }] } };
     await act(async () => { for (const hear of [...client.heard]) hear(); });
     expect(client.live).toEqual(expect.arrayContaining(["visits/care:packages c-ann", "visits/warnings:rules c-ann"]));
-    expect(client.asked.filter((key) => /files|health:(results|open)/.test(key))).toEqual([]);
     expect(new Set(client.asked).size).toBe(client.asked.length);
+    // The next step is a form, and there is a doctor's plan; the health cards' own forms have no questions to ask for.
+    mine.permissions = ["healthSee"];
+    const at = (currentStepId: string, formKey: string) => { client.answers["visits/visit:open a_ann"] = { visit: { key: "a_ann", customerId: "c-ann", currentStepId, steps: [{ id: currentStepId, kind: "form", mine: true, formKey }], cards: [{ id: "plan" }] } }; };
+    at("v", "vitals");
+    await draw([DAY[0]!], "a_ann");
+    expect(client.live).toContain("visits/health:standing c-ann");
+    expect(client.live).not.toContain("visits/answers:prepare a_ann");
+    at("q", "healthq");
+    await act(async () => { for (const hear of [...client.heard]) hear(); });
+    expect(client.live).toContain("visits/answers:prepare a_ann");
+    expect(client.asked.filter((key) => /files|health:(results|open)|answers:last/.test(key))).toEqual([]);
   });
 });
