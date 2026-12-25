@@ -11,7 +11,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useUploadCustomerFile } from "../files/upload";
 import { onVisit, useBookingMoved } from "../page/booking-moved";
 import { useOperationKey } from "../use-operation-key";
-import { day, errorText, Kept, number, type HealthData, type HealthResult } from "./ui/common";
+import { day, errorText, Kept, shownValue, type HealthData, type HealthResult } from "./ui/common";
 import type { EntryVisit } from "./HealthEntry";
 
 type Row = { label: string; value: string; unit: string; low: string; high: string };
@@ -110,7 +110,7 @@ export default function LabForm({ customerId, visit, data, replaces, onDone, onC
               <label key={field} className={field === "label" ? "col-span-2 grid gap-1 text-xs font-medium sm:col-span-1" : "grid gap-1 text-xs font-medium"}>
                 {label}
                 <Input autoComplete="off" inputMode={field === "low" || field === "high" ? "decimal" : undefined} value={row[field]} onChange={(event) => change(index, field, event.target.value)} />
-                {field === "value" && before ? <span className="font-normal text-muted-foreground">Last {typeof before.value === "number" ? number(before.value) : before.value}, {day(before.date)}</span> : null}
+                {field === "value" && before ? <span className="font-normal text-muted-foreground">Last {shownValue(before.value)}, {day(before.date)}</span> : null}
               </label>
             ))}
             <Button type="button" variant="ghost" size="icon" className="self-end" aria-label={`Remove test ${index + 1}`} onClick={() => { setRows((current) => current.length > 1 ? current.filter((_, at) => at !== index) : [empty()]); setDirty(true); }}>

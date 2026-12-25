@@ -1,4 +1,3 @@
-import { ConvexError } from "convex/values";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -8,7 +7,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { errorText } from "@/shared/format/errors";
+import { errorText, refusalData } from "@/shared/format/errors";
 
 /** `onDirtyChange` reports typed, unsaved answers, so the sheet asks before closing or leaving loses them. */
 export function AppointmentIntakeDetails({
@@ -72,8 +71,7 @@ function BeforeServiceAnswers({ appointmentId, fields, answers, revision, appoin
       await save({ appointmentId, expectedRevision: draft.revision, ...(draft.appointmentRevision === undefined ? {} : { expectedAppointmentRevision: draft.appointmentRevision }), answers: draft.answers });
       setDraft(undefined);
     } catch (err) {
-      const code = err instanceof ConvexError ? (err.data as { code?: string } | null)?.code : undefined;
-      if (code === "appointment_changed") {
+      if (refusalData(err)?.code === "appointment_changed") {
         // Only what was typed is kept; the rest is of the booking as it is now.
         setDraft({ ...latest.current, answers: typedOver(draft.from, draft.answers, latest.current.answers) });
       } else if (draft.appointmentRevision !== latest.current.appointmentRevision) {

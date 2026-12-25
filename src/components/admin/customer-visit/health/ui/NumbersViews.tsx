@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useOperationKey } from "../../use-operation-key";
-import { change, day, errorText, number, series, type HealthData, type HealthResult, type Point } from "./common";
+import { change, day, errorText, number, series, shownValue, type HealthData, type HealthResult, type Point } from "./common";
 import { Spark } from "./Spark";
 
 /** The views of "Numbers over time", on the card and in Compare. */
@@ -16,7 +16,6 @@ export type NumberView = (typeof NUMBER_VIEWS)[number][0];
 /** The numbers this view follows; the limbs of a scan are on the muscle card. */
 const SHOWN = METRICS.filter((metric) => !["ra", "la", "tr", "rl", "ll"].includes(metric.key));
 const measured = (result: HealthResult, metric: Metric) => result.values.find((row) => row.key === metric.key)?.value;
-const shownValue = (value: number | string) => typeof value === "number" ? number(value) : value;
 
 function Chart({ results, item, goal }: { results: readonly HealthResult[]; item: Metric; goal?: number }) {
   const pressure = item.key === "sys" || item.key === "dia";
