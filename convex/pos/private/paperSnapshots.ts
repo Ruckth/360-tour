@@ -239,7 +239,7 @@ async function writeStay(ctx: MutationCtx, stay: Doc<'bookings'>, payment: Doc<'
   });
 }
 /** One payment of a visit (all, deposit or balance) = one receipt. A bill's payment of a visit is on the bill's receipt. */
-export const keepVisitPayment = (ctx: MutationCtx, _appointmentId: Id<'appointments'>, paymentId: Id<'appointmentPayments'>) => keep(ctx, { kind: 'visitPayment', paymentId });
+export const keepVisitPayment = (ctx: MutationCtx, paymentId: Id<'appointmentPayments'>) => keep(ctx, { kind: 'visitPayment', paymentId });
 /** One payment of a stay = one receipt. What a bill took for a stay (`pos`) is on the bill's receipt. */
 export const keepStayPayment = (ctx: MutationCtx, paymentId: Id<'bookingPayments'>) => keep(ctx, { kind: 'stayPayment', paymentId });
 
