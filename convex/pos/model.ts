@@ -23,7 +23,7 @@ export { profitFees } from './private/profitFees';
 export { profitReceiptReader } from './private/profitReceipt';
 export { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, pageSize, requireCustomerSection, withoutStayCounts, withoutTagNames } from './private/customerAccess';
 export { hasOwnList, openCustomerSection, withoutMergeDetails } from './private/customerAccess';
-export { erasingProfiles, exactCustomer, hasVisitToday, onlyToday, openCustomer, reachesContact, reachReader, refuseCustomer, reachesStay, requireMoveWithinReach, requireReach, requireVisitReach, staysWithoutErasing, todayCustomers, visitTodayUntil, withinReach, withoutErasing } from './private/customerScope';
+export { erasingProfiles, exactCustomer, hasVisitToday, madeToday, onlyToday, openCustomer, reachesContact, reachReader, refuseCustomer, reachesStay, requireMoveWithinReach, requireReach, requireVisitReach, staysWithoutErasing, todayCustomers, visitTodayUntil, withinReach, withoutErasing } from './private/customerScope';
 export { customerTiers, markBookingPayersStale, markCustomerValueStale, markOrderValueStale } from './private/customerValueQueue';
 export { markChaseStale, markOrderChaseStale } from './private/customerChaseQueue';
 export { schedulePointsSource } from './private/loyaltyQueue';

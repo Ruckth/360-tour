@@ -158,6 +158,12 @@ export async function visitTodayUntil(ctx: QueryCtx, customerIds: readonly Id<'c
 	return until;
 }
 
+/** A customer this person added today, or a bill they opened today. */
+export function madeToday({ email }: { email: string | null }, row: { createdBy: string; createdAt: number }) {
+	const { start, end } = resortDayRange();
+	return row.createdBy === email && row.createdAt >= start && row.createdAt < end;
+}
+
 /**
  * Refuses a customer this person's list doesn't reach, also one being erased. `created`: a bill may
  * also take the customer this person added today, whose details they typed themselves.
@@ -169,8 +175,7 @@ export async function requireReach(ctx: QueryCtx, staff: Staff, customerId: Id<'
 	if (!profiles.length) refuseCustomer();
 	if (!onlyToday(staff)) return;
 	const [customer] = profiles;
-	const { start, end } = resortDayRange();
-	if (options.created && customer._id === customerId && customer.createdBy === staff.email && customer.createdAt >= start && customer.createdAt < end) return;
+	if (options.created && customer._id === customerId && madeToday(staff, customer)) return;
 	if (!await worksAtResort(ctx, staff) || !await hasVisitToday(ctx, profiles.map(profile => profile._id))) refuseCustomer();
 }
 
@@ -330,8 +335,7 @@ export async function requireMoveWithinReach<Row extends Doc<'bookings'> | Doc<'
 /** For taking the customer off a bill or replacing them: one within reach, or a bill this person opened today. */
 export async function requirePayerWithinReach(ctx: QueryCtx, staff: Staff, order: Pick<Doc<'orders'>, 'customerId' | 'createdBy' | 'createdAt'>) {
 	if (!onlyToday(staff) || !order.customerId) return;
-	const { start, end } = resortDayRange();
-	if (order.createdBy === staff.email && order.createdAt >= start && order.createdAt < end) return;
+	if (madeToday(staff, order)) return;
 	if (!await reachReader(ctx, staff).customer(order.customerId)) refuse('customer_unavailable', ASK);
 }
 
