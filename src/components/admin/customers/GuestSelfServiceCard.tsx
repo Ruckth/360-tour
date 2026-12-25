@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
  * What the guest set in their own account: stay preferences (read-only here, the guest edits them)
  * and their personal-data requests. A deletion request is worked as a follow-up in To chase; its
  * state here follows that task. Staff notes are never part of this card or of the guest's view.
+ * `requests`: also the guest's personal-data requests, for those who work the To chase queue.
  */
-/** `requests`: also the guest's personal-data requests, for those who work the To chase queue. */
 export function GuestSelfServiceCard({ customerId, className, id, requests: asks = true }: { customerId: Id<"customers">; className?: string; id?: string; requests?: boolean }) {
   const headingId = useId();
   const read = useQuery(api.pos.guestProfileOptions.forCustomer, { customerId });
