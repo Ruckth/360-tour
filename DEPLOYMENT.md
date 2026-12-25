@@ -325,7 +325,7 @@ If Vercel fails with `Vercel build environment detected but no Convex deployment
 
 ## Verification
 
-Run before shipping:
+Ship only a commit whose pull request has a green `verify` check: CI runs every lane there. To run the same checks locally, for example without CI:
 
 ```sh
 bun run verify
