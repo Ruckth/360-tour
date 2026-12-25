@@ -19,13 +19,16 @@ beforeEach(() => {
 });
 afterEach(() => { void act(() => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals(); });
 
-it("a phone turned sideways with the list of steps open is left with neither the list nor the layer behind it", async () => {
+it("a phone turned sideways with the list of steps open is left with neither the list nor the layer behind it, also once it is turned back", async () => {
   const steps = [{ id: "note", label: "Note", state: "open", mine: true, by: null, at: null }] as unknown as ComponentProps<typeof Stepper>["steps"];
   await act(async () => root.render(createElement(Stepper, { steps, currentId: "note", shownId: "note", onPick: () => {} })));
   await act(async () => document.querySelector<HTMLElement>("[aria-label='All steps']")!.click());
   expect(document.querySelector("[role=dialog]")).not.toBeNull();
   expect(document.querySelector(".fixed.inset-0")).not.toBeNull();
-  await turn(844);
-  expect(document.querySelector("[role=dialog]")).toBeNull();
-  expect(document.querySelector(".fixed.inset-0")).toBeNull();
+  // The narrowest phones on their side, and turned back.
+  for (const width of [667, 390]) {
+    await turn(width);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.querySelector(".fixed.inset-0")).toBeNull();
+  }
 });
