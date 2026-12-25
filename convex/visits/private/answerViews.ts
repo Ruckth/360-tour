@@ -6,7 +6,7 @@ import type { FormConfig } from '../../shared/visitActivities';
 import { hasCareRead } from './careReads';
 import type { CustomerSubject } from './customerSubject';
 import { healthOpen } from './gate';
-import { readFormVersion, readForms } from './settings';
+import { readFormVersion } from './settings';
 import { staffNames } from './staffNames';
 
 /** Stored answers as one person may read them: what they may not see leaves only its question key in `hidden`. */
@@ -19,8 +19,8 @@ export async function answerRows(ctx: QueryCtx, customerIds: readonly Id<'custom
   return { rows: rows.slice(0, limit), more: rows.length > limit };
 }
 
-export async function answerViews(ctx: QueryCtx, { actor, customer, customerIds }: CustomerSubject, formKey: string, rows: readonly Doc<'visitFormAnswers'>[], opts: { labelsOnlyWithAnswers?: boolean } = {}) {
-  const form: FormConfig | undefined = (await readForms(ctx)).find(item => item.key === formKey);
+/** `form`: as it is now; undefined once it is gone. */
+export async function answerViews(ctx: QueryCtx, { actor, customer, customerIds }: CustomerSubject, formKey: string, form: FormConfig | undefined, rows: readonly Doc<'visitFormAnswers'>[], opts: { labelsOnlyWithAnswers?: boolean } = {}) {
   // Health values only for someone who opened them today; otherwise they stay out, and the form still opens.
   const health = !!await healthOpen(ctx, customerIds) && await hasCareRead(ctx, actor, customerIds, 'health');
   const need = form?.need ?? 'forms';

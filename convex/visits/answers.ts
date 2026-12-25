@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { customerFeatureOn, customerMutation, customerQuery } from '../auth/model';
 import { appointmentIntake, opensQuestion } from '../services/model';
@@ -9,7 +10,7 @@ import { pressureAllowed } from '../shared/massagePressure';
 import { visitStarted } from '../shared/visitSteps';
 import { HEALTH_CARD_FORMS, isSafetyQuestion, questionPrivacy, takesAnswer } from '../shared/visitAnswers';
 import {
-  ensureVisit, freezeFormVersion, gentleRuns, readForms, readFormVersion, requireCareRead, requireCustomerSubject, requireVisitSubject, requireVisitWrite,
+  ensureVisit, freezeFormVersion, gentleRuns, lastAnswer, readForms, readFormVersion, requireCareRead, requireCustomerSubject, requireVisitSubject, requireVisitWrite,
   saveVisit, visitState, type CustomerSubject,
 } from './model';
 import { keepAnsweredChoices } from './private/care';
@@ -29,24 +30,19 @@ import { wordingShown } from './private/wording';
  */
 
 /**
- * For someone who may see health answers, a form that asks one answers only after visits/health:open today.
- * Judged by the form's current questions; answerViews leaves an earlier version's out until then.
+ * The form as it is now, and whether its stored answers say anything to this person (mayReadAnswer); else not
+ * even that there are some. For someone who may see health answers, a form that asks one answers only after
+ * visits/health:open today. Judged by the current questions; answerViews leaves an earlier version's out until then.
  */
-async function requireHealthRead(ctx: QueryCtx, { actor, customerIds }: CustomerSubject, formKey: string) {
-  if (!customerFeatureOn('health') || !actor.permissions.includes('healthSee')) return;
-  const form = (await readForms(ctx)).find(({ key }) => key === formKey);
-  if (form?.questions.some(question => question.sensitivity === 'health')) await requireCareRead(ctx, actor, customerIds, 'health');
-}
-
-/** Whether a form's stored answers say anything to this person (mayReadAnswer); else not even that there are some. */
-async function readsForm(ctx: QueryCtx, { actor: { permissions } }: CustomerSubject, formKey: string) {
-  if ((['forms', 'care', 'healthSee'] as const).some(key => permissions.includes(key))) return true;
-  const form = (await readForms(ctx)).find(({ key }) => key === formKey);
-  return !!form && permissions.includes(form.need);
+async function formToRead(ctx: QueryCtx, { actor, customerIds }: CustomerSubject, formKey: string) {
+  const { permissions } = actor, form = (await readForms(ctx)).find(({ key }) => key === formKey);
+  if (customerFeatureOn('health') && permissions.includes('healthSee') && form?.questions.some(question => question.sensitivity === 'health')) await requireCareRead(ctx, actor, customerIds, 'health');
+  return { form, reads: (['forms', 'care', 'healthSee'] as const).some(key => permissions.includes(key)) || !!form && permissions.includes(form.need) };
 }
 
 /** The form as this visit asks it: the version the visit began with, else the current one. */
-async function visitForm(ctx: QueryCtx, pinnedVersion: number | undefined, formKey: string) {
+async function visitForm(ctx: QueryCtx, visit: Doc<'visits'> | null, formKey: string) {
+  const pinnedVersion = visit?.forms.find(pin => pin.formKey === formKey)?.version;
   if (HEALTH_CARD_FORMS.includes(formKey)) refuse('health_card', 'Open this from the health card.');
   const form = (await readForms(ctx)).find(item => item.key === formKey);
   if (!form || form.archived && pinnedVersion === undefined) refuse('not_found', 'This form is no longer there.');
@@ -101,11 +97,11 @@ export const prepare = customerQuery({
     const reads = can('care') || can('treat');
     // Before the form is looked up: whoever can fill in none isn't told which ones there are.
     if (!reads && !can('forms') && !can('healthAdd')) refuse('not_authorized', 'Not authorized');
-    const { form, version, name, questions } = await visitForm(ctx, visit?.forms.find(pin => pin.formKey === args.formKey)?.version, args.formKey);
+    const { form, version, name, questions } = await visitForm(ctx, visit, args.formKey);
     const canFill = can(form.need);
     if (!canFill && !reads) refuse('not_authorized', 'Not authorized');
     // Also the version answered last time: its health answers are read only after they were opened.
-    const previous = (await answerRows(ctx, customerIds, args.formKey, 1)).rows[0];
+    const previous = await lastAnswer(ctx, customerIds, args.formKey);
     const before = previous ? (await readFormVersion(ctx, args.formKey, previous.version))?.questions ?? [] : [];
     const hasHealth = [...questions, ...before].some(question => question.sensitivity === 'health' && takesAnswer(question));
     const keepsHealth = !!await healthOpen(ctx, customerIds);
@@ -169,7 +165,7 @@ export const save = customerMutation({
     if (!customer) refuse('customer_needed', 'Link a customer to this visit first.');
     const person = { actor, customer, customerIds };
     if (!args.operationKey || args.operationKey.length > 100) refuse('invalid_answers', 'Open the form again.');
-    const { form, version, name, questions } = await visitForm(ctx, live?.forms.find(pin => pin.formKey === args.formKey)?.version, args.formKey);
+    const { form, version, name, questions } = await visitForm(ctx, live, args.formKey);
     if (!actor.permissions.includes(form.need)) refuse('not_allowed', 'Not authorized to fill in this form.');
     const repeat = await ctx.db.query('visitFormAnswers').withIndex('by_operationKey', q => q.eq('operationKey', args.operationKey)).first();
     if (repeat) {
@@ -239,12 +235,11 @@ export const last = customerQuery({
   returns: lastResult,
   handler: async (ctx, args) => {
     const subject = await requireCustomerSubject(ctx, 'any', args.customerId);
-    await requireHealthRead(ctx, subject, args.formKey);
-    if (!await readsForm(ctx, subject, args.formKey)) return null;
-    const asked = args.answerId && await ctx.db.get(args.answerId);
-    const rows = !args.answerId ? (await answerRows(ctx, subject.customerIds, args.formKey, 1)).rows
-      : asked && asked.formKey === args.formKey && subject.customerIds.includes(asked.customerId) ? [asked] : [];
-    return (await answerViews(ctx, subject, args.formKey, rows))[0] ?? null;
+    const { form, reads } = await formToRead(ctx, subject, args.formKey);
+    if (!reads) return null;
+    const row = args.answerId ? await ctx.db.get(args.answerId) : await lastAnswer(ctx, subject.customerIds, args.formKey);
+    if (!row || row.formKey !== args.formKey || !subject.customerIds.includes(row.customerId)) return null;
+    return (await answerViews(ctx, subject, args.formKey, form, [row]))[0];
   },
 });
 
@@ -256,10 +251,10 @@ export const compare = customerQuery({
   returns: compareResult,
   handler: async (ctx, args) => {
     const subject = await requireCustomerSubject(ctx, 'any', args.customerId);
-    await requireHealthRead(ctx, subject, args.formKey);
-    if (!await readsForm(ctx, subject, args.formKey)) return { answers: [], more: false };
+    const { form, reads } = await formToRead(ctx, subject, args.formKey);
+    if (!reads) return { answers: [], more: false };
     const limit = Math.min(50, Math.max(1, Math.floor(args.limit) || 1));
     const { rows, more } = await answerRows(ctx, subject.customerIds, args.formKey, limit);
-    return { answers: await answerViews(ctx, subject, args.formKey, rows, { labelsOnlyWithAnswers: true }), more };
+    return { answers: await answerViews(ctx, subject, args.formKey, form, rows, { labelsOnlyWithAnswers: true }), more };
   },
 });

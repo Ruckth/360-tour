@@ -49,7 +49,7 @@ export async function gentleRuns(ctx: QueryCtx, customerIds: readonly Id<'custom
   return (await Promise.all((['gentle', 'hold'] as const).map(rule => ruleRuns(ctx, customerIds, rule, [date])))).some(Boolean);
 }
 
-/** The latest answer to a form over all of the customer's ids: when, and whether complete. Never what it said. */
+/** The latest answer to a form over all of the customer's ids. The gates look only at when it was given and whether it is complete, never at what it said. */
 export async function lastAnswer(ctx: QueryCtx, customerIds: readonly Id<'customers'>[], formKey: string): Promise<Doc<'visitFormAnswers'> | null> {
   const rows = await Promise.all(customerIds.map(id => ctx.db.query('visitFormAnswers')
     .withIndex('by_customerId_and_formKey_and_at', q => q.eq('customerId', id).eq('formKey', formKey)).order('desc').first()));
