@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useState } from "react";
 import { orderPath, receiptPath } from "@/components/checkout/checkout-source";
-import { usePageSearchParams, useRouter } from "@/platform/navigation";
+import { useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { errorText } from "@/shared/format/errors";
 import { saveReturn } from "./return-link";
 
@@ -14,6 +14,8 @@ export function useTakePayment(customerId: Id<"customers">, fail: (message: stri
   const openOrder = useMutation(api.pos.commands.openOrderForLink.openOrderForLink);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  // Asked about something not saved, they stayed: Checkout never opened.
+  useNavigationStayed(() => setBusy(false));
   // The visit staff came from: the pay step says it, the Money tab has it in its address.
   const search = usePageSearchParams();
   const shown = search.get("visit") ?? undefined;

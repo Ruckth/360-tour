@@ -36,6 +36,8 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   const [short, setShort] = useState(false);
   const form = useRef<InlineForm>(null);
   const sending = useRef(false);
+  /** From the tap until the last answer: saving what was asked, what the step saves, and the start. */
+  const [going, setGoing] = useState(false);
   const before = visit.beforeService;
   const rules = useQuery(api.visits.warnings.rules, visit.customerId && permissions.includes("treat") && before?.fields.some((field) => field.key === "pressure") ? { customerId: visit.customerId } : "skip");
   const gentle = !!rules && (rules.gentle || rules.hold);
@@ -117,6 +119,7 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   async function go({ anyway = false, saveOnly = false, between }: { anyway?: boolean; saveOnly?: boolean; between?: (revision: number) => Promise<number | null> } = {}) {
     if (sending.current) return;
     sending.current = true;
+    setGoing(true);
     try {
       setBlocked("");
       setLeft("");
@@ -183,6 +186,7 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
       }
     } finally {
       sending.current = false;
+      setGoing(false);
     }
   }
 
@@ -208,5 +212,5 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
       ) : null}
     </>
   );
-  return { questions, go, check, busy, error: error || blocked, unanswered, /** "Start anyway" is offered. */ short: short && !askBlocks && !reading, reading };
+  return { questions, go, check, busy: busy || going, error: error || blocked, unanswered, /** "Start anyway" is offered. */ short: short && !askBlocks && !reading, reading };
 }

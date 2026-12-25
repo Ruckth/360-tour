@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { ANGLES, fileTime, type Angle, type CustomerFile } from "../use-files";
 import { MoveCustomer, type Target } from "./MoveCustomer";
@@ -34,6 +35,8 @@ export function DetailsDialog({ file, customerId, permissions, onClose, onSaved,
   const newName = kind !== "photo" && name.trim() !== (file.name ?? "");
   const changed = [date !== startDate && "date", newAngle && "angle", newName && "name", retyped && "type", target && "customer"].filter(Boolean);
 
+  const { confirmDiscard } = useUnsavedGuard(changed.length > 0);
+
   async function save() {
     setBusy(true);
     setError("");
@@ -55,7 +58,7 @@ export function DetailsDialog({ file, customerId, permissions, onClose, onSaved,
   }
 
   return (
-    <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
+    <Dialog open onOpenChange={open => { if (!open && !busy) void confirmDiscard().then(agreed => { if (agreed) onClose(); }); }}>
       <DialogContent {...lockedWhile(busy)} onCloseAutoFocus={event => { const back = returnFocus?.(); if (back) { event.preventDefault(); back.focus(); } }}>
         <div className="pe-8">
           <DialogTitle>Change details</DialogTitle>

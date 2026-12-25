@@ -18,7 +18,7 @@ export default function StopSharingDialog({ onClose }: { onClose: () => void }) 
   const [language, setLanguage] = useState<MessageLanguage>("th");
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  // The same key while the same request is retried.
+  // The same key while the same request is retried. Once it is done, only another one is taken.
   const key = useRef("");
   const edited = () => { key.current = ""; setMessage(null); };
   async function submit() {
@@ -53,7 +53,7 @@ export default function StopSharingDialog({ onClose }: { onClose: () => void }) 
               onValueChange={(value) => { setLanguage(value as MessageLanguage); edited(); }} />
           </div>
           {message ? <p role={message.failed ? "alert" : "status"} className={message.failed ? "text-sm text-destructive" : "text-sm font-medium"}>{message.text}</p> : null}
-          <Button type="submit" className="min-h-11" disabled={busy || !match.trim()}>Confirm</Button>
+          <Button type="submit" className="min-h-11" disabled={busy || !match.trim() || message?.failed === false}>Confirm</Button>
         </form>
       </DialogContent>
     </Dialog>

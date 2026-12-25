@@ -2,7 +2,7 @@ import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useRef, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
@@ -16,34 +16,43 @@ const contactText = (contact: Same[number]["contact"]) =>
 
 export const tryAgain = (retryAt: number) => `Too many tries. Try again after ${staffTime(retryAt)}.`;
 
+/** Who was made of these words, when what came after it failed: trying again goes on with them. */
+export type Made = { of: string; customerId: Id<"customers"> } | null;
+/** What closing the form now would lose: words not saved yet, or the answer to a save. */
+export type Held = "typed" | "saving" | null;
+
 /** A new customer: the server looks for the same phone or email before making one. */
-export default function NewCustomerForm({ name: typed = "", everyone, onDone, onMatch }: {
+export default function NewCustomerForm({ name: given = "", everyone, madeRef, onHeld, onDone, onMatch }: {
   name?: string;
   /** With `openAll`: sees who has the number, and may add another profile with it. */
   everyone: boolean;
+  /** Kept by whoever draws this for as long as someone may try again: closing the form makes nobody twice. */
+  madeRef: RefObject<Made>;
+  onHeld: (held: Held) => void;
   /** Without it, inside "Link customer": link by the number or email typed here. */
   onMatch?: (match: string) => void;
   /** Made, or picked from the ones found. What it goes on to do is waited for, so nobody is made twice meanwhile. */
   onDone: (customerId: Id<"customers">, made: boolean) => unknown;
 }) {
   const create = useMutation(api.visits.day.createCustomer);
-  const [name, setName] = useState(typed);
+  const [name, setName] = useState(given);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [same, setSame] = useState<Same | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  /** Who was made of these words, when what came after it failed: trying again goes on with them. */
-  const made = useRef<{ of: string; customerId: Id<"customers"> } | null>(null);
+  const held = busy ? "saving" : name.trim() !== given.trim() || phone.trim() || email.trim() ? "typed" : null;
+  useEffect(() => { onHeld(held); }, [held, onHeld]);
+  useEffect(() => () => onHeld(null), [onHeld]);
   async function save(anyway: boolean) {
     setBusy(true);
     setError("");
     try {
       const about = { name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}), ...(email.trim() ? { email: email.trim() } : {}) }, of = JSON.stringify(about);
-      if (made.current?.of === of) return void await onDone(made.current.customerId, true);
+      if (madeRef.current?.of === of) return void await onDone(madeRef.current.customerId, true);
       const result = await create({ ...about, anyway });
       if (result.kind === "created") {
-        made.current = { of, customerId: result.customerId };
+        madeRef.current = { of, customerId: result.customerId };
         await onDone(result.customerId, true);
       }
       else if (result.kind === "limited") setError(tryAgain(result.retryAt));

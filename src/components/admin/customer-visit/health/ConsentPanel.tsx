@@ -8,11 +8,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { localeLabels, locales, type Locale } from "@/i18n/routing";
 import { loadHealthMessages, type HealthMessages } from "@/lib/health-messages";
 import { refusalData } from "@/shared/format/errors";
 import { errorText } from "./ui/error-text";
 import { useUploadCustomerFile } from "../files/upload";
+import { lockedWhile } from "../locked";
 import { useOperationKey } from "../use-operation-key";
 import SignaturePad, { type SignatureHandle } from "../forms/SignaturePad";
 
@@ -109,6 +111,8 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
   const drawn = useRef<{ png: Blob; fileId?: Id<"customerFiles"> } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Signed and not saved. While it saves nothing is asked: the sheet stays, and closes once it is kept.
+  const { confirmDiscard } = useUnsavedGuard(ink && !busy);
   const key = useOperationKey();
   /** What was on record when the customer was asked. Anything newer is refused, and then they are asked about that. */
   const [seen, setSeen] = useState(standing);
@@ -179,7 +183,7 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
   }
 
   return (
-    <Sheet open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Sheet open onOpenChange={async (open) => { if (!open && !busy && await confirmDiscard()) onClose(); }}>
       <SheetContent side="right" className="w-full max-w-lg" header={<SheetHeader><SheetTitle>Agreement to keep health records</SheetTitle></SheetHeader>}>
         <div role="group" aria-labelledby={languageLabel} className="grid gap-1.5">
           <p id={languageLabel} className="text-sm font-medium">Customer’s language</p>
@@ -191,7 +195,7 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
           <Words lang={language as Locale} words={consentWords(text)} />
         ) : <p role="status" className="text-sm text-muted-foreground">{language ? "Loading the wording…" : "Choose the customer’s language to show the wording."}</p>}
         {signing && text ? (
-          <div className="grid gap-2">
+          <div {...lockedWhile(busy)} className="grid gap-2">
             <p className="text-sm font-medium">{text.signature}</p>
             <SignaturePad key={pads} ref={pad} label={text.signature} hint={text.signHere} clearLabel={text.clear} invalid={false} onInk={(value) => { drawn.current = null; setInk(value); }} />
           </div>

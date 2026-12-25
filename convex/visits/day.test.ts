@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { addDays } from '../shared/dates';
+import { HEALTH_CONSENT_VERSION } from '../shared/healthConsent';
 import { resortDateTime } from '../shared/time';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 import { seedTestBranch } from '../testing/staff.test-support';
@@ -486,6 +487,25 @@ describe('new customer', () => {
 });
 
 describe('withdraw or stop on a day without a visit', () => {
+  it('the same request sent again undoes no agreement given since, whether or not it changed something', async () => {
+    const world = await setup();
+    const standing = async () => (await world.owner.query(api.visits.health.status, { customerId: world.customerId })).consent;
+    const agree = async (operationKey: string) => world.owner.mutation(api.visits.health.consent, {
+      customerId: world.customerId, state: 'agreed', wordingVersion: HEALTH_CONSENT_VERSION, language: 'en', how: 'said_in_person', operationKey, seen: (await standing())?.id ?? null,
+    });
+    const stop = (operationKey: string) => world.owner.mutation(day.stopSharing, { match: '081 000 0001', what: 'consent', language: 'en', operationKey });
+    // The first changes nothing: there is no agreement yet.
+    for (const key of ['stop-1', 'stop-2']) {
+      expect(await stop(key)).toEqual({ kind: 'done' });
+      expect((await standing())?.state).toBe('withdrawn');
+      vi.setSystemTime(Date.now() + 1000);
+      await agree(`yes-${key}`);
+      vi.setSystemTime(Date.now() + 1000);
+      expect(await stop(key)).toEqual({ kind: 'done' });
+      expect((await standing())?.state).toBe('agreed');
+    }
+  });
+
   it('stops links and withdraws consent by the whole number, showing nothing, with the same limit', async () => {
     const world = await setup();
     const link = await world.t.run(async ctx => {

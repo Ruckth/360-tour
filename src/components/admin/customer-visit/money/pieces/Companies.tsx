@@ -7,6 +7,7 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { taxIdLine } from "@/components/receipt/paper-words";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { CompanyForm, type Company } from "../../papers/MakePaper";
 
 /** The companies this customer's tax invoices can be made out to. Only with tax papers on. */
@@ -14,6 +15,10 @@ export default function Companies({ customerId, onSaved }: { customerId: Id<"cus
   const headingId = useId();
   const companies = useQuery(api.pos.customerCompanies.list, { customerId });
   const [editing, setEditing] = useState<Company | "new" | null>(null);
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed);
+  const close = () => { setEditing(null); setTyped(false); };
+  const leave = async () => { if (await confirmDiscard()) close(); };
   // The button the form was opened from, which gets the focus back.
   const opener = useRef<HTMLElement | null>(null);
   const edit = (company: Company | "new") => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setEditing(company); };
@@ -36,11 +41,11 @@ export default function Companies({ customerId, onSaved }: { customerId: Id<"cus
           ))}
         </ul>
       )}
-      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) void leave(); }}>
+        <DialogContent onInput={() => setTyped(true)} onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
           <DialogTitle className="sr-only">Company</DialogTitle>
-          {editing ? <CompanyForm customerId={customerId} company={editing === "new" ? null : editing} onCancel={() => setEditing(null)}
-            onSaved={(id) => { setEditing(null); onSaved(id ? "Company saved." : "Company removed."); }} /> : null}
+          {editing ? <CompanyForm customerId={customerId} company={editing === "new" ? null : editing} onCancel={() => void leave()}
+            onSaved={(id) => { close(); onSaved(id ? "Company saved." : "Company removed."); }} /> : null}
         </DialogContent>
       </Dialog>
     </section>

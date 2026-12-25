@@ -54,9 +54,11 @@ for (const width of [390, 1280]) {
       await ask.getByRole("button", { name: "English" }).tap();
       await ask.getByRole("button", { name: "Customer agreed in person" }).tap();
       await expect(ask).toBeHidden();
-      for (const name of ["Numbers over time", "Muscle by body part", "Doctor’s plan", "Blood test", "Photos and files"]) {
+      for (const name of ["Numbers over time", "Doctor’s plan", "Blood test", "Photos and files"]) {
         await expect(page.getByRole("region", { name, exact: true }).last()).toBeVisible();
       }
+      // Nothing in it and nothing to add there: gone as soon as that is known.
+      await expect(page.getByRole("region", { name: "Muscle by body part", exact: true })).toHaveCount(0);
 
       const files = page.getByRole("region", { name: "Photos and files", exact: true });
       await files.getByRole("button", { name: "Take photos" }).tap();

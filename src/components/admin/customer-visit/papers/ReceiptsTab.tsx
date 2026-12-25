@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { INVOICE_DAYS_MAX, PAPER_NOTE_MAX, paperTotalsOf, type PaperLine } from "convex/shared/papers";
 import { useId, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { BranchProfileDialog } from "@/components/admin/branch/BranchProfileDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { PaperDocument, type PaperContent } from "@/components/receipt/PaperDocument";
@@ -15,7 +16,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Toast, useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { DISCARD_CHANGES, hasDirtyUnsavedGuard, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { useOperationKey } from "../use-operation-key";
 import { Field, LanguagePicker } from "./MakePaper";
@@ -28,13 +29,14 @@ type Branch = FunctionReturnType<typeof api.pos.taxDocuments.settings>[number];
 export default function ReceiptsTab() {
   const branches = useQuery(api.pos.taxDocuments.settings, {});
   const [picked, setPicked] = useState<string | null>(null);
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
+  const pick = async (id: string) => { if (!hasDirtyUnsavedGuard() || await confirm(DISCARD_CHANGES)) setPicked(id); };
   if (!branches) return <SkeletonRows label="Loading receipt settings" rows={6} />;
   const branch = branches.find((row) => row.branchId === picked) ?? branches[0];
   if (!branch) return <p className="text-sm text-muted-foreground">There is no branch to set up yet.</p>;
   return (
     <section aria-label="Receipts" className="grid gap-5">
-      {branches.length > 1 ? <div className="max-w-sm"><SelectField aria-label="Branch" value={branch.branchId} onValueChange={setPicked} options={branches.map((row) => ({ value: row.branchId, label: row.name }))} /></div> : null}
+      {branches.length > 1 ? <div className="max-w-sm"><SelectField aria-label="Branch" value={branch.branchId} onValueChange={(id) => void pick(id)} options={branches.map((row) => ({ value: row.branchId, label: row.name }))} /></div> : null}
       {/* Someone else's save starts the form again, unless something is typed here: then saving says it changed. */}
       <BranchForm key={branch.branchId} branch={branch} say={toast.show} />
       <Toast {...toast} />
