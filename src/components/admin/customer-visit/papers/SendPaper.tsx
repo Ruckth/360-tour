@@ -63,7 +63,7 @@ export default function SendPaper({ paper, start, onBack }: { paper: Paper; star
       setReady({ way, href, copied });
       setSent(sent + 1);
       if (tab) tab.location.replace(href);
-      else if (way === "email") window.location.href = href;
+      else if (way === "email") window.location.assign(href);
     } catch (failure) {
       tab?.close();
       setError(errorText(failure, "The link was not made. Try again."));

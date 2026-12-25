@@ -153,7 +153,11 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
     try {
       if (how === "signed" && !drawn.current) {
         const png = await pad.current?.toPng();
-        if (!png) throw new Error("Sign again, then save.");
+        if (!png) {
+          clearSignature();
+          setError("Sign again, then save.");
+          return;
+        }
         drawn.current = { png };
       }
       const picture = how === "signed" ? drawn.current! : null;
