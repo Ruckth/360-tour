@@ -1970,6 +1970,7 @@
           "allDone": "Jede Einheit im Bestand hat Kosten.",
           "loadMore": "Weitere Kosten laden",
           "enter": "Kosten eintragen",
+          "enterFor": "Kosten für {item} eintragen",
           "usedUpMissing": "Aufgebraucht, zählt noch im Durchschnitt · {quantity} kamen ohne Kosten herein",
           "usedUpEstimated": "Aufgebraucht, zählt noch im Durchschnitt · {quantity} kamen mit geschätzt {cost} herein",
           "returnedMissing": "An den Lieferanten zurückgegeben, wirkt noch auf den Durchschnitt · {quantity} kamen ohne Kosten herein",

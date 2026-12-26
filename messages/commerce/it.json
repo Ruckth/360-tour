@@ -1970,6 +1970,7 @@
           "allDone": "Ogni unità in magazzino ha un costo.",
           "loadMore": "Carica altri costi",
           "enter": "Inserisci costo",
+          "enterFor": "Inserisci costo di {item}",
           "usedUpMissing": "Esaurite, ancora nella media · {quantity} sono entrate senza costo",
           "usedUpEstimated": "Esaurite, ancora nella media · {quantity} sono entrate stimate a {cost}",
           "returnedMissing": "Rese al fornitore, influiscono ancora sulla media · {quantity} sono entrate senza costo",

@@ -243,8 +243,8 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
     };
   }, []);
 
-  // Stock renders its branch chooser in the workspace so a bookmarked task can resume in place.
-  if (branch.needsChoice && !redirect && !page.startsWith("/admin/stock/") && page !== "/admin/stock") return <BranchChooser email={access.email ?? userEmail ?? null} />;
+  // Stock renders its branch chooser in the workspace so a bookmarked task can resume in place. Guides belong to no branch.
+  if (branch.needsChoice && !redirect && !/^\/admin\/(stock|how-to)(\/|$)/.test(page)) return <BranchChooser email={access.email ?? userEmail ?? null} />;
 
   return (
     <SidebarProvider
@@ -269,7 +269,7 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
         {/* No top bar: the page heading is for screen readers, and focus moves to it after opening
             another page (AdminMain). Navigation shows where staff are. */}
         <h1 tabIndex={-1} className="sr-only">
-          {adminNavItem(pathname)?.label ?? "Admin"}
+          {adminNavItem(pathname)?.label ?? (pathname.startsWith("/admin/how-to") ? "How-to guides" : "Admin")}
           {reportLabel && <span> · {reportLabel}</span>}
         </h1>
         {/* Page tools render here (checkout ?timing=1), above the page rather than over it. */}

@@ -298,6 +298,8 @@ export function adminRedirectPath(pathname: string): string | null {
   if (section === "marketing") {
     return subpage ? null : adminMarketingPath(ADMIN_MARKETING_DEFAULT);
   }
+  // The guides' own pages: reached from a How to button, a shared link or the foot of the menu.
+  if (section === "how-to") return null;
   return adminNavItem(pathname) ? null : ADMIN_HOME;
 }
 

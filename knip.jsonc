@@ -7,6 +7,8 @@
     "src/start-app/{start,server,router,client,nitro-errors}.{ts,tsx}!",
     "convex/*.ts!",
     "convex/maintenance/*.ts!",
+    // The how-to guides' locked frame: its own build (scripts/guide-stage.ts), whose aliases put the shims in place.
+    "src/guides/stage/{main,nav-shim,link-shim,clerk-shim,camera-shim,calendar-shim,more-menu-shim,how-to-shim}.{ts,tsx}",
     "tests/**/*.test.ts",
     "tests/**/*.spec.ts",
     "tests/e2e/auth.setup.ts",
@@ -18,6 +20,8 @@
     "tests/browser/fixture-modules.ts",
     // Loaded by its HTML page (qr-card.html).
     "tests/browser/qr-card-fixture.ts",
+    // The guide checks' page, loaded by its HTML page.
+    "tests/guides/host/host.tsx",
     // The customer visit test page: its backend is loaded by the fixture server's path, and its
     // recorder runs by hand with its own Playwright config.
     "tests/support/visit-backend.ts",
@@ -47,6 +51,7 @@
     // Repository scripts: their exports are cleaned up with the CI tooling work.
     "scripts/**": ["exports", "types"],
     // Mirrors both names of the navigation module it replaces.
-    "tests/browser/navigation-mock.ts": ["duplicates"]
+    "tests/browser/navigation-mock.ts": ["duplicates"],
+    "src/guides/stage/nav-shim.ts": ["duplicates"]
   }
 }

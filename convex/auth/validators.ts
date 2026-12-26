@@ -59,6 +59,8 @@ export const staffAccessMyAccessResult = v.object({
   customerSetup: v.optional(v.literal(true)),
   /** They have their own list, so what they see of a guest depends on who has a visit today. Absent for everyone else. */
   ownList: v.optional(v.literal(true)),
+  /** How-to guides are on (HOW_TO_GUIDES). Absent while they are off, and for people with no role. */
+  howTo: v.optional(v.literal(true)),
   /** The branches where this person holds any stock role. */
   stockBranchIds: v.optional(v.array(v.id('branches'))),
   cashierRules: resolvedCashierRulesValidator,

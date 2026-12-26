@@ -1,7 +1,7 @@
 import { AccountButton } from "@/components/admin/customer-visit/files/pieces/AccountButton";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { CalendarCheck, ChevronRight, PanelLeft, Search, Shield, Wallet } from "lucide-react";
+import { CalendarCheck, ChevronRight, CirclePlay, PanelLeft, Search, Shield, Wallet } from "lucide-react";
 import Link from "@/platform/link";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -9,7 +9,7 @@ import { ApprovalsNavButton } from "@/components/admin/AdminApprovals";
 import { ADMIN_MENU, OPEN_ADMIN_SEARCH, RailTiles } from "@/components/admin/AdminNav";
 import { RailBranchButton, SidebarBranchSwitcher } from "@/components/admin/branch/BranchSwitcher";
 import { activeAdminSubLink, adminNavItem, searchAdminNav } from "@/components/admin/admin-routes";
-import { useAdminNav } from "@/components/admin/staff-access";
+import { useAdminNav, useStaffAccess } from "@/components/admin/staff-access";
 import { useWaitingChatsBadge } from "@/components/admin/waiting-chats";
 import { AdminRecordSearch } from "@/components/admin/AdminRecordSearch";
 import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
@@ -74,6 +74,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   const phone = useIsMobile();
   const profile = useQuery(api.settings.settings.publicProfile, {});
   const myPay = useMyPayAvailable();
+  const { howTo } = useStaffAccess();
   const [query, setQuery] = useState("");
   // Sections opened or closed by hand; otherwise only the current section shows its sub-pages.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -288,6 +289,16 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
       <SidebarFooter className="p-2">
         <SidebarSeparator className="mx-0" />
         <SidebarMenu>
+          {howTo ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild isActive={pathname.startsWith("/admin/how-to")} tooltip="How-to guides" className={cn(isMobile && "h-11")}>
+                <Link href="/admin/how-to" onClick={close}>
+                  <CirclePlay aria-hidden />
+                  <span>How-to guides</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
           <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip="My services" className={cn(isMobile && "h-11")}>
               <Link href="/service-fulfillment" onClick={close}>

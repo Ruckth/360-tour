@@ -58,8 +58,8 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
   setup: ['visits/activities:archive', 'visits/activities:options', 'visits/activities:save', 'visits/forms:archive', 'visits/forms:save', 'visits/files:openedBy', 'pos/taxDocuments:settings', 'pos/taxDocuments:saveSettings'],
   openAll: ['pos/customerValue:listCustomerValues', 'visits/files:moveTargets'],
 };
-/** What anyone with a grant gets, also with an empty list: their own access and their own guest account. */
-const OWN_ACCOUNT = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'pos/guestAccount:account', 'pos/guestEnrollment:status'];
+/** What anyone with a grant gets, also with an empty list: their own access, their own guest account, and counting a how-to guide as watched (no names). */
+const OWN_ACCOUNT = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'pos/guestAccount:account', 'pos/guestEnrollment:status', 'settings/howTo:used'];
 
 /** Of the customer page: what only the owner does, and what the customer's own link answers to anyone. No switch opens these. */
 /** Sends older results out of the building: adding alone isn't enough. */
@@ -222,7 +222,7 @@ test('off, on and off again: a list keeps closing what it closed, and opens noth
     expect(await opened(client, queries()), name).toEqual(on);
     expect(off.filter(open => !today.has(open)), name).toEqual([]);
     expect(off.filter(open => !on.includes(open)), name).toEqual([]);
-    if (name !== 'desk') expect(off, name).toEqual(OWN_ACCOUNT.filter(own => own !== 'auth/staffAccess:claimInvite'));
+    if (name !== 'desk') expect(off, name).toEqual(OWN_ACCOUNT.filter(own => own !== 'auth/staffAccess:claimInvite' && own !== 'settings/howTo:used'));
   }
 });
 

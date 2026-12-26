@@ -3,7 +3,7 @@ import { cashierRulesFields } from '../shared/staffTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingRulesValidator, chatReplyLimitsValidator, siteModeValidator } from '../shared/siteSettings';
-import { calendarPreferenceFields, guestPaymentConfigValidator } from './validators';
+import { calendarPreferenceFields, guestPaymentConfigValidator, howToCounts } from './validators';
 import { googleReviewSettings } from '../shared/googleReviews';
 
 import { intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator } from '../shared/intakeCatalog';
@@ -21,6 +21,9 @@ export const settingsTables = {
   device: scanDeviceValidator,
   counts: scanCountsValidator,
  }).index('by_propertyId_and_slot_and_document_and_device', ['propertyId', 'slot', 'document', 'device']),
+
+ /** How often each how-to guide was opened, finished and helped, per day. No names: nobody is measured by it. */
+ howToUse: defineTable({ guide: v.string(), slot: v.number(), day: v.string(), counts: howToCounts }).index('by_guide_and_slot', ['guide', 'slot']),
 
  intakeProfileRevisions: defineTable({
   target: v.string(),

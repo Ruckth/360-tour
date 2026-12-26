@@ -23,6 +23,7 @@ const config = [
       "output/**", // local evaluation logs, recordings, and generated reports
       ".local-dev/**", // private checkout-local backend/home; source stays in convex/
       "public/guest-ocr-v1/**", // build output, gitignored like it
+      "public/guide-stage/**", // build output, gitignored like it
     ],
   },
   {

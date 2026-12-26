@@ -131,6 +131,10 @@ Set these in the Convex production deployment:
 
 A social chat is no longer flagged for staff 60 s after the guest's line while a live AI attempt is still running for it, or a retry is due within about 2 minutes. Staff are alerted when the retries run out and the turn is reconciled, when the next retry is more than about 2 minutes away (a provider asking to wait), or 5 minutes after the guest's line at the latest. Web chats keep the 60 s flag.
 
+### How-to guides (`HOW_TO_GUIDES`)
+
+How-to guides are on unless the Convex deployment has `HOW_TO_GUIDES=off`. Off hides every How to button, the guide list and its links at once, without a new deploy.
+
 ### Native staff replies (`META_APP_ID`)
 
 Replies staff write in a Meta app arrive as echoes. Before setting `META_APP_ID` in Convex:

@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-routes";
+import type { GuideId } from "convex/shared/guides";
+import { ADMIN_STOCK_PAGES, adminStockPath, type AdminStockPage } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChoices } from "@/components/admin/branch/BranchScreens";
+import { HowTo } from "@/components/admin/how-to/HowTo";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { OpenHoldBadge } from "./open-hold-count";
@@ -23,10 +25,23 @@ const STOCK_SECTIONS = ADMIN_STOCK_PAGES.map(({ id, label }) => ({
     : id === "purchasing" ? <>{label}<OpenHoldBadge compact /></> : label,
 }));
 
+/** Each page's guide. The type only: the guides themselves arrive when somebody presses How to. */
+const STOCK_GUIDES: Record<AdminStockPage, GuideId> = {
+  balances: "stock.write_off",
+  counts: "stock.count",
+  activity: "stock.trace_change",
+  valuation: "stock.set_cost",
+  products: "stock.add_product",
+  purchasing: "stock.receive_delivery",
+  expansion: "stock.send_transfer",
+};
+
 /** The local links are visible wherever the sidebar does not already show Stock pages. */
 export function StockSectionShell({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment("/admin/stock");
   const { current: branch, branches } = useAdminBranch();
+  // No guide on an address that is not one of these pages.
+  const guide: GuideId | undefined = STOCK_GUIDES[segment as AdminStockPage];
   // The quantity rule is shared and has no language of its own.
   const looksLikeBarcode = useTranslations("Commerce.stock.scan")("looksLikeBarcode");
   useLayoutEffect(() => setBarcodeQuantityLine(looksLikeBarcode), [looksLikeBarcode]);
@@ -56,11 +71,16 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
         </section>
       ) : (
         <div className="mx-auto w-full max-w-7xl flex-1 px-4 pt-3 pb-5 sm:px-6 sm:pt-5">
-          {/* The chip sits outside each page's own error screen: if it fails, it goes, not the page. */}
-          <InlineErrorBoundary message="" resetKey={branch.id} renderFallback={() => null}>
-            <StockModeChip />
-          </InlineErrorBoundary>
-          <div className="mb-3 flex flex-wrap items-center justify-end gap-2 empty:hidden"><StockGoLiveEntry /></div>
+          <div className="mb-3 flex flex-wrap items-center gap-2 empty:hidden">
+            {/* The chip sits outside each page's own error screen: if it fails, it goes, not the page. */}
+            <InlineErrorBoundary message="" resetKey={branch.id} renderFallback={() => null}>
+              <StockModeChip />
+            </InlineErrorBoundary>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2 empty:hidden">
+              <StockGoLiveEntry />
+              {guide ? <HowTo key={guide} guide={guide} /> : null}
+            </div>
+          </div>
           {children}
         </div>
       )}

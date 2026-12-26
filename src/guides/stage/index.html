@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <meta name="robots" content="noindex">
+    <title>Guide</title>
+    <!-- Only this folder's own files, named by address: the frame has no origin of its own, so 'self' means nothing in it (Safari refuses it).
+         connect-src 'none' and the rest that needs no address come as a header (scripts/guide-stage.ts). -->
+    <script>
+      (() => {
+        const own = new URL(".", location.href).href, rule = document.createElement("meta");
+        rule.httpEquiv = "Content-Security-Policy";
+        rule.content = `default-src 'none'; script-src ${own}; style-src ${own} 'unsafe-inline'; font-src ${own} data:; img-src ${own} data: blob:`;
+        document.head.append(rule);
+        // The build lists every file here by what needs it, and the address says what is wanted (#guide,language,way),
+        // so all of it is fetched together instead of one file naming the next.
+        const { files, needs } = /*FILES*/{ files: [], needs: {} }/*END*/;
+        const fetched = [];
+        for (const part of ["frame", ...location.hash.slice(1).split(",")]) for (const file of needs[part] ?? []) {
+          const link = document.createElement("link");
+          fetched.push(new Promise((resolve, reject) => { link.onload = resolve; link.onerror = reject; }));
+          Object.assign(link, { rel: "modulepreload", crossOrigin: "", href: own + "assets/" + files[file] });
+          document.head.append(link);
+        }
+        window.fetched = Promise.all(fetched);
+        window.fetched.catch(() => {});
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

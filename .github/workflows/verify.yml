@@ -115,6 +115,28 @@ jobs:
       - uses: ./.github/actions/chromium
       - run: node .github/scripts/booking-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
+  guides:
+    if: github.event_name != 'push'
+    # Plays every how-to guide on the app's real screens over sample data: no backend, no credentials. A changed button
+    # stops here instead of in front of staff. Nightly runs add Firefox and WebKit.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/chromium
+      - if: github.event_name == 'schedule'
+        run: bun run playwright install --with-deps firefox webkit
+      - name: Play every guide
+        env:
+          GUIDES_BROWSERS: ${{ github.event_name == 'schedule' && 'all' || '' }}
+        run: bun run test:guides
+      # Only a warning: a printed picture that is a little old misleads nobody.
+      - name: Say which step pictures are out of date
+        env:
+          GUIDE_PICTURES: check
+        run: bun run test:guides --project=chromium pictures
+
   e2e:
     if: github.event_name != 'push'
     # TanStack Start build, E2E projects (3 isolated local-Convex shards), route tree check and initial JS budgets.
@@ -184,7 +206,7 @@ jobs:
 
   verify:
     name: verify
-    needs: [static, lint, unit, components, e2e]
+    needs: [static, lint, unit, components, guides, e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

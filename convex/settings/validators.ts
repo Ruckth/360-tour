@@ -109,3 +109,6 @@ export const guestPaymentConfigValidator = v.object({
   updatedAt: v.number(),
   updatedByEmail: v.string(),
 });
+
+/** What a how-to guide's readers did, added up. `stuckAt` counts "I got stuck here" by step, from 0. */
+export const howToCounts = v.object({ opened: v.number(), finished: v.number(), helped: v.number(), notYet: v.number(), stuckAt: v.array(v.number()) });

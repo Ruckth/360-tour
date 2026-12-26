@@ -1970,6 +1970,7 @@
           "allDone": "Every unit in stock has a cost.",
           "loadMore": "Load more costs",
           "enter": "Enter cost",
+          "enterFor": "Enter cost for {item}",
           "usedUpMissing": "Used up, still in the average · {quantity} came in with no cost",
           "usedUpEstimated": "Used up, still in the average · {quantity} came in estimated at {cost}",
           "returnedMissing": "Returned to supplier, still affects the average · {quantity} came in with no cost",
