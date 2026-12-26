@@ -4,6 +4,8 @@ import { staffCapabilities, type StaffRole } from "convex/shared/staffTypes";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { adminNavFor, adminNoAccess, adminPageAllowed, adminTillOnly } from "@/components/admin/admin-access";
 import { ADMIN_NAV } from "@/components/admin/admin-routes";
+import { GUIDES } from "convex/shared/guides";
+import type { Guide } from "convex/shared/guides/types";
 import { STAFF_PAGES } from "convex/shared/staffPages";
 import { MENU_PAGES, opensPage } from "../../convex/concierge/staffTasks/tools";
 
@@ -75,6 +77,12 @@ describe("who opens which staff page", () => {
   it("lists every page of the menu, and no other but Marketing's Access", () => {
     const menu = ADMIN_NAV.flatMap((item) => (item.children ?? [item]).map(({ href }) => href as string));
     expect(STAFF_PAGES.map(({ href }) => href).filter((href) => href !== "/admin/marketing/access")).toEqual(menu);
+  });
+
+  // Ask AI offers a guide only when its page is on the list.
+  it("lists the page of every guide", () => {
+    const listed = STAFF_PAGES.map(({ href }) => href as string);
+    for (const { id, page } of Object.values<Guide>(GUIDES)) expect(listed, id).toContain(page.href);
   });
 
   it("keeps the words Ask AI picks a page with", async () => {
