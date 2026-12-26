@@ -39,13 +39,15 @@ type ItemPart = Extract<Doc<'orderReturns'>['parts'][number], { kind: 'line' | '
  */
 const ORDER_LINES_MAX = 200;
 const ORDER_RETURNS_MAX = 100;
-export const MOVEMENT_ROWS_MAX = 100;
-/** Documents a long movement's read leaves unread in the call's budget, for the reads after it. */
+export const MOVEMENT_ROWS_USUAL = 100;
+/** Cost rows read of one movement at most: one sale would need over a thousand deliveries to fill it to have more. */
+export const MOVEMENT_ROWS_MAX = 1000;
+/** Documents a movement's read leaves unread in the call's budget, for the reads after it. */
 const MOVEMENT_ROWS_RESERVE = 200;
-/** Room a refresh of one receipt needs before it starts (a full 100-row receipt reads about this much). */
+/** Room a refresh of one receipt needs before it starts: a full 100-row receipt (about 3,000) and one movement at its most. */
 const ORDER_RANGES = 600;
-const ORDER_DOCUMENTS = 3000;
-const ORDER_BYTES = 2 * 1024 * 1024;
+const ORDER_DOCUMENTS = 3000 + MOVEMENT_ROWS_MAX;
+const ORDER_BYTES = 3 * 1024 * 1024;
 /** Receipts one backfill run reads per page. */
 const BACKFILL_ORDERS = 25;
 /** What resolving one sale to its receipts reads at most: the movement, a pickup's line and its handovers. */
@@ -54,9 +56,10 @@ const SALE_DOCUMENTS = 52;
 const SALE_BYTES = 256 * 1024;
 
 /**
- * A movement's cost rows, every one the call can read while it keeps `MOVEMENT_ROWS_RESERVE` documents for the reads
- * after it, as the engine reads them (a sale filled over many deliveries has a correction for each). `more` when some
- * stay unread, so its value can't be read whole (callers then count its cost as missing).
+ * A movement's cost rows (a sale filled over many deliveries has a correction for each), at most `MOVEMENT_ROWS_MAX`:
+ * the same rows whatever the call read before. `more` when some stay unread, so its value can't be read whole (callers
+ * then count its cost as missing, or say the value is partial). `outOfRoom` when it stopped sooner, to keep
+ * `MOVEMENT_ROWS_RESERVE` documents of the call's budget for the reads after it: another call could read the rest.
  */
 export async function readMovementRows(ctx: QueryCtx, movementId: Id<'stockMovements'>) {
   const budget = readBudget(ctx);
@@ -64,13 +67,14 @@ export async function readMovementRows(ctx: QueryCtx, movementId: Id<'stockMovem
   budget.assert();
   const rows: Doc<'stockValuationLayers'>[] = [];
   for await (const row of ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId))) {
+    if (rows.length >= MOVEMENT_ROWS_MAX) return { rows, more: true, outOfRoom: false };
     if (budget.documents + MOVEMENT_ROWS_RESERVE >= budget.maxDocuments || budget.bytes + MOVEMENT_ROWS_RESERVE * 1_024 >= budget.maxBytes) {
-      return { rows, more: true };
+      return { rows, more: true, outOfRoom: true };
     }
     budget.document(row);
     rows.push(row);
   }
-  return { rows, more: false };
+  return { rows, more: false, outOfRoom: false };
 }
 
 /**

@@ -12,6 +12,7 @@ import { shiftMonth } from '../shared/calendar';
 import { resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { writeStockMovement, type StockMovementInput } from './private/stockLedger';
+import { MOVEMENT_ROWS_MAX } from './private/stockMargins';
 import { resolveCommerceSettings } from './validators';
 
 /*
@@ -349,6 +350,8 @@ it('reads every cost row of a sale filled by 150 deliveries, so its margin is wh
   expect(await fx.saleCost(sale.movementId)).toBe(1_521_175);
   await fx.refresh(sale.orderId);
   expect((await fx.started()).rows).toEqual([expect.objectContaining({ units: 151, cost: 1_521_175, estimated: 0, missing: 0, incomplete: false })]);
+  // The inspect sheet adds up the same rows: it once showed the first 100 alone, unflagged.
+  expect(await fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId: sale.movementId })).toEqual({ value: -1_521_175, cost: 'actual', inTransit: false });
 });
 
 it('keeps an item whose month nets to nothing when a cost in it isn\'t known: sold at no cost and all of it back damaged', async () => {
@@ -632,6 +635,49 @@ describe('losses', () => {
     const correction = report.rows.find(row => row.kind === 'correction');
     expect(correction).toMatchObject({ reasonCode: 'entry_error', lostUnits: 1, lostValue: 10_000, foundUnits: 0, movements: 1 });
     expect((await fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId: corrected }))?.value).toBe(-10_000);
+  });
+
+  describe('a movement with more cost rows than one read takes', () => {
+    /** One shampoo at ฿100.00 written off, with `count` more cost rows of ฿0.01 on it, each with a reason of `length` letters. */
+    async function writtenOff(count: number, length = 0) {
+      const fx = await setup();
+      await fx.start('fifo');
+      await fx.receive(fx.beach, fx.shampoo, 2, 10_000);
+      const movementId = await fx.move(fx.beach, fx.shampoo, -1, 'write_off', { reasonCode: 'damaged' });
+      await fx.t.run(async ctx => {
+        const row = (await ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId)).first())!;
+        for (let index = 0; index < count; index++) {
+          await ctx.db.insert('stockValuationLayers', {
+            scope: row.scope, branchId: row.branchId, variantId: row.variantId, movementId, kind: row.kind, createdAt: row.createdAt, quantity: 0, value: -1,
+            remainingQty: 0, remainingValue: 0, open: false, listed: false, cost: 'actual', source: 'correction', linkedLayerId: row._id,
+            ...(length ? { reason: 'x'.repeat(length) } : {}),
+          });
+        }
+      });
+      return { ...fx, cost: () => fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId }) };
+    }
+
+    it('is whole at the limit', async () => {
+      const fx = await writtenOff(MOVEMENT_ROWS_MAX - 1);
+      const lost = 10_000 + MOVEMENT_ROWS_MAX - 1;
+      expect(await fx.cost()).toEqual({ value: -lost, cost: 'actual', inTransit: false });
+      expect(await fx.losses(fx.beach)).toMatchObject({ partial: false, totals: { lostValue: lost, missing: 0, incomplete: false } });
+    });
+
+    it('past it says so on the inspect sheet and in losses, at the same value', async () => {
+      const fx = await writtenOff(MOVEMENT_ROWS_MAX);
+      const lost = 10_000 + MOVEMENT_ROWS_MAX - 1;
+      expect(await fx.cost()).toEqual({ value: -lost, cost: 'actual', inTransit: false, partial: true });
+      // The report read everything it could: this one movement's cost is what isn't whole.
+      expect(await fx.losses(fx.beach)).toMatchObject({ partial: false, totals: { lostValue: lost, missing: 1, incomplete: true } });
+    });
+
+    it('is left out of a report with no room for its rows, which says it is partial', async () => {
+      // Ninety rows of 100 kB are past the bytes one call reads.
+      const fx = await writtenOff(90, 100_000);
+      expect(await fx.losses(fx.beach)).toMatchObject({ partial: true, counted: [], rows: [] });
+      expect(await fx.cost()).toMatchObject({ partial: true });
+    });
   });
 
   it('shows a loss with no cost as incomplete, and reports a partial total past its read limit', async () => {
