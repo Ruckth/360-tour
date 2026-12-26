@@ -278,7 +278,7 @@ describe('never without a yes, never a text that isn’t approved', () => {
 		await edit(stay, { checkIn: day(10), checkOut: day(13), guestPhone: '+66810000009' });
 		await until(at(3, '09:00'));
 		expect(sent).toEqual([]);
-		expect((await states())[1]).toBe('trip sent whatsapp:no_yes email:sent');
+		expect((await states()).slice(-1)).toEqual(['trip sent whatsapp:no_yes email:sent']);
 	});
 
 	it('the yes is taken back between the engine’s try and the send', async () => {
@@ -315,6 +315,7 @@ it('no number, message, key or word of Meta’s is printed or stored', async () 
 	for (const secret of ['test-token', 'Private words', 'Sample Guest', 'Villa Sample', '/trip/']) expect(kept).not.toContain(secret);
 	expect(kept).not.toContain('"filled":{');
 	// What a scheduled step is given shows in the dashboard: ids only.
-	const steps = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).filter((job) => job.name.startsWith('notifications/'));
+	const steps = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).filter((job) => /^notifications\/|guestStop|guestEmailDelivery/.test(job.name));
+	expect(steps.some((job) => job.name.includes('guestStop'))).toBe(true);
 	expect(JSON.stringify(steps.map((job) => job.args))).not.toMatch(/6681|Sample|token/);
 });

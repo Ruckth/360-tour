@@ -1,7 +1,7 @@
 // A guest who writes STOP on WhatsApp, or presses WhatsApp's own stop button: no more booking updates there
 // (notifications). The chat keeps the message, the AI leaves it alone, and one short answer goes out.
 import { v } from 'convex/values';
-import { internalAction, internalMutation, maintenancePaused, type MutationCtx } from '../auth/model';
+import { internalAction, internalMutation, internalQuery, maintenancePaused, type MutationCtx } from '../auth/model';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { runtimeEnv } from '../lib/env';
@@ -24,20 +24,31 @@ export async function stopFromGuest(ctx: MutationCtx, event: InboundEvent, sessi
   const stop = await whatsappStop(ctx, { text: event.messageText, phone, ...(event.recipient === phone ? {} : { userId: event.recipient }), chatPhone: session?.visitorPhone }, now);
   if (!stop) return false;
   if (stop.reply && session && now - (event.eventTimestamp ?? now) < ANSWER_WITHIN_MS) {
-    await ctx.scheduler.runAfter(0, internal.messaging.guestStop.answer, { sessionId: session._id, text: stop.reply, recipient: event.recipient, ...(event.accountId ? { accountId: event.accountId } : {}) });
+    await ctx.scheduler.runAfter(0, internal.messaging.guestStop.answer, { sessionId: session._id, text: stop.reply });
   }
   return true;
 }
 
+/** Read when it is sent: a scheduled step carries no number. */
+export const answerTo = internalQuery({
+  args: { sessionId: v.id('conversations') },
+  returns: v.union(v.null(), v.object({ recipient: v.string(), accountId: v.optional(v.string()) })),
+  handler: async (ctx, { sessionId }) => {
+    const session = await ctx.db.get(sessionId);
+    return session?.channelRecipientId ? { recipient: session.channelRecipientId, ...(session.channelAccountId ? { accountId: session.channelAccountId } : {}) } : null;
+  },
+});
+
 /** Sent once: without an answer from Meta it may have arrived, and the stop holds either way. */
 export const answer = internalAction({
-  args: { sessionId: v.id('conversations'), text: v.string(), recipient: v.string(), accountId: v.optional(v.string()) },
+  args: { sessionId: v.id('conversations'), text: v.string() },
   returns: v.null(),
-  handler: async (ctx, { sessionId, text, recipient, accountId }) => {
-    const account = resolveWhatsAppAccount(accountId, runtimeEnv());
-    if (!account.ok) return null;
+  handler: async (ctx, { sessionId, text }): Promise<null> => {
+    const to: { recipient: string; accountId?: string } | null = await ctx.runQuery(internal.messaging.guestStop.answerTo, { sessionId });
+    const account = to && resolveWhatsAppAccount(to.accountId, runtimeEnv());
+    if (!to || !account?.ok) return null;
     const sent = await graphSend(graphUrl('whatsapp', runtimeEnv(), `${account.pathId}/messages`), account.token,
-      { messaging_product: 'whatsapp', recipient_type: 'individual', ...whatsappAddressFields(recipient), ...whatsappText(text) });
+      { messaging_product: 'whatsapp', recipient_type: 'individual', ...whatsappAddressFields(to.recipient), ...whatsappText(text) });
     if (sent.state === 'sent') await ctx.runMutation(internal.messaging.guestStop.answered, { sessionId, text, providerMessageIds: sent.providerMessageIds ?? [] });
     return null;
   },
