@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const ja: StayCopy = {
 	next: 'ご到着前に、改めてご連絡いたします。',
@@ -11,5 +11,43 @@ export const ja: StayCopy = {
 	flight: {
 		ride: '空港からのお車をご予約いただいています。ドライバーに伝えますので、便名と到着時刻をこのメールへの返信でお知らせください。',
 		pickup: 'ご滞在には無料の空港お迎えが含まれています。ご希望の場合は、便名と到着時刻をご返信ください。こちらで手配いたします。',
+	},
+};
+
+export const jaAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: '{date}のご予約を承りました', title: 'ご予約の確認', lead: '以下の内容でご予約を承りました。' },
+		remind: { subject: '{date}のご予約のお知らせ', title: 'ご予約の確認', lead: 'ご予約の日が近づいています。変更をご希望の場合は、このメールにご返信ください。' },
+		thanks: { subject: 'ご来店ありがとうございました', title: 'ありがとうございました', lead: 'ご来店ありがとうございました。本日のご気分はいかがですか。' },
+		moved: { subject: 'ご予約内容が変更されました', title: 'ご予約の変更', lead: '新しい内容は以下のとおりです。' },
+		dropped: { subject: '{date}のご予約はキャンセルされました', title: 'ご予約のキャンセル', lead: 'こちらのご予約はキャンセルされました。別の時間をご希望の場合は、このメールにご返信ください。' },
+	},
+	many: {
+		booked: { subject: '{date}のご予約を承りました', title: 'ご予約の確認', lead: '以下の内容でご予約を承りました。' },
+		remind: { subject: '{date}のご予約のお知らせ', title: 'ご予約の確認', lead: 'ご予約の日が近づいています。変更をご希望の場合は、このメールにご返信ください。' },
+		thanks: { subject: 'ご来店ありがとうございました', title: 'ありがとうございました', lead: 'ご来店ありがとうございました。本日のご気分はいかがですか。' },
+		moved: { subject: 'ご予約内容が変更されました', title: 'ご予約の変更', lead: '新しい内容は以下のとおりです。' },
+		dropped: { subject: '{date}のご予約はキャンセルされました', title: 'ご予約のキャンセル', lead: '以下のご予約はキャンセルされました。別の時間をご希望の場合は、このメールにご返信ください。' },
+	},
+	ride: {
+		booked: { subject: '{date}のお迎えを承りました', title: 'お迎えのご予約', lead: 'お迎えのご予約を承りました。' },
+		remind: { subject: '{date}のお迎えのお知らせ', title: 'お迎えの確認', lead: 'お迎えの日が近づいています。変更をご希望の場合は、このメールにご返信ください。' },
+		moved: { subject: 'お迎えの内容が変更されました', title: 'お迎えの変更', lead: '新しいお迎えの内容は以下のとおりです。' },
+		dropped: { subject: '{date}のお迎えはキャンセルされました', title: 'お迎えのキャンセル', lead: 'こちらのお迎えはキャンセルされました。別の時間をご希望の場合は、このメールにご返信ください。' },
+	},
+	words: {
+		service: '内容',
+		pickup: 'お迎え',
+		day: '日付',
+		time: '時間',
+		resortTime: '{time}（サムイ島時間）',
+		length: '所要時間',
+		minutes: '{n}分',
+		extras: '追加オプション',
+		therapist: '担当',
+		price: '料金',
+		where: '場所',
+		flight: '便名',
+		askFlight: '便名と到着時刻を教えてください。ドライバーに伝えますので、このメールにご返信ください。',
 	},
 };

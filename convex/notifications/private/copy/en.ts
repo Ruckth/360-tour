@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const en: StayCopy = {
 	next: 'We will write to you again before you arrive.',
@@ -11,5 +11,43 @@ export const en: StayCopy = {
 	flight: {
 		ride: 'Your airport ride is booked. What is your flight number, and when do you land? Reply to this email, so your driver knows.',
 		pickup: 'Your stay includes a free airport pick-up. Would you like it? Reply with your flight number and landing time, and we will arrange it.',
+	},
+};
+
+export const enAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: 'Your appointment on {date} is booked', title: 'Appointment booked', lead: 'We have booked this for you.' },
+		remind: { subject: 'Reminder: your appointment on {date}', title: 'Reminder', lead: 'This is a reminder. Need to change it? Just reply to this email.' },
+		thanks: { subject: 'Thank you for your visit', title: 'Thank you', lead: 'Thank you for visiting. How do you feel today?' },
+		moved: { subject: 'Your appointment has changed', title: 'Appointment changed', lead: 'Here are the new details.' },
+		dropped: { subject: 'Your appointment on {date} is cancelled', title: 'Appointment cancelled', lead: 'This appointment is cancelled. Reply to this email if you would like a new time.' },
+	},
+	many: {
+		booked: { subject: 'Your appointments on {date} are booked', title: 'Appointments booked', lead: 'We have booked these for you.' },
+		remind: { subject: 'Reminder: your appointments on {date}', title: 'Reminder', lead: 'This is a reminder. Need to change one? Just reply to this email.' },
+		thanks: { subject: 'Thank you for your visit', title: 'Thank you', lead: 'Thank you for visiting. How do you feel today?' },
+		moved: { subject: 'Your appointments have changed', title: 'Appointments changed', lead: 'Here are the new details.' },
+		dropped: { subject: 'Your appointments on {date} are cancelled', title: 'Appointments cancelled', lead: 'These appointments are cancelled. Reply to this email if you would like new times.' },
+	},
+	ride: {
+		booked: { subject: 'Your pick-up on {date} is booked', title: 'Pick-up booked', lead: 'We have booked your pick-up.' },
+		remind: { subject: 'Reminder: your pick-up on {date}', title: 'Reminder', lead: 'This is a reminder of your pick-up. Need to change it? Just reply to this email.' },
+		moved: { subject: 'Your pick-up has changed', title: 'Pick-up changed', lead: 'Here are the new details of your pick-up.' },
+		dropped: { subject: 'Your pick-up on {date} is cancelled', title: 'Pick-up cancelled', lead: 'This pick-up is cancelled. Reply to this email if you would like a new time.' },
+	},
+	words: {
+		service: 'Service',
+		pickup: 'Pick-up',
+		day: 'Day',
+		time: 'Time',
+		resortTime: '{time} (Koh Samui time)',
+		length: 'Length',
+		minutes: '{n} min',
+		extras: 'Extras',
+		therapist: 'With',
+		price: 'Price',
+		where: 'Where',
+		flight: 'Flight',
+		askFlight: 'What is your flight number, and when do you land? Reply to this email, so your driver knows.',
 	},
 };

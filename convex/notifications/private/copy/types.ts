@@ -1,3 +1,5 @@
+import type { AppointmentMessage } from '../../../shared/notifications/types';
+
 /**
  * What the engine's own messages say, one file per language. English is the source; the others are drafts a
  * native reader still has to check. `{villa}`, `{amount}`, `{date}` and `{time}` are filled in. What today's
@@ -16,4 +18,16 @@ export type StayCopy = {
 	card: { text: string; button: string };
 	/** `ride`: a ride is booked, without a flight. `pickup`: they may have one for free. Only the first promises a driver. */
 	flight: { ride: string; pickup: string };
+};
+
+type Lines = { subject: string; title: string; lead: string };
+/**
+ * What the messages about appointments say: `one` appointment, `many` on one day, or airport pick-ups (`ride`).
+ * `{date}`, `{time}` and `{n}` are filled in.
+ */
+export type AppointmentCopy = {
+	one: Record<AppointmentMessage, Lines>;
+	many: Record<AppointmentMessage, Lines>;
+	ride: Record<Exclude<AppointmentMessage, 'thanks'>, Lines>;
+	words: Record<'service' | 'pickup' | 'day' | 'time' | 'resortTime' | 'length' | 'minutes' | 'extras' | 'therapist' | 'price' | 'where' | 'flight' | 'askFlight', string>;
 };

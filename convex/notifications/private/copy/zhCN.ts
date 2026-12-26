@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const zhCN: StayCopy = {
 	next: '我们会在您抵达前再次与您联系。',
@@ -11,5 +11,43 @@ export const zhCN: StayCopy = {
 	flight: {
 		ride: '您的机场接车已预订。请回复此邮件，告诉我们您的航班号和降落时间，以便司机知晓。',
 		pickup: '您的住宿包含一次免费机场接机。需要吗？请回复您的航班号和降落时间，我们会为您安排。',
+	},
+};
+
+export const zhCNAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: '您 {date} 的预约已订好', title: '预约成功', lead: '我们已为您订好以下项目。' },
+		remind: { subject: '提醒：您 {date} 的预约', title: '预约提醒', lead: '提醒您即将到来的预约。如需更改，直接回复此邮件即可。' },
+		thanks: { subject: '感谢您的光临', title: '感谢您', lead: '感谢您的光临。您今天感觉如何？' },
+		moved: { subject: '您的预约有变更', title: '预约已变更', lead: '以下是最新信息。' },
+		dropped: { subject: '您 {date} 的预约已取消', title: '预约已取消', lead: '此预约已取消。如需另约时间，请回复此邮件。' },
+	},
+	many: {
+		booked: { subject: '您 {date} 的预约已订好', title: '预约成功', lead: '我们已为您订好以下项目。' },
+		remind: { subject: '提醒：您 {date} 的预约', title: '预约提醒', lead: '提醒您即将到来的预约。如需更改某一项，直接回复此邮件即可。' },
+		thanks: { subject: '感谢您的光临', title: '感谢您', lead: '感谢您的光临。您今天感觉如何？' },
+		moved: { subject: '您的预约有变更', title: '预约已变更', lead: '以下是最新信息。' },
+		dropped: { subject: '您 {date} 的预约已取消', title: '预约已取消', lead: '以下预约已取消。如需另约时间，请回复此邮件。' },
+	},
+	ride: {
+		booked: { subject: '您 {date} 的接车已订好', title: '接车预订成功', lead: '我们已为您订好接车。' },
+		remind: { subject: '提醒：您 {date} 的接车', title: '接车提醒', lead: '提醒您即将到来的接车。如需更改，直接回复此邮件即可。' },
+		moved: { subject: '您的接车安排有变更', title: '接车已变更', lead: '以下是最新的接车信息。' },
+		dropped: { subject: '您 {date} 的接车已取消', title: '接车已取消', lead: '此次接车已取消。如需另约时间，请回复此邮件。' },
+	},
+	words: {
+		service: '项目',
+		pickup: '接车',
+		day: '日期',
+		time: '时间',
+		resortTime: '{time}（苏梅岛时间）',
+		length: '时长',
+		minutes: '{n} 分钟',
+		extras: '附加项目',
+		therapist: '服务人员',
+		price: '价格',
+		where: '地点',
+		flight: '航班',
+		askFlight: '请问您的航班号和落地时间是什么？回复此邮件告诉我们，方便司机安排。',
 	},
 };

@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const es: StayCopy = {
 	next: 'Te escribiremos de nuevo antes de tu llegada.',
@@ -11,5 +11,43 @@ export const es: StayCopy = {
 	flight: {
 		ride: 'Tu traslado desde el aeropuerto está reservado. ¿Cuál es tu número de vuelo y a qué hora aterrizas? Responde a este correo para que lo sepa tu conductor.',
 		pickup: 'Tu estancia incluye la recogida gratis en el aeropuerto. ¿La quieres? Responde con tu número de vuelo y la hora de aterrizaje, y la organizamos.',
+	},
+};
+
+export const esAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: 'Su cita del {date} está reservada', title: 'Cita reservada', lead: 'Se la hemos reservado.' },
+		remind: { subject: 'Recordatorio: su cita del {date}', title: 'Recordatorio', lead: 'Le recordamos su cita. ¿Necesita cambiarla? Responda a este correo.' },
+		thanks: { subject: 'Gracias por su visita', title: 'Gracias', lead: 'Gracias por su visita. ¿Cómo se siente hoy?' },
+		moved: { subject: 'Su cita ha cambiado', title: 'Cita modificada', lead: 'Estos son los nuevos datos.' },
+		dropped: { subject: 'Su cita del {date} está cancelada', title: 'Cita cancelada', lead: 'Esta cita está cancelada. Responda a este correo si desea otro horario.' },
+	},
+	many: {
+		booked: { subject: 'Sus citas del {date} están reservadas', title: 'Citas reservadas', lead: 'Se las hemos reservado.' },
+		remind: { subject: 'Recordatorio: sus citas del {date}', title: 'Recordatorio', lead: 'Le recordamos sus citas. ¿Necesita cambiar alguna? Responda a este correo.' },
+		thanks: { subject: 'Gracias por su visita', title: 'Gracias', lead: 'Gracias por su visita. ¿Cómo se siente hoy?' },
+		moved: { subject: 'Sus citas han cambiado', title: 'Citas modificadas', lead: 'Estos son los nuevos datos.' },
+		dropped: { subject: 'Sus citas del {date} están canceladas', title: 'Citas canceladas', lead: 'Estas citas están canceladas. Responda a este correo si desea otros horarios.' },
+	},
+	ride: {
+		booked: { subject: 'Su recogida del {date} está reservada', title: 'Recogida reservada', lead: 'Hemos reservado su recogida.' },
+		remind: { subject: 'Recordatorio: su recogida del {date}', title: 'Recordatorio', lead: 'Le recordamos su recogida. ¿Necesita cambiarla? Responda a este correo.' },
+		moved: { subject: 'Su recogida ha cambiado', title: 'Recogida modificada', lead: 'Estos son los nuevos datos de su recogida.' },
+		dropped: { subject: 'Su recogida del {date} está cancelada', title: 'Recogida cancelada', lead: 'Esta recogida está cancelada. Responda a este correo si desea otro horario.' },
+	},
+	words: {
+		service: 'Servicio',
+		pickup: 'Recogida',
+		day: 'Día',
+		time: 'Hora',
+		resortTime: '{time} (hora de Koh Samui)',
+		length: 'Duración',
+		minutes: '{n} min',
+		extras: 'Extras',
+		therapist: 'Con',
+		price: 'Precio',
+		where: 'Lugar',
+		flight: 'Vuelo',
+		askFlight: '¿Cuál es su número de vuelo y a qué hora aterriza? Responda a este correo para que su conductor lo sepa.',
 	},
 };

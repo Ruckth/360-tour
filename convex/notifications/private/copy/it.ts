@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const it: StayCopy = {
 	next: 'Ti scriveremo di nuovo prima del tuo arrivo.',
@@ -11,5 +11,43 @@ export const it: StayCopy = {
 	flight: {
 		ride: 'Il tuo trasferimento dall’aeroporto è prenotato. Qual è il numero del tuo volo, e a che ora atterri? Rispondi a questa email, così il tuo autista lo sa.',
 		pickup: 'Il tuo soggiorno include il trasferimento gratuito dall’aeroporto. Lo vuoi? Rispondi con il numero del volo e l’ora di atterraggio, e lo organizziamo noi.',
+	},
+};
+
+export const itAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: 'Il suo appuntamento del {date} è prenotato', title: 'Appuntamento prenotato', lead: 'Lo abbiamo prenotato per lei.' },
+		remind: { subject: 'Promemoria: il suo appuntamento del {date}', title: 'Promemoria', lead: 'Le ricordiamo il suo appuntamento. Deve cambiarlo? Risponda a questa e-mail.' },
+		thanks: { subject: 'Grazie per la visita', title: 'Grazie', lead: 'Grazie per la visita. Come si sente oggi?' },
+		moved: { subject: 'Il suo appuntamento è cambiato', title: 'Appuntamento modificato', lead: 'Ecco i nuovi dettagli.' },
+		dropped: { subject: 'Il suo appuntamento del {date} è annullato', title: 'Appuntamento annullato', lead: 'Questo appuntamento è annullato. Risponda a questa e-mail se desidera un altro orario.' },
+	},
+	many: {
+		booked: { subject: 'I suoi appuntamenti del {date} sono prenotati', title: 'Appuntamenti prenotati', lead: 'Li abbiamo prenotati per lei.' },
+		remind: { subject: 'Promemoria: i suoi appuntamenti del {date}', title: 'Promemoria', lead: 'Le ricordiamo i suoi appuntamenti. Deve cambiarne uno? Risponda a questa e-mail.' },
+		thanks: { subject: 'Grazie per la visita', title: 'Grazie', lead: 'Grazie per la visita. Come si sente oggi?' },
+		moved: { subject: 'I suoi appuntamenti sono cambiati', title: 'Appuntamenti modificati', lead: 'Ecco i nuovi dettagli.' },
+		dropped: { subject: 'I suoi appuntamenti del {date} sono annullati', title: 'Appuntamenti annullati', lead: 'Questi appuntamenti sono annullati. Risponda a questa e-mail se desidera altri orari.' },
+	},
+	ride: {
+		booked: { subject: 'Il suo transfer del {date} è prenotato', title: 'Transfer prenotato', lead: 'Abbiamo prenotato il suo transfer.' },
+		remind: { subject: 'Promemoria: il suo transfer del {date}', title: 'Promemoria', lead: 'Le ricordiamo il suo transfer. Deve cambiarlo? Risponda a questa e-mail.' },
+		moved: { subject: 'Il suo transfer è cambiato', title: 'Transfer modificato', lead: 'Ecco i nuovi dettagli del transfer.' },
+		dropped: { subject: 'Il suo transfer del {date} è annullato', title: 'Transfer annullato', lead: 'Questo transfer è annullato. Risponda a questa e-mail se desidera un altro orario.' },
+	},
+	words: {
+		service: 'Servizio',
+		pickup: 'Transfer',
+		day: 'Giorno',
+		time: 'Ora',
+		resortTime: '{time} (ora di Koh Samui)',
+		length: 'Durata',
+		minutes: '{n} min',
+		extras: 'Extra',
+		therapist: 'Con',
+		price: 'Prezzo',
+		where: 'Dove',
+		flight: 'Volo',
+		askFlight: 'Qual è il suo numero di volo e a che ora atterra? Risponda a questa e-mail, così l’autista lo sa.',
 	},
 };
