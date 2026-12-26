@@ -425,7 +425,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stockValuation:changeMethod": "Operator command: records a cost method change the Revenue Department approved (no button by design).",
   "commerce/stockValuation:cancelMethodChange": "Operator command: takes back a waiting cost method change and its merge before it starts (no button by design).",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
-  "pos/customerValue:customerValueAccess": "Compatibility for the prior frontend bundle, which reads finance from it before the customer lens (pos/customers:customerLens). Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",

@@ -23,7 +23,7 @@ const without = (...keys: CustomerPermission[]) => EVERY.filter(key => !keys.inc
 const OPENS: Record<'any' | CustomerPermission, string[]> = {
   any: [
     'pos/customers:customerLens', 'pos/customers:getCustomer', 'pos/customers:listCustomers', 'pos/customerSearch:customerSuggest', 'pos/customerTags:customerTags', 'pos/customerTags:listTags',
-    'pos/customerValue:customerValueAccess', 'bookings/guestLinks:customerStays',
+    'bookings/guestLinks:customerStays',
     'visits/access:mine', 'visits/access:until', 'visits/activities:list', 'visits/forms:list', 'visits/answers:compare', 'visits/answers:last', 'visits/answers:save', 'visits/care:packages', 'visits/day:list', 'visits/day:next', 'visits/pageLink:target', 'visits/pageLink:erased',
     'visits/files:list', 'visits/files:correct', 'visits/files:mark', 'visits/warnings:close', 'visits/stay:details', 'visits/stay:registrationState', 'visits/visit:open', 'visits/visit:pastForms', 'visits/visit:pastBookings', 'visits/visit:completeStep', 'visits/visit:skipStep', 'visits/visit:undoStep',
   ],
