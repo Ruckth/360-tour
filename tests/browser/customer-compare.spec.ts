@@ -85,6 +85,8 @@ async function photos(page: Page, days: string[], shape: { width: number; height
   }, { dates: days, shape });
   await camera.getByRole("button", { name: days.length === 1 ? "Save photo" : `Save ${days.length} photos` }).click();
   await expect(camera).toBeHidden();
+  // One test server saves for every test at once, so on a busy machine this takes longer than a page normally waits.
+  await expect(page.getByRole("region", { name: "Not saved yet" })).toHaveCount(0, { timeout: 30_000 });
 }
 
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
