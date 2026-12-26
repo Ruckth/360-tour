@@ -255,6 +255,56 @@ describe('the engine’s rules, for appointments', () => {
 		expect(mails().filter((mail) => mail.subject.startsWith('Reminder'))).toHaveLength(1);
 	});
 
+	const reminders = <Mail extends { subject: string }>(list: Mail[]) => list.filter((mail) => mail.subject.startsWith('Reminder'));
+
+	it('“1 hour before” goes once, through the real tick', async () => {
+		const { desk, until, sent, mails } = await spa({ config: config({ remind: { on: true, times: [{ n: 1, unit: 'hour' }] } }) });
+		await desk(2, '14:00');
+		await until(at(2, '18:00'), [9, 10, 11, 12, 13, 14, 15]);
+		expect(reminders(mails())).toHaveLength(1);
+		expect(sent().filter((line) => line.includes('Reminder'))[0]).toMatch(/^2 13:0/);
+	});
+
+	it.each([
+		['on one moment', ['10:00', '10:00']],
+		['both missed in an outage', ['08:00', '10:30']],
+	])('two reminder times %s go once', async (_case, times) => {
+		const { t, desk, gathered, until, tick, mails, settle } = await spa({});
+		await desk(2, '14:00');
+		await gathered();
+		// Written past the screen, which refuses two equal times.
+		await t.run(async (ctx) => {
+			const row = (await ctx.db.query('notificationSettings').first())!;
+			await ctx.db.patch(row._id, { config: config({ remind: { on: true, times: [{ n: 1, unit: 'day', at: times[0] }, { n: 1, unit: 'day', at: times[1] }] } }) });
+		});
+		// Nothing runs from before the first time until after the second.
+		vi.setSystemTime(at(1, '12:00'));
+		await tick();
+		await settle();
+		await tick();
+		await until(at(1, '18:00'), [13, 14]);
+		expect(reminders(mails())).toHaveLength(1);
+	});
+
+	it.each(['18:00', '09:00'])('a reminder time changed to %s after it went does not go again', async (changed) => {
+		const { t, desk, until, mails } = await spa({ config: remind(1, '10:00') });
+		await desk(2, '14:00');
+		await until(at(1, '10:30'));
+		await t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, { config: remind(1, changed) }); });
+		await until(at(1, '20:00'), [11, 18, 19]);
+		expect(reminders(mails())).toHaveLength(1);
+	});
+
+	it('moved to later the same day, “2 hours before” goes again and the day before does not', async () => {
+		const { desk, move, until, gathered, mails } = await spa({});
+		const id = await desk(1, '10:00', {});
+		await gathered();
+		await until(at(1, '08:30'), [8]);
+		await move(id, 1, '17:00');
+		await until(at(1, '20:00'), [9, 14, 15, 16]);
+		expect(reminders(mails()).map((mail) => mail.text.match(/Time: \d\d:\d\d/g))).toEqual([['Time: 10:00'], ['Time: 17:00']]);
+	});
+
 	it('a reminder left out because its stay was not told opens again when it is', async () => {
 		const { t, admin, book, desk, until, pause, resume, settle, mails, messages } = await spa({ config: remind(1, '10:00') });
 		const bookingId = await book({ status: 'confirmed', checkIn: day(1), checkOut: day(5), nights: 4, guestEmailsOff: false });

@@ -185,11 +185,12 @@ export async function dayJobs(ctx: QueryCtx, message: Timed, { lead, list }: Day
 }
 
 /**
- * Whether this time of the day's message had its turn: one of the day has a job for it, or one came due as late or
- * later, before the times changed. One that can be opened again has not.
+ * Whether this time of the day's message had its turn: one of the day has a job for it about its appointment's time
+ * as it is now, or one came due as late or later, before the times changed. One that can be opened again has not.
+ * So "2 hours before" goes again for an appointment moved to later that day, and nothing else does.
  */
-export const dayHadTurn = (made: readonly Job[], time: string, due: number | null) =>
-	made.some((job) => !opensAgain(job) && (timeOf(job) === time || due !== null && job.due >= due));
+export const dayHadTurn = (made: readonly Job[], { list }: Day, time: string, due: number | null) => made.some((job) => !opensAgain(job)
+	&& (timeOf(job) === time && list.some((row) => row._id === job.subjectId && String(row.start) === job.version) || due !== null && job.due >= due));
 
 type Planned = Pick<Job, 'key' | 'message' | 'subjectId' | 'version' | 'person' | 'locale' | 'due' | 'last' | 'tries'> & { again?: Job['_id'] };
 
@@ -199,7 +200,7 @@ async function planJob(ctx: QueryCtx, message: Timed, day: Day, row: Row<Timed>,
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
 	if (now > last) return null;
 	const made = await dayJobs(ctx, message, day);
-	if (dayHadTurn(made, row.time, due)) return null;
+	if (dayHadTurn(made, day, row.time, due)) return null;
 	const skipped = made.find((job) => job.key === key), stay = await appointmentStay(ctx, lead);
 	return {
 		key, message, subjectId: lead._id, version, due, last, again: skipped?._id,
@@ -241,22 +242,21 @@ async function planAppointment(ctx: QueryCtx, appointment: Appointment, given: G
 		if (!given.config.messages[message].on || (message === 'remind') !== (appointment.end > now)) continue;
 		const day = await dayLedBy(ctx, message, appointment, now);
 		if (!day) continue;
-		for (const row of await dayRows(ctx, message, day, given, now)) {
-			const job = row.m.on && isNow(row.due, now) ? await planJob(ctx, message, day, row as Row<Timed>, given.config, now) : null;
-			if (job) planned.push(job);
-		}
+		// Of two times that are both due, after an outage or a change, only the later goes.
+		const [row] = (await dayRows(ctx, message, day, given, now)).filter((row) => row.m.on && isNow(row.due, now)).sort((a, b) => b.due! - a.due!);
+		const job = row ? await planJob(ctx, message, day, row as Row<Timed>, given.config, now) : null;
+		if (job) planned.push(job);
 	}
 	return planned;
 }
 
-/** One page of the tick: the reminders and thank-yous that are due. The cursor for the next page, or null. */
-export async function appointmentPage(ctx: MutationCtx, given: Given, dates: { from: string; to: string }, cursor: string | null, now: number): Promise<string | null> {
+/** One page of the tick: the reminders and thank-yous that are due, started after the `made` before them. The cursor of the next page, or null. */
+export async function appointmentPage(ctx: MutationCtx, given: Given, dates: { from: string; to: string }, cursor: string | null, now: number, made: number): Promise<{ cursor: string | null; made: number }> {
 	const page = await appointmentsBetween(ctx, dates).paginate({ numItems: PAGE, cursor });
-	let made = 0;
 	for (const appointment of page.page) {
 		// All is read before anything is written, so one that fails leaves nothing half done and stops no other.
 		const planned = await safely('notification_appointment_failed', appointment._id, () => planAppointment(ctx, appointment, given, now));
 		for (const job of planned ?? []) await makeJob(ctx, job, now, made++);
 	}
-	return page.isDone ? null : page.continueCursor;
+	return { cursor: page.isDone ? null : page.continueCursor, made };
 }

@@ -29,7 +29,7 @@ export async function appointmentComing(ctx: QueryCtx, appointment: Doc<'appoint
 		const led = await dayLedBy(ctx, message, probe, now);
 		for (const row of await dayRows(ctx, message, led ?? { lead: probe, list: [probe] }, given, now)) {
 			const due = at(row.due), planned = at(row.planned) ?? due;
-			if (!row.m.on || planned === null || planned <= now || planned > until || led && dayHadTurn(await dayJobs(ctx, message, led), row.time, due)) continue;
+			if (!row.m.on || planned === null || planned <= now || planned > until || led && dayHadTurn(await dayJobs(ctx, message, led), led, row.time, due)) continue;
 			rows.push({ message, at: led ? due : null, planned, note: led ? row.note ?? null : 'together' as const, instead: row.by ?? null });
 		}
 	}

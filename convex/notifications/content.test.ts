@@ -5,7 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
 import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
 import { insertFixture } from '../testing/completeFixture.test-support';
-import { at, closeResort, day, HOUR, openResort, resort } from '../testing/notifications.test-support';
+import { at, closeResort, day, HOUR, openResort, resort, when } from '../testing/notifications.test-support';
 import { notifyStay } from './model';
 import { writeEmail } from './private/apps/email';
 import { stayContent } from './private/content';
@@ -137,14 +137,15 @@ describe('for this guest', () => {
 		}
 	});
 
-	it('someone Thai with nothing to arrange gets no message a week ahead', async () => {
-		const { t, book, until, sent } = await resort({});
+	it('someone Thai with nothing to arrange gets no message a week ahead; once they book a ride it asks for the flight', async () => {
+		const { t, book, until, sent, jobs } = await resort({});
 		const none = await book({ status: 'confirmed', guestLocale: 'th', ...TWO });
 		await until(at(5, '12:00'));
 		expect(sent()).toEqual([]);
 		await ride({ t } as World, none, at(10, '13:00'));
 		await until(at(7, '12:00'));
-		expect(sent()).toHaveLength(1);
+		expect((await jobs()).map(({ message, due }) => [message, when(due)])).toEqual([['trip', '5 18:00'], ['before', '7 09:00']]);
+		expect(sent()).toHaveLength(2);
 	});
 
 	it('check-in and check-out times are the ones they booked with', async () => {

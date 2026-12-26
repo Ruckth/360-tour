@@ -53,7 +53,7 @@ export const save = staffMutation({
 		const problem = configProblem(config);
 		if (problem) refuse('invalid_input', problem);
 		const saved = await readConfig(ctx, await settingsRow(ctx));
-		return await write(ctx, expectedRevision, 'saved', () => ({ config: withTimeIds(config, saved, () => crypto.randomUUID().slice(0, 8)) }));
+		return await write(ctx, expectedRevision, 'saved', () => ({ config: withTimeIds(config, saved, () => crypto.randomUUID().slice(0, 8), Date.now()) }));
 	},
 });
 

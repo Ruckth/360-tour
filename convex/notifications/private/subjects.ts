@@ -3,8 +3,8 @@ import type { QueryCtx } from '../../_generated/server';
 import { appointmentIntake } from '../../services/model';
 import { getGuestPolicy } from '../../settings/model';
 import type { GuestPolicy } from '../../shared/guestPolicy';
-import { resortClock, zoneAhead } from '../../shared/notifications/clock';
-import { HOUR, schedule, type Happening, type Row } from '../../shared/notifications/rules';
+import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
+import { HOUR, schedule, turnTime, type Happening, type Row } from '../../shared/notifications/rules';
 import { hasFreePickup, stayOwes } from '../../shared/notifications/stay';
 import { messageRules, timingRules, type NotificationConfig, type StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortMidnight } from '../../shared/time';
@@ -61,4 +61,10 @@ export function stayRows<Id extends StayMessage>(
 	const { config, times, booked, since, flight } = given, person = stayPerson(stay);
 	const rules = messageRules(config, ids).map((rule) => ({ ...rule, need: () => need(rule.id, stay, person, flight) }));
 	return schedule(rules, { ...happeningOf(stay, times, booked), since: since === undefined ? undefined : resortClock(since) }, timingRules(config), zoneAhead(person.zone));
+}
+
+/** When a row that has come due goes, asked at `now`; null when it is too late for that. */
+export function goesAt(row: Row, stay: Stay, config: NotificationConfig, now: number): number | null {
+	const { due, last, ev } = row, at = due === null ? null : turnTime({ due, last, ev }, resortClock(now), timingRules(config), zoneAhead(stayPerson(stay).zone));
+	return at === null ? null : fromResortClock(at);
 }
