@@ -10,7 +10,8 @@ export type StayCopy = {
 	pay: { subject: string; title: string; lead: string; button: string };
 	trip: { subject: string; title: string; lead: string };
 	arrive: { subject: string; title: string; lead: string; address: string; contact: string };
-	leave: { subject: string; title: string; lead: string };
+	/** `late`: the free late check-out of the Terms and the FAQ, in their words. */
+	leave: { subject: string; title: string; lead: string; late: string };
 	checkIn: string;
 	/** For guests from abroad: Thailand's own arrival card. */
 	card: { text: string; button: string };
