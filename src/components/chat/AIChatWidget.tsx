@@ -148,6 +148,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
     showServiceAttendance,
     serviceForMe,
     setServiceForMe,
+    whatsappUpdates,
     chatInputDisabled,
     isTyping,
     holdingText,
@@ -280,6 +281,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         showServiceAttendance={showServiceAttendance}
         serviceForMe={serviceForMe}
         setServiceForMe={setServiceForMe}
+        whatsappUpdates={whatsappUpdates}
         contactEmail={contactEmail}
         chatInputDisabled={chatInputDisabled}
         focusFooterInput={focusFooterInput}

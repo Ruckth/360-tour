@@ -2,6 +2,7 @@ import { readRefusalMessage } from '@/shared/format/errors';
 
 import { useCouponCopy } from "./coupon-copy";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
+import { WhatsappUpdatesChoice } from "./WhatsappUpdatesChoice";
 import { captureForBooking } from "@/lib/marketing/capture";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
@@ -13,7 +14,7 @@ import { CreditCard } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
-import { formatPickerDate } from "@/shared/format/dates";
+import { formatPickerDate, viewerTimeZone } from "@/shared/format/dates";
 import { formatDateTime, formatMoney } from "@/shared/format";
 import { useConvex } from 'convex/react';
 
@@ -31,6 +32,7 @@ export function ProposalPayClient({ token }: { token: string }) {
   const chatT = useTranslations("Chat");
   const [activeToken, setActiveToken] = useState(token);
   const submitting = useRef(false);
+  const [whatsappUpdates, setWhatsappUpdates] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const couponCopy = useCouponCopy(summary?.currency ?? "THB");
   const [checking, setChecking] = useState(true);
@@ -109,6 +111,8 @@ export function ProposalPayClient({ token }: { token: string }) {
         token: activeToken,
         marketing: captureForBooking() ?? {},
         ...(summary.termsAlreadyAccepted ? {} : { acceptedTerms: { version: summary.termsVersion, locale } }),
+        guestTimeZone: viewerTimeZone(),
+        ...(whatsappUpdates ? { whatsappUpdates } : {}),
       });
       if (booking.needsReview) {
         const { confirmToken, cancellationPolicy, ...quote } = booking.quote;
@@ -209,6 +213,7 @@ export function ProposalPayClient({ token }: { token: string }) {
               onChange={(agreed) => setAgreedVersion(agreed ? summary.termsVersion : null)}
               disabled={loading}
             />}
+            <WhatsappUpdatesChoice label={t("whatsappUpdates")} checked={whatsappUpdates} onChange={setWhatsappUpdates} disabled={loading} />
             <p className="text-sm text-muted-foreground">
               {summary.holdExpiresAt
                 ? t("holdUntil", { time: formatDateTime(summary.holdExpiresAt, { locale }) })

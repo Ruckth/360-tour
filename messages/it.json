@@ -142,6 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Conferma e paga",
+    "whatsappUpdates": "Inviatemi gli aggiornamenti sulla mia prenotazione su WhatsApp.",
     "summaryExpired": "Questo riepilogo è scaduto. Chiedine uno nuovo in chat.",
     "summaryPriceChanged": "Il prezzo o il codice è cambiato. Controlla il riepilogo aggiornato qui sopra e conferma di nuovo per continuare.",
     "cancellationPolicy": "Condizioni di cancellazione",
@@ -349,6 +350,7 @@
     "initialPrompt": "Chiedi qualsiasi cosa",
     "thinking": "Sto pensando...",
     "serviceForMe": "Se questo messaggio conferma un servizio, parteciperò io. Aggiungilo al mio account.",
+    "whatsappUpdates": "Inviatemi gli aggiornamenti sulla mia prenotazione su WhatsApp.",
     "shareContact": "Condividi contatti",
     "name": "Nome",
     "email": "Email",
@@ -758,7 +760,7 @@
     "privacy": {
       "title": "Informativa sulla privacy",
       "collectTitle": "Informazioni che raccogliamo",
-      "collectBody": "Quando usi questo sito, potremmo ricevere il tuo nome, indirizzo email, numero di telefono, date del soggiorno, numero di ospiti, dettagli della prenotazione e i messaggi che invii tramite la chat o servizi di messaggistica collegati. I messaggi della chat possono essere accompagnati da informazioni tecniche, come dettagli del browser e contesto della pagina.",
+      "collectBody": "Quando usi questo sito, potremmo ricevere il tuo nome, indirizzo email, numero di telefono, fuso orario del tuo dispositivo, date del soggiorno, numero di ospiti, dettagli della prenotazione e i messaggi che invii tramite la chat o servizi di messaggistica collegati. I messaggi della chat possono essere accompagnati da informazioni tecniche, come dettagli del browser e contesto della pagina.",
       "useTitle": "Come le usiamo",
       "useBody": "Usiamo queste informazioni per rispondere alle richieste, gestire prenotazioni e disponibilità, inviare messaggi sulle prenotazioni, prevenire abusi e supportare il servizio. Servizi di IA possono elaborare i messaggi della chat per produrre risposte. I dati della carta di pagamento vengono inseriti su Stripe Checkout e non sono conservati da questo sito.",
       "measurementTitle": "Misurazione delle visite",

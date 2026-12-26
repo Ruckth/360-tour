@@ -1,5 +1,6 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Send } from "lucide-react";
+import { WhatsappUpdatesChoice } from "@/components/booking/WhatsappUpdatesChoice";
 import { useTranslations } from "use-intl";
 import {
   useId,
@@ -62,6 +63,7 @@ export function ChatComposer({
   sendError,
   showServiceAttendance,
   serviceForMe,
+  whatsappUpdates,
   setServiceForMe,
   contactEmail,
   chatInputDisabled,
@@ -89,6 +91,8 @@ export function ChatComposer({
   sendError: string | null;
   showServiceAttendance?: boolean;
   serviceForMe?: ServiceAttendanceAccount;
+  /** The WhatsApp tick, while services wait for the guest's yes. */
+  whatsappUpdates?: { checked: boolean; onChange: (checked: boolean) => void };
   setServiceForMe?: (account: ServiceAttendanceAccount | undefined) => void;
   contactEmail: string;
   chatInputDisabled: boolean;
@@ -220,6 +224,9 @@ export function ChatComposer({
             </div>
           </form>
         </details>
+      ) : null}
+      {whatsappUpdates ? (
+        <WhatsappUpdatesChoice label={t("whatsappUpdates")} {...whatsappUpdates} disabled={chatInputDisabled} />
       ) : null}
       {showServiceAttendance && setServiceForMe ? (
         <ServiceAttendance selected={serviceForMe} onChange={setServiceForMe} disabled={chatInputDisabled} />

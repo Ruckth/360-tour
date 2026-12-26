@@ -142,6 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Confirmer et payer",
+    "whatsappUpdates": "Envoyez-moi les informations sur ma réservation par WhatsApp.",
     "summaryExpired": "Ce récapitulatif a expiré. Demandez-en un nouveau dans le chat.",
     "summaryPriceChanged": "Le prix ou le coupon a changé. Vérifiez le récapitulatif mis à jour ci-dessus et confirmez à nouveau pour continuer.",
     "cancellationPolicy": "Conditions d’annulation",
@@ -349,6 +350,7 @@
     "initialPrompt": "Posez vos questions",
     "thinking": "Réflexion...",
     "serviceForMe": "Si ce message confirme une prestation, j’y participerai. Ajoutez-la à mon compte.",
+    "whatsappUpdates": "Envoyez-moi les informations sur ma réservation par WhatsApp.",
     "shareContact": "Partager vos coordonnées",
     "name": "Nom",
     "email": "E-mail",
@@ -758,7 +760,7 @@
     "privacy": {
       "title": "Politique de confidentialité",
       "collectTitle": "Informations que nous recueillons",
-      "collectBody": "Lorsque vous utilisez ce site, nous pouvons recevoir votre nom, votre adresse e-mail, votre numéro de téléphone, vos dates de séjour, le nombre de voyageurs, les détails de votre réservation et les messages que vous envoyez via le chat ou des services de messagerie connectés. Des informations techniques, comme des détails sur le navigateur et le contexte de la page, peuvent accompagner les messages du chat.",
+      "collectBody": "Lorsque vous utilisez ce site, nous pouvons recevoir votre nom, votre adresse e-mail, votre numéro de téléphone, le fuseau horaire de votre appareil, vos dates de séjour, le nombre de voyageurs, les détails de votre réservation et les messages que vous envoyez via le chat ou des services de messagerie connectés. Des informations techniques, comme des détails sur le navigateur et le contexte de la page, peuvent accompagner les messages du chat.",
       "useTitle": "Comment nous les utilisons",
       "useBody": "Nous utilisons ces informations pour répondre aux demandes, gérer les réservations et les disponibilités, envoyer des messages liés aux réservations, prévenir les abus et assurer le support du service. Des services d’IA peuvent traiter les messages du chat pour produire des réponses. Les données de carte de paiement sont saisies sur Stripe Checkout et ne sont pas conservées par ce site.",
       "measurementTitle": "Mesure des visites",
