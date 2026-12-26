@@ -205,6 +205,15 @@ test("the list finds a guide in both languages, and the choice of language stays
   await expect(page.getByText("ดูยอดรวม แล้วกด Send for review").locator("visible=true")).toBeVisible();
 });
 
+test("the owner sees what was asked for and has no guide yet; a manager does not", async ({ page }) => {
+  await page.goto("/admin/how-to");
+  const asked = page.getByRole("region", { name: "Asked for, no guide yet" });
+  await expect(asked.getByRole("listitem")).toHaveText(["transfer stock between branches×3", "set a holiday"]);
+  await page.goto("/admin/how-to?role=manager");
+  await expect(page.getByRole("link", { name: /Count stock/ })).toBeVisible();
+  await expect(asked).toHaveCount(0);
+});
+
 test("a frame that never comes leaves the steps as text, and trying again works", async ({ page }) => {
   await page.clock.install();
   await page.route("**/guide-stage/**", (route) => route.abort());

@@ -915,3 +915,165 @@ test.describe("cost method job", () => {
     });
   }
 });
+
+/*
+ * show_how_to in the chat (howto=1). This server has no guide frame (tests/guides plays the real one), so a stub answers
+ * the player's messages, or the frame is blocked and the guide shows its steps as text.
+ */
+test.describe("how-to guides in the chat", () => {
+  const STUB = `<!doctype html><title>Stub</title><script>
+    const say = (message) => parent.postMessage({ guideStage: true, ...message }, "*");
+    addEventListener("message", ({ data }) => {
+      if (data.type === "load") say({ type: "ready", run: data.run, ms: 1 });
+      if (data.type === "play") { document.body.textContent = data.path + " " + data.index; setTimeout(() => say({ type: "done", run: data.run, index: data.index }), 100); }
+    });
+    say({ type: "boot", run: 0 });
+  </script><body>waiting</body>`;
+  const stub = (page: Page) => page.route("**/guide-stage/**", (route) => route.fulfill({ contentType: "text/html", body: STUB }));
+  const ask = async (page: Page, words: string) => {
+    await page.getByRole("textbox", { name: "Message to Ask AI" }).fill(words);
+    await page.keyboard.press("Enter");
+  };
+  const guides = (page: Page) => page.locator("[data-how-to]");
+  /** A line of the chat itself, not of the hidden region that reads it out. */
+  const said = (page: Page, words: string) => page.getByRole("list", { name: "Conversation" }).getByText(words);
+  const frame = (page: Page) => page.frameLocator("[data-how-to] iframe").locator("body");
+
+  for (const [name, viewport] of [["phone", PHONE], ["computer", { width: 1280, height: 900 }]] as const) {
+    test(`a how-to question gets its sentence and a guide that plays from the step asked for (${name})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await stub(page);
+      const scripts: string[] = [];
+      page.on("request", (request) => { if (/HowToCard/.test(request.url())) scripts.push(request.url()); });
+      await open(page, "?chat=1&howto=1");
+      expect(scripts).toEqual([]);
+      await page.getByRole("button", { name: "How do I count stock?" }).click();
+      // While Ask AI thinks, the guide's files are already on their way.
+      await expect(page.locator('iframe[hidden][src$="warm"]')).toHaveCount(1);
+      await expect(said(page, "Start a count on the Counts page")).toBeVisible();
+      const card = guides(page);
+      await expect(card.getByText("Count stock", { exact: true }).first()).toBeVisible();
+      expect(scripts.length).toBeGreaterThan(0);
+      await expect(card.getByRole("link", { name: "Open Counts" })).toHaveAttribute("href", "/admin/stock/counts");
+      // The answer is on screen with the guide under it, not scrolled away.
+      await expect(said(page, "Start a count on the Counts page")).toBeInViewport();
+      await expect(frame(page)).toHaveText("steps 1");
+      expect(await overflow(page)).toBe(0);
+      // Share stays shut unless it was asked for.
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      // Closing the chat counts the guide as opened, once.
+      await page.getByRole("button", { name: "New chat" }).click();
+      expect(await page.evaluate(() => (window as unknown as { __used: { guide: string }[] }).__used.map(({ guide }) => guide))).toEqual(["stock.count"]);
+    });
+
+    test(`the room for a guide is held while its code loads (${name})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await stub(page);
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => { go = resolve; });
+      await page.route(/HowToCard/, async (route) => { await wait; await route.continue(); });
+      await open(page, "?chat=1&howto=1");
+      await ask(page, "How do I count stock?");
+      const room = page.locator("[data-how-to-room]");
+      await expect(room).toBeVisible();
+      const held = (await room.boundingBox())!.height;
+      go();
+      await expect(frame(page)).toHaveText("steps 1");
+      const card = (await guides(page).boundingBox())!.height;
+      expect(Math.abs(card - held), `held ${held}, card ${card}`).toBeLessThan(24);
+    });
+  }
+
+  test("an old chat opens quietly: each guide waits behind its title, and one that is gone leaves its answer", async ({ page }) => {
+    await stub(page);
+    await open(page, "?chat=1&howto=1&scenario=guides");
+    await expect(page.getByRole("button", { name: "Count stock Play" })).toBeVisible();
+    await expect(guides(page)).toHaveCount(0);
+    // An old chat never opens Share by itself.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    for (const text of ["This guide was here once.", "That page has moved."]) await expect(page.getByText(text)).toBeVisible();
+    await expect(page.locator("[data-how-to-page]")).toHaveCount(0);
+    const older = page.locator('[data-how-to="stock.write_off"]');
+    await page.getByRole("button", { name: "Take broken or lost items out of stock Play" }).press("Enter");
+    // The pressed button is gone: the keyboard goes on from the guide.
+    await expect(older).toBeFocused();
+    // Each guide is a copy of the app: playing another one puts this one away.
+    await page.getByRole("button", { name: "Count stock Play" }).click();
+    await expect(page.locator('[data-how-to="stock.count"]')).toBeVisible();
+    await expect(older).toHaveCount(0);
+    await expect(page.locator("[data-how-to] iframe")).toHaveCount(1);
+  });
+
+  test("Share opens with the guide when it was asked for, and the big view opens on the same step", async ({ page }) => {
+    await stub(page);
+    await open(page, "?chat=1&howto=1");
+    await ask(page, "Share how to do it with my team");
+    const share = page.getByRole("dialog", { name: "Share this guide" });
+    await expect(share).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(share).toBeHidden();
+    await ask(page, "What if I typed it wrong?");
+    await expect(frame(page)).toHaveText("whatIf 0");
+    await expect(guides(page)).toHaveCount(1);
+    await guides(page).getByRole("button", { name: "Bigger" }).click();
+    await expect(page.getByRole("dialog").frameLocator("iframe").locator("body")).toHaveText("whatIf 0");
+    await page.keyboard.press("Escape");
+    // Played again later, or found again in an old chat, the guide does not open Share a second time.
+    await page.getByRole("button", { name: "Count stock Play" }).click();
+    await expect(guides(page)).toHaveCount(1);
+    await page.waitForTimeout(500);
+    await expect(share).toHaveCount(0);
+    await page.getByRole("button", { name: "New chat" }).click();
+    await page.getByRole("button", { name: "Chats" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Share how to do it/ }).click();
+    await expect(page.getByRole("button", { name: "Count stock Play" })).toHaveCount(2);
+    await expect(guides(page)).toHaveCount(0);
+    await expect(share).toHaveCount(0);
+  });
+
+  test("a Share that can't load says so and leaves the chat alone", async ({ page }) => {
+    await stub(page);
+    await page.route(/ShareSheet/, (route) => route.abort());
+    await open(page, "?chat=1&howto=1");
+    await ask(page, "Share how to do it with my team");
+    await expect(page.getByRole("alert").filter({ hasText: "That didn’t load." })).toBeVisible();
+    await expect(guides(page)).toHaveCount(1);
+    await expect(frame(page)).toHaveText("way 0");
+  });
+
+  test("without a guide: the answer with the way to the page, or the answer alone", async ({ page }) => {
+    await open(page, "?chat=1&howto=1");
+    await ask(page, "How do I add a holiday?");
+    const way = page.locator("[data-how-to-page]");
+    await expect(way).toContainText("Staff bookingsRoster");
+    await expect(way.getByRole("link")).toHaveAttribute("href", "/admin/staff/roster");
+    await ask(page, "How do I fly to the moon?");
+    await expect(said(page, "I can’t help with that here.")).toBeVisible();
+    await expect(way).toHaveCount(1);
+    await expect(guides(page)).toHaveCount(0);
+  });
+
+  test("a frame that never comes leaves the steps as text, and code that can't load says so and a reload brings it", async ({ page }) => {
+    await page.route("**/guide-stage/**", (route) => route.abort());
+    await page.route(/HowToCard/, (route) => route.abort());
+    await open(page, "?chat=1&howto=1");
+    await ask(page, "How do I count stock?");
+    const failed = page.getByRole("alert").filter({ hasText: "The guide didn’t load." });
+    await expect(failed).toBeVisible();
+    await expect(said(page, "Start a count on the Counts page")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reload page" })).toBeVisible();
+    // This fixture keeps its chats in memory, so the reloaded page is one that has the guide already.
+    await page.unroute(/HowToCard/);
+    await open(page, "?chat=1&howto=1&scenario=guides");
+    await page.getByRole("button", { name: "Count stock Play" }).click();
+    await expect(guides(page).getByText("This guide can’t play right now. Here are its steps.").locator("visible=true")).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("switched off, a saved guide is only its answer and nothing offers one", async ({ page }) => {
+    await open(page, "?chat=1&scenario=guides");
+    await expect(page.getByText("Here is how to count.")).toBeVisible();
+    await expect(page.locator("iframe, [data-how-to], [data-how-to-page]")).toHaveCount(0);
+    await open(page, "?chat=1");
+    await expect(page.getByRole("button", { name: "How do I count stock?" })).toHaveCount(0);
+  });
+});

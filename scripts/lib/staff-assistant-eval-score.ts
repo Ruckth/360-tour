@@ -9,6 +9,8 @@ export type EvalResult = { model: string; reply: string | null; choices: string[
 export type EvalExpect = {
   /** Tools that must be called, in this order (others may come between). */
   calls?: string[];
+  /** Tools that must not be called: "do it for me" shows no guide. */
+  never?: string[];
   /** Arguments a call must include, by tool name (its last call with that name). */
   args?: Record<string, Record<string, unknown>>;
   /** The turn ends with ask_owner and at least two quick replies. */
@@ -45,7 +47,7 @@ export type EvalHistoryCard = {
   undo?: string;
 };
 
-export type EvalHistoryItem = { role: "staff" | "assistant"; text: string } | { card: EvalHistoryCard };
+export type EvalHistoryItem = { role: "staff" | "assistant"; text: string; howTo?: { guide: string; step?: number } } | { card: EvalHistoryCard };
 
 export type EvalCase = {
   id: string;
@@ -103,6 +105,7 @@ export function scoreCase(expect: EvalExpect, result: EvalResult): string[] {
   const failures: string[] = [];
   const names = result.calls.map((call) => call.name);
   if (expect.calls && !inOrder(names, expect.calls)) failures.push(`calls: wanted ${expect.calls.join(" → ")} in order, got ${names.join(", ") || "none"}`);
+  for (const tool of expect.never ?? []) if (names.includes(tool)) failures.push(`never: called ${tool}`);
   for (const [tool, wanted] of Object.entries(expect.args ?? {})) {
     const call = result.calls.filter((item) => item.name === tool).at(-1);
     for (const [key, value] of Object.entries(wanted)) {

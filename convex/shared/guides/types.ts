@@ -1,6 +1,6 @@
 /**
  * The guide language: one script per job that the player shows, the reader practises, the paper prints and CI checks.
- * Plain data without browser code, because the server reads it too.
+ * Plain data without browser code, because Ask AI's tool list reads it on the server.
  */
 export type GuideLanguage = "en" | "th";
 /** What a guide says itself. Every guide speaks both languages. */
@@ -42,7 +42,7 @@ export type Guide = {
   /** Fixed for good: links, saved chats and counts keep it. "stock.count". */
   id: string;
   title: Say;
-  /** When to show it, in English: the guide list searches this line. */
+  /** When to show it, in English: Ask AI picks a guide by this line. */
   use: string;
   /** Extra words people search for, in both languages. */
   words?: string;

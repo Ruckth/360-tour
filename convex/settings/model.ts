@@ -1,7 +1,7 @@
 import type { Infer } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
-import type { ActionCtx, QueryCtx } from '../_generated/server';
+import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 import type { transferAccountValidator } from './validators';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import { mergeSiteSettings } from '../shared/siteSettings';
@@ -85,6 +85,24 @@ export async function readGuestPayments(ctx: QueryCtx): Promise<GuestPaymentSett
 /** Transfer is offered only with the switch on and an account saved. */
 export function transferAccountReady(settings: GuestPaymentSettings): TransferAccount | null {
   return settings.stayGuestTransfer ? settings.transferAccount : null;
+}
+
+/** Topics kept; a new one takes the place of the one nobody asked for longest. */
+const MISSING_GUIDES = 100;
+
+/**
+ * Ask AI had no guide for something: one more for its topic. A topic is two to six words. Anything else (a question, a
+ * phone number, an address) may be what somebody typed, so it is not kept. A guest's name can still slip in: erasing
+ * that guest takes it out (ERASURE_RULES).
+ */
+export async function noteMissingGuide(ctx: MutationCtx, asked: string): Promise<void> {
+  const topic = asked.trim().replace(/\s+/g, ' ').toLowerCase(), lastAt = Date.now();
+  if (topic.length > 60 || !/^[a-z][a-z0-9'’&/-]*( [a-z0-9'’&/-]+){1,5}$/.test(topic) || topic.replace(/\D/g, '').length > 3 || /^(how|where|what|why|when|who|can|could|do|does|is)\b/.test(topic)) return;
+  const row = await ctx.db.query('howToMissing').withIndex('by_topic', (q) => q.eq('topic', topic)).unique();
+  if (row) return await ctx.db.patch('howToMissing', row._id, { times: row.times + 1, lastAt });
+  const kept = await ctx.db.query('howToMissing').withIndex('by_lastAt').take(MISSING_GUIDES);
+  if (kept.length === MISSING_GUIDES) await ctx.db.delete('howToMissing', kept[0]._id);
+  await ctx.db.insert('howToMissing', { topic, times: 1, lastAt });
 }
 
 // Backend settings interface: named plain implementations, never endpoint aliases.

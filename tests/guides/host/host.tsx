@@ -28,7 +28,8 @@ document.documentElement.classList.toggle("dark", search.has("dark"));
 openPath(location.pathname + location.search);
 
 const own = createFakeConvex(
-  [answer(api.settings.howTo.recent)(() => ({ opened: 14, finished: 11, helped: 9, notYet: 2, stuckAt: [0, 0, 2, 0, 0] }))],
+  [answer(api.settings.howTo.recent)(() => ({ opened: 14, finished: 11, helped: 9, notYet: 2, stuckAt: [0, 0, 2, 0, 0] })),
+    answer(api.settings.howTo.missing)(() => [{ topic: "transfer stock between branches", times: 3, lastAt: 2 }, { topic: "set a holiday", times: 1, lastAt: 1 }])],
   [write(api.settings.howTo.used)((args) => { window.used.push(args); return null; })],
 );
 const guide = Object.values(GUIDES).find(({ page }) => page.href === location.pathname);

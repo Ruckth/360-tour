@@ -3251,6 +3251,7 @@
           "body": "Chiedi con parole tue o scegli un lavoro da Attività. L’IA prepara solo una scheda: nulla viene eseguito finché non confermi."
         },
         "starters": {
+          "howTo": "Come conto le scorte?",
           "clear_duplicate_sku": "Rimuovi uno SKU duplicato",
           "label": "Idee per iniziare",
           "resume_waiting_email": "Riprendi le email in attesa dopo la manutenzione",

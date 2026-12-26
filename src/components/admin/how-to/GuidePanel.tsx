@@ -10,9 +10,9 @@ import { late } from "./Late";
 const ShareSheet = late(() => import("./share/ShareSheet"));
 
 /** The screen a guide plays on (the reader's own kind when it is made for both), and whether Share lies over it. */
-export function useGuideScreen(guide: Guide) {
+export function useGuideScreen(guide: Guide, share = false) {
   // `tries`: a press after a failure starts over.
-  const [{ sharing, tries }, setShare] = useState<{ sharing: boolean | "failed"; tries: number }>({ sharing: false, tries: 0 });
+  const [{ sharing, tries }, setShare] = useState<{ sharing: boolean | "failed"; tries: number }>({ sharing: share, tries: 0 });
   const setSharing = useCallback((next: boolean | "failed") => setShare((old) => ({ sharing: next, tries: old.tries + (next === true ? 1 : 0) })), []);
   const narrow = useIsMobile(), [chosen, setChosen] = useState<GuideScreen>(), mine: GuideScreen = narrow ? "phone" : "computer";
   const screen = chosen && guide.screens.includes(chosen) ? chosen : guide.screens.includes(mine) ? mine : guide.screens[0];

@@ -64,3 +64,19 @@ export function cleanChoices(options: unknown): string[] {
   }
   return out;
 }
+
+/**
+ * What show_how_to put under an assistant message, whose text is its answer. `guide` is a guide's ID or "none"; `page` is a
+ * menu page's address, only with "none". Plain text, so removing a guide or a page never blocks a release: the chat then
+ * shows the answer alone.
+ */
+export const howToShown = v.object({
+  guide: v.string(),
+  /** From 1. */
+  step: v.optional(v.number()),
+  path: v.optional(v.literal('whatIf')),
+  share: v.optional(v.literal(true)),
+  page: v.optional(v.string()),
+});
+export type HowToShown = Infer<typeof howToShown>;
+export const NO_GUIDE = 'none';

@@ -1,8 +1,8 @@
 // invariant-only: plain Errors here are AI turn plumbing (deadline), caught by the turn. User-facing refusals use shared/refuse.
 import { readEnv } from '../lib/env';
-import { cleanChoices } from '../shared/staffAssistant';
+import { cleanChoices, type HowToShown } from '../shared/staffAssistant';
 import { DEFAULT_AI_API_BASE_URL, DEFAULT_AI_MODEL, usesResponsesApi, type ChatMessage, type LlmResponse, type ToolDef } from './llm';
-import type { AssistantTool, AssistantToolset } from './staffTasks/tools';
+import { readHowTo, type AssistantToolset, type RunnableTool } from './staffTasks/tools';
 
 /**
  * The Ask AI chat's model/tool loop, with no database or network of its own: the turn (staffAssistantTurn.ts)
@@ -10,10 +10,11 @@ import type { AssistantTool, AssistantToolset } from './staffTasks/tools';
  * Budgets: at most 4 model calls, 6 tool calls and 25 seconds. One card per owner message: after a write or undo
  * call prepares a card, every later one in the turn (same response or a later one) gets one_at_a_time (plan v1.1),
  * so a second card can never silently replace the first while the reply speaks of both.
+ * A card and a how-to guide never come together: show_how_to is refused once a card is prepared, and ends the turn.
  * Neighbouring read calls in one response run at the same time; writes, undo and ask_owner run one at a time, after every
  * call before them, and tool results go back in the order the model asked.
  * A call whose arguments are not a JSON object is refused (invalid_args) and the turn goes on, and it is replayed to
- * the provider with "{}" arguments; calls after ask_owner in the same response do not run.
+ * the provider with "{}" arguments; calls after ask_owner or show_how_to in the same response do not run.
  */
 
 /** Per owner message: model calls, tool calls, wall time, and one call's time. */
@@ -50,6 +51,9 @@ export type LoopResult = {
   text: string | null;
   /** Quick replies, when the turn ended with ask_owner. */
   choices?: string[];
+  /** What to show under the reply, when the turn ended with show_how_to, and what was asked for when there is no guide. */
+  howTo?: HowToShown;
+  topic?: string;
   /** The last card a write tool prepared in this turn. */
   changeId?: string;
   trace: ToolTrace[];
@@ -61,7 +65,7 @@ export type LoopOptions = {
   deadlineAt: number;
   request: (messages: ChatMessage[], tools: ToolDef[], timeoutMs: number) => Promise<LlmResponse>;
   /** Runs a read, write, recent or undo tool. Refusals come back as content; a throw becomes a refused result. */
-  execute: (tool: Exclude<AssistantTool, { type: 'ask' }>, args: Record<string, unknown>) => Promise<ToolOutcome>;
+  execute: (tool: RunnableTool, args: Record<string, unknown>) => Promise<ToolOutcome>;
   now?: () => number;
 };
 
@@ -108,7 +112,8 @@ export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult
     if (final || !response.tool_calls?.length) return { text: response.content?.trim() || null, changeId, trace };
 
     messages.push(replayable(response));
-    let asked: { question: string; choices: string[] } | null = null;
+    // What ends the turn: a question to the owner, or a guide.
+    let ended: Pick<LoopResult, 'text' | 'choices' | 'howTo' | 'topic'> | null = null;
     // Calls started but not yet answered, in the model's order: neighbouring reads run at the same time.
     let pending: { id: string; name: string; args: Record<string, unknown>; done: Promise<{ result: string; ms: number }> }[] = [];
     const flush = async () => {
@@ -120,7 +125,7 @@ export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult
       pending = [];
     };
     /** Runs one tool, never rejecting: a failure is its result. */
-    const runTool = async (tool: Exclude<AssistantTool, { type: 'ask' }>, args: Record<string, unknown>) => {
+    const runTool = async (tool: RunnableTool, args: Record<string, unknown>) => {
       const startedAt = now();
       try {
         const outcome = await execute(tool, args);
@@ -142,11 +147,12 @@ export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult
       // A write or undo card depends on everything before it, its one-card and time checks included.
       if (tool?.type === 'write' || tool?.type === 'undo') await flush();
       let refused: string | undefined;
-      let run: Exclude<AssistantTool, { type: 'ask' }> | undefined;
+      let run: RunnableTool | undefined;
       if (++toolCalls > ASSISTANT_LIMITS.toolCalls) {
         refused = refusedResult('tool_budget', 'The tool budget for this message is spent; this call did not run.');
-      } else if (asked) {
-        refused = refusedResult('after_question', 'You asked the owner a question; wait for their answer. This call did not run.');
+      } else if (ended) {
+        refused = ended.howTo ? refusedResult('after_how_to', 'You showed the owner how to do it; that ends your turn. This call did not run.')
+          : refusedResult('after_question', 'You asked the owner a question; wait for their answer. This call did not run.');
       } else if (!tool) {
         refused = refusedResult('unknown_tool', `There is no tool named ${JSON.stringify(name)}. Use only the tools you were given.`);
       } else if (!args) {
@@ -154,10 +160,19 @@ export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult
       } else if (tool.type === 'ask') {
         const question = typeof args.question === 'string' ? args.question.trim() : '';
         if (question) {
-          asked = { question, choices: cleanChoices(args.options) };
+          const choices = cleanChoices(args.options);
+          ended = { text: question, ...(choices.length ? { choices } : {}) };
           refused = JSON.stringify({ ok: true, note: 'Question shown to the owner. Wait for their answer.' });
         } else {
           refused = refusedResult('invalid_args', 'Write the question to ask; nothing was shown to the owner.');
+        }
+      } else if (tool.type === 'howTo') {
+        const read = wrote ? { refused: 'You prepared a card in this message, so no guide was shown. Tell the owner about the card.' } : readHowTo(tool, args);
+        if ('refused' in read) {
+          refused = refusedResult(wrote ? 'one_at_a_time' : 'invalid_args', read.refused);
+        } else {
+          ended = { text: read.answer, howTo: read.howTo, ...(read.topic ? { topic: read.topic } : {}) };
+          refused = JSON.stringify({ ok: true, note: 'Shown to the owner with your answer.' });
         }
       } else if ((tool.type === 'write' || tool.type === 'undo') && wrote) {
         refused = refusedResult('one_at_a_time', ONE_AT_A_TIME);
@@ -172,6 +187,6 @@ export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult
       if (tool?.type === 'write' || tool?.type === 'undo') await flush();
     }
     await flush();
-    if (asked) return { text: asked.question, ...(asked.choices.length ? { choices: asked.choices } : {}), changeId, trace };
+    if (ended) return { ...ended, changeId, trace };
   }
 }

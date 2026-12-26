@@ -18,7 +18,7 @@ import en from "../../messages/commerce/en.json";
 
 /* Ask AI chat · the message box, bubbles, the typing dots, quick replies, starters and the Chats list. */
 
-type ServerMessage = { _id: string; role: "staff" | "assistant"; text: string; createdAt: number; notice: string | null; choices: string[] | null; changeId: string | null };
+type ServerMessage = { _id: string; role: "staff" | "assistant"; text: string; createdAt: number; notice: string | null; choices: string[] | null; changeId: string | null; howTo: ChatMessage["howTo"] };
 type ServerThread = { _id: string; title: string; pendingSince: number | null; messages: ServerMessage[]; changes: AskAiChange[] };
 
 const mocks = vi.hoisted(() => ({
@@ -70,7 +70,7 @@ function change(over: Partial<AskAiChange> = {}): AskAiChange {
   };
 }
 const message = (id: string, role: "staff" | "assistant", text: string, createdAt: number, over: Partial<ServerMessage> = {}): ServerMessage =>
-  ({ _id: id, role, text, createdAt, notice: null, choices: null, changeId: null, ...over });
+  ({ _id: id, role, text, createdAt, notice: null, choices: null, changeId: null, howTo: null, ...over });
 
 /** Puts a thread on the server and makes it the latest, so the page opens it. */
 function serve(thread: ServerThread) {
@@ -393,7 +393,7 @@ describe("the chat", () => {
 
 describe("chat rules", () => {
   const msg = (id: string, role: "staff" | "assistant", createdAt: number, over: Partial<ChatMessage> = {}): ChatMessage =>
-    ({ id, role, text: id, notice: null, choices: null, changeId: null, createdAt, ...over });
+    ({ id, role, text: id, notice: null, choices: null, changeId: null, howTo: null, createdAt, ...over });
 
   it("puts a card under the reply that names it, and other cards at the moment they were made", () => {
     const items = chatTimeline(
@@ -422,5 +422,7 @@ describe("chat rules", () => {
     const has = (key: string) => key === "chat.starters.resume_waiting_email";
     expect(starterKeys([task, { ...task, kind: "no_sample" }], has)).toEqual(["chat.starters.resume_waiting_email", "chat.starters.undo"]);
     expect(starterKeys(undefined, has)).toEqual(["chat.starters.undo"]);
+    // The how-to question comes first, only while guides are on.
+    expect(starterKeys(undefined, has, true)).toEqual(["chat.starters.howTo", "chat.starters.undo"]);
   });
 });

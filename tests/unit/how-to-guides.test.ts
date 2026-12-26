@@ -76,6 +76,9 @@ describe("what a page carries before somebody presses How to", () => {
   it.each(["src/start-app/routes/admin.tsx", "src/start-app/routes/admin.stock.tsx", "src/components/stock/StockSectionNav.tsx", "src/components/admin/AdminShell.tsx"])("%s loads the button only", (entry) => {
     expect(staticImports(entry).files.filter(ofGuides)).toEqual([]);
   });
+  it("the chat loads a guide's name and place only", () => {
+    expect(staticImports("src/start-app/routes/admin.ask-ai.tsx").files.filter((file) => /HowToCard|Walkthrough|ShareSheet|^convex\/shared\/guides\/(index|stock)/.test(file))).toEqual([]);
+  });
   it("does find the player from the window that owns it", () => {
     expect(staticImports("src/components/admin/how-to/HowToDialog.tsx").files.some(ofGuides)).toBe(true);
   });

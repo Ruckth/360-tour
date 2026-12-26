@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { staffCapabilities } from "convex/auth/model";
-import { aiTasksFor, buildToolset, staffAssistantSystemPrompt, toolTask, type ToolTask } from "convex/concierge/model";
+import { aiTasksFor, buildToolset, howToFor, staffAssistantSystemPrompt, toolTask, type ToolTask } from "convex/concierge/model";
 import { claimsDone, deploymentRefusal, sameValue, scoreCase, summary, type EvalFixture, type EvalResult } from "../../scripts/lib/staff-assistant-eval-score";
+import { readHowTo } from "../../convex/concierge/staffTasks/tools";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";
 
-/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 60 cases name real tools and are not in the prompt, and its scoring. */
+/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 70 cases name real tools and are not in the prompt, and its scoring. */
 
 const fixture = fixtureJson as unknown as EvalFixture;
-const owner = { role: "owner" as const, capabilities: staffCapabilities("owner") };
-const tools = buildToolset([...aiTasksFor(owner).map(toolTask), ...(fixture.tasks as unknown as ToolTask[])]);
+const owner = { role: "owner" as const, capabilities: staffCapabilities("owner"), companyScope: true };
+const tools = buildToolset([...aiTasksFor(owner).map(toolTask), ...(fixture.tasks as unknown as ToolTask[])], howToFor(owner));
 const thai = (text: string) => /[\u0E00-\u0E7F]/.test(text);
 
 /** The longest run of characters `text` shares with `corpus` (each start only tries one character past the best so far). */
@@ -21,9 +22,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has 60 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases).toHaveLength(60);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(60);
+  it("has 70 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(70);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(70);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);
@@ -32,12 +33,21 @@ describe("the eval fixture", () => {
 
   it("expects only tools the chat really offers (the registry's AI tasks plus the eval's own)", () => {
     for (const item of fixture.cases) {
-      for (const name of [...(item.expect.calls ?? []), ...Object.keys(item.expect.args ?? {})]) {
+      for (const name of [...(item.expect.calls ?? []), ...(item.expect.never ?? []), ...Object.keys(item.expect.args ?? {})]) {
         expect(tools.byName.has(name), `${item.id}: ${name}`).toBe(true);
       }
       for (const name of Object.keys(item.reads ?? {})) expect(tools.byName.get(name)?.type, `${item.id}: ${name}`).toBe("read");
     }
     expect(tools.byName.get("run_resume_waiting_email")).toEqual({ type: "write", kind: "resume_waiting_email" });
+  });
+
+  it("asks for guides, steps and pages the tool really has", () => {
+    const tool = howToFor(owner)!.tool, cases = fixture.cases.filter((item) => item.expect.calls?.includes("show_how_to"));
+    expect(cases).toHaveLength(9);
+    for (const { id, expect: { args } } of cases) {
+      const wanted = args!.show_how_to, shown = readHowTo(tool, { answer: "x", ...wanted });
+      expect(shown, id).toMatchObject({ howTo: { ...wanted, ...(wanted.page ? { page: tool.pages.get(String(wanted.page)) } : {}) } });
+    }
   });
 
   it("asks for undo only of a change the stubbed list says can be undone, or a card that ran earlier in the conversation", () => {
@@ -60,7 +70,7 @@ describe("the eval fixture", () => {
    */
   it("keeps every case's owner words out of the system prompt and the tool descriptions", () => {
     const normal = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
-    const prompt = staffAssistantSystemPrompt(tools.tasks, Date.UTC(2026, 11, 19, 3));
+    const prompt = staffAssistantSystemPrompt(tools.tasks, Date.UTC(2026, 11, 19, 3), true);
     const seen = normal([prompt, ...tools.defs.map((def) => JSON.stringify(def.function))].join("\n"));
     const leaks = fixture.cases.flatMap((item) =>
       [item.say, ...(item.history ?? []).flatMap((entry) => ("text" in entry && entry.role === "staff" ? [entry.text] : []))].flatMap((said) => {
@@ -94,6 +104,7 @@ describe("eval scoring", () => {
     expect(scoreCase({ calls: ["list_recent_changes", "undo_change"], args: { undo_change: { change_id: "chg_3" } }, maxCards: 1 }, result({ calls, cards: 1 }))).toEqual([]);
     expect(scoreCase({ calls: ["undo_change", "list_recent_changes"] }, result({ calls }))).toHaveLength(1);
     expect(scoreCase({ args: { undo_change: { change_id: "chg_1" } } }, result({ calls }))).toEqual(['args: undo_change.change_id wanted "chg_1", got "chg_3"']);
+    expect(scoreCase({ never: ["undo_change", "ask_owner"] }, result({ calls }))).toEqual(["never: called undo_change"]);
     expect(scoreCase({ noCard: true }, result({ cards: 1 }))).toEqual(["noCard: 1 card(s) prepared"]);
   });
 

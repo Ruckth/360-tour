@@ -1,4 +1,5 @@
 import { UNDO_CHAIN_MAX, undoChainState } from "convex/shared/staffTasks";
+import type { HowToShown } from "convex/shared/staffAssistant";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { IntlProvider } from "use-intl";
 import { createRoot } from "react-dom/client";
@@ -25,6 +26,8 @@ import "@/app.css";
  *                  A phone tab bar is drawn at the bottom, as in the admin shell.
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
  *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
+ *   howto=1        (with chat=1) how-to guides are on: "how do I count…", "share", "what if", "holiday" (no guide, a page) and
+ *                  "moon" (nothing at all) get a show_how_to answer. scenario=guides opens a chat that has them already.
  *   chats=35       (with chat=1) that many more older chats, so the Chats list pages ("Show older chats", 30 a page)
  *   scenario=mq-coupon-create|mq-coupon-change|mq-ad-spend|mq-tracking-link  (with state=waiting|done|undone|refused-archived) the Ask AI
  *                  marketing tasks, their cards and Tasks forms (ask-ai-marketing-scenarios.ts)
@@ -44,6 +47,7 @@ const MIN = 60_000;
 const now = Date.now();
 
 const access: StaffAccessView = {
+  ...(params.get("howto") === "1" ? { howTo: true as const } : {}),
   email: "narin@auraliscove.co", role: "owner", pendingInvitation: null, companyScope: true, branches: [], marketingInvitation: null, marketingRole: null,
   cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
@@ -203,12 +207,31 @@ const view = (change: AskAiChange) => serverView(withChain(change));
 
 // ---------- The chat (chat=1) ----------
 
-type FxMessage = { _id: string; role: "staff" | "assistant"; text: string; createdAt: number; notice: string | null; choices: string[] | null; changeId: string | null };
+type FxMessage = { _id: string; role: "staff" | "assistant"; text: string; createdAt: number; notice: string | null; choices: string[] | null; changeId: string | null; howTo: HowToShown | null };
 type FxThread = { _id: string; title: string; updatedAt: number; pendingSince: number | null; messages: FxMessage[] };
 const threads: FxThread[] = [];
 let messageCount = 0;
 const message = (role: FxMessage["role"], text: string, createdAt: number, over: Partial<FxMessage> = {}): FxMessage =>
-  ({ _id: `fx-m${++messageCount}`, role, text, createdAt, notice: null, choices: null, changeId: null, ...over });
+  ({ _id: `fx-m${++messageCount}`, role, text, createdAt, notice: null, choices: null, changeId: null, howTo: null, ...over });
+
+/** What show_how_to saves for a question: the first one whose words are in it. */
+const HOW_TO: [RegExp, string, HowToShown][] = [
+  [/share/i, "Here is the guide to send to your team.", { guide: "stock.count", share: true }],
+  [/what if/i, "You can still change it before it is approved.", { guide: "stock.count", path: "whatIf" }],
+  [/count/i, thai ? "เริ่มนับที่หน้า Counts แล้วกรอกจำนวนที่นับได้" : "Start a count on the Counts page and enter what you find.", { guide: "stock.count", step: 2 }],
+  [/holiday/i, "There is no guide for that yet. You set it on the Roster page.", { guide: "none", page: "/admin/staff/roster" }],
+  [/moon/i, "I can’t help with that here.", { guide: "none" }],
+];
+if (chatOn && params.get("scenario") === "guides") {
+  const said: [string, HowToShown][] = [
+    ["Here is how to write off stock.", { guide: "stock.write_off" }], ["This guide was here once.", { guide: "stock.gone" }],
+    ["That page has moved.", { guide: "none", page: "/admin/nowhere" }], ["Here is how to count.", { guide: "stock.count", share: true }],
+  ];
+  threads.push({
+    _id: "fx-g1", title: "How do I write off stock?", updatedAt: now - MIN, pendingSince: null,
+    messages: said.flatMap(([text, howTo], index) => [message("staff", `Question ${index + 1}`, now - (20 - index * 2) * MIN), message("assistant", text, now - (19 - index * 2) * MIN, { howTo })]),
+  });
+}
 
 if (chatOn && params.get("scenario") === "conversation") {
   const card = make({ source: "assistant", threadId: "fx-t1", createdAt: now - 20 * MIN, expiresAt: now + 8 * MIN, rows: longRows });
@@ -242,7 +265,10 @@ function reply(thread: FxThread, text: string) {
   thread.pendingSince = Date.now();
   window.setTimeout(() => {
     const at = Date.now();
-    if (/sku/i.test(text)) {
+    const shown = access.howTo && HOW_TO.find(([words]) => words.test(text));
+    if (shown) {
+      thread.messages.push(message("assistant", shown[1], at, { howTo: shown[2] }));
+    } else if (/sku/i.test(text)) {
       thread.messages.push(message("assistant", "Which aloe gel do you mean?", at, { choices: ["Aloe gel 200 ml", "Aloe gel 500 ml"] }));
     } else {
       const scripted = chatCard?.(at, thread._id);
@@ -293,6 +319,8 @@ registerFixtureFunctions({
     },
   },
   mutations: {
+    // Which guides counted as opened, for the spec to check.
+    "settings/howTo:used": (args) => { ((window as unknown as { __used?: unknown[] }).__used ??= []).push(args); return null; },
     "concierge/staffTasks/changes:prepare": (args) => {
       const { editOf, threadId, request } = args as { editOf?: string; threadId?: string; request?: { kind: string; args: typeof costArgs } };
       const edited = editOf ? store.find((change) => change.id === editOf) : undefined;

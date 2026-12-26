@@ -49,7 +49,7 @@ export function useMayOpen() {
 }
 
 /** "Open Counts": the page itself, for people who may open it. */
-export function OpenPage({ href, language, variant = "outline" }: { href: string; language: GuideLanguage; variant?: "outline" | "ghost" | "default" }) {
+export function OpenPage({ href, language, variant = "outline", className }: { href: string; language: GuideLanguage; variant?: "outline" | "ghost" | "default"; className?: string }) {
   const { section, sub } = whereIs(href);
-  return useMayOpen()(href) ? <ButtonLink href={href as Href} size="sm" variant={variant}>{GUIDE_TEXT.open[language]} {sub ?? section}</ButtonLink> : null;
+  return useMayOpen()(href) ? <ButtonLink href={href as Href} size="sm" variant={variant} className={className}>{GUIDE_TEXT.open[language]} {sub ?? section}</ButtonLink> : null;
 }
