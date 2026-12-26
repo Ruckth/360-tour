@@ -4,8 +4,9 @@ import { getEffectiveSettings } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import { guestPolicyFrom } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import type { StayMessage } from '../../shared/notifications/types';
-import { resortTodayIso } from '../../shared/time';
+import { STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../../shared/notifications/types';
+import { appointmentContent } from './appointmentContent';
+import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
 import { writeEmail } from './apps/email';
 import { stayContent } from './content';
 import type { StaySubject } from './subjects';
@@ -30,4 +31,31 @@ export async function sampleEmail(ctx: QueryCtx, message: StayMessage, locale: M
 	if (!subject) return null;
 	const content = await stayContent(ctx, message, subject, { locale, link: null, more: true });
 	return await writeEmail(ctx, to, { ...content, subject: `[Test] ${content.subject}` });
+}
+
+/** An invented appointment of one of the resort's services, a week from now. */
+async function sampleAppointment(ctx: QueryCtx, now: number): Promise<Doc<'appointments'> | null> {
+	const service = await ctx.db.query('services').first();
+	if (!service) return null;
+	const site = await getEffectiveSettings(ctx), start = resortDateTime(addDaysIso(resortTodayIso(now), 7), '14:00');
+	return {
+		_id: '' as Doc<'appointments'>['_id'], _creationTime: now, serviceId: service._id, serviceNameSnapshot: service.name, staffNameSnapshot: '', source: 'admin',
+		guestName: 'Sample Guest', guestPhone: '', start, end: start + DAY_MS / 24, price: 150_000, currency: site.currency, status: 'confirmed', createdAt: now,
+	} as unknown as Doc<'appointments'>;
+}
+
+/** What one message would say, in one language, with invented data: its words only, for the settings screen. Null without a villa or service to show. */
+export async function previewContent(ctx: QueryCtx, message: StayMessage | AppointmentMessage, locale: MessageLanguage, now = Date.now()) {
+	let content;
+	if ((STAY_MESSAGES as readonly string[]).includes(message)) {
+		const subject = await sampleStay(ctx, locale, now);
+		content = subject && await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
+	} else {
+		const appointment = await sampleAppointment(ctx, now);
+		content = appointment && await appointmentContent(ctx, message as AppointmentMessage, [appointment], { locale, person: { name: appointment.guestName, locale }, settings: await getEffectiveSettings(ctx), now });
+	}
+	if (!content) return null;
+	const { subject, title, blocks } = content;
+	// Links of a sample open nothing, so only their words are sent.
+	return { subject, title, blocks: blocks.map((block) => block.type === 'button' ? { type: 'button' as const, label: block.label } : block) };
 }

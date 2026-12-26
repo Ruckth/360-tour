@@ -95,7 +95,7 @@ export const failed = adminQuery({
 			const subject = booking ?? (appointmentId ? await ctx.db.get(appointmentId) : null);
 			const lastResend = [...row.audit].reverse().find((entry) => entry.action === 'resend');
 			return {
-				id: row._id, kind: row.kind, message: row.message ?? null, bookingId, guestName: subject?.guestName ?? null, checkIn: booking?.checkIn ?? null,
+				id: row._id, kind: row.kind, message: row.message ?? null, sourceId: row.sourceId, bookingId, guestName: subject?.guestName ?? null, checkIn: booking?.checkIn ?? null,
 				recipient: await (subject ? reach.guestContact(subject) : reach.billContact(undefined)) ? row.recipient : 'the guest', issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
 				// False when a resend would be refused now (booking deleted, cancelled, or its address changed).
 				canResend: await resendBlocker(ctx, row) === null,

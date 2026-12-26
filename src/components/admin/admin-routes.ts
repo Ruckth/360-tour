@@ -87,7 +87,7 @@ export const ADMIN_SETTINGS_TABS = [
   { id: "guestPayments", label: "Guest payments", keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details", "pay links", "bill payments", "embedded PromptPay"] },
   { id: "website", label: "Website", keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews", "FAQ", "Good to know"] },
   { id: "ai", label: "AI assistant", keywords: ["model", "concierge"] },
-  { id: "email", label: "Email", keywords: ["notifications"] },
+  { id: "notifications", label: "Notifications", keywords: ["email", "messages", "reminders", "guest messages"] },
   { id: "channels", label: "Channels", keywords: ["LINE", "Facebook", "Messenger", "Instagram", "WhatsApp"] },
   { id: "team", label: "Team", keywords: ["admins", "access", "users", "roles", "cashier", "manager", "invite"] },
   { id: "branches", label: "Branches", keywords: ["locations", "setup", "suspend", "archive", "issuer"] },
@@ -103,9 +103,9 @@ export function adminSettingsTabPath(tab: AdminSettingsTab): AdminHref {
   return tab === "business" ? "/admin/settings" : `/admin/settings?tab=${tab}`;
 }
 
-/** The settings tab a `?tab=` value opens; the old `admins` links open Team. */
+/** The settings tab a `?tab=` value opens; old links still work: `admins` opens Team and `email` opens Notifications. */
 export function adminSettingsTab(value: string | null): AdminSettingsTab {
-  const id = value === "admins" ? "team" : value;
+  const id = value === "admins" ? "team" : value === "email" ? "notifications" : value;
   return ADMIN_SETTINGS_TABS.find((tab) => tab.id === id)?.id ?? "business";
 }
 

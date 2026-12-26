@@ -34,6 +34,7 @@ import { Panel } from "./AdminSettingsPanel";
 import {
   FAST_REPLIES_COST,
   SECTIONS,
+  TODAYS_EMAIL_FIELDS,
   formatCompareValue,
   formatTimerMinutes,
   toInput,
@@ -104,7 +105,11 @@ function EmailPreview({ sender, footer, recipient, unavailable }: { sender: stri
   );
 }
 
-export function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { section: Section; settings: SettingsRecord; readOnly?: boolean; onDirtyChange: (dirty: boolean) => void }) {
+export function SettingsForm({ section, settings, readOnly = false, onDirtyChange, todaysEmails = false }: {
+  section: Section; settings: SettingsRecord; readOnly?: boolean; onDirtyChange: (dirty: boolean) => void;
+  /** Email section: show when today's timed emails go. */
+  todaysEmails?: boolean;
+}) {
   const config = SECTIONS[section];
   const pending = useRef(false);
   const currentSettings = useRef(settings);
@@ -122,7 +127,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
 
   const errors = validateSettingsInput(toInput(section, values)).errors;
   const errorFor = (name: string) => {
-    const key = section === "business" || name.startsWith("chatReplyLimits.") ? name : `${section}.${name}`;
+    const key = section === "business" || name.startsWith("chatReplyLimits.") ? name
+      : TODAYS_EMAIL_FIELDS.some((field) => field.name === name) ? `bookingRules.${name}` : `${section}.${name}`;
     return submitted || touched.has(name) ? errors[key] : undefined;
   };
 
@@ -139,7 +145,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     pending.current = true;
     setState({ saving: true, saved: false, error: "" });
     try {
-      const payload = section === "bookingRules" && dirty
+      const payload = (section === "bookingRules" || section === "email") && dirty
         ? toInput(section, values, savedValues)
         : toInput(section, values);
       await update({ ...payload, expectedRevision: revision });
@@ -363,10 +369,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       names: ["minNights", "maxAdvanceDays", "sameDayCutoff"],
     },
     {
-      title: "Guest reminders",
-      names: ["preArrivalDaysBefore", "reviewDaysAfter"],
-    },
-    {
       title: "Booking limits",
       description: "Villa and service bookings each have their own hourly count",
       names: ["guestBookingsPerHour", "siteBookingsPerHour"],
@@ -428,12 +430,21 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             </Card>
           )) : section === "email" ? (
             <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
+              {todaysEmails ? (
+                <section className="grid gap-3 border-b border-border pb-4" aria-label="Today's emails">
+                  <div>
+                    <h3 className="text-[15px] font-semibold">Today&apos;s emails</h3>
+                    <p className="mt-1 text-[13px] leading-5 text-muted-foreground">These count until you start sending guest messages.</p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">{TODAYS_EMAIL_FIELDS.map(renderField)}</div>
+                </section>
+              ) : null}
               <section className="grid gap-3" aria-label="Sender identity">
                 <h3 className="text-[15px] font-semibold">Sender identity</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name !== "ownerNotificationEmail").map(renderField)}</div>
+                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "fromName" || field.name === "footer").map(renderField)}</div>
               </section>
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Notifications">
-                <h3 className="text-[15px] font-semibold">Notifications</h3>
+              <section className="grid gap-3 border-t border-border pt-4" aria-label="Alerts to you">
+                <h3 className="text-[15px] font-semibold">Alerts to you</h3>
                 <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "ownerNotificationEmail").map(renderField)}</div>
               </section>
               <EmailPreview
