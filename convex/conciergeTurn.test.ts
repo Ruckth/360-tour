@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { runConciergeTurn } from './concierge/turn';
-import { BOOKING_TOOLS, TOOLS } from './concierge/model';
+import { BOOKING_TOOLS, TOOLS } from './concierge/tools/metadata';
 import type { ChatMessage, LlmResponse } from './concierge/llm';
 
 const call = (name: string, finishReason = 'tool_calls'): LlmResponse => ({ content: null, finishReason, tool_calls: [{ id: 'call', type: 'function', function: { name, arguments: '{}' } }] });
