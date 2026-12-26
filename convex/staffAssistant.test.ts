@@ -419,6 +419,37 @@ describe('Ask AI chat turn: access, limits and failures', () => {
     expect(await lastMessage(owner, threadId)).toMatchObject({ notice: 'unavailable' });
   });
 
+  it('logs why a call ended, so a wrong key and a cut-off answer do not look the same', async () => {
+    const { t, owner } = await setup();
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined), done = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    provider({ status: 401 });
+    await say(t, owner, 'Hello, secret words');
+    provider({ content: 'Hello.' });
+    await say(t, owner, 'Hello, secret words');
+    const lines = (spy: typeof failed | typeof done, event: string) => spy.mock.calls.flatMap(([line]) => typeof line === 'string' && line.includes(`"${event}"`) ? [parsed(line)] : []);
+    expect(lines(failed, 'ask_ai_turn_failed')).toEqual([expect.objectContaining({ stops: ['failed:401'], cost: 0 })]);
+    expect(lines(done, 'ask_ai_turn')).toEqual([expect.objectContaining({ stops: ['stop'] })]);
+    expect(JSON.stringify([failed.mock.calls, done.mock.calls])).not.toContain('secret words');
+  });
+
+  it('says the card is ready when Claude refuses to add words to it', async () => {
+    const { t, owner } = await setup();
+    vi.stubEnv('AI_STAFF_MODEL', 'claude-haiku-5-5');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+    const answers = [
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tu_1', name: 'update_set_discount_limit', input: { percent: 1300 } }] },
+      { stop_reason: 'refusal', content: [] },
+      { stop_reason: 'refusal', content: [] },
+    ];
+    vi.stubGlobal('fetch', async () => Response.json({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', usage: { input_tokens: 10, output_tokens: 5 }, ...answers.shift() }));
+    const { threadId } = await say(t, owner, 'Set the limit to 1300');
+    const thread = await view(owner, threadId);
+    expect(last(thread.messages)).toMatchObject({ notice: 'cardReady', changeId: thread.changes[0]._id, text: '' });
+    // Without a card the plain sentence stands.
+    await say(t, owner, 'Something else', threadId);
+    expect(await lastMessage(owner, threadId)).toMatchObject({ text: "I can't help with that one. Please ask in another way, or use the Tasks menu." });
+  });
+
   it('stops at four model calls, offering no tools on the last', async () => {
     const { t, owner } = await setup();
     const bodies = provider(
@@ -858,6 +889,10 @@ describe('Ask AI chat endpoints', () => {
         { name: 'list_recent_changes', args: {} }, { name: 'find_items', args: { query: 'oil' } },
         { name: 'undo_change', args: { change_id: 'chg_9' } }, { name: 'update_rename_item', args: { item_id: 'i_oil', name: 'Oil' } },
       ],
+      ms: 0,
+      // This provider sent no token counts, so the cost is not known (the eval then stops instead of counting it as free).
+      aiCalls: ['tool_calls', 'tool_calls', 'stop'].map(stop => ({ ms: 0, stop, tokensIn: 0, cached: 0, tokensOut: 0, cost: null })),
+      failed: null,
     });
     // The registry's AI tasks sit beside the eval's, and the second write in the turn was refused.
     expect(toolNames(bodies[0])).toEqual(expect.arrayContaining(['update_set_discount_limit', 'update_rename_item', 'find_items', 'ask_owner']));
@@ -869,8 +904,14 @@ describe('Ask AI chat endpoints', () => {
       business: await ctx.db.query('staffTaskChanges').collect(), threads: await ctx.db.query('staffAssistantThreads').collect(),
     }))).toEqual(before);
 
+    // A turn that breaks off is a failed case with its reason and time, not a crash of the eval.
+    provider({ status: 503 });
+    expect(await t.action(internal.maintenance.staffAssistantEval.evalCase, { say: 'hi', tasks: [], reads: {}, recent: [] })).toMatchObject({
+      reply: null, failed: 'AI API error (503)', aiCalls: [{ stop: 'failed:503', cost: 0 }],
+    });
+
     vi.stubEnv('AI_API_KEY', '');
-    await expect(t.action(internal.maintenance.staffAssistantEval.evalCase, { say: 'hi', tasks: [], reads: {}, recent: [] })).rejects.toThrow(/AI_API_KEY/);
+    await expect(t.action(internal.maintenance.staffAssistantEval.evalCase, { say: 'hi', tasks: [], reads: {}, recent: [] })).rejects.toThrow(/Set the key of the chosen model/);
   });
 
   it('the eval refuses on any deployment that is not a local backend, before it calls the model', async () => {

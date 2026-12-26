@@ -190,6 +190,12 @@ What keeps a guide quick, all of it by the build (`scripts/guide-stage.ts`), so 
 
 Ask AI shows guides with one tool, `show_how_to` (`convex/concierge/staffTasks/tools.ts`), offered while guides are on. It is made from `GUIDES`, so a new guide needs nothing more; each guide's ID and `use` line are paid for with every message, so keep `use` short. Which guides and pages a person is offered, and the word the AI picks a page with, come from the list of staff pages (`convex/shared/staffPages.ts`). The AI picks a guide or a page and writes one sentence; the app writes the way there and the link. What was shown is saved on the message (`howTo`), so never reuse an ID. A job with no guide is counted in `howToMissing` by topic, without names or the question, and the owner reads the list under How to.
 
+## Which AI answers
+
+The turn loops ask through one interface, `Ai.request(messages, tools, options)` from `aiFor(ctx, 'guest' | 'staff')` (`convex/concierge/ai.ts`). It picks the model and provider from the settings: Claude only when that use's own setting names a `claude-…` model, else the provider behind `AI_API_BASE_URL` (`llm.ts`). Within a turn, messages are only ever added, never changed, and the tools stay the same (`noTools` for the last call): Claude refuses its own reasoning back after an earlier part changed, and both providers cache by prefix. Text that changes per day or guest comes after the mark in each prompt (`CONVERSATION_MARK`, `TODAY_MARK`).
+
+Claude's SDK is loaded only by `convex/concierge/claude.ts`, an internal action the turn calls, because a Convex function loads every file its code can reach. `tests/unit/claude-sdk-scope.test.ts` keeps it so. Costs come from `aiPrices.ts`, the one price table, into the turn logs and both evals.
+
 ## Tour room limits
 
 A tour has at most 50 rooms: adding a room refuses beyond it. On reads, the catalog orders each villa's rooms by its saved `tourRoomIds`, then by creation order for unlisted rooms.

@@ -14,7 +14,9 @@ import type { DurableTool } from '../messaging/model';
 import { loadTurnContext } from './context';
 import { cancellationPolicyReply, capabilityReply, checkTimeReply, getResortRealityDisclosure, getUnknownFallbackResponse, unknownHandoffReply, isCancellationPolicyQuestion, isCheckTimeQuestion, replyLocale } from '../shared/conciergeCopy';
 import type { LlmCallTrace } from './llm';
-import { callAI, classifyComplexity, DEFAULT_AI_API_BASE_URL, DEFAULT_AI_MODEL } from './llm';
+import { aiFor } from './ai';
+import { callCost } from './aiPrices';
+import { classifyComplexity } from './llm';
 import { addPromptChars, createTurnId, emitConciergeTurnLog, recordModelRequest, recordStage, recordTool, startTurnMetrics, type TurnMetrics } from './metrics';
 import { BOOKING_TOOLS, SERVICE_BOOKING_TOOLS, TOOLS } from './tools/metadata';
 import { executeTool } from './tools/dispatcher';
@@ -40,6 +42,8 @@ export type GenerateConciergeReplyArgs = {
   toolTrace?: Array<{ name: string; args: Record<string, unknown>; result: string }>;
   /** Collects this turn's timings and AI calls; started here when absent (used by the booking eval). */
   metrics?: TurnMetrics;
+  /** Collects each AI call's tokens and time (used by the booking eval). */
+  aiCalls?: LlmCallTrace[];
   durableTurn?: Pick<DurableTool, 'eventId' | 'claimToken'>;
   /**
    * P1-4: every guest line a coalesced turn answers, joined oldest first. Guards and heuristics read it instead of
@@ -172,9 +176,9 @@ function logContext({ draft, calls, ...turn }: {
   console.info(JSON.stringify({
     event: 'concierge_context', promptVersion: 3, ...turn, ...(draft ? { draft } : {}),
     calls: calls.map(call => ({
-      model: call.model, serviceTier: call.serviceTier, latencyMs: call.latencyMs,
+      model: call.model, serviceTier: call.serviceTier, latencyMs: call.latencyMs, finishReason: call.finishReason,
       promptTokens: call.usage?.prompt_tokens, cachedTokens: call.usage?.prompt_tokens_details?.cached_tokens,
-      completionTokens: call.usage?.completion_tokens, cost: call.usage?.cost,
+      completionTokens: call.usage?.completion_tokens, cost: callCost(call),
     })),
   }));
 }
@@ -197,19 +201,13 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
   // A size only — never the prompt text; keeps the turn log leak-free.
   addPromptChars(metrics, apiMessages.reduce((sum, m) => sum + (typeof m.content === 'string' ? m.content.length : 0), 0));
 
-  const complexity = classifyComplexity(guestText);
-
-  const apiKey = readEnv('AI_API_KEY');
-  const apiBase = readEnv('AI_API_BASE_URL') || DEFAULT_AI_API_BASE_URL;
-  const simpleModel = readEnv('AI_SIMPLE_MODEL')?.trim() || DEFAULT_AI_MODEL;
-  const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
+  const calls: LlmCallTrace[] = args.aiCalls ?? [];
+  const ai = aiFor(ctx, 'guest', { hard: classifyComplexity(guestText) === 'complex', fast: settings.ai.fastReplies, onResponse: call => { calls.push(call); } });
   const staffReplyHours = staffReplyHoursFor(properties, session.propertySlug);
 
-  if (!apiKey) return draft ? null : { content: null, model: 'unconfigured', evidence: [], staffReplyHours };
+  if (!ai) return draft ? null : { content: null, model: 'unconfigured', evidence: [], staffReplyHours };
 
-  const selectedModel = complexity === 'simple' ? simpleModel : complexModel;
   let answerPropertySlug = args.propertySlug ?? session.propertySlug;
-  const calls: LlmCallTrace[] = [];
   const toolsUsed: string[] = [];
   let card: ReplyCard | undefined;
   const factRevisions: Array<{ factId: string; revision: number }> = [];
@@ -222,7 +220,7 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
     readsOnly: draft,
     cancellationAsked: [session.pendingCancellation, session.pendingServiceCancellation].some(asked => asked && startedAt - asked.createdAt < settings.bookingRules.chatQuoteValidityMinutes * 60_000),
     lookups: planLookups({ message: guestText, history: recentHistory, properties, pageSlug: args.propertySlug ?? session.propertySlug, isMessaging }),
-    request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
+    request: (messages, offered, timeoutMs) => ai.request(messages, tools, { timeoutMs, noTools: !offered.length }),
     ...(draft ? {} : { invalidateProposal: async (name: string, key: string) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); } }),
     execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt: startedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: serviceProposalIdentity(session) }),
     metrics: {
@@ -247,13 +245,13 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
     }
   });
   logContext({
-    channel, draft, model: selectedModel, promptChars: systemPrompt.length, latencyMs: Date.now() - startedAt, tools: toolsUsed, facts: factRevisions,
+    channel, draft, model: ai.model, promptChars: systemPrompt.length, latencyMs: Date.now() - startedAt, tools: toolsUsed, facts: factRevisions,
     status: response.failed ? 'failed' : response.content?.includes('[[UNKNOWN]]') || !response.content?.trim() ? 'missing_context' : 'answered', calls,
   });
   // A failed draft is worth one real attempt.
   if (draft && response.failed) return null;
   return {
-    content: response.content, model: response.failed ? 'tool_fallback' : selectedModel,
+    content: response.content, model: response.failed ? 'tool_fallback' : ai.model,
     ...(response.outcome ? { outcome: response.outcome } : {}), ...(response.committedTool ? { committedTool: response.committedTool } : {}),
     ...(card ? { card } : {}), evidence: frozen, ...(answerPropertySlug ? { answerPropertySlug } : {}), staffReplyHours,
   };
