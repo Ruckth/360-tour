@@ -559,7 +559,7 @@ export function NewAppointmentDialog({
                 </div>
               )}
               <div className="min-w-0 lg:col-span-2 sm:max-w-xs">
-                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} disabled={saving} />
+                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} noticed={rebook?.noticedLocale} disabled={saving} />
               </div>
               {intake ? <div className="min-w-0 lg:col-span-2"><AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
                 onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /></div> : null}
