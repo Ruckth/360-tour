@@ -23,11 +23,16 @@ test("public pages are the same for every visitor and may be stored; nothing els
     expect(html, path).not.toContain('<template id="B:0">');
     expect(page(await (await returning.get(path, { maxRedirects: 0 })).text()) === page(html), `${path} for a returning visitor`).toBe(true);
   }
-  for (const path of ["/?tour=1", "/rooms/no-such-villa", "/booking", "/chat", "/account", "/admin/nowhere", "/admin", "/admin/today?tab=x", "/trip/no-such-token", "/sign-in"]) {
+  for (const path of ["/?tour=1", "/rooms/no-such-villa", "/booking", "/chat", "/account", "/admin/nowhere", "/admin/today?tab=x", "/trip/no-such-token", "/sign-in"]) {
     const headers = (await visitor.get(path, { maxRedirects: 0 })).headers();
     expect(headers["vercel-cdn-cache-control"], path).toBeUndefined();
-    expect(headers["cache-control"], path).toContain("no-store");
+    expect(headers["cache-control"] ?? "", path).toContain("no-store");
   }
+  // A redirect is never stored.
+  const moved = await visitor.get("/admin", { maxRedirects: 0 });
+  expect(moved.status()).toBe(307);
+  expect(moved.headers()["vercel-cdn-cache-control"]).toBeUndefined();
+  expect(moved.headers()["cache-control"]).toBe("no-store");
   await visitor.dispose();
   await returning.dispose();
 });
