@@ -19,6 +19,10 @@ describe('the dollar limit of an AI eval', () => {
     unanswered.add([call(0, 'failed:timeout'), call(0, 'failed:connection')]);
     expect(unanswered.stopped).not.toBeNull();
     expect(unanswered.spent).toBe(0);
+    // An answer that broke off half-way was billed too; its bill just never came.
+    const cutOff = new Budget(1);
+    for (let i = 0; i < 4; i++) cutOff.add([call(0, 'failed:SyntaxError')]);
+    expect(cutOff.stopped).not.toBeNull();
     const lost = new Budget(1);
     for (let i = 0; i < 4; i++) lost.addUnknown();
     expect(lost.stopped).not.toBeNull();

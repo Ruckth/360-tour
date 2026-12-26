@@ -534,10 +534,10 @@ function runScenario(scenario: Scenario, run: number, budget: Budget) {
       }
       const checkError = turn.check?.(result);
       if (checkError) failures.push(`${prefix}: ${checkError}`);
-      // An answer thrown away or never given says more than the checks it then fails.
-      const broken = brokenAnswers(result.aiCalls);
+      // An answer refused, cut off or never given is a failed turn, also when the sentence shown instead happens to pass the checks.
+      failures.push(...brokenAnswers(result.aiCalls).map(stop => `${prefix}: ${stop}`));
       Object.assign(records[index], {
-        passed: failures.length === before, why: [...failures.slice(before), ...broken], ms: result.ms, rounds: result.modelRequests, tools: called.length, ...spendOfCase(result.aiCalls),
+        passed: failures.length === before, why: failures.slice(before), ms: result.ms, rounds: result.modelRequests, tools: called.length, ...spendOfCase(result.aiCalls),
       });
     }
     if (unfinishedFrom !== null) return { failures: ["not finished"], transcript, records: records.slice(0, unfinishedFrom), finished: false };

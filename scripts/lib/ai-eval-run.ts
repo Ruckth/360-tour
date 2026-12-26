@@ -22,7 +22,7 @@ export function spendOfCase(aiCalls: AiCall[]): CaseSpend {
 export const brokenAnswers = (aiCalls: readonly AiCall[]) =>
   aiCalls.filter(({ stop }) => !/^(end_turn|stop_sequence|tool_use|stop|tool_calls|function_call)$/.test(stop)).map(({ stop }) => `model: ${stop}`);
 
-/** More than the dearest model here can bill for one question. Counts towards the limit when no answer, and so no bill, came back. */
+/** More than the dearest model here can bill for one question. Counts towards the limit when the answer broke off, so its bill never came; an HTTP error is free. */
 const UNANSWERED_USD = 0.25;
 
 /** The run's hard limit. It stops before the next case could pass it: one more like the dearest so far must still fit. */
@@ -45,7 +45,7 @@ export class Budget {
     for (const { cost, stop } of aiCalls) {
       if (cost === null) this.stopped ??= "a call has no known price (convex/concierge/aiPrices.ts), so the limit cannot be kept";
       this.spent += cost ?? 0;
-      turn += /^failed:(timeout|connection)/.test(stop) ? UNANSWERED_USD : (cost ?? 0);
+      turn += /^failed:(?!\d+$)/.test(stop) ? UNANSWERED_USD : (cost ?? 0);
     }
     this.count(turn);
   }

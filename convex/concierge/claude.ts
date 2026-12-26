@@ -132,6 +132,7 @@ function readAnswer(message: Message, trace: LlmCallTrace): ClaudeAnswer {
   const uses = content.filter((block): block is ToolUseBlock => block?.type === 'tool_use');
   const invalid = () => new InvalidAiResponseError(uses.map(use => use.name));
   try {
+    if (content.some(block => !block?.type)) throw invalid();
     // A refused answer that had begun to call a tool is a broken one: the turn must drop what that call was replacing.
     if (message.stop_reason === 'refusal' && !uses.length) return { refused: true, trace };
     if (message.stop_reason !== 'tool_use' && (uses.length || !['end_turn', 'stop_sequence'].includes(String(message.stop_reason)))) throw invalid();
@@ -174,8 +175,10 @@ export async function askClaude(request: ClaudeRequest): Promise<ClaudeAnswer> {
   } finally {
     clearTimeout(timer);
   }
-  if (!message?.usage) return { invalid: [] };
-  return readAnswer(message, traceOf(message, Date.now() - startedAt));
+  const latencyMs = Date.now() - startedAt;
+  // No usage means no known bill: the trace says so, and an eval with a dollar limit stops on it.
+  if (!message?.usage) return { invalid: [], trace: { model: request.model, latencyMs, finishReason: 'invalid' } };
+  return readAnswer(message, traceOf(message, latencyMs));
 }
 
 /** Both sides as JSON text: Claude's blocks must come back exactly as they were, and tool arguments may use any key. */

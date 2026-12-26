@@ -239,6 +239,7 @@ describe('how an answer ends', () => {
     ['two calls with one id', [use('tu_1', 'list_services'), use('tu_1', 'list_services')]],
     ['a call without a name', [use('tu_1', '')]],
     ['no call at all', [text('I will look.')]],
+    ['an empty block beside a call', [null, use('tu_1', 'list_services')]],
   ])('tool_use with %s: runs nothing', async (_label, content) => {
     replies = [{ content, stop: 'tool_use' }];
     const { result, execute } = await guestTurn(opening());
@@ -248,7 +249,7 @@ describe('how an answer ends', () => {
 
   it.each([{}, '<html>', null])('a body that is no answer (%j) is thrown away', async raw => {
     replies = [{ raw }];
-    expect(await askClaude(question())).toEqual({ invalid: [] });
+    expect(await askClaude(question())).toEqual({ invalid: [], trace: { model: 'claude-haiku-5-5', latencyMs: expect.any(Number), finishReason: 'invalid' } });
   });
 });
 

@@ -419,6 +419,37 @@ describe('Ask AI chat turn: access, limits and failures', () => {
     expect(await lastMessage(owner, threadId)).toMatchObject({ notice: 'unavailable' });
   });
 
+  it('logs why a call ended, so a wrong key and a cut-off answer do not look the same', async () => {
+    const { t, owner } = await setup();
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined), done = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    provider({ status: 401 });
+    await say(t, owner, 'Hello, secret words');
+    provider({ content: 'Hello.' });
+    await say(t, owner, 'Hello, secret words');
+    const lines = (spy: typeof failed | typeof done, event: string) => spy.mock.calls.flatMap(([line]) => typeof line === 'string' && line.includes(`"${event}"`) ? [parsed(line)] : []);
+    expect(lines(failed, 'ask_ai_turn_failed')).toEqual([expect.objectContaining({ stops: ['failed:401'], cost: 0 })]);
+    expect(lines(done, 'ask_ai_turn')).toEqual([expect.objectContaining({ stops: ['stop'] })]);
+    expect(JSON.stringify([failed.mock.calls, done.mock.calls])).not.toContain('secret words');
+  });
+
+  it('says the card is ready when Claude refuses to add words to it', async () => {
+    const { t, owner } = await setup();
+    vi.stubEnv('AI_STAFF_MODEL', 'claude-haiku-5-5');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+    const answers = [
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tu_1', name: 'update_set_discount_limit', input: { percent: 1300 } }] },
+      { stop_reason: 'refusal', content: [] },
+      { stop_reason: 'refusal', content: [] },
+    ];
+    vi.stubGlobal('fetch', async () => Response.json({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', usage: { input_tokens: 10, output_tokens: 5 }, ...answers.shift() }));
+    const { threadId } = await say(t, owner, 'Set the limit to 1300');
+    const thread = await view(owner, threadId);
+    expect(last(thread.messages)).toMatchObject({ notice: 'cardReady', changeId: thread.changes[0]._id, text: '' });
+    // Without a card the plain sentence stands.
+    await say(t, owner, 'Something else', threadId);
+    expect(await lastMessage(owner, threadId)).toMatchObject({ text: "I can't help with that one. Please ask in another way, or use the Tasks menu." });
+  });
+
   it('stops at four model calls, offering no tools on the last', async () => {
     const { t, owner } = await setup();
     const bodies = provider(

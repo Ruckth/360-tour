@@ -53,16 +53,16 @@ withEvalModel("staff", args, () => {
       budget.addUnknown();
       failures = [`crashed: ${String(error).slice(0, 300)}`];
     }
-    // An answer thrown away or never given says more than the checks it then fails.
-    const broken = brokenAnswers(result?.aiCalls ?? []);
+    // An answer refused, cut off or never given is a failed case, also when the sentence shown instead happens to pass the checks.
+    failures.push(...brokenAnswers(result?.aiCalls ?? []));
     const passed = failures.length === 0;
-    cases.push({ id: item.id, passed, why: [...failures, ...broken], ms: result?.ms ?? null, ...spendOfCase(result?.aiCalls ?? []) });
+    cases.push({ id: item.id, passed, why: failures, ms: result?.ms ?? null, ...spendOfCase(result?.aiCalls ?? []) });
     console.log(`${passed ? "PASS" : "FAIL"} ${item.id}`);
     if (result && (!passed || process.env.VERBOSE)) {
       console.log(`  calls: ${result.calls.map((call) => `${call.name}(${JSON.stringify(call.args)})`).join(", ") || "none"}`);
       console.log(`  reply: ${result.reply ?? "(none)"}${result.choices.length ? `  [${result.choices.join(" | ")}]` : ""}`);
     }
-    for (const failure of [...failures, ...broken]) console.log(`  ✗ ${failure}`);
+    for (const failure of failures) console.log(`  ✗ ${failure}`);
     path = writeResult(createdAt, `staff-${model}`, {
       suite: "staff", createdAt, model, ...(filter ? { filter } : {}), maxUsd: args.maxUsd, spentUsd: budget.spent, stopped: budget.stopped, planned: selected.length, cases,
     });
