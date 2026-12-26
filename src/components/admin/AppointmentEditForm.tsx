@@ -83,8 +83,8 @@ export function AppointmentEditForm({
   const [durationMin, setDurationMin] = useState(originalDuration);
   const [detailsDirty, setDetailsDirty] = useState(false);
   // What the guest is written to today; only a change is saved.
-  const [language, setLanguage] = useState<MessageLanguage>(original.guestLocale ?? "en");
-  const languageChanged = language !== (original.guestLocale ?? "en");
+  const [language, setLanguage] = useState<MessageLanguage | undefined>(original.guestLocale);
+  const languageChanged = language !== original.guestLocale;
   const serviceChanged = serviceId !== original.serviceId || durationMin !== originalDuration;
   const dirty = detailsDirty || serviceChanged || languageChanged;
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
@@ -233,7 +233,7 @@ export function AppointmentEditForm({
           />
         </div>
         </>}
-        <GuestLanguageField id="ap-language" value={language} onChange={setLanguage} />
+        <GuestLanguageField id="ap-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onCancel}>

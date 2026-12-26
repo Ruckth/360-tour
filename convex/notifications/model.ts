@@ -7,7 +7,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { maintenancePaused } from '../lib/maintenance';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
-import { chatLanguage } from '../shared/notifications/details';
+import { chatLanguage, messageLocale } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import type { TryState } from '../shared/notifications/rules';
 import { STAY_MESSAGES, WHATSAPP_WORDING_VERSION, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
@@ -38,9 +38,9 @@ export function personOf(guest: Guest, otherwise: string): string {
 	return phone ? `phone:${phone}` : email ? `email:${email}` : otherwise;
 }
 
-/** The guest's own language, English when we do not know it. The one place new messages read it from. */
-export const guestLanguage = (record: { guestLocale?: MessageLanguage }): MessageLanguage => record.guestLocale ?? 'en';
-export const languageOf = (language: 'guest' | 'en', record: { guestLocale?: MessageLanguage }): MessageLanguage => language === 'guest' ? guestLanguage(record) : 'en';
+/** The guest's own language: chosen, else noticed, else English. The one place new messages read it from; today's emails read only what was chosen. */
+export const guestLanguage = messageLocale;
+export const languageOf = (language: 'guest' | 'en', record: Parameters<typeof messageLocale>[0]): MessageLanguage => language === 'guest' ? guestLanguage(record) : 'en';
 
 export const jobKey = (message: string, subjectType: SubjectType, subjectId: string, index: number, version: string) => `${message}:${subjectType}:${subjectId}:${index}:${version}`;
 
@@ -163,18 +163,18 @@ export async function finishTry(
 	await ctx.db.patch(jobId, { tries, ...(arrived && job.state !== 'sent' && job.state !== 'held' ? { state: 'sent', reason: undefined, contactAt: undefined, nextAt: now } : {}) });
 }
 
-
 /** A yes recorded now, by `guest` or a staff email. */
 export const whatsappYes = (by: string): WhatsappUpdates => ({ at: Date.now(), wording: WHATSAPP_WORDING_VERSION, by });
 
 /**
- * The fields a new or confirmed booking takes from what the guest's client sent. Only what is usable comes
- * back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ * The fields a new or confirmed booking takes from what the guest's client or chat told. Only what is usable
+ * comes back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ * `guestLocale`, the chosen language, is each caller's own business.
  */
-export async function guestDetailFields(ctx: QueryCtx, input: { locale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
-	const guestLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.locale);
+export async function guestDetailFields(ctx: QueryCtx, input: { noticedLocale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
+	const noticedLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.noticedLocale);
 	return {
-		...(guestLocale ? { guestLocale } : {}),
+		...(noticedLocale ? { noticedLocale } : {}),
 		...(input.timeZone && isKnownZone(input.timeZone) ? { guestTimeZone: input.timeZone } : {}),
 		...(input.whatsappUpdates && await whatsappReady(ctx) ? { whatsappUpdates: whatsappYes('guest') } : {}),
 	};
