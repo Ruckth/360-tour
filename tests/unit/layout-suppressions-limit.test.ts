@@ -9,7 +9,7 @@ import { ESLint, type Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { afterAll, describe, expect, it } from 'vitest';
 import layout, { blockingRules } from '../../scripts/eslint-layout.mjs';
-import { compareSuppressions, inlineBlindESLint, parseChanges, parseSuppressions, scanErrors } from '../../scripts/layout-suppressions-limit.mjs';
+import { compareSuppressions, inlineBlindESLint, layoutTargetFiles, parseChanges, parseSuppressions, scanErrors, scanLayoutTree } from '../../scripts/layout-suppressions-limit.mjs';
 
 type Suppressions = Record<string, Record<string, { count: number }>>;
 
@@ -201,7 +201,7 @@ describe('full inline-off scan', () => {
         rules: Object.fromEntries(blockingRules.map((rule) => [`layout/${rule}`, 'error'])),
       },
     ] as Linter.Config[];
-    return scanErrors(await inlineBlindESLint({ cwd: dir, overrideConfigFile: true, overrideConfig }).lintFiles(['.']), suppressions, dir);
+    return scanErrors(await scanLayoutTree(inlineBlindESLint({ cwd: dir, overrideConfigFile: true, overrideConfig }), dir), suppressions, dir);
   };
   const flex = 'export const X = () => <p className="flex truncate">Text</p>;\n';
   const allows = (file: string, count: number): Suppressions => ({ [file]: { 'layout/no-truncate-on-flex': { count } } });
@@ -234,6 +234,30 @@ describe('full inline-off scan', () => {
   it('counts a hidden hit in a file whose name has a line break', async () => {
     const dir = tree({ 'src/New\nFile.tsx': `${flex.trim()} // eslint-disable-line layout/no-truncate-on-flex\n` });
     expect(await scan(dir)).toEqual([expect.stringMatching(/^src\/New\nFile\.tsx: 1 layout\/no-truncate-on-flex hit\(s\)/)]);
+  });
+
+  it('skips files whose config enables no layout/* rules while scanning those that do', async () => {
+    const dir = tree({
+      'src/A.tsx': flex,
+      'convex/B.ts': 'export const ok = 1;\n',
+      'tests/C.tsx': flex,
+    });
+    const overrideConfig = [
+      {
+        files: ['src/**/*.{ts,tsx}'],
+        languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
+        plugins: { layout },
+        rules: Object.fromEntries(blockingRules.map((rule) => [`layout/${rule}`, 'error'])),
+      },
+      {
+        files: ['convex/**/*.ts', 'tests/**/*.tsx'],
+        languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
+      },
+    ] as Linter.Config[];
+    const eslint = inlineBlindESLint({ cwd: dir, overrideConfigFile: true, overrideConfig });
+    const targets = (await layoutTargetFiles(eslint, dir)).map((file) => path.relative(dir, file).split(path.sep).join('/'));
+    expect(targets).toEqual(['src/A.tsx']);
+    expect(scanErrors(await scanLayoutTree(eslint, dir), {}, dir)).toHaveLength(1);
   });
 
   it('requires each count to match its entry exactly, in both directions', async () => {

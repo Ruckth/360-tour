@@ -7,16 +7,16 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  # Back-to-back deployments should not race on the tracking issue; only the newest release matters.
-  group: live-check
-  cancel-in-progress: true
 jobs:
   live:
     # Previews report here too, and so do unfinished deployments: both are skipped.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    # Job-level concurrency runs only after `if:` passes, so `inactive` or Preview events never cancel a live check.
+    concurrency:
+      group: live-check
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
