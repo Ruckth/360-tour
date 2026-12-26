@@ -16,7 +16,7 @@ import { fromResortClock } from '../shared/notifications/clock';
 import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs } from './model';
+import { jobRefusal, jobStay, scheduleStep, settingsRow, STUCK, subjectJobs } from './model';
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
 import { sampleEmail } from './private/sample';
@@ -92,6 +92,9 @@ export const forSubject = adminQuery({
 	},
 });
 
+type Job = Doc<'notificationJobs'>;
+const isStuck = (job: Job) => (job.state === 'due' || job.state === 'trying') && (job.restarts ?? 0) >= STUCK;
+
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
 	const stay = await jobStay(ctx, job);
 	// Cancelled, moved or over since: nobody has to be told this any more.
@@ -103,18 +106,25 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 	};
 }
 
-/** Guests no app reached, whom staff should contact, soonest first; and messages held by a pause. */
+/**
+ * Guests no app reached, whom staff should contact, soonest first; messages that are stuck on something broken,
+ * which the engine still tries; and messages held by a pause. `more`: there are others behind those of a list.
+ */
 export const problems = adminQuery({
 	args: seenOnArg,
 	handler: async (ctx) => {
-		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], held: [], paused: false };
-		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx);
-		const list = async (state: 'failed' | 'held') => {
-			const jobs = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now())).take(LISTED);
-			return (await Promise.all(jobs.filter((job) => state === 'held' || job.contactAt !== undefined).map((job) => safely('notification_job_failed', job._id, () => problemView(ctx, reach, job))))).filter((view) => view !== null);
+		const more = { failed: false, stuck: false, held: false };
+		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], stuck: [], held: [], more, paused: false };
+		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
+		const ended = (state: 'failed' | 'held') => jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now()));
+		const list = async (kind: keyof typeof more, found: Job[], shown: (job: Job) => boolean = () => true) => {
+			more[kind] = found.length > LISTED;
+			return (await Promise.all(found.slice(0, LISTED).filter(shown).map((job) => safely('notification_job_failed', job._id, () => problemView(ctx, reach, job))))).filter((view) => view !== null);
 		};
-		const [failed, held] = [await list('failed'), await list('held')];
-		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), held, paused: row?.paused !== undefined };
+		const failed = await list('failed', await ended('failed').take(LISTED + 1), (job) => job.contactAt !== undefined);
+		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), isStuck);
+		const held = await list('held', await ended('held').take(LISTED + 1));
+		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), stuck, held, more, paused: row?.paused !== undefined };
 	},
 });
 
@@ -125,7 +135,9 @@ export const contacted = adminMutation({
 	handler: async (ctx, { id }) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Messages unavailable.');
 		const job = await ctx.db.get(id), now = Date.now();
-		if (job?.state !== 'failed') refuse('not_found', 'This message is no longer in the list.');
+		if (!job || (job.state !== 'failed' && !isStuck(job))) refuse('not_found', 'This message is no longer in the list.');
+		// Stuck: the guest knows now, so the engine stops trying.
+		if (job.state !== 'failed') await endJob(ctx, job, { state: 'failed', tries: job.tries }, now);
 		await ctx.db.patch(id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });
 		return null;
 	},

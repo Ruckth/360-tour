@@ -24,6 +24,8 @@ type Read = Pick<QueryCtx, 'db'>;
 
 /** A try with no answer by then is not coming back: longer than the email outbox takes for its four attempts and its sweep. */
 export const TRY_LIMIT_MS = 2 * 60 * 60_000;
+/** Started again this often without one step that finished, a job is stuck: staff see it while the engine keeps trying. Ten minutes apart, so within the hour. */
+export const STUCK = 3;
 
 export const settingsRow = (ctx: Read) => ctx.db.query('notificationSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
 

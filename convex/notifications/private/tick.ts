@@ -158,7 +158,7 @@ export async function recoverJobs(ctx: MutationCtx, now = Date.now()): Promise<b
 		const rows = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state).lte('nextAt', state === 'held' ? now : now - LATE_MS)).take(BATCH);
 		for (const job of rows) {
 			if (state === 'held') { await endJob(ctx, job, { state: 'skipped', reason: 'too_late' }, now); continue; }
-			await ctx.db.patch(job._id, { nextAt: now });
+			await ctx.db.patch(job._id, { nextAt: now, restarts: (job.restarts ?? 0) + 1 });
 			await scheduleStep(ctx, job._id, now, now);
 		}
 		full ||= rows.length === BATCH;

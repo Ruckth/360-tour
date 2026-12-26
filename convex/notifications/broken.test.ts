@@ -37,3 +37,53 @@ it('one stay that can’t be read holds up nobody else; the log has its id and a
 	expect(mails().map((mail) => String(mail.to)).sort()).toEqual(['leaving@example.com', 'next@example.com', 'next@example.com']);
 	expect(new Set(logged.mock.calls.map(([line]) => String(line)))).toEqual(new Set([JSON.stringify({ event: 'notification_stay_failed', id: bad })]));
 });
+
+/** The scheduler's failed steps are what these tests are about. */
+const quietly = () => { vi.spyOn(console, 'error').mockImplementation(() => undefined); };
+type World = Awaited<ReturnType<typeof resort>>;
+const problems = async ({ admin }: World) => await admin.query(desk.problems, { seenOn });
+/** Ten minutes at a time, as the crons do it. */
+const pass = async ({ tick }: World, minutes: number) => { for (let left = minutes; left > 0; left -= 10) { vi.advanceTimersByTime(600_000); await tick(); } };
+
+it('a confirmation that can’t be written is on the staff’s list within the hour, and goes once the booking is right', async () => {
+	quietly();
+	const world = await resort({}), stay = await world.book();
+	breakIt(stay);
+	await world.confirm(stay);
+	expect(await problems(world)).toMatchObject({ failed: [], stuck: [], held: [] });
+	await pass(world, 60);
+	expect(await problems(world)).toMatchObject({ failed: [], stuck: [{ message: 'confirmed', bookingId: stay, state: 'due', guestName: 'Sample Guest', phone: '+66810000001', contactAt: null }] });
+	broken.clear();
+	await pass(world, 10);
+	expect([world.sent(), await world.states()]).toEqual([['0 13:10 Your stay at Villa Sample is confirmed'], ['confirmed sent email:sent']]);
+	expect((await problems(world)).stuck).toEqual([]);
+});
+
+it('a stuck message leaves the list when staff told the guest, and does not go afterwards', async () => {
+	quietly();
+	const world = await resort({}), stay = await world.book();
+	breakIt(stay);
+	await world.confirm(stay);
+	await pass(world, 60);
+	const [{ id }] = (await problems(world)).stuck;
+	await world.admin.mutation(desk.contacted, { id });
+	broken.clear();
+	await pass(world, 60);
+	expect([(await problems(world)).stuck, world.sent(), await world.states()]).toEqual([[], [], ['confirmed failed']]);
+});
+
+it('one that was due and never went in time ends on the list, with when to contact them; one nobody has to call says why', async () => {
+	quietly();
+	const world = await resort({}), { book, until, states, jobs, admin } = world;
+	const stay = await book({ status: 'confirmed', checkIn: day(5), checkOut: day(7), nights: 2 });
+	await until(at(2, '08:00'));
+	breakIt(stay);
+	await until(at(7, '12:00'), [8, 9, 11, 14, 18]);
+	expect(await states()).toEqual(['trip sent email:sent', 'before failed too_late', 'arrive skipped too_late', 'leave skipped too_late']);
+	const before = (await jobs()).find(({ message }) => message === 'before')!;
+	expect(before.contactAt).toBe(at(5, '14:00'));
+	const view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(7) }))!;
+	expect(view.messages.map(({ message, reason }) => [message, reason])).toEqual([['trip', null], ['before', 'too_late'], ['arrive', 'too_late'], ['leave', 'too_late']]);
+	vi.setSystemTime(at(5, '20:00'));
+	expect((await problems(world)).failed).toMatchObject([{ message: 'before', bookingId: stay, reason: 'too_late', contactAt: at(5, '14:00') }]);
+});

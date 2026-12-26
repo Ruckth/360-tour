@@ -13,7 +13,7 @@ import { counts, jobRefusal, jobStay, languageOf, scheduleStep, settingsRow, TRY
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { stayContent, type Content } from './content';
-import type { Person } from './people';
+import { stayPerson, type Person } from './people';
 import { stayRows, staySubject, type StaySubject } from './subjects';
 
 /**
@@ -40,8 +40,9 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
 		if (end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
 		else if (end.state !== 'unsure') await withdrawTripLink(ctx, job.tripGrantId);
 	}
-	const listed = end.state === 'failed' ? Math.max(job.last ?? now + LISTED_MS, end.contactAt ?? now) : now;
-	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, ...end, nextAt: listed, tripLink: undefined, ...(end.state === 'sent' || end.state === 'unsure' ? {} : { tripGrantId: undefined }) });
+	// On the list while it is of use, and for a day at least, so that someone sees it.
+	const listed = end.state === 'failed' ? Math.max(job.last ?? now + LISTED_MS, (end.contactAt ?? now) + DAY_MS) : now;
+	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, restarts: undefined, ...end, nextAt: listed, tripLink: undefined, ...(end.state === 'sent' || end.state === 'unsure' ? {} : { tripGrantId: undefined }) });
 }
 
 /**
@@ -53,7 +54,17 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	if (job.tries.some((item) => item.state === 'sending')) return await ctx.db.patch(job._id, { tries: job.tries, nextAt: now + TRY_LIMIT_MS });
 	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
-	await endJob(ctx, job, came === 'failed' ? { state: 'skipped', reason, tries: job.tries } : { state: came, tries: job.tries }, now);
+	if (came !== 'failed') return await endJob(ctx, job, { state: came, tries: job.tries }, now);
+	// It was due, and the guest never heard of it: someone has to tell them.
+	const contact = reason === 'too_late' && MESSAGE_KINDS[job.message].call ? await contactTime(ctx, job, now) : null;
+	await endJob(ctx, job, { ...(contact === null ? { state: 'skipped' } : { state: 'failed', contactAt: contact }), reason, tries: job.tries }, now);
+}
+/** When staff should contact the guest of a message that is over its time: the next daytime for both; null when nothing says how. */
+async function contactTime(ctx: QueryCtx, job: Job, now: number): Promise<number | null> {
+	const stay = await jobStay(ctx, job), person = stay && stayPerson(stay);
+	if (!person?.phone && !person?.email) return null;
+	const { quiet } = await readConfig(ctx, await settingsRow(ctx));
+	return fromResortClock(contactAt(resortClock(now), quiet, zoneAhead(person.zone)));
 }
 const isEvent = (message: Job['message']): message is StayEvent => message === 'confirmed' || message === 'changed' || message === 'cancelled';
 
@@ -110,7 +121,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	const zone = zoneAhead(person.zone), last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now);
 	const tries: Tries = [...job.tries], plan = setting.plan ?? config.usual[job.audience];
 	let link: Pick<Job, 'tripGrantId' | 'tripLink'> = { tripGrantId: job.tripGrantId, tripLink: job.tripLink }, content: Content | null = null;
-	const wait = async (nextAt: number) => await ctx.db.patch(jobId, { ...link, locale, tries, state: tries.some(counts) ? 'trying' : 'due', nextAt });
+	const wait = async (nextAt: number) => await ctx.db.patch(jobId, { ...link, locale, tries, state: tries.some(counts) ? 'trying' : 'due', nextAt, restarts: undefined });
 	const skip = (app: App, code: string) => tries.push({ app, at: now, state: 'skipped', code });
 
 	// Each turn starts one app, leaves one out, or stops: at most two turns for each of the few apps.
@@ -133,7 +144,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 			// It may have reached them already: then this pause leaves nothing to decide.
 			if (tries.some((item) => item.state === 'sending')) return await wait(now + TRY_LIMIT_MS);
 			if (told) break;
-			return await ctx.db.patch(jobId, { ...link, tries, state: 'held', reason: 'paused', nextAt: job.last ?? now + LISTED_MS });
+			return await ctx.db.patch(jobId, { ...link, tries, state: 'held', reason: 'paused', nextAt: job.last ?? now + LISTED_MS, restarts: undefined });
 		}
 		if (kind.night === 'move' && !tries.some((item) => counts(item) && item.state !== 'skipped')) {
 			const good = await goodTime(ctx, job, subject, config, now);
