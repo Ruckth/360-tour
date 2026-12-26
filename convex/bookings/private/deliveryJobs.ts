@@ -31,7 +31,7 @@ import { readEnv } from '../../lib/env';
 type Delivery = Doc<'guestEmailDeliveries'>;
 export type GuestEmailKind = Delivery['kind'];
 export type GuestEmailAttempt = { deliveryId: Id<'guestEmailDeliveries'>; attempt: number };
-export type PreparedGuestEmail = { envelope: NonNullable<Delivery['envelope']>; idempotencyKey: string; attempt: number };
+export type PreparedGuestEmail = { kind: GuestEmailKind; envelope: NonNullable<Delivery['envelope']>; idempotencyKey: string; attempt: number };
 
 const MAX_ATTEMPTS = 4;
 /** Waits before automatic attempts 2, 3 and 4: one, two, then four minutes. */
@@ -182,7 +182,7 @@ async function buildEnvelope(ctx: MutationCtx, row: Delivery, now: number) {
 async function end(ctx: MutationCtx, row: Delivery, now: number,
 	outcome: { state: 'sent'; providerId: string; issue?: string } | { state: 'failed'; issue: string; keepGrant?: boolean }) {
 	const unsure = outcome.state === 'failed' && (row.uncertain === true || outcome.keepGrant === true);
-	if (row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue }, now);
+	if (row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue?.startsWith('provider') ? 'refused' : outcome.issue }, now);
 	// Nothing went out: the engine holds the message, and staff find it there.
 	if (outcome.state === 'failed' && outcome.issue === 'paused' && !unsure) {
 		await ctx.db.delete(row._id);
@@ -223,7 +223,7 @@ export async function prepareGuestEmail(ctx: MutationCtx, args: GuestEmailAttemp
 	const attempt = row.attempts + 1;
 	await ctx.db.patch(row._id, { state: 'sending', attempts: attempt, firstSendAt: row.firstSendAt ?? now, nextAt: now + LEASE_MS, issue: undefined });
 	await ctx.scheduler.runAfter(LEASE_MS, internal.bookings.guestEmailDelivery.recover, { deliveryId: row._id, attempt });
-	return { envelope, idempotencyKey: row.sendKey, attempt };
+	return { envelope, idempotencyKey: row.sendKey, attempt, kind: row.kind };
 }
 
 /** The provider's answer: accepted retires the stay's older My trip links; anything else retries. */

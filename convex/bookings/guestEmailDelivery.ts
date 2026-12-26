@@ -57,7 +57,8 @@ export const send = internalAction({
 		try {
 			const { data, error } = await new Resend(readEnv('RESEND_API_KEY')).emails.send(prepared.envelope, { idempotencyKey: prepared.idempotencyKey });
 			providerId = data?.id;
-			if (!providerId) issue = providerIssue(error?.name);
+			// The SDK reports a broken connection as an error of its own, without a status: that email may have gone out.
+			if (!providerId) issue = prepared.kind === 'notification' && error?.statusCode === null ? 'no_response' : providerIssue(error?.name);
 		} catch {
 			issue = 'no_response';
 		}
