@@ -4,41 +4,63 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testProjects } from "../../scripts/vitest-projects.mjs";
 
-// Empirical per-byte cost multipliers across Vitest projects (guards run serially on 1 worker).
-const PROJECT_WEIGHT = {
-  guards: 4,
-  dom: 1.6,
-  convex: 1.2,
-  unit: 0.5,
+// Seconds each slow file took on a CI runner (2026-12-26). About 3% of the files hold most of the time and
+// their size doesn't show it, so guessing from size left one shard twice as long as another. When shards drift
+// apart, read the "(n tests) …ms" lines in the unit logs and update this list; a missing file only costs balance.
+/** @type {Record<string, number>} */
+const SLOW_SECONDS = {
+  "convex/customers.transactions.test.ts": 117,
+  "tests/unit/customer-leaks.test.ts": 105,
+  "convex/commerce/stockValuationLimits.test.ts": 84,
+  "convex/visits/erasureThird.test.ts": 42,
+  "convex/visits/erasureShops.test.ts": 37,
+  "convex/pos/stockModeInvariants.test.ts": 36,
+  "convex/commerce/stockValuationOracle.test.ts": 28,
+  "convex/pos/papersRandom.test.ts": 28,
+  "tests/unit/customer-permissions.test.ts": 27,
+  "tests/unit/stock-read-budget.test.ts": 25,
+  "convex/visits/erasureCases.test.ts": 23,
+  "convex/customers.toPayShops.test.ts": 22,
+  "tests/unit/architecture-guards.test.ts": 21,
+  "tests/unit/stock-scan-matrix.test.ts": 21,
+  "convex/commerce/stockValuation.test.ts": 20,
+  "tests/unit/appointment-status-writes.test.ts": 18,
+  "tests/unit/stock-count-ui.test.ts": 16,
+  "tests/unit/start-guest-routes.test.ts": 14,
+  "tests/unit/stock-page-reads.test.ts": 14,
+  "tests/unit/marketing-dashboard-view.test.ts": 13,
+  "convex/paymentAttempts.test.ts": 13,
+  "tests/unit/stock-activity-paging.test.ts": 13,
+  "convex/roster.test.ts": 13,
+  "convex/visits/safety.test.ts": 11,
 };
+// Every other file: its import and environment setup, plus a rate per kilobyte.
+const SECONDS_PER_FILE = 2.1;
+const SECONDS_PER_KB = 0.072;
 
 /**
- * Partition discovered Vitest files into balanced shards using weighted LPT bin-packing.
+ * Partition discovered Vitest files into balanced shards, longest first onto the least-loaded shard.
  * Serial guards go round-robin first, so no shard runs two of them back to back.
- * @param {Record<keyof typeof PROJECT_WEIGHT, string[]>} projects
+ * @param {Record<string, string[]>} projects
  * @param {(file: string) => number} sizeOf
  * @param {number} total
  */
 export function planUnitShards(projects, sizeOf, total) {
-  const shards = Array.from({ length: total }, () => ({ files: /** @type {string[]} */ ([]), weight: 0 }));
-  projects.guards.forEach((file, index) => {
+  const shards = Array.from({ length: total }, () => ({ files: /** @type {string[]} */ ([]), seconds: 0 }));
+  /** @param {string} file */
+  const secondsOf = (file) => SECONDS_PER_FILE + (SLOW_SECONDS[file] ?? (sizeOf(file) / 1000) * SECONDS_PER_KB);
+  const { guards, ...rest } = projects;
+  guards.forEach((file, index) => {
     shards[index % total].files.push(file);
-    shards[index % total].weight += Math.max(1, sizeOf(file)) * PROJECT_WEIGHT.guards;
+    shards[index % total].seconds += secondsOf(file);
   });
-  const entries = [];
-  for (const [project, files] of Object.entries(projects)) {
-    if (project === "guards") continue;
-    const multiplier = PROJECT_WEIGHT[/** @type {keyof typeof PROJECT_WEIGHT} */ (project)] ?? 1;
-    for (const file of files) {
-      entries.push({ file, weight: Math.max(1, sizeOf(file)) * multiplier });
-    }
-  }
-  entries.sort((a, b) => (b.weight - a.weight) || a.file.localeCompare(b.file));
+  const entries = Object.values(rest).flat().map((file) => ({ file, seconds: secondsOf(file) }));
+  entries.sort((a, b) => (b.seconds - a.seconds) || a.file.localeCompare(b.file));
 
-  for (const entry of entries) {
-    const target = shards.reduce((a, b) => (a.weight <= b.weight ? a : b));
-    target.files.push(entry.file);
-    target.weight += entry.weight;
+  for (const { file, seconds } of entries) {
+    const target = shards.reduce((a, b) => (a.seconds <= b.seconds ? a : b));
+    target.files.push(file);
+    target.seconds += seconds;
   }
   return shards.map((bucket) => bucket.files.sort());
 }

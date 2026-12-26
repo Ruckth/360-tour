@@ -2,10 +2,12 @@
 import { spawn } from 'node:child_process';
 
 const parallel = process.argv[2] === '--parallel';
+// Each entry is a package script, optionally followed by its arguments in the same quoted entry:
+// `"lint:layout-limit $BASE_SHA"` runs `bun run lint:layout-limit <sha>`; an empty argument is dropped.
 const scripts = process.argv.slice(parallel ? 3 : 2);
 async function run(script) {
   return await new Promise(resolve => {
-    const child = spawn('bun', ['run', script], { stdio: 'inherit' });
+    const child = spawn('bun', ['run', ...script.split(/\s+/).filter(Boolean)], { stdio: 'inherit' });
     child.once('error', error => { console.error(error); resolve(1); });
     child.once('exit', code => resolve(code ?? 1));
   });

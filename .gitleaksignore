@@ -1,3 +1,9 @@
 # Guest pay-link token for an AI-EVAL test booking, triaged on 2026-11-29.
 4b74b19c66c77f418f789a99cb65070b38ff73f2:docs/ai-demo/transcripts/room-booking.json:generic-api-key:72
 4b74b19c66c77f418f789a99cb65070b38ff73f2:docs/ai-demo/transcripts/room-booking.json:generic-api-key:85
+# Made-up keys (sk_test_1234567890…) and a page name in a deleted route-parity test, triaged on 2026-12-26.
+e9181c44864287cc2485731784f0f02891cd0854:scripts/bench/start-route-parity.manifest.mjs:generic-api-key:167
+e9181c44864287cc2485731784f0f02891cd0854:tests/unit/start-route-parity.test.ts:generic-api-key:458
+e9181c44864287cc2485731784f0f02891cd0854:tests/unit/start-route-parity.test.ts:generic-api-key:505
+e9181c44864287cc2485731784f0f02891cd0854:tests/unit/start-route-parity.test.ts:stripe-access-token:459
+e9181c44864287cc2485731784f0f02891cd0854:tests/unit/start-route-parity.test.ts:stripe-access-token:506

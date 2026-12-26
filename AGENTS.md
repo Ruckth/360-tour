@@ -14,16 +14,17 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 
 - Tier 1, every edit: `bun run check:fast` and `bun run vitest run <files>`.
 - Run `bun run audit:deps` after any dependency change.
-- Tier 2, before handoff: push to a draft PR and read its `verify` check. CI runs every lane (static, unit, booking UI, build and E2E) on each PR push, draft or ready, and a newer push cancels the older run. This repository is public, so those runners are free; this Mac is shared and usually full.
+- Tier 2, before handoff: push to a draft PR and read its `verify` check. CI runs every lane (static, lint, unit, booking UI, build and E2E) on each PR push, draft or ready, and a newer push cancels the older run. GitHub blocks merging into `main` until `verify` passes; `gh pr merge --auto --squash` merges once it does. This repository is public, so those runners are free; this Mac is shared and usually full.
 - Run `bun run verify`, `bun run test:e2e`, `bun run test:booking-ui` or `bun run test:e2e:smoke` locally only to reproduce a CI failure, narrowed to the failing test, or when the user asks. They queue for a machine-wide heavy slot.
 - Never run `npx convex dev`, `bun run dev:convex` or `bun run seed` against the cloud deployment; use `bun run dev`.
 - Never run a full unit suite, build or E2E outside `scripts/heavy.mjs`, or use more than two Vitest workers locally (`export VITEST_MAX_WORKERS=2`).
 - Never leave a dev server, Vite or Chromium running.
+- Vercel Previews are opt-in: put `[preview]` in the head commit message when a PR needs one. Production always builds.
 - Never hand-resolve `convex/_generated` or `bun.lock` conflicts: take either side, then run `bun run convex codegen` / `bun install --lockfile-only`. Only one agent at a time changes dependencies.
 
 ## Verification gates
 
-Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI `static` enforces both.
+Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI enforces them in `static` and `lint`.
 Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan full branch and tag history while excluding local tool checkpoints.
 
 - Raw HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`/`outerHTML`, `insertAdjacentHTML`, `document.write`) fail ESLint `architecture/raw-html-sink` unless the value is a static string. Mark a reviewed sink `nosemgrep: raw-html-sink -- <reason>` on its line or the line above.
