@@ -334,6 +334,8 @@ bun run test:e2e
 
 `bun run test:e2e` uses a fresh local Convex and real run-owned Clerk test users. Supply only the three dedicated test fields in ignored mode-600 `.env.e2e.local` or CI; see [ARCHITECTURE.md](ARCHITECTURE.md). Without configuration, offline checks (`bun run typecheck`, `bun run lint`, `bun run knip`, `bun run test:unit`) do not invent backend placeholders. Run `bun run verify` only with actual app configuration. See the [operations runbook](docs/architecture/phase3f-operations.md).
 
+After every Production release the `Live check` workflow (`.github/workflows/live-check.yml`, `scripts/live-check.mjs`) opens the home page in English and Thai, services, booking, one villa, sign-in and the staff sign-in gate in a browser. It fails on a page error, a missing file, a backend query that fails or no backend answer. It reads only: it blocks and reports any attempt to write. A broken page opens the issue "The live site has a broken page" with the steps to go back, and the next good check closes it. Nothing is rolled back automatically. Run it by hand with `bun run check:live` or from the Actions tab.
+
 After an authorized deployment, root owns live acceptance. Coordinate any external message, payment/refund, seed or reset separately; local integration disables those business providers. Review these flows against the explicitly selected environment:
 
 - Home page loads and hero media plays.

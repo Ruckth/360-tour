@@ -18,8 +18,8 @@ describe('default frontend entry', () => {
       expect(scripts[name], name).toBeUndefined();
     }
     expect(Object.values(scripts).some((command) => /\bnext (build|start|dev)\b/.test(command))).toBe(false);
-    // The full verification gate builds the shipping entry.
-    expect(scripts.verify).toBe('node scripts/heavy.mjs node scripts/run-checks.mjs check test:unit build');
+    // The full verification gate builds the shipping entry and checks its page sizes.
+    expect(scripts.verify).toBe('node scripts/heavy.mjs node scripts/run-checks.mjs check test:unit build bench:routes');
     expect(scripts['vercel-build']).toBe('node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests && node scripts/vercel-build.mjs');
   });
 
