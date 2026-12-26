@@ -1,6 +1,7 @@
 import type { StaffActor } from '../../auth/model';
 import { flags } from '../../lib/env';
 import { guideById, GUIDES } from '../../shared/guides';
+import { matchGuide } from '../../shared/guides/match';
 import type { Guide } from '../../shared/guides/types';
 import { MAX_CHOICE_CHARS, MAX_CHOICES, NO_GUIDE, type HowToShown } from '../../shared/staffAssistant';
 import { opensStaffPage, STAFF_PAGES } from '../../shared/staffPages';
@@ -134,21 +135,20 @@ export function opensPage({ capabilities: can, companyScope }: PageAccess, href:
 function howToTool(access: PageAccess, all: readonly Guide[]): { def: ToolDef; tool: Extract<AssistantTool, { type: 'howTo' }> } {
   const guides = all.filter(guide => opensPage(access, guide.page.href));
   const pages = new Map(Object.entries(MENU_PAGES).filter(([, href]) => opensPage(access, href)));
+  // No list of guides here: the AI names the job and the page, and the code finds the guide (matchGuide). A new guide
+  // costs a message nothing.
   const properties = {
-    guide: { type: 'string', enum: [...guides.map(guide => guide.id), NO_GUIDE], description: [
-      ...guides.map(guide => `${guide.id}: ${guide.use}`), `${NO_GUIDE}: no guide for it. Say so, help if you can, give page and topic.`,
-    ].join('\n') },
     answer: { type: 'string', description: 'One short sentence that answers, in their language.' },
+    ...(pages.size ? { page: { type: 'string', enum: [...pages.keys()], description: 'Where it is done.' } } : {}),
+    topic: { type: 'string', description: 'The job in 2 to 5 English words, verb first, no names: "count stock".' },
     step: { type: 'integer', description: 'Step to open, from 1.' },
     path: { type: 'string', enum: ['whatIf'], description: 'If it goes differently.' },
     share: { type: 'boolean', description: 'They want to send it.' },
-    ...(pages.size ? { page: { type: 'string', enum: [...pages.keys()], description: 'Where it is done.' } } : {}),
-    topic: { type: 'string', description: 'The job in 2 to 6 English words, no names.' },
   };
   return {
     def: { type: 'function', function: {
-      name: HOW_TO_TOOL, description: 'Shows how to do a job in the app; the app adds steps, menu path and link. Ends your turn.',
-      parameters: { type: 'object', properties, required: ['guide', 'answer'], additionalProperties: false },
+      name: HOW_TO_TOOL, description: 'Shows how to do a job in the app; the app adds its guide, steps, menu path and link. Ends your turn.',
+      parameters: { type: 'object', properties, required: ['answer', 'topic'], additionalProperties: false },
     } },
     tool: { type: 'howTo', guides, pages },
   };
@@ -158,15 +158,17 @@ function howToTool(access: PageAccess, all: readonly Guide[]): { def: ToolDef; t
 export function readHowTo({ guides, pages }: Extract<AssistantTool, { type: 'howTo' }>, args: Record<string, unknown>): { answer: string; howTo: HowToShown; topic?: string } | { refused: string } {
   const answer = typeof args.answer === 'string' ? args.answer.trim() : '';
   if (!answer) return { refused: 'Write the answer; nothing was shown.' };
-  if (args.guide === NO_GUIDE) {
-    const page = typeof args.page === 'string' ? pages.get(args.page) : undefined;
-    return { answer, howTo: { guide: NO_GUIDE, ...(page ? { page } : {}) }, ...(typeof args.topic === 'string' ? { topic: args.topic } : {}) };
-  }
-  const guide = guides.find(({ id }) => id === args.guide);
-  if (!guide) return { refused: `There is no such guide; nothing was shown. Use one from the list, or "${NO_GUIDE}".` };
+  const page = typeof args.page === 'string' ? pages.get(args.page) : undefined;
+  const topic = typeof args.topic === 'string' ? args.topic : '';
+  const found = matchGuide(guides, topic, page);
+  if (!found) return { answer, howTo: { guide: NO_GUIDE, ...(page ? { page } : {}) }, ...(topic ? { topic } : {}) };
+  const { guide, exact } = found;
   const whatIf = args.path === 'whatIf' && guide.whatIf, steps = whatIf ? whatIf.steps : guide.steps;
   const step = typeof args.step === 'number' && steps[args.step - 1] ? args.step : undefined;
-  return { answer, howTo: { guide: guide.id, ...(step ? { step } : {}), ...(whatIf ? { path: 'whatIf' as const } : {}), ...(args.share === true ? { share: true as const } : {}) } };
+  return {
+    answer, howTo: { guide: guide.id, ...(step ? { step } : {}), ...(whatIf ? { path: 'whatIf' as const } : {}), ...(args.share === true ? { share: true as const } : {}) },
+    ...(exact ? {} : { topic }),
+  };
 }
 
 /** What of a saved guide or page this person still sees now: nothing once it is gone, closed to them or switched off. */

@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, Target } from "./types";
 
 const VAL = "Commerce.stock.valuation";
@@ -14,13 +15,13 @@ const savedProof: Target = { role: "text", name: "Rose water toner · 100 ml", s
 
 export const stockSetCost: Guide = {
   id: "stock.set_cost",
-  title: { en: "Give an item its cost", th: "ใส่ต้นทุนสินค้า" },
-  use: "Finding items with no cost in Stock Valuation, entering the unit or pack price from an invoice, and saving it so stock value updates.",
+  title: GUIDE_LIST["stock.set_cost"].title,
+  topics: ["set item cost", "enter cost price", "missing cost", "stock value"],
   words: "valuation unit cost missing cost needs a cost price invoice ต้นทุน มูลค่าสต็อก ไม่มีต้นทุน ใส่ราคาทุน",
   who: { en: "The owner, or anyone with the Buyer or Stock lead role", th: "เจ้าของ หรือคนที่มีสิทธิ์ Buyer หรือ Stock lead" },
   scene: "stock-valuation",
   screens: ["computer", "phone"],
-  page: { href: "/admin/stock/valuation", there: needsCostTab },
+  page: { href: GUIDE_LIST["stock.set_cost"].page, there: needsCostTab },
   steps: [
     {
       id: "tab",

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { FrameLocator, Page } from "@playwright/test";
 import { GUIDES } from "convex/shared/guides";
 import type { Guide, GuideLanguage, GuidePath, GuideScreen } from "convex/shared/guides/types";
@@ -6,9 +7,14 @@ import en from "../../messages/commerce/en.json" with { type: "json" };
 import th from "../../messages/commerce/th.json" with { type: "json" };
 import type { Box, CheckLine, FromStage, ToStage } from "../../src/guides/engine/protocol";
 import { plain, wordsFrom } from "../../src/guides/words";
+import { guidesToPlay } from "./changed";
 
 export const SIZE: Record<GuideScreen, { width: number; height: number }> = { phone: { width: 390, height: 680 }, computer: { width: 1280, height: 760 } };
-export const guides: Guide[] = Object.values(GUIDES);
+export const allGuides: Guide[] = Object.values(GUIDES);
+/** With GUIDES_BASE (a pull request's base commit) only what the change can break (./changed); else every guide. */
+export const guides = process.env.GUIDES_BASE
+  ? guidesToPlay(execFileSync("git", ["diff", "--name-only", "--no-renames", `${process.env.GUIDES_BASE}...HEAD`], { encoding: "utf8" }).split("\n").filter(Boolean), allGuides)
+  : allGuides;
 export const pathsOf = (guide: Guide): GuidePath[] => ["way", "steps", ...(guide.whatIf ? ["whatIf" as const] : [])];
 const words = { en: wordsFrom("en", en as unknown as AbstractIntlMessages), th: wordsFrom("th", th as unknown as AbstractIntlMessages) };
 

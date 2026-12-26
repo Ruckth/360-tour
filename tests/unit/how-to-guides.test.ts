@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GUIDES, guideById } from "convex/shared/guides";
+import { checkGuides, type Texts } from "convex/shared/guides/check";
+import { guidesOn } from "convex/shared/guides/list";
 import type { Guide, GuideStep, Say } from "convex/shared/guides/types";
 import { ADMIN_STOCK_PAGES, adminRedirectPath, adminStockPath } from "@/components/admin/admin-routes";
 import pictures from "@/guides/pictures/index.json";
@@ -15,6 +17,28 @@ import { staticImports } from "../support/static-imports";
 const guides = Object.values<Guide>(GUIDES), words = { en: wordsFrom("en", en), th: wordsFrom("th", th) };
 const stepsIn = (guide: Guide): GuideStep[] => [...guide.steps, ...(guide.whatIf?.steps ?? [])];
 const said = (guide: Guide): Say[] => [guide.title, ...(guide.who ? [guide.who] : []), ...(guide.whatIf ? [guide.whatIf.ask] : []), ...stepsIn(guide).flatMap((step) => [step.do, ...(step.why ? [step.why] : [])])];
+
+const messagesFor = (scene: string) => {
+  const all = (language: "en" | "th") => (SCENES[scene]!.texts.length ? (language === "en" ? en : th) : {}) as unknown as Texts;
+  return SCENES[scene] ? { en: all("en"), th: all("th") } : undefined;
+};
+
+describe("the check the build runs", () => {
+  it("passes every guide as written", () => {
+    expect(checkGuides(GUIDES, messagesFor)).toEqual([]);
+  });
+
+  it("says what is wrong with a badly written one", () => {
+    const good = GUIDES["stock.count"], step = good.steps[0]!;
+    const bad: Guide = {
+      ...good, scene: "stock-count", page: { ...good.page, href: "/admin/nowhere" as Guide["page"]["href"] },
+      steps: Array.from({ length: 6 }, () => ({ ...step, do: { en: "Press {1} and {3}.", th: "กด" }, moves: [{ act: "tap" as const, on: { role: "button" as const, name: { msg: "Commerce.stock.gone" } } }] })),
+    };
+    const wrong = checkGuides({ ...GUIDES, "stock.count": bad }, messagesFor).join("\n");
+    for (const words of ["id or page differs", "is not a staff page", "6 steps", "step id twice", "different controls", "{3} points at no move", "no message Commerce.stock.gone"]) expect(wrong).toContain(words);
+    expect(checkGuides({ ...GUIDES, "stock.count": { ...good, scene: "gone" } }, messagesFor)).toEqual(["stock.count: there is no sample screen called gone"]);
+  });
+});
 
 describe("every guide", () => {
   it.each(Object.entries<Guide>(GUIDES))("%s is complete", (id, guide) => {
@@ -58,21 +82,19 @@ describe("every guide", () => {
   });
 
   it("shows nobody who exists: every address on a sample screen is made up", () => {
-    const text = readdirSync("src/guides/scenes").map((file) => readFileSync(`src/guides/scenes/${file}`, "utf8")).join("\n");
+    const text = ["src/guides/scenes", "src/guides/sample"].flatMap((folder) => readdirSync(folder).map((file) => readFileSync(`${folder}/${file}`, "utf8"))).join("\n");
     expect((text.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? []).filter((address) => !/@(\w+\.)?example\.com$/.test(address))).toEqual([]);
   });
 });
 
 describe("the Stock pages", () => {
-  const nav = readFileSync("src/components/stock/StockSectionNav.tsx", "utf8");
-  it.each(ADMIN_STOCK_PAGES)("$label opens a guide that is done on that page", ({ id }) => {
-    const guide = guideById(new RegExp(`^  ${id}: "([\\w.]+)",$`, "m").exec(nav)?.[1] ?? "");
-    expect(guide?.page.href).toBe(adminStockPath(id));
+  it.each(ADMIN_STOCK_PAGES)("$label has a guide", ({ id }) => {
+    expect(guidesOn(adminStockPath(id))).not.toEqual([]);
   });
 });
 
 describe("what a page carries before somebody presses How to", () => {
-  const ofGuides = (file: string) => /^(convex\/shared\/guides|src\/guides)\//.test(file) || (file.startsWith("src/components/admin/how-to/") && !/\/(HowTo\.tsx|frame-files\.ts)$/.test(file));
+  const ofGuides = (file: string) => (/^(convex\/shared\/guides|src\/guides)\//.test(file) && file !== "convex/shared/guides/list.ts") || (file.startsWith("src/components/admin/how-to/") && !/\/(HowTo\.tsx|frame-files\.ts)$/.test(file));
   it.each(["src/start-app/routes/admin.tsx", "src/start-app/routes/admin.stock.tsx", "src/components/stock/StockSectionNav.tsx", "src/components/admin/AdminShell.tsx"])("%s loads the button only", (entry) => {
     expect(staticImports(entry).files.filter(ofGuides)).toEqual([]);
   });

@@ -117,17 +117,23 @@ jobs:
 
   guides:
     if: github.event_name != 'push'
-    # Plays every how-to guide on the app's real screens over sample data: no backend, no credentials. A changed button
+    # Plays the how-to guides on the app's real screens over sample data: no backend, no credentials. A changed button
     # stops here instead of in front of staff. Nightly runs add Firefox and WebKit.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # On a pull request: the guides its files can break, and one of each part of the app (tests/guides/changed.ts).
+      # Empty on the nightly and manual runs, which play them all.
+      GUIDES_BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/chromium
       - if: github.event_name == 'schedule'
         run: bun run playwright install --with-deps firefox webkit
-      - name: Play every guide
+      - name: Play the guides
         env:
           GUIDES_BROWSERS: ${{ github.event_name == 'schedule' && 'all' || '' }}
         run: bun run test:guides

@@ -15,17 +15,19 @@ import { Overlay } from "../engine/overlay";
 import type { FromStage, Load, ToStage } from "../engine/protocol";
 import { setClock, stores } from "../engine/stage-window";
 import { SCENES } from "../scenes";
-import { access } from "../scenes/people";
+import { sampleStaff } from "../sample/resort";
 import type { Scene, SceneMaker } from "../scenes/scene";
 import { stepsOf, wordsFrom, type Words } from "../words";
 import { openPath, usePathname } from "./nav-shim";
 
 /** Where the way starts: a page every signed-in person knows. */
 const HOME = "/admin/today";
-const MESSAGES = {
-  en: () => import("../../../messages/commerce/en.json"),
-  th: () => import("../../../messages/commerce/th.json"),
-};
+/** Each screen's message files, by name and language; only the ones a scene names are fetched. */
+const MESSAGES = import.meta.glob<{ default: AbstractIntlMessages }>(["../../../messages/commerce/en.json", "../../../messages/commerce/th.json"]);
+async function messagesFor(files: readonly string[], language: string) {
+  const all = await Promise.all(files.map((file) => MESSAGES[`../../../messages/${file}/${language}.json`]!()));
+  return Object.assign({}, ...all.map((each) => each.default)) as AbstractIntlMessages;
+}
 
 type Loaded = { load: Load; makeScene: SceneMaker; messages: AbstractIntlMessages; words: Words };
 type Shown = { scene: Scene; key: number; Around: ((props: { children: ReactNode }) => ReactNode) | null };
@@ -62,7 +64,7 @@ function Stage() {
       <IntlProvider locale={load.words} timeZone="Asia/Bangkok" messages={messages} onError={(error) => { complaint ||= error.message; }}>
         <ConvexProvider client={scene.client}>
           <ConfirmProvider>
-            <StaffAccessProvider access={access(scene.role)}>
+            <StaffAccessProvider access={sampleStaff(scene.role)}>
               <AdminBranchProvider>
                 <UnsavedChangesBlocker />
                 {Around ? <Around><Page scene={scene} /></Around> : <Page scene={scene} />}
@@ -86,8 +88,8 @@ export function startStage() {
   async function load(next: Load) {
     const scene = SCENES[next.guide.scene];
     if (!scene) throw new Error(`No sample screen called ${next.guide.scene}`);
-    const [makeScene, { default: messages }] = await Promise.all([scene(), MESSAGES[next.words]()]);
-    loaded = { load: next, makeScene, messages: messages as AbstractIntlMessages, words: wordsFrom(next.words, messages as AbstractIntlMessages) };
+    const [makeScene, messages] = await Promise.all([scene.load(), messagesFor(scene.texts, next.words)]);
+    loaded = { load: next, makeScene, messages, words: wordsFrom(next.words, messages) };
   }
 
   /** A new copy of the screen: the sample data, the storage and the clock all start over. */

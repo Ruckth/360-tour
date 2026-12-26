@@ -92,7 +92,9 @@ function stepText({ do: say, moves, expect }: GuideStep) {
 
 /** What show_how_to showed, as its call and result. The newest guide brings its steps, for "and then?" and "I'm stuck". */
 function howToMessages(id: string, answer: string, { guide: guideId, page, ...at }: HowToShown, newest: boolean): ChatMessage[] {
-  const guide = newest ? guideById(guideId) : undefined, args = { guide: guideId, answer, ...at, ...(page ? { page: pageName(page) } : {}) };
+  // The call as the AI would make it: a guide by its page and first topic.
+  const said = guideById(guideId), guide = newest ? said : undefined, where = said?.page.href ?? page;
+  const args = { answer, ...at, ...(where ? { page: pageName(where) } : {}), ...(said ? { topic: said.topics[0] } : {}) };
   return [
     { role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: HOW_TO_TOOL, arguments: JSON.stringify(args) } }] },
     { role: 'tool', tool_call_id: id, content: JSON.stringify({

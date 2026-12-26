@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Guide } from "convex/shared/guides/types";
-import { ask, guides, openGuide, SIZE } from "./frame";
+import { allGuides, ask, guides, openGuide, SIZE } from "./frame";
 
 // One picture per step for cards, print and the wall: the real screen, just before the press, with the control framed.
 // `bun run guides:pictures` takes them again and keeps every file that still looks the same; CI only tells which ones do not.
@@ -20,7 +20,8 @@ test("step pictures", async ({ browser, baseURL }) => {
   const old = JSON.parse(readFileSync(INDEX, "utf8")) as Record<string, Taken>, now: Record<string, Taken> = {}, changed: string[] = [];
   const context = await browser.newContext({ deviceScaleFactor: 2, colorScheme: "light", baseURL }), desk = await context.newPage();
   await desk.goto("/");
-  const queue = [...guides];
+  // New pictures are written for every guide at once; a check looks at the ones played.
+  const taking = mode === "write" ? allGuides : guides, queue = [...taking];
   await Promise.all([1, 2].map(async () => {
     const page = await context.newPage();
     for (let guide = queue.shift(); guide; guide = queue.shift()) {
@@ -47,9 +48,9 @@ test("step pictures", async ({ browser, baseURL }) => {
   }
   const kept = new Set(Object.values(now).flatMap(({ shots }) => shots.map(({ file }) => file)));
   for (const file of readdirSync(DIR)) if (file.endsWith(".webp") && !kept.has(file)) rmSync(join(DIR, file));
-  writeFileSync(INDEX, `${JSON.stringify(Object.fromEntries(guides.map(({ id }) => [id, now[id]])), null, 1)}\n`);
+  writeFileSync(INDEX, `${JSON.stringify(Object.fromEntries(taking.map(({ id }) => [id, now[id]])), null, 1)}\n`);
   console.log(changed.length ? `New pictures: ${changed.join("; ")}` : "No picture changed");
-  expect(Object.keys(now)).toHaveLength(guides.length);
+  expect(Object.keys(now)).toHaveLength(taking.length);
 });
 
 async function take(page: Page, desk: Page, guide: Guide) {

@@ -46,8 +46,12 @@ describe("the eval fixture", () => {
     const tool = howToFor(owner)!.tool, cases = fixture.cases.filter((item) => item.expect.calls?.includes("show_how_to"));
     expect(cases).toHaveLength(9);
     for (const { id, expect: { args } } of cases) {
-      const wanted = args!.show_how_to, shown = readHowTo(tool, { answer: "x", ...wanted });
-      expect(shown, id).toMatchObject({ howTo: { ...wanted, ...(wanted.page ? { page: tool.pages.get(String(wanted.page)) } : {}) } });
+      const { page, path, step, share } = args!.show_how_to!, href = tool.pages.get(String(page))!;
+      expect(href, id).toBeDefined();
+      // A guide on that page, named by one of its topics, has the step, the what if and the Share the case asks for.
+      const guide = tool.guides.find((each) => each.page.href === href);
+      if (guide) expect(readHowTo(tool, { answer: "x", page, topic: guide.topics[0], path, step, share }), id).toMatchObject({ howTo: { guide: guide.id, ...(path ? { path } : {}), ...(step ? { step } : {}), ...(share ? { share } : {}) } });
+      else expect([path, step, share], id).toEqual([undefined, undefined, undefined]);
     }
   });
 

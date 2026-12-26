@@ -20,7 +20,7 @@ const TEXT = {
   asked: { en: "Asked for, no guide yet", th: "มีคนถามหา แต่ยังไม่มีคู่มือ" }, askedLine: { en: "From questions to Ask AI. Only you see this, without names.", th: "จากคำถามใน Ask AI เห็นได้เฉพาะคุณ และไม่มีชื่อผู้ถาม" },
 };
 const found = (guide: Guide, query: string) => {
-  const text = [guide.title.en, guide.title.th, guide.use, guide.words, guide.page.href, ...guide.steps.flatMap((step) => [step.do.en, step.do.th])].join(" ").toLowerCase();
+  const text = [guide.title.en, guide.title.th, ...guide.topics, guide.words, guide.page.href, ...guide.steps.flatMap((step) => [step.do.en, step.do.th])].join(" ").toLowerCase();
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 };
 

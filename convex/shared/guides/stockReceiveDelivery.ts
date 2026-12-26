@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, GuideStep, Target } from "./types";
 
 const RECEIVE = "Commerce.stock.purchasing.receive";
@@ -19,13 +20,13 @@ const open: GuideStep = {
 
 export const stockReceiveDelivery: Guide = {
   id: "stock.receive_delivery",
-  title: { en: "Receive a delivery", th: "รับของเข้าสต็อก" },
-  use: "A supplier's delivery has arrived: finding its open purchase order, checking the quantities and putting the goods into stock, also when goods are missing or broken.",
+  title: GUIDE_LIST["stock.receive_delivery"].title,
+  topics: ["receive a delivery", "receive goods", "supplier delivery", "receive purchase order"],
   words: "goods in supplier purchase order PO invoice damaged short รับของ ของมาส่ง ใบสั่งซื้อ ของขาด ของแตก",
   who: { en: "People with the Receiver role in Stock", th: "คนที่มีสิทธิ์ Receiver ในสต็อก" },
   scene: "stock-receive-delivery",
   screens: ["phone", "computer"],
-  page: { href: "/admin/stock/purchasing", there: row },
+  page: { href: GUIDE_LIST["stock.receive_delivery"].page, there: row },
   steps: [
     open,
     {

@@ -13,7 +13,7 @@ import { ConfirmProvider } from "../../../src/components/admin/ConfirmDialog";
 import { StaffAccessProvider } from "../../../src/components/admin/staff-access";
 import { answer, createFakeConvex, write } from "../../../src/guides/engine/fake-convex";
 import { SCENES } from "../../../src/guides/scenes";
-import { access } from "../../../src/guides/scenes/people";
+import { sampleStaff as access } from "../../../src/guides/sample/resort";
 import { openPath, usePathname } from "../../../src/guides/stage/nav-shim";
 import "./host.css";
 
@@ -33,7 +33,7 @@ const own = createFakeConvex(
   [write(api.settings.howTo.used)((args) => { window.used.push(args); return null; })],
 );
 const guide = Object.values(GUIDES).find(({ page }) => page.href === location.pathname);
-const scene = guide && (await SCENES[guide.scene]!())();
+const scene = guide && (await SCENES[guide.scene]!.load())();
 
 function Page() {
   const path = usePathname(), id = /^\/admin\/how-to\/(.+)$/.exec(path)?.[1];

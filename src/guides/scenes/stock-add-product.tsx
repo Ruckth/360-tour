@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import { StockProductsView } from "@/components/stock/StockProductsView";
 import { answer, createFakeConvex, write } from "../engine/fake-convex";
+import { sampleItem, type SampleItem } from "../sample/resort";
 import type { SceneMaker } from "./scene";
 import { stockAccess, stockPage } from "./stock";
 
@@ -24,12 +25,17 @@ export const addProduct: SceneMaker = () => {
       hasMoreVariants: false,
     };
   };
+  /** One of the shop's items as a size of its product, priced in baht. */
+  const sized = (item: SampleItem, as?: string): [string, string, number] => {
+    const { label, sku, price } = sampleItem(item);
+    return [as ?? label, sku, price / 100];
+  };
   let products = [
-    product("oil", "Lemongrass massage oil", "Body care", ["100 ml", "OIL-LG-100", 390], ["250 ml", "OIL-LG-250", 790]),
-    product("aloe", "Aloe gel 200 ml", "Body care", ["Standard", "ALOE-200", 320]),
-    product("toner", "Rose water toner 100 ml", "Body care", ["Standard", "TONER-R100", 450]),
-    product("candle", "Sandalwood candle", "Home", ["Standard", "CANDLE-SW", 590]),
-    product("robe", "Spa robe", "Clothing", ["White / M", "ROBE-WM", 1_890], ["White / L", "ROBE-WL", 1_890]),
+    product("oil", "Lemongrass massage oil", "Body care", ["100 ml", "OIL-LG-100", 390], sized("oil")),
+    product("aloe", "Aloe gel 200 ml", "Body care", sized("aloe", "Standard")),
+    product("toner", "Rose water toner 100 ml", "Body care", sized("toner", "Standard")),
+    product("candle", "Sandalwood candle", "Home", sized("candle", "Standard")),
+    product("robe", "Spa robe", "Clothing", sized("robe"), ["White / L", "ROBE-WL", sampleItem("robe").price / 100]),
   ];
 
   const client = createFakeConvex([

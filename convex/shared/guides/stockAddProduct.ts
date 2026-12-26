@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, Target } from "./types";
 
 const NAME = "Coconut body scrub 200 g";
@@ -6,13 +7,13 @@ const newProduct: Target = { role: "button", name: "New product" };
 
 export const stockAddProduct: Guide = {
   id: "stock.add_product",
-  title: { en: "Add a product", th: "เพิ่มสินค้าใหม่" },
-  use: "Putting a new item in the shop's product list with its name, SKU and selling price.",
+  title: GUIDE_LIST["stock.add_product"].title,
+  topics: ["add a product", "new product", "create product", "add item to sell"],
   words: "create new item SKU price catalogue เพิ่มสินค้า สินค้าใหม่ ตั้งราคา รหัสสินค้า",
   who: { en: "An owner or manager who has the Stock lead role", th: "เจ้าของหรือผู้จัดการที่มีสิทธิ์ Stock lead" },
   scene: "stock-add-product",
   screens: ["computer", "phone"],
-  page: { href: "/admin/stock/products", there: newProduct },
+  page: { href: GUIDE_LIST["stock.add_product"].page, there: newProduct },
   steps: [
     {
       id: "new",

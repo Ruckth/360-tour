@@ -1,9 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/postcss";
 import react from "@vitejs/plugin-react";
-import { build, type InlineConfig, type Plugin } from "vite";
+import { build, runnerImport, type InlineConfig, type Plugin } from "vite";
+import type { Guide } from "../convex/shared/guides/types";
+import type { Messages, Texts } from "../convex/shared/guides/check";
+import type { SCENES } from "../src/guides/scenes/index";
 
 /**
  * The how-to guides' locked frame (src/guides/stage) is a small build of its own: the app's real screens over sample
@@ -74,20 +77,20 @@ async function filesUsed(root: string, plugins: Plugin[]) {
   return [...files].sort();
 }
 
-type Texts = { [key: string]: string | Texts };
 const at = (texts: Texts, path: string) => path.split(".").reduce<string | Texts | undefined>((part, key) => (typeof part === "object" ? part[key] : undefined), texts);
 /**
- * The parts of the app's texts these files can ask for: every section they name ("Commerce.stock.count"), and every key
+ * The parts of a message file these files can ask for: every section they name ("Commerce.stock.count"), and every key
  * or beginning of one written in them ("pay.cash", `stock.goLive.${key}`), as some files borrow another's translator.
  * Rather a part too many than one too few: a missing text shows its key to the reader, and fails the guide checks.
  */
 export function textsUsed(messages: Texts, sources: string[]): Texts {
   const paths = new Set<string>();
-  for (const source of sources) {
-    for (const [, path] of source.matchAll(/["'`](Commerce(?:\.\w+)+)/g)) if (path !== "Commerce.stock") paths.add(path);
-    for (const [, whole, start] of source.matchAll(/["'`](\w+(?:\.\w+)+)["'`]|`(\w+(?:\.\w+)*)\.\$\{/g)) paths.add(`Commerce.${whole ?? start}`);
+  for (const root of Object.keys(messages)) for (const source of sources) {
+    // All of the file, or all of stock, is never taken for being named: see the last line.
+    for (const [, path] of source.matchAll(new RegExp(`["'\u0060](${root}(?:\\.\\w+)+)`, "g"))) if (path !== "Commerce.stock") paths.add(path!);
+    for (const [, whole, start] of source.matchAll(/["'`](\w+(?:\.\w+)+)["'`]|`(\w+(?:\.\w+)*)\.\$\{/g)) paths.add(`${root}.${whole ?? start}`);
     // A file that takes everything, or all of stock, may also name a section by one word.
-    for (const [, root] of source.matchAll(/["'`](Commerce(?:\.stock)?)["'`]/g)) for (const [, key] of source.matchAll(/["'`](\w+)["'`]/g)) if (key !== "stock") paths.add(`${root}.${key}`);
+    for (const [, path] of source.matchAll(new RegExp(`["'\u0060](${root}(?:\\.stock)?)["'\u0060]`, "g"))) for (const [, key] of source.matchAll(/["'`](\w+)["'`]/g)) if (key !== "stock") paths.add(`${path}.${key}`);
   }
   const kept: Texts = {};
   // Short paths first: a whole section already holds the parts of it that are named too.
@@ -100,6 +103,24 @@ export function textsUsed(messages: Texts, sources: string[]): Texts {
   return kept;
 }
 
+/** The guides and their sample screens, read as the app's code is, and refused when one is badly written. */
+async function readGuides() {
+  const load = async <T>(file: string) => (await runnerImport<T>(here(file), { configFile: false, envDir: false, logLevel: "warn" })).module;
+  const [{ GUIDES }, { checkGuides }, { SCENES: scenes }] = await Promise.all([
+    load<{ GUIDES: Record<string, Guide> }>("convex/shared/guides/index.ts"),
+    load<typeof import("../convex/shared/guides/check")>("convex/shared/guides/check.ts"),
+    load<{ SCENES: typeof SCENES }>("src/guides/scenes/index.ts"),
+  ]);
+  const texts = (file: string, language: string) => JSON.parse(readFileSync(here(`messages/${file}/${language}.json`), "utf8")) as Texts;
+  const messagesFor = (scene: string): Messages | undefined => scenes[scene] && {
+    en: Object.assign({}, ...scenes[scene].texts.map((file) => texts(file, "en"))), th: Object.assign({}, ...scenes[scene].texts.map((file) => texts(file, "th"))),
+  };
+  const wrong = checkGuides(GUIDES, messagesFor);
+  if (wrong.length) throw new Error(`Guides to fix:\n${wrong.join("\n")}`);
+  return Object.entries(GUIDES).map(([id, guide]) => ({ id, scene: guide.scene, texts: scenes[guide.scene]!.texts, area: guide.page.href.split(/[/?]/)[2]! }));
+}
+type Built = Awaited<ReturnType<typeof readGuides>>;
+
 /** Only what these files use: their styles instead of the whole app's, and their texts instead of every shop text. */
 function onlyUsed(files: string[]): Plugin {
   const sources = files.map((file) => readFileSync(file, "utf8"));
@@ -107,7 +128,7 @@ function onlyUsed(files: string[]): Plugin {
     name: "guide-stage-only-used",
     enforce: "pre",
     transform(code, id) {
-      if (id.endsWith("/messages/commerce/en.json") || id.endsWith("/messages/commerce/th.json")) return { code: JSON.stringify(textsUsed(JSON.parse(code) as Texts, sources)), map: null };
+      if (/\/messages\/\w+\/(en|th)\.json$/.test(id)) return { code: JSON.stringify(textsUsed(JSON.parse(code) as Texts, sources)), map: null };
       if (/\/(stage|host)\.css$/.test(id)) return { code: `${code}\n${files.map((file) => `@source ${JSON.stringify(file)};`).join("\n")}`, map: null };
       return undefined;
     },
@@ -115,11 +136,7 @@ function onlyUsed(files: string[]): Plugin {
 }
 
 /** Writes into the frame's page which files each guide, language and way needs, so the page asks for them at once. */
-function filesTogether(): Plugin {
-  const folder = here("convex/shared/guides/"), guides = readdirSync(folder).flatMap((file) => {
-    const text = readFileSync(folder + file, "utf8"), [, id] = /^  id: "(\w+\.\w+)"/m.exec(text) ?? [], [, scene] = /\bscene: "(.+?)"/.exec(text) ?? [];
-    return id && scene ? [[id, scene] as const] : [];
-  });
+function filesTogether(guides: Built): Plugin {
   return {
     name: "guide-stage-files-together",
     transformIndexHtml: { order: "post", handler(html, { bundle = {} }) {
@@ -132,12 +149,19 @@ function filesTogether(): Plugin {
       };
       const frame = all("/stage/stage.tsx"), files: string[] = [];
       const number = (names: Set<string>) => [...names].map((name) => { const file = name.replace("assets/", ""), at = files.indexOf(file); return at < 0 ? files.push(file) - 1 : at; });
-      const scenes = guides.map(([id, scene]) => [id, all(`/scenes/${scene}.tsx`, frame)] as const);
-      // Before anybody has picked a guide, it is worth having what most of them share.
-      const shared = new Set([...byName.keys()].filter((name) => scenes.filter(([, names]) => names.has(name)).length > scenes.length / 2));
+      const scenes = guides.map((guide) => ({ ...guide, code: all(`/scenes/${guide.scene}.tsx`, frame) }));
+      // Before anybody has picked a guide, it is worth having what most guides of each part of the app share.
+      const shared = new Set<string>();
+      for (const area of new Set(scenes.map((guide) => guide.area))) {
+        const own = scenes.filter((guide) => guide.area === area);
+        if (own.length > 1) for (const name of byName.keys()) if (own.filter(({ code }) => code.has(name)).length > own.length / 2) shared.add(name);
+      }
+      const texts = (files: readonly string[], language: string) => new Set(files.flatMap((file) => [...all(`/messages/${file}/${language}.json`)]));
+      const everyText = [...new Set(guides.flatMap((guide) => guide.texts))];
       const needs = Object.fromEntries([
-        ["frame", number(frame)], ["shared", number(shared)], ...["en", "th"].map((language) => [language, number(all(`/messages/commerce/${language}.json`))]), ["way", number(all("/stage/way.tsx", frame))],
-        ...scenes.map(([id, names]) => [id, number(names)]),
+        ["frame", number(frame)], ["shared", number(shared)], ["way", number(all("/stage/way.tsx", frame))],
+        ...["en", "th"].map((language) => [`shared/${language}`, number(texts(everyText, language))]),
+        ...scenes.flatMap(({ id, code, texts: files }) => [[id, number(code)], ...["en", "th"].map((language) => [`${id}/${language}`, number(texts(files, language))])]),
       ]);
       return html.replace(/\/\*FILES\*\/.*\/\*END\*\//, () => JSON.stringify({ files, needs }));
     } },
@@ -170,7 +194,9 @@ const standIns: Plugin = {
     return shim && importer !== shim ? shim : real;
   } },
 };
-export const buildGuideStage = (outDir = GUIDE_STAGE_DIR) => buildOutsideApp("src/guides/stage", GUIDE_STAGE, outDir, [standIns, filesTogether()]);
+export async function buildGuideStage(outDir = GUIDE_STAGE_DIR) {
+  await buildOutsideApp("src/guides/stage", GUIDE_STAGE, outDir, [standIns, filesTogether(await readGuides())]);
+}
 
 /** Under `vite dev` the frame is built when somebody first opens a guide, and again after a restart. */
 export function guideStageInDev(): Plugin {
