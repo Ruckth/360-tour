@@ -1,63 +1,80 @@
 /**
  * Ask AI chat eval: 70 owner phrasings in English and Thai through the real prompt, tools, model and loop
  * (convex/maintenance/staffAssistantEval.ts:evalCase). Every tool is stubbed from the fixture, so nothing is read or
- * written and no card is made, but it calls the model: run it only against a LOCAL Convex backend with AI_API_KEY
- * (and AI_STAFF_MODEL, to try another model) set there. Pass bar: 90% of cases.
+ * written and no card is made, but it calls the model: run it only against a LOCAL Convex backend. Pass bar: 90% of cases.
  *
- *   bun run eval:staff-assistant [case-filter]        # VERBOSE=1 prints every reply
+ *   bun run eval:staff-assistant [case-filter] [options]        # --help lists them; VERBOSE=1 prints every reply
+ *
+ * Each run writes output/ai-eval/<time>-staff-<model>.json, with the reason, tokens, cost and time of every case.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { deploymentRefusal, scoreCase, summary, type EvalFixture, type EvalResult } from "./lib/staff-assistant-eval-score.ts";
+import { readFileSync } from "node:fs";
+import {
+  brokenAnswers, Budget, convexRun, EVAL_OPTIONS, isInterrupted, parseEvalArgs, spendLine, spendOfCase, withEvalModel, writeResult, type AiCall, type CaseSpend,
+} from "./lib/ai-eval-run.ts";
+import { percentile } from "./lib/ai-booking-eval-core.ts";
+import { scoreCase, summary, type EvalFixture, type EvalResult } from "./lib/staff-assistant-eval-score.ts";
 
-// Local only: refuse before any call when `convex run` would reach a cloud deployment.
-const refusal = deploymentRefusal(process.env, [".env.local", ".env"].filter((file) => existsSync(file)).map((file) => readFileSync(file, "utf8")));
-if (refusal) {
-  console.error(refusal);
-  process.exit(1);
+const args = parseEvalArgs(process.argv.slice(2));
+if (args.help) {
+  console.log(`bun run eval:staff-assistant [case-filter] [options]\n\n${EVAL_OPTIONS}`);
+  process.exit(0);
 }
 
 const fixture = JSON.parse(readFileSync(new URL("../tests/fixtures/staff-assistant-eval.json", import.meta.url), "utf8")) as EvalFixture;
-
-function evalCase(args: unknown): EvalResult {
-  const out = execFileSync("bun", ["run", "convex", "run", "maintenance/staffAssistantEval:evalCase", JSON.stringify(args)], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
-  });
-  return JSON.parse(out) as EvalResult;
-}
-
-const filter = process.argv[2]?.toLowerCase();
+const filter = args.positionals[0]?.toLowerCase();
 const selected = fixture.cases.filter((item) => !filter || item.id.includes(filter));
-let passed = 0;
-let model = "";
 
-for (const item of selected) {
-  let failures: string[];
-  let result: EvalResult | null = null;
-  try {
-    result = evalCase({
-      say: item.say,
-      ...(item.history ? { history: item.history } : {}),
-      tasks: fixture.tasks,
-      reads: { ...fixture.reads, ...item.reads },
-      recent: fixture.recent,
+type CaseResult = EvalResult & { ms: number; aiCalls: AiCall[]; failed: string | null };
+
+withEvalModel("staff", args, () => {
+  const budget = new Budget(args.maxUsd);
+  const createdAt = new Date().toISOString();
+  const cases: ({ id: string; passed: boolean; why: string[]; ms: number | null } & CaseSpend)[] = [];
+  let model = args.model ?? "";
+  let path = "";
+
+  for (const item of selected) {
+    if (budget.stopped) break;
+    let failures: string[];
+    let result: CaseResult | null = null;
+    try {
+      result = convexRun<CaseResult>("maintenance/staffAssistantEval:evalCase", {
+        say: item.say,
+        ...(item.history ? { history: item.history } : {}),
+        tasks: fixture.tasks,
+        reads: { ...fixture.reads, ...item.reads },
+        recent: fixture.recent,
+      });
+      model = result.model;
+      budget.add(result.aiCalls);
+      failures = [...(result.failed ? [`the turn broke off: ${result.failed}`] : []), ...scoreCase(item.expect, result)];
+    } catch (error) {
+      if (isInterrupted(error)) { budget.stopped = "Ctrl-C"; break; }
+      budget.addUnknown();
+      failures = [`crashed: ${String(error).slice(0, 300)}`];
+    }
+    // An answer thrown away or never given says more than the checks it then fails.
+    const broken = brokenAnswers(result?.aiCalls ?? []);
+    const passed = failures.length === 0;
+    cases.push({ id: item.id, passed, why: [...failures, ...broken], ms: result?.ms ?? null, ...spendOfCase(result?.aiCalls ?? []) });
+    console.log(`${passed ? "PASS" : "FAIL"} ${item.id}`);
+    if (result && (!passed || process.env.VERBOSE)) {
+      console.log(`  calls: ${result.calls.map((call) => `${call.name}(${JSON.stringify(call.args)})`).join(", ") || "none"}`);
+      console.log(`  reply: ${result.reply ?? "(none)"}${result.choices.length ? `  [${result.choices.join(" | ")}]` : ""}`);
+    }
+    for (const failure of [...failures, ...broken]) console.log(`  ✗ ${failure}`);
+    path = writeResult(createdAt, `staff-${model}`, {
+      suite: "staff", createdAt, model, ...(filter ? { filter } : {}), maxUsd: args.maxUsd, spentUsd: budget.spent, stopped: budget.stopped, planned: selected.length, cases,
     });
-    model = result.model;
-    failures = scoreCase(item.expect, result);
-  } catch (error) {
-    failures = [`crashed: ${String(error).slice(0, 300)}`];
   }
-  if (failures.length === 0) passed++;
-  console.log(`${failures.length === 0 ? "PASS" : "FAIL"} ${item.id}`);
-  if (result && (failures.length > 0 || process.env.VERBOSE)) {
-    console.log(`  calls: ${result.calls.map((call) => `${call.name}(${JSON.stringify(call.args)})`).join(", ") || "none"}`);
-    console.log(`  reply: ${result.reply ?? "(none)"}${result.choices.length ? `  [${result.choices.join(" | ")}]` : ""}`);
-  }
-  for (const failure of failures) console.log(`  ✗ ${failure}`);
-}
 
-const { score, ok } = summary(passed, selected.length, fixture.passBar);
-console.log(`\n${passed}/${selected.length} passed (${Math.round(score * 100)}%) on ${model || "unknown model"}; bar ${Math.round(fixture.passBar * 100)}% → ${ok ? "PASS" : "FAIL"}`);
-if (!ok) process.exitCode = 1;
+  const passed = cases.filter((item) => item.passed).length;
+  const times = cases.flatMap((item) => (item.ms === null ? [] : [item.ms]));
+  const { score, ok } = summary(passed, selected.length, fixture.passBar);
+  console.log(`\n${passed}/${selected.length} passed (${Math.round(score * 100)}%) on ${model || "unknown model"}; bar ${Math.round(fixture.passBar * 100)}% → ${ok ? "PASS" : "FAIL"}`);
+  console.log(`Time per message: middle ${((percentile(times, 50) ?? 0) / 1000).toFixed(1)}s, slow 5% ${((percentile(times, 95) ?? 0) / 1000).toFixed(1)}s`);
+  console.log(`Cost: ${spendLine(spendOfCase(cases.flatMap((item) => item.aiCalls)))}`);
+  if (budget.stopped) console.log(`Stopped after ${cases.length} of ${selected.length} cases: ${budget.stopped}`);
+  if (path) console.log(`Result written to ${path}`);
+  if (!ok) process.exitCode = 1;
+});

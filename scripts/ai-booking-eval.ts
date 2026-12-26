@@ -5,21 +5,23 @@
  * that is not local.
  *
  *   Configure and seed an isolated local Convex backend before running this write-capable eval.
- *   bun run eval:ai-booking [runs=1] [scenario-filter]     # VERBOSE=1 prints transcripts, EVAL_LABEL names the result
+ *   bun run eval:ai-booking [runs=1] [scenario-filter] [options]     # --help lists them; VERBOSE=1 prints transcripts, EVAL_LABEL names the result
  *   bun run eval:ai-booking compare <before.json> <after.json>
  *
- * Each run writes output/ai-eval/<time>[-label].json; `compare` reads two of them.
+ * Each run writes output/ai-eval/<time>-guest-<model or label>.json, with the reason, tokens, cost and time of every guest
+ * message; `compare` reads two of them.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import {
   comingWeekday, compareReports, formatComparison, formatSummary, stayInMonth, summarize, toolFailure,
   type EvalReport, type EvalStay, type TurnRecord,
 } from "./lib/ai-booking-eval-core.ts";
-import { deploymentRefusal } from "./lib/staff-assistant-eval-score.ts";
+import {
+  brokenAnswers, Budget, convexRows, convexRun, EVAL_OPTIONS, isInterrupted, parseEvalArgs, spendLine, spendOfCase, withEvalModel, writeResult, type AiCall, type EvalArgs,
+} from "./lib/ai-eval-run.ts";
 
 type Trace = { name: string; args: Record<string, unknown>; result: string };
-type TurnResult = { response: string; model: string; toolTrace: Trace[]; ms: number; modelRequests: number };
+type TurnResult = { response: string; model: string; toolTrace: Trace[]; ms: number; modelRequests: number; aiCalls: AiCall[] };
 type Booking = {
   _id: string;
   guestName: string;
@@ -65,32 +67,6 @@ type Scenario = {
 };
 
 const BOOKING_TOOLS = ["prepare_booking", "confirm_booking", "prepare_service_booking", "confirm_service_booking", "cancel_booking"];
-
-function convex<T>(fn: string, args: unknown): T {
-  const out = execFileSync("bun", ["run", "convex", "run", fn, JSON.stringify(args)], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
-  });
-  return JSON.parse(out) as T;
-}
-
-function allBookings(): Booking[] {
-  const out = execFileSync("bun", ["run", "convex", "data", "bookings", "--limit", "500", "--format", "jsonLines"], {
-    encoding: "utf8",
-  });
-  return out
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as Booking);
-}
-
-function allServiceAppointments(): ServiceAppointment[] {
-  const out = execFileSync("bun", ["run", "convex", "data", "appointments", "--limit", "500", "--format", "jsonLines"], {
-    encoding: "utf8",
-  });
-  return out.split("\n").filter(Boolean).map((line) => JSON.parse(line) as ServiceAppointment);
-}
 
 function argsOf(turn: TurnResult, tool: string) {
   return turn.toolTrace.find((t) => t.name === tool)?.args ?? {};
@@ -515,7 +491,7 @@ const SCENARIOS: Scenario[] = [
   ...LANGUAGE_SCENARIOS,
 ];
 
-function runScenario(scenario: Scenario, run: number) {
+function runScenario(scenario: Scenario, run: number, budget: Budget) {
   scenario.before?.();
   const phone =
     scenario.channel === "whatsapp" ? `668${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}` : undefined;
@@ -525,19 +501,23 @@ function runScenario(scenario: Scenario, run: number) {
   const failures: string[] = [];
   const transcript: string[] = [];
   let sessionId: string | undefined;
+  /** Set when the run must stop inside this conversation: it then counts neither way. */
+  let unfinishedFrom: number | null = null;
 
   try {
-    sessionId = convex<string>("maintenance/chatEval:createSession", {
+    sessionId = convexRun<string>("maintenance/chatEval:createSession", {
       channel: scenario.channel,
       ...(phone ? { visitorPhone: phone } : {}),
       ...(scenario.visitorName ? { visitorName: scenario.visitorName } : {}),
     });
     for (const [index, turn] of scenario.turns.entries()) {
-      const result = convex<TurnResult>("maintenance/chatEval:messagingTurn", {
+      if (budget.stopped) { unfinishedFrom = index; break; }
+      const result = convexRun<TurnResult>("maintenance/chatEval:messagingTurn", {
         sessionId,
         userMessage: turn.say,
         siteUrl: "https://tour.helpgueststay.com",
       });
+      budget.add(result.aiCalls);
       const called = result.toolTrace.map((t) => t.name);
       transcript.push(
         `  guest: ${turn.say}`,
@@ -554,16 +534,21 @@ function runScenario(scenario: Scenario, run: number) {
       }
       const checkError = turn.check?.(result);
       if (checkError) failures.push(`${prefix}: ${checkError}`);
-      Object.assign(records[index], { passed: failures.length === before, ms: result.ms, rounds: result.modelRequests, tools: called.length });
+      // An answer thrown away or never given says more than the checks it then fails.
+      const broken = brokenAnswers(result.aiCalls);
+      Object.assign(records[index], {
+        passed: failures.length === before, why: [...failures.slice(before), ...broken], ms: result.ms, rounds: result.modelRequests, tools: called.length, ...spendOfCase(result.aiCalls),
+      });
     }
+    if (unfinishedFrom !== null) return { failures: ["not finished"], transcript, records: records.slice(0, unfinishedFrom), finished: false };
 
-    const bookings = allBookings().filter((b) => b.chatSessionId === sessionId);
+    const bookings = convexRows<Booking>("bookings").filter((b) => b.chatSessionId === sessionId);
     const after: string[] = [];
     if (phone && bookings.some((b) => b.guestPhone !== phone)) after.push("booking phone is not the WhatsApp number");
     const bookingError = scenario.after?.(bookings);
     if (bookingError) after.push(bookingError);
     if (scenario.afterServices) {
-      const services = allServiceAppointments().filter((row) => row.chatSessionId === sessionId);
+      const services = convexRows<ServiceAppointment>("appointments").filter((row) => row.chatSessionId === sessionId);
       if (phone && services.some((row) => row.guestPhone !== phone)) after.push("service phone is not the WhatsApp number");
       const serviceError = scenario.afterServices(services);
       if (serviceError) after.push(serviceError);
@@ -571,17 +556,24 @@ function runScenario(scenario: Scenario, run: number) {
     if (after.length) {
       failures.push(...after.map((error) => `after: ${error}`));
       // A wrong end state counts against the conversation's last turn.
-      records[records.length - 1].passed = false;
+      const last = records[records.length - 1];
+      Object.assign(last, { passed: false, why: [...(last.why ?? []), ...after] });
     }
   } catch (error) {
+    if (isInterrupted(error)) {
+      budget.stopped = "Ctrl-C";
+      return { failures: ["not finished"], transcript, records: records.filter((record) => record.ms !== null), finished: false };
+    }
+    budget.addUnknown();
     failures.push(`crashed: ${String(error).slice(0, 300)}`);
+    for (const record of records) if (record.ms === null) record.why = ["crashed"];
   } finally {
     if (sessionId) {
-      try { convex("maintenance/chatEval:releaseSession", { sessionId }); }
+      try { convexRun("maintenance/chatEval:releaseSession", { sessionId }); }
       catch (error) { failures.push(`cleanup failed: ${String(error).slice(0, 300)}`); }
     }
   }
-  return { failures, transcript, records };
+  return { failures, transcript, records, finished: true };
 }
 
 function compare(beforePath: string, afterPath: string) {
@@ -591,41 +583,46 @@ function compare(beforePath: string, afterPath: string) {
   if (rows.some((row) => row.flags.length)) process.exitCode = 1;
 }
 
-function evaluate(runs: number, filter?: string) {
-  // Local only: refuse before any call when `convex run` would reach a cloud deployment.
-  const refusal = deploymentRefusal(process.env, [".env.local", ".env"].filter((file) => existsSync(file)).map((file) => readFileSync(file, "utf8")));
-  if (refusal) throw new Error(refusal);
+function evaluate(args: EvalArgs) {
+  const runs = Number(args.positionals[0] ?? 1), filter = args.positionals[1];
   if (!Number.isInteger(runs) || runs < 1) throw new Error("runs must be a positive whole number");
   const selected = SCENARIOS.filter((s) => !filter || s.name.toLowerCase().includes(filter.toLowerCase()));
+  const label = process.env.EVAL_LABEL?.replace(/[^\w.-]+/g, "-");
+  const models = [args.model, args.hardModel].filter((model) => model !== undefined);
+  const createdAt = new Date().toISOString();
+  const budget = new Budget(args.maxUsd);
   const tally = new Map<string, number>();
   const turns: TurnRecord[] = [];
+  let path = "";
 
-  for (let run = 1; run <= runs; run++) {
+  for (let run = 1; run <= runs && !budget.stopped; run++) {
     console.log(`\n=== run ${run}/${runs} ===`);
     for (const scenario of selected) {
-      const outcome = runScenario(scenario, run);
+      if (budget.stopped) break;
+      const outcome = runScenario(scenario, run, budget);
       turns.push(...outcome.records);
       const ok = outcome.failures.length === 0;
       if (ok) tally.set(scenario.name, (tally.get(scenario.name) ?? 0) + 1);
-      console.log(`${ok ? "PASS" : "FAIL"} ${scenario.name}`);
+      console.log(`${ok ? "PASS" : outcome.finished ? "FAIL" : "STOPPED"} ${scenario.name}`);
       if (!ok || process.env.VERBOSE) {
         console.log(outcome.transcript.join("\n"));
         for (const failure of outcome.failures) console.log(`  ✗ ${failure}`);
       }
+      const report: EvalReport = {
+        createdAt, runs, ...(label ? { label } : {}), ...(filter ? { filter } : {}), ...(models.length ? { model: models.join(" + ") } : {}),
+        maxUsd: args.maxUsd, spentUsd: budget.spent, stopped: budget.stopped, turns,
+      };
+      path = writeResult(createdAt, ["guest", ...models, ...(label ? [label] : [])].join("-"), report);
     }
   }
 
   console.log("\n=== summary ===");
   for (const scenario of selected) console.log(`${tally.get(scenario.name) ?? 0}/${runs}  ${scenario.name}`);
   console.log(`\n${formatSummary(summarize(turns))}`);
-
-  const createdAt = new Date().toISOString();
-  const label = process.env.EVAL_LABEL?.replace(/[^\w.-]+/g, "-");
-  const report: EvalReport = { createdAt, runs, turns, ...(label ? { label } : {}), ...(filter ? { filter } : {}) };
-  const path = `output/ai-eval/${createdAt.replace(/[:.]/g, "-")}${label ? `-${label}` : ""}.json`;
-  mkdirSync("output/ai-eval", { recursive: true });
-  writeFileSync(path, JSON.stringify(report, null, 2));
-  console.log(`\nResult written to ${path}`);
+  console.log(`\n${turns.filter((turn) => turn.passed).length}/${turns.length} guest messages passed${models.length ? ` on ${models.join(" + ")}` : ""}`);
+  console.log(`Cost: ${spendLine(spendOfCase(turns.flatMap((turn) => turn.aiCalls ?? [])))}`);
+  if (budget.stopped) console.log(`Stopped early: ${budget.stopped}`);
+  if (path) console.log(`Result written to ${path}`);
 }
 
 const [command, first, second] = process.argv.slice(2);
@@ -633,5 +630,7 @@ if (command === "compare") {
   if (!first || !second) throw new Error("Usage: compare <before.json> <after.json>");
   compare(first, second);
 } else {
-  evaluate(Number(command ?? 1), first);
+  const args = parseEvalArgs(process.argv.slice(2));
+  if (args.help) console.log(`bun run eval:ai-booking [runs=1] [scenario-filter] [options]\n\n${EVAL_OPTIONS}`);
+  else withEvalModel("guest", args, () => evaluate(args));
 }
