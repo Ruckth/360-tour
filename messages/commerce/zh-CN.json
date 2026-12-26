@@ -1970,6 +1970,7 @@
           "allDone": "库存中的每个单位都有成本。",
           "loadMore": "加载更多成本",
           "enter": "录入成本",
+          "enterFor": "录入{item}的成本",
           "usedUpMissing": "已用完，仍计入平均值 · 入库 {quantity}，无成本",
           "usedUpEstimated": "已用完，仍计入平均值 · 入库 {quantity}，估算 {cost}",
           "returnedMissing": "已退给供应商，仍影响平均值 · 入库 {quantity}，无成本",

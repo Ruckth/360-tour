@@ -62,5 +62,7 @@ export const flags = {
   taxDocuments: () => process.env.TAX_DOCUMENTS_ENABLED === 'true',
   /** Erasing a customer for good (visits/erasure). Off = not offered and not started; one already begun can still be read and finished. */
   customerErase: () => process.env.CUSTOMER_ERASE_ENABLED === 'true',
+  /** The How to buttons and the guides' own pages; on unless set to off, 0 or false. Off hides all of them at once. */
+  howToGuides: () => !['off', '0', 'false'].includes(process.env.HOW_TO_GUIDES?.trim().toLowerCase() ?? ''),
   staffPay: () => process.env.STAFF_PAY_ENABLED === 'true',
 };

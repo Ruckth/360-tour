@@ -1970,6 +1970,7 @@
           "allDone": "在庫のすべてに原価があります。",
           "loadMore": "原価をさらに読み込む",
           "enter": "原価を入力",
+          "enterFor": "{item}の原価を入力",
           "usedUpMissing": "使用済み、平均には含まれたまま · {quantity}が原価なしで入庫",
           "usedUpEstimated": "使用済み、平均には含まれたまま · {quantity}が見積り{cost}で入庫",
           "returnedMissing": "仕入先に返品済み、平均には影響したまま · {quantity}が原価なしで入庫",

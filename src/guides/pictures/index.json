@@ -1,0 +1,261 @@
+{
+ "stock.write_off": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.write_off-find.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.418,
+    "step": "find"
+   },
+   {
+    "file": "stock.write_off-open.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.616,
+    "step": "open"
+   },
+   {
+    "file": "stock.write_off-units.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.205,
+    "step": "units"
+   },
+   {
+    "file": "stock.write_off-reason.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.323,
+    "step": "reason"
+   },
+   {
+    "file": "stock.write_off-save.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.944,
+    "step": "save"
+   }
+  ]
+ },
+ "stock.count": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.count-enter.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.654,
+    "step": "enter"
+   },
+   {
+    "file": "stock.count-zero.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.826,
+    "step": "zero"
+   },
+   {
+    "file": "stock.count-find.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.654,
+    "step": "find"
+   },
+   {
+    "file": "stock.count-review.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.781,
+    "step": "review"
+   },
+   {
+    "file": "stock.count-send.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.318,
+    "step": "send"
+   }
+  ]
+ },
+ "stock.trace_change": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.trace_change-openItem.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.377,
+    "step": "openItem"
+   },
+   {
+    "file": "stock.trace_change-pickItem.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "pickItem"
+   },
+   {
+    "file": "stock.trace_change-narrow.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "narrow"
+   },
+   {
+    "file": "stock.trace_change-inspect.webp",
+    "w": 1100,
+    "h": 734,
+    "at": 0.466,
+    "step": "inspect"
+   }
+  ]
+ },
+ "stock.set_cost": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.set_cost-tab.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "tab"
+   },
+   {
+    "file": "stock.set_cost-open.webp",
+    "w": 1100,
+    "h": 653,
+    "at": 0.693,
+    "step": "open"
+   },
+   {
+    "file": "stock.set_cost-price.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "price"
+   },
+   {
+    "file": "stock.set_cost-save.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.931,
+    "step": "save"
+   }
+  ]
+ },
+ "stock.add_product": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.add_product-new.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.285,
+    "step": "new"
+   },
+   {
+    "file": "stock.add_product-name.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.272,
+    "step": "name"
+   },
+   {
+    "file": "stock.add_product-price.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.418,
+    "step": "price"
+   },
+   {
+    "file": "stock.add_product-save.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.931,
+    "step": "save"
+   },
+   {
+    "file": "stock.add_product-find.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "find"
+   }
+  ]
+ },
+ "stock.receive_delivery": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.receive_delivery-open.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.452,
+    "step": "open"
+   },
+   {
+    "file": "stock.receive_delivery-count.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.486,
+    "step": "count"
+   },
+   {
+    "file": "stock.receive_delivery-paper.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.486,
+    "step": "paper"
+   },
+   {
+    "file": "stock.receive_delivery-receive.webp",
+    "w": 640,
+    "h": 1116,
+    "at": 0.944,
+    "step": "receive"
+   }
+  ]
+ },
+ "stock.send_transfer": {
+  "made": "2026-12-26",
+  "shots": [
+   {
+    "file": "stock.send_transfer-open.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.285,
+    "step": "open"
+   },
+   {
+    "file": "stock.send_transfer-pick.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "pick"
+   },
+   {
+    "file": "stock.send_transfer-quantity.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "quantity"
+   },
+   {
+    "file": "stock.send_transfer-send.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.931,
+    "step": "send"
+   },
+   {
+    "file": "stock.send_transfer-confirm.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "confirm"
+   }
+  ]
+ }
+}

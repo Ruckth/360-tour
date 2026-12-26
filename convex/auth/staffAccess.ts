@@ -44,6 +44,7 @@ export const myAccess = publicQuery({
     ...(customerPermissions?.length && role !== 'owner' ? { customerPages: true as const } : {}),
     ...(customerPermissions?.includes('setup') ? { customerSetup: true as const } : {}),
     ...(access.customerAccess ? { ownList: true as const } : {}),
+    ...(role && flags.howToGuides() ? { howTo: true as const } : {}),
     cashierRules: cashierRulesOf(rules, access), marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role,
   };
 } });

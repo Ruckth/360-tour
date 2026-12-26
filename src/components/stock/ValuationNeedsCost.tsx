@@ -152,7 +152,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                   </span>
                   <span className="text-xs">{rowState(row)}</span>
                 </div>
-                <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => open(row)}>{t("enter")}</Button>
+                <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-label={t("enterFor", { item: row.itemLabel })} onClick={() => open(row)}>{t("enter")}</Button>
               </li>
             ))}
           </ul>

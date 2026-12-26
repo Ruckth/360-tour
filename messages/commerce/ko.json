@@ -1970,6 +1970,7 @@
           "allDone": "재고의 모든 단위에 원가가 있습니다.",
           "loadMore": "원가 더 불러오기",
           "enter": "원가 입력",
+          "enterFor": "{item} 원가 입력",
           "usedUpMissing": "소진됨, 평균에는 아직 포함 · {quantity}이(가) 원가 없이 입고됨",
           "usedUpEstimated": "소진됨, 평균에는 아직 포함 · {quantity}이(가) 추정 {cost}에 입고됨",
           "returnedMissing": "공급업체에 반품됨, 평균에 아직 영향 · {quantity}이(가) 원가 없이 입고됨",

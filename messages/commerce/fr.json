@@ -1970,6 +1970,7 @@
           "allDone": "Chaque unité en stock a un coût.",
           "loadMore": "Charger plus de coûts",
           "enter": "Saisir le coût",
+          "enterFor": "Saisir le coût de {item}",
           "usedUpMissing": "Épuisées, toujours dans la moyenne · {quantity} sont entrées sans coût",
           "usedUpEstimated": "Épuisées, toujours dans la moyenne · {quantity} sont entrées, estimées à {cost}",
           "returnedMissing": "Retournées au fournisseur, influencent toujours la moyenne · {quantity} sont entrées sans coût",

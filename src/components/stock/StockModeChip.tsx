@@ -65,7 +65,7 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
   );
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
+    <div className="flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
       {access.canChangeMode ? (
         <button
           type="button"

@@ -1970,6 +1970,7 @@
           "allDone": "Todas las unidades en stock tienen costo.",
           "loadMore": "Cargar más costos",
           "enter": "Ingresar costo",
+          "enterFor": "Ingresar costo de {item}",
           "usedUpMissing": "Agotadas, siguen en el promedio · entraron {quantity} sin costo",
           "usedUpEstimated": "Agotadas, siguen en el promedio · entraron {quantity} estimadas en {cost}",
           "returnedMissing": "Devueltas al proveedor, siguen afectando al promedio · entraron {quantity} sin costo",

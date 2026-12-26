@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/postcss";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { startRouteJsManifest } from "./scripts/bench/start-route-js-manifest.mjs";
 import { startTourModulePreloads } from "./scripts/start-tour-module-preloads";
 import { prepareGuestDocumentAssets } from "./scripts/guest-document-assets";
+import { buildGuideStage, guideStageHeaders, guideStageInDev } from "./scripts/guide-stage";
 import { nitro } from "nitro/vite";
 import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from "./convex/shared/imageUrls";
 import { vercelImageConfig } from "./src/platform/image-config";
@@ -30,8 +31,9 @@ const sentryUploadPlugins: Plugin[] = process.env.SENTRY_AUTH_TOKEN
   })
   : [];
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
   prepareGuestDocumentAssets(here("./public/guest-ocr-v1"));
+  if (command === "build") await buildGuideStage();
   // Only the named public values can be substituted into the browser graph.
   const env = { ...loadEnv(mode, process.cwd(), ["VITE_", "NEXT_PUBLIC_"]), ...process.env };
   const vercel = process.env.VERCEL === "1" || process.env.NITRO_PRESET === "vercel";
@@ -70,6 +72,7 @@ export default defineConfig(({ mode }) => {
       startRouteJsManifest(),
       startTourModulePreloads(),
       react(),
+      guideStageInDev(),
       nitro({
         preset: vercel ? "vercel" : "node-server",
         // Private headers on the errors Nitro answers before Start (a malformed secret-link path).
@@ -88,6 +91,7 @@ export default defineConfig(({ mode }) => {
           },
         },
         routeRules: {
+          ...guideStageHeaders,
           "/display": { headers: { "referrer-policy": "no-referrer", "cache-control": "no-store", "x-robots-tag": "noindex" } },
           "/garden-image.jpg": { redirect: { to: "/garden-image.webp", status: 308 } },
           "/videos/hero-left.mp4": { redirect: { to: "/videos/hero-left-v2.mp4", status: 308 } },

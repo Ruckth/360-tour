@@ -76,3 +76,5 @@ MOBILE_UX_PLAN.md
 
 # Pinned on-device OCR assets staged by Vite.
 /public/guest-ocr-v1/
+# The how-to guides' locked frame, built with the app (scripts/guide-stage.ts).
+/public/guide-stage/

@@ -1,0 +1,88 @@
+import type { FrameLocator, Page } from "@playwright/test";
+import { GUIDES } from "convex/shared/guides";
+import type { Guide, GuideLanguage, GuidePath, GuideScreen } from "convex/shared/guides/types";
+import type { AbstractIntlMessages } from "use-intl/core";
+import en from "../../messages/commerce/en.json" with { type: "json" };
+import th from "../../messages/commerce/th.json" with { type: "json" };
+import type { Box, CheckLine, FromStage, ToStage } from "../../src/guides/engine/protocol";
+import { plain, wordsFrom } from "../../src/guides/words";
+
+export const SIZE: Record<GuideScreen, { width: number; height: number }> = { phone: { width: 390, height: 680 }, computer: { width: 1280, height: 760 } };
+export const guides: Guide[] = Object.values(GUIDES);
+export const pathsOf = (guide: Guide): GuidePath[] => ["way", "steps", ...(guide.whatIf ? ["whatIf" as const] : [])];
+const words = { en: wordsFrom("en", en as unknown as AbstractIntlMessages), th: wordsFrom("th", th as unknown as AbstractIntlMessages) };
+
+type Asked = { lines: CheckLine[]; box: (Box & { around: Box }) | null; ms: number };
+declare global { interface Window { askGuide: (message: ToStage | null, until: FromStage["type"]) => Promise<Asked> } }
+
+const missing: string[] = [];
+/** A text the build left out, or a key that is gone, would show its name to the reader. */
+export const watchTexts = (page: Page) => page.on("console", (message) => { if (/MISSING_MESSAGE|INVALID_KEY/.test(message.text())) missing.push(message.text()); });
+/** Texts the frame asked for and did not have, since the last look. */
+export const missingTexts = () => missing.splice(0);
+
+/** The locked frame, alone on a page, with one guide loaded. */
+export async function openGuide(page: Page, guide: Guide, screen: GuideScreen, language: GuideLanguage = "en", size = SIZE[screen]) {
+  watchTexts(page);
+  await page.setViewportSize(size);
+  await page.goto("/");
+  await page.evaluate(async ({ width, height }) => {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts allow-forms");
+    Object.assign(frame, { width: String(width), height: String(height), src: "/guide-stage/index.html" });
+    frame.style.cssText = "display:block;border:0";
+    window.askGuide = (message, until) => new Promise((resolve, reject) => {
+      const lines: CheckLine[] = [];
+      let box: Asked["box"] = null;
+      const end = (finish: () => void) => { removeEventListener("message", hear); finish(); };
+      const hear = ({ source, data }: MessageEvent<FromStage>) => {
+        if (source !== frame.contentWindow || !data?.guideStage) return;
+        if (data.type === "line") lines.push(data.line);
+        if (data.type === "aim") box = { ...data.box, around: data.around };
+        if (data.type === "broken") end(() => reject(new Error(data.problem)));
+        if (data.type === until) end(() => resolve({ lines, box, ms: "ms" in data ? data.ms : 0 }));
+      };
+      addEventListener("message", hear);
+      if (message) frame.contentWindow!.postMessage(message, "*");
+    });
+    const booted = window.askGuide(null, "boot");
+    document.body.append(frame);
+    await booted;
+  }, size);
+  await ask(page, { type: "load", run: 1, guide, words: language, dark: false, screen }, "ready");
+  return page.frameLocator("iframe");
+}
+export const ask = (page: Page, message: ToStage, until: FromStage["type"]) =>
+  page.evaluate(({ message, until }) => window.askGuide(message, until), { message, until });
+
+/** Does one step with a real mouse and keyboard, finding everything by its name as a screen reader would. */
+export async function doByHand(frame: FrameLocator, step: Guide["steps"][number], language: GuideLanguage = "en") {
+  const say = words[language];
+  const named = ({ role, name, starts }: { role: string; name: Parameters<typeof say>[0]; starts?: true }) => {
+    const text = say(name, starts);
+    return { role: role as "button", options: starts ? { name: new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) } : { name: text, exact: true }, text, starts };
+  };
+  const find = (target: Guide["steps"][number]["expect"]["on"]) => {
+    const part = target.within ? named(target.within) : null;
+    const root = part ? frame.getByRole(part.role, part.options) : frame.locator("body");
+    const { role, options, text, starts } = named(target);
+    return target.role === "text" ? root.getByText(starts ? new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) : text, { exact: true }).locator("visible=true").first() : root.getByRole(role, options);
+  };
+  for (const move of step.moves) {
+    const control = find(move.on);
+    // The app ignores a press in the first 0.7 s of a new sheet (use-opening-guard).
+    const early = await control.evaluate((element) => {
+      const sheet = element.closest<HTMLElement>("[role=dialog]"), now = performance.now();
+      return sheet ? Math.max(0, 800 - (now - Number(sheet.dataset.used ??= String(now)))) : 0;
+    });
+    if (move.act === "tap") {
+      if (early) await new Promise((resolve) => setTimeout(resolve, early));
+      // A choice drawn as a chip hides its own little circle: people press the words around it.
+      const chip = control.locator("xpath=self::input[@type='radio' or @type='checkbox']/ancestor::label[1]");
+      await (await chip.count() ? chip : control).click();
+    } else if (move.act === "type") await control.fill(move.text);
+    else await control.waitFor();
+  }
+}
+/** A step's sentence in English, as somebody reads it. */
+export const plainStep = (step: Guide["steps"][number]) => plain(step.do.en, step, words.en);

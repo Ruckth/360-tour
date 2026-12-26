@@ -200,6 +200,7 @@ export const KEPT: Record<string, string> = {
   referralInviters: 'updatedByEmail',
   partnerKitItems: 'url alt caption.en caption.th caption.zh updatedByEmail',
   guestDocumentScanDaily: 'day',
+  howToUse: 'guide day',
   intakeProfileRevisions: 'target preferences placements propertyPolicy.notice publishedBy',
   calendarPreferences: 'tokenIdentifier columnOrder[] hiddenColumns[]',
   cashierRules: 'updatedByEmail',

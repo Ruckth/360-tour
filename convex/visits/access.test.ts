@@ -60,7 +60,7 @@ describe('switches', () => {
     vi.stubEnv('HEALTH_RECORDS_ENABLED', 'true');
     vi.stubEnv('TAX_DOCUMENTS_ENABLED', 'true');
     const access = await myAccess(plain);
-    expect(Object.keys(access).sort()).toEqual(['branches', 'capabilities', 'cashierRules', 'companyScope', 'email', 'marketingInvitation', 'marketingRole', 'pendingInvitation', 'role']);
+    expect(Object.keys(access).sort()).toEqual(['branches', 'capabilities', 'cashierRules', 'companyScope', 'email', 'howTo', 'marketingInvitation', 'marketingRole', 'pendingInvitation', 'role']);
     expect(access.capabilities).toEqual({
       checkout: true, approve: false, operations: false, manageTeam: false, settings: false, bookings: false, guestRegistration: false, services: false, customers: false,
       orders: false, chats: false, properties: false, roster: false, reports: false, marketing: false, staffPay: false,
