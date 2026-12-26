@@ -10,8 +10,8 @@ export const DAY = 24 * HOUR;
 export type Quiet = { on: boolean; from: string; to: string };
 /** `clock`: whose clock a set time is on while the guest isn't here. `gap`: hours between two messages to one person. */
 export type TimingRules = { clock: 'guest' | 'resort'; gap: number; quiet: Quiet };
-/** `id`: which of the message's times this is, for good. */
-export type MessageTime = { id?: string; n: number; unit: 'day' | 'hour'; at?: string };
+/** `id`: which of the message's times this is, for good. `setAt`: when the owner last changed it. */
+export type MessageTime = { id?: string; n: number; unit: 'day' | 'hour'; at?: string; setAt?: number };
 /** Hours the guest's clock is ahead of the resort's; a function when summer time changes it. */
 export type Zone = number | ((resortClock: number) => number);
 
@@ -47,8 +47,9 @@ export type Happening = {
 	moved?: { at: number; start: number; end: number };
 };
 
+/** `planned`: its own time, when it does not go or goes later because that was over when the owner set it. */
 export type Send = { due: number | null; planned?: number; last: number; off: number; note?: Note };
-export type Row<Id extends string = string> = Send & { key: string; m: MessageRule<Id>; i: number; /** The id of its time; '0' for a message that has none. */ time: string; ev: Happening & { until?: number }; maybe?: true; /** The message that goes instead. */ by?: Id; need?: string };
+export type Row<Id extends string = string> = Send & { key: string; m: MessageRule<Id>; i: number; /** The id of its time; '0' for a message that has none. */ time: string; ev: Happening & { until?: number }; maybe?: true; /** The message that goes instead; its own for a later time of the same one. */ by?: Id; need?: string };
 
 /** Moved reminders go this long before quiet hours, so the backup apps still have time. */
 const ROOM = 2 * HOUR;
@@ -113,30 +114,44 @@ export function groupByDay<T extends { who: string; start: number; end: number }
 	return [...days.values()].map(l => l.length === 1 ? l[0] : { ...l[0], end: Math.max(...l.map(a => a.end)), list: l });
 }
 
+const baseOf = (m: MessageRule, ev: Happening) => m.anchor === 'end' || m.kind !== 'before' ? ev.end : ev.start;
+
+/** A time as it is set, before anything moves it. */
+function setTime(m: MessageRule, t: MessageTime, ev: Happening) {
+	const base = baseOf(m, ev), sign = m.kind === 'before' ? -1 : 1;
+	return t.unit === 'day' ? dayStart(base) + sign * t.n * DAY + mins(t.at ?? '00:00') * MIN : base + sign * t.n * HOUR;
+}
+
 /** When one timed message goes out, or why it doesn't. */
 function sendTime(m: MessageRule, t: MessageTime, ev: Happening, rules: TimingRules, tz: Zone = 0): Send {
-	const before = m.kind === 'before', base = m.anchor === 'end' || !before ? ev.end : ev.start, sign = before ? -1 : 1;
-	const local = dayStart(base) + sign * t.n * DAY + mins(t.at ?? '00:00') * MIN;
+	const before = m.kind === 'before', local = setTime(m, t, ev);
 	// A set day and time belongs to its own date's clock; everything else to the clock of the moment it goes.
-	let due = base + sign * t.n * HOUR, off = awayHours(due, ev, rules, tz) * HOUR, note: Note | undefined;
+	let due = local, off = awayHours(due, ev, rules, tz) * HOUR, note: Note | undefined, planned: number | undefined;
 	if (t.unit === 'day') {
-		off = awayHours(local, ev, rules, tz) * HOUR;
 		// Asked again at that moment itself, which is on another date than `local` near a summer-time change.
 		if (off && typeof tz === 'function') off = tz(local - off) * HOUR;
 		due = local - off;
 	}
-	const first = ev.booked + rules.gap * HOUR, last = before ? base - USEFUL : Infinity;
-	const none = (why: Note): Send => ({ due: null, planned: due, last, off: 0, note: why });
+	let first = ev.booked + rules.gap * HOUR;
+	const last = before ? baseOf(m, ev) - USEFUL : Infinity;
+	const none = (why: Note): Send => ({ due: null, planned: planned ?? due, last, off: 0, note: why });
 	if (before && due < first) {
 		if (m.late === 'skip') return none(due < ev.booked ? 'after_its_time' : 'too_close');
 		due = first;
 		off = awayHours(due, ev, rules, tz) * HOUR;
 		note = 'booked_late';
 	}
+	// Over already when the owner set it: it goes from that moment on. Not one set before sending was switched on.
+	if (m.late === 'soon' && t.setAt !== undefined && t.setAt > Math.max(due, ev.since ?? 0)) {
+		planned = due;
+		first = due = t.setAt;
+		off = awayHours(due, ev, rules, tz) * HOUR;
+		note = undefined;
+	}
 	if (m.night === 'move' && !(isDay(due, ev, rules, tz) && isDay(due + LAG, ev, rules, tz))) {
 		const evening = eveningBefore(due + LAG, rules.quiet);
 		// Away from here: the nearest hour that is daytime in both places. A "2 hours before" never moves later.
-		const both = off || !isDay(evening, ev, rules, tz) ? nearestDay(due, ev, rules, tz, before ? first : due, last, before && t.unit === 'hour' && due > first) : null;
+		const both = off || !isDay(before ? evening : morningAfter(due, rules.quiet), ev, rules, tz) ? nearestDay(due, ev, rules, tz, before ? first : due, last, before && t.unit === 'hour' && due > first) : null;
 		if (both !== null) { due = both; note = 'day_in_both'; }
 		// No such hour: then by the resort's day alone, never in its night.
 		else if (isQuiet(due, rules.quiet) || isQuiet(due + LAG, rules.quiet)) {
@@ -145,7 +160,8 @@ function sendTime(m: MessageRule, t: MessageTime, ev: Happening, rules: TimingRu
 		}
 	}
 	if (due > last) return none('too_late');
-	return { due, note, last, off: off / HOUR };
+	// The engine comes some minutes later: that must not be too late.
+	return { due, planned, note, last: Math.max(last, due + LAG), off: off / HOUR };
 }
 
 /**
@@ -154,16 +170,20 @@ function sendTime(m: MessageRule, t: MessageTime, ev: Happening, rules: TimingRu
  * plan would choose; null when that is too late.
  */
 export function goTime(now: number, { due, free, last }: { due: number; free: number; last: number }, ev: Happening, rules: TimingRules, tz: Zone = 0): number | null {
-	if (free <= now && now - due <= LAG && !isQuiet(now, rules.quiet)) return now;
+	if (free <= now && due <= now && now - due <= LAG && !isQuiet(now, rules.quiet)) return now;
 	const t = Math.max(now, free);
 	const good = isDay(t, ev, rules, tz) ? t : nearestDay(t, ev, rules, tz, t, last, false) ?? (isQuiet(t, rules.quiet) ? morningAfter(t, rules.quiet) : t);
 	return good > last ? null : good;
 }
 
+/** When a message that came due by `now` goes: at its time or, once that is over, at the next one the plan would choose; null when that is too late. */
+export const turnTime = (row: { due: number; last: number; ev: Happening }, now: number, rules: TimingRules, tz: Zone = 0): number | null =>
+	now - row.due <= LAG ? row.due : goTime(now, { due: row.due, free: 0, last: row.last }, row.ev, rules, tz);
+
 /**
  * Every message for one booking. A moved booking has two parts: what went out for the old dates, then the new
- * dates from the moment it moved. Of two reminders too close together only the later goes. `maybe`: a message
- * that goes only if something happens.
+ * dates from the moment it moved. Of two reminders too close together, or two times of one message, only the
+ * later goes. `maybe`: a message that goes only if something happens.
  */
 export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev: Happening, rules: TimingRules, tz: Zone = 0): Row<Id>[] {
 	const parts: Row['ev'][] = ev.moved ? [{ ...ev, until: ev.moved.at }, { ...ev, ...ev.moved, booked: ev.moved.at, again: true }] : [ev];
@@ -184,13 +204,14 @@ export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev
 		});
 	}));
 	// Work back from the start, so each dropped reminder names the one that really goes.
-	const lead = (r: Row) => { const t = r.m.times![r.i]; return t.unit === 'hour' ? t.n : t.n * 24; };
-	const near = rows.filter((r): r is Row<Id> & { due: number } => r.m.on && r.m.kind === 'before' && r.m.anchor !== 'end' && r.due !== null)
-		.sort((a, b) => b.due - a.due || lead(a) - lead(b));
-	let kept: (Row<Id> & { due: number }) | null = null;
-	for (const r of near) {
-		if (kept && kept.ev === r.ev && kept.due - r.due < rules.gap * HOUR) Object.assign(r, { planned: r.due, due: null, note: 'other_goes', by: kept.m.id });
-		else kept = r;
+	type Going = Row<Id> & { due: number };
+	const own = (r: Row) => setTime(r.m, r.m.times![r.i], r.ev), reminds = (r: Row) => r.m.kind === 'before' && r.m.anchor !== 'end', kept: Going[] = [];
+	// Two that go from the moment the owner set them are not too close: either may have gone at its old time.
+	const either = (a: Row, b: Row) => a.m === b.m || (reminds(a) && reminds(b) && (a.planned === undefined || b.planned === undefined));
+	for (const r of rows.filter((row): row is Going => row.m.on && row.m.times !== undefined && row.due !== null).sort((a, b) => b.due - a.due || own(b) - own(a))) {
+		const later = kept.find((k) => k.ev === r.ev && either(k, r) && (k.due - r.due < rules.gap * HOUR || (k.m === r.m && k.due === r.due)));
+		if (later) Object.assign(r, { planned: r.planned ?? r.due, due: null, note: 'other_goes', by: later.m.id });
+		else kept.unshift(r);
 	}
 	return rows;
 }

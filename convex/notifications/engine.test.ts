@@ -354,6 +354,16 @@ it('a tick keeps to its dates from page to page, also when the owner saves other
 	expect(await t.run((ctx) => tickPage(ctx, next!))).toEqual({ phase: 'departure', cursor: null });
 });
 
+it('many that are due at once start one by one, also from page to page', async () => {
+	const { t, book } = await resort({ since: at(-9, '12:00') });
+	for (let i = 0; i < 101; i++) await book({ status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: '', checkIn: day(5), checkOut: day(7), nights: 2, createdAt: at(-9, '12:00') });
+	const next = await t.run((ctx) => tickPage(ctx, { phase: 'arrival', cursor: null }));
+	expect(next).toMatchObject({ phase: 'arrival', made: 100 });
+	expect(await t.run((ctx) => tickPage(ctx, next!))).toEqual({ phase: 'departure', cursor: null, made: 101 });
+	const starts = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).map((step) => step.scheduledTime - at(0, '12:00'));
+	expect(starts).toEqual(Array.from({ length: 101 }, (_, i) => i * 250));
+});
+
 it('goes through 120 stays page by page, a few emails a second', async () => {
 	const { t, book, until, tick, mails } = await resort({});
 	for (let i = 0; i < 120; i++) await book({ status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: `+6681${String(1_000_000 + i)}`, checkIn: day(3 + (i % 5)), checkOut: day(9), nights: 3 });
@@ -365,4 +375,4 @@ it('goes through 120 stays page by page, a few emails a second', async () => {
 	expect(Math.max(...seconds.values())).toBeLessThan(10);
 	expect(new Set(mails().map((mail) => String(mail.to))).size).toBe(mails().length);
 	expect((await t.run((ctx) => ctx.db.query('notificationJobs').collect())).map((job) => job.state)).toEqual(Array(120).fill('sent'));
-}, 20_000);
+});

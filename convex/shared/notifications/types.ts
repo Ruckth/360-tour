@@ -1,6 +1,7 @@
 import { v, type Infer } from 'convex/values';
 import { messageLanguage } from '../guestProfileOptions';
 import { BOOKING_RULE_DEFAULTS } from '../siteSettings';
+import { RESORT_OFFSET_MS } from '../time';
 import type { MessageRule, Plan, TimingRules } from './rules';
 
 // ---------------------------------------------------------------------------------------------
@@ -48,7 +49,8 @@ export const messageId = v.union(
 
 const use = v.union(v.literal('every'), v.literal('turn'), v.literal('never'));
 const plan = v.object({ order: v.array(appId), use: v.object({ whatsapp: use, email: use, line: use }) });
-const timeFields = { n: v.number(), unit: v.union(v.literal('day'), v.literal('hour')), at: v.optional(v.string()) };
+/** `setAt`: when the owner last changed this time; the server notes it, whatever a screen sends. None: it is as it was from the start. */
+const timeFields = { n: v.number(), unit: v.union(v.literal('day'), v.literal('hour')), at: v.optional(v.string()), setAt: v.optional(v.number()) };
 /**
  * `id` is this time's own for good, also when it is edited or moves in the list: what already went out at it is
  * known by it. The server gives it (`withTimeIds`) and never uses it for another time.
@@ -162,24 +164,34 @@ export function configFrom(saved: SavedConfig | undefined, today: { preArrivalDa
 	return saved ? { ...saved, messages: { ...defaults.messages, ...saved.messages } } : defaults;
 }
 
-/** Each time's id: its own when these settings already have it on this message; from a screen that sends none, the id of the same time, else of one that is gone from the list. */
-function idsOf(times: NonNullable<SentMessageSetting['times']>, saved: MessageSetting['times'] = [], fresh: () => string) {
-	const left = [...saved], ids: (string | undefined)[] = times.map(() => undefined);
-	const give = (match: (old: (typeof left)[number], time: (typeof times)[number]) => boolean) => times.forEach((time, i) => {
-		const found = ids[i] === undefined ? left.findIndex((old) => match(old, time)) : -1;
-		if (found >= 0) ids[i] = left.splice(found, 1)[0].id;
+type Time = NonNullable<MessageSetting['times']>[number];
+type SentTime = NonNullable<SentMessageSetting['times']>[number];
+const sameTime = (old: Time, { n, unit, at }: SentTime) => old.n === n && old.unit === unit && old.at === at;
+
+/**
+ * Each time with its id: its own when these settings already have it on this message; from a screen that sends
+ * none, the id of the same time, else of one that is gone from the list. One that changed or is new was set `now`.
+ */
+function idsOf(times: SentTime[], saved: Time[] = [], fresh: () => string, now: number): Time[] {
+	const left = [...saved], olds: (Time | undefined)[] = times.map(() => undefined);
+	const give = (match: (old: Time, time: SentTime) => boolean) => times.forEach((time, i) => {
+		const found = olds[i] === undefined ? left.findIndex((old) => match(old, time)) : -1;
+		if (found >= 0) olds[i] = left.splice(found, 1)[0];
 	});
 	give((old, { id }) => old.id === id);
-	give((old, { id, n, unit, at }) => id === undefined && old.n === n && old.unit === unit && old.at === at);
+	give((old, time) => time.id === undefined && sameTime(old, time));
 	give((_old, { id }) => id === undefined);
-	return times.map((time, i) => ({ ...time, id: ids[i] ?? fresh() }));
+	return times.map((time, i) => {
+		const old = olds[i];
+		return { ...time, id: old?.id ?? fresh(), setAt: old && sameTime(old, time) ? old.setAt : now };
+	});
 }
 
-/** Settings someone saves, with the ids of their times: a new one from `fresh`. A message left out stays as it is. */
-export function withTimeIds(sent: SentConfig, saved: NotificationConfig, fresh: () => string): NotificationConfig {
+/** Settings someone saves `now`, with the ids of their times: a new one from `fresh`. A message left out stays as it is. */
+export function withTimeIds(sent: SentConfig, saved: NotificationConfig, fresh: () => string, now: number): NotificationConfig {
 	const messages = Object.fromEntries(MESSAGES.map((id) => {
 		const { times, ...setting } = sent.messages[id] ?? saved.messages[id];
-		return [id, times ? { ...setting, times: idsOf(times, saved.messages[id].times, fresh) } : setting];
+		return [id, times ? { ...setting, times: idsOf(times, saved.messages[id].times, fresh, now) } : setting];
 	})) as NotificationConfig['messages'];
 	return { ...sent, messages };
 }
@@ -213,9 +225,11 @@ export function configProblem(config: SentConfig): string | null {
 	return null;
 }
 
-/** These messages as the timing rules read them. */
-export const messageRules = <Id extends MessageId>(config: NotificationConfig, ids: readonly Id[]): MessageRule<Id>[] =>
-	ids.map((id) => ({ id, ...MESSAGE_KINDS[id], on: config.messages[id].on, times: config.messages[id].times }));
+/** These messages as the timing rules read them, on the resort's clock. */
+export const messageRules = <Id extends MessageId>(config: NotificationConfig, ids: readonly Id[]): MessageRule<Id>[] => ids.map((id) => ({
+	id, ...MESSAGE_KINDS[id], on: config.messages[id].on,
+	times: config.messages[id].times?.map((time) => ({ ...time, setAt: time.setAt === undefined ? undefined : time.setAt + RESORT_OFFSET_MS })),
+}));
 
 export const timingRules = (config: NotificationConfig): TimingRules => ({ clock: config.clock, gap: config.gapHours, quiet: config.quiet });
 

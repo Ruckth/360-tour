@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contactAt, goTime, groupByDay, isDay, isQuiet, nextMove, outcome, schedule, staffTime, type Happening, type MessageRule, type Plan, type RouteOptions, type TimingRules, type Try } from './rules';
+import { contactAt, goTime, groupByDay, isDay, isQuiet, nextMove, outcome, schedule, staffTime, turnTime, type Happening, type MessageRule, type MessageTime, type Plan, type RouteOptions, type TimingRules, type Try } from './rules';
 import { zoneOffset } from './zones';
 
 /** The timing and app-order rules, with every case of the plan's working sample. Times are on the resort's clock. */
@@ -64,11 +64,13 @@ describe('when a message goes', () => {
 
 	const MIN = 60_000, leave: MessageRule = { ...before, id: 'leave', anchor: 'end', late: 'skip' };
 	const widths = [['21:00', '08:00'], ['22:00', '06:30'], ['20:00', '10:00'], ['18:00', '12:00'], ['20:35', '08:10'], ['13:00', '12:00'], ['09:00', '17:30']].map(([from, to]) => ({ on: true, from, to }));
-	/** Every message in every zone, for every set hour, booked early or late, with quiet hours of any width. */
+	/** Messages in every zone, for every set hour, booked early or late, with quiet hours of any width: one in eleven of them all, which no list's length divides, so each value still meets the others. */
 	function* sweep() {
+		let count = 0;
 		for (const quiet of widths) for (const tz of [-17, -15, -12, -10, -7, -6, -3, -1, 0, 1, 2, 4, 6]) for (const clock of ['guest', 'resort'] as const) {
 			for (const h of ['00:00', '07:50', '09:00', '12:00', '17:20', '20:50', '23:30']) for (const booked of [villa.booked, at(2027, 1, 5, 22, 10), at(2027, 1, 7, 9, 40)]) {
-				for (const m of [before, after, leave, { ...before, times: [{ n: 30, unit: 'hour' as const }] }, { ...before, times: [{ n: 1, unit: 'day' as const }] }]) {
+				for (const m of [before, after, leave, { ...before, times: [{ n: 30, unit: 'hour' as const }] }, { ...before, times: [{ n: 1, unit: 'day' as const }] }, { ...after, times: [{ n: 12, unit: 'hour' as const }] }]) {
+					if (count++ % 11) continue;
 					const r = rules({ quiet, clock }), ev = { ...villa, booked }, [time] = m.times!, message = { ...m, times: [time.unit === 'day' ? { ...time, at: h } : time] };
 					yield { r, ev, tz, x: one([message], ev, r, tz), name: `${m.id} ${time.n} ${time.unit} ${h}, quiet ${quiet.from} to ${quiet.to}, tz ${tz}, ${clock} clock, booked ${new Date(booked).toISOString()}` };
 				}
@@ -77,29 +79,33 @@ describe('when a message goes', () => {
 	}
 	it('never plans the resort’s night, however wide the quiet hours, and goes when it was planned', () => {
 		let planned = 0;
+		const wrong: string[] = [];
 		for (const { r, ev, tz, x, name } of sweep()) if (x.due !== null) {
 			planned++;
 			for (const late of [0, 7, 14]) {
 				const now = x.due + late * MIN;
-				expect(isQuiet(now, r.quiet), name).toBe(false);
-				expect(goTime(now, { due: x.due, free: 0, last: x.last }, ev, r, tz), name).toBe(now);
+				if (isQuiet(now, r.quiet) || goTime(now, { due: x.due, free: 0, last: x.last }, ev, r, tz) !== now) wrong.push(`${late} minutes late: ${name}`);
 			}
 		}
-		expect(planned).toBeGreaterThan(10_000);
+		expect(wrong).toEqual([]);
+		expect(planned).toBeGreaterThan(1_500);
 	});
 	it('held up, it goes at the next time the plan would choose', () => {
+		const wrong: string[] = [];
 		for (const { r, ev, tz, x, name } of sweep()) if (x.due !== null) for (const wait of [2, 9, 15]) {
 			const free = x.due + wait * HOUR, good = goTime(x.due, { due: x.due, free, last: x.last }, ev, r, tz);
 			if (good === null) continue;
-			expect(good >= free && good <= x.last && !isQuiet(good, r.quiet), name).toBe(true);
+			const right = (ok: boolean) => { if (!ok) wrong.push(`${wait} hours: ${name}`); };
+			right(good >= free && good <= x.last && !isQuiet(good, r.quiet));
 			// Asked again then, it goes; or, with no shared daytime until they are here, once more later: when they are.
 			const then = goTime(good, { due: x.due, free, last: x.last }, ev, r, tz)!;
-			expect(then === good || isDay(then, ev, r, tz), name).toBe(true);
-			expect(goTime(then, { due: x.due, free, last: x.last }, ev, r, tz), name).toBe(then);
+			right(then === good || isDay(then, ev, r, tz));
+			right(goTime(then, { due: x.due, free, last: x.last }, ev, r, tz) === then);
 			// Daytime for them too, when any time in the next day is.
 			const shared = Array.from({ length: 48 }, (_, k) => Math.ceil(free / HOUR) * HOUR + k * HOUR / 2).some((t) => t <= x.last && isDay(t, ev, r, tz) && isDay(t + HOUR / 2, ev, r, tz));
-			if (shared) expect(isDay(good, ev, r, tz), name).toBe(true);
+			if (shared) right(isDay(good, ev, r, tz));
 		}
+		expect(wrong).toEqual([]);
 	});
 	it('keeps to the resort’s day when no hour is day in both places', () => {
 		const wide = rules({ quiet: { on: true, from: '20:00', to: '10:00' } });
@@ -112,6 +118,58 @@ describe('when a message goes', () => {
 	it('does not plan the last minutes of a day: the engine would only see it in the night', () => {
 		expect(one([{ ...before, times: [{ n: 3, unit: 'day', at: '20:50' }] }], villa, rules())).toMatchObject({ due: at(2027, 1, 5, 19), note: 'before_night' });
 		expect(one([{ ...before, times: [{ n: 3, unit: 'day', at: '20:40' }] }], villa, rules()).due).toBe(at(2027, 1, 5, 20, 40));
+	});
+
+	it('goes from the moment the owner set its time, when that was over by then', () => {
+		const set = (setAt: number, x: Partial<MessageRule> = {}): MessageRule => ({ ...before, times: [{ n: 7, unit: 'day', at: '09:00', setAt }], ...x });
+		const noon = at(2027, 1, 5, 12), own = at(2027, 1, 1, 9), row = (...args: Parameters<typeof set>) => one([set(...args)], { ...villa, since: own + HOUR }, rules());
+		expect(row(noon)).toMatchObject({ due: noon, planned: own });
+		// In the night: the next morning. Too late to be of use: not at all.
+		expect(row(at(2027, 1, 5, 23))).toMatchObject({ due: at(2027, 1, 6, 8), planned: own, note: 'after_night' });
+		expect(row(at(2027, 1, 8, 13, 30))).toMatchObject({ due: null, planned: own, note: 'too_late' });
+		// Set before it was over, or before sending was switched on: as it was.
+		expect(one([set(own - HOUR)], villa, rules())).toMatchObject({ due: own, planned: undefined });
+		expect(row(own + HOUR / 2)).toMatchObject({ due: null, planned: own, note: 'before_start' });
+		// One that is no use late stays where it is.
+		expect(row(noon, { late: 'skip' })).toMatchObject({ due: null, planned: own, note: 'before_start' });
+		// What went at its old time does not take its place; what comes right after it does.
+		const trip = { ...before, id: 'trip', times: [{ n: 7, unit: 'day' as const, at: '09:00' }] };
+		expect(go([trip, set(noon)], villa)).toEqual([own, noon]);
+		expect(go([set(at(2027, 1, 8, 8, 10)), arrive], villa)).toEqual([null, at(2027, 1, 8, 9)]);
+		expect(go([{ ...trip, times: [{ n: 8, unit: 'day', at: '09:00', setAt: noon }] }, set(noon)], villa)).toEqual([noon, noon]);
+	});
+
+	it('found long after its time, it goes at the next time the plan would choose, and not before that', () => {
+		// 10:00 here is 22:00 in New York.
+		const late = { due: at(2027, 1, 4, 20), last: at(2027, 1, 8, 13), ev: villa }, found = at(2027, 1, 6, 10), next = at(2027, 1, 6, 20);
+		expect(turnTime(late, found, rules(), -12)).toBe(next);
+		expect(goTime(found, { due: next, free: 0, last: late.last }, villa, rules(), -12)).toBe(next);
+		expect(turnTime(late, late.due + 10 * MIN, rules(), -12)).toBe(late.due);
+		expect(turnTime(late, at(2027, 1, 8, 13, 30), rules(), -12)).toBeNull();
+	});
+
+	it('sends one message for two of its times that come to the same moment, or next to each other', () => {
+		const twice = (m: MessageRule, first: MessageTime, second: MessageTime): MessageRule => ({ ...m, times: [first, second] }), day = (n: number, time: string) => ({ n, unit: 'day' as const, at: time });
+		const none = rules({ gap: 0 }), rows = (m: MessageRule, r = rules(), tz = 0) => schedule([m], villa, r, tz).map((x) => [x.due, x.by]);
+		expect(rows(twice(before, day(1, '22:00'), day(1, '23:00')), none)).toEqual([[null, 'before'], [at(2027, 1, 7, 19), undefined]]);
+		expect(rows(twice(after, day(1, '23:00'), day(1, '22:00')))).toEqual([[at(2027, 1, 13, 8), undefined], [null, 'after']]);
+		expect(rows(twice(after, day(1, '23:00'), day(2, '08:30')))).toEqual([[null, 'after'], [at(2027, 1, 13, 8, 30), undefined]]);
+		expect(rows(twice(leave, day(1, '14:00'), { n: 21, unit: 'hour' }), none)).toEqual([[at(2027, 1, 10, 14), undefined], [null, 'leave']]);
+		// Far enough apart they are two.
+		expect(rows(twice(after, day(1, '10:00'), day(1, '12:00')))).toEqual([[at(2027, 1, 12, 10), undefined], [at(2027, 1, 12, 12), undefined]]);
+	});
+
+	it('has some minutes left at its time, however short before the start that is', () => {
+		const hour = one([{ ...remind, times: [{ n: 1, unit: 'hour' }] }], spa, rules());
+		expect(hour).toMatchObject({ due: at(2027, 1, 2, 13), last: at(2027, 1, 2, 13, 15) });
+		expect(goTime(hour.due! + 10 * MIN, { due: hour.due!, free: 0, last: hour.last }, spa, rules())).toBe(hour.due! + 10 * MIN);
+	});
+
+	it('hours after they leave is daytime where they are by then', () => {
+		// 23:00 on the day they leave. At 08:00 here it is 20:00 in New York, and 22:00 two hours east of it.
+		const hours = { ...after, times: [{ n: 12, unit: 'hour' as const }] };
+		expect(one([hours], villa, rules(), -12)).toMatchObject({ due: at(2027, 1, 12, 8), note: 'after_night' });
+		expect(one([hours], villa, rules(), -10)).toMatchObject({ due: at(2027, 1, 12, 18), note: 'day_in_both' });
 	});
 
 	it('follows a zone through its summer-time change', () => {

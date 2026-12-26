@@ -20,7 +20,8 @@ import { jobRefusal, jobStay, scheduleStep, settingsRow, STUCK, subjectJobs } fr
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
 import { sampleEmail } from './private/sample';
-import { hadTurn, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
+import { goesAt } from './private/subjects';
+import { isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
 /**
  * What goes out, went out and didn't, for the bookings desk. Nothing here returns a message, a link or a
@@ -32,17 +33,16 @@ const LISTED = 100;
 const phase = v.union(v.literal('arrival'), v.literal('departure'));
 type Staff = Parameters<typeof reachReader>[1];
 
-/** The coming messages of one stay in one phase, with those that don't go and why. */
+/** The coming messages of one stay in one phase, with those that don't go and why. One whose own time is over but that still goes is among them: `at` is when, `planned` its own time. */
 async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, given: Parameters<typeof phaseRows>[3], until: number) {
-	const now = Date.now(), at = (clock: number | null | undefined) => typeof clock === 'number' ? fromResortClock(clock) : null;
-	const wanted = (clock: number | null | undefined) => { const time = at(clock); return time !== null && time > now && time <= until; };
-	const rows = (await phaseRows(ctx, about, stay, given, wanted)).filter((row) => row.m.on && (wanted(row.due) || wanted(row.planned)));
+	const { config } = given, now = Date.now(), at = (clock: number | null | undefined) => typeof clock === 'number' ? fromResortClock(clock) : null;
+	const ahead = (clock: number | null | undefined) => { const time = at(clock); return time !== null && time > now && time <= until; };
+	// Those that had their turn have a line of their own among what went out.
+	const { rows, jobs } = await phaseRows(ctx, about, stay, given, (row) => row.m.on && (isNow(row, now) || ahead(row.due) || ahead(row.planned)), now);
 	const coming = await Promise.all(rows.map(async (row) => {
-		const made = await madeFor(ctx, stay, row.m.id);
-		// It has its own line among what went out.
-		if (hadTurn(made, stay, row)) return null;
-		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id, made);
-		return { message: row.m.id, at: said ? null : at(row.due), planned: at(row.planned) ?? at(row.due), note: said ? 'already_sent' as const : row.note ?? null, instead: row.by ?? null };
+		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id, madeFor(jobs, stay, row.m.id)), next = isNow(row, now), goes = next ? goesAt(row, stay, config, now) : at(row.due);
+		if (next && (said || goes === null)) return null;
+		return { message: row.m.id, at: said || goes === null ? null : Math.max(goes, now), planned: at(row.planned) ?? at(row.due), note: said ? 'already_sent' as const : row.note ?? null, instead: row.by ?? null };
 	}));
 	return coming.filter((row) => row !== null);
 }
@@ -57,7 +57,7 @@ export const upcoming = adminQuery({
 		const dates = phaseDates(about, config, resortTodayIso(now), AHEAD_DAYS);
 		if (!dates) return none;
 		const page = await phaseStays(ctx, about, dates).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, MAX_PAGE) });
-		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : undefined, booked: await recentlyBooked(ctx, about, now) };
+		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : now, booked: await recentlyBooked(ctx, about, now) };
 		const stays = await Promise.all(page.page.map(async (stay) => ({
 			bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
 			/** null: something on this stay is broken, and its timed messages don't go either. */

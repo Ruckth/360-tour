@@ -43,7 +43,7 @@ type SettingsRow = Doc<'notificationSettings'>;
 export function config(messages: Partial<Record<MessageId, SentMessageSetting>> = {}, change: Partial<NotificationConfig> = {}): NotificationConfig {
 	const usual = configFrom(undefined, BOOKING_RULE_DEFAULTS);
 	let made = 0;
-	return withTimeIds({ ...usual, ...change, messages: { ...usual.messages, ...messages } }, usual, () => `time-${++made}`);
+	return withTimeIds({ ...usual, ...change, messages: { ...usual.messages, ...messages } }, usual, () => `time-${++made}`, 0);
 }
 
 export type Mail = { at: number; to: string; subject: string; text: string; html: string; reply_to?: string; key: string };

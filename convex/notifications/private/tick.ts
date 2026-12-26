@@ -8,12 +8,12 @@ import { guestPolicyFrom, type GuestPolicy } from '../../shared/guestPolicy';
 import { fromResortClock } from '../../shared/notifications/clock';
 import type { Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
-import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
+import { MAX_DAYS, type NotificationConfig, type StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
 import { guestLanguage, isErased, jobKey, languageOf, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob, withAnswers } from './engine';
 import { safely } from './safely';
-import { flightQuestion, stayRows, stayTimes } from './subjects';
+import { flightQuestion, goesAt, stayRows, stayTimes } from './subjects';
 
 /**
  * Every ten minutes: which messages with a set time are due now, worked out from the stays and the settings as
@@ -27,10 +27,12 @@ export type Phase = keyof typeof PHASES;
 type TimedMessage = (typeof PHASES)[Phase][number];
 
 const PAGE = 100;
-/** A message is still made this long after its time: enough for a tick that was missed, or a setting changed the same day. */
+/** A message that is no use late is still made this long after its time: enough for a tick that was missed, or a setting changed the same day. */
 const OVERDUE_MS = DAY_MS;
 /** How far back a change of a stay can still move a message that is due now, and how many changes of all stays are read for it. */
 const CHANGES_MS = 3 * DAY_MS;
+/** The same for one stay, whose message is later than that: no message is due longer before the stay. */
+const STAY_CHANGES_MS = (MAX_DAYS + 2) * DAY_MS;
 const CHANGES = 500;
 /** `after` has no end of its own: later than this, a thank-you is odd. */
 const THANKS_MS = 7 * DAY_MS;
@@ -62,7 +64,7 @@ const DATE_FIELD = { arrival: 'checkIn', departure: 'checkOut' } as const;
 
 /** When each recently changed stay, or just this one, was confirmed or moved to the dates it has now; any other counts from when it was made. */
 export async function recentlyBooked(ctx: QueryCtx, phase: Phase, now: number, stayId?: Stay['_id']): Promise<Map<string, number>> {
-	const changes = ctx.db.query('recordChanges'), since = now - CHANGES_MS;
+	const changes = ctx.db.query('recordChanges'), since = now - (stayId ? STAY_CHANGES_MS : CHANGES_MS);
 	const rows = await (stayId
 		? changes.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', stayId).gte('recordedAt', since))
 		: changes.withIndex('by_entityType_and_recordedAt', (q) => q.eq('entityType', 'booking').gte('recordedAt', since))).order('desc').take(CHANGES);
@@ -74,33 +76,56 @@ export async function recentlyBooked(ctx: QueryCtx, phase: Phase, now: number, s
 }
 
 type Given = { config: NotificationConfig; policy: GuestPolicy; since?: number; booked: Map<string, number> };
-const isNow = (at: number | null | undefined, now: number) => typeof at === 'number' && fromResortClock(at) <= now && fromResortClock(at) > now - OVERDUE_MS;
+type TimedRow = Row<TimedMessage>;
+/** Its own time, also when it goes later. */
+const ownTime = (row: TimedRow) => row.planned ?? row.due ?? 0;
 
-/** A stay's rows in this phase. The flight is looked up only when a row that `wanted` picks could depend on it. */
-export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: Given, wanted: (at: number | null | undefined) => boolean): Promise<Row<TimedMessage>[]> {
-	const end = resortDateTime(stay.checkOut, stayTimes(stay, given.policy).checkOutLocal);
-	// Written down after they left, so there is nobody to write to.
-	if (stay.guestEmailsOff || stay.createdAt > end) return [];
-	const input = { config: given.config, times: stayTimes(stay, given.policy), since: given.since, booked: given.booked.get(stay._id) ?? stay.createdAt };
-	const rows = stayRows<TimedMessage>(PHASES[phase], stay, input);
-	if (!rows.some((row) => row.m.on && (wanted(row.due) || wanted(row.planned))) || await isErased(ctx, stay)) return [];
-	return phase === 'arrival' && guestLanguage(stay) === 'th' ? stayRows<TimedMessage>(PHASES[phase], stay, { ...input, flight: await flightQuestion(ctx, stay) }) : rows;
+/** Whether a row is due now: until its last moment when it is of use late, so that a changed setting leaves nobody out; else for a day. */
+export function isNow(row: TimedRow, now: number): boolean {
+	if (!row.m.on || row.due === null || fromResortClock(row.due) > now) return false;
+	return row.m.late === 'soon' ? fromResortClock(row.last) >= now : fromResortClock(row.due) > now - OVERDUE_MS;
 }
 
-const keyOf = (stay: Stay, row: Row<TimedMessage>) => jobKey(row.m.id, 'stay', stay._id, row.time, stayDateOf(row.m.id, stay));
+const keyOf = (stay: Stay, row: TimedRow) => jobKey(row.m.id, 'stay', stay._id, row.time, stayDateOf(row.m.id, stay));
 
-/** This message's jobs for the date the stay has now. */
-export async function madeFor(ctx: QueryCtx, stay: Stay, message: StayMessage): Promise<Job[]> {
-	const version = stayDateOf(message, stay);
-	return (await subjectJobs(ctx, 'stay', stay._id)).filter((job) => job.message === message && job.version === version);
-}
+/** Of a stay's jobs, those of this message for the date the stay has now. */
+export const madeFor = (jobs: readonly Job[], stay: Stay, message: StayMessage) => jobs.filter((job) => job.message === message && job.version === stayDateOf(message, stay));
 
 /**
  * Whether this time of a message had its turn: it has a job, or one for the same date came due as late or later,
  * before the owner changed the times. One that can be opened again has not.
  */
-export const hadTurn = (made: readonly Job[], stay: Stay, row: Row<TimedMessage>) =>
-	made.some((job) => !opensAgain(job) && (job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(row.due))));
+const hadTurn = (jobs: readonly Job[], stay: Stay, row: TimedRow) =>
+	madeFor(jobs, stay, row.m.id).some((job) => !opensAgain(job) && (job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(ownTime(row)))));
+
+/** A stay's rows in this phase that `wanted` picks and that have not had their turn, and the jobs it has. Anything else is looked up only when such a row could depend on it. */
+export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: Given, wanted: (row: TimedRow) => boolean, now: number): Promise<{ rows: TimedRow[]; jobs: Job[] }> {
+	const none = { rows: [], jobs: [] }, times = stayTimes(stay, given.policy);
+	// Written down after they left, so there is nobody to write to.
+	if (stay.guestEmailsOff || stay.createdAt > resortDateTime(stay.checkOut, times.checkOutLocal)) return none;
+	const input: Parameters<typeof stayRows>[2] = { config: given.config, times, since: given.since, booked: given.booked.get(stay._id) ?? stay.createdAt };
+	let jobs: Job[] = [];
+	const open = () => {
+		const rows = stayRows<TimedMessage>(PHASES[phase], stay, input).filter(wanted);
+		// Of two times of a message that are both due, only the later goes.
+		const due = rows.filter((row) => isNow(row, now)).sort((a, b) => ownTime(b) - ownTime(a));
+		return rows.filter((row) => (!due.includes(row) || due.find((other) => other.m === row.m) === row) && !hadTurn(jobs, stay, row));
+	};
+	if (!open().length) return none;
+	jobs = await subjectJobs(ctx, 'stay', stay._id);
+	let rows = open();
+	if (!rows.length || await isErased(ctx, stay)) return none;
+	// It is later than the changes read for all stays: this one may have been booked or moved after its time.
+	if (!given.booked.has(stay._id) && rows.some((row) => isNow(row, now) && fromResortClock(row.due!) < now - CHANGES_MS + DAY_MS)) {
+		input.booked = (await recentlyBooked(ctx, phase, now, stay._id)).get(stay._id) ?? stay.createdAt;
+		rows = open();
+	}
+	if (rows.length && phase === 'arrival' && guestLanguage(stay) === 'th') {
+		input.flight = await flightQuestion(ctx, stay);
+		rows = open();
+	}
+	return { rows, jobs };
+}
 
 /** Whether the app's own daily email already said this for the date the stay has now. */
 export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessage, made: readonly Job[]): Promise<boolean> {
@@ -115,13 +140,13 @@ export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessag
 /** Many messages are due at nine: the email provider takes ten a second from all of the app, so they start one by one. */
 const APART_MS = 250;
 
-/** The job for a message of this stay that is due now, with the skipped one it opens again if any; null when it must not go, or had its turn. */
-async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number): Promise<{ job: WithoutSystemFields<Job>; again?: Job['_id'] } | null> {
+/** The job for a message of this stay that is due now, with the skipped one it opens again if any; null when it must not go. */
+async function newJob(ctx: QueryCtx, stay: Stay, row: TimedRow, jobs: readonly Job[], config: NotificationConfig, now: number): Promise<{ job: WithoutSystemFields<Job>; again?: Job['_id'] } | null> {
 	const message = row.m.id, version = stayDateOf(message, stay);
-	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
+	const due = goesAt(row, stay, config, now) ?? fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
 	if (now > last || stayRefusal(message, version, stay)) return null;
-	const mine = await madeFor(ctx, stay, message);
-	if (hadTurn(mine, stay, row) || await saidByToday(ctx, stay, message, mine)) return null;
+	const mine = madeFor(jobs, stay, message);
+	if (await saidByToday(ctx, stay, message, mine)) return null;
 	const key = keyOf(stay, row), skipped = mine.find((job) => job.key === key);
 	return {
 		again: skipped?._id,
@@ -134,33 +159,37 @@ async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config:
 	};
 }
 
-/** `dates`: those the first page of a phase looked at. A cursor counts for them only, also when the owner saves other times or the day ends before the next page. */
-export type TickPage = { phase: Phase; cursor: string | null; dates?: { from: string; to: string } };
+/**
+ * `dates`: those the first page of a phase looked at. A cursor counts for them only, also when the owner saves
+ * other times or the day ends before the next page. `made`: the messages made on the pages before, which start first.
+ */
+export type TickPage = { phase: Phase; cursor: string | null; dates?: { from: string; to: string }; made?: number };
 
 /** One page of one phase; what to look at next, or null when this tick is done. */
 export async function tickPage(ctx: MutationCtx, page: TickPage, now = Date.now()): Promise<TickPage | null> {
 	const { phase, cursor } = page;
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return null;
+	let made = page.made ?? 0;
 	const next = phase === 'arrival' ? { phase: 'departure' as const, cursor: null } : null;
 	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), dates = page.dates ?? phaseDates(phase, config, resortTodayIso(now));
 	if (!dates) return next;
 	const stays = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
 	if (stays.page.length) {
 		const given = { config, policy: guestPolicyFrom(site), since: row.since, booked: await recentlyBooked(ctx, phase, now) };
-		let made = 0;
 		for (const stay of stays.page) {
-			const jobs = await safely('notification_stay_failed', stay._id, async () => {
-				const rows = (await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))).filter((row) => row.m.on && isNow(row.due, now));
-				return await Promise.all(rows.map((row) => newJob(ctx, stay, row, config, now)));
+			const due = await safely('notification_stay_failed', stay._id, async () => {
+				const { rows, jobs } = await phaseRows(ctx, phase, stay, given, (row) => isNow(row, now), now);
+				return await Promise.all(rows.map((row) => newJob(ctx, stay, row, jobs, config, now)));
 			});
-			for (const found of jobs ?? []) if (found) {
+			for (const found of due ?? []) if (found) {
 				if (found.again) await ctx.db.patch(found.again, found.job);
 				await scheduleStep(ctx, found.again ?? await ctx.db.insert('notificationJobs', found.job), now + made++ * APART_MS, now);
 			}
 		}
 	}
-	return stays.isDone ? next : { phase, cursor: stays.continueCursor, dates };
+	const then: TickPage | null = stays.isDone ? next : { phase, cursor: stays.continueCursor, dates };
+	return then && made ? { ...then, made } : then;
 }
 
 const BATCH = 50;
