@@ -4,6 +4,7 @@ import { staffCapabilities, type StaffRole } from "convex/shared/staffTypes";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { adminNavFor, adminNoAccess, adminPageAllowed, adminTillOnly } from "@/components/admin/admin-access";
 import { ADMIN_NAV } from "@/components/admin/admin-routes";
+import { STAFF_PAGES } from "convex/shared/staffPages";
 import { MENU_PAGES, opensPage } from "../../convex/concierge/staffTasks/tools";
 
 /*
@@ -69,6 +70,11 @@ describe("who opens which staff page", () => {
   it("keeps the menu's order, labels, search words and icons", async () => {
     const menu = ADMIN_NAV.map(({ icon, children, ...item }) => ({ ...item, icon: icon.displayName, ...(children ? { children } : {}) }));
     await expect(JSON.stringify(menu, null, 1) + "\n").toMatchFileSnapshot("./staff-pages.menu.json");
+  });
+
+  it("lists every page of the menu, and no other but Marketing's Access", () => {
+    const menu = ADMIN_NAV.flatMap((item) => (item.children ?? [item]).map(({ href }) => href as string));
+    expect(STAFF_PAGES.map(({ href }) => href).filter((href) => href !== "/admin/marketing/access")).toEqual(menu);
   });
 
   it("keeps the words Ask AI picks a page with", async () => {
