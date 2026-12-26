@@ -4,7 +4,7 @@ import {
 	DIETARY_MAX, OCCASION_MAX, messageLanguage, preferenceText, stayPreferencesInput, stayPreferencesView,
 } from '../shared/guestProfileOptions';
 import { hasOwnList } from './private/customerAccess';
-import { exactCustomer, openCustomer } from './private/customerScope';
+import { exactCustomer, openCustomer, reachReader } from './private/customerScope';
 import { ownPreferencesRow, readPreferences } from './private/guestPreferences';
 import { guestActor, linkedGuest, requireLinkedGuest } from './private/guestSession';
 import { appendRecordHistory } from '../audit/model';
@@ -78,13 +78,17 @@ export const forCustomer = deskCustomerQuery({
 	},
 });
 
-/** The message language saved on the one customer a whole phone or email belongs to: the default for a record staff are making. */
+/**
+ * The message language saved on the one customer a whole phone or email belongs to: the default for a record
+ * staff are making. Null also for a customer the caller's list doesn't reach.
+ */
 export const savedMessageLanguage = adminQuery({
 	args: { phone: v.optional(v.string()), email: v.optional(v.string()) },
 	returns: v.union(v.null(), messageLanguage),
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
 		const customer = await exactCustomer(ctx, args.email) ?? await exactCustomer(ctx, args.phone);
-		return customer ? (await readPreferences(ctx, customer._id)).preferences.messageLanguage : null;
+		if (!customer || !await reachReader(ctx, ctx.operationsAccess).customer(customer._id)) return null;
+		return (await readPreferences(ctx, customer._id)).preferences.messageLanguage;
 	},
 });

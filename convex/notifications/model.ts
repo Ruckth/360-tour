@@ -12,13 +12,14 @@ export { whatsappReady };
 export const whatsappYes = (by: string): WhatsappUpdates => ({ at: Date.now(), wording: WHATSAPP_WORDING_VERSION, by });
 
 /**
- * The fields a new or confirmed booking takes from what the guest's client sent. Only what is usable comes
- * back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ * The fields a new or confirmed booking takes from what the guest's client or chat told. Only what is usable
+ * comes back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ * `guestLocale`, the chosen language, is each caller's own business.
  */
-export async function guestDetailFields(ctx: QueryCtx, input: { locale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
-	const guestLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.locale);
+export async function guestDetailFields(ctx: QueryCtx, input: { noticedLocale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
+	const noticedLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.noticedLocale);
 	return {
-		...(guestLocale ? { guestLocale } : {}),
+		...(noticedLocale ? { noticedLocale } : {}),
 		...(input.timeZone && isKnownZone(input.timeZone) ? { guestTimeZone: input.timeZone } : {}),
 		...(input.whatsappUpdates && await whatsappReady(ctx) ? { whatsappUpdates: whatsappYes('guest') } : {}),
 	};
