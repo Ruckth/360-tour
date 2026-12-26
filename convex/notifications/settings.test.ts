@@ -182,6 +182,8 @@ describe('saving', () => {
 		await start();
 		await expect(admin.mutation(settings.save, { expectedRevision: 0, config: later })).rejects.toThrow('These settings changed');
 		await expect(admin.mutation(settings.save, { expectedRevision: 1, config: config({ trip: { on: true, times: [] } }) })).rejects.toThrow('Give each message 1 to 3 times');
+		const twice = { n: 5, unit: 'day' as const, at: '10:00' };
+		await expect(admin.mutation(settings.save, { expectedRevision: 1, config: config({ trip: { on: true, times: [twice, twice] } }) })).rejects.toThrow('Two times of a message are the same');
 		await expect(admin.mutation(settings.start, { expectedRevision: 1 })).rejects.toThrow('already on');
 		await expect(admin.mutation(settings.resume, { expectedRevision: 1 })).rejects.toThrow('not paused');
 		await admin.mutation(settings.save, { expectedRevision: 1, config: later });

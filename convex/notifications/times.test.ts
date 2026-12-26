@@ -50,7 +50,7 @@ describe('a message that went', () => {
 		await until(at(7, '09:30'), DAYTIME);
 		await change(([time]) => [{ ...time, at: '11:00' }]);
 		const seenOn = day(7), view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn }))!;
-		expect([view.messages.map(({ message }) => message), view.coming.map(({ message }) => message)]).toEqual([['before'], ['leave', 'after']]);
+		expect([view.messages.map(({ message }) => message), view.coming!.map(({ message }) => message)]).toEqual([['before'], ['leave', 'after']]);
 		expect((await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: { numItems: 20, cursor: null }, seenOn })).page).toEqual([]);
 	});
 });

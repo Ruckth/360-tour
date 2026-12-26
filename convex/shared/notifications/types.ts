@@ -203,6 +203,8 @@ export function configProblem(config: SentConfig): string | null {
 			if (unit === 'day' ? !whole(n, kind === 'after' ? 1 : 0, MAX_DAYS) : !whole(n, 1, 72)) return `Choose ${kind === 'after' ? 1 : 0} to ${MAX_DAYS} days, or 1 to 72 hours.`;
 			if (unit === 'day' ? at === undefined || !CLOCK.test(at) : at !== undefined) return 'Set a time of day for each day.';
 		}
+		const times = (message.times ?? []).map(({ n, unit, at }) => `${n} ${unit} ${at}`);
+		if (new Set(times).size < times.length) return 'Two times of a message are the same. Change or remove one.';
 		if ((message.people?.length ?? 0) > 100) return 'Choose at most 100 people.';
 	}
 	for (const { order } of [config.usual.guest, config.usual.staff, ...MESSAGES.flatMap((id) => config.messages[id]?.plan ?? [])]) {

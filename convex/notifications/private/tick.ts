@@ -1,3 +1,4 @@
+import type { WithoutSystemFields } from 'convex/server';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { maintenancePaused } from '../../lib/maintenance';
@@ -11,6 +12,7 @@ import type { NotificationConfig, StayMessage } from '../../shared/notifications
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
 import { guestLanguage, isErased, jobKey, languageOf, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob } from './engine';
+import { safely } from './safely';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
 
 /**
@@ -110,19 +112,17 @@ export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessag
 /** Many messages are due at nine: the email provider takes ten a second from all of the app, so they start one by one. */
 const APART_MS = 250;
 
-/** True when this made a job: the `made`th of its page. */
-async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number, made: number): Promise<boolean> {
+/** The job for a message of this stay that is due now; null when it must not go, or had its turn. */
+async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number): Promise<WithoutSystemFields<Job> | null> {
 	const message = row.m.id, version = stayDateOf(message, stay);
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
-	if (now > last || stayRefusal(message, version, stay)) return false;
+	if (now > last || stayRefusal(message, version, stay)) return null;
 	const mine = await madeFor(ctx, stay, message);
-	if (hadTurn(mine, stay, row) || await saidByToday(ctx, stay, message, mine)) return false;
-	const jobId = await ctx.db.insert('notificationJobs', {
+	if (hadTurn(mine, stay, row) || await saidByToday(ctx, stay, message, mine)) return null;
+	return {
 		key: keyOf(stay, row), message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
 		locale: languageOf(config.language, stay), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
-	});
-	await scheduleStep(ctx, jobId, now + made * APART_MS, now);
-	return true;
+	};
 }
 
 /** One page of one phase; what to look at next, or null when this tick is done. */
@@ -137,7 +137,11 @@ export async function tickPage(ctx: MutationCtx, { phase, cursor }: { phase: Pha
 		const given = { config, policy: guestPolicyFrom(site), since: row.since, booked: await recentlyBooked(ctx, phase, now) };
 		let made = 0;
 		for (const stay of page.page) {
-			for (const due of await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))) if (due.m.on && isNow(due.due, now) && await makeJob(ctx, stay, due, config, now, made)) made++;
+			const jobs = await safely('notification_stay_failed', stay._id, async () => {
+				const rows = (await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))).filter((row) => row.m.on && isNow(row.due, now));
+				return await Promise.all(rows.map((row) => newJob(ctx, stay, row, config, now)));
+			});
+			for (const job of jobs ?? []) if (job) await scheduleStep(ctx, await ctx.db.insert('notificationJobs', job), now + made++ * APART_MS, now);
 		}
 	}
 	return page.isDone ? next : { phase, cursor: page.continueCursor };

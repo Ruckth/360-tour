@@ -18,6 +18,7 @@ import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs } from './model';
 import { endJob, readConfig } from './private/engine';
+import { safely } from './private/safely';
 import { sampleEmail } from './private/sample';
 import { hadTurn, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
@@ -58,9 +59,11 @@ export const upcoming = adminQuery({
 		const page = await phaseStays(ctx, about, dates).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, MAX_PAGE) });
 		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : undefined, booked: await recentlyBooked(ctx, about, now) };
 		const stays = await Promise.all(page.page.map(async (stay) => ({
-			bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut, messages: await comingRows(ctx, about, stay, given, now + AHEAD_DAYS * DAY_MS),
+			bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
+			/** null: something on this stay is broken, and its timed messages don't go either. */
+			messages: await safely('notification_stay_failed', stay._id, () => comingRows(ctx, about, stay, given, now + AHEAD_DAYS * DAY_MS)),
 		})));
-		return { ...page, page: stays.filter((stay) => stay.messages.length > 0) };
+		return { ...page, page: stays.filter(({ messages }) => messages === null || messages.length > 0) };
 	},
 });
 
@@ -69,7 +72,7 @@ const jobView = (job: Doc<'notificationJobs'>) => ({
 	tries: job.tries.map(({ app, at, state, code }) => ({ app, at, state, code: code ?? null })),
 });
 
-/** Everything about one stay: what went out or didn't, today's own emails, and what is still to come. */
+/** Everything about one stay: what went out or didn't, today's own emails, and what is still to come (`coming` null: something on the stay is broken). */
 export const forSubject = adminQuery({
 	args: { subjectType: v.literal('stay'), subjectId: v.string(), ...seenOnArg },
 	handler: async (ctx, { subjectType, subjectId }) => {
@@ -77,8 +80,8 @@ export const forSubject = adminQuery({
 		const stay = bookingId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(bookingId) : null;
 		if (!stay) return null;
 		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site), policy = guestPolicyFrom(site);
-		const coming = !row?.on || stay.status !== 'confirmed' ? [] : (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
-			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat();
+		const coming = !row?.on || stay.status !== 'confirmed' ? [] : await safely('notification_stay_failed', stay._id, async () => (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
+			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat());
 		const emails = await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', stay._id)).take(LISTED);
 		return {
 			on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay.guestEmailsOff === true,
@@ -108,7 +111,7 @@ export const problems = adminQuery({
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx);
 		const list = async (state: 'failed' | 'held') => {
 			const jobs = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now())).take(LISTED);
-			return (await Promise.all(jobs.filter((job) => state === 'held' || job.contactAt !== undefined).map((job) => problemView(ctx, reach, job)))).filter((view) => view !== null);
+			return (await Promise.all(jobs.filter((job) => state === 'held' || job.contactAt !== undefined).map((job) => safely('notification_job_failed', job._id, () => problemView(ctx, reach, job))))).filter((view) => view !== null);
 		};
 		const [failed, held] = [await list('failed'), await list('held')];
 		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), held, paused: row?.paused !== undefined };
