@@ -8,7 +8,7 @@ import { buildAdminSearchText } from './adminChatMetadata';
 import { initialInboxProjection } from './inboxProjection';
 import { recordGuest } from './pipeline';
 import { accountPropertyPatch } from './accountProperties';
-import { receivedEvent, resortRecipient, sentEvent, verifyResendWebhook } from './channels/email';
+import { receivedEvent, resortRecipient, returnedEvent, sentEvent, verifyResendWebhook } from './channels/email';
 import type { StaffChannel } from './channels/staff';
 import { runtimeEnv } from '../lib/env';
 
@@ -65,14 +65,26 @@ export async function recordStaffInbound(ctx: MutationCtx, inboundId: Id<'staffC
 }
 
 export async function handleEmailWebhook(ctx: Pick<ActionCtx, 'runMutation'>, request: Request, env = runtimeEnv()) {
-  // Switched off: acknowledge and drop, so Resend does not retry or flag the endpoint.
-  if (env.EMAIL_CHANNEL_INBOUND_ENABLED !== '1') return Response.json({ ok: true, processed: 0 });
-  if (!env.RESEND_INBOUND_WEBHOOK_SECRET) return new Response('Email webhook is not configured', { status: 503 });
+  // Inbound mail switched off: acknowledge and drop, so Resend does not retry or flag the endpoint. Only what
+  // became of our own emails is still read then, and only from a signed delivery.
+  const off = env.EMAIL_CHANNEL_INBOUND_ENABLED !== '1';
+  const refused = (message: string, status: number) => off ? Response.json({ ok: true, processed: 0 }) : new Response(message, { status });
+  if (!env.RESEND_INBOUND_WEBHOOK_SECRET) return refused('Email webhook is not configured', 503);
   const raw = await request.text();
-  if (raw.length > 256_000) return new Response('Payload too large', { status: 413 });
-  if (!await verifyResendWebhook(raw, request.headers, env.RESEND_INBOUND_WEBHOOK_SECRET)) return new Response('Invalid signature', { status: 401 });
+  if (raw.length > 256_000) return refused('Payload too large', 413);
+  if (!await verifyResendWebhook(raw, request.headers, env.RESEND_INBOUND_WEBHOOK_SECRET)) return refused('Invalid signature', 401);
   let body: unknown;
-  try { body = JSON.parse(raw); } catch { return new Response('Invalid JSON', { status: 400 }); }
+  try { body = JSON.parse(raw); } catch { return refused('Invalid JSON', 400); }
+  const returned = returnedEvent(body);
+  if (returned) {
+    try {
+      const known = await ctx.runMutation(internal.bookings.guestEmailDelivery.cameBack, returned);
+      return Response.json({ ok: true, processed: known ? 1 : 0 });
+    } catch {
+      return new Response('Could not persist delivery', { status: 503 });
+    }
+  }
+  if (off) return Response.json({ ok: true, processed: 0 });
   const sent = sentEvent(body);
   if (sent) {
     // Only ids of our own pending sends are stored, and only for the resort→guest pair already on that conversation.

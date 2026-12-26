@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { attemptRefusal, finishTry } from '../../notifications/model';
+import { attemptRefusal, emailCameBack, finishTry } from '../../notifications/model';
 import type { MessageId } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
@@ -238,6 +238,19 @@ export async function finishGuestEmail(ctx: MutationCtx, args: GuestEmailAttempt
 	// Another issuer may have replaced this email's link meanwhile: the email still went out.
 	const linked = row.grantId ? await confirmTripLink(ctx, row.grantId, now) : true;
 	await end(ctx, row, now, { state: 'sent', providerId: args.providerId, issue: linked ? undefined : 'link_replaced' });
+}
+
+/**
+ * News about an email the provider had accepted. `returned` and `complained`: guest messages use another app from
+ * now on. The row stays `sent`, as the provider took it; the engine decides whether another app tells the guest.
+ */
+export async function emailReturned(ctx: MutationCtx, providerId: string, how: 'returned' | 'failed' | 'complained', now = Date.now()): Promise<boolean> {
+	const row = await ctx.db.query('guestEmailDeliveries').withIndex('by_providerId', (q) => q.eq('providerId', providerId)).first();
+	if (!row) return false;
+	if (how !== 'failed' && row.kind !== 'owner_confirmed') await emailCameBack(ctx, row.recipient, how, now);
+	// Marked as spam: it arrived, so nothing goes out again.
+	if (how !== 'complained' && row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: 'failed', code: how === 'returned' ? 'returned' : 'not_delivered' }, now);
+	return true;
 }
 
 /** The lease ran out with no answer recorded (the worker stopped): a failed attempt. */

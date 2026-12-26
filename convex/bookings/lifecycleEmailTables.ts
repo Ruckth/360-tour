@@ -63,5 +63,6 @@ export const lifecycleEmailTables = {
 	})
 		.index('by_key', ['key'])
 		.index('by_sourceId_and_kind', ['sourceId', 'kind'])
-		.index('by_state_and_nextAt', ['state', 'nextAt']),
+		.index('by_state_and_nextAt', ['state', 'nextAt'])
+		.index('by_providerId', ['providerId']),
 };
