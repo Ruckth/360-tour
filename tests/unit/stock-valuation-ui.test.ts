@@ -1011,6 +1011,11 @@ describe("movement inspect sheet", () => {
     expect(text()).toContain("฿485.00 out");
     expect(text()).not.toContain("-฿485.00");
     expect(text()).toContain("Estimated");
+    expect(text()).not.toContain("Partial value");
+    // More cost entries than one read takes: the sheet says its value isn't the whole one.
+    mock.queries.set(name(sv.movementCost), { value: -48_500, cost: "actual", inTransit: false, partial: true });
+    await render(createElement(MovementInspectSheet, { ...props, access: { read: true, lead: true, canReadCost: true } as Parameters<typeof MovementInspectSheet>[0]["access"] }));
+    expect(text()).toContain("฿485.00 out · Partial value: too many cost entries to add up here");
     // A sale at no cost still went out.
     mock.queries.set(name(sv.movementCost), { value: 0, cost: "missing", inTransit: false });
     await render(createElement(MovementInspectSheet, { ...props, access: { read: true, lead: true, canReadCost: true } as Parameters<typeof MovementInspectSheet>[0]["access"] }));
