@@ -97,6 +97,49 @@ describe("what waits under the open step", () => {
     expect(hidden()).toBe(false);
   });
 
+  const loading = createElement(SkeletonRows, { label: "Loading" });
+  /** Two columns of cards by name; a name with "…" still loads, "" draws nothing. */
+  const columns = (main: string[], side: string[]) => under([main, side].map((names, column) => createElement("div", { key: column, "data-column": column },
+    names.map((name, index) => createElement("div", { key: index, style: { display: "contents" }, title: name }, name.endsWith("…") ? loading : name ? createElement("p", null, name) : null)))));
+  const seen = () => [...host.querySelectorAll("[data-ready]")].map((card) => card.getAttribute("title"));
+  /** Where the browser puts the columns: under each other, or side by side. */
+  const place = (stacked: boolean) => vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return stacked && this.dataset.column === "1" ? 500 : 0; });
+
+  it("shows the cards one by one from the top, never one that another can still push down", async () => {
+    place(true);
+    await draw(columns(["history", "sessions…", "health"], ["photos"]));
+    await wait(200);
+    expect(hidden()).toBe(true);
+    expect(seen()).toEqual(["history"]);
+    await draw(columns(["history", "sessions", "health"], ["photos…", "forms"]));
+    await wait(200);
+    expect(host.querySelectorAll("[data-ready]")).toHaveLength(3);
+    expect(host.querySelector("[title='forms']")!.hasAttribute("data-ready")).toBe(false);
+    await draw(columns(["history", "sessions", "health"], ["photos", "forms"]));
+    await wait(200);
+    expect(hidden()).toBe(false);
+  });
+
+  it("side by side, waits until it is known whether each column draws anything: an empty one gives its width away", async () => {
+    place(false);
+    await draw(columns(["history", "sessions…"], ["", "photos…"]));
+    await wait(200);
+    expect(seen()).toEqual([]);
+    await draw(columns(["history", "sessions…"], ["", "photos"]));
+    await wait(200);
+    expect(seen()).toEqual(["history", "", "photos"]);
+  });
+
+  it("shows no card before the open step itself has loaded", async () => {
+    place(true);
+    await draw(createElement("div", null, createElement("div", { key: "step" }, loading), columns(["history", "sessions…"], [])));
+    await wait(200);
+    expect(seen()).toEqual([]);
+    await draw(createElement("div", null, createElement("div", { key: "step" }, "the step"), columns(["history", "sessions…"], [])));
+    await wait(200);
+    expect(seen()).toEqual(["history"]);
+  });
+
   it("never stays unseen for longer than two seconds", async () => {
     await draw(under(createElement(SkeletonRows, { label: "Loading last visits" })));
     await wait(2000);

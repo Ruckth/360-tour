@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useConfirm, type ConfirmOptions } from "@/components/admin/ConfirmDialog";
 import { useNavigationBlocker, type LeaveAttempt } from "@/platform/navigation";
 
@@ -32,6 +32,12 @@ export function hasDirtyUnsavedGuard() {
   return dirtyGuards.size > 0;
 }
 
+/**
+ * For a panel over a page that may hold typed work of its own. The guards mounted inside `<UnsavedScope value={set}>`
+ * are also in that set while they are dirty, so closing the panel asks only about what closing it would lose.
+ */
+export const UnsavedScope = createContext<Set<object> | null>(null);
+
 function losesWork({ pathChanges, changedSearch }: LeaveAttempt) {
   return [...dirtyGuards].some(({ search }) =>
     pathChanges || (typeof search === "boolean" ? search && changedSearch.length > 0 : search.some((key) => changedSearch.includes(key))));
@@ -57,6 +63,7 @@ function losesWork({ pathChanges, changedSearch }: LeaveAttempt) {
  */
 export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: SearchRule } = {}) {
   const confirm = useConfirm();
+  const scope = useContext(UnsavedScope);
   const pending = useRef<Promise<boolean> | null>(null);
   // A stable key, so an inline list doesn't register the guard again on every render.
   const searchKey = JSON.stringify(search);
@@ -65,12 +72,14 @@ export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: Se
     if (!dirty) return;
     const guard: Guard = { search: JSON.parse(searchKey) as SearchRule };
     dirtyGuards.add(guard);
+    scope?.add(guard);
     changed();
     return () => {
       dirtyGuards.delete(guard);
+      scope?.delete(guard);
       changed();
     };
-  }, [dirty, searchKey]);
+  }, [dirty, searchKey, scope]);
   const confirmDiscard = useCallback((): Promise<boolean> => {
     if (!dirty) return Promise.resolve(true);
     pending.current ??= confirm(DISCARD_CHANGES).finally(() => {

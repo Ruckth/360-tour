@@ -31,6 +31,14 @@ it.each([
   }
 });
 
+it('keeps the whole schema out of code that runs for people', () => {
+  const load = "import schema from '../schema'; export const tables = schema.tables;";
+  expect(issues('convex/pos/leak.ts', load)).toEqual([expect.stringContaining('Loading the whole schema')]);
+  expect(issues('convex/pos/leak.ts', "export const load = () => import('../schema');")).toEqual([expect.stringContaining('Loading the whole schema')]);
+  expect(issues('convex/pos/leak.ts', "import type schema from '../schema'; export type Tables = typeof schema;")).toEqual([]);
+  expect(issues('convex/maintenance/copy.ts', load)).toEqual([]);
+});
+
 it.each(['ts', 'tsx', 'js', 'mjs'])('inspects deployed .%s sources including aliased and namespace raw builders', ext => {
   for (const source of [
     "import { query as renamed } from '../_generated/server.js'; export const leak = renamed({args:{},handler:()=>null});",

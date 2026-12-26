@@ -3,7 +3,7 @@ export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lin
 export { appointmentStockBranch, isOpenOrder, isSettledOrder, paidReceiptNumber, nextCounter, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, openOrderCharging } from './private/orderLinks';
 export { assertDeskStayReleased, stayCollectionPanel, reserveDirectStayCollection } from './private/directPanels';
 export { assertCashierDiscount, canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
-export { orderPaymentRecord } from './private/orderLifecycle';
+export { orderPaymentRecord, receiptPaidBy } from './private/orderLifecycle';
 // W1b-1: one payment claim per bill (a leaf). Admission and finishPaidOrder stay POS-private: exporting
 // them here would make import cycles through bookings and services; POS endpoints import them directly.
 export { assertNoOnlinePayment, paymentLocked } from './private/orderPaymentClaim';

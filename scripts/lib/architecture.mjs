@@ -25,7 +25,7 @@ const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
 const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits'];
-const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
+const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget', 'streams'].map(p => `convex/lib/${p}`));
 /** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions, branch identity and the history log.
  * They import no business domain; auth, branches and audit may use each other. */
 const LEAF_DOMAINS = new Set(['audit', 'auth', 'branches']);
@@ -34,6 +34,9 @@ const LEAF_DOMAINS = new Set(['audit', 'auth', 'branches']);
 export const LEAF_EXCEPTIONS = new Map([
   ['convex/auth/staffAccess>convex/settings/model', 'myAccess returns the settings-owned cashier rules to the staff app.'],
 ]);
+/** Loading the schema builds every table's validators, about 12 ms on each call of every function whose code reaches it.
+ * These need the tables themselves; everything else takes its types, and streams its indexes from convex/lib/streams.ts. */
+const SCHEMA_READERS = new Set(['convex/visits/private/erasure/paths']);
 /** @param {string} path */
 const leafOf = path => path.startsWith('convex/lib/') ? 'lib' : path.startsWith('convex/shared/') ? 'shared' : LEAF_DOMAINS.has(domainOf(path) ?? '') ? domainOf(path) : undefined;
 /** Backend code reads the environment only through convex/lib/env.ts. auth.config.ts is deploy configuration.
@@ -110,6 +113,7 @@ export function inspectArchitecture(path, source, parsed) {
     const target = importTarget(path, specifier);
     if (path.startsWith('src/') && target.startsWith('convex/') && !sdk.has(target) && !target.startsWith('convex/shared/') && !['convex/_generated/api', 'convex/_generated/dataModel'].includes(target)) report('browser', node, `Browser code may import shared rules and generated API/data types, not ${target}.`);
     if (path.startsWith('convex/') && target.startsWith('src/')) report('backend', node, 'Backend code cannot import browser implementations.');
+    if (path.startsWith('convex/') && target === 'convex/schema' && !typeOnly && !testInfrastructure && !path.startsWith('convex/maintenance/') && !SCHEMA_READERS.has(moduleId)) report('schema', node, 'Loading the whole schema costs every call that reaches this file about 12 ms. Import its type, and use streams() from convex/lib/streams.ts for stream().');
     const other = domainOf(target);
     // Root assembly has just two deliberate private imports: schema tables and HTTP ingress.
     const assembly = moduleId === 'convex/schema' && other && target === `convex/${other}/tables`

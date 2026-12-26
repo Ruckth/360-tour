@@ -2,7 +2,6 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { flags } from '../../lib/env';
 import { cleanCustomerAccess, closesDesk, customerPermissionsFor, LONE_REFUND, loneRefund, type CustomerPermission } from '../../shared/customerPermissions';
 import { refuse } from '../../shared/refuse';
 import { RESORT_BRANCH_KEY } from '../../shared/resortBranch';
@@ -137,9 +136,6 @@ export async function chosenVillas(ctx: QueryCtx, propertyIds: readonly Id<'prop
   if ((await Promise.all(propertyIds.map(id => ctx.db.get(id)))).some(property => !property)) throw new ConvexError('Choose existing villas.');
   return [...propertyIds];
 }
-
-/** Whether someone on this list may open customer pages now: with the page off a list opens nothing new. */
-export const opensCustomerPages = (permissions: readonly unknown[]) => flags.customerVisit() && permissions.length > 0;
 
 /** Everyone with access or an invitation, and the service person each one is or is invited as. At most 500, as Team. */
 export async function readGrantLists(ctx: QueryCtx) {

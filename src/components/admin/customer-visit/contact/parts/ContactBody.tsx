@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { Mail, MessageCircle, Phone } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { chatPath } from "@/components/admin/customers/customer-ui";
 import { useForToday } from "@/components/admin/customers/use-for-today";
@@ -11,16 +11,17 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { staffTime } from "@/shared/format/dates";
+import { lockedWhile } from "../../locked";
 
 type Contact = FunctionReturnType<typeof api.visits.day.contact>;
 const LINK = "inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium [overflow-wrap:anywhere] hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
 
-export default function ContactBody({ customerId }: { customerId: Id<"customers"> }) {
+export default function ContactBody({ customerId, onTyped }: { customerId: Id<"customers">; onTyped: (typed: boolean) => void }) {
   const contact = useQuery(api.visits.day.contact, useForToday({ customerId }));
   const [editing, setEditing] = useState<Contact | null>(null);
   const [saved, setSaved] = useState(false);
   if (!contact) return <SkeletonRows label="Loading contact details" rows={3} />;
-  if (editing) return <Edit customerId={customerId} from={editing} onClose={(changed) => { setEditing(null); setSaved(changed); }} />;
+  if (editing) return <Edit customerId={customerId} from={editing} onTyped={onTyped} onClose={(changed) => { setEditing(null); setSaved(changed); }} />;
   return (
     <div className="grid gap-2">
       {contact.phone ? (
@@ -37,12 +38,14 @@ export default function ContactBody({ customerId }: { customerId: Id<"customers"
 }
 
 /** `from` is what was on file when the form opened: its revision guards against writing over someone else's change. */
-function Edit({ customerId, from, onClose }: { customerId: Id<"customers">; from: Contact; onClose: (saved: boolean) => void }) {
+function Edit({ customerId, from, onTyped, onClose }: { customerId: Id<"customers">; from: Contact; onTyped: (typed: boolean) => void; onClose: (saved: boolean) => void }) {
   const update = useMutation(api.visits.day.updateContact);
   const [phone, setPhone] = useState(from.phone ?? "");
   const [email, setEmail] = useState(from.email ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const typed = phone.trim() !== (from.phone ?? "") || email.trim() !== (from.email ?? "");
+  useEffect(() => { onTyped(typed); return () => onTyped(false); }, [typed, onTyped]);
   async function save() {
     setBusy(true);
     setError("");
@@ -62,7 +65,7 @@ function Edit({ customerId, from, onClose }: { customerId: Id<"customers">; from
     }
   }
   return (
-    <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form {...lockedWhile(busy)} className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <label className="grid gap-1 text-sm font-medium">Phone<Input value={phone} onChange={(event) => setPhone(event.target.value)} type="tel" autoComplete="off" className="h-11" /></label>
       <label className="grid gap-1 text-sm font-medium">Email<Input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="off" className="h-11" /></label>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

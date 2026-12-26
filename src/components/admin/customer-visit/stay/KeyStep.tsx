@@ -11,6 +11,7 @@ import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import type { StepBodyProps } from "../types";
 import { useFocusNextStep } from "./use-focus-next";
+import { lockedWhile } from "../locked";
 
 /** Check-in with the key: the booking's own record, the same one the booking page writes. */
 const KeyStep: ComponentType<StepBodyProps> = (props) => {
@@ -58,7 +59,7 @@ function HandOver({ visit, customerId, permissions, step, onDone, revision, need
   }
 
   return (
-    <form className="grid min-w-0 gap-2" onSubmit={hand}>
+    <form {...lockedWhile(working)} className="grid min-w-0 gap-2" onSubmit={hand}>
       {register?.needed && !register.complete ? <p className="text-sm">{`${register.registered} of ${register.expected} guests registered.`}</p> : null}
       {balance?.collect != null ? <p className="text-sm">{`${formatMoney(balance.collect, balance.currency)} is not collected yet.`}</p> : null}
       {late ? (

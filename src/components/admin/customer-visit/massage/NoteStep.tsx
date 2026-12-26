@@ -10,6 +10,7 @@ import StepActions from "../steps/StepActions";
 import type { StepBodyProps } from "../types";
 import { useNoteDraft, type NoteDraft } from "./pieces/note-draft";
 import { useVisitWrite } from "./pieces/use-visit-write";
+import { lockedWhile } from "../locked";
 
 /** The note after the treatment: tap what fits, save. Own words are optional. */
 function Step({ visit, customerId, permissions, step, onDone }: StepBodyProps) {
@@ -59,7 +60,7 @@ function Step({ visit, customerId, permissions, step, onDone }: StepBodyProps) {
   }
 
   return (
-    <form id={id} className="grid min-w-0 gap-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form id={id} {...lockedWhile(busy)} className="grid min-w-0 gap-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {!care && step.state === "done" ? <p className="text-sm text-muted-foreground">A note is already saved. Saving replaces it.</p> : null}
       {changed ? (
         <div role="alert" className="grid min-w-0 gap-2 rounded-lg border border-foreground p-3 text-sm">

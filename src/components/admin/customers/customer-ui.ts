@@ -1,6 +1,8 @@
 import type { MaskedContact } from "convex/shared/phone";
 import type { AppHref } from "@/platform/href";
 
+// The routes read their addresses with this, so it is in the script every page loads, a guest's too. Import only types here.
+
 /** Profile links carry the opaque customer id only, never a name or contact. */
 export const customerPath = (customerId: string): AppHref => `/admin/customers/${customerId}`;
 
@@ -15,6 +17,9 @@ export type ValueView = (typeof VALUE_VIEWS)[number];
 /** All customers newest first (no sort), or by last stay or lifetime spend. */
 export const DIRECTORY_SORTS = ["lastStay", "spend"] as const;
 export type DirectorySort = (typeof DIRECTORY_SORTS)[number];
+/** To chase. `dueNow`: balances, expiries and follow-ups due today or overdue, as Today's link counts them (never outreach). */
+export const CHASE_FILTERS = ["all", "dueNow", "balances", "expiring", "followUps", "outreach"] as const;
+export type ChaseFilter = (typeof CHASE_FILTERS)[number];
 
 /** A directory view in the URL: `?view=inHouse`, or the All view with `?sort=spend`. */
 export function viewPath(view: ValueView | "all", sort?: DirectorySort): AppHref {

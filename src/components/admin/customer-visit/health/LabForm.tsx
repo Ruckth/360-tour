@@ -13,6 +13,7 @@ import { onVisit, useBookingMoved } from "../page/booking-moved";
 import { useOperationKey } from "../use-operation-key";
 import { day, errorText, Kept, shownValue, type HealthData, type HealthResult } from "./ui/common";
 import type { EntryVisit } from "./HealthEntry";
+import { lockedWhile } from "../locked";
 
 type Row = { label: string; value: string; unit: string; low: string; high: string };
 const empty = (): Row => ({ label: "", value: "", unit: "", low: "", high: "" });
@@ -100,7 +101,7 @@ export default function LabForm({ customerId, visit, data, replaces, onDone, onC
   }
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} className="grid min-w-0 gap-3" aria-label="Blood test">
+    <form noValidate {...lockedWhile(busy)} onSubmit={(event) => void submit(event)} className="grid min-w-0 gap-3" aria-label="Blood test">
       {rows.map((row, index) => {
         const before = row.label ? last(row.label, row.unit) : null;
         return (

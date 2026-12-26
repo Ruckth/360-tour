@@ -28,11 +28,11 @@ import {
   MOVEMENT_KIND_META,
   operationLabel,
   PROBLEM_STATUS_META,
-  sanitizeStockReturnTo,
   serviceUseAppointment,
   STOCK_PAGE_SIZE,
   stockReturnLabel,
 } from "./stock-format";
+import { sanitizeStockReturnTo } from "./stock-return";
 import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";

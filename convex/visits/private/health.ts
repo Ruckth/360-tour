@@ -79,10 +79,11 @@ export async function currentResults(ctx: QueryCtx, customerIds: readonly Id<'cu
     : ctx.db.query('healthResults').withIndex('by_customerId_and_date', q => q.eq('customerId', id))).order('desc').take(take)));
   const rows = pages.flat().sort((a, b) => b.date.localeCompare(a.date) || b._creationTime - a._creationTime);
   const current: Doc<'healthResults'>[] = [];
-  for (const row of rows) {
-    if (await isReplaced(ctx, row._id)) continue;
-    current.push(row);
-    if (current.length > limit) break;
+  // Most rows were never corrected: one look at as many as are wanted is nearly always enough.
+  for (let at = 0; at < rows.length && current.length <= limit; at += limit + 1) {
+    const group = rows.slice(at, at + limit + 1);
+    const replaced = await Promise.all(group.map(row => isReplaced(ctx, row._id)));
+    current.push(...group.filter((_, i) => !replaced[i]));
   }
   return { rows: current.slice(0, limit), more: current.length > limit || pages.some(page => page.length === take) };
 }

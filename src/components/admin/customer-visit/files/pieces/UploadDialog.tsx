@@ -13,6 +13,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { enqueue } from "../queue";
 import { prepareUpload, useUploadDeps } from "../upload";
 import { ANGLES, areaName, type Angle, type CustomerFile } from "../use-files";
+import { lockedWhile } from "../../locked";
 
 export type Kind = Exclude<CustomerFile["kind"], "signature">;
 const CHOICES: { kind: Kind; label: string; need: CustomerPermission; pdf: boolean }[] = [
@@ -76,7 +77,7 @@ export function UploadDialog({ customerId, permissions, files, area: startArea, 
   const areas = [...new Set([startArea, ...PRESET_ACTIVITIES.map(item => item.key)])];
   return (
     <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-      <DialogContent panel>
+      <DialogContent panel {...lockedWhile(busy)}>
         <div ref={ref} className="pe-8">
           <DialogTitle>{picked.length === 1 ? "Add file" : `Add ${picked.length} files`}</DialogTitle>
           <DialogDescription>What it is decides who can open it.</DialogDescription>

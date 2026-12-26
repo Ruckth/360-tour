@@ -21,6 +21,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { staffDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import type { PaperViewProps } from "../types";
+import { lockedWhile } from "../locked";
 import { useOperationKey } from "../use-operation-key";
 import MakePaper, { FormButtons, type MadePaper } from "./MakePaper";
 import SendRow from "../money/pieces/SendRow";
@@ -242,7 +243,7 @@ function ReasonForm({ paper, view, onMade, onCancelled, onBack }: { paper: Paper
     setBusy(false);
   }
   return (
-    <form className="grid gap-5" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
+    <form {...lockedWhile(busy)} className="grid gap-5" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
       <ReasonField chipsLabel="Quick reasons" label={words.ask} value={reason} onChange={setReason} maxLength={PAPER_REASON_MAX} chips={words.chips} />
       <p className="text-sm text-muted-foreground">{view === "cancel" && paper.kind === "creditNote" ? `${words.note} The refund then has no credit note, so it stays on the list in Settings, Receipts until someone makes one or says it needs none.` : words.note}</p>
       {error ? <Alert variant="destructive">{error}</Alert> : null}

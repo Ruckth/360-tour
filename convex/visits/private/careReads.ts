@@ -27,8 +27,11 @@ export async function recordCareRead(ctx: MutationCtx, actor: CustomerActor, cus
 
 /** Whether this person opened this customer's today. */
 export async function hasCareRead(ctx: QueryCtx, actor: CustomerActor, customerIds: readonly Id<'customers'>[], what: ReadKind): Promise<boolean> {
-  for (const id of customerIds) if (await readRow(ctx, id, actor.email, what)) return true;
-  return false;
+  // An opening is written on the profile itself; on another only when it was merged in since then.
+  const [first, ...merged] = customerIds;
+  if (!first) return false;
+  if (await readRow(ctx, first, actor.email, what)) return true;
+  return (await Promise.all(merged.map(id => readRow(ctx, id, actor.email, what)))).some(Boolean);
 }
 
 /** Refuses with `not_opened` until recordCareRead ran today. Give it customerIds: a merge since then doesn't close it. */

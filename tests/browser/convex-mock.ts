@@ -1,6 +1,6 @@
 // Browser-only fixtures: no backend connection or writes.
 import { getFunctionName, makeFunctionReference } from "convex/server";
-import { createContext, createElement, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { appointmentBaseline, arrivalBaseline, arrivalQuestionCatalog, baselineAppointmentPlacements, commonAppointmentQuestions, defaultPropertyIntakePolicy, intakeCatalogVersion } from "convex/shared/intakeCatalog";
 
 /*
@@ -30,6 +30,8 @@ type FixtureBackend = {
   handles: (name: string) => boolean;
   read: (name: string, args: Record<string, unknown>) => unknown;
   write: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** Told of every read on screen, until the returned function is called: over a slow line (`?net=`) one nobody watches is forgotten. */
+  watch?: (name: string, args: Record<string, unknown>) => () => void;
 };
 let fixtureBackend: FixtureBackend | undefined;
 export function registerFixtureBackend(backend: FixtureBackend) {
@@ -51,6 +53,14 @@ const fromClient = (client: ProvidedClient): FixtureBackend => ({
 });
 const backendFor = (name: string, registered: Map<string, Handler>, provided?: ProvidedClient | null) =>
   registered.has(name) ? undefined : provided ? fromClient(provided) : fixtureBackend?.handles(name) ? fixtureBackend : undefined;
+/** While a component is on screen its reads are watched, as the real client's subscriptions are. */
+function useWatched(reads: [name: string, args: unknown][]) {
+  const key = JSON.stringify(reads.filter(([, args]) => args !== "skip"));
+  useEffect(() => {
+    const ends = fixtureBackend?.watch ? (JSON.parse(key) as [string, Record<string, unknown>][]).map(([name, args]) => fixtureBackend!.watch!(name, args)) : [];
+    return () => ends.forEach((end) => end());
+  }, [key]);
+}
 export function notifyFixtureStore() {
   storeVersion += 1;
   storeListeners.forEach((listener) => listener());
@@ -66,8 +76,28 @@ const availabilityQueries = new Set([
   "bookings/calendar/availability:getBlockedDates",
   "bookings/calendar/availability:getAdminBlockedDates",
 ]);
-const client = {
+/** Reads and writes as the page does. */
+export const client = {
+  /** As the real client: asks now, and holds the answer for five seconds (or as long as asked). */
+  prewarmQuery({ query, args = {}, extendSubscriptionFor = 5_000 }: { query: Parameters<typeof getFunctionName>[0]; args?: Record<string, unknown>; extendSubscriptionFor?: number }) {
+    const name = getFunctionName(query), backend = backendFor(name, queryHandlers);
+    if (!backend) return;
+    try { backend.read(name, args); } catch { /* the page that asks says so */ }
+    const end = backend.watch?.(name, args);
+    if (end) setTimeout(end, extendSubscriptionFor);
+  },
   watchQuery(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+    const named = getFunctionName(_query as Parameters<typeof getFunctionName>[0]), database = backendFor(named, queryHandlers);
+    // A read of the fixture database, held while somebody listens (kept-queries.tsx).
+    if (database) return {
+      localQueryResult: () => database.read(named, args) as never,
+      onUpdate(callback: () => void) {
+        // The real client asks as it subscribes; a refusal is for who looks at the answer.
+        try { database.read(named, args); } catch { /* localQueryResult throws it */ }
+        const end = database.watch?.(named, args), stop = subscribeStore(callback);
+        return () => { stop(); end?.(); };
+      },
+    };
     let result: string[] | undefined;
     let error: unknown;
     return {
@@ -148,13 +178,15 @@ export function usePaginatedQuery(query?: Parameters<typeof getFunctionName>[0],
   const [state, setState] = useState({ key, pages: [{ cursor: null as string | null, numItems: options?.initialNumItems ?? 20 }] });
   const provided = useContext(Provided);
   const backend = query ? backendFor(name, queryHandlers, provided) : undefined;
+  const asked = state.key === key ? state.pages : [{ cursor: null, numItems: options?.initialNumItems ?? 20 }];
+  useWatched(!backend || args === "skip" ? [] : asked.map(({ cursor, numItems }) => [name, { ...(args as object), paginationOpts: { numItems, cursor } }]));
   if (!backend) {
     const handler = query && args !== "skip" ? queryHandlers.get(name) : undefined;
     const results = handler ? (handler(args as never) as unknown[]) : [];
     return { results, status: "Exhausted", isLoading: false, loadMore: () => undefined };
   }
   if (args === "skip") return { results: [], status: "LoadingFirstPage", isLoading: true, loadMore: () => undefined };
-  const requested = state.key === key ? state.pages : [{ cursor: null, numItems: options?.initialNumItems ?? 20 }];
+  const requested = asked;
   const pages = requested.map(({ cursor, numItems }) => backend.read(name, { ...(args as object), paginationOpts: { numItems, cursor } }) as Page | undefined);
   const loaded = pages.filter((page): page is Page => page !== undefined);
   const last = pages.at(-1);
@@ -268,6 +300,7 @@ export function useConvexConnectionState() { return { isWebSocketConnected: true
 /** As the real hook: a query called without arguments reads with `{}`. */
 export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unknown = {}) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
+  useWatched([[getFunctionName(query), args]]);
   const backend = backendFor(getFunctionName(query), queryHandlers, useContext(Provided));
   if (backend) return args === "skip" ? undefined : backend.read(getFunctionName(query), args as Record<string, unknown>);
   const handler = args === "skip" ? undefined : queryHandlers.get(getFunctionName(query));
@@ -275,6 +308,7 @@ export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unk
 }
 export function useQueries(requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
+  useWatched(Object.values(requests).map(({ query, args }) => [getFunctionName(query), args]));
   const provided = useContext(Provided);
   return Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => {
     const handler = queryHandlers.get(getFunctionName(query));

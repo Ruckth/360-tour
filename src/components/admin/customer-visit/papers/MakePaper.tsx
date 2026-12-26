@@ -20,6 +20,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
 import { useOperationKey } from "../use-operation-key";
+import { lockedWhile } from "../locked";
 
 export type Company = FunctionReturnType<typeof api.pos.customerCompanies.list>[number];
 type Source = FunctionReturnType<typeof api.pos.taxDocuments.get>["paper"]["source"];
@@ -92,7 +93,7 @@ function PaperForm({ customerId, task, person, renews = [], onDone, onCancel, co
   }
 
   return (
-    <form className="grid gap-5" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
+    <form {...lockedWhile(busy)} className="grid gap-5" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
       <div role="group" aria-labelledby={`${ids}-to`} className="grid gap-2">
         <p id={`${ids}-to`} className="text-sm font-medium">Made out to</p>
         <div className="flex flex-wrap gap-2">
@@ -158,7 +159,7 @@ export function CompanyForm({ customerId, company, onSaved, onCancel }: { custom
     }
   }
   return (
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(false); }}>
+    <form {...lockedWhile(busy)} className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(false); }}>
       <h3 className="text-base font-semibold">{company ? "Company details" : "New company"}</h3>
       <TaxIdField id={`${ids}-tax`} label="Tax ID, 13 digits" value={draft.taxId} onChange={(taxId) => setDraft({ ...draft, taxId })} />
       <Field id={`${ids}-name`} label="Company name"><Input id={`${ids}-name`} value={draft.name} autoComplete="off" onChange={set("name")} /></Field>

@@ -94,21 +94,27 @@ export type StartCheck = {
   missing: MissingForm[];
 };
 
-/** What stands between this appointment and its start, for the page's safety stop and for the gates. */
-export async function startCheck(ctx: QueryCtx, appointment: Doc<'appointments'>): Promise<StartCheck> {
+/** What stands between this appointment and its start, for the page's safety stop and for the gates. `asked`: the forms, when the caller reads them too. */
+export async function startCheck(ctx: QueryCtx, appointment: Doc<'appointments'>, asked: ReturnType<typeof readForms> = readForms(ctx)): Promise<StartCheck> {
   const source = appointmentSource(appointment);
-  const customerIds = source.customerId ? await customerIdSet(ctx, source.customerId) : [];
-  const [{ activity, activities, visit }, forms, hold] = await Promise.all([
-    visitState(ctx, source), readForms(ctx), ruleRuns(ctx, customerIds, 'hold', [resortTodayIso(), source.date]),
+  const [{ activity, activities, visit }, forms, { customerIds, hold }] = await Promise.all([
+    visitState(ctx, source), asked, (async () => {
+      const customerIds = source.customerId ? await customerIdSet(ctx, source.customerId) : [];
+      return { customerIds, hold: await ruleRuns(ctx, customerIds, 'hold', [resortTodayIso(), source.date]) };
+    })(),
   ]);
-  const answers = (await Promise.all(activityForms(forms, activity.key).map(form => askedEachVisit(form)
-    ? visit && ctx.db.query('visitFormAnswers').withIndex('by_visitId_and_formKey', q => q.eq('visitId', visit._id).eq('formKey', form.key)).order('desc').first()
-    : lastAnswer(ctx, customerIds, form.key))))
+  const [given, unread] = await Promise.all([
+    Promise.all(activityForms(forms, activity.key).map(form => askedEachVisit(form)
+      ? visit && ctx.db.query('visitFormAnswers').withIndex('by_visitId_and_formKey', q => q.eq('visitId', visit._id).eq('formKey', form.key)).order('desc').first()
+      : lastAnswer(ctx, customerIds, form.key))),
+    unreadAnswers(ctx, source, visit, customerIds),
+  ]);
+  const answers = given
     .flatMap((row): LastAnswer[] => row ? [{ formKey: row.formKey, date: row.date, complete: row.complete, thisVisit: row.visitId !== undefined && row.visitId === visit?._id }] : []);
   return {
     held: hold && !startsDuringHold(activities, activity.key, appointment.serviceId, !!appointment.addOns?.length),
     unlinked: !customerIds.length,
-    unread: await unreadAnswers(ctx, source, visit, customerIds),
+    unread,
     missing: missingBeforeStart(forms, activity.key, answers, source.date).filter(form => activity.gate || form.mustAnswer),
   };
 }

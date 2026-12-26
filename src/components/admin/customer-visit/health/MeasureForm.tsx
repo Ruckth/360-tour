@@ -13,6 +13,7 @@ import { useOperationKey } from "../use-operation-key";
 import { day, errorText, Kept, number, type HealthData, type HealthResult } from "./ui/common";
 import type { EntryVisit } from "./HealthEntry";
 import { lazyPart } from "../load/lazy-part";
+import { lockedWhile } from "../locked";
 
 const ScanPhoto = lazyPart(() => import("./ScanPhoto"));
 
@@ -134,7 +135,7 @@ export default function MeasureForm({ kind, customerId, visit, firstName, data, 
   }
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} className="grid min-w-0 gap-3" aria-label={kind === "vitals" ? "Vital signs" : "Body scan"}>
+    <form noValidate {...lockedWhile(busy)} onSubmit={(event) => void submit(event)} className="grid min-w-0 gap-3" aria-label={kind === "vitals" ? "Vital signs" : "Body scan"}>
       {kind === "scan" ? (
         <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>
           <ScanPhoto onRead={(result, file) => {

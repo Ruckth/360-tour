@@ -2,6 +2,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { Suspense, useEffect, useState, type ComponentProps } from "react";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import type { CustomerPermission } from "convex/shared/customerPermissions";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -16,9 +17,8 @@ import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
 import { AdminShell } from "@/components/admin/AdminShell";
 import HandOverGate from "@/components/admin/customer-visit/steps/hand-over/HandOverGate";
 import { AdminBranchProvider } from "@/components/admin/branch/branch-context";
-import VisitPage from "@/components/admin/customer-visit/page/VisitPage";
+import VisitRoute from "@/components/admin/customer-visit/VisitRoute";
 import VisitPreview from "@/components/admin/customer-visit/page/VisitPreview";
-import ListBeside from "@/components/admin/customer-visit/list/parts/ListBeside";
 import { listScope } from "@/components/admin/customer-visit/list/parts/scope";
 import VisitList from "@/components/admin/customer-visit/list/VisitList";
 import BookAgain from "@/components/admin/customer-visit/contact/BookAgain";
@@ -57,7 +57,7 @@ import en from "../../messages/en.json";
 import commerce from "../../messages/commerce/en.json";
 import { VISIT_PEOPLE, VISIT_SCENARIOS, VISIT_SWITCHES, type VisitPerson, type VisitSwitches } from "../support/visit-people";
 import { signInAs } from "./clerk-mock";
-import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import { client, notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { PapersPage } from "./customer-visit/papers-page";
 import { enableLiveNavigation, fixtureRouter } from "./navigation-mock";
 import { openFixtureDatabase } from "./stock-transport";
@@ -123,7 +123,7 @@ function Customer({ id }: { id: string }) {
     onTab={(next) => router.replace(next === "transactions" ? customerPath(id) : withSearch(customerPath(id), `tab=${next}`), { scroll: false })} />;
   if (!visitPage) return profile;
   const params = parseVisitParams(Object.fromEntries(search));
-  return <UnlessErased customerId={id} erased={profile}><Suspense><ListBeside visit={params.visit}><VisitPage key={id} customerId={id} tab={parseVisitTab(search.get("tab"))} {...params}>{profile}</VisitPage></ListBeside></Suspense></UnlessErased>;
+  return <UnlessErased customerId={id} erased={profile}><VisitRoute customerId={id} tab={parseVisitTab(search.get("tab"))} {...params}>{profile}</VisitRoute></UnlessErased>;
 }
 
 /** The files card alone, until the Visit tab draws it: /admin/files-card?customer=<id>&visit=<key>. */
@@ -216,10 +216,11 @@ function PanelExample() {
   useEffect(() => { void extra<ExampleVisit[]>("visitsToday").then(setVisits); }, []);
   const row = visits?.find((visit) => visit.name.startsWith(search.get("who") ?? ""));
   if (!row || !mine) return <p className="p-6 text-sm">Loading</p>;
-  const visit = { key: row.visit } as ComponentProps<typeof ContactPanel>["visit"];
+  const visit = { key: row.visit } as ComponentProps<typeof BookAgain>["visit"];
   if (search.get("panel") === "again") return <div className="p-4"><BookAgain visit={{ ...visit, appointmentId: row.visit.slice(2) as Id<"appointments"> }} customerId={row.customerId} permissions={mine.permissions} onClose={() => setOpen(false)} /></div>;
-  const Panel = search.get("panel") === "book" ? BookNextPanel : ContactPanel;
-  return open ? <Panel visit={visit} customerId={row.customerId} permissions={mine.permissions} onClose={() => setOpen(false)} /> : <p role="status">Closed</p>;
+  const close = () => setOpen(false);
+  if (!open) return <p role="status">Closed</p>;
+  return search.get("panel") === "book" ? <BookNextPanel visit={visit} customerId={row.customerId} onClose={close} /> : <ContactPanel customerId={row.customerId} onClose={close} />;
 }
 
 /** What the app's admin routes render for this path. NEW PAGES of the customer visit project go here. */
@@ -244,7 +245,7 @@ function AdminPage() {
   if (section === "papers" && id) return <PapersPage id={id} />;
   if (section === "customers" && id === "visit") {
     const key = pathname.split("/")[4];
-    return access.customerSwitches?.visit ? <Suspense><ListBeside visit={key}><VisitPage key={key} customerId={null} visit={key}><NotHere /></VisitPage></ListBeside></Suspense> : <NotHere />;
+    return access.customerSwitches?.visit ? <VisitRoute customerId={null} visit={key}><NotHere /></VisitRoute> : <NotHere />;
   }
   if (section === "customers") return id ? <Customer id={customerIds[id] ?? id} /> : <Directory />;
   if (section === "receipt" && id) return <Receipt orderId={id} />;
@@ -290,6 +291,11 @@ async function main() {
     // The compare spec (customer-compare.spec.ts): a write as someone, and a query answered with made-up rows.
     run: (person: VisitPerson, name: string, args: Record<string, unknown>) => database.extra("runFixtureMutation", person, name, args).then(() => database.refresh()),
     answer: (name: string, value: unknown) => { registerFixtureFunctions({ queries: { [name]: () => value } }); notifyFixtureStore(); },
+    /** The person signed in keeps only these switches, as when a colleague changes their list. */
+    async mayOnly(customerPermissions: CustomerPermission[]) {
+      const now: object = await client.query(api.auth.staffAccess.myAccess, {} as never);
+      visitFixture.answer("auth/staffAccess:myAccess", { ...now, customerPermissions });
+    },
     /** Today's visits with a linked customer, and a write as whoever is signed in: what another screen would do. */
     visitsToday: () => database.extra("visitsToday"),
     write: database.write,

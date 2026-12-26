@@ -38,6 +38,9 @@ type Sort = (typeof SORTS)[number]["value"];
 
 const words = (file: CustomerFile) => [fileTitle(file), file.name, KIND_LABELS[file.kind], areaName(file.area), fileDay(file.takenAt), file.takenBy].join(" ").toLowerCase();
 
+/** What opening the tab answers with at once. */
+const FIRST = { limit: 60 };
+
 /** The Files tab: every photo and paper this person may see. */
 const FilesTab: ComponentType<CustomerTabProps> = props => {
   const [attempt, setAttempt] = useState(0);
@@ -61,11 +64,11 @@ function Failed({ onRetry }: { onRetry: () => void }) {
 }
 
 function Files({ customerId, permissions, attempt }: CustomerTabProps & { attempt: number }) {
-  const opened = useOpenedFiles(customerId, permissions, attempt);
+  const opened = useOpenedFiles(customerId, permissions, { attempt, first: FIRST });
   const [sort, setSort] = useState<Sort>("newest");
   const [bin, setBin] = useState(false);
   const { results, status, loadMore } = usePaginatedQuery(api.visits.files.list,
-    opened.ready ? { customerId, bin, order: sort === "oldest" ? "oldest" as const : "newest" as const } : "skip", { initialNumItems: 60 });
+    opened.ready ? { customerId, bin, order: sort === "oldest" ? "oldest" as const : "newest" as const } : "skip", { initialNumItems: FIRST.limit });
   const [group, setGroup] = useState<Group>("all");
   const [area, setArea] = useState("");
   const [search, setSearch] = useState("");
@@ -75,6 +78,7 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
   const [details, setDetails] = useState<CustomerFile | null>(null);
   const [camera, setCamera] = useState(false);
   const noFiles = useNoFilesWords(customerId, permissions);
+  const [replaced, setReplaced] = useState<CustomerFile[]>();
   const [comparing, setComparing] = useState<CustomerFile[] | null>(null);
   const [picked, setPicked] = useState<File[] | null>(null);
   const compare = useCompareUrl();
@@ -95,7 +99,12 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
   useEffect(() => { if ((narrowed || nothingYet) && status === "CanLoadMore") loadMore(100); }, [narrowed, nothingYet, status, loadMore]);
 
   if (opened.failed) throw new Error("Files are not open");
-  const files = [...new Map(results.map(file => [file.id, file])).values()];
+  // Until the list has answered once: what opening the tab answered with, the newest files. Back from the bin or
+  // another order it is old, and could show a file that was deleted or moved since.
+  const waiting = !opened.ready || status === "LoadingFirstPage";
+  if (!waiting && opened.first !== replaced) setReplaced(opened.first);
+  const early = waiting && !bin && sort === "newest" && opened.first !== replaced ? opened.first ?? [] : [];
+  const files = [...new Map((waiting ? early : results).map(file => [file.id, file])).values()];
   const inArea = files.filter(file => !area || file.area === area);
   const term = search.trim().toLowerCase();
   const shown = inArea.filter(file => GROUPS.find(item => item.id === group)!.has(file) && (!term || words(file).includes(term)));
@@ -181,7 +190,7 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
       {bin ? <p className="text-sm text-muted-foreground">Deleted files stay 30 days, then go for good.</p> : null}
       <Pending customerId={customerId} />
       {groups.length > 2 ? <SegmentedTabs variant="pill" label="Type" value={group} onValueChange={setGroup} tabs={groups.map(item => ({ value: item.id, label: complete ? `${item.label} ${inArea.filter(item.has).length}` : item.label }))} /> : null}
-      {!opened.ready || status === "LoadingFirstPage" || (!results.length && noFiles === undefined) ? <SkeletonRows label="Loading files" rows={3} />
+      {!files.length && (waiting || noFiles === undefined) ? <SkeletonRows label="Loading files" rows={3} />
         : !shown.length && status !== "LoadingMore" && status !== "CanLoadMore" ? (
           <EmptyState action={term || group !== "all" || area ? <Button type="button" variant="outline" onClick={() => { setSearch(""); setGroup("all"); setArea(""); }}>Clear filters</Button> : undefined}>
             {files.length ? "No file matches." : bin ? "The bin is empty." : noFiles}

@@ -12,6 +12,7 @@ import { useDialogContainer } from "@/components/ui/use-dialog-container";
 import { localeLabels, localizeHref, locales, type Locale } from "@/i18n/routing";
 import { formatDate } from "@/shared/format/dates";
 import { day, errorText, type HealthData } from "./ui/common";
+import { lockedWhile } from "../locked";
 
 const KINDS = [["vitals", "Vital signs"], ["scan", "Body scan"], ["lab", "Blood test"]] as const;
 
@@ -59,8 +60,8 @@ export default function SharePanel({ customerId, data, onClose }: { customerId: 
   }
 
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full max-w-lg" header={<SheetHeader><SheetTitle>Results link for the customer</SheetTitle></SheetHeader>}>
+    <Sheet open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <SheetContent {...lockedWhile(busy)} side="right" className="w-full max-w-lg" header={<SheetHeader><SheetTitle>Results link for the customer</SheetTitle></SheetHeader>}>
         <fieldset className="grid gap-1">
           <legend className="text-sm font-medium">The customer sees</legend>
           {items.map((item) => (

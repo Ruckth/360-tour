@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
+import { isLocked } from "../locked";
 
-/** Typing, or a sheet or dialog on top: a letter is not a shortcut then. */
+/** Typing, a form being saved, or a sheet or dialog on top: a letter is not a shortcut then. */
 const busy = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select, [role=combobox], [role=textbox]"))
-  || document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+  || isLocked() || document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 
 /** Keys closer together than this come from a scanner, not from fingers. */
 const SERIES = 60;

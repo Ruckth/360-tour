@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DASHBOARD_SCOPE_FIELDS, dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
+import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
+import { DASHBOARD_SCOPE_FIELDS } from "@/components/admin/marketing/dashboard/scope-fields";
 import { DEFAULT_REQUEST } from "@/components/admin/marketing/dashboard/DashboardView";
 import { comparisonWindow, figureChange, headlineChanges, previousRange, reportThrough } from "@/components/admin/marketing/dashboard/period-change";
 import { businessTotals, prepareReport, presetRange } from "@/components/admin/marketing/dashboard/report-model";

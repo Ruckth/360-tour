@@ -297,6 +297,40 @@ describe('the list', () => {
     await expect(list(care, world.customerId, { bin: true })).rejects.toThrow('Not authorized');
   });
 
+  it('is what opening answers with, when asked for the newest files at once', async () => {
+    const world = await setup();
+    await world.t.run(ctx => ctx.db.insert('healthConsents', { customerId: world.customerId, state: 'agreed', wordingVersion: '1', language: 'en', how: 'signed', by: 'x', at: 1, operationKey: 'agreed' }));
+    await add(world.owner, world.customerId, { angle: 'back' });
+    await add(world.owner, world.customerId, { kind: 'document', name: 'Waiver', area: 'spa' }, PDF);
+    await add(world.owner, world.customerId, { kind: 'lab', name: 'Lab paper' }, PDF);
+    const read = async () => (await world.t.run(ctx => ctx.db.query('careReads').collect())).map(row => `${row.viewer} ${row.what}`).sort();
+    const first = (client: Client, more: { kind?: 'photo'; area?: string; limit?: number; health?: boolean } = {}) => {
+      const { health, ...look } = more;
+      return client.mutation(api.visits.files.open, { customerId: world.customerId, first: { limit: 50, ...look }, ...(health ? { health } : {}) });
+    };
+    // Health papers only once they are opened too, by someone who may.
+    expect((await first(world.owner)).map(file => file.kind).sort()).toEqual(['document', 'photo']);
+    expect(await read()).toEqual(['owner@example.com photos']);
+    expect((await first(world.owner, { health: true })).map(file => file.kind).sort()).toEqual(['document', 'lab', 'photo']);
+    expect(await read()).toEqual(['owner@example.com health', 'owner@example.com photos']);
+    for (const look of [{}, { area: 'spa' }, { kind: 'photo' as const }]) {
+      expect(await first(world.owner, { ...look, health: true })).toEqual((await list(world.owner, world.customerId, look)).page);
+    }
+    expect(await first(world.owner, { limit: 1 })).toHaveLength(1);
+    await expect(first(world.owner, { limit: 101 })).rejects.toThrow('Page size');
+    expect(await openPhotos(world.owner, world.customerId)).toEqual([]);
+
+    // Asking for health without the right to it, or while it is off, opens the photos alone and records nothing more.
+    const photos = await world.person('photos', ['photoSee']);
+    expect((await first(photos, { health: true })).map(file => file.kind)).toEqual(['photo']);
+    vi.stubEnv('HEALTH_RECORDS_ENABLED', '');
+    const both = await world.person('both', ['photoSee', 'healthSee']);
+    expect((await first(both, { health: true })).map(file => file.kind)).toEqual(['photo']);
+    expect((await read()).filter(row => !row.startsWith('owner'))).toEqual(['both@example.com photos', 'photos@example.com photos']);
+    // Without the right to photos nothing opens at all.
+    await expect(first(await world.person('forms', ['forms']))).rejects.toThrow('Not authorized');
+  });
+
   it('counts merged profiles as one person', async () => {
     const world = await setup();
     const alias = await world.t.run(ctx => ctx.db.insert('customers', { name: 'Alias', createdBy: 'test', createdAt: 1, updatedAt: 1 }));

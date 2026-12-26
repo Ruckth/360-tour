@@ -499,6 +499,17 @@ describe('unpaid', () => {
 		return { ...s, customerId, serviceId, add, link, view, unpaid };
 	}
 
+	it('still adds up every bill that fits when the read budget runs out part way', async () => {
+		const s = await bills();
+		for (let i = 0; i < 20; i++) {
+			const { orderId, lineId } = await s.add({ kind: 'extra', name: 'Water', price: 1000 });
+			await s.link(orderId);
+			// A very long name, so 17 bills fill the budget of 8 MiB.
+			await s.t.run(ctx => ctx.db.patch(lineId, { name: 'x'.repeat(480_000) }));
+		}
+		expect(await s.unpaid()).toMatchObject({ counted: 17, unchecked: 3 });
+	});
+
 	it("prices every open bill as Checkout shows it: discounts, coupons, appointments, attached stays and deposits", async () => {
 		const s = await bills();
 		// Discounts and a coupon: two services, one with a staff discount, and the coupon's row shares.

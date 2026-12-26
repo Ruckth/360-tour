@@ -9,6 +9,7 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
 import { formatDate, useResortBusinessDate } from "@/shared/format/dates";
 import { lazyPart } from "../../load/lazy-part";
+import { useOpening } from "../../load/use-opening";
 
 /** Shared by the health cards and entry forms (Part D). Staff words are English; customer words are in messages/health. */
 
@@ -145,23 +146,22 @@ export function useReturnFocus(open: boolean) {
   return { root, remember: (key: string) => { from.current = key; } };
 }
 
-/** Records the reading (visits/health:open), then answers with the results. */
-export function useHealthData(customerId: Id<"customers">, enabled: boolean) {
+/** Newest results read for the cards, the forms and Compare. */
+export const RESULTS = 100;
+
+/** Records the reading (visits/health:open), which answers with the results. Each customer and each day is its own reading. */
+export function useOpenedResults(customerId: Id<"customers">, enabled: boolean, attempt = 0) {
   const open = useMutation(api.visits.health.open);
   const today = useResortBusinessDate();
-  const [opened, setOpened] = useState<string | null>(null);
-  const [failed, setFailed] = useState<number | null>(null);
+  return useOpening(enabled ? `results:${customerId}:${today}:${attempt}` : null, () => open({ customerId, limit: RESULTS }));
+}
+
+/** The results the opening answers with, then kept live. */
+export function useHealthData(customerId: Id<"customers">, enabled: boolean) {
   const [attempt, setAttempt] = useState(0);
-  // Each customer and each day is its own reading on record.
-  const reading = `${customerId}:${today}`;
-  useEffect(() => {
-    if (!enabled) return;
-    let current = true;
-    open({ customerId }).then(() => current && setOpened(reading), () => current && setFailed(attempt));
-    return () => { current = false; };
-  }, [customerId, reading, enabled, open, attempt]);
-  const data = useQuery(api.visits.health.results, enabled && opened === reading ? { customerId, limit: 100 } : "skip");
-  return { data, failed: failed === attempt, retry: () => setAttempt((value) => value + 1) };
+  const opened = useOpenedResults(customerId, enabled, attempt);
+  const live = useQuery(api.visits.health.results, opened.ready ? { customerId, limit: RESULTS } : "skip");
+  return { data: live ?? opened.answer ?? undefined, failed: opened.failed, retry: () => setAttempt((value) => value + 1) };
 }
 
 /** The content of a card that reads results: needs `healthSee`, loading and retry states included. */

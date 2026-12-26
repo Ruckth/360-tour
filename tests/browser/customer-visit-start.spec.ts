@@ -52,6 +52,8 @@ test("\"Start anyway\" keeps a Yes, shows its warning and starts on a second tap
   // A Yes that needs words asks for them first.
   await page.getByRole("button", { name: "Start anyway" }).click();
   await expect(question(page, "care").getByRole("alert")).toBeVisible();
+  // The cursor is in the question that is short of an answer, for whoever types or listens.
+  await expect(question(page, "care").locator(":focus")).toHaveCount(1);
   expect(await stored(page)).toEqual([]);
   await question(page, "care").getByRole("textbox").fill("Pregnant, 5 months");
   await page.getByRole("button", { name: "Start anyway" }).click();
@@ -60,6 +62,25 @@ test("\"Start anyway\" keeps a Yes, shows its warning and starts on a second tap
   expect(await stored(page)).toEqual([{ formKey: "massageq", complete: false }]);
   await page.getByRole("button", { name: "Start with this warning" }).click();
   await expect(step(page, /Massage/)).toContainText("In progress");
+});
+
+test("while a start is on its way its answers stay as they were sent, and can be changed again when it failed", async ({ page }) => {
+  await guest(page, "anna");
+  await page.getByRole("button", { name: "Mark arrived" }).click();
+  await page.getByRole("button", { name: "Save map", exact: true }).click();
+  await answer(page, "care", "No");
+  let fail!: () => void;
+  const gate = new Promise<void>((resolve) => { fail = resolve; });
+  await onStart(page, async (route) => { await gate; await route.abort(); });
+  const locked = page.locator("[data-locked]").filter({ has: page.locator("[data-question='care']") });
+  await page.getByRole("button", { name: "Start anyway" }).click();
+  await expect(locked).toHaveCount(1);
+  await question(page, "care").getByText("Yes", { exact: true }).click({ force: true });
+  await expect(question(page, "care").getByRole("textbox")).toHaveCount(0);
+  fail();
+  await expect(locked).toHaveCount(0);
+  await answer(page, "care", "Yes");
+  await expect(question(page, "care").getByRole("textbox")).toBeVisible();
 });
 
 test("on the body map step too, and the form's pressure and scent are asked once", async ({ page }) => {

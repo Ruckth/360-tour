@@ -1,8 +1,8 @@
 import { purchasePack } from '../shared/commerce/stock';
 import { assertRangedPrice, rangedPriceValidator, sameRangedPrice } from '../shared/rangedPrice';
 import { orderSellingBranch } from '../shared/branchTypes';
-import { mergedStream, stream } from 'convex-helpers/server/stream';
-import schema from '../schema';
+import { mergedStream } from 'convex-helpers/server/stream';
+import { streams } from '../lib/streams';
 import { createStockBin, readBinBalances, relocateStockBetweenBins } from './private/stockBins';
 import { paginationOptsValidator, type PaginationResult } from 'convex/server';
 import { v } from 'convex/values';
@@ -785,9 +785,9 @@ export const productHistory = staffQuery({
       .withIndex('by_productId', q => q.eq('productId', productId)).take(STOCK_LINE_LIMIT)) : null;
     const result = budgetPage(ctx, variants
       ? await mergedStream([
-          stream(ctx.db, schema).query('commerceAdjustments').withIndex('by_targetType_and_targetId_and_recordedAt',
+          streams(ctx.db).query('commerceAdjustments').withIndex('by_targetType_and_targetId_and_recordedAt',
             q => q.eq('targetType', 'product').eq('targetId', productId)).order('desc'),
-          ...variants.map(variant => stream(ctx.db, schema).query('commerceAdjustments')
+          ...variants.map(variant => streams(ctx.db).query('commerceAdjustments')
             .withIndex('by_targetType_and_targetId_and_recordedAt',
               q => q.eq('targetType', 'variant').eq('targetId', variant._id)).order('desc')),
         ], ['recordedAt']).paginate(options)

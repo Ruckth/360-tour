@@ -14,6 +14,8 @@ const paper = (language: "en" | "th", buyer: { email?: string; phone?: string })
 }) as never;
 
 let host: HTMLDivElement, root: Root;
+/** Where the tap itself led: the app opens by itself, and the line "Message ready" is for when it didn't. */
+let led: string[];
 const draw = (node: ReactNode) => act(async () => root.render(node));
 const tap = (name: RegExp) => act(async () => [...host.querySelectorAll("button")].find((button) => name.test(button.textContent!))!.click());
 const opened = () => decodeURIComponent(host.querySelector("[role=status] a")!.getAttribute("href")!);
@@ -21,8 +23,9 @@ const row = (one: never) => draw(createElement(SendRow, { paper: one, all: [one]
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("open", () => ({ location: { replace: () => {} }, close: () => {} }));
-  vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  led = [];
+  vi.stubGlobal("open", () => ({ location: { replace: (href: string) => led.push(href) }, close: () => {} }));
+  vi.spyOn(window.location, "assign").mockImplementation((href) => { led.push(String(href)); });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -43,15 +46,16 @@ it("one tap on a row writes the email or the WhatsApp message, in the paper's la
     await row(one);
     await tap(/^Send to/);
     expect(opened()).toBe(href);
+    expect(decodeURIComponent(led.at(-1)!)).toBe(href);
   }
 });
 
 it("the paper's own Send writes the same, and LINE as well", async () => {
   await draw(createElement(SendPaper, { paper: paper("en", { email: "guest@example.com", phone: "+66 81 000 4821" }), onBack: () => {} }));
-  // Email last: it leads the page itself to the address.
   for (const [way, href] of [["WhatsApp", WHATSAPP], ["LINE", `https://line.me/R/share?text=${MESSAGE}`], ["Email", EMAIL]] as const) {
     await tap(new RegExp(`^${way}$`));
     await tap(/^Send by/);
     expect(opened()).toBe(href);
+    expect(decodeURIComponent(led.at(-1)!)).toBe(href);
   }
 });

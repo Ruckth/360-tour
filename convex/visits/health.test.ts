@@ -163,6 +163,12 @@ describe('results', () => {
     const answer = await world.doctor.query(api.visits.health.results, { customerId: world.customerId, limit: 2 });
     expect(answer.results.map(row => row.date)).toEqual([addDays(TODAY, -1), addDays(TODAY, -2)]);
     expect(answer.more).toBe(true);
+    // Opening them can answer with the same at once.
+    expect(await world.doctor.mutation(api.visits.health.open, { customerId: world.customerId, limit: 2 })).toEqual(answer);
+    expect(await world.doctor.mutation(api.visits.health.open, { customerId: world.customerId })).toBeNull();
+    await world.withdraw();
+    expect(await world.doctor.mutation(api.visits.health.open, { customerId: world.customerId, limit: 2 })).toMatchObject({ results: [], goals: [], links: [], review: null });
+    await expect((await world.person('care-only', ['care'])).mutation(api.visits.health.open, { customerId: world.customerId, limit: 2 })).rejects.toThrow('Not authorized');
   });
 
   it('keeps one goal per number, and ends it', async () => {

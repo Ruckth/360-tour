@@ -162,12 +162,14 @@ export const current = customerQuery({
     const writer = actor.permissions.includes('note');
     if (!treat && !writer) refuse('not_authorized', 'Not authorized');
     const theirs = <T extends { customerId: (typeof customerIds)[number] }>(row: T | null) => row && customerIds.includes(row.customerId) ? row : null;
-    const [map, note] = visit ? await Promise.all([treat ? bodyMapOf(ctx, visit._id).then(theirs) : null, care || writer ? careNoteOf(ctx, visit._id).then(theirs) : null]) : [null, null];
-    const gentle = treat && !treatmentDone(subject) && await gentleRuns(ctx, customerIds, source.date);
+    const [map, note, gentle, asked, scents] = await Promise.all([
+      visit && treat ? bodyMapOf(ctx, visit._id).then(theirs) : null, visit && (care || writer) ? careNoteOf(ctx, visit._id).then(theirs) : null,
+      treat && !treatmentDone(subject) && gentleRuns(ctx, customerIds, source.date), treat ? askedChoices(ctx, subject) : null, treat ? scentChoices(ctx, subject) : null,
+    ]);
     return {
-      ...(treat ? { map: {
+      ...(asked && scents ? { map: {
         mapped: !!map && !map.unmapped, spots: map?.spots ?? [], pressure: pressureNow(map?.pressure, gentle, treatmentDone(subject)), scent: map?.scent ?? null,
-        note: map?.note ?? null, asked: await askedChoices(ctx, subject), scents: await scentChoices(ctx, subject), gentle,
+        note: map?.note ?? null, asked, scents, gentle,
       } } : {}),
       ...(writer ? { noteVersion: note?.revision ?? 0 } : {}),
       ...(care ? { note: note ? { text: note.text, quick: note.quick, by: await staffNames(ctx)(note.by), at: note.at } : null } : {}),

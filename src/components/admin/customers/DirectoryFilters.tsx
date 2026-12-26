@@ -5,8 +5,8 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "
 import { SelectField } from "@/components/ui/select-field";
 import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
-import { CHASE_FILTERS, chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
-import { viewPath } from "./customer-ui";
+import { chasePath, FILTER_LABELS } from "./customer-chase";
+import { CHASE_FILTERS, viewPath, type ChaseFilter } from "./customer-ui";
 
 const CHASE_OPTIONS = CHASE_FILTERS.map(value => ({ value, label: FILTER_LABELS[value] }));
 

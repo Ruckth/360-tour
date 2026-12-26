@@ -17,7 +17,7 @@ export type VisitCardProps = {
   visit: VisitData;
   /** The kept profile; null while no customer is linked. */
   customerId: Id<"customers"> | null;
-  /** This person's switches (visits/access:mine). Only for showing and hiding; the server checks each call. */
+  /** This person's switches (useMyPermissions). Only for showing and hiding; the server checks each call. */
   permissions: readonly CustomerPermission[];
   /** The step whose body is on screen, which a card needn't repeat; absent = the visit's current step. */
   shownStepId?: string | null;

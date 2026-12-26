@@ -23,7 +23,13 @@ const server = vi.hoisted(() => ({
   /** What the server says now; undefined while the answer is on its way. */
   now: (() => undefined) as () => unknown,
   pages: new Set<string>(),
+  /** What today's list keeps ready of a visit (list/parts/use-ready), by what it was asked with. */
+  kept: new Map<string, unknown>(),
 }));
+vi.mock("convex/react", async (original) => {
+  const client = { watchQuery: (_query: unknown, args: unknown) => ({ localQueryResult: () => server.kept.get(JSON.stringify(args)) }) };
+  return { ...await original<typeof import("convex/react")>(), useConvex: () => client };
+});
 vi.mock("@/shared/convex/use-query-status", async () => {
   const { useSyncExternalStore } = await import("react");
   return { useQueryStatus: (query: FunctionReference<"query">, args: Record<string, unknown> | "skip"): Answer => {
@@ -80,13 +86,24 @@ const lapse = async () => { server.now = () => undefined; await pass(121_000); }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ now: at("23T23:58") });
-  Object.assign(server, { asked: [], answered: new Map(), version: 0, now: open(at("24T00:00")), pages: new Set() });
+  Object.assign(server, { asked: [], answered: new Map(), version: 0, now: open(at("24T00:00")), pages: new Set(), kept: new Map() });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
   released.mockClear();
   vi.useRealTimers(); vi.unstubAllGlobals();
+});
+
+it("a first no is the page's to say, but takes away what was kept ready from before the end", async () => {
+  server.now = refused;
+  await mount();
+  expect(seen()).toContain("Example guest");
+  await act(async () => root.unmount());
+  server.kept.set(JSON.stringify({ customerId, visit: "a_1", seenOn: "2026-12-23" }), PAGE);
+  await mount();
+  expect(seen()).not.toContain("Example guest");
+  expect(seen()).toContain("isn't open to you any more");
 });
 
 it("at midnight nothing of the customer shows until the server answered, and after a no all of it is gone", async () => {

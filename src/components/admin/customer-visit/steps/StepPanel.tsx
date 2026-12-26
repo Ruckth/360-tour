@@ -15,18 +15,9 @@ import { changeOf, InStepContext, statusChangeOf, useStepFrame, useVisitAction }
 import HandOverButton from "./hand-over/HandOverButton";
 import PayStep from "./PayStep";
 import StepActions from "./StepActions";
-import { lazyPart } from "../load/lazy-part";
+import { STEP_PARTS } from "./bodies";
 
-// Its own lazyPart(): importing page/parts.tsx here would make an import cycle.
-const BodyStep = lazyPart(() => import("../massage/BodyStep"));
-const RunTimer = lazyPart(() => import("../massage/RunTimer"));
-const NoteStep = lazyPart(() => import("../massage/NoteStep"));
-const RegisterStep = lazyPart(() => import("../stay/RegisterStep"));
-const KeyStep = lazyPart(() => import("../stay/KeyStep"));
-const FormFill = lazyPart(() => import("../forms/FormFill"));
-const HealthEntry = lazyPart(() => import("../health/HealthEntry"));
-const StartStep = lazyPart(() => import("./StartStep"));
-
+const { BodyStep, RunTimer, NoteStep, RegisterStep, KeyStep, FormFill, HealthEntry, StartStep } = STEP_PARTS;
 type Step = VisitData["steps"][number];
 const BODIES: Partial<Record<Step["kind"], ComponentType<StepBodyProps>>> = {
   body: BodyStep, note: NoteStep, register: RegisterStep, key: KeyStep,

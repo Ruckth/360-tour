@@ -69,11 +69,12 @@ export const resumeStale = internalMutation({
   returns: v.number(),
   handler: async ctx => {
     const now = Date.now();
-    for (const status of ['ready', 'failed'] as const) {
-      const looks = await ctx.db.query('careErasureJobs').withIndex('by_phase_and_status_and_lookedAt', q => q.eq('phase', 'look').eq('status', status).lt('lookedAt', now - LOOK_MS)).take(50);
-      for (const row of looks) await ctx.db.patch(row._id, { status: 'expired', identity: undefined, seen: undefined, error: undefined, updatedAt: now });
-    }
-    const jobs = await ctx.db.query('careErasureJobs').withIndex('by_status_and_updatedAt', q => q.eq('status', 'running').lt('updatedAt', now - STALE_MS)).take(10);
+    // Nearly always all three are empty: read side by side, so this costs one read's wait every ten minutes.
+    const looked = (status: 'ready' | 'failed') => ctx.db.query('careErasureJobs')
+      .withIndex('by_phase_and_status_and_lookedAt', q => q.eq('phase', 'look').eq('status', status).lt('lookedAt', now - LOOK_MS)).take(50);
+    const [ready, failed, jobs] = await Promise.all([looked('ready'), looked('failed'),
+      ctx.db.query('careErasureJobs').withIndex('by_status_and_updatedAt', q => q.eq('status', 'running').lt('updatedAt', now - STALE_MS)).take(10)]);
+    for (const row of [...ready, ...failed]) await ctx.db.patch(row._id, { status: 'expired', identity: undefined, seen: undefined, error: undefined, updatedAt: now });
     for (const row of jobs) {
       const tries = (row.tries ?? 0) + 1;
       if (tries >= MAX_TRIES) await ctx.db.patch(row._id, { status: 'failed', tries, error: row.stage, updatedAt: now });

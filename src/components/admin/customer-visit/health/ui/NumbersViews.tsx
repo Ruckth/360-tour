@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { lockedWhile } from "../../locked";
 import { useOperationKey } from "../../use-operation-key";
 import { change, day, errorText, number, series, shownValue, type HealthData, type HealthResult, type Point } from "./common";
 import { Spark } from "./Spark";
@@ -144,16 +145,21 @@ function Goals({ data, metrics, points, customerId, add }: {
   const [editing, setEditing] = useState<string | null>(null);
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState<string | null>(null);
   const key = useOperationKey();
   /** Setting a goal that was removed or changed since is a new write. */
   const round = useRef(0);
   async function set(metric: Metric, target: number | null) {
     setError("");
+    setSaving(metric.key);
     try {
       await save({ customerId, metric: metric.key, target, unit: metric.unit, operationKey: key([round.current, metric.key, target]) });
-      setEditing(null);
+      // Another goal may be open by now.
+      setEditing((now) => now === metric.key ? null : now);
     } catch (failure) {
       setError(errorText(failure));
+    } finally {
+      setSaving((now) => now === metric.key ? null : now);
     }
   }
   const all = [...VITAL_METRICS, ...SCAN_METRICS].filter((metric) => metrics.some((item) => item.key === metric.key));
@@ -172,7 +178,7 @@ function Goals({ data, metrics, points, customerId, add }: {
             </div>
             {goal ? <GoalLine label={metric.label} first={list[0].value} latest={now} goal={goal.target} /> : null}
             {editing === metric.key ? (
-              <form className="flex flex-wrap items-center gap-2" noValidate onSubmit={(event) => { event.preventDefault(); const next = readNumber(value); if (typeof next !== "number") return setError(next === "comma" ? USE_A_DOT : "Enter a number."); void set(metric, next); }}>
+              <form {...lockedWhile(saving === metric.key)} className="flex flex-wrap items-center gap-2" noValidate onSubmit={(event) => { event.preventDefault(); const next = readNumber(value); if (typeof next !== "number") return setError(next === "comma" ? USE_A_DOT : "Enter a number."); void set(metric, next); }}>
                 <Input aria-label={`Goal for ${metric.label}`} inputMode="decimal" autoFocus className="w-28" value={value} onChange={(event) => setValue(event.target.value)} />
                 <Button size="sm" type="submit">Save goal</Button>
                 {goal ? <Button size="sm" type="button" variant="outline" onClick={() => void set(metric, null)}>End goal</Button> : null}
