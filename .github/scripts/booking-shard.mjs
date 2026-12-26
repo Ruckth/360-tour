@@ -1,4 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const [shard, total] = process.argv.slice(2, 4).map(Number);
 if (!Number.isSafeInteger(shard) || !Number.isSafeInteger(total) || shard < 1 || shard > total) {
@@ -6,13 +9,12 @@ if (!Number.isSafeInteger(shard) || !Number.isSafeInteger(total) || shard < 1 ||
 }
 
 const command = ["run", "test:booking-ui"];
+function specs(suite) {
+  return [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
+}
 function discover(filters = []) {
   const json = execFileSync("bun", [...command, "--list", "--reporter=json", ...filters], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-  const report = JSON.parse(json);
-  function specs(suite) {
-    return [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
-  }
-  return report.suites.flatMap(specs);
+  return JSON.parse(json).suites.flatMap(specs);
 }
 
 // A source line can declare multiple parameterized cases. Keep them together
@@ -41,6 +43,30 @@ if (JSON.stringify(selected) !== JSON.stringify(ids.sort())) {
   throw new Error(`Playwright's selected cases do not match the plan for shard ${shard}`);
 }
 console.error(`Component shard ${shard}/${total}: ${ids.length} tests`);
-const result = spawnSync("bun", [...command, ...filters, ...process.argv.slice(4)], { stdio: "inherit" });
+const report = join(tmpdir(), `component-shard-${shard}.json`);
+const result = spawnSync("bun", [...command, "--reporter=dot,json", ...filters, ...process.argv.slice(4)], {
+  stdio: "inherit",
+  env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
+});
 if (result.error) throw result.error;
+printTimes();
 process.exitCode = result.status ?? 1;
+
+/** Seconds per spec file, folded in the log: what to read when the shards drift apart. */
+function printTimes() {
+  try {
+    const files = new Map();
+    for (const { file, tests } of JSON.parse(readFileSync(report, "utf8")).suites.flatMap(specs)) {
+      const row = files.get(file) ?? { cases: 0, ms: 0 };
+      row.cases += tests.length;
+      row.ms += tests.flatMap(test => test.results).reduce((sum, run) => sum + run.duration, 0);
+      files.set(file, row);
+    }
+    console.log("::group::Component seconds per file");
+    for (const [file, { cases, ms }] of [...files].sort((a, b) => b[1].ms - a[1].ms)) console.log(`${(ms / 1000).toFixed(1)}s ${cases} cases ${file}`);
+    console.log("::endgroup::");
+  } catch (error) {
+    // Timing is a hint; it must never decide whether the tests passed.
+    console.error(`No component timings: ${error instanceof Error ? error.message : error}`);
+  }
+}
