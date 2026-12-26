@@ -15,7 +15,9 @@ import { canAddFile, canSeeFile, fileUse, isHealthFile, refuseFile } from './pri
 import { healthOpen } from './private/gate';
 import { staffNames } from './private/staffNames';
 import { assertSeenBooking, readVisitSource } from './private/visits';
-import { recordCareRead, requireCareRead, requireCustomerSubject, requireRowSubject } from './model';
+import { requireCustomerSubject } from './model';
+import { recordCareRead, requireCareRead } from './private/careReads';
+import { requireRowSubject } from './private/customerSubject';
 import { fileAngle, fileKind, fileMark, filePurpose, fileType } from './validators';
 
 /**

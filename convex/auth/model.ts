@@ -144,16 +144,16 @@ export const httpAction: HttpActionBuilder = handler => rawHttpAction((ctx, requ
 );
 // Auth-owned plain ctx implementations. Registrations stay in users.ts/staffAccess.ts.
 export { requireAdmin, requireOwner } from './private/adminAuth';
-export { accessForIdentity, actorOfGrant, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, worksAtResort, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
+export { accessForIdentity, actorOfGrant, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, worksAtResort, type StaffAccess, type StaffActor, type StaffCapability } from './private/staffAccess';
 
-export { canCustomer, cashierRulesOf, customerActor, customerFeatureOn, requireCustomerFeature, requireCustomerPermission, requireListed, type CustomerActor, type CustomerCtx, type CustomerFeature, type CustomerRequirement } from './private/customerAccess';
+export { canCustomer, cashierRulesOf, customerActor, customerFeatureOn, requireCustomerFeature, requireCustomerPermission, requireListed, type CustomerActor, type CustomerCtx, type CustomerRequirement } from './private/customerAccess';
 export { inviteVisitTeam, readGrantLists, readOtherAccess, saveGrantList } from './private/visitTeam';
 export { manualReduction } from '../shared/staffDiscount';
-export { branchesWithStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
+export { readStockGrant, readStockPolicy } from './private/stockGrants';
 export { stockGrantRoles } from './validators';
-export { createGuestToken, hashGuestToken, requireGuestToken } from './private/guestSession';
+export { createGuestToken, hashGuestToken } from './private/guestSession';
 
 export { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
-export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingAccessForStaff, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
+export { isSeparateMarketingAccount, marketingAccess, marketingAccessForStaff, marketingInvitationExpired, requireMarketingPermission } from './private/marketingAccess';
 export { eligibleChatAssignee, listChatAssignees } from './private/chatAssignees';
-export { claimPartner, createPartnerInviteRecord, PARTNER_INVITE_TTL_MS, partnerAccessSummary, partnerInvitePreview, partnerStatus, revokePartnerInviteRecords, unlinkPartnerAccountRecords, type PartnerContext } from './private/partnerAccess';
+export { createPartnerInviteRecord, partnerAccessSummary, revokePartnerInviteRecords, unlinkPartnerAccountRecords, type PartnerContext } from './private/partnerAccess';

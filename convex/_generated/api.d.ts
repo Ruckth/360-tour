@@ -803,6 +803,7 @@ import type * as shared_socialAccounts from "../shared/socialAccounts.js";
 import type * as shared_spendRanges from "../shared/spendRanges.js";
 import type * as shared_staffAssistant from "../shared/staffAssistant.js";
 import type * as shared_staffDiscount from "../shared/staffDiscount.js";
+import type * as shared_staffPages from "../shared/staffPages.js";
 import type * as shared_staffPay_commission from "../shared/staffPay/commission.js";
 import type * as shared_staffPay_lines from "../shared/staffPay/lines.js";
 import type * as shared_staffPay_metrics from "../shared/staffPay/metrics.js";
@@ -1697,6 +1698,7 @@ declare const fullApi: ApiFromModules<{
   "shared/spendRanges": typeof shared_spendRanges;
   "shared/staffAssistant": typeof shared_staffAssistant;
   "shared/staffDiscount": typeof shared_staffDiscount;
+  "shared/staffPages": typeof shared_staffPages;
   "shared/staffPay/commission": typeof shared_staffPay_commission;
   "shared/staffPay/lines": typeof shared_staffPay_lines;
   "shared/staffPay/metrics": typeof shared_staffPay_metrics;

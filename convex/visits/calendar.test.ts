@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
-import * as model from './model';
+import { readForms } from './private/settings';
 
 /** The old calendar's two status commands with the visit page's gate, as a manager without a list uses them. */
 const modules = import.meta.glob('../**/*.ts');
@@ -34,7 +34,7 @@ const hold = (world: World) => world.t.run(ctx => ctx.db.insert('customerWarning
   customerId: world.customerId, text: 'Private words', sensitivity: 'health', source: { kind: 'manual' }, rule: 'hold', from: TODAY, open: true, operationKey: 'w', by: 'x', at: 1, revision: 1,
 }));
 const mustAnswer = (world: World) => world.t.run(async ctx => {
-  const { archived: _a, saved: _s, locked: _l, questions: _q, ...form } = (await model.readForms(ctx)).find(({ key }) => key === 'massageq')!;
+  const { archived: _a, saved: _s, locked: _l, questions: _q, ...form } = (await readForms(ctx)).find(({ key }) => key === 'massageq')!;
   void _a; void _s; void _l; void _q;
   await ctx.db.insert('visitForms', { ...form, mustAnswer: true, revision: 1, updatedAt: 1, updatedBy: 'x' });
 });

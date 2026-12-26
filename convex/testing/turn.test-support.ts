@@ -2,7 +2,8 @@ import { runTurnHandler } from '../concierge/runTurn';
 import type { TestConvexForDataModel } from 'convex-test';
 import type { DataModel, Doc, Id } from '../_generated/dataModel';
 import { api, internal } from '../_generated/api';
-import { generateConciergeReply, withReplyOutcome, type GenerateConciergeReplyArgs } from '../concierge/model';
+import { generateConciergeReply, type GenerateConciergeReplyArgs } from '../concierge/model';
+import { withReplyOutcome } from '../concierge/generation';
 /** Existing pure generation suites exercise the same helper called by the messaging worker. */
 export async function generateTestReply(t: TestConvexForDataModel<DataModel>, args: GenerateConciergeReplyArgs) {
   const session = await t.query(internal.messaging.chat.getSessionInternal, { sessionId: args.sessionId });

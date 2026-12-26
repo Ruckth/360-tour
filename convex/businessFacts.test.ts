@@ -143,7 +143,7 @@ describe("internal businessFacts.search", () => {
     const { t } = await setup();
     await fact(t, { title: "Breakfast", body: "Breakfast at 7am.", searchText: "breakfast included" });
     const sessionId = await session(t);
-    const { executeTool } = await import("./concierge/model");
+    const { executeTool } = await import("./concierge/tools/dispatcher");
     expect(typeof executeTool).toBe("function");
     // The tool wraps internal.concierge.businessFacts.search; the wrapped result is a JSON string of the facts.
     const result = await t.query(internal.concierge.businessFacts.search, { sessionId, query: "breakfast included" });

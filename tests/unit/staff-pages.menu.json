@@ -1,0 +1,471 @@
+[
+ {
+  "href": "/admin/today",
+  "label": "Today",
+  "keywords": [
+   "home",
+   "summary",
+   "arrivals",
+   "departures",
+   "dashboard"
+  ],
+  "icon": "House"
+ },
+ {
+  "href": "/admin/chats",
+  "label": "Chats",
+  "tabBar": true,
+  "keywords": [
+   "inbox",
+   "messages",
+   "conversations"
+  ],
+  "icon": "MessageCircle"
+ },
+ {
+  "href": "/admin/hotel",
+  "label": "Hotel bookings",
+  "shortLabel": "Hotel",
+  "tabBar": true,
+  "keywords": [
+   "reservations",
+   "tourScenes",
+   "stay add-ons"
+  ],
+  "icon": "BedDouble",
+  "children": [
+   {
+    "href": "/admin/hotel",
+    "label": "Bookings",
+    "keywords": [
+     "reservations",
+     "calendar",
+     "tourScenes"
+    ]
+   },
+   {
+    "href": "/admin/hotel/stay-addons",
+    "label": "Stay add-ons",
+    "keywords": [
+     "addons",
+     "breakfast",
+     "extra bed",
+     "catalogue",
+     "upsell"
+    ]
+   }
+  ]
+ },
+ {
+  "href": "/admin/staff/calendar",
+  "label": "Staff bookings",
+  "shortLabel": "Spa",
+  "tabBar": true,
+  "icon": "CalendarClock",
+  "children": [
+   {
+    "href": "/admin/staff/calendar",
+    "label": "Calendar",
+    "keywords": [
+     "appointments",
+     "bookings"
+    ]
+   },
+   {
+    "href": "/admin/staff/roster",
+    "label": "Roster",
+    "keywords": [
+     "shifts",
+     "schedule",
+     "time off"
+    ]
+   },
+   {
+    "href": "/admin/staff/staff",
+    "label": "Therapists",
+    "keywords": [
+     "staff",
+     "people",
+     "profiles"
+    ]
+   },
+   {
+    "href": "/admin/staff/services",
+    "label": "Services",
+    "keywords": [
+     "treatments",
+     "activities"
+    ]
+   },
+   {
+    "href": "/admin/staff/addons",
+    "label": "Add-ons",
+    "keywords": [
+     "extras",
+     "upgrades",
+     "hot stones"
+    ]
+   },
+   {
+    "href": "/admin/staff/pay",
+    "label": "Pay",
+    "keywords": [
+     "pay",
+     "salary",
+     "commission",
+     "levels"
+    ]
+   }
+  ]
+ },
+ {
+  "href": "/admin/checkout",
+  "label": "Checkout",
+  "tabBar": true,
+  "keywords": [
+   "POS",
+   "pay",
+   "orders",
+   "receipt",
+   "till",
+   "bill"
+  ],
+  "icon": "ShoppingBag"
+ },
+ {
+  "href": "/admin/transfers",
+  "label": "Guest transfers",
+  "keywords": [
+   "bank transfer",
+   "PromptPay",
+   "payment checks",
+   "money arrived"
+  ],
+  "icon": "Landmark"
+ },
+ {
+  "href": "/admin/customers",
+  "label": "Customers",
+  "keywords": [
+   "guests",
+   "payers",
+   "profiles",
+   "contacts",
+   "duplicates",
+   "merge"
+  ],
+  "icon": "UsersRound"
+ },
+ {
+  "href": "/admin/stock/balances",
+  "label": "Stock",
+  "keywords": [
+   "inventory",
+   "warehouse",
+   "goods",
+   "replenish",
+   "purchasing"
+  ],
+  "icon": "Boxes",
+  "children": [
+   {
+    "href": "/admin/stock/balances",
+    "label": "Balances",
+    "keywords": [
+     "inventory",
+     "on hand",
+     "on order",
+     "recount",
+     "receive",
+     "count",
+     "adjust"
+    ]
+   },
+   {
+    "href": "/admin/stock/counts",
+    "label": "Counts",
+    "keywords": [
+     "stocktake",
+     "count",
+     "recount",
+     "blind count",
+     "cycle count"
+    ]
+   },
+   {
+    "href": "/admin/stock/activity",
+    "label": "Activity",
+    "keywords": [
+     "movements",
+     "history",
+     "ledger",
+     "corrections",
+     "needs review"
+    ]
+   },
+   {
+    "href": "/admin/stock/valuation",
+    "label": "Valuation",
+    "keywords": [
+     "stock value",
+     "cost",
+     "FIFO",
+     "average cost",
+     "needs a cost"
+    ]
+   },
+   {
+    "href": "/admin/stock/products",
+    "label": "Products",
+    "keywords": [
+     "catalog",
+     "variants",
+     "SKU",
+     "barcode",
+     "archive"
+    ]
+   },
+   {
+    "href": "/admin/stock/purchasing",
+    "label": "Purchasing",
+    "keywords": [
+     "requests",
+     "PR",
+     "orders",
+     "PO",
+     "suppliers",
+     "receipts",
+     "held goods"
+    ]
+   },
+   {
+    "href": "/admin/stock/expansion",
+    "label": "Transfers & Lots",
+    "keywords": [
+     "transfers",
+     "lots",
+     "expiry",
+     "holds",
+     "reservations"
+    ]
+   }
+  ]
+ },
+ {
+  "href": "/admin/questions",
+  "label": "Business facts",
+  "shortLabel": "Facts",
+  "keywords": [
+   "questions",
+   "answers",
+   "FAQ"
+  ],
+  "icon": "CircleQuestionMark"
+ },
+ {
+  "href": "/admin/properties",
+  "label": "Properties",
+  "keywords": [
+   "villas"
+  ],
+  "icon": "Building2"
+ },
+ {
+  "href": "/admin/leads",
+  "label": "Leads",
+  "icon": "Mail"
+ },
+ {
+  "href": "/admin/marketing/dashboard",
+  "label": "Marketing",
+  "icon": "Megaphone",
+  "children": [
+   {
+    "href": "/admin/marketing/dashboard",
+    "label": "Dashboard",
+    "keywords": [
+     "report",
+     "ROAS",
+     "conversion",
+     "attribution",
+     "spend",
+     "export"
+    ]
+   },
+   {
+    "href": "/admin/marketing/profitability",
+    "label": "Profitability",
+    "keywords": [
+     "profit",
+     "LTV",
+     "CAC",
+     "costs",
+     "transactions"
+    ]
+   },
+   {
+    "href": "/admin/marketing/campaigns",
+    "label": "Campaigns",
+    "keywords": [
+     "utm",
+     "source",
+     "medium",
+     "budget"
+    ]
+   },
+   {
+    "href": "/admin/marketing/links",
+    "label": "Links & QR",
+    "keywords": [
+     "short links",
+     "QR code",
+     "tracking"
+    ]
+   },
+   {
+    "href": "/admin/marketing/coupons",
+    "label": "Coupons",
+    "keywords": [
+     "discount",
+     "promo code",
+     "offers"
+    ]
+   },
+   {
+    "href": "/admin/marketing/affiliates",
+    "label": "Affiliates",
+    "keywords": [
+     "partners",
+     "referrals",
+     "credits"
+    ]
+   }
+  ]
+ },
+ {
+  "href": "/admin/ask-ai",
+  "label": "Ask AI",
+  "keywords": [
+   "assistant",
+   "AI",
+   "tasks",
+   "undo"
+  ],
+  "icon": "Sparkles"
+ },
+ {
+  "href": "/admin/settings",
+  "label": "Settings",
+  "icon": "Settings",
+  "children": [
+   {
+    "href": "/admin/settings",
+    "label": "Business",
+    "keywords": [
+     "profile",
+     "contact"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=bookingRules",
+    "label": "Booking rules",
+    "keywords": [
+     "holds",
+     "minimum nights",
+     "cutoff",
+     "booking limits",
+     "rate limit"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=checkoutRules",
+    "label": "Checkout rules",
+    "keywords": [
+     "refunds",
+     "VAT",
+     "vouchers",
+     "packages",
+     "sale switches",
+     "new payments"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=guestPayments",
+    "label": "Guest payments",
+    "keywords": [
+     "bank transfer",
+     "PromptPay",
+     "Stripe",
+     "remember guest details",
+     "pay links",
+     "bill payments",
+     "embedded PromptPay"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=website",
+    "label": "Website",
+    "keywords": [
+     "demo",
+     "live",
+     "launch",
+     "all-in rates",
+     "service charge",
+     "Google reviews",
+     "FAQ",
+     "Good to know"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=ai",
+    "label": "AI assistant",
+    "keywords": [
+     "model",
+     "concierge"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=email",
+    "label": "Email",
+    "keywords": [
+     "notifications"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=channels",
+    "label": "Channels",
+    "keywords": [
+     "LINE",
+     "Facebook",
+     "Messenger",
+     "Instagram",
+     "WhatsApp"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=team",
+    "label": "Team",
+    "keywords": [
+     "admins",
+     "access",
+     "users",
+     "roles",
+     "cashier",
+     "manager",
+     "invite"
+    ]
+   },
+   {
+    "href": "/admin/settings?tab=branches",
+    "label": "Branches",
+    "keywords": [
+     "locations",
+     "setup",
+     "suspend",
+     "archive",
+     "issuer"
+    ]
+   }
+  ]
+ }
+]

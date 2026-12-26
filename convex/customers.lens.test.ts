@@ -70,7 +70,6 @@ const ENDPOINTS: Endpoint[] = [
 	// pos/customerSearch (Customers redesign PR 3): the directory's suggestions, behind the same access as listCustomers.
 	['pos/customerSearch:customerSuggest', c => c.query(api.pos.customerSearch.customerSuggest, { query: 'emma' })],
 	// pos/customerValue
-	['pos/customerValue:customerValueAccess', c => c.query(api.pos.customerValue.customerValueAccess, {})],
 	['pos/customerValue:customerValue', (c, { customerId }) => c.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })],
 	['pos/customerValue:listCustomerValues', c => c.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })],
 	// pos/customerHistory
@@ -210,12 +209,11 @@ describe('customer endpoints after the lens', () => {
 });
 
 describe('pos.customers.customerLens', () => {
-	it('gives an owner every section, finance included, and agrees with customerValueAccess', async () => {
+	it('gives an owner every section, finance included', async () => {
 		const { owner } = await setup();
 		const lens = await owner.query(api.pos.customers.customerLens, {});
 		expect(Object.keys(lens).sort()).toEqual([...CUSTOMER_SECTIONS].sort());
 		expect(Object.values(lens).every(open => open === true)).toBe(true);
-		expect(await owner.query(api.pos.customerValue.customerValueAccess, {})).toEqual({ finance: lens.finance });
 	});
 
 	it('gives branch managers and cashiers the front desk only (PR 6), and no customer data', async () => {
@@ -252,7 +250,6 @@ describe('pos.customers.customerLens', () => {
 		financeSwitch.off = true;
 		const lens = await owner.query(api.pos.customers.customerLens, {});
 		expect(lens).toMatchObject({ directory: true, money: true, adjustCredit: true, finance: false });
-		expect(await owner.query(api.pos.customerValue.customerValueAccess, {})).toEqual({ finance: false });
 		expect(await owner.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })).toMatchObject({ counted: true, finance: null });
 		await expect(owner.query(api.pos.customerValue.listCustomerValues, { view: 'vip', today: TODAY, paginationOpts: page })).rejects.toThrow('The VIP view needs finance access.');
 		expect((await owner.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })).page).toBeDefined();
