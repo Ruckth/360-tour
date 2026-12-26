@@ -5,7 +5,7 @@ set -euo pipefail
 run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 # Only issues this bot opened: anyone can open an issue with the same title in a public repository.
 issue=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --author app/github-actions --search "in:title \"$TITLE\"" \
-  --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+  --json number,title | jq -r --arg title "$TITLE" 'map(select(.title == $title))[0].number // empty')
 
 if [ -z "$PROBLEM" ]; then
   [ -z "$issue" ] || gh issue close -R "$GITHUB_REPOSITORY" "$issue" -c "Passing again: $run"

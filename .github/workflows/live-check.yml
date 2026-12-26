@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # Back-to-back deployments should not race on the tracking issue; only the newest release matters.
+  group: live-check
+  cancel-in-progress: true
 jobs:
   live:
     # Previews report here too, and so do unfinished deployments: both are skipped.
@@ -19,8 +23,10 @@ jobs:
       contents: read
       issues: write
     steps:
+      # Always run the checker from main so a Vercel rollback to an older commit still finds this script.
       - uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/chromium
@@ -36,11 +42,11 @@ jobs:
           TITLE: The live site has a broken page
           OUTCOME: ${{ steps.check.outcome }}
           FOUND: ${{ steps.check.outputs.problems }}
-          RELEASE: ${{ github.sha }}
+          RELEASE: ${{ github.event.deployment.sha || github.sha }}
         run: |
           PROBLEM=''
           if [ "$OUTCOME" != success ]; then
-            PROBLEM="$(jq -rn 'env.FOUND | if . == "" then "The check could not run, so nobody has looked at the live site after this release." else fromjson end')
+            PROBLEM="$(jq -rn 'env.FOUND | if . == "" or . == "\"\"" then "The check could not run, so nobody has looked at the live site after this release." else fromjson end')
 
           Checked after release \`${RELEASE:0:9}\`.
 

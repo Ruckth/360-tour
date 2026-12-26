@@ -90,19 +90,31 @@ async function problemsOn(browser, { path, see }) {
   return [...problems].map(problem => `${path}: ${problem.slice(0, 300)}`);
 }
 
+/** The first villa in the sitemap, retried once so one transient error does not raise the alarm. */
+async function resolveVillaPath() {
+  try { return await villaPath(); }
+  catch (error) {
+    console.log(`checking again: /sitemap.xml (${error instanceof Error ? error.message : error})`);
+    await new Promise(resolve => setTimeout(resolve, 10_000));
+    return await villaPath();
+  }
+}
+
 const browser = await chromium.launch();
 /** @type {string[]} */
 let problems = [];
 try {
   let left = pages;
-  try { left = [...pages, { path: await villaPath(), see: page => page.locator("h1") }]; }
+  try { left = [...pages, { path: await resolveVillaPath(), see: page => page.locator("h1") }]; }
   catch (error) { problems = [error instanceof Error ? error.message : String(error)]; }
   const found = await Promise.all(left.map(async page => ({ page, list: await problemsOn(browser, page) })));
   for (const { page, list } of found) console.log(list.length ? `checking again: ${list.join("; ")}` : `ok  ${page.path}`);
   // A second look, so one lost request does not raise the alarm.
   const broken = found.filter(({ list }) => list.length).map(({ page }) => page);
   if (broken.length) await new Promise(resolve => setTimeout(resolve, 10_000));
-  problems.push(...(await Promise.all(broken.map(page => problemsOn(browser, page)))).flat());
+  const retried = await Promise.all(broken.map(async page => ({ page, list: await problemsOn(browser, page) })));
+  for (const { page, list } of retried) if (!list.length) console.log(`ok (retry) ${page.path}`);
+  problems.push(...retried.flatMap(({ list }) => list));
 } finally {
   await browser.close();
 }
