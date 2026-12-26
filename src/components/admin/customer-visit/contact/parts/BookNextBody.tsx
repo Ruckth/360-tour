@@ -23,9 +23,10 @@ const when = (start: number) => `${staffDate(start, { weekday: true })}, ${staff
 
 /**
  * Book next in two taps: open, then a time. The service, the length and the person of the last visit are
- * chosen already, and so is the date (the doctor's plan, else one month).
+ * chosen already, and so is the date (the doctor's plan, else one month). Without `visit` there is none to
+ * follow: staff choose the service, from today on.
  */
-export default function BookNextBody({ customerId, visit }: { customerId: Id<"customers">; visit: string }) {
+export default function BookNextBody({ customerId, visit }: { customerId: Id<"customers">; visit?: string }) {
   const today = useResortBusinessDate();
   const [serviceId, setServiceId] = useState<Id<"services"> | null>(null);
   const [length, setLength] = useState<number | null>(null);
@@ -37,7 +38,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
   const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const options = useQuery(api.visits.day.bookOptions, useForToday({ customerId, visit, ...(serviceId ? { serviceId } : {}) }));
+  const options = useQuery(api.visits.day.bookOptions, useForToday({ customerId, ...(visit ? { visit } : {}), ...(serviceId ? { serviceId } : {}) }));
   const [shown, setShown] = useState<Options | null>(null);
   // Changing the service must not blank the panel while its questions load.
   if (options && options !== shown) setShown(options);
@@ -64,7 +65,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
   // The visit the panel was opened from is not a coming one.
   const coming = known?.coming.filter((item) => `a_${item.appointmentId}` !== visit) ?? [];
   const planned = known?.planMonths ? addMonths(today, known.planMonths) : null;
-  const date = picked && picked >= today ? picked : planned ?? aheadDate(today, AHEAD[2]);
+  const date = picked && picked >= today ? picked : planned ?? (visit ? aheadDate(today, AHEAD[2]) : today);
   const times = useQuery(api.visits.day.freeTimes, service && durationMin !== undefined
     ? { serviceId: service.id, durationMin, date, ...(extraMin ? { extraMin } : {}), ...(preferStaffId ? { preferStaffId } : {}) } : "skip");
 

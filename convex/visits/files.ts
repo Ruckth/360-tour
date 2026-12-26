@@ -1,10 +1,10 @@
-import { paginationOptsValidator } from 'convex/server';
+import { paginationOptsValidator, type PaginationOptions } from 'convex/server';
 import { v } from 'convex/values';
-import { mergedStream, stream } from 'convex-helpers/server/stream';
+import { mergedStream } from 'convex-helpers/server/stream';
 import type { Doc, Id } from '../_generated/dataModel';
-import { customerMutation, customerQuery, type CustomerActor, type MutationCtx, type QueryCtx } from '../auth/model';
+import { canCustomer, customerFeatureOn, customerMutation, customerQuery, type CustomerActor, type MutationCtx, type QueryCtx } from '../auth/model';
 import { appendRecordHistory } from '../audit/model';
-import schema from '../schema';
+import { streams } from '../lib/streams';
 import { allowedTypes, BIN_DAYS, FILE_NAME_MAX, fileSensitivity, MAX_FILE_BYTES, seeFileNeeds, TICKET_MINUTES } from '../shared/customerFiles';
 import { randomSecret, sha256 } from '../shared/displayTokens';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
@@ -35,18 +35,6 @@ const change = { fileId: v.id('customerFiles'), expectedRevision: v.number() };
 const changed = v.object({ revision: v.number() });
 const STALE = 'Someone else changed this file. Look at it again.';
 
-/** Records that this person opened this customer's photos today. */
-export const open = customerMutation({
-  permission: 'photoSee',
-  args: { customerId: v.id('customers') },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const { actor, customer } = await requireCustomerSubject(ctx, 'photoSee', args.customerId);
-    await recordCareRead(ctx, actor, customer._id, 'photos');
-    return null;
-  },
-});
-
 /** A drawn-on copy shares its stored bytes with the photo it was drawn on, which has no marks field. */
 async function originalOf(ctx: QueryCtx, file: Doc<'customerFiles'>) {
   if (file.marks === undefined) return null;
@@ -66,6 +54,58 @@ async function views(ctx: QueryCtx, actor: CustomerActor, files: Doc<'customerFi
   })));
 }
 
+type Look = { kind?: Doc<'customerFiles'>['kind']; area?: string; search?: string; bin: boolean; order: 'newest' | 'oldest' };
+/** One page of the files this person may see; what is hidden is not counted. The caller has checked the customer. */
+async function listFiles(ctx: QueryCtx, actor: CustomerActor, customerIds: readonly Id<'customers'>[], args: Look, paginationOpts: PaginationOptions) {
+  const { numItems } = paginationOpts;
+  if (!Number.isInteger(numItems) || numItems < 1 || numItems > 100) refuse('refused', 'Page size must be 1–100');
+  if (args.bin && !actor.permissions.includes('del')) refuse('not_authorized', 'Not authorized');
+  const photos = (args.kind === undefined || args.kind === 'photo') && actor.permissions.includes('photoSee'), health = actor.permissions.includes('healthSee');
+  const [healthRead, agreed] = await Promise.all([
+    health && hasCareRead(ctx, actor, customerIds, 'health'), health && healthOpen(ctx, customerIds),
+    // Whenever photos can be in the answer.
+    photos && requireCareRead(ctx, actor, customerIds, 'photos'),
+  ]);
+  const consented = healthRead && !!agreed;
+  const words = args.search?.trim().toLowerCase().slice(0, FILE_NAME_MAX);
+  const visible = (file: Doc<'customerFiles'>) => (args.kind === undefined || file.kind === args.kind)
+    && (args.area === undefined || file.area === args.area) && (!words || !!file.name?.toLowerCase().includes(words)) && canSeeFile(actor, file, consented);
+  const direction = args.order === 'newest' ? 'desc' as const : 'asc' as const;
+
+  const db = streams(ctx.db);
+  const shelves = customerIds.map(id => args.bin
+    ? db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_takenAt', q => q.eq('customerId', id).gt('deletedAt', 0)).order(direction)
+    : args.kind !== undefined
+      ? db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_kind_and_takenAt', q => q.eq('customerId', id).eq('deletedAt', undefined).eq('kind', args.kind!)).order(direction)
+      : args.area !== undefined
+        ? db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_area_and_takenAt', q => q.eq('customerId', id).eq('deletedAt', undefined).eq('area', args.area!)).order(direction)
+        : db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_takenAt', q => q.eq('customerId', id).eq('deletedAt', undefined)).order(direction));
+  const page = await mergedStream(shelves, args.bin ? ['deletedAt', 'takenAt'] : ['takenAt'])
+    .filterWith(async file => visible(file))
+    .paginate({ ...paginationOpts, maximumRowsRead: 500 });
+  return { ...page, page: await views(ctx, actor, page.page) };
+}
+
+/**
+ * Records that this person opened this customer's photos today, and with `health` their health papers too, when
+ * they may. It answers with the newest files of `first`, so what was opened shows without asking again.
+ */
+export const open = customerMutation({
+  permission: 'photoSee',
+  args: {
+    customerId: v.id('customers'), health: v.optional(v.boolean()),
+    first: v.optional(v.object({ kind: v.optional(fileKind), area: v.optional(v.string()), limit: v.number() })),
+  },
+  returns: v.array(fileView),
+  handler: async (ctx, { customerId, health, first }) => {
+    const { actor, customer, customerIds } = await requireCustomerSubject(ctx, 'photoSee', customerId);
+    await recordCareRead(ctx, actor, customer._id, 'photos');
+    if (health && canCustomer(actor, 'healthSee') && customerFeatureOn('health')) await recordCareRead(ctx, actor, customer._id, 'health');
+    if (!first) return [];
+    return (await listFiles(ctx, actor, customerIds, { ...first, bin: false, order: 'newest' }, { numItems: first.limit, cursor: null })).page;
+  },
+});
+
 const listResult = v.object({
   page: v.array(fileView), isDone: v.boolean(), continueCursor: v.string(),
   splitCursor: v.optional(v.union(v.string(), v.null())), pageStatus: v.optional(v.union(v.literal('SplitRecommended'), v.literal('SplitRequired'), v.null())),
@@ -80,30 +120,7 @@ export const list = customerQuery({
   returns: listResult,
   handler: async (ctx, args) => {
     const { actor, customerIds } = await requireCustomerSubject(ctx, 'any', args.customerId);
-    const { numItems } = args.paginationOpts;
-    if (!Number.isInteger(numItems) || numItems < 1 || numItems > 100) refuse('refused', 'Page size must be 1–100');
-    if (args.bin && !actor.permissions.includes('del')) refuse('not_authorized', 'Not authorized');
-    // Whenever photos can be in the answer.
-    if ((args.kind === undefined || args.kind === 'photo') && actor.permissions.includes('photoSee')) await requireCareRead(ctx, actor, customerIds, 'photos');
-    const healthRead = actor.permissions.includes('healthSee') && await hasCareRead(ctx, actor, customerIds, 'health');
-    const consented = healthRead && !!await healthOpen(ctx, customerIds);
-    const words = args.search?.trim().toLowerCase().slice(0, FILE_NAME_MAX);
-    const visible = (file: Doc<'customerFiles'>) => (args.kind === undefined || file.kind === args.kind)
-      && (args.area === undefined || file.area === args.area) && (!words || !!file.name?.toLowerCase().includes(words)) && canSeeFile(actor, file, consented);
-    const direction = args.order === 'newest' ? 'desc' as const : 'asc' as const;
-
-    const db = stream(ctx.db, schema);
-    const streams = customerIds.map(id => args.bin
-      ? db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_takenAt', q => q.eq('customerId', id).gt('deletedAt', 0)).order(direction)
-      : args.kind !== undefined
-        ? db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_kind_and_takenAt', q => q.eq('customerId', id).eq('deletedAt', undefined).eq('kind', args.kind!)).order(direction)
-        : args.area !== undefined
-          ? db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_area_and_takenAt', q => q.eq('customerId', id).eq('deletedAt', undefined).eq('area', args.area!)).order(direction)
-          : db.query('customerFiles').withIndex('by_customerId_and_deletedAt_and_takenAt', q => q.eq('customerId', id).eq('deletedAt', undefined)).order(direction));
-    const page = await mergedStream(streams, args.bin ? ['deletedAt', 'takenAt'] : ['takenAt'])
-      .filterWith(async file => visible(file))
-      .paginate({ ...args.paginationOpts, maximumRowsRead: 500 });
-    return { ...page, page: await views(ctx, actor, page.page) };
+    return listFiles(ctx, actor, customerIds, args, args.paginationOpts);
   },
 });
 

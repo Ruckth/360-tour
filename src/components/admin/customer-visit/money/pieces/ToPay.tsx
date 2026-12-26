@@ -4,12 +4,14 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { FilePlus2 } from "lucide-react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { moneyText } from "@/components/admin/customers/customer-transactions";
 import { bookingPath } from "@/components/admin/customers/customer-stays";
 import { resortDateLabel } from "@/components/admin/customers/customer-value";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import Link from "@/platform/link";
 import { staffDate } from "@/shared/format/dates";
 import MakePaper, { type MadePaper } from "../../papers/MakePaper";
@@ -87,7 +89,7 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
           </ul>
         )}
       {unpaid?.mayBeMore && !empty ? <p className="text-xs text-muted-foreground">There may be more. Not everything could be read here.</p> : null}
-      {invoicing ? <MakeInvoice customerId={customerId} orderId={invoicing} person={papers.find((paper) => paper.buyer)?.buyer ?? null} onClose={() => setInvoicing(null)} onDone={(paper) => { setInvoicing(null); onMade(paper); }} /> : null}
+      {invoicing ? <MakeInvoice customerId={customerId} orderId={invoicing} person={papers.find((paper) => paper.buyer)?.buyer ?? null} onClose={() => setInvoicing(null)} onDone={(paper) => { flushSync(() => setInvoicing(null)); onMade(paper); }} /> : null}
     </section>
   );
 }
@@ -105,12 +107,15 @@ function ToPayRow({ title, detail, amount, testId, children }: { title: string; 
 /** An invoice for one open bill, in the papers' own form. */
 function MakeInvoice({ customerId, orderId, person, onDone, onClose }: { customerId: Id<"customers">; orderId: Id<"orders">; person: Paper["buyer"]; onDone: (paper: MadePaper) => void; onClose: () => void }) {
   const view = useQuery(api.pos.orders.getOrder, { orderId });
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed);
+  const leave = async () => { if (await confirmDiscard()) onClose(); };
   return (
-    <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Sheet open onOpenChange={(open) => { if (!open) void leave(); }}>
       <SheetContent className="w-full max-w-full sm:w-[min(36rem,calc(100vw-2rem))] sm:max-w-none" header={<><SheetTitle>Make an invoice</SheetTitle><SheetDescription>To be paid later.</SheetDescription></>}>
         {view === undefined ? <SkeletonRows label="Loading the bill" rows={3} />
           : view === null ? <p role="alert" className="text-sm">This bill can&apos;t be opened here. Open it in Checkout.</p>
-          : <MakePaper customerId={customerId} task={{ kind: "invoice", source: { orderId }, revision: view.order.revision ?? 0 }} person={person} onDone={onDone} onCancel={onClose} />}
+          : <div onInput={() => setTyped(true)}><MakePaper customerId={customerId} task={{ kind: "invoice", source: { orderId }, revision: view.order.revision ?? 0 }} person={person} onDone={onDone} onCancel={() => void leave()} /></div>}
       </SheetContent>
     </Sheet>
   );

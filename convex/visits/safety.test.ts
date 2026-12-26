@@ -105,6 +105,22 @@ describe('a withdrawn consent stays withdrawn', () => {
     expect((await world.standing())?.state).toBe('agreed');
   });
 
+  it('a withdrawal repeated late, after it changed nothing the first time, undoes no newer agreement', async () => {
+    const world = await consents();
+    const withdraw = (operationKey: string) => world.owner.mutation(api.visits.health.consent, {
+      customerId: world.customerId, state: 'withdrawn', wordingVersion: HEALTH_CONSENT_VERSION, language: 'en', how: 'said_in_person', operationKey,
+    });
+    await world.agree('a', null);
+    world.later();
+    await withdraw('no-1');
+    const second = await withdraw('no-2');
+    world.later();
+    await world.agree('b', second.consentId);
+    world.later();
+    expect(await withdraw('no-2')).toEqual(second);
+    expect((await world.standing())?.state).toBe('agreed');
+  });
+
   it('a signature given before the agreement changed is refused, and a new one takes the same taps', async () => {
     const world = await consents();
     const sign = () => world.t.run(async ctx => ctx.db.insert('customerFiles', {

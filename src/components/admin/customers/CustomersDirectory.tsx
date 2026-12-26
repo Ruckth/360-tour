@@ -19,7 +19,7 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";
-import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type DirectorySort, type ValueView } from "./customer-ui";
+import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
 import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
 import { CustomerSearch } from "./CustomerSearch";
 import { DirectoryFilterBar, SortMenu } from "./DirectoryFilterBar";
@@ -29,7 +29,7 @@ import { resortDateLabel, stayStatusLabel } from "./customer-value";
 import { TierBadge } from "./TierBadge";
 import { clearReviewPage, LinkReview } from "./LinkReview";
 import { ChaseQueue, clearChasePage } from "./ChaseQueue";
-import { chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
+import { chasePath, FILTER_LABELS } from "./customer-chase";
 import { spendQualifiers } from "./customer-value";
 import { useListReturn } from "./useListReturn";
 import { useKeptQuery, useKeptQueryStatus } from "@/shared/convex/kept-queries";
@@ -87,8 +87,7 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   // Only someone with their own list gets here without company scope: they find today's customers, or
   // everyone with `openAll`, and none of the company-wide queues (To chase, Archived, Needs review).
   const companyWide = staff.companyScope;
-  const { data: mine, status: mineStatus } = useQueryStatus(api.visits.access.mine, companyWide ? "skip" : {});
-  const reach: Reach = companyWide ? "company" : mine?.permissions.includes("openAll") ? "everyone" : "today";
+  const reach: Reach = companyWide ? "company" : staff.customerPermissions?.includes("openAll") ? "everyone" : "today";
   // A failed count or access read only drops it from the view options; the directory keeps working.
   const { data: reviewCount } = useKeptQueryStatus(api.bookings.guestLinks.linkReviewCount, companyWide ? {} : "skip");
   const access = useCustomerLens();
@@ -113,10 +112,7 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   const owner = staff.email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
   // A shared link to a list this person doesn't have opens the one they do have.
-  if (!companyWide && (props.archived || props.review || props.chase || (reach === "today" && (view || props.sort || hasUrlFilters(filters))))) {
-    if (mineStatus === "pending") return <SkeletonRows label="Loading customers" rows={6} />;
-    return <LeaveList />;
-  }
+  if (!companyWide && (props.archived || props.review || props.chase || (reach === "today" && (view || props.sort || hasUrlFilters(filters))))) return <LeaveList />;
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} filters={hasUrlFilters(filters) ? filters : undefined} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={tagsView}
     money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters}
     reach={reach} manageTags={Boolean(access.lens?.tagsManage)} addCustomer={companyWide || Boolean(access.lens?.edit || access.lens?.money)} />;

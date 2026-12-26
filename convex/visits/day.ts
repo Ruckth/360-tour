@@ -18,7 +18,7 @@ import { refuse } from '../shared/refuse';
 import { appointmentAddOnsMinutes } from '../shared/serviceAddOns';
 import { resortDayRange } from '../shared/time';
 import { parseVisitKey, visitKey } from '../shared/visitKey';
-import { afterRelink, findLinkTarget, healthConsent, profilesByContact, relinkState, requireCustomerSubject, requireVisitSubject, toldRule, wholeContact, type LinkedRule } from './model';
+import { afterRelink, consentStanding, findLinkTarget, profilesByContact, relinkState, requireCustomerSubject, requireVisitSubject, toldRule, wholeContact, type LinkedRule } from './model';
 import { bookableServices, comingAppointments, extrasStillSold, freeStarts, lastAppointment, planMonths } from './private/dayBooking';
 import { DAY_LIMIT, DAY_MAX, dayReader, lateAppointments, nextEntry, seesToday, todaysAppointments, todaysStays, type DayRow } from './private/dayRows';
 import { countGuess, guessWait } from './private/guessLimit';
@@ -90,14 +90,14 @@ export const next = customerQuery({
     ]);
     // Their own visits first, then by time, a page at a time until there is someone.
     const ordered = [...late, ...appointments].sort((a, b) => Number(b.staffId === reader.selfId) - Number(a.staffId === reader.selfId));
-    const entries = await reader.stays(stays.slice(0, DAY_LIMIT));
-    let from = 0;
-    do {
-      entries.push(...await reader.appointments(ordered.slice(from, from += DAY_LIMIT)));
+    const [entries, first] = await Promise.all([reader.stays(stays.slice(0, DAY_LIMIT)), reader.appointments(ordered.slice(0, DAY_LIMIT))]);
+    entries.push(...first);
+    for (let from = DAY_LIMIT; ; from += DAY_LIMIT) {
       const found = nextEntry(entries, args.after);
       if (found) return found.row;
-    } while (from < ordered.length);
-    return null;
+      if (from >= ordered.length) return null;
+      entries.push(...await reader.appointments(ordered.slice(from, from + DAY_LIMIT)));
+    }
   },
 });
 
@@ -443,8 +443,14 @@ export const stopSharing = customerMutation({
     const customer = await exactCustomer(ctx, args.match);
     if (!customer) return { kind: 'done' };
     const customerIds = await customerIdSet(ctx, customer._id);
-    const withdrawn = args.what === 'consent' && await healthConsent(ctx, customerIds) !== null;
-    if (withdrawn) {
+    const consent = args.what === 'consent';
+    // The same request sent again undoes no agreement given since. So it is known, one that changes nothing is recorded
+    // too, but nothing is for a customer who was never asked: that would say they withdrew.
+    const before = consent ? await ctx.db.query('healthConsents').withIndex('by_operationKey', q => q.eq('operationKey', args.operationKey)).first() : null;
+    if (before && customerIds.includes(before.customerId)) return { kind: 'done' };
+    const standing = consent ? await consentStanding(ctx, customerIds) : null;
+    const withdrawn = standing?.counts === true;
+    if (standing) {
       await ctx.db.insert('healthConsents', {
         customerId: customer._id, state: 'withdrawn', wordingVersion: HEALTH_CONSENT_VERSION, language: args.language, how: 'said_in_person',
         operationKey: args.operationKey, by: actor.email, at: Date.now(),

@@ -1,10 +1,10 @@
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { Settings, SlidersHorizontal, UserRoundPlus } from "lucide-react";
 import { memo, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Toast, useToast } from "@/components/ui/toast";
@@ -13,9 +13,11 @@ import { useRouter } from "@/platform/navigation";
 import { customerVisitPath } from "../../page/visit-links";
 import LinkCustomer from "../LinkCustomer";
 import { useNextVisit } from "../use-next-visit";
-import NewCustomerForm from "./NewCustomerForm";
+import NewCustomerDialog from "./NewCustomerDialog";
 import StopSharingDialog from "./StopSharingDialog";
-import { grouped, NO_FILTER, rowHref, type Filter } from "./rows";
+import RowLink from "./RowLink";
+import { grouped, NO_FILTER, type Filter } from "./rows";
+import { useReady } from "./use-ready";
 import { useTodayRows } from "./use-today";
 import VisitRow from "./VisitRow";
 
@@ -51,6 +53,7 @@ const Groups = memo(function Groups({ groups, current, canBook, onOpen, onLinked
 export default function TodayList({ permissions, current, beside = false }: { permissions: readonly CustomerPermission[]; current?: string; beside?: boolean }) {
   const router = useRouter();
   const { day, showMore } = useTodayRows();
+  useReady(day?.rows, current);
   // The open visit is never offered as the next one.
   const { data: next } = useNextVisit(current);
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
@@ -114,9 +117,9 @@ export default function TodayList({ permissions, current, beside = false }: { pe
         </div>
       ) : null}
       {next ? (
-        <Link href={rowHref(next)} onClick={open} className="flex min-h-11 items-center gap-2 rounded-xl border border-primary px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+        <RowLink row={next} onClick={open} className="flex min-h-11 items-center gap-2 rounded-xl border border-primary px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
           <span className="min-w-0 [overflow-wrap:anywhere]">Next for you: <strong>{next.name}</strong>{next.step ? `, ${next.step.label}` : ""}</span>
-        </Link>
+        </RowLink>
       ) : null}
       <Groups groups={groups} current={current} canBook={permissions.includes("book")} onOpen={open} onLinked={linked} />
       {groups.length ? null : day.rows.length ? (
@@ -137,17 +140,12 @@ export default function TodayList({ permissions, current, beside = false }: { pe
       {beside && permissions.includes("setup") ? <ButtonLink href="/admin/customers/settings" variant="ghost" className="min-h-11 justify-self-start"><Settings aria-hidden className="size-4" />Settings</ButtonLink> : null}
       {stopping ? <StopSharingDialog onClose={() => setStopping(false)} /> : null}
       {adding ? (
-        <Dialog open onOpenChange={(isOpen) => { if (!isOpen) setAdding(false); }}>
-          <DialogContent aria-describedby={undefined}>
-            <DialogTitle>New customer</DialogTitle>
-            <NewCustomerForm everyone={everyone} onDone={(customerId, made) => {
-              setAdding(false);
-              // Without `openAll` someone with no visit today can't be opened.
-              if (everyone) router.push(customerVisitPath(customerId));
-              else toast.show(made ? "Customer added." : "Customer found.");
-            }} />
-          </DialogContent>
-        </Dialog>
+        <NewCustomerDialog everyone={everyone} onClose={() => setAdding(false)} onDone={(customerId, made) => {
+          flushSync(() => setAdding(false));
+          // Without `openAll` someone with no visit today can't be opened.
+          if (everyone) router.push(customerVisitPath(customerId));
+          else toast.show(made ? "Customer added." : "Customer found.");
+        }} />
       ) : null}
       <Toast current={toast.current} busy={toast.busy} error={toast.error} run={toast.run} dismiss={toast.dismiss} />
     </div>

@@ -53,6 +53,8 @@ export const staffAccessMyAccessResult = v.object({
   customerSwitches: v.optional(v.object({ visit: v.literal(true), health: v.boolean(), tax: v.boolean() })),
   /** Their own list opens customer pages (shared/customerPermissions). Absent for the owner, for people without a list and while the page is off. */
   customerPages: v.optional(v.literal(true)),
+  /** Their own switches on the customer pages (as visits/access.mine), so no page waits to ask. Absent while the page is off, and for people with no role. */
+  customerPermissions: v.optional(customerAccessList),
   /** Customer settings opens for them (the `setup` switch), while the visit page is on. */
   customerSetup: v.optional(v.literal(true)),
   /** They have their own list, so what they see of a guest depends on who has a visit today. Absent for everyone else. */

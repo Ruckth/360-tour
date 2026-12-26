@@ -39,11 +39,11 @@ import {
   ORDER_STATUS_META,
   parseStockError,
   RECEIPT_KIND_META,
-  sanitizeStockReturnTo,
   STOCK_PAGE_SIZE,
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
+import { sanitizeStockReturnTo } from "./stock-return";
 import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
 import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, whenOpened } from "./lazy-sheets";
 

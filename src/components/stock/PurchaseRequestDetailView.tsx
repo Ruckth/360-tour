@@ -36,9 +36,9 @@ import {
   ORDER_STATUS_META,
   parseStockError,
   REQUEST_STATUS_META,
-  sanitizeStockReturnTo,
   stockReturnLabel,
 } from "./stock-format";
+import { sanitizeStockReturnTo } from "./stock-return";
 import { RequestStockContext } from "./RequestStockContext";
 import { formatPackQuantity, packDraft } from "./purchase-pack";
 import { orderLinesFromRequest } from "./purchase-request-lines";

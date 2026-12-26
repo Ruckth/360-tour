@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { usualRefundMethod } from "./BookingRefundSource";
 import { givenBackRows, REFUND_REASONS } from "./refund-summary";
 import { ReasonField } from "@/components/ui/reason-field";
 
@@ -230,7 +231,13 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
   const [discountInput, setDiscountInput] = useState(
     dialog.kind === "finalize" && appointment.rangeFinal?.discount ? String(satangToBaht(appointment.rangeFinal.discount)) : "",
   );
-  const [method, setMethod] = useState<string>(dialog.kind === "amend" ? dialog.payment.method : "cash");
+  const [method, setMethod] = useState<string>(() => {
+    if (dialog.kind === "amend") return dialog.payment.method;
+    if (dialog.kind !== "refund") return "cash";
+    // Money from the website goes back in Stripe, which asks for more: staff choose that themselves.
+    const receipt = data?.orders.find((order) => order.orderId === dialog.orderId);
+    return usualRefundMethod(receipt ? { method: receipt.method ?? "cash" } : data?.payments.find((payment) => payment._id === dialog.paymentId && payment.origin !== "online"));
+  });
   const [pendingProvider, setPendingProvider] = useState(false);
   const [reason, setReason] = useState(dialog.kind === "finalize" ? (appointment.rangeFinal?.condition ?? "") : "");
   const [chargeId, setChargeId] = useState("");

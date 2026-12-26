@@ -7,6 +7,7 @@ import NotDone from "./NotDone";
 import StepActions from "./StepActions";
 import useStart from "./use-start";
 import { lazyPart } from "../load/lazy-part";
+import { lockedWhile } from "../locked";
 
 const FormFill = lazyPart(() => import("../forms/FormFill"));
 
@@ -35,7 +36,7 @@ export default function StartStep(props: StepBodyProps) {
           {blocks ? <p>One of them must be filled in before starting.</p> : null}
         </div>
       ) : null}
-      <div hidden={!!answering} className="grid min-w-0 gap-3 empty:hidden">{questions}</div>
+      <div {...lockedWhile(busy)} hidden={!!answering} className="grid min-w-0 gap-3 empty:hidden">{questions}</div>
       {answering && customerId ? (
         <Suspense fallback={<SkeletonRows label="Loading the form" rows={4} />}>
           <HandOverButton visit={visit.key} formKey={answering} customerId={customerId} />

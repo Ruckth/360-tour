@@ -1,10 +1,10 @@
-import { mergedStream, stream } from 'convex-helpers/server/stream';
+import { mergedStream } from 'convex-helpers/server/stream';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import schema from '../../schema';
+import { streams } from '../../lib/streams';
 import { birthdayInMonth, FILTER_SCAN, filterProblem, SEARCH_CHECKED, filterRefusal, filterSource, tagsMatch, type DirectoryFilters, type DirectoryScope } from '../../shared/customerFilters';
 import type { CustomerLens } from '../../shared/customerLens';
 import { TAGS_PER_CUSTOMER } from '../../shared/customerTags';
@@ -100,7 +100,7 @@ type Checker = ReturnType<typeof rowChecker>;
 /** The index range a filtered page starts from, each row checked; the page holds customer ids. */
 async function filteredIds(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string, check: Checker, page: { numItems: number; cursor: string | null }) {
 	const opts = { ...page, maximumRowsRead: FILTER_SCAN };
-	const db = stream(ctx.db, schema);
+	const db = streams(ctx.db);
 	if (filterSource(scope, filters) === 'tags') {
 		const tags = (await Promise.all((filters.tags ?? []).map(id => ctx.db.get(id)))).filter(tag => tag !== null);
 		const all = filters.tagMode === 'all' && (filters.tags?.length ?? 0) > 1;

@@ -4,11 +4,11 @@ import { VISIT_CARDS } from "convex/shared/visitActivities";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { cn } from "@/lib/utils";
-import type { VisitCardComponent, VisitCardProps } from "../types";
-import { lazyPart } from "../load/lazy-part";
+import type { VisitCardProps } from "../types";
+import { lazyPart, type LazyPart } from "../load/lazy-part";
 
 /** Every card of the visit page, each loaded on its own. Complete: the owner of a card only edits its file. */
-const CARDS: Record<VisitCardId, VisitCardComponent> = {
+export const CARDS: Record<VisitCardId, LazyPart<VisitCardProps>> = {
   body: lazyPart(() => import("../massage/BodyMapCard")),
   hist: lazyPart(() => import("../massage/HistoryCard")),
   cross: lazyPart(() => import("../massage/HealthNoteCard")),

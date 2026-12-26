@@ -410,6 +410,24 @@ describe('transactions', () => {
 		expect(page.rows.find(row => row.key === receiptId)).toMatchObject({ kind: 'receipt', amount: 100000, paid: null, inSpend: false, status: 'unread' });
 	});
 
+	it("reads the money of the first rows when the budget ends among them, however many are read side by side", async () => {
+		const s = await setup();
+		const root = await s.customer('Kept');
+		await s.t.run(async ctx => {
+			// The merged profiles use over half of the budget; the receipts' rows are more than the rest of it.
+			for (let i = 0; i < 80; i++) await ctx.db.insert('customers', { name: `Alias ${i}`, notes: 'x'.repeat(60_000), revision: 1, mergedInto: root, mergedAt: 1, archivedAt: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+			for (let i = 0; i < 10; i++) {
+				const orderId = await s.receipt(ctx, root, Date.now() - (i + 1) * DAY, { receiptNumber: i + 1 });
+				for (let row = 0; row < 8; row++) await s.line(ctx, orderId, { name: 'y'.repeat(60_000), unitPrice: 12500 });
+				await s.tender(ctx, orderId, 100000);
+			}
+		});
+		const page = await s.owner.query(api.pos.customerHistory.customerTransactions, { customerId: root, cursor: null, kind: null, today: resortDay(0) });
+		const status = page.rows.flatMap(row => row.kind === 'receipt' ? [row.status] : []);
+		expect(status.slice(0, 4)).toEqual(['paid', 'paid', 'paid', 'paid']);
+		expect(status).toContain('unread');
+	});
+
 	it('is for company-wide staff, and refuses a cursor from another view', async () => {
 		const s = await setup();
 		const mia = await s.customer('Mia');

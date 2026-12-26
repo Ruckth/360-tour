@@ -37,7 +37,10 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
   const [problem, setProblem] = useState("");
   /** Picked from the library but over the limit of one Save: they come after it. */
   const [later, setLater] = useState<File[]>([]);
-  const unsaved = shots.length > 0 || later.length > 0;
+  /** Taken, and picked, but still being made ready: a Save by then would leave them out without a word. */
+  const [taking, setTaking] = useState(0), [reading, setReading] = useState(0);
+  const making = taking + reading;
+  const unsaved = shots.length > 0 || later.length > 0 || making > 0;
   useUnsavedGuard(unsaved);
   const [camera, setCamera] = useState<"starting" | "on" | "off">("starting");
   const video = useRef<HTMLVideoElement>(null);
@@ -78,26 +81,33 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
 
   async function shoot() {
     const frame = video.current;
-    if (!frame?.videoWidth || shots.length >= BATCH) return;
+    if (!frame?.videoWidth || full) return;
     setProblem("");
+    setTaking(now => now + 1);
     try {
       add(await preparePicture(frame, frame.videoWidth, frame.videoHeight), Date.now());
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Couldn't take the photo.");
     }
+    setTaking(now => now - 1);
   }
 
   async function read(files: File[], taken: number) {
-    const now = files.slice(0, BATCH - taken);
-    setLater(files.slice(now.length));
-    const unread: string[] = [];
-    for (const source of now) {
+    const left = [...files], unread: string[] = [];
+    // One that can't be read leaves its place to the next.
+    for (let room = BATCH - taken; left.length && room > 0;) {
+      setReading(Math.min(left.length, room));
+      setLater(left.slice(room));
+      const source = left.shift()!;
       try {
         add(await prepareUpload(source), Math.min(source.lastModified || Date.now(), Date.now()));
+        room -= 1;
       } catch {
         unread.push(source.name);
       }
     }
+    setLater(left);
+    setReading(0);
     if (unread.length) setProblem(`Left out, could not be read: ${unread.join(", ")}`);
   }
   async function pick(event: ChangeEvent<HTMLInputElement>) {
@@ -115,6 +125,7 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
     void read(later, 0);
   }
 
+  const full = shots.length + making >= BATCH;
   const areas = [...new Set([startArea, ...PRESET_ACTIVITIES.map(item => item.key)])];
   return (
     // With shots waiting, only Save or Discard closes it.
@@ -148,20 +159,17 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
           </ul>
         ) : null}
         {later.length ? <p role="status" className="text-sm [overflow-wrap:anywhere]">Not added yet, {BATCH} at a time. Save these and the next come: {later.map(file => file.name).join(", ")}</p> : null}
+        {reading > 1 ? <p role="status" className="text-sm">Getting {reading} photos ready…</p> : null}
         {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
         <div className="sticky bottom-0 -mx-4 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 pt-3">
-          {camera === "off" ? null : <Button type="button" disabled={camera !== "on" || shots.length >= BATCH} onClick={() => void shoot()}><Camera aria-hidden className="size-4" />Take photo</Button>}
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold focus-within:ring-2 focus-within:ring-ring">
+          {camera === "off" ? null : <Button type="button" disabled={camera !== "on" || full} onClick={() => void shoot()}><Camera aria-hidden className="size-4" />Take photo</Button>}
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-default has-disabled:opacity-50">
             <Images aria-hidden className="size-4" />From library
-            <input type="file" accept="image/*" multiple className="sr-only" onChange={event => void pick(event)} />
+            <input type="file" accept="image/*" multiple disabled={reading > 0} className="sr-only" onChange={event => void pick(event)} />
           </label>
           <span className="flex-1" />
-          {shots.length ? (
-            <>
-              <Button type="button" variant="ghost" onClick={onClose}>Discard</Button>
-              <Button type="button" onClick={save}>Save {shots.length === 1 ? "photo" : `${shots.length} photos`}</Button>
-            </>
-          ) : null}
+          {unsaved ? <Button type="button" variant="ghost" onClick={onClose}>Discard</Button> : null}
+          {shots.length ? <Button type="button" disabled={making > 0} onClick={save}>Save {shots.length === 1 ? "photo" : `${shots.length} photos`}</Button> : null}
         </div>
       </DialogContent>
     </Dialog>

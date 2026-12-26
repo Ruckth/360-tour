@@ -38,18 +38,6 @@ const reviewView = v.object({
 });
 const linkView = v.object({ id: v.id('resultLinks'), expiresAt: v.number(), openedAt: v.union(v.null(), v.number()), by: v.string(), at: v.number() });
 
-/** Records that this person opened this customer's health results today. Call it before `results`, which refuses without it. */
-export const open = customerMutation({
-  permission: 'healthSee', feature: 'health',
-  args: { customerId: v.id('customers') },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const { actor, customer } = await requireCustomerSubject(ctx, 'healthSee', args.customerId);
-    await recordCareRead(ctx, actor, customer._id, 'health');
-    return null;
-  },
-});
-
 const view = async (ctx: QueryCtx, row: Doc<'healthConsents'>, name = staffNames(ctx)) =>
   ({ id: row._id, state: row.state, at: row.at, by: await name(row.by), how: row.how, wordingVersion: row.wordingVersion, language: row.language, shown: row.shown ?? null });
 
@@ -161,39 +149,57 @@ const resultsResult = v.object({
   links: v.array(linkView),
 });
 const RESULTS_LIMIT = 200;
-/** Everything the health cards show. Without consent the lists are empty and `consent` says why. */
+/** Everything the health cards show. Without consent the lists are empty and `consent` says why. The caller has checked the customer and that they were opened. */
+async function readResults(ctx: QueryCtx, customerIds: readonly Id<'customers'>[], args: { kind?: Infer<typeof resultKind>; limit: number }, standing: Awaited<ReturnType<typeof consentStanding>>): Promise<Infer<typeof resultsResult>> {
+  const name = staffNames(ctx);
+  if (!standing?.counts) {
+    return { consent: standing && await view(ctx, standing.row, name), results: [], more: false, review: null, goals: [], links: [] };
+  }
+  const limit = Math.max(1, Math.min(Math.floor(args.limit) || 1, RESULTS_LIMIT));
+  const [{ rows, more }, review, goals, links] = await Promise.all([
+    currentResults(ctx, customerIds, args.kind, limit), latestReview(ctx, customerIds),
+    currentGoals(ctx, customerIds, METRICS.map(metric => metric.key)), activeLinks(ctx, customerIds, standing.row._id),
+  ]);
+  const warning = review?.warningId ? await ctx.db.get(review.warningId) : null;
+  return {
+    consent: await view(ctx, standing.row, name), more,
+    results: await Promise.all(rows.map(async row => ({
+      id: row._id, kind: row.kind, date: row.date, values: row.values, source: row.source, fileId: row.fileId ?? null,
+      by: await name(row.by), at: row.at, checkedBy: row.checkedBy ? await name(row.checkedBy) : null, replaces: row.replaces ?? null,
+    }))),
+    review: review && {
+      id: review._id, date: review.date, summary: review.summary, nextCheckMonths: review.nextCheckMonths ?? null,
+      massageRule: review.massageRule, by: await name(review.by), at: review.at,
+      until: warning?.until ?? null, removed: warning && !warning.open ? { by: await name(warning.closed?.by ?? review.by) } : null,
+    },
+    goals: await Promise.all(goals.map(async goal => ({ id: goal._id, metric: goal.metric, target: goal.target, unit: goal.unit, by: await name(goal.by), at: goal.at }))),
+    links: await Promise.all(links.map(async link => ({ id: link._id, expiresAt: link.expiresAt, openedAt: link.openedAt ?? null, by: await name(link.by), at: link.at }))),
+  };
+}
+
 export const results = customerQuery({
   permission: 'healthSee', feature: 'health',
   args: { customerId: v.id('customers'), kind: v.optional(resultKind), limit: v.number() },
   returns: resultsResult,
-  handler: async (ctx, args): Promise<Infer<typeof resultsResult>> => {
+  handler: async (ctx, args) => {
     const { actor, customerIds } = await requireCustomerSubject(ctx, 'healthSee', args.customerId);
-    await requireCareRead(ctx, actor, customerIds, 'health');
-    const standing = await consentStanding(ctx, customerIds);
-    const name = staffNames(ctx);
-    if (!standing?.counts) {
-      return { consent: standing && await view(ctx, standing.row, name), results: [], more: false, review: null, goals: [], links: [] };
-    }
-    const limit = Math.max(1, Math.min(Math.floor(args.limit) || 1, RESULTS_LIMIT));
-    const [{ rows, more }, review, goals, links] = await Promise.all([
-      currentResults(ctx, customerIds, args.kind, limit), latestReview(ctx, customerIds),
-      currentGoals(ctx, customerIds, METRICS.map(metric => metric.key)), activeLinks(ctx, customerIds, standing.row._id),
-    ]);
-    const warning = review?.warningId ? await ctx.db.get(review.warningId) : null;
-    return {
-      consent: await view(ctx, standing.row, name), more,
-      results: await Promise.all(rows.map(async row => ({
-        id: row._id, kind: row.kind, date: row.date, values: row.values, source: row.source, fileId: row.fileId ?? null,
-        by: await name(row.by), at: row.at, checkedBy: row.checkedBy ? await name(row.checkedBy) : null, replaces: row.replaces ?? null,
-      }))),
-      review: review && {
-        id: review._id, date: review.date, summary: review.summary, nextCheckMonths: review.nextCheckMonths ?? null,
-        massageRule: review.massageRule, by: await name(review.by), at: review.at,
-        until: warning?.until ?? null, removed: warning && !warning.open ? { by: await name(warning.closed?.by ?? review.by) } : null,
-      },
-      goals: await Promise.all(goals.map(async goal => ({ id: goal._id, metric: goal.metric, target: goal.target, unit: goal.unit, by: await name(goal.by), at: goal.at }))),
-      links: await Promise.all(links.map(async link => ({ id: link._id, expiresAt: link.expiresAt, openedAt: link.openedAt ?? null, by: await name(link.by), at: link.at }))),
-    };
+    const [standing] = await Promise.all([consentStanding(ctx, customerIds), requireCareRead(ctx, actor, customerIds, 'health')]);
+    return readResults(ctx, customerIds, args, standing);
+  },
+});
+
+/**
+ * Records that this person opened this customer's health results today; `results` refuses without it. Given a
+ * `limit` it answers as `results` would, so what was opened shows without asking again.
+ */
+export const open = customerMutation({
+  permission: 'healthSee', feature: 'health',
+  args: { customerId: v.id('customers'), limit: v.optional(v.number()) },
+  returns: v.union(v.null(), resultsResult),
+  handler: async (ctx, { customerId, limit }) => {
+    const { actor, customer, customerIds } = await requireCustomerSubject(ctx, 'healthSee', customerId);
+    await recordCareRead(ctx, actor, customer._id, 'health');
+    return limit === undefined ? null : readResults(ctx, customerIds, { limit }, await consentStanding(ctx, customerIds));
   },
 });
 
@@ -339,9 +345,8 @@ export const consent = customerMutation({
         // Signed before what stands now was recorded: it says nothing about that.
         if (standing && file._creationTime <= standing.row._creationTime) lost();
       }
-    } else if (standing && !standing.counts) {
-      return { consentId: standing.row._id };
     }
+    // A withdrawal that changes nothing is recorded too: sent again after a newer yes, it must be known for a repeat.
     const at = Date.now();
     const consentId = await ctx.db.insert('healthConsents', {
       customerId: customer._id, state: args.state, wordingVersion: args.wordingVersion.slice(0, 40), language: args.language, how: args.how,

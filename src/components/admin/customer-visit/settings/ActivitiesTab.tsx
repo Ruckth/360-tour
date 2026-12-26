@@ -24,6 +24,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import Link from "@/platform/link";
 import { errorText } from "@/shared/format/errors";
 import Section, { Chips, ItemList, MoveButtons, moved, SaveBar, selectClass, SwitchRow, useDraft } from "./parts";
+import { lockedWhile } from "../locked";
 
 type Options = FunctionReturnType<typeof api.visits.activities.options>;
 type Draft = Omit<ActivityConfig, "key" | "archived" | "revision" | "saved">;
@@ -138,7 +139,7 @@ function NewActivity({ onClose, onAdd }: { onClose: () => void; onAdd: (name: st
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent>
         <DialogHeader><DialogTitle>New activity</DialogTitle><DialogDescription>Choose its services and steps after adding it.</DialogDescription></DialogHeader>
-        <form className="grid gap-3" onSubmit={async event => {
+        <form {...lockedWhile(saving)} className="grid gap-3" onSubmit={async event => {
           event.preventDefault();
           if (!name.trim() || saving) return;
           setSaving(true); setError("");
@@ -182,7 +183,7 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
   const elsewhere = (id: Id<"services">) => activities.find(other => other.key !== activity.key && other.saved && other.serviceIds.includes(id));
 
   return (
-    <div className="grid min-w-0 content-start gap-4">
+    <div {...lockedWhile(saving)} className="grid min-w-0 content-start gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">{activity.name}</h3>
         <div className="flex flex-wrap gap-2">

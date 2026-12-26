@@ -68,19 +68,27 @@ describe('switches', () => {
     // A list keeps closing what it closed, so their screens still ask by the day.
     expect({ ...await myAccess(withMoney), email: null }).toEqual({ ...access, email: null, ownList: true });
     expect(await myAccess(world.owner)).not.toHaveProperty('customerSwitches');
+    expect(await myAccess(world.owner)).not.toHaveProperty('customerPermissions');
   });
 
-  it('on: myAccess adds only which are on, for people with a role', async () => {
+  it('on: myAccess adds only which are on and the person\'s own switches, for people with a role', async () => {
     const world = await visitWorld(modules);
     const plain = await world.person('plain');
-    const { customerSwitches, ...rest } = await myAccess(plain);
+    const { customerSwitches, customerPermissions, ...rest } = await myAccess(plain);
     expect(customerSwitches).toEqual({ visit: true, health: false, tax: false });
+    expect(customerPermissions).toEqual([]);
+    // The pages show by these, and the hand-over lock by `mine`: always the same switches.
+    for (const who of [plain, world.owner, await world.person('listed', ['care', 'photoSee'])]) {
+      expect((await myAccess(who)).customerPermissions).toEqual((await who.query(makeFunctionReference<'query'>('visits/access:mine'), {}) as { permissions: string[] }).permissions);
+    }
     vi.stubEnv('TAX_DOCUMENTS_ENABLED', 'true');
     expect((await myAccess(world.owner)).customerSwitches).toEqual({ visit: true, health: false, tax: true });
     vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
     expect(await myAccess(plain)).toEqual(rest);
     vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
-    expect(await myAccess(world.t.withIdentity({ emailVerified: true, email: 'nobody@example.com', tokenIdentifier: 'issuer|nobody' }))).not.toHaveProperty('customerSwitches');
+    const nobody = await myAccess(world.t.withIdentity({ emailVerified: true, email: 'nobody@example.com', tokenIdentifier: 'issuer|nobody' }));
+    expect(nobody).not.toHaveProperty('customerSwitches');
+    expect(nobody).not.toHaveProperty('customerPermissions');
   });
 
   it('a list without money closes the till, also after the page is switched off', async () => {

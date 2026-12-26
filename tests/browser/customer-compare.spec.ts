@@ -9,6 +9,7 @@ type Fixture = {
     customers: Record<string, string>;
     run(person: string, name: string, args: Record<string, unknown>): Promise<void>;
     answer(name: string, value: unknown): void;
+    mayOnly(permissions: string[]): Promise<void>;
   };
   __blobs: Set<string>;
 };
@@ -84,6 +85,8 @@ async function photos(page: Page, days: string[], shape: { width: number; height
   }, { dates: days, shape });
   await camera.getByRole("button", { name: days.length === 1 ? "Save photo" : `Save ${days.length} photos` }).click();
   await expect(camera).toBeHidden();
+  // One test server saves for every test at once, so on a busy machine this takes longer than a page normally waits.
+  await expect(page.getByRole("region", { name: "Not saved yet" })).toHaveCount(0, { timeout: 30_000 });
 }
 
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -289,7 +292,7 @@ test.describe("answers, body maps and visits", () => {
     await page.evaluate(() => (window as unknown as { fixtureRouter: { push(href: string): void } }).fixtureRouter.push(`/admin/customers/${(window as unknown as Fixture).visitFixture.customers.somchai}?compare=cmp`));
     const panel = compare(page);
     await expect(panel.getByRole("img", { name: /Back photo/ })).toHaveCount(2);
-    await page.evaluate(() => (window as unknown as Fixture).visitFixture.answer("visits/access:mine", { owner: false, permissions: ["care", "forms"] }));
+    await page.evaluate(() => (window as unknown as Fixture).visitFixture.mayOnly(["care", "forms"]));
     await expect(panel.getByRole("img")).toHaveCount(0);
     await expect(panel.getByText("You can’t see this. Ask a manager if you need it.")).toBeVisible();
     await expect.poll(async () => await held(page) - await card(page, "Photos and files").locator("img[src^=blob]").count()).toBeLessThanOrEqual(0);

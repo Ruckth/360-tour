@@ -7,8 +7,8 @@ import { expect, test, type Page } from "@playwright/test";
 const SIZES = [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1280, height: 800 }];
 type Fixture = { visitFixture: { as(person: string, href: string): void; customers: Record<string, string> } };
 
-async function openFiles(page: Page, person = "owner") {
-  await page.goto("/tests/browser/customer-visit.html?path=/admin/today&switches=all");
+async function openFiles(page: Page, person = "owner", more = "") {
+  await page.goto(`/tests/browser/customer-visit.html?path=/admin/today&switches=all${more}`);
   await page.waitForSelector("[data-fixture-ready]");
   return page.evaluate((who) => {
     const fixture = (window as unknown as Fixture).visitFixture;
@@ -227,6 +227,36 @@ test.describe("what the first audit found", () => {
     await expect(details.getByLabel("Wrong customer? Move it to")).toBeVisible();
     await details.getByRole("button", { name: "Close" }).tap();
     await expect.poll(() => page.evaluate(() => document.activeElement?.hasAttribute("data-file"))).toBe(true);
+  });
+
+  test("a deleted photo doesn't come back while the list is on its way", async ({ page }) => {
+    test.setTimeout(90_000);
+    // Each answer takes a second, so what is on screen before it can be seen.
+    const id = await openFiles(page, "owner", "&net=1000");
+    await addFromLibrary(page, "Front", [await picture(page, 40, "one.jpg"), await picture(page, 200, "two.jpg")]);
+    const files = page.locator("button[data-file]");
+    await expect(files).toHaveCount(2, { timeout: 30_000 });
+    // Opened again: opening the tab now answers with both.
+    const go = (href: string) => page.evaluate((to) => (window as unknown as Fixture).visitFixture.as("owner", to), href);
+    await go("/admin/today");
+    await expect(files).toHaveCount(0);
+    await go(`/admin/customers/${id}?tab=files`);
+    await expect(files).toHaveCount(2, { timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    const gone = (await files.first().getAttribute("data-file"))!;
+    await page.getByRole("button", { name: "Select" }).tap();
+    await files.first().tap();
+    await page.getByRole("button", { name: "Delete", exact: true }).tap();
+    await expect(files).toHaveCount(1, { timeout: 30_000 });
+    await page.getByRole("button", { name: "Bin" }).tap();
+    await expect(page.locator(`[data-file="${gone}"]`)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Back to files" }).tap();
+    await expect(page.getByRole("button", { name: "Bin" })).toBeVisible();
+    for (let look = 0; look < 15; look++) {
+      expect(await page.locator(`[data-file="${gone}"]`).count()).toBe(0);
+      await page.waitForTimeout(100);
+    }
+    await expect(files).toHaveCount(1);
   });
 
   test("nothing is left out without a word, and a type is asked for", async ({ page }) => {

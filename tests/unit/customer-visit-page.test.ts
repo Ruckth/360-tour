@@ -3,13 +3,14 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { CARD_IDS, VISIT_CARDS } from "convex/shared/visitActivities";
 import { DEFAULT_CASHIER_RULES, staffCapabilities } from "convex/shared/staffTypes";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import type { VisitCardProps, VisitData } from "@/components/admin/customer-visit/types";
 
-const state = vi.hoisted(() => ({ mine: undefined as unknown, queries: [] as string[], params: {} as Record<string, string>, search: {} as Record<string, unknown>, broken: true }));
-vi.mock("convex/react", () => ({ useQuery: (ref: FunctionReference<"query">) => { state.queries.push(getFunctionName(ref)); return getFunctionName(ref) === "visits/pageLink:erased" ? false : state.mine; }, useQueries: (requests: Record<string, { query: FunctionReference<"query"> }>) => Object.fromEntries(Object.entries(requests).map(([name, { query }]) => { state.queries.push(getFunctionName(query)); return [name, state.mine]; })) }));
+const state = vi.hoisted(() => ({ mine: [] as CustomerPermission[], role: "owner" as "owner" | "manager", queries: [] as string[], ahead: [] as string[], params: {} as Record<string, string>, search: {} as Record<string, unknown>, broken: true }));
+vi.mock("convex/react", () => ({ useConvex: () => ({ prewarmQuery: ({ query }: { query: FunctionReference<"query"> }) => { state.ahead.push(getFunctionName(query)); }, watchQuery: (query: FunctionReference<"query">) => ({ localQueryResult: () => undefined, onUpdate: () => { state.ahead.push(getFunctionName(query)); return () => {}; } }) }), useQuery: (ref: FunctionReference<"query">) => { state.queries.push(getFunctionName(ref)); return getFunctionName(ref) === "visits/pageLink:erased" ? false : undefined; }, useQueries: (requests: Record<string, { query: FunctionReference<"query"> }>) => Object.fromEntries(Object.entries(requests).map(([name, { query }]) => { state.queries.push(getFunctionName(query)); return [name, state.mine]; })) }));
 vi.mock("@/components/admin/customers/CustomerProfile", () => ({ CustomerProfile: ({ customerId, tab }: { customerId: string; tab?: string }) => createElement("p", null, `Today's profile ${customerId} ${tab ?? "default"}`) }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/admin/customers/settings" }));
 vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
@@ -32,7 +33,7 @@ const { customerVisitPath, oldSectionTab } = await import("@/components/admin/cu
 
 let root: Root, host: HTMLElement;
 beforeEach(() => {
-  Object.assign(state, { mine: { owner: true, permissions: ["setup", "care", "money", "forms"] }, queries: [], params: {}, search: {}, broken: true });
+  Object.assign(state, { mine: ["setup", "care", "money", "forms"], role: "owner", queries: [], ahead: [], params: {}, search: {}, broken: true });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -45,7 +46,7 @@ const draw = async (node: ReactNode) => {
 
 const access = (on: boolean): StaffAccessView => ({
   email: "owner@example.com", role: "owner", companyScope: true, branches: [], pendingInvitation: null, marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
-  capabilities: { ...staffCapabilities("owner"), marketing: true }, ...(on ? { customerSwitches: { visit: true, health: false, tax: false } } : {}),
+  capabilities: { ...staffCapabilities("owner"), marketing: true }, ...(on ? { role: state.role, customerPermissions: state.mine, customerSwitches: { visit: true, health: false, tax: false } } : {}),
 });
 type RouteModule = { Route: { options: { component: () => ReactNode; validateSearch?: (search: Record<string, unknown>) => Record<string, unknown> } } };
 const routes = {
@@ -75,21 +76,22 @@ describe("the switch", () => {
   });
 
   it("on: someone without a list keeps today's profile", async () => {
-    state.mine = { owner: false, permissions: [] };
+    Object.assign(state, { mine: [], role: "manager" });
     expect(await open("customer", true, { id: "c1" }, { tab: "details" })).toBe("Today's profile c1 details");
     expect(await open("visit", true, { key: "a_k1" })).toBe("Page not found");
     expect(await open("settings", true, {})).toBe("Page not found");
-    // The owner's access here also asks whether the record was erased, before the page itself.
-    expect(new Set(state.queries)).toEqual(new Set(["visits/access:mine", "visits/pageLink:erased"]));
+    expect([...state.queries, ...state.ahead]).toEqual([]);
   });
 
   it("on: someone with a list gets the page, its tabs, and Settings with `setup`", async () => {
     expect(await open("customer", true, { id: "c1" }, { visit: "a_k1" })).toContain("Visit");
+    // Asked for together with the page's code: the visit and what it shows first, and nothing that goes on record as opened.
+    expect(state.ahead).toEqual(["visits/visit:open", "visits/care:current", "visits/warnings:list", "visits/visit:pastForms", "visits/visit:pastBookings", "pos/customers:customerLens"]);
     expect([...host.querySelectorAll("nav a")].map((link) => link.getAttribute("href"))).toEqual(["visit", "files", "money", "profile"].map((tab) => `/admin/customers/c1?tab=${tab}&visit=a_k1`));
     expect(await open("customer", true, { id: "c1" }, { tab: "details" })).toContain("Today's profile c1 details");
     expect(await open("visit", true, { key: "a_k1" })).not.toContain("Page not found");
     expect(await open("settings", true, {}, { tab: "forms" })).toContain("Customer settings");
-    state.mine = { owner: false, permissions: ["care"] };
+    Object.assign(state, { mine: ["care"], role: "manager" });
     await open("customer", true, { id: "c1" }, { visit: "a_k1" });
     // A tab they can open nothing in is not there, and its address opens the visit.
     expect([...host.querySelectorAll("nav a")].map((link) => link.textContent)).toEqual(["Visit", "Profile"]);
@@ -119,7 +121,7 @@ describe("cards", () => {
     const files = import.meta.glob<{ default: unknown }>("../../src/components/admin/customer-visit/{access,settings,forms,files,health,papers,steps,massage,stay,list,contact,views,money}/*.tsx");
     expect(new Set(Object.keys(files).map((path) => path.split("/").at(-2))).size).toBe(13);
     for (const [path, load] of Object.entries(files)) expect((await load()).default, path).toBeTypeOf("function");
-    expect(Object.keys(VISIT_PARTS).length).toBe(11);
+    expect(Object.keys(VISIT_PARTS).length).toBe(8);
     state.broken = false;
     await draw(createElement("div", null, "Page", ...CARD_IDS.map((id) => createElement(VisitCardSlot, { key: id, card: { id }, ...props }))));
     expect(host.querySelectorAll('[role="alert"], [role="status"]').length).toBe(0);

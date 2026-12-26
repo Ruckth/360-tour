@@ -13,7 +13,7 @@ import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { DISCARD_CHANGES, UnsavedScope } from "@/hooks/use-unsaved-guard";
 import { staffTime } from "@/shared/format/dates";
 import { CameraPanel } from "../files/pieces/LazyCamera";
 import { lazyPart } from "../load/lazy-part";
@@ -22,6 +22,7 @@ import { StepFrameContext } from "../steps/frame";
 import HandOverButton from "../steps/hand-over/HandOverButton";
 import { useHandOver } from "../steps/hand-over/lock";
 import type { VisitData } from "../types";
+import { whenIdle } from "../load/when-idle";
 import { VISIT_PARTS } from "./parts";
 import { useShortcuts } from "./use-shortcuts";
 import { day, visitBadge } from "./visit-status";
@@ -30,9 +31,13 @@ const NoteStep = lazyPart(() => import("../massage/NoteStep"));
 
 type Customer = { id: Id<"customers">; name: string; canContact: boolean; notes: string | null } | null;
 type Props = {
-  customer: Customer; visit: VisitData; warnings: number | null; permissions: readonly CustomerPermission[];
+  customer: Customer;
+  /** Null for a customer without a visit, or none this person may see: then it is who they are, Contact and Book. */
+  visit: VisitData | null; warnings: number | null; permissions: readonly CustomerPermission[];
   /** What is open over the page; the page keeps it, so the Visit tab can open a form too. */
-  panel: Panel | null; onPanel: (panel: Panel | null) => void;
+  panel: Panel | null;
+  /** `only`: just when that one is still open, for what is done late (a slow save). */
+  onPanel: (panel: Panel | null, only?: Panel | null) => void;
   /** Opens the visit's note step; absent when the note opens over the page instead. */
   onNoteStep?: () => void;
   /** A phone's dock: Photo, Form and Note are drawn there, within reach of a thumb. */
@@ -52,38 +57,33 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
   const handed = !!useHandOver();
   const panel = handed ? null : kept;
   useEffect(() => { if (handed && kept) setPanel(null); }, [handed, kept, setPanel]);
-  const at = visit.start === null ? null : staffTime(visit.start);
-  const when = visit.today ? at : [day(visit.date), at].filter(Boolean).join(", ");
-  const closed = visit.status === "cancelled" || visit.status === "no_show";
+  const at = visit && visit.start !== null ? staffTime(visit.start) : null;
+  const when = !visit || visit.today ? at : [day(visit.date), at].filter(Boolean).join(", ");
+  const closed = visit?.status === "cancelled" || visit?.status === "no_show";
   // Fetched while the page is idle, so the first tap on a photo button opens at once.
-  const mayShoot = visit.today && !!customer && can("photoAdd");
+  const mayShoot = !!visit?.today && !!customer && can("photoAdd");
   useEffect(() => {
-    if (!mayShoot) return;
-    if (typeof requestIdleCallback === "function") {
-      const idle = requestIdleCallback(CameraPanel.preload, { timeout: 4000 });
-      return () => cancelIdleCallback(idle);
-    }
-    const timer = setTimeout(CameraPanel.preload, 1500);
-    return () => clearTimeout(timer);
+    if (mayShoot) return whenIdle(CameraPanel.preload);
   }, [mayShoot]);
   const actions: { key: string; label: string; short: string; icon: LucideIcon; brief?: boolean; run: () => void }[] = !customer ? [] : [
     ...(can("book") && customer.canContact ? [{ key: "c", label: "Call or message", short: "Contact", icon: MessageCircle, brief: true, run: () => setPanel({ kind: "contact" }) }] : []),
-    ...(can("book") ? [{ key: "b", label: "Book next visit", short: "Book", icon: CalendarPlus, brief: true, run: () => setPanel({ kind: "book" }) }] : []),
-    ...(can("photoAdd") ? [{ key: "p", label: "Photo", short: "Photo", icon: Camera, run: () => setPanel({ kind: "camera" }) }] : []),
-    ...(visit.today && (can("forms") || can("healthAdd")) ? [{ key: "f", label: "Form", short: "Form", icon: ClipboardList, run: () => setPanel({ kind: "forms" }) }] : []),
-    ...(visit.today && !closed && can("note") ? [{ key: "n", label: "Note", short: "Note", icon: NotebookPen, run: onNoteStep ?? (() => setPanel({ kind: "note" })) }] : []),
+    ...(can("book") ? [{ key: "b", label: visit ? "Book next visit" : "Book a visit", short: "Book", icon: CalendarPlus, brief: true, run: () => setPanel({ kind: "book" }) }] : []),
+    ...(visit && can("photoAdd") ? [{ key: "p", label: "Photo", short: "Photo", icon: Camera, run: () => setPanel({ kind: "camera" }) }] : []),
+    ...(visit?.today && (can("forms") || can("healthAdd")) ? [{ key: "f", label: "Form", short: "Form", icon: ClipboardList, run: () => setPanel({ kind: "forms" }) }] : []),
+    ...(visit?.today && !closed && can("note") ? [{ key: "n", label: "Note", short: "Note", icon: NotebookPen, run: onNoteStep ?? (() => setPanel({ kind: "note" })) }] : []),
   ];
   useShortcuts(Object.fromEntries(actions.filter((action) => action.key !== "c" && action.key !== "b")
     .map((action) => [action.key, () => document.querySelector<HTMLElement>(`[data-quick][data-key="${action.key}"]`)?.focus()])));
   const top = dock ? actions.filter((action) => action.brief) : actions;
   const below = actions.filter((action) => !action.brief);
-  const close = () => setPanel(null);
+  const close = () => setPanel(null, panel);
   const confirm = useConfirm();
-  // Closing the sheet would drop what is typed in it, so it asks first.
-  const leave = async () => { if (!hasDirtyUnsavedGuard() || await confirm(DISCARD_CHANGES)) close(); };
+  // Closing the sheet would drop what is typed in it, so it asks first. What is open on the page behind it stays.
+  const [typed] = useState(() => new Set<object>());
+  const leave = async () => { if (!typed.size || await confirm(DISCARD_CHANGES)) close(); };
   const sheet = panel?.kind === "forms" || panel?.kind === "form" || panel?.kind === "note";
   const [header, setHeader] = useState<HTMLElement | null>(null);
-  const name = customer?.name ?? visit.bookedName ?? "No customer linked";
+  const name = customer?.name ?? visit?.bookedName ?? "No customer linked";
   return (
     <header ref={setHeader} className="@container grid min-w-0 gap-2">
       <SlimBar header={header} name={name} customerId={customer && can("care") && warnings ? customer.id : null} />
@@ -93,14 +93,15 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
           <div className="grid min-w-0 gap-0.5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h1 className="min-w-0 text-xl font-semibold break-words">{name}</h1>
-              {!away && (!visit.today || closed || visit.status === "completed") ? <StatusBadge {...visitBadge(visit)} /> : null}
+              {visit && !away && (!visit.today || closed || visit.status === "completed") ? <StatusBadge {...visitBadge(visit)} /> : null}
             </div>
             <p className="text-sm text-muted-foreground">
-              {away ? `Last visit ${day(visit.date)}` : [[visit.what, visit.minutes && `${visit.minutes} min`].filter(Boolean).join(", "), [when, visit.place, visit.withName].filter(Boolean).join(", ")].filter(Boolean).join(". ")}
+              {!visit ? can("care") ? "No visits yet" : "No visit today"
+                : away ? `Last visit ${day(visit.date)}` : [[visit.what, visit.minutes && `${visit.minutes} min`].filter(Boolean).join(", "), [when, visit.place, visit.withName].filter(Boolean).join(", ")].filter(Boolean).join(". ")}
             </p>
             {customer?.notes ? <ProfileNotes key={customer.id} text={customer.notes} /> : null}
-            {!away && visit.bookingNote ? <ProfileNotes key={visit.key} from="From the booking: " text={visit.bookingNote} /> : null}
-            {!customer && can("book") ? (
+            {visit && !away && visit.bookingNote ? <ProfileNotes key={visit.key} from="From the booking: " text={visit.bookingNote} /> : null}
+            {visit && !customer && can("book") ? (
               <LinkCustomer name={visit.bookedName ?? undefined} what={visit.what} className="mt-1"
                 visit={{ key: visit.key, appointmentRevision: visit.appointmentRevision, ...(visit.bookingRevision === undefined ? {} : { bookingRevision: visit.bookingRevision }) }} />
             ) : null}
@@ -127,16 +128,16 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
       {customer && (can("care") || can("note")) ? <Warnings customerId={customer.id} count={warnings} care={can("care")} onOpen={() => setPanel({ kind: "warnings" })} /> : null}
       <Suspense fallback={null}>
         {!customer || !panel ? null
-          : panel.kind === "book" ? <VISIT_PARTS.BookNextPanel visit={visit} customerId={customer.id} permissions={permissions} onClose={close} />
-          : panel.kind === "camera" ? <CameraPanel customerId={customer.id} earlier={[]} area={visit.activityKey} visit={visit} onClose={close} />
-          : panel.kind === "warnings" ? <VISIT_PARTS.WarningsPanel visit={visit} customerId={customer.id} permissions={permissions} onClose={close} />
-          : panel.kind === "contact" ? <VISIT_PARTS.ContactPanel visit={visit} customerId={customer.id} permissions={permissions} onClose={close} />
+          : panel.kind === "book" ? <VISIT_PARTS.BookNextPanel visit={visit} customerId={customer.id} onClose={close} />
+          : panel.kind === "warnings" ? <VISIT_PARTS.WarningsPanel customerId={customer.id} permissions={permissions} onClose={close} />
+          : panel.kind === "contact" ? <VISIT_PARTS.ContactPanel customerId={customer.id} onClose={close} />
+          : panel.kind === "camera" && visit ? <CameraPanel customerId={customer.id} earlier={[]} area={visit.activityKey} visit={visit} onClose={close} />
           : null}
-        {sheet && panel ? (
+        {sheet && panel && visit ? (
           <Sheet open onOpenChange={(open) => { if (!open) void leave(); }}>
             <SheetContent side="right" className="w-full max-w-xl" header={<SheetHeader><SheetTitle>{panel.kind === "forms" ? "Fill in a form" : panel.kind === "note" ? "Note" : "Form"}</SheetTitle></SheetHeader>}>
               <InlineErrorBoundary message={panel.kind === "note" ? "Couldn't open the note." : "Couldn't open the form."}>
-                <Suspense fallback={<SkeletonRows label="Loading" rows={4} />}>
+                <UnsavedScope value={typed}><Suspense fallback={<SkeletonRows label="Loading" rows={4} />}>
                   {panel.kind === "forms" ? <FormChoice activityKey={visit.activityKey} permissions={permissions} onPick={(formKey) => setPanel({ kind: "form", formKey })} />
                     : panel.kind === "note" ? <NoteSheet visit={visit} customerId={customer?.id ?? null} permissions={permissions} onDone={close} />
                     : panel.kind === "form" ? (
@@ -145,7 +146,7 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
                         <VISIT_PARTS.FormFill visitKey={visit.key} booking={visit.booking} visitRevision={visit.revision} formKey={panel.formKey} permissions={permissions} onDone={close} onCancel={close} />
                       </div>
                     ) : null}
-                </Suspense>
+                </Suspense></UnsavedScope>
               </InlineErrorBoundary>
             </SheetContent>
           </Sheet>
