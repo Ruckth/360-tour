@@ -790,7 +790,7 @@ layoutCase("settings-email", (_vp, open) => test("settings email: the expanded e
   const panes = [
     { name: "settings page", selector: "main:has(> header h1)" },
     { name: "settings content", selector: "main:has(> header h1) > main" },
-    { name: "email settings", selector: "#settings-panel-email" },
+    { name: "email settings", selector: "#settings-panel-notifications" },
   ];
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByText("Email preview", { exact: true })).toBeVisible();

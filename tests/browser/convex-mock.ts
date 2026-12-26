@@ -1,5 +1,7 @@
 // Browser-only fixtures: no backend connection or writes.
 import { getFunctionName, makeFunctionReference } from "convex/server";
+import { APPS, configFrom } from "convex/shared/notifications/types";
+import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { createContext, createElement, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { appointmentBaseline, arrivalBaseline, arrivalQuestionCatalog, baselineAppointmentPlacements, commonAppointmentQuestions, defaultPropertyIntakePolicy, intakeCatalogVersion } from "convex/shared/intakeCatalog";
 
@@ -292,6 +294,13 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   };
   // WIRE-1d: the remember-me switch stays off in fixtures (the booking form's tick, the privacy page's section).
   if (name === "settings/guestPayments:publicSwitches") return { rememberGuestDetails: false };
+  // Guest messages were never started: the settings say so, and nothing is listed on bookings.
+  if (name === "notifications/settings:get") return {
+    on: false, since: null, paused: null, revision: 0, updatedAt: null, updatedBy: null,
+    config: configFrom(undefined, BOOKING_RULE_DEFAULTS), apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up" })),
+  };
+  if (name === "notifications/admin:problems") return { failed: [], held: [], paused: false };
+  if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;
   return [];
 }
 export function useConvexAuth() { return { isLoading: false, isAuthenticated: true }; }

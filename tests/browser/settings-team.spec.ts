@@ -206,7 +206,7 @@ test.describe("Settings panels", () => {
   for (const [tab, title] of [["business", "Business profile"], ["bookingRules", "Booking rules"], ["ai", "AI assistant"], ["email", "Email"]] as const) {
     test(`${title}: visible context, defaults can be saved on Business, history one closed section`, async ({ page }) => {
       await open(page, `?view=settings&tab=${tab}`);
-      const panel = page.getByRole("region", { name: title });
+      const panel = page.getByRole("region", { name: title, exact: true });
       await expectAtMostSentences(panel, tab === "business" ? 4 : 1);
       if (tab === "ai") {
         const fastReplies = panel.getByRole("switch", { name: "Fast replies" });
