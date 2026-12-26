@@ -38,7 +38,9 @@ export function personOf(guest: Guest, otherwise: string): string {
 	return phone ? `phone:${phone}` : email ? `email:${email}` : otherwise;
 }
 
-export const languageOf = (language: 'guest' | 'en', guestLocale: MessageLanguage | undefined): MessageLanguage => language === 'guest' ? guestLocale ?? 'en' : 'en';
+/** The guest's own language, English when we do not know it. The one place new messages read it from. */
+export const guestLanguage = (record: { guestLocale?: MessageLanguage }): MessageLanguage => record.guestLocale ?? 'en';
+export const languageOf = (language: 'guest' | 'en', record: { guestLocale?: MessageLanguage }): MessageLanguage => language === 'guest' ? guestLanguage(record) : 'en';
 
 export const jobKey = (message: string, subjectType: SubjectType, subjectId: string, index: number, version: string) => `${message}:${subjectType}:${subjectId}:${index}:${version}`;
 
@@ -72,7 +74,7 @@ export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, me
 	const useful = message === 'cancelled' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: bookingId, version, person: personOf(stay, `stay:${bookingId}`),
-		locale: languageOf(row.config.language, stay.guestLocale), due: now, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now, createdAt: now,
+		locale: languageOf(row.config.language, stay), due: now, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now, createdAt: now,
 		...(on ? { state: 'due' } : { state: 'skipped', reason: 'off' }),
 	});
 	if (on) await scheduleStep(ctx, jobId, now, now);

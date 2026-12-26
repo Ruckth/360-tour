@@ -428,6 +428,18 @@ const functionReferenceAllowlist: Record<string, string> = {
   "pos/customerValue:customerValueAccess": "Compatibility for the prior frontend bundle, which reads finance from it before the customer lens (pos/customers:customerLens). Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
+  "notifications/settings:get": "Staged: the notification settings screen (notifications part 4) reads the message settings.",
+  "notifications/settings:save": "Staged: the notification settings screen (notifications part 4) saves the message settings.",
+  "notifications/settings:start": "Staged: the notification settings screen (notifications part 4) starts sending.",
+  "notifications/settings:pause": "Staged: the notification settings screen (notifications part 4) pauses guest messages.",
+  "notifications/settings:resume": "Staged: the notification settings screen (notifications part 4) goes on after a pause.",
+  "notifications/settings:stop": "Staged: the notification settings screen (notifications part 4) goes back to today's emails.",
+  "notifications/admin:upcoming": "Staged: the notification settings screen (notifications part 4) shows what would go out.",
+  "notifications/admin:sendTest": "Staged: the notification settings screen (notifications part 4) sends staff a test.",
+  "notifications/admin:decideHeld": "Staged: the notification settings screen (notifications part 4) sends or skips what waited during a pause.",
+  "notifications/admin:problems": "Staged: the Bookings screens (notifications part 4) list messages that did not arrive.",
+  "notifications/admin:contacted": "Staged: the Bookings screens (notifications part 4) mark a guest as contacted.",
+  "notifications/admin:forSubject": "Staged: the Bookings screens (notifications part 4) show a booking's messages.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 

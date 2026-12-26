@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { App } from '../../shared/notifications/types';
 import { phoneZone } from '../../shared/notifications/zones';
+import { guestLanguage } from '../model';
 
 /** Who a message is for, as the booking says now. */
 export type Person = {
@@ -17,7 +18,7 @@ export type Person = {
 export function stayPerson(stay: Doc<'bookings'>): Person {
 	return {
 		name: stay.guestName, phone: stay.guestPhone.trim() || undefined, email: stay.guestEmail?.trim() || undefined, customerId: stay.customerId,
-		locale: stay.guestLocale ?? 'en', zone: stay.guestTimeZone ?? phoneZone(stay.guestPhone),
+		locale: guestLanguage(stay), zone: stay.guestTimeZone ?? phoneZone(stay.guestPhone),
 		own: stay.source === 'whatsapp' || stay.source === 'line' ? stay.source : undefined,
 	};
 }

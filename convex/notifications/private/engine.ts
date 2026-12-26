@@ -106,7 +106,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), kind = MESSAGE_KINDS[job.message], setting = config.messages[job.message];
 	if (!setting.on) return await stopJob(ctx, job, 'off', now);
 
-	const subject = await staySubject(ctx, stay), { person } = subject, locale = languageOf(config.language, stay.guestLocale);
+	const subject = await staySubject(ctx, stay), { person } = subject, locale = languageOf(config.language, stay);
 	const zone = zoneAhead(person.zone), last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now);
 	const tries: Tries = [...job.tries], plan = setting.plan ?? config.usual[job.audience];
 	let link: Pick<Job, 'tripGrantId' | 'tripLink'> = { tripGrantId: job.tripGrantId, tripLink: job.tripLink }, content: Content | null = null;
@@ -165,7 +165,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 export async function rewriteEmail(ctx: MutationCtx, jobId: Id<'notificationJobs'>, tryIndex: number, recipient: string, now = Date.now()) {
 	const job = await ctx.db.get(jobId), stay = job && await jobStay(ctx, job);
 	if (!job || !stay || !job.tries[tryIndex]) return null;
-	const config = await readConfig(ctx, await settingsRow(ctx)), subject = await staySubject(ctx, stay), locale = languageOf(config.language, stay.guestLocale);
+	const config = await readConfig(ctx, await settingsRow(ctx)), subject = await staySubject(ctx, stay), locale = languageOf(config.language, stay);
 	const link = await tripLink(ctx, { ...job, tripGrantId: undefined }, stay, locale, now);
 	const content = await stayContent(ctx, job.message as StayMessage, subject, { locale, link: link.tripLink ?? null, more: job.message === 'confirmed' && moreToCome(subject, config, now) });
 	const envelope = await writeEmail(ctx, recipient, content);

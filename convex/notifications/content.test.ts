@@ -112,7 +112,7 @@ describe('for this guest', () => {
 
 	it.each<[string, number, { airport: boolean; flight?: string } | undefined, RegExp | null]>([
 		['on arrival day without a flight', at(10, '13:00'), undefined, /Your airport ride is booked\. What is your flight number/],
-		['on arrival day with one', at(10, '13:00'), { airport: true, flight: 'TG 100' }, null],
+		['on arrival day with one', at(10, '13:00'), { airport: true, flight: 'AB 123' }, null],
 		['on arrival day, from the station', at(10, '13:00'), { airport: false }, null],
 		['only for the way back', at(12, '09:00'), undefined, null],
 	])('a ride %s', async (_name, start, answers, question) => {

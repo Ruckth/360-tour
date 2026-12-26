@@ -9,7 +9,7 @@ import type { Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
 import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
-import { isErased, jobByKey, jobKey, languageOf, personOf, scheduleStep, settingsRow } from '../model';
+import { guestLanguage, isErased, jobByKey, jobKey, languageOf, personOf, scheduleStep, settingsRow } from '../model';
 import { endJob, readConfig, stopJob } from './engine';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
 
@@ -81,7 +81,7 @@ export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: 
 	const input = { config: given.config, times: stayTimes(stay, given.policy), since: given.since, booked: given.booked.get(stay._id) ?? stay.createdAt };
 	const rows = stayRows<TimedMessage>(PHASES[phase], stay, input);
 	if (!rows.some((row) => row.m.on && (wanted(row.due) || wanted(row.planned))) || await isErased(ctx, stay)) return [];
-	return phase === 'arrival' && stay.guestLocale === 'th' ? stayRows<TimedMessage>(PHASES[phase], stay, { ...input, flight: await flightQuestion(ctx, stay) }) : rows;
+	return phase === 'arrival' && guestLanguage(stay) === 'th' ? stayRows<TimedMessage>(PHASES[phase], stay, { ...input, flight: await flightQuestion(ctx, stay) }) : rows;
 }
 
 /** Whether the app's own daily email already said this for the date the stay has now. */
@@ -105,7 +105,7 @@ async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, con
 	if (now > last || stayRefusal(message, version, stay) || await jobByKey(ctx, key) || await saidByToday(ctx, stay, message)) return false;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
-		locale: languageOf(config.language, stay.guestLocale), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
+		locale: languageOf(config.language, stay), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
 	});
 	await scheduleStep(ctx, jobId, now + made * APART_MS, now);
 	return true;
