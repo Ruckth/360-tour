@@ -24,7 +24,7 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 
 ## Verification gates
 
-Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI `static` enforces both.
+Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI enforces them in `static` and `lint`.
 Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan full branch and tag history while excluding local tool checkpoints.
 
 - Raw HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`/`outerHTML`, `insertAdjacentHTML`, `document.write`) fail ESLint `architecture/raw-html-sink` unless the value is a static string. Mark a reviewed sink `nosemgrep: raw-html-sink -- <reason>` on its line or the line above.

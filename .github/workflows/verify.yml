@@ -69,18 +69,18 @@ jobs:
         run: bun run audit:deps
       # Old layout/* lint hits may shrink, never grow: the per-file count limit compares with the same base
       # as the secret scan (nightly and manual runs compare with origin/main).
-      - name: Run typecheck, oxlint, knip, cycle check and layout suppression limit in parallel
+      - name: Run typecheck, oxlint and layout suppression limit in parallel
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:types knip check:cycles "lint:layout-limit $BASE_SHA"
+        run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:types "lint:layout-limit $BASE_SHA"
 
-  # ESLint alone keeps four threads busy for as long as everything in static together.
   lint:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: bun run lint:eslint
+      - name: Run eslint, knip and cycle check in parallel
+        run: node scripts/run-checks.mjs --parallel lint:eslint knip check:cycles
 
   unit:
     if: github.event_name != 'push'
