@@ -29,7 +29,7 @@ describe('the days of today’s emails', () => {
 
 	it('a message the owner never changed follows them, so Start says what today’s email would', async () => {
 		const { admin } = await resort();
-		const others = { ...config().messages };
+		const others: Partial<ReturnType<typeof config>['messages']> = { ...config().messages };
 		delete others.before;
 		await admin.mutation(owner.save, { expectedRevision: 0, config: { ...config(), messages: others } });
 		await admin.mutation(api.settings.settings.update, { bookingRules: { preArrivalDaysBefore: 6 } });
