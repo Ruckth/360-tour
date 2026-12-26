@@ -30,12 +30,15 @@ describe('default frontend entry', () => {
       git: { deploymentEnabled: { main: unknown } };
       buildCommand: unknown;
       installCommand: unknown;
+      ignoreCommand: unknown;
     };
     expect(vercel).toEqual({
       framework: null,
       git: { deploymentEnabled: { main: expect.any(Boolean) } },
       buildCommand: 'npx --yes bun@1.4.5 run vercel-build',
       installCommand: 'npx --yes bun@1.4.5 install --frozen-lockfile',
+      // Previews build only on request; scripts/vercel-ignore-build.mjs always builds Production.
+      ignoreCommand: 'node scripts/vercel-ignore-build.mjs',
     });
   });
 

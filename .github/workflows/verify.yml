@@ -5,15 +5,23 @@ on:
   pull_request:
     # Drafts run every lane too, so marking a PR ready starts no second run.
     types: [opened, synchronize, reopened]
+  # Every night the full set runs on main: it catches tests that break with the date and new security
+  # advisories, and saves the caches every pull request can read.
+  schedule:
+    - cron: '17 19 * * *' # 02:17 Bangkok
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.ref }}
+  # The event name keeps a push to main from cancelling the nightly run.
+  group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Every event runs static. Every PR push, draft or ready, runs the other lanes too; pushes to main run only static.
+  # Every event runs static and lint. Every PR push, draft or ready, runs the other lanes too, and so does the
+  # nightly run; pushes to main run only static and lint. main requires the `verify` job below, not each lane.
   static:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,15 +44,11 @@ jobs:
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Scan commits for secrets
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # Nightly and manual runs have no base: all zeros scans the whole history.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '0000000000000000000000000000000000000000' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/gitleaks-range.sh "$BASE_SHA" "$HEAD_SHA"
       - uses: ./.github/actions/setup
-      # Old layout/* lint hits may shrink, never grow: compared with the same base as the secret scan.
-      - name: Check the per-file count limit on layout lint suppressions
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/layout-suppressions-limit.mjs "$BASE_SHA"
       # Pull requests audit dependencies only when the lockfile or audit config changes; deps-weekly.yml
       # catches new advisories against unchanged dependencies.
       - name: Check whether dependencies changed
@@ -64,16 +68,30 @@ jobs:
           key: osv-scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/audit-deps.sh') }}
       - if: steps.deps.outputs.changed == 'true'
         run: bun run audit:deps
-      - name: Run typecheck, eslint, oxlint, knip and cycle check in parallel
-        run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:eslint lint:types knip check:cycles
+      # Old layout/* lint hits may shrink, never grow: the per-file count limit compares with the same base
+      # as the secret scan (nightly and manual runs compare with origin/main).
+      - name: Run typecheck, oxlint and layout suppression limit in parallel
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:types "lint:layout-limit $BASE_SHA"
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run eslint, knip and cycle check in parallel
+        run: node scripts/run-checks.mjs --parallel lint:eslint knip check:cycles
 
   unit:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       VITEST_MAX_WORKERS: '4'
     steps:
@@ -83,13 +101,14 @@ jobs:
         run: node .github/scripts/unit-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
   components:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     # Booking component suites run against Vite with mocked Clerk and router: no backend, no credentials.
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -97,12 +116,13 @@ jobs:
       - run: node .github/scripts/booking-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
   e2e:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     # TanStack Start build, E2E projects (3 isolated local-Convex shards), route tree check and initial JS budgets.
     # Forks receive no secrets and fail preflight; a skipped job must not imply verification.
     # No pull_request_target or authenticated artifact upload.
     name: e2e (${{ matrix.project }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -124,12 +144,14 @@ jobs:
         run: bash .github/scripts/require-clerk-test.sh
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/chromium
-      - name: Cache downloadable Convex backend binaries
-        uses: actions/cache@v4
+      # One shared copy, saved only by the nightly run on main; a copy saved by a PR is readable by that PR alone.
+      # Only binaries/dashboard; private deployment and auth state stay in output/.
+      - name: Restore downloadable Convex backend binaries
+        id: convex
+        uses: actions/cache/restore@v4
         with:
-          # Only binaries/dashboard; private deployment and auth state stay in output/.
           path: ~/.cache/360-tour/convex
-          key: convex-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'bunfig.toml', '.bun-version') }}
+          key: convex-${{ runner.os }}-${{ runner.arch }}-newest
           restore-keys: |
             convex-${{ runner.os }}-${{ runner.arch }}-
       - name: Build and run ${{ matrix.project }} with fresh local Convex
@@ -142,19 +164,36 @@ jobs:
       - name: Check all four Start initial JavaScript budgets
         if: matrix.check_routes
         run: bun run bench:routes
+      # Keep only the newest backend, and save again only when Convex released one since the restored copy.
+      - name: Find the newest Convex backend binary
+        id: backend
+        if: github.ref == 'refs/heads/main' && matrix.project == 'e2e-anon'
+        run: |
+          cd ~/.cache/360-tour/convex/binaries
+          newest=$(find . -mindepth 1 -maxdepth 1 -name 'precompiled-*' | sort | tail -n 1)
+          newest=${newest#./}
+          test -n "$newest"
+          find . -mindepth 1 -maxdepth 1 ! -name "$newest" -exec rm -rf {} +
+          echo "key=convex-${{ runner.os }}-${{ runner.arch }}-$newest" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        if: steps.backend.outputs.key && steps.backend.outputs.key != steps.convex.outputs.cache-matched-key
+        with:
+          path: ~/.cache/360-tour/convex
+          key: ${{ steps.backend.outputs.key }}
       # Authenticated state, traces, screenshots and backend logs are intentionally never uploaded.
 
   verify:
     name: verify
-    needs: [static, unit, components, e2e]
+    needs: [static, lint, unit, components, e2e]
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Require every job that should run to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          # PRs run every lane; pushes to main run only static.
-          FULL_RUN: ${{ github.event_name == 'pull_request' }}
+          # PRs and nightly runs need every lane; pushes to main run only static and lint.
+          FULL_RUN: ${{ github.event_name != 'push' }}
         run: |
           node --input-type=module <<'JS'
           const jobs = JSON.parse(process.env.NEEDS_JSON);
@@ -162,8 +201,27 @@ jobs:
           let ok = true;
           for (const [name, job] of Object.entries(jobs)) {
             console.log(`${name}: ${job.result}`);
-            const skippedOnPurpose = !full && name !== 'static' && job.result === 'skipped';
+            const skippedOnPurpose = !full && !['static', 'lint'].includes(name) && job.result === 'skipped';
             if (job.result !== 'success' && !skippedOnPurpose) ok = false;
           }
           if (!ok) process.exit(1);
           JS
+
+  # A red nightly run is easy to miss: it opens (or updates) one issue, and the next green run closes it.
+  nightly-report:
+    needs: verify
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Nightly checks failed on main
+          PROBLEM: ${{ needs.verify.result != 'success' && 'The full nightly run failed on `main` without a new pull request. Common causes are a test that depends on the date and a new security advisory.' || '' }}
+        run: bash .github/scripts/tracking-issue.sh

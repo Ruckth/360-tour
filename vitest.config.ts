@@ -30,6 +30,9 @@ export default defineConfig({
         include,
         environment: name === "dom" ? "happy-dom" : name === "convex" ? "edge-runtime" : "node",
         setupFiles: ["dom", "convex"].includes(name) ? ["./tests/unit/convex-components.ts", ...(name === "dom" ? ["./tests/unit/dom-setup.ts"] : [])] : [],
+        // The limit only has to catch a hang. On a crowded CI runner a page's first render has passed the default 5 s,
+        // and the abandoned test then broke every later test in its file.
+        testTimeout: process.env.CI ? 20_000 : 5_000,
         ...(name === "guards" ? { testTimeout: 60_000, fileParallelism: false, maxWorkers: 1 } : {}),
       },
     })),
