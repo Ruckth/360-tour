@@ -189,7 +189,7 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 		}
 		return found;
 	};
-	let pricing: { settings: BillSettings; reads: OrderReads } | null = null;
+	let pricing: Promise<{ settings: BillSettings; reads: OrderReads }> | null = null;
 	const ref = (bill: Doc<'orders'>) => ({ orderId: bill._id, title: receiptTitle(bill) });
 	/**
 	 * The first bill, by BILL_ORDER, of these orders and of those holding one of `lines` (a stay's or
@@ -198,10 +198,8 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 	const billOf = async (found: Doc<'orders'>[], lines: () => Promise<Doc<'orderLines'>[]>) => {
 		const all = [...found];
 		if (!all.some(bill => bill.status === 'paid')) {
-			for (const line of await read.rows(lines(), BILL_LINES)) {
-				const bill = await order(line.orderId);
-				if (bill) all.push(bill);
-			}
+			const held = await Promise.all((await read.rows(lines(), BILL_LINES)).map(line => order(line.orderId)));
+			all.push(...held.filter(bill => bill !== null));
 		}
 		const bill = all.filter(bill => BILL_ORDER.includes(bill.status)).sort((a, b) => BILL_ORDER.indexOf(a.status) - BILL_ORDER.indexOf(b.status))[0];
 		return { onBill: bill ? ref(bill) : null, voided: !bill && all.some(other => other.status === 'void') };
@@ -228,16 +226,19 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 			const skipped = unread(booking.currency, booking.total);
 			if (skipped) return skipped;
 			// As guestStays: payment rows only when the stay has money paid, refund rows only when it has refunds.
-			const payments = booking.amountPaid > 0 ? await read.rows(ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(ROWS + 1), ROWS) : [];
-			const refunds = booking.amountRefunded > 0 ? await read.rows(ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(ROWS + 1), ROWS) : [];
+			const [payments, refunds] = await Promise.all([
+				booking.amountPaid > 0 ? read.rows(ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(ROWS + 1), ROWS) : [],
+				booking.amountRefunded > 0 ? read.rows(ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(ROWS + 1), ROWS) : [],
+			]);
+			const paidOn = await Promise.all(payments.map(payment => payment.status === 'recorded' && payment.orderId ? order(payment.orderId) : null));
 			let direct = 0;
 			let gross = 0;
 			let own = false;
 			const bills: Doc<'orders'>[] = [];
 			const payerless = new Map<Id<'orders'>, Doc<'orders'>>();
-			for (const payment of payments) {
+			for (const [index, payment] of payments.entries()) {
 				if (payment.status !== 'recorded') continue;
-				const bill = payment.orderId ? await order(payment.orderId) : null;
+				const bill = paidOn[index];
 				if (bill) {
 					bills.push(bill);
 					// A bill with a payer is that payer's money; one with no payer gives this stay its share below.
@@ -280,10 +281,12 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 			const skipped = unread(visit.currency, appointmentTotalPrice(visit));
 			if (skipped) return skipped;
 			// As serviceVisits: direct payments only (a visit paid at Checkout has no payment rows; its receipt counts).
-			const payments = visit.amountPaid > 0 ? await read.rows(ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visit._id)).take(ROWS + 1), ROWS) : [];
+			const [payments, { onBill, voided }] = await Promise.all([
+				visit.amountPaid > 0 ? read.rows(ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visit._id)).take(ROWS + 1), ROWS) : [],
+				billOf([], () => ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', visit._id)).take(BILL_LINES + 1)),
+			]);
 			const recorded = payments.filter(payment => payment.status === 'recorded');
 			const paid = roundMoney(sum(recorded, payment => payment.amount - payment.refunded));
-			const { onBill, voided } = await billOf([], () => ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', visit._id)).take(BILL_LINES + 1));
 			const amount = appointmentTotalPrice(visit);
 			const ahead = visit.status === 'booked' || visit.status === 'arrived' || visit.status === 'in_service';
 			// On a bill, the rest of the money is the bill's: the row keeps only its own payments (a deposit), as a stay does.
@@ -297,8 +300,9 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 
 		async bill(bill) {
 			// Past the read budget openBillDue says the bill is `unchecked`, so it is listed but not added up.
-			pricing ??= { settings: await billSettings(ctx, actor, today), reads: countedReads(ctx) };
-			const { due, state, total, owed } = await openBillDue(ctx, bill, pricing.reads, pricing.settings);
+			pricing ??= billSettings(ctx, actor, today).then(settings => ({ settings, reads: countedReads(ctx) }));
+			const { reads, settings } = await pricing;
+			const { due, state, total, owed } = await openBillDue(ctx, bill, reads, settings);
 			const inUnpaid = countsTowardUnpaid({ currency: bill.currency, state });
 			// Deposits already show as Paid on their stays and visits, so the bill shows what is left after them,
 			// and as Paid only what was taken on it (a payment in progress, its vouchers).

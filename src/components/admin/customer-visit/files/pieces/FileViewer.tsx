@@ -13,6 +13,7 @@ import { errorText } from "@/shared/format/errors";
 import PhotoCompareDialog from "../../views/PhotoCompareDialog";
 import { useCompareUrl } from "../../views/compare-url";
 import { Marks, type FileMark } from "./Marks";
+import { lockedWhile } from "../../locked";
 import { areaName, fileDay, fileTime, fileTitle, useFileUrl, whoOpens, type CustomerFile } from "../use-files";
 
 const INKS = [{ color: "#e5372b", label: "Red" }, { color: "#ffd21f", label: "Yellow" }, { color: "#19b3b3", label: "Teal" }];
@@ -114,7 +115,7 @@ function Stage({ file, permissions, position, holdRef, onShow, onPrevious, onNex
                 </Button>
               ))}
             </div>
-            <Button type="button" variant="ghost" size="sm" disabled={!drawing.lines.length} onClick={() => setDrawing({ ...drawing, lines: drawing.lines.slice(0, -1) })}><Undo2 aria-hidden className="size-4" />Undo line</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={saving || !drawing.lines.length} onClick={() => setDrawing({ ...drawing, lines: drawing.lines.slice(0, -1) })}><Undo2 aria-hidden className="size-4" />Undo line</Button>
             <span className="flex-1" />
             <Button type="button" variant="outline" size="sm" disabled={saving} onClick={cancel}>Cancel</Button>
             <Button type="button" size="sm" disabled={saving || !drawing.lines.length} onClick={() => void saveDrawing([...file.marks, ...drawing.lines])}>Save drawing</Button>
@@ -140,7 +141,7 @@ function Stage({ file, permissions, position, holdRef, onShow, onPrevious, onNex
         )}
       </div>
       {error ? <p role="alert" className="px-4 py-2 text-sm text-destructive">{error}</p> : null}
-      <div className="grid min-h-0 flex-1 overflow-auto bg-muted">
+      <div {...lockedWhile(saving)} className="grid min-h-0 flex-1 overflow-auto bg-muted">
         {failed ? <p role="status" className="m-auto p-6 text-sm text-muted-foreground">This file can’t be shown.</p>
           : !url ? <Skeleton className="m-auto size-64" />
             : picture ? <Picture url={url} label={`${fileTitle(file)}, ${fileDay(file.takenAt)}`} zoom={ZOOMS[zoom]} marks={showMarks ? file.marks : []} drawing={drawing} onLines={lines => drawing && setDrawing({ ...drawing, lines })} />

@@ -11,27 +11,31 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import type { VisitPanelProps } from "../types";
 import { useOperationKey } from "../use-operation-key";
 import { day, errorText } from "./ui/common";
+import { lockedWhile } from "../locked";
 
 const SOURCE = { manual: "Added by hand", form: "From a form", review: "Doctor’s review" } as const;
 const RULE = { gentle: "Gentle pressure only", hold: "Treatments wait" } as const;
 
 /** Reads, adds and closes warnings. */
-export default function WarningsPanel({ customerId, permissions, onClose }: VisitPanelProps) {
+export default function WarningsPanel({ customerId, permissions, onClose }: Omit<VisitPanelProps, "visit">) {
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed);
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
+    <Sheet open onOpenChange={async (open) => { if (!open && await confirmDiscard()) onClose(); }}>
       <SheetContent side="right" className="w-full max-w-lg" header={<SheetHeader><SheetTitle>Warnings</SheetTitle></SheetHeader>}>
         {!customerId ? <p className="text-sm text-muted-foreground">Link a customer to read or add warnings.</p>
           : !permissions.includes("care") && !permissions.includes("note") ? <p className="text-sm text-muted-foreground">You can’t see this.</p>
-          : <Warnings customerId={customerId} permissions={permissions} />}
+          : <Warnings customerId={customerId} permissions={permissions} onTyped={setTyped} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function Warnings({ customerId, permissions }: { customerId: Id<"customers">; permissions: readonly CustomerPermission[] }) {
+function Warnings({ customerId, permissions, onTyped }: { customerId: Id<"customers">; permissions: readonly CustomerPermission[]; onTyped: (typed: boolean) => void }) {
   const care = permissions.includes("care");
   const see = permissions.includes("healthSee");
   const open = useMutation(api.visits.health.open);
@@ -68,12 +72,12 @@ function Warnings({ customerId, permissions }: { customerId: Id<"customers">; pe
       ) : <p className="text-sm text-muted-foreground">No warnings.</p> : <p className="text-sm text-muted-foreground">You can add a warning but not read them.</p>}
       {list?.more ? <p className="text-xs text-muted-foreground">The newest 100 are shown.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {permissions.includes("note") ? <AddWarning customerId={customerId} doctor={permissions.includes("healthAdd")} /> : null}
+      {permissions.includes("note") ? <AddWarning customerId={customerId} doctor={permissions.includes("healthAdd")} onTyped={onTyped} /> : null}
     </div>
   );
 }
 
-function AddWarning({ customerId, doctor }: { customerId: Id<"customers">; doctor: boolean }) {
+function AddWarning({ customerId, doctor, onTyped }: { customerId: Id<"customers">; doctor: boolean; onTyped: (typed: boolean) => void }) {
   const save = useMutation(api.visits.warnings.open);
   const [text, setText] = useState("");
   const [detail, setDetail] = useState("");
@@ -81,6 +85,8 @@ function AddWarning({ customerId, doctor }: { customerId: Id<"customers">; docto
   const [until, setUntil] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const typed = Boolean(text.trim() || detail.trim() || until || rule !== "none");
+  useEffect(() => { onTyped(typed); }, [typed, onTyped]);
   const key = useOperationKey();
   /** A warning saved before may be written again. */
   const saved = useRef(0);
@@ -101,7 +107,7 @@ function AddWarning({ customerId, doctor }: { customerId: Id<"customers">; docto
     }
   }
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-3 border-t border-border pt-4" aria-label="Add a warning">
+    <form noValidate {...lockedWhile(busy)} onSubmit={(event) => void submit(event)} className="grid gap-3 border-t border-border pt-4" aria-label="Add a warning">
       <label className="grid gap-1 text-sm font-medium">{rule === "none" ? "Warning" : "Reason (optional)"}
         <Input value={text} maxLength={200} onChange={(event) => { setText(event.target.value); setError(""); }} />
       </label>

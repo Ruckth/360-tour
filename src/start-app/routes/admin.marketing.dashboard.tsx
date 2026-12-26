@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { DashboardScreen } from "@/components/admin/marketing/dashboard/DashboardScreen";
-import { DASHBOARD_SCOPE_FIELDS } from "@/components/admin/marketing/dashboard/dashboard-url";
+import { DASHBOARD_SCOPE_FIELDS } from "@/components/admin/marketing/dashboard/scope-fields";
 import { useRouter } from "@/platform/navigation";
 import { StartAdminViewError } from "../admin/AdminBoundaries";
 

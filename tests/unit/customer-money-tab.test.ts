@@ -38,7 +38,7 @@ vi.mock("convex/react", () => ({
     })),
   useMutation: () => vi.fn(),
 }));
-vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePagePathname: () => "/admin/customers/c1", usePageSearchParams: () => new URLSearchParams("tab=money") }));
+vi.mock("@/platform/navigation", () => ({ useNavigationStayed: () => {}, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePagePathname: () => "/admin/customers/c1", usePageSearchParams: () => new URLSearchParams("tab=money") }));
 vi.mock("@/platform/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href: String(href) }, children as never) }));
 vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ customerSwitches: { tax: false } }) }));
 vi.mock("@/components/admin/customers/CustomerLedger", () => ({ CustomerLedger: () => null }));

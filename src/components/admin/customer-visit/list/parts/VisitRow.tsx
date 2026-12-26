@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { cn } from "@/lib/utils";
-import Link from "@/platform/link";
 import { staffTime } from "@/shared/format/dates";
-import { rowHref, type Row } from "./rows";
+import RowLink from "./RowLink";
+import type { Row } from "./rows";
 
 /** One visit of today: who, when, what, how far it is and whose turn. */
 export default function VisitRow({ row, current, onOpen, link }: {
@@ -17,7 +17,7 @@ export default function VisitRow({ row, current, onOpen, link }: {
   const done = row.stepsCount ? Math.round((row.stepsDone / row.stepsCount) * 100) : 0;
   return (
     <li className={cn("border-t border-border first:border-t-0", row.yours && "border-l-4 border-l-primary", current && "bg-muted ring-2 ring-inset ring-foreground/40")}>
-      <Link href={rowHref(row)} onClick={onOpen} aria-current={current ? "page" : undefined}
+      <RowLink row={row} onClick={onOpen} aria-current={current ? "page" : undefined}
         className="grid min-h-16 grid-cols-[3rem_minmax(0,1fr)] gap-x-3 px-3 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
         <span className="pt-0.5 text-sm font-medium tabular-nums">{row.start === null ? "Stay" : staffTime(row.start)}</span>
         <span className="grid min-w-0 gap-1">
@@ -39,7 +39,7 @@ export default function VisitRow({ row, current, onOpen, link }: {
             </span>
           ) : null}
         </span>
-      </Link>
+      </RowLink>
       {link ? <div className="px-3 pb-2 pl-[4.5rem]">{link}</div> : null}
     </li>
   );

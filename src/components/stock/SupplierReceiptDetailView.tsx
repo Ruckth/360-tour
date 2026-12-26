@@ -44,10 +44,10 @@ import {
   RECEIPT_KIND_META,
   rejectReasonLabel,
   returnOutcomeLabel,
-  sanitizeStockReturnTo,
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
+import { sanitizeStockReturnTo } from "./stock-return";
 import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { CorrectReceiptLineSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./lazy-sheets";

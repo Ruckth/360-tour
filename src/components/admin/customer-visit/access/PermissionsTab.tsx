@@ -169,7 +169,7 @@ function Permissions() {
       ) : panel?.kind === "seeAs" && open ? <SeeAsPanel person={open} onClose={() => setPanel({ kind: "person", id: open.grantId })} />
         : panel?.kind === "invite" ? (
           <InvitePanel people={everyone} branches={branches} onClose={() => setPanel(null)}
-            onInvited={(email) => { setPanel(null); toast.show(`Invited ${email}. Their list counts from the moment they accept.`, { label: "Copy sign-in link", run: () => navigator.clipboard.writeText(`${window.location.origin}/admin`) }); }} />
+            onInvited={(email) => { setPanel((now) => now?.kind === "invite" ? null : now); toast.show(`Invited ${email}. Their list counts from the moment they accept.`, { label: "Copy sign-in link", run: () => navigator.clipboard.writeText(`${window.location.origin}/admin`) }); }} />
         ) : null}
       {panel?.kind === "person" && open ? null : <Toast {...toast} />}
     </div>

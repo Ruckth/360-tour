@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { tryAgain } from "./NewCustomerForm";
+import { lockedWhile } from "../../locked";
 
 /** For a customer without a visit today: their agreement or their results links end. Nothing is shown. */
 export default function StopSharingDialog({ onClose }: { onClose: () => void }) {
@@ -17,7 +18,7 @@ export default function StopSharingDialog({ onClose }: { onClose: () => void }) 
   const [language, setLanguage] = useState<MessageLanguage>("th");
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  // The same key while the same request is retried.
+  // The same key while the same request is retried. Once it is done, only another one is taken.
   const key = useRef("");
   const edited = () => { key.current = ""; setMessage(null); };
   async function submit() {
@@ -39,7 +40,7 @@ export default function StopSharingDialog({ onClose }: { onClose: () => void }) 
       <DialogContent>
         <DialogTitle>Withdraw consent or stop a link</DialogTitle>
         <DialogDescription>Ask the customer for their whole phone number or email. Nothing about them is shown.</DialogDescription>
-        <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <form {...lockedWhile(busy)} className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <label className="grid gap-1 text-sm font-medium">Whole phone number or email<Input value={match} onChange={(event) => { setMatch(event.target.value); edited(); }} required autoComplete="off" className="h-11" /></label>
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1 font-medium">What to end</legend>
@@ -52,7 +53,7 @@ export default function StopSharingDialog({ onClose }: { onClose: () => void }) 
               onValueChange={(value) => { setLanguage(value as MessageLanguage); edited(); }} />
           </div>
           {message ? <p role={message.failed ? "alert" : "status"} className={message.failed ? "text-sm text-destructive" : "text-sm font-medium"}>{message.text}</p> : null}
-          <Button type="submit" className="min-h-11" disabled={busy || !match.trim()}>Confirm</Button>
+          <Button type="submit" className="min-h-11" disabled={busy || !match.trim() || message?.failed === false}>Confirm</Button>
         </form>
       </DialogContent>
     </Dialog>

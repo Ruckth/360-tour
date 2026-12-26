@@ -35,10 +35,10 @@ import {
   parseOptionalSatang,
   parseStockError,
   parseWholeQuantity,
-  sanitizeStockReturnTo,
   STOCK_MAX_LINES,
   STOCK_PAGE_SIZE,
 } from "@/components/stock/stock-format";
+import { sanitizeStockReturnTo } from "@/components/stock/stock-return";
 import { formatMoney } from "@/shared/format";
 import { StockLineEditor } from "@/components/stock/StockLineEditor";
 import { StockProductsView } from "@/components/stock/StockProductsView";

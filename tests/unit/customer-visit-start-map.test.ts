@@ -18,12 +18,12 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@/hooks/use-unsaved-guard", () => ({ useUnsavedGuard: () => ({ confirmDiscard: async () => true }) }));
-/** The form drawn on the step: complete, with nothing of its own to save. `pick` is what it tells the step. */
-const form = vi.hoisted(() => ({} as { pick: (answers: Record<string, string | undefined>) => void }));
+/** The form drawn on the step: complete unless `open`, with nothing of its own to save. `pick` is what it tells the step. */
+const form = vi.hoisted(() => ({ open: false } as { open: boolean; pick: (answers: Record<string, string | undefined>) => void }));
 vi.mock("@/components/admin/customer-visit/forms/FormFill", () => ({
   default: ({ inline }: { inline: NonNullable<FormFillProps["inline"]> }) => {
     form.pick = inline.shared!.onAnswers;
-    inline.handle.current = { ready: () => true, complete: () => true, save: async () => "nothing" };
+    inline.handle.current = { ready: () => !form.open, complete: () => !form.open, save: async () => "nothing" };
     return null;
   },
 }));
@@ -87,7 +87,7 @@ const type = async (value: string) => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
-afterEach(() => { Object.assign(visit, { beforeService: first, ask: null, missing: [], missingCount: 0 }); server.answers = {}; });
+afterEach(() => { Object.assign(visit, { beforeService: first, ask: null, missing: [], missingCount: 0, newWarnings: [] }); server.answers = {}; form.open = false; });
 
 it("typing beside it takes away neither the map's choice nor one tapped here", async () => {
   await withMap({ pressure: "medium" }, { fields: [pressure, meeting] });
@@ -149,4 +149,19 @@ it.each([["one choice", ["Gentle"]], ["one choice, then the booking's own", ["Ge
   await act(async () => form.pick({ pressure: undefined }));
   await act(async () => button("Start massage").click());
   expect(server.sent.at(-1)).toMatchObject({ beforeService: { answers: { pressure: "Firm" } } });
+});
+
+const warning = { answerId: "answers-1", formKey: "another", text: "Allergy", detail: "Example" };
+it.each([
+  ["may be left open", {}, [], true], ["must be answered", { mustAnswer: true }, [], false], ["may be left open, beside a warning nobody read", {}, [warning], false],
+])("the form on the step %s: is \"Start anyway\" offered after a tap on Start?", async (_, more, newWarnings, offered) => {
+  form.open = true;
+  server.answers["visits/answers:prepare"] = { canFill: true, questions: [] };
+  Object.assign(visit, { ask: "massageq", missing: [{ key: "massageq", label: "Before massage", ...more }], missingCount: 1, newWarnings });
+  await withMap({ pressure: "medium" });
+  await vi.waitFor(() => expect(button(newWarnings.length ? "Start with this warning" : "Start massage").disabled).toBe(false));
+  expect(button("Start anyway")).toBeUndefined();
+  await act(async () => button(newWarnings.length ? "Start with this warning" : "Start massage").click());
+  expect(server.sent).toEqual([]);
+  expect(!!button("Start anyway")).toBe(offered);
 });

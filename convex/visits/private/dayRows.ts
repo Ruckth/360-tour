@@ -11,6 +11,7 @@ import { activityByKey, activityForService, startsDuringHold, STAY_ACTIVITY, typ
 import { visitKey } from '../../shared/visitKey';
 import { currentStep, isMyTurn, isOwnStep, stepStates, warningActive, type VisitStatus } from '../../shared/visitSteps';
 import { openWarnings, ruleRuns } from './gate';
+import { stayRides } from './stayRide';
 import { stepsShown, stepTurn } from './stepTurn';
 import { readActivities } from './settings';
 import { factsOf, nights } from './visitView';
@@ -106,18 +107,19 @@ export async function dayReader(ctx: QueryCtx, actor: CustomerActor) {
     // Unless something else today opens that customer, the row says only what was typed.
     const unconfirmed = booking !== null && attendee !== undefined && !can('openAll') && !stayOpensCustomer(booking, day.date)
       && !await hasVisitToday(ctx, (await profiles(attendee)).map(profile => profile._id));
-    const [kept, record, booked, person, villa, facts] = await Promise.all([
+    const [kept, record, booked, person, villa, facts, rides] = await Promise.all([
       attendee && !unconfirmed ? profiles(attendee).then(rows => rows[0] ?? null) : null,
       late ? readVisit(ctx, source) : stored ? stillFits(ctx, stored, source).then(fits => fits ? stored : null) : null,
       appointment ? service(appointment.serviceId) : null,
       appointment ? staff(appointment.staffId) : null,
       booking ? property(booking.propertyId) : null,
       factsOf(ctx, unconfirmed ? { ...source, customerId: undefined } as VisitSource : source),
+      booking && stayRides(ctx, booking._id),
     ]);
     const serviceRef = appointment ? { _id: appointment.serviceId, name: booked?.name ?? appointment.serviceNameSnapshot ?? 'Service' } : null;
     const activity: ActivityConfig = record ? activityByKey(activities, record.activityKey)
       : serviceRef ? activityForService(activities, serviceRef) : activityByKey(activities, STAY_ACTIVITY);
-    const steps = await stepsShown(ctx, actor, activity, serviceRef, booking);
+    const steps = await stepsShown(ctx, actor, activity, serviceRef, booking, rides);
     const recorded = record?.steps ?? [];
     const current = currentStep(steps, facts, recorded);
     const states = stepStates(steps, facts, recorded);

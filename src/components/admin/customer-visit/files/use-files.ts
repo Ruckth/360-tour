@@ -8,7 +8,8 @@ import type { FunctionReturnType } from "convex/server";
 import { type CustomerPermission } from "convex/shared/customerPermissions";
 import { permissionLabel } from "@/components/admin/customer-visit/permission-labels";
 import { activityByKey, PRESET_ACTIVITIES } from "convex/shared/visitActivities";
-import { staffDate, staffTime } from "@/shared/format/dates";
+import { staffDate, staffTime, useResortBusinessDate } from "@/shared/format/dates";
+import { useOpening } from "../load/use-opening";
 
 export type CustomerFile = FunctionReturnType<typeof api.visits.files.list>["page"][number];
 
@@ -33,27 +34,24 @@ export const fileTime = staffTime;
 
 /**
  * Opening a customer's photos and health papers is written down before the list may answer with them.
- * `ready` once that is done.
+ * `ready` once that is done. `first`: the newest files to answer with, shown until the list itself is there.
  */
-export function useOpenedFiles(customerId: Id<"customers">, permissions: readonly CustomerPermission[], attempt = 0) {
+export function useOpenedFiles(customerId: Id<"customers">, permissions: readonly CustomerPermission[], { attempt = 0, first }: { attempt?: number; first?: { kind?: CustomerFile["kind"]; area?: string; limit: number } } = {}) {
   const openPhotos = useMutation(api.visits.files.open);
   const openHealth = useMutation(api.visits.health.open);
-  const [opened, setOpened] = useState<{ key: string; failed: boolean }>();
+  // Each day is its own reading on record.
+  const today = useResortBusinessDate();
   const photos = permissions.includes("photoSee");
   // Switched off, the server refuses the opening and lists no health paper: don't ask.
   const healthOn = useStaffAccess().customerSwitches?.health === true;
   const health = healthOn && permissions.includes("healthSee");
-  const key = `${customerId}:${photos}:${health}:${attempt}`;
-  useEffect(() => {
-    let current = true;
-    Promise.all([
-      photos ? openPhotos({ customerId }) : null,
-      // Refused (the switch just changed): health papers are then simply not listed.
-      health ? openHealth({ customerId }).catch(() => null) : null,
-    ]).then(() => { if (current) setOpened({ key, failed: false }); }, () => { if (current) setOpened({ key, failed: true }); });
-    return () => { current = false; };
-  }, [key, customerId, photos, health, openPhotos, openHealth]);
-  return { ready: opened?.key === key && !opened.failed, failed: opened?.key === key && opened.failed };
+  const opening = useOpening(photos || health ? JSON.stringify(["files", customerId, today, photos, health, attempt, first]) : null, async () => {
+    if (photos) return openPhotos({ customerId, health, ...(first ? { first } : {}) });
+    // Refused (the switch just changed): health papers are then simply not listed.
+    await openHealth({ customerId }).catch(() => null);
+    return undefined;
+  });
+  return { ready: opening.ready || !photos && !health, failed: opening.failed, first: first && opening.answer };
 }
 
 /**

@@ -35,7 +35,12 @@ export class ReadBudget {
 	) {}
 
 	get exhausted() {
-		return this.documents > this.maxDocuments || this.ranges > this.maxRanges || this.bytes > this.maxBytes;
+		return this.spent(1);
+	}
+
+	/** Whether more than this share (0 to 1) of the budget is used. */
+	spent(share: number) {
+		return this.documents > this.maxDocuments * share || this.ranges > this.maxRanges * share || this.bytes > this.maxBytes * share;
 	}
 
 	/** Counts one index range or `db.get`. Returns false once the budget is spent. */
@@ -126,3 +131,24 @@ export function readOnce<Key, Value>(read: (key: Key) => Promise<Value>) {
 		return value;
 	};
 }
+
+/**
+ * Runs `tasks` side by side, `sizeOf` at a time, and answers in their order. A group is waited for in full even when one
+ * of it fails (a read must not outlive the function), then its first failure is thrown. So a budget each task checks as
+ * it starts is overshot by one group at most. A function is asked before each group, so groups can shrink as a budget runs out.
+ */
+export async function inGroups<T>(tasks: readonly (() => Promise<T>)[], sizeOf: number | (() => number)): Promise<T[]> {
+	const done: T[] = [];
+	for (let from = 0, size = 0; from < tasks.length; from += size) {
+		size = typeof sizeOf === 'number' ? sizeOf : sizeOf();
+		const group = await Promise.allSettled(tasks.slice(from, from + size).map(task => task()));
+		for (const result of group) {
+			if (result.status === 'rejected') throw result.reason;
+			done.push(result.value);
+		}
+	}
+	return done;
+}
+
+/** For `inGroups`: `size` at a time while less than half of the read budget is used, then one by one, so what still fits in it is answered. */
+export const whileRoom = (ctx: object, size: number) => () => readBudget(ctx).spent(0.5) ? 1 : size;

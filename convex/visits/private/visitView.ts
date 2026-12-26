@@ -160,24 +160,29 @@ async function customerVisits(ctx: QueryCtx, customerIds: readonly Id<'customers
   });
 
   const appointments = appointmentPages.flat().filter(row => row.status !== 'cancelled' && row.status !== 'no_show').sort((a, b) => b.start - a.start);
+  const stays = stayPages.flat().filter(row => row.status !== 'cancelled').sort((a, b) => b.checkIn.localeCompare(a.checkIn));
+  // What the rows below look at, asked for in one go.
+  const [seen, ridesOf] = await Promise.all([
+    Promise.all(appointments.map(async row => {
+      const [service, state] = await Promise.all([serviceOf(row.serviceId), appointmentToday(row, day) ? visitState(ctx, appointmentSource(row)) : null]);
+      return { service, state };
+    })),
+    Promise.all(stays.map(row => stayToday(row, day.date) && stayStatusOf(row) === 'booked' ? stayRides(ctx, row._id) : [])),
+  ]);
   // Today's first, so an older visit only counts for an activity with nothing today.
-  for (const row of appointments) {
-    const source = appointmentSource(row), today = appointmentToday(row, day);
-    const service = await serviceOf(row.serviceId);
+  for (const [index, row] of appointments.entries()) {
+    const source = appointmentSource(row), { service, state } = seen[index], today = state !== null;
     const name = service?.name ?? row.serviceNameSnapshot;
-    const activity = today ? (await visitState(ctx, source)).activity : activityForService(activities, { _id: row.serviceId, name });
+    const activity = state ? state.activity : activityForService(activities, { _id: row.serviceId, name });
     if (today || wanted(activity, source.date)) add(source, activity, row.status, today, source.date, name, row.start);
   }
-  const stays = stayPages.flat().filter(row => row.status !== 'cancelled').sort((a, b) => b.checkIn.localeCompare(a.checkIn));
   const stayActivity = activities.find(activity => activity.key === STAY_ACTIVITY)!; // invariant-only: the stay preset is always there
-  for (const row of stays) {
+  for (const [index, row] of stays.entries()) {
     const today = stayToday(row, day.date), date = today ? day.date : row.checkOut;
     if (today || wanted(stayActivity, date)) add({ kind: 'stay', booking: row, date, customerId: row.customerId }, stayActivity, stayStatusOf(row), today, date, nights(row.nights), null);
     // A guest still to check in is met with the stay, not with their own ride from the airport.
-    if (today && stayStatusOf(row) === 'booked') {
-      const rides = new Set((await stayRides(ctx, row._id)).map(id => visitKey({ kind: 'appointment', appointmentId: id })));
-      for (const item of found) if (rides.has(item.entry.key)) item.rank = AFTER_STAY;
-    }
+    const rides = new Set(ridesOf[index].map(id => visitKey({ kind: 'appointment', appointmentId: id })));
+    for (const item of found) if (rides.has(item.entry.key)) item.rank = AFTER_STAY;
   }
   return found
     .sort(({ entry: a, rank: first }, { entry: b, rank: second }) => Number(b.today) - Number(a.today)
@@ -202,31 +207,52 @@ type Actor = CustomerSubject['actor'];
 /** The page of one visit, for this person. The caller has checked that the visit or its customer is open to them. */
 export async function visitViewOf(ctx: QueryCtx, actor: Actor, source: VisitSource, customerId: Id<'customers'> | null): Promise<NonNullable<OpenResult['visit']>> {
   const can = (permission: Actor['permissions'][number]) => actor.permissions.includes(permission);
-  const [{ activity, service, visit }, facts] = await Promise.all([visitState(ctx, source), factsOf(ctx, source)]);
   const appointment = source.kind === 'appointment' ? source.appointment : null;
   const booking = source.kind === 'stay' ? source.booking : null;
   const name = staffNames(ctx);
-  const steps = await stepsShown(ctx, actor, activity, service, booking);
-  const recorded = visit?.steps ?? [];
-  const byId = new Map(recorded.map(record => [record.id, record]));
-  const [staff, property] = await Promise.all([
+  // Who treats, and who reads care notes: nobody else learns that something was answered, or that a doctor was asked.
+  const warned = can('treat') || can('care'), forms = can('forms');
+  const note = appointment?.notes || booking?.adminNotes || null;
+  // What is read depends on the booking alone, so it is asked for side by side.
+  const starting = appointment && !visitStarted(appointment.status) && !visitClosed(appointment.status) ? appointment : null;
+  const formList = starting && readForms(ctx);
+  const [{ activity, service, visit, steps }, facts, staff, property, check, beforeService, late, bookingNote] = await Promise.all([
+    visitState(ctx, source).then(async state => ({ ...state, steps: await stepsShown(ctx, actor, state.activity, state.service, booking) })),
+    factsOf(ctx, source),
     appointment ? ctx.db.get(appointment.staffId) : null,
     booking ? ctx.db.get(booking.propertyId) : null,
+    starting && formList && startCheck(ctx, starting, formList),
+    starting && beforeServiceOf(ctx, actor, starting),
+    warned && appointment?.status === 'in_service' ? lateUnread(ctx, appointment) : [],
+    // As the booking panel: who may see how to reach the guest reads what was noted about the booking.
+    note && reachReader(ctx, actor).guestContact((appointment ?? booking)!).then(reached => reached ? note : null),
   ]);
-  const check = appointment && !visitStarted(facts.status) && !visitClosed(facts.status) ? await startCheck(ctx, appointment) : null;
-  const beforeService = check && appointment ? await beforeServiceOf(ctx, actor, appointment) : null;
-  // Who treats, and who reads care notes: nobody else learns that something was answered, or that a doctor was asked.
-  const warned = can('treat') || can('care');
-  const unread = !warned ? [] : check?.unread ?? (appointment && facts.status === 'in_service' ? await lateUnread(ctx, appointment) : []);
-  const late = visit?.readLate?.[visit.readLate.length - 1];
-  const without = visit?.startedWithout;
-  const forms = can('forms');
+  const recorded = visit?.steps ?? [];
+  const byId = new Map(recorded.map(record => [record.id, record]));
+  const unread = !warned ? [] : check?.unread ?? late;
+  const read = visit?.readLate?.[visit.readLate.length - 1];
+  const without = visit?.startedWithout, began = visit?.startedWith;
+  const [stepViews, newWarnings, startedWith, readLate, ask, startedWithout] = await Promise.all([
+    Promise.all(stepStates(steps, facts, recorded).map(async ({ step, state }) => {
+      const record = isOwnStep(step) ? byId.get(step.id) : undefined;
+      const [by, turn] = await Promise.all([record ? name(record.by) : null, stepTurn(ctx, actor, step, booking?.propertyId)]);
+      return {
+        id: step.id, label: step.label, button: step.button, kind: step.kind, need: step.need, formKey: step.formKey ?? null, state,
+        by, at: record?.at ?? null, ...turn,
+      };
+    })),
+    unread.length && customerId ? customerIdSet(ctx, customerId).then(ids => unreadViews(ctx, actor, ids, unread)) : [],
+    warned && began ? name(began.by).then(by => ({ by, at: began.at })) : null,
+    warned && read ? name(read.by).then(by => ({ by, at: read.at })) : null,
+    check && formList && forms && customerId ? formList.then(list => askOnStep(list, actor, check.missing)) : null,
+    without ? Promise.all([forms ? formNames(ctx, without.missing) : [], name(without.by)])
+      .then(([missing, by]) => ({ missing, count: without.missing.length, by, at: without.at })) : null,
+  ]);
   return {
     // A visit that began before midnight and is still going is today's (appointmentToday), as on the list.
     key: sourceKey(source), date: source.date, booking: bookingOf(source), today: source.date === resortTodayIso() || !!appointment && appointmentToday(appointment, resortDayRange()),
     customerId,
-    // As the booking panel: who may see how to reach the guest reads what was noted about the booking.
-    bookingNote: (appointment?.notes || booking?.adminNotes) && await reachReader(ctx, actor).guestContact((appointment ?? booking)!) ? appointment?.notes || booking?.adminNotes || null : null,
+    bookingNote,
     appointmentId: appointment?._id ?? null, bookingId: booking?._id ?? null,
     activityKey: activity.key, activityName: activity.name, layout: activity.layout, hideEmpty: activity.hideEmpty, inPage: activity.inPage,
     quickNotes: activity.quickNotes,
@@ -237,28 +263,15 @@ export async function visitViewOf(ctx: QueryCtx, actor: Actor, source: VisitSour
     place: property?.name ?? null,
     status: facts.status, startedAt: visit?.startedAt ?? null,
     minutes: appointment ? Math.round((appointment.end - appointment.start) / 60_000) : null,
-    steps: await Promise.all(stepStates(steps, facts, recorded).map(async ({ step, state }) => {
-      const record = isOwnStep(step) ? byId.get(step.id) : undefined;
-      return {
-        id: step.id, label: step.label, button: step.button, kind: step.kind, need: step.need, formKey: step.formKey ?? null, state,
-        by: record ? await name(record.by) : null, at: record?.at ?? null, ...await stepTurn(ctx, actor, step, booking?.propertyId),
-      };
-    })),
+    steps: stepViews,
     currentStepId: currentStep(steps, facts, recorded)?.id ?? null,
     missing: check && forms ? check.missing : [],
     missingCount: check?.missing.length ?? 0,
     missingBlocks: check?.missing.some(form => form.mustAnswer) ?? false,
     held: warned && !!check?.held,
-    newWarnings: unread.length && customerId ? await unreadViews(ctx, actor, await customerIdSet(ctx, customerId), unread) : [],
-    startedWith: warned && visit?.startedWith ? { by: await name(visit.startedWith.by), at: visit.startedWith.at } : null,
-    readLate: warned && late ? { by: await name(late.by), at: late.at } : null,
+    newWarnings, startedWith, readLate,
     ended: booking?.stayStatus === 'checked_out' ? 'checked_out' as const : booking && booking.checkOut < resortTodayIso() ? 'ended' as const : null,
-    ask: check && forms && customerId ? await askOnStep(ctx, actor, check.missing) : null,
-    unlinked: customerId === null,
-    beforeService,
-    startedWithout: without ? {
-      missing: forms ? await formNames(ctx, without.missing) : [], count: without.missing.length, by: await name(without.by), at: without.at,
-    } : null,
+    ask, unlinked: customerId === null, beforeService, startedWithout,
     revision: visit?.revision ?? 0,
     appointmentRevision: appointment ? appointment.revision ?? 0 : null,
     ...(booking ? { bookingRevision: booking.revision ?? 0 } : {}),
@@ -282,8 +295,7 @@ async function beforeServiceOf(ctx: QueryCtx, actor: Actor, appointment: Doc<'ap
   } : null;
 }
 
-async function askOnStep(ctx: QueryCtx, actor: Actor, missing: readonly { key: string }[]) {
-  const forms = await readForms(ctx);
+function askOnStep(forms: Awaited<ReturnType<typeof readForms>>, actor: Actor, missing: readonly { key: string }[]) {
   const found = missing.map(({ key }) => forms.find(form => form.key === key)).find(form => form && !HEALTH_CARD_FORMS.includes(form.key)
     && actor.permissions.includes(form.need) && askedOnStep(form.questions));
   return found?.key ?? null;
@@ -309,16 +321,16 @@ async function warningCount(ctx: QueryCtx, { actor, customerIds }: CustomerSubje
 
 /** One customer's page: their visits, and the one asked for when it is theirs, else the one to open first. */
 export async function customerPage(ctx: QueryCtx, subject: CustomerSubject, asked: string | undefined): Promise<OpenResult> {
-  const [customer, warnings, all] = await Promise.all([customerHeader(ctx, subject), warningCount(ctx, subject), customerVisits(ctx, subject.customerIds)]);
+  const sourceOf = async (key: string | undefined) => key === undefined ? null : readVisitSource(ctx, key);
+  const [customer, warnings, all, named] = await Promise.all([customerHeader(ctx, subject), warningCount(ctx, subject), customerVisits(ctx, subject.customerIds), sourceOf(asked)]);
   // What they came for before is history: without `care`, only today's visits, with no earlier name or date.
   const history = subject.actor.permissions.includes('care');
   const visits = history ? all : all.filter(item => item.today);
-  const theirs = async (key: string | undefined) => {
-    const source = key === undefined ? null : await readVisitSource(ctx, key);
+  const theirs = (key: string | undefined, source: VisitSource | null) => {
     if (!source?.customerId || !subject.customerIds.includes(source.customerId)) return null;
     return history || source.date === resortTodayIso() || visits.some(item => item.key === key) ? source : null;
   };
-  const source = await theirs(asked) ?? await theirs(visits[0]?.key);
+  const source = theirs(asked, named) ?? theirs(visits[0]?.key, await sourceOf(visits[0]?.key));
   return { customer, warnings, visits, visit: source && await visitViewOf(ctx, subject.actor, source, subject.customer._id) };
 }
 

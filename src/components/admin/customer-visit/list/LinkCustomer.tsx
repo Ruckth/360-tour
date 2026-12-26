@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
-import NewCustomerForm, { tryAgain } from "./parts/NewCustomerForm";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { useMyPermissions } from "../use-my-permissions";
+import NewCustomerForm, { tryAgain, type Held, type Made } from "./parts/NewCustomerForm";
 import { RULE_TEXT } from "./parts/rules";
 
 export type LinkCustomerProps = {
@@ -31,25 +33,27 @@ export type LinkCustomerProps = {
  */
 export default function LinkCustomer({ visit, name, what, className, onLinked }: LinkCustomerProps) {
   const [open, setOpen] = useState(false);
+  const madeRef = useRef<Made>(null);
   return (
     <>
       <Button type="button" variant="outline" size="sm" className={cn("justify-self-start pointer-coarse:min-h-11", className)} onClick={() => setOpen(true)}>
         Link customer{name ? <span className="sr-only"> to {name}</span> : null}
       </Button>
-      {open ? <LinkForm visit={visit} name={name} what={what} onLinked={onLinked} onClose={() => setOpen(false)} /> : null}
+      {open ? <LinkForm madeRef={madeRef} visit={visit} name={name} what={what} onLinked={onLinked} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function LinkForm({ visit, name, what, onClose, onLinked }: LinkCustomerProps & { onClose: () => void }) {
+function LinkForm({ madeRef, visit, name, what, onClose, onLinked }: LinkCustomerProps & { madeRef: RefObject<Made>; onClose: () => void }) {
   const link = useMutation(api.visits.day.linkCustomer);
-  const mine = useQuery(api.visits.access.mine, {});
   const confirm = useConfirm();
   const [match, setMatch] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const everyone = mine?.permissions.includes("openAll") ?? false;
+  const [held, setHeld] = useState<Held>(null);
+  const { confirmDiscard } = useUnsavedGuard(held === "typed" && !busy);
+  const everyone = useMyPermissions().includes("openAll");
   async function run(pick: { customerId?: Id<"customers">; match?: string }, several = false) {
     setBusy(true);
     setError("");
@@ -73,15 +77,15 @@ function LinkForm({ visit, name, what, onClose, onLinked }: LinkCustomerProps & 
   }
   const failed = error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null;
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <Dialog open onOpenChange={async (open) => { if (!open && !busy && held !== "saving" && await confirmDiscard()) onClose(); }}>
       <DialogContent>
         <DialogTitle>Link customer</DialogTitle>
         <DialogDescription>{[name, what].filter(Boolean).join(", ") || "Who is this visit for?"}</DialogDescription>
         {adding ? (
           <>
-            <NewCustomerForm name={name} everyone={everyone} onDone={(customerId) => void run({ customerId })} onMatch={(typed) => void run({ match: typed }, true)} />
+            <NewCustomerForm name={name} everyone={everyone} madeRef={madeRef} onHeld={setHeld} onDone={(customerId) => run({ customerId })} onMatch={(typed) => void run({ match: typed }, true)} />
             {failed}
-            <Button variant="ghost" className="min-h-11" onClick={() => { setAdding(false); setError(""); }}>Back to search</Button>
+            <Button variant="ghost" className="min-h-11" disabled={held === "saving"} onClick={async () => { if (!await confirmDiscard()) return; setAdding(false); setError(""); }}>Back to search</Button>
           </>
         ) : (
           <div className="grid gap-3">

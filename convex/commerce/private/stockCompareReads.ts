@@ -1,10 +1,10 @@
-import { mergedStream, stream } from 'convex-helpers/server/stream';
+import { mergedStream } from 'convex-helpers/server/stream';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { listBranchesForAccess } from '../../branches/model';
 import { budgetPage, readBudget } from '../../lib/readBudget';
-import schema from '../../schema';
+import { streams } from '../../lib/streams';
 import { balanceAlert } from '../../shared/commerce/stock';
 import { readStaffGrantId, readStockRoles } from './stockAccess';
 import { activeStockVariants } from './stockCatalog';
@@ -120,7 +120,7 @@ export async function compareBalances(
  * past an item another branch has a real point on. The page's own check (`wanted`) drops items with no alert.
  */
 async function lowStockVariants(ctx: QueryCtx, branches: CompareBranch[], options: ReturnType<typeof stockPage>) {
-  const points = mergedStream(branches.map(branch => stream(ctx.db, schema).query('stockReorderPoints')
+  const points = mergedStream(branches.map(branch => streams(ctx.db).query('stockReorderPoints')
     .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branch.branchId))), ['variantId']).distinct(['variantId']);
   const result = budgetPage(ctx, await points.paginate(options));
   // `distinct` over the merged streams opens one range per branch for each item it returns; budgetPage counted one.

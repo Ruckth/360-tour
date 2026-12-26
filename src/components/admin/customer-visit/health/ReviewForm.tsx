@@ -14,6 +14,7 @@ import { onVisit, useBookingMoved } from "../page/booking-moved";
 import { useOperationKey } from "../use-operation-key";
 import { change, day, errorText, FocusFirst, number, RULE_WORDS, series, shownValue, type HealthData } from "./ui/common";
 import type { EntryVisit } from "./HealthEntry";
+import { lockedWhile } from "../locked";
 
 type Rule = "any" | "gentle" | "hold";
 export const RULE_LABEL: Record<Rule, string> = { any: "Any pressure", gentle: "Gentle only", hold: "Not yet" };
@@ -130,7 +131,7 @@ function Review({ customerId, visit, data, correct, standing, onDone, onCancel }
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
       {data ? <Facts data={data} /> : null}
-      <form noValidate onSubmit={(event) => void submit(event)} className="grid min-w-0 content-start gap-3" aria-label="Doctor review">
+      <form noValidate {...lockedWhile(busy)} onSubmit={(event) => void submit(event)} className="grid min-w-0 content-start gap-3" aria-label="Doctor review">
         <label className="grid gap-1 text-sm font-medium">Summary for the customer
           <Textarea value={summary} maxLength={2000} rows={5} onChange={(event) => { setSummary(event.target.value); setDirty(true); setError(""); }} />
           <span className="text-xs font-normal text-muted-foreground">The customer reads this exactly as written.</span>

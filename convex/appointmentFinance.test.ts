@@ -35,6 +35,19 @@ it('refuses an unreceived-payment reversal after a partial appointment refund an
   expect((await admin.query(api.pos.orders.ordersForBooking, { appointmentId }))!.balance).toMatchObject({ paid: 80000, refunded: 40000, owed: 0 });
 });
 
+it('says how a receipt was paid: its largest tender as corrected since, nothing for money taken online', async () => {
+  const { t, admin, appointmentId, read } = await setup();
+  const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
+  const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
+  await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'appt-pos-card', expectedRevision: view.order.revision!, expectedDue: 120000, tenders: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 100000 }] });
+  const paidBy = async () => (await read()).orders.map(order => order.method);
+  expect(await paidBy()).toEqual(['card']);
+  await t.run(ctx => ctx.db.patch(orderId, { amendedTenders: [{ method: 'transfer', amount: 120000 }] }));
+  expect(await paidBy()).toEqual(['transfer']);
+  await t.run(async ctx => ctx.db.patch((await ctx.db.query('orderPayments').first())!._id, { provider: { providerId: 'stripe', attemptKey: 'online' } }));
+  expect(await paidBy()).toEqual([null]);
+});
+
 it('records independent partial/full refunds, source/actor/times, replay safety and no recollection, preserving lifecycle', async () => {
   const { t, admin, appointmentId, read, payment } = await setup();
   const paid = await payment();

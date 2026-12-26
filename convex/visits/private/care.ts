@@ -180,6 +180,11 @@ type Entry = {
   appointment?: Doc<'appointments'>;
 };
 
+/** What was written and booked on one resort day, of one profile. */
+type DayRows = { appointments: Doc<'appointments'>[]; maps: Doc<'bodyMaps'>[]; notes: Doc<'careNotes'>[] };
+/** An appointment listed also without anything written on it. */
+const happened = ({ status }: Doc<'appointments'>) => status === 'completed' || status === 'in_service';
+
 /** A stay visit still fits while its booking is the same person's, stands, and covers the day. */
 async function stayFits(ctx: QueryCtx, visit: Doc<'visits'>, customerIds: readonly Id<'customers'>[]) {
   const booking = visit.bookingId ? await ctx.db.get(visit.bookingId) : null;
@@ -206,11 +211,14 @@ export async function careHistory(
     cut = { at: source.kind === 'appointment' ? source.appointment.start : resortMidnight(source.date), date: source.date };
   }
   // A row at a time, a resort day at a time, newest first: it stops as soon as the list is full.
-  const feeds = await Promise.all(customerIds.map(async id => ({
-    appointments: await rowFeed(ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', id).lt('start', cut.at)).order('desc'), SCAN),
-    maps: await rowFeed(ctx.db.query('bodyMaps').withIndex('by_customerId_and_date', q => q.eq('customerId', id).lte('date', cut.date)).order('desc'), SCAN),
-    notes: await rowFeed(ctx.db.query('careNotes').withIndex('by_customerId_and_date', q => q.eq('customerId', id).lte('date', cut.date)).order('desc'), SCAN),
-  })));
+  const [activities, feeds] = await Promise.all([readActivities(ctx), Promise.all(customerIds.map(async id => {
+    const [appointments, maps, notes] = await Promise.all([
+      rowFeed(ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', id).lt('start', cut.at)).order('desc'), SCAN),
+      rowFeed(ctx.db.query('bodyMaps').withIndex('by_customerId_and_date', q => q.eq('customerId', id).lte('date', cut.date)).order('desc'), SCAN),
+      rowFeed(ctx.db.query('careNotes').withIndex('by_customerId_and_date', q => q.eq('customerId', id).lte('date', cut.date)).order('desc'), SCAN),
+    ]);
+    return { appointments, maps, notes };
+  }))]);
   // A range that reached its cap says nothing about what is older than its last row, so nothing older is answered.
   let horizon = 0;
   const startDay = (row: Doc<'appointments'>) => resortTodayIso(row.start);
@@ -225,22 +233,27 @@ export async function careHistory(
     return rows;
   }
 
-  const activities = await readActivities(ctx);
   const serviceOf = readOnce((id: Id<'services'>) => ctx.db.get(id));
   const serviceName = async (appointment: Doc<'appointments'>) =>
     (await serviceOf(appointment.serviceId))?.name ?? appointment.serviceNameSnapshot ?? 'Service';
   const named = (key: string, list: readonly ActivityConfig[]) => list.find(item => item.key === key)?.name ?? 'Visit';
 
   /** The entries of one resort day, from the rows written and booked for it. */
-  async function entriesOf(read: { appointments: Doc<'appointments'>[]; maps: Doc<'bodyMaps'>[]; notes: Doc<'careNotes'>[] }[]) {
+  async function entriesOf(read: DayRows[]) {
     const entries = new Map<string, Entry>();
     /** Appointments a record still fits, so they are not listed a second time. */
     const recorded = new Set<Id<'appointments'>>();
     const rows = read.flatMap(({ maps, notes }) => [...maps, ...notes]);
-    for (const visitId of new Set(rows.map(row => row.visitId))) {
+    const records = await Promise.all([...new Set(rows.map(row => row.visitId))].map(async visitId => {
       const visit = await ctx.db.get(visitId);
+      const appointment = visit?.appointmentId ? await ctx.db.get(visit.appointmentId) : null;
+      return { visitId, visit, appointment };
+    }));
+    // Their services in one go: what each is called is asked for below.
+    const booked = read.flatMap(({ appointments }) => appointments);
+    await Promise.all([...records.flatMap(({ appointment }) => appointment ? [appointment] : []), ...booked.filter(happened)].map(({ serviceId }) => serviceOf(serviceId)));
+    for (const { visitId, visit, appointment } of records) {
       if (!visit) continue;
-      const appointment = visit.appointmentId ? await ctx.db.get(visit.appointmentId) : null;
       const fits = !!appointment && visit.supersededAt === undefined && appointment.attendeeId !== undefined && customerIds.includes(appointment.attendeeId)
         && resortTodayIso(appointment.start) === visit.date && appointment.serviceId === visit.serviceId;
       if (fits) {
@@ -264,8 +277,8 @@ export async function careHistory(
       for (const map of maps) { const entry = entries.get(map.visitId); if (entry) entry.map = map; }
       for (const note of notes) { const entry = entries.get(note.visitId); if (entry) entry.note = note; }
     }
-    for (const appointment of read.flatMap(({ appointments }) => appointments)) {
-      if (recorded.has(appointment._id) || appointment.status !== 'completed' && appointment.status !== 'in_service') continue;
+    for (const appointment of booked) {
+      if (recorded.has(appointment._id) || !happened(appointment)) continue;
       const what = await serviceName(appointment);
       entries.set(appointment._id, {
         visitId: null, key: visitKey({ kind: 'appointment', appointmentId: appointment._id }), date: resortTodayIso(appointment.start),
@@ -276,17 +289,16 @@ export async function careHistory(
     return [...entries.values()];
   }
 
-  const all: Entry[] = [];
-  // One more than the page shows, to say whether there are more.
-  while (all.length <= size) {
+  /** The next resort day anything was booked or written on, taken from every feed; null past the horizon or the last row. */
+  async function nextDay(): Promise<{ read: DayRows[]; horizon: number } | null> {
     let day = '';
     for (const { appointments, maps, notes } of feeds) {
       for (const next of [appointments.next && startDay(appointments.next), maps.next?.date, notes.next?.date]) {
         if (next && next > day) day = next;
       }
     }
-    if (!day) break;
-    const read = [];
+    if (!day) return null;
+    const read: DayRows[] = [];
     for (const feed of feeds) {
       read.push({
         appointments: await takeDay(feed.appointments, startDay, day, row => row.start),
@@ -294,11 +306,29 @@ export async function careHistory(
         notes: await takeDay(feed.notes, written, day, row => resortMidnight(row.date) + DAY_MS),
       });
     }
-    if (resortMidnight(day) + DAY_MS <= horizon) break;
-    all.push(...(await entriesOf(read))
-      // Listed for its note alone: only for who may read the note.
-      .filter(entry => (care || entry.map || entry.appointment) && entry.at < cut.at && entry.at >= horizon && (activityKey === undefined || entry.activityKey === activityKey))
-      .sort((a, b) => b.at - a.at));
+    return resortMidnight(day) + DAY_MS <= horizon ? null : { read, horizon };
+  }
+
+  const all: Entry[] = [];
+  // One more than the page shows, to say whether there are more.
+  for (let over = false; !over && all.length <= size;) {
+    // Days that may be needed for that are looked up together: a visit or an appointment gives at most one entry, so
+    // none is read that wouldn't be, one day after another.
+    const days: { read: DayRows[]; horizon: number }[] = [];
+    for (let most = all.length; most <= size;) {
+      const next = await nextDay();
+      if (!next) { over = true; break; }
+      days.push(next);
+      most += new Set(next.read.flatMap(({ maps, notes }) => [...maps, ...notes].map(row => row.visitId))).size + next.read.flatMap(({ appointments }) => appointments).filter(happened).length;
+    }
+    const found = await Promise.all(days.map(({ read }) => entriesOf(read)));
+    for (const [index, entries] of found.entries()) {
+      const from = days[index].horizon;
+      all.push(...entries
+        // Listed for its note alone: only for who may read the note.
+        .filter(entry => (care || entry.map || entry.appointment) && entry.at < cut.at && entry.at >= from && (activityKey === undefined || entry.activityKey === activityKey))
+        .sort((a, b) => b.at - a.at));
+    }
   }
   await Promise.all(feeds.flatMap(({ appointments, maps, notes }) => [appointments.close(), maps.close(), notes.close()]));
 

@@ -3,15 +3,21 @@ import type { api } from "convex/_generated/api";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { staffDate } from "@/shared/format/dates";
-import { PAYMENT_ORIGIN_LABELS, REFUND_METHODS, type RefundMethod } from "./admin-bookings-shared";
+import { DESK_PAYMENT_METHODS, PAYMENT_ORIGIN_LABELS, REFUND_METHODS, type RefundMethod } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
 type RefundInput = FunctionArgs<typeof api.bookings.commands.recordRefund.recordRefund>;
 export type BookingRefundSource = {
-  value: string; label: string; left: number; stripe: boolean;
+  value: string; label: string; left: number;
+  /** How it was paid, which is how it usually goes back. */
+  method: RefundMethod;
   reference: Pick<RefundInput, "paymentId" | "orderId">;
 };
+
+/** The way a payment came in, for the refund form to start on: a card payment given back as "Cash" would leave the drawer short. */
+export const usualRefundMethod = (payment: { origin?: string; method: string } | undefined): RefundMethod =>
+  payment?.origin === "online" ? "stripe" : DESK_PAYMENT_METHODS.find((method) => method === payment?.method) ?? "cash";
 
 /** Each option names the payment date and what is still refundable; a reference is added when those still collide. */
 export function bookingRefundSources(data: Financials): BookingRefundSource[] {
@@ -23,7 +29,7 @@ export function bookingRefundSources(data: Financials): BookingRefundSource[] {
   return rows.map(({ p, base }) => ({
     value: `payment:${p._id}`,
     label: (counts.get(base) ?? 0) > 1 ? `${base} · ${p.method} ref …${p._id.slice(-6)}` : base,
-    left: p.refundable, stripe: p.origin === "online", reference: { paymentId: p._id },
+    left: p.refundable, method: usualRefundMethod(p), reference: { paymentId: p._id },
   }));
 }
 

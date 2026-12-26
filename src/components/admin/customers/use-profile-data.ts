@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CustomerLens } from "convex/shared/customerLens";
+import { useMyPermissions } from "@/components/admin/customer-visit/use-my-permissions";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { moneyText } from "./customer-transactions";
@@ -34,8 +35,7 @@ export function useProfileData(customerId: Id<"customers">, lens: CustomerLens |
  */
 function useToPay(customerId: Id<"customers">, on: boolean, today: string) {
   const visitPage = useContext(ProfileTabsOnly) !== null;
-  const mine = useQuery(api.visits.access.mine, visitPage ? {} : "skip");
-  const money = on && mine?.permissions.includes("money") === true;
+  const money = useMyPermissions().includes("money") && on && visitPage;
   const { data } = useQueryStatus(api.pos.customerMoney.unpaid, money ? { customerId, today } : "skip");
   if (!visitPage) return undefined;
   if (!money || !data) return null;

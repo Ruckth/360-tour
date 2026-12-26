@@ -5,6 +5,7 @@ import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConse
 import { pluralize } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/shared/format";
 import { orderPath } from "@/components/checkout/checkout-source";
+import type { ChaseFilter } from "./customer-ui";
 import { resortDateLabel } from "./customer-value";
 
 export type ChaseQueuePage = FunctionReturnType<typeof api.pos.customerFollowUps.chaseQueue>;
@@ -12,9 +13,6 @@ export type ChaseRow = ChaseQueuePage["page"][number];
 export type ChaseItem = ChaseRow["item"];
 export type ChaseCardData = NonNullable<FunctionReturnType<typeof api.pos.customerFollowUps.customerChase>>;
 
-/** `dueNow`: balances, expiries and follow-ups due today or overdue, as Today's link counts them (never outreach). */
-export const CHASE_FILTERS = ["all", "dueNow", "balances", "expiring", "followUps", "outreach"] as const;
-export type ChaseFilter = (typeof CHASE_FILTERS)[number];
 export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", dueNow: "Due now", balances: "Balances", expiring: "Expiring", followUps: "Follow-ups", outreach: "Outreach" };
 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */

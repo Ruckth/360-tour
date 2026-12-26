@@ -12,12 +12,9 @@ export const VISIT_PARTS = {
   StepPanel: lazyPart(() => import("../steps/StepPanel")),
   FormFill: lazyPart(() => import("../forms/FormFill")),
   WarningsPanel: lazyPart(() => import("../health/WarningsPanel")),
-  ComparePanel: lazyPart(() => import("../views/ComparePanel")),
   ContactPanel: lazyPart(() => import("../contact/ContactPanel")),
   BookNextPanel: lazyPart(() => import("../contact/BookNextPanel")),
   BookAgain: lazyPart(() => import("../contact/BookAgain")),
   FilesTab: lazyPart(() => import("../files/FilesTab"), "default", tabFailed("py-4")),
   MoneyTab: lazyPart(() => import("../money/MoneyTab"), "default", tabFailed("pb-6")),
-  PaperView: lazyPart(() => import("../papers/PaperView")),
-  VisitList: lazyPart(() => import("../list/VisitList")),
 };
