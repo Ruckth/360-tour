@@ -97,7 +97,7 @@ export function chooseText(message: MessageId, values: Values, link: string | nu
 		case 'trip': return `stay_trip${flight}`;
 		case 'before': return `stay_before${flight}`;
 		case 'arrive': return 'stay_arrive';
-		case 'leave': return 'stay_leave';
+		case 'leave': return values.lateCheckOutTime ? 'stay_leave_late' : 'stay_leave';
 		case 'after': return 'stay_after';
 		case 'booked': return ride ? ask ? 'appointment_booked_flight' : 'appointment_booked_ride' : ask ? null : 'appointment_booked';
 		case 'remind': return ride ? ask ? 'appointment_remind_flight' : 'appointment_remind_ride' : ask ? null : 'appointment_remind';
@@ -110,7 +110,7 @@ export function chooseText(message: MessageId, values: Values, link: string | nu
 /** Every text a message may use, to know whether it can go at all before its details are known. */
 export function textsFor(message: MessageId): TextId[] {
 	const flights = message === 'trip' || message === 'before' ? ['', 'ride', 'pickup'] : [''], both = ['', 'x'];
-	const all = flights.flatMap((flight) => both.flatMap((ride) => both.flatMap((ask) => both.map((link) => chooseText(message, { flight, ride: ride && 'ride', askFlight: ask }, link || null)))));
+	const all = flights.flatMap((flight) => both.flatMap((ride) => both.flatMap((askFlight) => both.map((link) => chooseText(message, { flight, ride: ride && 'ride', askFlight, lateCheckOutTime: link }, link || null)))));
 	return [...new Set(all.filter((id) => id !== null))];
 }
 /** Whether this text gives the guest their My trip page. */

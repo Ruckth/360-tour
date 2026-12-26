@@ -105,6 +105,11 @@ export const TEXTS = {
 		de: 'Hallo {{name}}, Ihr Aufenthalt in {{villa}} endet bald. Check-out ist am {{check_out}} bis {{check_out_time}} Uhr. Wenn Sie Hilfe mit dem Gepäck oder eine Fahrt brauchen, antworten Sie auf diese Nachricht.',
 		fr: 'Bonjour {{name}}, votre séjour à {{villa}} se termine bientôt. Vous pouvez garder la villa jusqu’à {{check_out_time}} le {{check_out}}. Si vous avez besoin d’aide pour vos bagages ou d’un trajet, répondez à ce message.',
 	}, { timed: true }),
+	stay_leave_late: v1({
+		en: 'Hello {{name}}, your stay at {{villa}} ends soon. Check-out is by {{check_out_time}} on {{check_out}}. Your direct booking includes late check-out until {{late_check_out_time}}. If you need help with your bags or a ride, reply to this message.',
+		de: 'Hallo {{name}}, Ihr Aufenthalt in {{villa}} endet bald. Check-out ist am {{check_out}} bis {{check_out_time}} Uhr. Ihre Direktbuchung beinhaltet einen späten Check-out bis {{late_check_out_time}} Uhr. Wenn Sie Hilfe mit dem Gepäck oder eine Fahrt brauchen, antworten Sie auf diese Nachricht.',
+		fr: 'Bonjour {{name}}, votre séjour à {{villa}} se termine bientôt. Vous pouvez garder la villa jusqu’à {{check_out_time}} le {{check_out}}. Votre réservation en direct inclut un départ tardif jusqu’à {{late_check_out_time}}. Si vous avez besoin d’aide pour vos bagages ou d’un trajet, répondez à ce message.',
+	}, { timed: true }),
 	stay_after: v1({
 		en: 'Hello {{name}}, thank you for staying at {{villa}} from {{check_in}} to {{check_out}}. How was your stay? Reply to this message to tell us, also if something was not right.',
 		de: 'Hallo {{name}}, danke für Ihren Aufenthalt in {{villa}} vom {{check_in}} bis {{check_out}}. Wie war Ihr Aufenthalt? Antworten Sie auf diese Nachricht und sagen Sie es uns, auch wenn etwas nicht gestimmt hat.',
@@ -181,7 +186,7 @@ export const BUTTONS: Record<TextButton, Worded> = {
 
 /** Meta asks for an example of each value. Invented, like every name here. */
 export const EXAMPLES: Record<string, string | Worded> = {
-	name: 'Anna', villa: 'Villa Sample', guests: '2', total: '฿45,000', amount_due: '฿30,000', check_in_time: '14:00', check_out_time: '11:00',
+	name: 'Anna', villa: 'Villa Sample', guests: '2', total: '฿45,000', amount_due: '฿30,000', check_in_time: '14:00', check_out_time: '11:00', late_check_out_time: '14:00',
 	check_in: { en: 'Sat, Nov 14, 2026', de: 'Sa., 14. Nov. 2026', fr: 'sam. 14 nov. 2026' },
 	check_out: { en: 'Tue, Nov 17, 2026', de: 'Di., 17. Nov. 2026', fr: 'mar. 17 nov. 2026' },
 	day: { en: 'Sun, Nov 15, 2026', de: 'So., 15. Nov. 2026', fr: 'dim. 15 nov. 2026' },

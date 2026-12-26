@@ -125,6 +125,8 @@ describe('a guest’s values', () => {
 			.toEqual(['stay_confirmed', 'stay_confirmed_link', 'stay_trip_ride', 'stay_before']);
 		expect([chooseText('booked', { ride: 'ride', askFlight: 'What?' }, null), chooseText('booked', { ride: '', askFlight: 'What?' }, null), chooseText('moved', { ride: '', askFlight: '' }, null)])
 			.toEqual(['appointment_booked_flight', null, 'appointment_moved']);
+		expect([chooseText('leave', values, null), chooseText('leave', { ...values, lateCheckOutTime: '14:00' }, null)]).toEqual(['stay_leave', 'stay_leave_late']);
+		expect(fill('stay_leave_late', { lateCheckOutTime: '14:00' })).toMatchObject({ values: { check_out_time: '11:00', late_check_out_time: '14:00' } });
 	});
 	it('our wording is known without asking Meta', () => { expect(ourWording('stay_after', 'fr', null)).toContain('Comment s’est passé votre séjour'); });
 });
