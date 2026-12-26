@@ -1,4 +1,4 @@
-import type { GenericDatabaseReader } from 'convex/server';
+import type { GenericDatabaseReader, SchemaDefinition, TableDefinition } from 'convex/server';
 import { stream, type StreamDatabaseReader } from 'convex-helpers/server/stream';
 import type { DataModel, TableNames } from '../_generated/dataModel';
 import type schema from '../schema';
@@ -39,7 +39,14 @@ const tables = Object.fromEntries(Object.entries(STREAM_INDEXES).map(([table, in
   indexes: Object.entries(indexes as Record<string, readonly string[]>).map(([indexDescriptor, fields]) => ({ indexDescriptor, fields: fields.slice(0, -1) })),
 }]));
 
+type Listed = typeof STREAM_INDEXES;
+type Tables = (typeof schema)['tables'];
+/** The schema with only what STREAM_INDEXES lists, so asking for another table or index is a type error, not a failed call. */
+type Walked = SchemaDefinition<{
+  [Table in keyof Listed]: Tables[Table] extends TableDefinition<infer Row, infer Indexes, infer Search, infer Vector> ? TableDefinition<Row, Pick<Indexes, keyof Indexes & keyof Listed[Table]>, Search, Vector> : never;
+}, true>;
+
 /** `stream(reader, schema)` without loading the schema: for the tables and indexes in STREAM_INDEXES only. */
-export function streams(reader: GenericDatabaseReader<DataModel>): StreamDatabaseReader<typeof schema> {
-  return stream(reader, { tables } as unknown as typeof schema);
+export function streams(reader: GenericDatabaseReader<DataModel>): StreamDatabaseReader<Walked> {
+  return stream(reader as unknown as Parameters<typeof stream<Walked>>[0], { tables } as unknown as Walked);
 }

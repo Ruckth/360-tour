@@ -18,7 +18,7 @@ import { refuse } from '../shared/refuse';
 import { appointmentAddOnsMinutes } from '../shared/serviceAddOns';
 import { resortDayRange } from '../shared/time';
 import { parseVisitKey, visitKey } from '../shared/visitKey';
-import { afterRelink, findLinkTarget, healthConsent, profilesByContact, relinkState, requireCustomerSubject, requireVisitSubject, toldRule, wholeContact, type LinkedRule } from './model';
+import { afterRelink, consentStanding, findLinkTarget, profilesByContact, relinkState, requireCustomerSubject, requireVisitSubject, toldRule, wholeContact, type LinkedRule } from './model';
 import { bookableServices, comingAppointments, extrasStillSold, freeStarts, lastAppointment, planMonths } from './private/dayBooking';
 import { DAY_LIMIT, DAY_MAX, dayReader, lateAppointments, nextEntry, seesToday, todaysAppointments, todaysStays, type DayRow } from './private/dayRows';
 import { countGuess, guessWait } from './private/guessLimit';
@@ -444,11 +444,13 @@ export const stopSharing = customerMutation({
     if (!customer) return { kind: 'done' };
     const customerIds = await customerIdSet(ctx, customer._id);
     const consent = args.what === 'consent';
-    // The same request sent again undoes no agreement given since. So it is known, one that changes nothing is recorded too.
+    // The same request sent again undoes no agreement given since. So it is known, one that changes nothing is recorded
+    // too, but nothing is for a customer who was never asked: that would say they withdrew.
     const before = consent ? await ctx.db.query('healthConsents').withIndex('by_operationKey', q => q.eq('operationKey', args.operationKey)).first() : null;
     if (before && customerIds.includes(before.customerId)) return { kind: 'done' };
-    const withdrawn = consent && await healthConsent(ctx, customerIds) !== null;
-    if (consent) {
+    const standing = consent ? await consentStanding(ctx, customerIds) : null;
+    const withdrawn = standing?.counts === true;
+    if (standing) {
       await ctx.db.insert('healthConsents', {
         customerId: customer._id, state: 'withdrawn', wordingVersion: HEALTH_CONSENT_VERSION, language: args.language, how: 'said_in_person',
         operationKey: args.operationKey, by: actor.email, at: Date.now(),

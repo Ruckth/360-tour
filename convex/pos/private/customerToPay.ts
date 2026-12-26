@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { inGroups, readOnce } from '../../lib/readBudget';
+import { inGroups, readOnce, whileRoom } from '../../lib/readBudget';
 import { appointmentMoney } from '../../services/model';
 import { appointmentToday } from '../../shared/customerToday';
 import { bookingBalance, bookingChargeTotal, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
@@ -248,7 +248,7 @@ export async function readToPay(ctx: QueryCtx, customer: Doc<'customers'>, custo
 		if (order.customerId === customer._id) return { order, quoted: null };
 		const quoted = await quoteBill(ctx, { order, lines }, own, payer, false, owners);
 		return { order, quoted, ...await openBillDue(ctx, quoted.order, reads, settings, quoted.lines) };
-	}), AT_ONCE);
+	}), whileRoom(ctx, AT_ONCE));
 	for (const quote of quotes) {
 		if (!quote.quoted) { mayBeMore = true; continue; }
 		const { order, quoted, due, state } = quote;

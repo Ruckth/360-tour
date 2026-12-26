@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { STREAM_INDEXES } from '../../convex/lib/streams';
+import { STREAM_INDEXES, type streams } from '../../convex/lib/streams';
 import schema from '../../convex/schema';
 
 it('walks the indexes the schema has, field for field', () => {
@@ -9,4 +9,16 @@ it('walks the indexes the schema has, field for field', () => {
     return [table, name, index ? [...index.fields, '_creationTime'] : 'not in the schema'];
   });
   expect(listed).toEqual(real);
+});
+
+it('takes no table or index that is not listed, which would only fail once it is called', () => {
+  // Never called: the types are the test.
+  const wrong = (db: ReturnType<typeof streams>) => {
+    // @ts-expect-error: an index of the table that isn't listed.
+    db.query('bookings').withIndex('by_status_checkIn');
+    // @ts-expect-error: a table that isn't listed.
+    db.query('orders');
+    return db.query('bookings').withIndex('by_customerId_and_checkIn');
+  };
+  expect(wrong).toBeTypeOf('function');
 });

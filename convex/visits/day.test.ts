@@ -494,16 +494,27 @@ describe('withdraw or stop on a day without a visit', () => {
       customerId: world.customerId, state: 'agreed', wordingVersion: HEALTH_CONSENT_VERSION, language: 'en', how: 'said_in_person', operationKey, seen: (await standing())?.id ?? null,
     });
     const stop = (operationKey: string) => world.owner.mutation(day.stopSharing, { match: '081 000 0001', what: 'consent', language: 'en', operationKey });
-    // The first changes nothing: there is no agreement yet.
+    await agree('yes-1');
+    // The second changes nothing: the first has withdrawn it.
     for (const key of ['stop-1', 'stop-2']) {
+      vi.setSystemTime(Date.now() + 1000);
       expect(await stop(key)).toEqual({ kind: 'done' });
       expect((await standing())?.state).toBe('withdrawn');
-      vi.setSystemTime(Date.now() + 1000);
-      await agree(`yes-${key}`);
+    }
+    vi.setSystemTime(Date.now() + 1000);
+    await agree('yes-2');
+    for (const key of ['stop-1', 'stop-2']) {
       vi.setSystemTime(Date.now() + 1000);
       expect(await stop(key)).toEqual({ kind: 'done' });
       expect((await standing())?.state).toBe('agreed');
     }
+  });
+
+  it('records no withdrawal for a customer who was never asked, a mistyped number\'s too', async () => {
+    const world = await setup();
+    expect(await world.owner.mutation(day.stopSharing, { match: '081 000 0001', what: 'consent', language: 'en', operationKey: 'stop' })).toEqual({ kind: 'done' });
+    expect((await world.owner.query(api.visits.health.status, { customerId: world.customerId })).consent).toBeNull();
+    expect(await world.t.run(ctx => ctx.db.query('healthConsents').first())).toBeNull();
   });
 
   it('stops links and withdraws consent by the whole number, showing nothing, with the same limit', async () => {

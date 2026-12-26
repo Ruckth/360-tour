@@ -262,6 +262,7 @@ import type * as lib_email from "../lib/email.js";
 import type * as lib_env from "../lib/env.js";
 import type * as lib_maintenance from "../lib/maintenance.js";
 import type * as lib_readBudget from "../lib/readBudget.js";
+import type * as lib_streams from "../lib/streams.js";
 import type * as maintenance_aiEval from "../maintenance/aiEval.js";
 import type * as maintenance_chatEval from "../maintenance/chatEval.js";
 import type * as maintenance_demoCustomers from "../maintenance/demoCustomers.js";
@@ -1142,6 +1143,7 @@ declare const fullApi: ApiFromModules<{
   "lib/env": typeof lib_env;
   "lib/maintenance": typeof lib_maintenance;
   "lib/readBudget": typeof lib_readBudget;
+  "lib/streams": typeof lib_streams;
   "maintenance/aiEval": typeof maintenance_aiEval;
   "maintenance/chatEval": typeof maintenance_chatEval;
   "maintenance/demoCustomers": typeof maintenance_demoCustomers;

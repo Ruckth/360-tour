@@ -4,7 +4,7 @@ import { ConvexError } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { cutoverStarted, readCommerceSettings, type CommerceSettings } from '../../commerce/model';
-import { inGroups, readBudget } from '../../lib/readBudget';
+import { inGroups, readBudget, whileRoom } from '../../lib/readBudget';
 import { orderTitle, stillToCollect } from '../../shared/orderMath';
 import { resortMidnight } from '../../shared/time';
 import { directPanelsHold, orderDirectPanels } from './directPanels';
@@ -195,7 +195,7 @@ export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, act
 	const bills = await inGroups(open.slice(0, UNPAID_BILLS).filter(include).map(order => async (): Promise<UnpaidBill> => {
 		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
 		return { _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays };
-	}), BILLS_AT_ONCE);
+	}), whileRoom(ctx, BILLS_AT_ONCE));
 	return { bills, more: open.length > UNPAID_BILLS, reads };
 }
 
