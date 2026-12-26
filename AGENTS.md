@@ -14,7 +14,7 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 
 - Tier 1, every edit: `bun run check:fast` and `bun run vitest run <files>`.
 - Run `bun run audit:deps` after any dependency change.
-- Tier 2, before handoff: push to a draft PR and read its `verify` check. CI runs every lane (static, unit, booking UI, build and E2E) on each PR push, draft or ready, and a newer push cancels the older run. This repository is public, so those runners are free; this Mac is shared and usually full.
+- Tier 2, before handoff: push to a draft PR and read its `verify` check. CI runs every lane (static, lint, unit, booking UI, build and E2E) on each PR push, draft or ready, and a newer push cancels the older run. GitHub blocks merging into `main` until `verify` passes; `gh pr merge --auto --squash` merges once it does. This repository is public, so those runners are free; this Mac is shared and usually full.
 - Run `bun run verify`, `bun run test:e2e`, `bun run test:booking-ui` or `bun run test:e2e:smoke` locally only to reproduce a CI failure, narrowed to the failing test, or when the user asks. They queue for a machine-wide heavy slot.
 - Never run `npx convex dev`, `bun run dev:convex` or `bun run seed` against the cloud deployment; use `bun run dev`.
 - Never run a full unit suite, build or E2E outside `scripts/heavy.mjs`, or use more than two Vitest workers locally (`export VITEST_MAX_WORKERS=2`).
