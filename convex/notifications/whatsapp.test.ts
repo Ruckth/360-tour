@@ -101,6 +101,61 @@ describe('a guest who said yes', () => {
 	});
 });
 
+describe('staff take a yes away', () => {
+	/** An appointment without an answer of its own, on a stay whose guest said yes. */
+	async function onStay() {
+		const world = await onWhatsapp(await spa({ config: both() })), { admin } = world;
+		const bookingId = await world.book({ status: 'confirmed', checkIn: day(1), checkOut: day(4), whatsappUpdates: yes }), appointmentId = await world.desk(2, '14:00', { bookingId });
+		const { setAppointmentWhatsapp } = api.services.commands.setAppointmentWhatsapp, { setWhatsappUpdates } = api.bookings.commands.setWhatsappUpdates;
+		return {
+			...world, bookingId, appointmentId,
+			onVisit: (on: boolean) => admin.mutation(setAppointmentWhatsapp, { appointmentId, on }), onBooking: (on: boolean) => admin.mutation(setWhatsappUpdates, { bookingId, on }),
+			visit: () => admin.query(api.notifications.booking.whatsappSaid, { record: { appointmentId } }), stay: () => admin.query(api.notifications.booking.whatsappSaid, { record: { bookingId } }),
+			row: () => world.t.run((ctx) => ctx.db.get(appointmentId)),
+		};
+	}
+
+	it('from an appointment whose stay has one: nothing about it goes on WhatsApp, and everybody can see why', async () => {
+		const { onVisit, visit, stay, row, gathered, texts, sentMail, cancel, appointmentId } = await onStay();
+		expect(await visit()).toEqual({ is: 'yes', at: yes.at, byGuest: true, ofStay: true });
+		await onVisit(false);
+		expect((await row())?.whatsappRefused).toEqual({ at: Date.now(), by: 'desk@example.com' });
+		expect([await visit(), await stay()]).toEqual([{ is: 'no', at: Date.now(), byGuest: false, ofStay: false }, { is: 'yes', at: yes.at, byGuest: true, ofStay: false }]);
+		await gathered();
+		expect([texts(), sentMail().length]).toEqual([[], 1]);
+		// A second press changes nothing.
+		const revision = (await row())?.revision;
+		await onVisit(false);
+		expect((await row())?.revision).toBe(revision);
+		await cancel(appointmentId);
+		await gathered();
+		expect(texts()).toEqual([]);
+	});
+
+	it('a later yes on that appointment replaces the no; one on the stay does not', async () => {
+		const { onVisit, onBooking, visit, row, gathered, texts } = await onStay();
+		await onVisit(false);
+		await onBooking(false);
+		await onBooking(true);
+		expect(await visit()).toMatchObject({ is: 'no' });
+		await onVisit(true);
+		expect(await row()).toMatchObject({ whatsappUpdates: { by: 'desk@example.com' } });
+		expect(await row()).not.toHaveProperty('whatsappRefused');
+		expect(await visit()).toMatchObject({ is: 'yes', byGuest: false, ofStay: false });
+		await gathered();
+		expect(texts()).toEqual(['0 12:05 appointment_booked_v1 en']);
+	});
+
+	it('from the stay: its appointments have none left either', async () => {
+		const { onBooking, stay, visit, gathered, texts, bookingId, read } = await onStay();
+		await onBooking(false);
+		expect(await read(bookingId)).toMatchObject({ whatsappRefused: { by: 'desk@example.com' } });
+		expect([await stay(), await visit()]).toMatchObject([{ is: 'no' }, { is: 'none' }]);
+		await gathered();
+		expect(texts()).toEqual([]);
+	});
+});
+
 describe('the backup', () => {
 	/** Every class of Meta's errors (shared/metaErrors.ts), and what a try keeps of it. */
 	it.each([

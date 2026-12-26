@@ -9,7 +9,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import { notifyAppointment, chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import type { WhatsappUpdates } from '../../shared/notifications/types';
+import type { WhatsappRefused, WhatsappUpdates } from '../../shared/notifications/types';
 import { requireAdmin } from '../../auth/model';
 import { demoCode } from '../../shared/codes';
 import { ensureLinkedOrder } from '../../pos/model';
@@ -305,8 +305,9 @@ export type AppointmentInput = {
 	/** The language to write to the guest in (staff choice); a chat booking takes the chat's. */
 	guestLocale?: MessageLanguage;
 	guestTimeZone?: string;
-	/** A yes the guest already gave. */
+	/** A yes the guest already gave, or that staff took away. */
 	whatsappUpdates?: WhatsappUpdates;
+	whatsappRefused?: WhatsappRefused;
 	source: Doc<'appointments'>['source'];
 	/** Who created it (an admin's email), recorded on its order. Defaults to the channel. */
 	actor?: string;
@@ -427,6 +428,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		...(guestEmail ? { guestEmail } : {}),
 		...details,
 		...(input.whatsappUpdates ? { whatsappUpdates: input.whatsappUpdates } : {}),
+		...(input.whatsappRefused ? { whatsappRefused: input.whatsappRefused } : {}),
 		guestPhoneDigits: lookup.guestPhoneDigits,
 		...(lookup.guestEmailNormalized ? { guestEmailNormalized: lookup.guestEmailNormalized } : {}),
 		...(input.bookingId ? { bookingId: input.bookingId } : {}),

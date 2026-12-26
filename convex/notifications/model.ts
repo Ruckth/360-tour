@@ -17,11 +17,11 @@ import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
 import { settingsRow } from './private/settingsRow';
-import { emailStopped, recordStop, stoppedSince } from './private/stops';
+import { emailStopped, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
 import { receiptNews, whatsappStop, whatsappStopSignal, type Receipt } from './private/whatsapp/inbound';
 import { whatsappReady } from './private/whatsappReady';
 
-export { settingsRow, stoppedSince, whatsappReady, whatsappStop, whatsappStopSignal };
+export { settingsRow, whatsappAnswer, whatsappReady, whatsappStop, whatsappStopSignal };
 
 type Job = Doc<'notificationJobs'>;
 type Read = Pick<QueryCtx, 'db'>;
@@ -197,6 +197,9 @@ export const hasWhatsappYes = async (ctx: Read, record: { guestPhone: string; wh
 
 /** A yes recorded now, by `guest` or a staff email. */
 export const whatsappYes = (by: string): WhatsappUpdates => ({ at: Date.now(), wording: WHATSAPP_WORDING_VERSION, by });
+/** What a stay or appointment keeps when its guest says yes, or when staff take the yes away: always one of the two. */
+export const saidYes = (yes: WhatsappUpdates) => ({ whatsappUpdates: yes, whatsappRefused: undefined });
+export const tookYesAway = (by: string) => ({ whatsappUpdates: undefined, whatsappRefused: { at: Date.now(), by } });
 
 /**
  * The fields a new or confirmed booking takes from what the guest's client sent. Only what is usable comes

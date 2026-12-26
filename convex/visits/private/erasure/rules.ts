@@ -224,10 +224,10 @@ export const ERASURE_RULES = {
   },
 
   appointments: {
-    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
+    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
     erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition', 'guestTimeZone'],
   },
-  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by'],
+  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
     ...byCustomer, contacts: [guest],
     erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone'],
     handled: invites,

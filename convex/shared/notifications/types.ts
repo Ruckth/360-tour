@@ -11,11 +11,15 @@ export const WHATSAPP_WORDING_VERSION = 'whatsapp-updates-v1';
 /** A yes to booking updates on WhatsApp: when, to which wording, and by whom (`guest` or the staff email). Not a marketing consent. */
 export const whatsappUpdates = v.object({ at: v.number(), wording: v.string(), by: v.string() });
 export type WhatsappUpdates = Infer<typeof whatsappUpdates>;
+/** Staff took the yes away: when, and who. Kept on the record it was taken from, so a yes on the stay doesn't bring it back for one appointment. A later yes on that record replaces it. */
+const whatsappRefused = v.object({ at: v.number(), by: v.string() });
+export type WhatsappRefused = Infer<typeof whatsappRefused>;
 
 /** Optional fields on `bookings` and `appointments`. `guestTimeZone` is an IANA name that `zones.ts` knows. */
 export const notificationBookingFields = {
 	guestTimeZone: v.optional(v.string()),
 	whatsappUpdates: v.optional(whatsappUpdates),
+	whatsappRefused: v.optional(whatsappRefused),
 };
 
 // ---------------------------------------------------------------------------------------------

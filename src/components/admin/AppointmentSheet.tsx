@@ -340,7 +340,7 @@ export function AppointmentSheet({
                   <Detail label="Source">
                     {sourceLabel(appointment.source)}
                   </Detail>
-                </dl><WhatsappYesRow record={{ appointmentId: appointment._id }} yes={appointment.whatsappUpdates} /></Card>
+                </dl><WhatsappYesRow record={{ appointmentId: appointment._id }} /></Card>
                 {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>

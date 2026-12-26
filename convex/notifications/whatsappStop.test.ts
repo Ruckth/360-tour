@@ -170,14 +170,14 @@ describe('a new yes', () => {
 		const first = await book({ status: 'confirmed', whatsappUpdates: yes });
 		await until(at(1, '12:00'));
 		await says('STOP');
-		const stoppedAt = () => admin.query(api.notifications.booking.whatsappStoppedAt, { record: { bookingId: first } });
-		expect(await stoppedAt()).toBe(at(1, '12:00'));
+		const said = () => admin.query(api.notifications.booking.whatsappSaid, { record: { bookingId: first } });
+		expect(await said()).toEqual({ is: 'stopped', at: at(1, '12:00'), byGuest: false, ofStay: false });
 		await until(at(1, '13:00'));
 		const second = await book({ status: 'confirmed', checkIn: day(20), checkOut: day(22), whatsappUpdates: { ...yes, at: Date.now() } });
 		await until(at(3, '09:00'));
 		expect([texts(), await states()]).toEqual([[], ['trip sent whatsapp:guest_stopped email:sent']]);
 		await admin.mutation(api.bookings.commands.setWhatsappUpdates.setWhatsappUpdates, { bookingId: first, on: true });
-		expect([(await read(first)).whatsappUpdates?.at, await stoppedAt()]).toEqual([at(3, '09:00'), null]);
+		expect([(await read(first)).whatsappUpdates?.at, await said()]).toEqual([at(3, '09:00'), { is: 'yes', at: at(3, '09:00'), byGuest: false, ofStay: false }]);
 		await until(at(7, '09:00'));
 		await receipt(0, 'delivered');
 		await until(at(13, '09:00'));
@@ -192,13 +192,13 @@ describe('a new yes', () => {
 		expect([(await read(bookingId)).whatsappUpdates, (await read(bookingId)).revision]).toEqual([yes, undefined]);
 	});
 
-	it('only someone at the bookings desk learns when a guest stopped', async () => {
+	it('only someone at the bookings desk learns what a guest said', async () => {
 		const { t, staff, book, says } = await whatsappResort();
 		const bookingId = await book({ status: 'confirmed', whatsappUpdates: yes }), ask = { record: { bookingId } };
 		await says('STOP');
-		expect(await (await staff('manager')).query(api.notifications.booking.whatsappStoppedAt, ask)).toBe(Date.now());
-		await expect((await staff('cashier', undefined, 'shop')).query(api.notifications.booking.whatsappStoppedAt, ask)).rejects.toThrow();
-		await expect(t.query(api.notifications.booking.whatsappStoppedAt, ask)).rejects.toThrow();
+		expect(await (await staff('manager')).query(api.notifications.booking.whatsappSaid, ask)).toMatchObject({ is: 'stopped', at: Date.now() });
+		await expect((await staff('cashier', undefined, 'shop')).query(api.notifications.booking.whatsappSaid, ask)).rejects.toThrow();
+		await expect(t.query(api.notifications.booking.whatsappSaid, ask)).rejects.toThrow();
 	});
 });
 

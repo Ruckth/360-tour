@@ -1,6 +1,7 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import type { WhatsappUpdates } from '../../shared/notifications/types';
+import { phoneChanged } from '../../shared/notifications/details';
+import type { WhatsappRefused, WhatsappUpdates } from '../../shared/notifications/types';
 import { canonicalPhone } from '../../shared/phone';
 import { normalizeEmail } from '../../shared/validation';
 
@@ -38,10 +39,30 @@ export async function stoppedSince(ctx: Read, phone: string | undefined, yes: Wh
 	return stop && yes && stop.at >= yes.at ? stop.at : null;
 }
 
+type Asked = { guestPhone: string; whatsappUpdates?: WhatsappUpdates; whatsappRefused?: WhatsappRefused };
+export type WhatsappAnswer = { is: 'yes'; at: number; by: string; ofStay: boolean } | { is: 'no'; at: number; by: string } | { is: 'stopped'; at: number } | { is: 'none' };
+
+/**
+ * What this guest said to booking updates on WhatsApp, as it counts now: the only place that decides it. An
+ * appointment without an answer of its own goes by its stay's yes, when that is for the same number.
+ */
+export async function whatsappAnswer(ctx: Read, record: Asked, stay: Asked | null = null): Promise<WhatsappAnswer> {
+	if (record.whatsappRefused) return { is: 'no', ...record.whatsappRefused };
+	const ofStay = stay && !phoneChanged(stay.guestPhone, record.guestPhone) ? stay.whatsappUpdates : undefined;
+	let stopped: number | null = null;
+	for (const yes of [record.whatsappUpdates, ofStay]) {
+		if (!yes) continue;
+		const at = await stoppedSince(ctx, record.guestPhone, yes);
+		if (at === null) return { is: 'yes', at: yes.at, by: yes.by, ofStay: yes === ofStay };
+		stopped ??= at;
+	}
+	return stopped === null ? { is: 'none' } : { is: 'stopped', at: stopped };
+}
+
 /** The number to write to on WhatsApp: only with a yes for it that no stop followed. */
-export async function whatsappAddress(ctx: Read, phone: string | undefined, yes: WhatsappUpdates | undefined): Promise<{ ok: true; to: string } | { ok: false; code: 'no_phone' | 'no_yes' | 'guest_stopped' }> {
-	const to = whatsappNumber(phone);
-	if (!to) return { ok: false, code: 'no_phone' };
-	if (!yes) return { ok: false, code: 'no_yes' };
-	return await stoppedSince(ctx, phone, yes) === null ? { ok: true, to } : { ok: false, code: 'guest_stopped' };
+export async function whatsappAddress(ctx: Read, record: Asked | null, stay: Asked | null = null): Promise<{ ok: true; to: string } | { ok: false; code: 'no_phone' | 'no_yes' | 'guest_stopped' }> {
+	const to = whatsappNumber(record?.guestPhone);
+	if (!record || !to) return { ok: false, code: 'no_phone' };
+	const { is } = await whatsappAnswer(ctx, record, stay);
+	return is === 'yes' ? { ok: true, to } : { ok: false, code: is === 'stopped' ? 'guest_stopped' : 'no_yes' };
 }

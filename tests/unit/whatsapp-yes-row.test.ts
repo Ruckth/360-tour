@@ -5,33 +5,36 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from '../../convex/_generated/dataModel';
 import { WhatsappYesRow } from '../../src/components/admin/WhatsappYesRow';
 
-const answers = vi.hoisted(() => ({ ready: true as boolean | undefined, stoppedAt: null as number | null, asked: [] as unknown[] }));
+type Said = { is: 'yes' | 'no' | 'stopped' | 'none'; at: number | null; byGuest: boolean; ofStay: boolean };
+const answers = vi.hoisted(() => ({ ready: true as boolean | undefined, said: undefined as Said | null | undefined, asked: [] as unknown[] }));
 vi.mock('convex/react', () => ({
 	useMutation: () => async () => {},
 	useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
 		if (getFunctionName(ref).endsWith('whatsappUpdatesReady')) return answers.ready;
 		answers.asked.push(args);
-		return args === 'skip' ? undefined : answers.stoppedAt;
+		return answers.said;
 	},
 }));
 
-const yes = { at: Date.UTC(2026, 10, 1, 5), wording: 'whatsapp-updates-v1', by: 'guest' };
-const render = (given?: typeof yes) => renderToStaticMarkup(createElement(WhatsappYesRow, { record: { bookingId: 'b1' as Id<'bookings'> }, yes: given }));
-beforeEach(() => Object.assign(answers, { ready: true, stoppedAt: null, asked: [] }));
+const at = Date.UTC(2026, 10, 3, 5), none: Said = { is: 'none', at: null, byGuest: false, ofStay: false };
+const render = (said?: Said | null) => { answers.said = said; return renderToStaticMarkup(createElement(WhatsappYesRow, { record: { appointmentId: 'a1' as Id<'appointments'> } })); };
+beforeEach(() => Object.assign(answers, { ready: true, asked: [] }));
 
 it('shows nothing and asks nothing more while WhatsApp isn’t ready', () => {
-	for (const ready of [undefined, false]) { answers.ready = ready; expect(render(yes)).toBe(''); }
+	for (const ready of [undefined, false]) { answers.ready = ready; expect(render(none)).toBe(''); }
 	expect(answers.asked).toEqual([]);
 });
 
-it('shows the yes, or that there is none', () => {
-	expect(render(yes)).toMatch(/Yes, from the guest .*1 Nov.*Remove yes/);
-	expect(render()).toMatch(/No yes yet.*Record yes/);
-	expect(answers.asked).toEqual([{ record: { bookingId: 'b1' } }, 'skip']);
+it('shows nothing until the answer is there, or to someone who may not see it', () => {
+	expect([render(undefined), render(null)]).toEqual(['', '']);
+	expect(answers.asked).toEqual([{ record: { appointmentId: 'a1' } }, { record: { appointmentId: 'a1' } }]);
 });
 
-it('says when the guest stopped, and lets staff record a new yes', () => {
-	answers.stoppedAt = Date.UTC(2026, 10, 3, 5);
-	expect(render(yes)).toMatch(/Stopped by the guest .*3 Nov.*Record new yes/);
-	expect(render(yes)).not.toContain('Remove yes');
-});
+it.each([
+	['their own yes', { ...none, is: 'yes', at, byGuest: true }, /Yes, from the guest .*3 Nov.*Remove yes/],
+	['one staff wrote down', { ...none, is: 'yes', at }, /Yes, recorded by staff .*3 Nov.*Remove yes/],
+	['the stay’s', { ...none, is: 'yes', at, byGuest: true, ofStay: true }, /Yes, from the stay .*3 Nov.*Remove yes/],
+	['one staff took away', { ...none, is: 'no', at }, /No, yes removed by staff .*3 Nov.*Record yes/],
+	['a stop', { ...none, is: 'stopped', at }, /Stopped by the guest .*3 Nov.*Record new yes/],
+	['nothing yet', none, /No yes yet.*Record yes/],
+] as const)('%s', (_name, said, words) => { expect(render(said)).toMatch(words); });

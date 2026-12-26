@@ -3,7 +3,6 @@ import type { QueryCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
 import { guestSiteBase } from '../../../bookings/model';
 import { TELLS } from '../../../shared/notifications/types';
-import { phoneChanged } from '../../../shared/notifications/details';
 import { appointmentStay, jobAppointment, jobStay } from '../../model';
 import { whatsappAddress } from '../stops';
 import { textApproved } from '../whatsapp/approved';
@@ -18,16 +17,11 @@ import type { AppAdapter } from './adapter';
  */
 type Job = Doc<'notificationJobs'>;
 
-/** The number of a job's guest, if they may be written to there: with their own yes on the appointment, else the one on its stay for the same number. */
+/** The number of a job's guest, if they may be written to there. */
 export async function guestNumber(ctx: QueryCtx, job: Job) {
-	if (job.subjectType !== 'appointment') {
-		const stay = await jobStay(ctx, job);
-		return await whatsappAddress(ctx, stay?.guestPhone, stay?.whatsappUpdates);
-	}
-	const appointment = await jobAppointment(ctx, job), stay = appointment && await appointmentStay(ctx, appointment);
-	const own = await whatsappAddress(ctx, appointment?.guestPhone, appointment?.whatsappUpdates);
-	if (own.ok || !appointment || !stay?.whatsappUpdates || phoneChanged(stay.guestPhone, appointment.guestPhone)) return own;
-	return await whatsappAddress(ctx, appointment.guestPhone, stay.whatsappUpdates);
+	if (job.subjectType !== 'appointment') return await whatsappAddress(ctx, await jobStay(ctx, job));
+	const appointment = await jobAppointment(ctx, job);
+	return await whatsappAddress(ctx, appointment, appointment && await appointmentStay(ctx, appointment));
 }
 
 /** A stay whose price is still open, or whose deposit went back, needs words and a page that only the email has. */

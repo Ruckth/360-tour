@@ -220,6 +220,20 @@ describe('appointments made and edited by staff', () => {
 		expect(row.whatsappUpdates).toBeUndefined();
 	});
 
+	it('keeps a yes staff took away through a rebooking, for the same number only', async () => {
+		ready();
+		const s = await setup();
+		const { appointmentId: id } = await s.visit();
+		const set = (on: boolean) => s.admin.mutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp, { appointmentId: id, on });
+		await set(true);
+		await set(false);
+		expect(await s.appointment(id)).toMatchObject({ whatsappRefused: { by: email } });
+		await s.admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: id, expectedRevision: (await s.appointment(id)).revision ?? 0 });
+		expect(await s.appointment((await s.visit({ rebookedFromId: id })).appointmentId)).toMatchObject({ whatsappRefused: { by: email } });
+		const other = await s.visit({ rebookedFromId: id, guestPhone: otherPhone, start: resortDateTime('2026-11-21', '10:00') });
+		expect((await s.appointment(other.appointmentId)).whatsappRefused).toBeUndefined();
+	});
+
 	it('writes a language change and a dropped yes in the history', async () => {
 		ready();
 		const s = await setup();
