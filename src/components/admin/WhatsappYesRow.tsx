@@ -7,14 +7,18 @@ import { Button } from "@/components/ui/button";
 import { staffDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 
+type Props = { record: { bookingId: Id<"bookings"> } | { appointmentId: Id<"appointments"> }; yes?: WhatsappUpdates };
+
 /** The guest's yes to booking updates on WhatsApp, recorded or removed by staff. Renders nothing until WhatsApp updates are ready. */
-export function WhatsappYesRow({ record, yes }: { record: { bookingId: Id<"bookings"> } | { appointmentId: Id<"appointments"> }; yes?: WhatsappUpdates }) {
-  const ready = useQuery(api.notifications.booking.whatsappUpdatesReady, {});
+export function WhatsappYesRow(props: Props) {
+  return useQuery(api.notifications.booking.whatsappUpdatesReady, {}) === true ? <Row {...props} /> : null;
+}
+
+function Row({ record, yes }: Props) {
   const setStay = useMutation(api.bookings.commands.setWhatsappUpdates.setWhatsappUpdates);
   const setVisit = useMutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  if (!ready) return null;
   async function save() {
     setSaving(true);
     setError("");
