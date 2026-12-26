@@ -74,7 +74,7 @@ export const forSubject = adminQuery({
 		if (!stay) return null;
 		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site), policy = guestPolicyFrom(site);
 		const coming = !row?.on || stay.status !== 'confirmed' ? [] : (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
-			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now) }, Infinity)))).flat();
+			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat();
 		const emails = await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', stay._id)).take(LISTED);
 		return {
 			on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay.guestEmailsOff === true,

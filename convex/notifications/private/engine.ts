@@ -51,8 +51,8 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
 export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: number) {
 	// The answer of a try on its way still comes, or the time for it runs out.
 	if (job.tries.some((item) => item.state === 'sending')) return await ctx.db.patch(job._id, { tries: job.tries, nextAt: now + TRY_LIMIT_MS });
-	const came = outcome(job.tries, tells), stay = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed') ? await jobStay(ctx, job) : null;
-	if (stay && isEvent(job.message)) await emailStayEvent(ctx, stay._id, job.message);
+	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
+	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	await endJob(ctx, job, came === 'failed' ? { state: 'skipped', reason, tries: job.tries } : { state: came, tries: job.tries }, now);
 }
 const isEvent = (message: Job['message']): message is StayEvent => message === 'confirmed' || message === 'changed' || message === 'cancelled';

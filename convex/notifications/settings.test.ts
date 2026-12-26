@@ -77,6 +77,17 @@ describe('Stop', () => {
 		expect([sent(), await states()]).toEqual([[`0 12:00 ${CONFIRMED}`], ['confirmed skipped stopped']]);
 	});
 
+	it('but not when the booking was cancelled meanwhile: that is what they hear', async () => {
+		const { book, confirm, cancel, until, sent, pause, stop } = await resort({});
+		await pause();
+		const stay = await book();
+		await confirm(stay);
+		await cancel(stay);
+		await stop();
+		await until(at(1, '12:00'));
+		expect(sent()).toEqual(['0 12:00 Your booking at Villa Sample is cancelled']);
+	});
+
 	it('an email on its way finishes, and today’s does not repeat it', async () => {
 		const { book, confirm, until, provider, sent, states, stop } = await resort({});
 		provider.does = 'busy';

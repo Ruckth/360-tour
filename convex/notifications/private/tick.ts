@@ -57,9 +57,12 @@ export function phaseStays(ctx: QueryCtx, phase: Phase, { from, to }: { from: st
 const changed = (row: Doc<'recordChanges'>, field: string) => typeof row.after === 'object' && row.after !== null && field in row.after;
 const DATE_FIELD = { arrival: 'checkIn', departure: 'checkOut' } as const;
 
-/** When each recently changed stay was confirmed or moved to the dates it has now; any other counts from when it was made. */
-export async function recentlyBooked(ctx: QueryCtx, phase: Phase, now: number): Promise<Map<string, number>> {
-	const rows = await ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', (q) => q.eq('entityType', 'booking').gte('recordedAt', now - CHANGES_MS)).order('desc').take(CHANGES);
+/** When each recently changed stay, or just this one, was confirmed or moved to the dates it has now; any other counts from when it was made. */
+export async function recentlyBooked(ctx: QueryCtx, phase: Phase, now: number, stayId?: Stay['_id']): Promise<Map<string, number>> {
+	const changes = ctx.db.query('recordChanges'), since = now - CHANGES_MS;
+	const rows = await (stayId
+		? changes.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', stayId).gte('recordedAt', since))
+		: changes.withIndex('by_entityType_and_recordedAt', (q) => q.eq('entityType', 'booking').gte('recordedAt', since))).order('desc').take(CHANGES);
 	const booked = new Map<string, number>();
 	for (const row of rows) {
 		if (!booked.has(row.entityId) && (changed(row, DATE_FIELD[phase]) || (changed(row, 'status') && (row.after as { status?: unknown }).status === 'confirmed'))) booked.set(row.entityId, row.recordedAt);
