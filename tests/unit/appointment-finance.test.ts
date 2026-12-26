@@ -67,6 +67,16 @@ it('validates a refund cap/reason, retains failed draft and retries exactly the 
   expect(mocks.refund.mock.calls[0][0]).toMatchObject({ expectedRevision: 4, amount: 25000, method: 'cash', currency: 'THB', reason: 'Partial service refund', paymentId: 'payment1' });
   expect(onClose).toHaveBeenCalledOnce();
 });
+it.each([
+  ['a receipt paid by card', { orderId: 'order1' }, 'card'],
+  ['a receipt nothing is known of, or one paid online', { orderId: 'order2' }, 'cash'],
+  ['a payment by transfer', { paymentId: 'payment1' }, 'transfer'],
+])('starts the refund of %s on the way it was paid', async (_name, source, method) => {
+  const data = { money: { gross: 120000, refunded: 0, net: 120000, owed: 0 }, payments: [{ ...payment, method: 'transfer' }], refunds: [], orders: [{ orderId: 'order1', method: 'card' }, { orderId: 'order2', method: null }] };
+  await render(createElement(AppointmentMoneyDialog, { appointment, revision: 4, data, dialog: { kind: 'refund', ...source, max: 100000 }, onClose: vi.fn() } as never));
+  await type('af-reason', 'Courtesy'); await click(startsWith('Record refund'));
+  expect(mocks.refund.mock.calls[0]?.[0]).toMatchObject({ ...source, method });
+});
 it('blocks duplicate submits and dismissal while payment is pending, preserving business date and reviewed revision', async () => {
   let resolve!: () => void; mocks.pay.mockImplementation(() => new Promise<void>(done => { resolve = done; }));
   const onClose = vi.fn();

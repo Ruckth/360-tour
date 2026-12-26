@@ -67,6 +67,14 @@ test("the body map takes no more marks while it is saved, and asks before marks 
   await page.getByRole("navigation", { name: "Customer page" }).getByRole("link", { name: "Files" }).click();
   await discard(page).getByRole("button", { name: "Keep editing" }).click();
   await expect(focusSpots(page)).toHaveText(marked);
+  // A panel over the page with nothing typed in it closes without a question: the marks stay where they are.
+  await page.getByRole("button", { name: "Form", exact: true }).click();
+  const forms = page.getByRole("dialog", { name: "Fill in a form" });
+  await expect(forms).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(forms).toBeHidden();
+  await expect(discard(page)).toHaveCount(0);
+  await expect(focusSpots(page)).toHaveText(marked);
   const net = await hold(page, "visits/care:saveMap");
   await mapCard(page).getByRole("button", { name: "Save body map" }).click();
   await expect(mapCard(page).getByRole("button", { name: "Saving…" })).toBeVisible();

@@ -36,6 +36,21 @@ async function openCamera(page: Page) {
   await page.getByRole("button", { name: "Take photos" }).click({ timeout: 60_000 });
 }
 
+/** The owner on Somchai's page, who agreed to health records and has one set of vital signs. */
+async function somchaiAgreed(page: Page) {
+  await page.goto(at("owner", "/admin/customers/somchai", "&shell=off"));
+  await expect(page.getByRole("heading", { level: 1, name: /Somchai/ })).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(async () => {
+    const { customers, write } = (window as unknown as { visitFixture: { customers: Record<string, string>; write: (name: string, args: object) => Promise<unknown> } }).visitFixture;
+    const customerId = customers.somchai;
+    await write("visits/health:consent", { customerId, state: "agreed", wordingVersion: "2026-12-draft-1", language: "en", how: "said_in_person", seen: null, operationKey: "yes" });
+    await write("visits/health:saveResult", {
+      customerId, kind: "vitals", date: "2026-12-02", source: "typed", operationKey: "vitals",
+      values: [{ key: "sys", label: "sys", value: 131, unit: "mmHg" }, { key: "dia", label: "dia", value: 84, unit: "mmHg" }],
+    });
+  });
+}
+
 test("photos still being made ready are waited for before a save", async ({ page }) => {
   // As a phone does with large ones: each takes a while.
   await page.addInitScript(() => {
@@ -230,17 +245,7 @@ test("a half-typed new customer is asked about, and a made one opens without a q
 
 test("a goal that is saved late leaves the one that is open by then", async ({ page }) => {
   await page.setViewportSize(WIDE);
-  await page.goto(at("owner", "/admin/customers/somchai", "&shell=off"));
-  await expect(page.getByRole("heading", { level: 1, name: /Somchai/ })).toBeVisible({ timeout: 60_000 });
-  await page.evaluate(async () => {
-    const { customers, write } = (window as unknown as { visitFixture: { customers: Record<string, string>; write: (name: string, args: object) => Promise<unknown> } }).visitFixture;
-    const customerId = customers.somchai;
-    await write("visits/health:consent", { customerId, state: "agreed", wordingVersion: "2026-12-draft-1", language: "en", how: "said_in_person", seen: null, operationKey: "yes" });
-    await write("visits/health:saveResult", {
-      customerId, kind: "vitals", date: "2026-12-02", source: "typed", operationKey: "vitals",
-      values: [{ key: "sys", label: "sys", value: 131, unit: "mmHg" }, { key: "dia", label: "dia", value: 84, unit: "mmHg" }],
-    });
-  });
+  await somchaiAgreed(page);
   const numbers = page.getByRole("region", { name: "Numbers over time", exact: true });
   await numbers.getByRole("radio", { name: "Goals" }).click();
   const set = numbers.getByRole("button", { name: /goal$/ });
@@ -280,4 +285,22 @@ test("a signature that isn't saved is asked about", async ({ page }) => {
   await sheet.getByRole("button", { name: "Save signature" }).click();
   await expect(sheet).toBeHidden();
   await expect(discard(page)).toBeHidden();
+});
+
+test("a results link that is being made keeps its panel open, for it is shown only once", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await somchaiAgreed(page);
+  await page.getByRole("button", { name: "Results link for the customer" }).click({ timeout: 30_000 });
+  const panel = page.getByRole("dialog", { name: "Results link for the customer" });
+  await panel.getByRole("combobox").click();
+  await page.getByRole("option", { name: "English" }).click();
+  const release = await hold(page, "visits/health:share");
+  await panel.getByRole("button", { name: "Make link" }).click();
+  await expect(page.locator("[data-locked]")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(900, 700);
+  release();
+  await expect(panel.getByRole("textbox", { name: "Results link" })).toHaveValue(/\/results\//);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
 });

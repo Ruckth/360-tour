@@ -60,7 +60,7 @@ export default function SharePanel({ customerId, data, onClose }: { customerId: 
   }
 
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
+    <Sheet open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <SheetContent {...lockedWhile(busy)} side="right" className="w-full max-w-lg" header={<SheetHeader><SheetTitle>Results link for the customer</SheetTitle></SheetHeader>}>
         <fieldset className="grid gap-1">
           <legend className="text-sm font-medium">The customer sees</legend>

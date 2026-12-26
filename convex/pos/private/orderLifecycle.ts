@@ -110,6 +110,17 @@ export function orderPaymentRecord(order: Doc<'orders'>, payments: readonly Doc<
 	};
 }
 
+/**
+ * How a receipt was paid, for a refund of it to start on: the largest tender as recorded now, as Checkout's own
+ * refund form does. Null when part of it was paid online, which goes back another way, or nothing is recorded.
+ */
+export async function receiptPaidBy(ctx: ReadCtx, order: Doc<'orders'>) {
+	const payments = await ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(10);
+	if (payments.some(payment => payment.provider)) return null;
+	const tenders = [...orderPaymentRecord(order, payments).tenders].sort((a, b) => b.amount - a.amount);
+	return tenders[0]?.method ?? null;
+}
+
 export function lineGoodwillDiscount(line: Doc<'orderLines'>) {
 	return line.saleSnapshot?.goodwillDiscounts.reduce((sum, discount) => sum + discount.amount, 0) ?? 0;
 }

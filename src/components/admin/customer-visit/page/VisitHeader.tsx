@@ -13,7 +13,7 @@ import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { DISCARD_CHANGES, UnsavedScope } from "@/hooks/use-unsaved-guard";
 import { staffTime } from "@/shared/format/dates";
 import { CameraPanel } from "../files/pieces/LazyCamera";
 import { lazyPart } from "../load/lazy-part";
@@ -78,8 +78,9 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
   const below = actions.filter((action) => !action.brief);
   const close = () => setPanel(null, panel);
   const confirm = useConfirm();
-  // Closing the sheet would drop what is typed in it, so it asks first.
-  const leave = async () => { if (!hasDirtyUnsavedGuard() || await confirm(DISCARD_CHANGES)) close(); };
+  // Closing the sheet would drop what is typed in it, so it asks first. What is open on the page behind it stays.
+  const [typed] = useState(() => new Set<object>());
+  const leave = async () => { if (!typed.size || await confirm(DISCARD_CHANGES)) close(); };
   const sheet = panel?.kind === "forms" || panel?.kind === "form" || panel?.kind === "note";
   const [header, setHeader] = useState<HTMLElement | null>(null);
   const name = customer?.name ?? visit?.bookedName ?? "No customer linked";
@@ -136,7 +137,7 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
           <Sheet open onOpenChange={(open) => { if (!open) void leave(); }}>
             <SheetContent side="right" className="w-full max-w-xl" header={<SheetHeader><SheetTitle>{panel.kind === "forms" ? "Fill in a form" : panel.kind === "note" ? "Note" : "Form"}</SheetTitle></SheetHeader>}>
               <InlineErrorBoundary message={panel.kind === "note" ? "Couldn't open the note." : "Couldn't open the form."}>
-                <Suspense fallback={<SkeletonRows label="Loading" rows={4} />}>
+                <UnsavedScope value={typed}><Suspense fallback={<SkeletonRows label="Loading" rows={4} />}>
                   {panel.kind === "forms" ? <FormChoice activityKey={visit.activityKey} permissions={permissions} onPick={(formKey) => setPanel({ kind: "form", formKey })} />
                     : panel.kind === "note" ? <NoteSheet visit={visit} customerId={customer?.id ?? null} permissions={permissions} onDone={close} />
                     : panel.kind === "form" ? (
@@ -145,7 +146,7 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
                         <VISIT_PARTS.FormFill visitKey={visit.key} booking={visit.booking} visitRevision={visit.revision} formKey={panel.formKey} permissions={permissions} onDone={close} onCancel={close} />
                       </div>
                     ) : null}
-                </Suspense>
+                </Suspense></UnsavedScope>
               </InlineErrorBoundary>
             </SheetContent>
           </Sheet>

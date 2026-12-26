@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 import FormQuestion, { type QuestionState } from "./FormQuestion";
 import { useUploadCustomerFile } from "../files/upload";
 import SignaturePad, { type SignatureHandle } from "./SignaturePad";
-import { lockedWhile } from "../locked";
+import { focusWhenOpen, lockedWhile } from "../locked";
 
 type Prepared = FunctionReturnType<typeof api.visits.answers.prepare>;
 type Last = FunctionReturnType<typeof api.visits.answers.last>;
@@ -282,7 +282,7 @@ function FormBody({ visitKey, visitRevision, booking: onPage, customerId, formKe
     flushSync(() => setTried(true));
     const first = root.current?.querySelector<HTMLElement>(wrong ? `[data-question="${wrong}"]` : "[data-problem]");
     first?.scrollIntoView({ block: "center", behavior: "instant" });
-    first?.querySelector<HTMLElement>("input, textarea, button, canvas")?.focus({ preventScroll: true });
+    focusWhenOpen(first?.querySelector<HTMLElement>("input, textarea, button, canvas"));
     return false;
   }
 

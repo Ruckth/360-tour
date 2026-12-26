@@ -9,7 +9,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { DISCARD_CHANGES, UnsavedScope } from "@/hooks/use-unsaved-guard";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -259,7 +259,8 @@ function StepInPanel({ visit, customerId, permissions, shown, onLeave }: PartPro
   const inside = useMemo(() => ({ ...frame, bar, aside: bar }), [frame, bar]);
   const confirm = useConfirm();
   const step = visit.steps.find((item) => item.id === shown);
-  const leave = async () => { if (!hasDirtyUnsavedGuard() || await confirm(DISCARD_CHANGES)) setOpened(null); };
+  const [typed] = useState(() => new Set<object>());
+  const leave = async () => { if (!typed.size || await confirm(DISCARD_CHANGES)) setOpened(null); };
   return (
     <>
       {step && frame.bar ? createPortal(<Button type="button" className="min-h-11" onClick={() => setOpened(step.id)}>{`Open ${step.label.toLowerCase()}`}</Button>, frame.bar) : null}
@@ -267,9 +268,11 @@ function StepInPanel({ visit, customerId, permissions, shown, onLeave }: PartPro
         <Sheet open onOpenChange={(next) => { if (!next) void leave(); }}>
           <SheetContent side="right" className="w-full max-w-xl" header={<SheetHeader><SheetTitle>{visit.steps.find((item) => item.id === opened)?.label ?? "Step"}</SheetTitle></SheetHeader>}>
             <StepFrameContext.Provider value={inside}>
-              <Suspense fallback={<SkeletonRows label="Loading step" rows={2} />}>
-                <VISIT_PARTS.StepPanel visit={visit} customerId={customerId} permissions={permissions} stepId={opened} onClose={() => { setOpened((now) => now === opened ? null : now); onLeave(opened); }} />
-              </Suspense>
+              <UnsavedScope value={typed}>
+                <Suspense fallback={<SkeletonRows label="Loading step" rows={2} />}>
+                  <VISIT_PARTS.StepPanel visit={visit} customerId={customerId} permissions={permissions} stepId={opened} onClose={() => { setOpened((now) => now === opened ? null : now); onLeave(opened); }} />
+                </Suspense>
+              </UnsavedScope>
               <div ref={setBar} className="sticky bottom-0 flex min-w-0 flex-wrap items-center justify-end gap-3 bg-background py-3 empty:hidden [&>a]:min-h-11 [&>button]:min-h-11" />
             </StepFrameContext.Provider>
           </SheetContent>

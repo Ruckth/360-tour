@@ -52,6 +52,8 @@ test("\"Start anyway\" keeps a Yes, shows its warning and starts on a second tap
   // A Yes that needs words asks for them first.
   await page.getByRole("button", { name: "Start anyway" }).click();
   await expect(question(page, "care").getByRole("alert")).toBeVisible();
+  // The cursor is in the question that is short of an answer, for whoever types or listens.
+  await expect(question(page, "care").locator(":focus")).toHaveCount(1);
   expect(await stored(page)).toEqual([]);
   await question(page, "care").getByRole("textbox").fill("Pregnant, 5 months");
   await page.getByRole("button", { name: "Start anyway" }).click();

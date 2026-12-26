@@ -7,7 +7,7 @@ import { includedServiceVat } from '../../shared/serviceVat';
 import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
-import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, keepEntryCorrection, keepVisitPayment, keepVisitRefund, markOrderValueStale, openOrderCharging } from '../../pos/model';
+import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, keepEntryCorrection, keepVisitPayment, keepVisitRefund, markOrderValueStale, openOrderCharging, receiptPaidBy } from '../../pos/model';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { syncAffiliateCredit } from '../../marketing/model';
@@ -76,13 +76,14 @@ async function rows(ctx: ReadCtx, a: Appointment) {
   for (const link of await sourceLineLinks(ctx, { appointmentId: a._id }, 'active')) {
     if (link.amount !== 0 || a.coverage) charges.push({ orderId: link.orderId, charged: link.amount });
   }
-  const orders = [];
+  const orders = [], receipts: Doc<'orders'>[] = [];
   for (const charge of charges) {
     const order = await ctx.db.get(charge.orderId);
     if (!order || (order.status !== 'paid' && order.status !== 'void') || order.voidUnreceived) continue;
+    receipts.push(order);
     orders.push({ orderId: order._id, receiptNumber: order.receiptNumber, charged: charge.charged, refundable: Math.max(0, roundMoney(charge.charged - refunds.filter(r => r.orderId === order._id).reduce((sum, r) => sum + r.amount, 0))) });
   }
-  return { payments, refunds, orders };
+  return { payments, refunds, orders, receipts };
 }
 
 /**
@@ -96,7 +97,8 @@ export async function guestDepositDue(ctx: QueryCtx, a: Appointment, now: number
 }
 
 export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
-  const data = await rows(ctx, a);
+  const { receipts, orders, ...data } = await rows(ctx, a);
+  const paidBy = await Promise.all(receipts.map(order => receiptPaidBy(ctx, order)));
   const money = appointmentMoney(a);
   const now = Date.now();
   const depositPending = money.depositDue > 0 && a.paymentStatus === 'unpaid' && !a.pendingReturn;
@@ -106,6 +108,8 @@ export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
     : undefined;
   return {
     ...data,
+    /** `method`: how the receipt was paid, for its refund to start on. */
+    orders: orders.map((order, index) => ({ ...order, method: paidBy[index] })),
     money: { ...money, depositDue: payableDepositOffer?.dueNow ?? 0 },
     depositCheckoutActive,
     ...(payableDepositOffer ? { payableDepositOffer } : {}),
