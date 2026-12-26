@@ -130,9 +130,11 @@ async function writeSeededTranscript(
     channel: "web",
     visitorId: `e2e:${label}:${crypto.randomUUID()}`,
   });
-  await owner.mutation(api.messaging.adminChat.setAiPaused, {
+  // A plain pause ends with the first staff reply, so every later seeded question started a real AI turn.
+  // On a slow runner one was still going when the page opened, and it kept the message box disabled.
+  await owner.mutation(api.messaging.adminChat.setKeepWithStaff, {
     sessionId: credentials.sessionId,
-    paused: true,
+    keep: true,
   });
   for (const message of messages) {
     if (message.role === "user")
@@ -151,10 +153,17 @@ async function writeSeededTranscript(
       await owner.mutation(api.messaging.adminReply.complete, { requestId });
     }
   }
+  await owner.mutation(api.messaging.adminChat.setKeepWithStaff, {
+    sessionId: credentials.sessionId,
+    keep: false,
+  });
   await owner.mutation(api.messaging.adminChat.setAiPaused, {
     sessionId: credentials.sessionId,
     paused: false,
   });
+  const seeded = await guest.query(api.messaging.chat.getSession, credentials);
+  if (seeded?.pendingReplyMessageId || seeded?.aiPaused)
+    throw new Error("The seeded transcript must have no pending AI reply and leave the AI on");
   await page.addInitScript(({ sessionId, guestToken }) => {
     localStorage.setItem("sv_chat_session_id", sessionId);
     localStorage.setItem(`sv_chat_session_id:token:${sessionId}`, guestToken);
