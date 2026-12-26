@@ -23,6 +23,8 @@ export const notificationBookingFields = {
 
 export const APPS = ['whatsapp', 'email', 'line'] as const;
 export type App = (typeof APPS)[number];
+/** Which apps tell us later whether a message arrived. On the others, sent is all we ever know, until it comes back. */
+export const TELLS: Record<App, boolean> = { whatsapp: true, email: false, line: false };
 
 export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled'] as const;
 export const APPOINTMENT_MESSAGES = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;

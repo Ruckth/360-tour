@@ -1,7 +1,7 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { messageLanguage } from '../shared/guestProfileOptions';
-import { jobState, jobTry, messageId, notificationConfig } from '../shared/notifications/types';
+import { appId, jobState, jobTry, messageId, notificationConfig } from '../shared/notifications/types';
 
 // Owned by notifications; assembled only by convex/schema.ts.
 export const notificationsTables = {
@@ -59,4 +59,72 @@ export const notificationsTables = {
 		.index('by_state_and_nextAt', ['state', 'nextAt'])
 		.index('by_subjectType_and_subjectId', ['subjectType', 'subjectId'])
 		.index('by_person_and_due', ['person', 'due']),
+
+	/**
+	 * Who gets nothing more on an app: a number that wrote STOP (or told WhatsApp so), an email address that no
+	 * longer exists. A yes given after `at` ends a stop; another address has no row. `address`: digits for
+	 * WhatsApp, or `id:` and WhatsApp's own id for a guest whose number we don't see yet. Kept when a customer is
+	 * erased: someone else may use the same number.
+	 */
+	notificationStops: defineTable({
+		app: appId,
+		address: v.string(),
+		at: v.number(),
+		/** `complained`: they marked an email of ours as spam. */
+		why: v.union(v.literal('asked'), v.literal('returned'), v.literal('complained')),
+		/** When we last confirmed it to them. */
+		answeredAt: v.optional(v.number()),
+	}).index('by_app_and_address', ['app', 'address']),
+
+	/** Our WhatsApp account at Meta: when its texts were last read, and why that failed since. No row: the owner never asked for approval. */
+	whatsappSetup: defineTable({
+		account: v.string(),
+		/** The last time Meta gave us the whole list. */
+		readAt: v.optional(v.number()),
+		/** The last try to read or send texts that failed: a fixed code. Empty when it worked. */
+		code: v.optional(v.string()),
+		/** When the owner last sent the texts to Meta. */
+		askedAt: v.optional(v.number()),
+		updatedAt: v.number(),
+	}).index('by_account', ['account']),
+
+	/** Where each of our texts stands at Meta, one row per name and language it knows. */
+	whatsappTexts: defineTable({
+		account: v.string(),
+		name: v.string(),
+		language: v.union(v.literal('en'), v.literal('de'), v.literal('fr')),
+		state: v.union(v.literal('waiting'), v.literal('approved'), v.literal('refused'), v.literal('changed')),
+		/** Meta's reason for a refusal, as a fixed code. */
+		code: v.optional(v.string()),
+		/** Our own words this was compared with: once they change in the app, it no longer counts. */
+		wording: v.string(),
+		updatedAt: v.number(),
+	})
+		.index('by_account_and_name_and_language', ['account', 'name', 'language'])
+		.index('by_account_and_state', ['account', 'state']),
+
+	/**
+	 * One WhatsApp message on its way, to find its receipts by Meta's id. `queued` → `sending` → `accepted`,
+	 * or `ended` when it did not go. What it says is kept only until it is handed over; the row stays a year, for a STOP that comes without the number.
+	 */
+	whatsappSends: defineTable({
+		jobId: v.id('notificationJobs'),
+		tryIndex: v.number(),
+		/** Digits, as WhatsApp takes them. */
+		to: v.string(),
+		text: v.string(),
+		language: v.union(v.literal('en'), v.literal('de'), v.literal('fr')),
+		filled: v.optional(v.object({ values: v.record(v.string(), v.string()), suffix: v.optional(v.string()) })),
+		state: v.union(v.literal('queued'), v.literal('sending'), v.literal('accepted'), v.literal('ended')),
+		providerMessageId: v.optional(v.string()),
+		/** How WhatsApp names this guest, from a receipt: its own id, and the number as it writes it. A later STOP may come under either. */
+		userId: v.optional(v.string()),
+		waId: v.optional(v.string()),
+		createdAt: v.number(),
+	})
+		.index('by_jobId', ['jobId'])
+		.index('by_providerMessageId', ['providerMessageId'])
+		.index('by_userId', ['userId'])
+		.index('by_waId', ['waId'])
+		.index('by_to', ['to']),
 };

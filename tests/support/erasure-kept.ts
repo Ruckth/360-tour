@@ -5,6 +5,8 @@
  * say, a typed item name on them included; the bill's own line does not (orderLines `name` is in the rules).
  * careErasureJobs.identity and .chats hold the person's words and chat ids until its erasing ends, or for a day
  * after a look; careErasureFinds holds ids and a hash, blank once a line is done or its row changed or is gone.
+ * notificationStops.address is a number or email that gets nothing more from us, without a name: whoever else
+ * uses it must not be written to again because one person was erased.
  * creditKey is the bank's own reference that stops one credit from being used twice.
  * A field where somebody can type, or a fingerprint of what was typed, is not on this list: it is in the
  * rule's `text`. What is left cannot hold a guest's words: the server writes it (ids, codes, hashes,
@@ -30,6 +32,9 @@ export const KEPT: Record<string, string> = {
   guestEmailDeliveries: 'key sourceId sendKey providerId envelope.from envelope.replyTo audit[].by',
   notificationSettings: 'updatedBy paused.by config.quiet.from config.quiet.to config.messages.confirmed.times[].at config.messages.confirmed.people[] config.messages.pay.times[].at config.messages.pay.people[] config.messages.trip.times[].at config.messages.trip.people[] config.messages.before.times[].at config.messages.before.people[] config.messages.arrive.times[].at config.messages.arrive.people[] config.messages.leave.times[].at config.messages.leave.people[] config.messages.after.times[].at config.messages.after.people[] config.messages.changed.times[].at config.messages.changed.people[] config.messages.cancelled.times[].at config.messages.cancelled.people[] config.messages.booked.times[].at config.messages.booked.people[] config.messages.remind.times[].at config.messages.remind.people[] config.messages.thanks.times[].at config.messages.thanks.people[] config.messages.moved.times[].at config.messages.moved.people[] config.messages.dropped.times[].at config.messages.dropped.people[] config.messages.newb.times[].at config.messages.newb.people[] config.messages.help.times[].at config.messages.help.people[] config.messages.smoved.times[].at config.messages.smoved.people[] config.messages.tomorrow.times[].at config.messages.tomorrow.people[]',
   notificationJobs: 'key subjectId version reason tries[].code contacted.by',
+  notificationStops: 'address',
+  whatsappSetup: 'account code',
+  whatsappTexts: 'account name code wording',
   guestTransferChecks: 'attemptKey reference currency account.bankName account.accountName account.accountNumber account.promptPayId accountKey subjectHash closedBy creditKey credit.recordedBy',
   guestTransferCredits: 'accountKey creditKey recordedBy resolution.by',
   bookingConfirmationDeliveries: 'generation details.propertyName details.checkIn details.checkOut details.currency envelope.from providerId',

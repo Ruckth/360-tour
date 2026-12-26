@@ -1,8 +1,10 @@
 import type { QueryCtx } from '../../_generated/server';
+import { settingsRow } from './settingsRow';
+import { whatsappKeys, whatsappSetup } from './whatsapp/setup';
 
-/** Whether booking updates can be sent on WhatsApp. Never, until the WhatsApp adapter is built (notifications part 5). */
-export async function whatsappReady(ctx: QueryCtx): Promise<boolean> {
-	// Part 5 asks the adapter here.
-	void ctx;
-	return false;
+/** Whether booking updates go out on WhatsApp now: set up, sending started, and the owner turned WhatsApp on. */
+export async function whatsappReady(ctx: Pick<QueryCtx, 'db'>): Promise<boolean> {
+	if (!whatsappKeys().ok) return false;
+	const settings = await settingsRow(ctx);
+	return settings?.on === true && settings.config.allowed.whatsapp && (await whatsappSetup(ctx)).ok;
 }

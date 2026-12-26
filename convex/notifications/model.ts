@@ -10,23 +10,24 @@ import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileO
 import { chatLanguage } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import { appointmentRefusal, GATHER_MS, hasContact, isBooked, sameGuest } from '../shared/notifications/appointment';
-import type { TryState } from '../shared/notifications/rules';
-import { APPOINTMENT_MESSAGES, STAY_MESSAGES, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
+import { outcome, type TryState } from '../shared/notifications/rules';
+import { APPOINTMENT_MESSAGES, STAY_MESSAGES, TELLS, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
 import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
+import { settingsRow } from './private/settingsRow';
+import { emailStopped, recordStop, stoppedSince } from './private/stops';
+import { receiptNews, whatsappStop, whatsappStopSignal, type Receipt } from './private/whatsapp/inbound';
 import { whatsappReady } from './private/whatsappReady';
 
-export { whatsappReady };
+export { settingsRow, stoppedSince, whatsappReady, whatsappStop, whatsappStopSignal };
 
 type Job = Doc<'notificationJobs'>;
 type Read = Pick<QueryCtx, 'db'>;
 
 /** A try with no answer by then is not coming back: longer than the email outbox takes for its four attempts and its sweep. */
 export const TRY_LIMIT_MS = 2 * 60 * 60_000;
-
-export const settingsRow = (ctx: Read) => ctx.db.query('notificationSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
 
 /** Whether the owner has started sending. Off, every caller does what the app always did. */
 export const engineOn = async (ctx: Read) => !maintenancePaused() && (await settingsRow(ctx))?.on === true;
@@ -92,7 +93,10 @@ export async function stayConfirmation(ctx: Read, bookingId: Id<'bookings'>): Pr
 
 /** Deletes a deleted booking's messages; a step already on its way finds nothing. */
 export async function removeNotifications(ctx: MutationCtx, subjectType: SubjectType, subjectId: string) {
-	for (const job of await subjectJobs(ctx, subjectType, subjectId)) await ctx.db.delete(job._id);
+	for (const job of await subjectJobs(ctx, subjectType, subjectId)) {
+		for (const send of await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(10)) await ctx.db.delete(send._id);
+		await ctx.db.delete(job._id);
+	}
 }
 
 const isStayMessage = (message: Job['message']): message is StayMessage => (STAY_MESSAGES as readonly string[]).includes(message);
@@ -140,7 +144,7 @@ export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, r
 }
 
 /** Codes of a try that says nothing about the app: it went nowhere, so the same app may be tried again. */
-const AGAIN = new Set(['recipient_changed', 'paused', 'rewrite']);
+const AGAIN = new Set(['recipient_changed', 'paused', 'rewrite', 'off']);
 export const counts = (item: Job['tries'][number]) => item.state !== 'failed' || !AGAIN.has(item.code ?? '');
 
 const REACHED: Partial<Record<TryState, number>> = { unsure: 1, sent: 2, delivered: 3, read: 4 };
@@ -159,9 +163,11 @@ export async function finishTry(
 	const job = await ctx.db.get(jobId), current = job?.tries[index];
 	if (!job || !current || !isNews(current.state, result.state)) return;
 	const tries = job.tries.map((item, i) => i === index ? { app: item.app, at: item.at, ...result } : item);
-	// `unsure` and then failed: it did not arrive after all, so another app may still tell them. Not after staff
-	// sent an ended message once more (`sending` in an ended job): that was only that one.
-	if (job.state === 'trying' || (job.state === 'unsure' && result.state === 'failed' && current.state !== 'sending')) {
+	// It did not arrive after all: `unsure` and then failed, or an email that came back when no other app told them.
+	// Another app may still do so. Not after staff sent an ended message once more (`sending` in an ended job): that
+	// was only that one.
+	const untold = job.state === 'unsure' || (job.state === 'sent' && outcome(tries, (app) => TELLS[app]) !== 'sent');
+	if (job.state === 'trying' || (untold && result.state === 'failed' && current.state !== 'sending')) {
 		await ctx.db.patch(jobId, { tries, state: 'trying', nextAt: now });
 		await scheduleStep(ctx, jobId, now, now);
 		return;
@@ -170,6 +176,24 @@ export async function finishTry(
 	await ctx.db.patch(jobId, { tries, ...(arrived && job.state !== 'sent' && job.state !== 'held' ? { state: 'sent', reason: undefined, contactAt: undefined, nextAt: now } : {}) });
 }
 
+/** A receipt from Meta about a booking message on WhatsApp; false when it is about something else. News for a message another app has told since only changes the record. */
+export async function whatsappReceipt(ctx: MutationCtx, receipt: Receipt): Promise<boolean> {
+	const news = await receiptNews(ctx, receipt);
+	if (!news) return false;
+	await finishTry(ctx, news.jobId, news.index, news.result);
+	if (news.result.code === 'text_refused') await ctx.scheduler.runAfter(0, internal.notifications.whatsapp.readTexts, {});
+	return true;
+}
+
+/** An email came back, or its reader called it spam: this address gets no more messages from here. */
+export async function emailCameBack(ctx: MutationCtx, address: string, why: 'returned' | 'complained', now = Date.now()): Promise<void> {
+	await recordStop(ctx, 'email', normalizeEmail(address), now, why);
+}
+export { emailStopped };
+
+/** Whether this record already has a yes that still counts. After a stop, the guest can say yes again. */
+export const hasWhatsappYes = async (ctx: Read, record: { guestPhone: string; whatsappUpdates?: WhatsappUpdates }) =>
+	record.whatsappUpdates !== undefined && await stoppedSince(ctx, record.guestPhone, record.whatsappUpdates) === null;
 
 /** A yes recorded now, by `guest` or a staff email. */
 export const whatsappYes = (by: string): WhatsappUpdates => ({ at: Date.now(), wording: WHATSAPP_WORDING_VERSION, by });

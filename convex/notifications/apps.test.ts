@@ -7,7 +7,7 @@ import { finishTry } from './model';
 import { ADAPTERS } from './private/apps';
 import type { AppAdapter } from './private/apps/adapter';
 
-/** A second app beside email, as the parts that add WhatsApp and LINE will: this one only writes down what it is given. */
+/** A second app beside email that only writes down what it is given. The real WhatsApp: whatsapp.test.ts. */
 const starts: { job: Id<'notificationJobs'>; index: number; to: string; link: string | null }[] = [];
 const other: AppAdapter = {
 	id: 'whatsapp', tells: true,
@@ -16,8 +16,9 @@ const other: AppAdapter = {
 	start: async (_ctx, job, to, content) => { starts.push({ job: job._id, index: job.tries.length - 1, to, link: content.link }); },
 };
 
+const real = ADAPTERS.whatsapp;
 beforeEach(() => { openResort(); starts.length = 0; ADAPTERS.whatsapp = other; });
-afterEach(() => { closeResort(); delete ADAPTERS.whatsapp; });
+afterEach(() => { closeResort(); ADAPTERS.whatsapp = real; });
 
 const both = () => config({}, { allowed: { whatsapp: true, email: true, line: false } });
 /** The arrival message a week ahead has gone to the first app. */

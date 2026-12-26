@@ -439,6 +439,10 @@ const functionReferenceAllowlist: Record<string, string> = {
   "notifications/admin:decideHeld": "Staged: the notification settings screen (notifications part 4) sends or skips what waited during a pause.",
   "notifications/admin:problems": "Staged: the Bookings screens (notifications part 4) list messages that did not arrive.",
   "notifications/admin:contacted": "Staged: the Bookings screens (notifications part 4) mark a guest as contacted.",
+  "notifications/whatsapp:overview": "Staged: the notification settings screen (notifications part 5) shows what WhatsApp still needs and where each text stands.",
+  "notifications/whatsapp:askApproval": "Staged: the notification settings screen (notifications part 5) sends our texts to Meta for approval.",
+  "notifications/whatsapp:readAgain": "Staged: the notification settings screen (notifications part 5) looks at Meta now.",
+  "notifications/whatsapp:sendTest": "Staged: the notification settings screen (notifications part 5) sends the owner a test.",
   "notifications/admin:forSubject": "Staged: the Bookings screens (notifications part 4) show a booking's messages.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };

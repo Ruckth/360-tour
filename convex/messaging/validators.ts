@@ -12,7 +12,7 @@ const guestMessageFields = {
 
 /** `staff_native`: a staff reply written in a Meta app (Business Suite, Page Inbox, Instagram, WhatsApp Business), seen as an echo. */
 export const messagesFields = { ...guestMessageFields, source: v.optional(v.union(v.literal('admin'), v.literal('staff_native'))),
-  /** A guest sticker with no text (👍): kept in the transcript, never treated as a question. */
+  /** A guest sticker with no text (👍), or a STOP on WhatsApp: kept in the transcript, never treated as a question. */
   ack: v.optional(v.literal(true)) };
 
 /** Inbound media described for staff; the media itself is not downloaded here. */

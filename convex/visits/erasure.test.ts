@@ -93,7 +93,8 @@ async function seed(ctx: MutationCtx, person: Person, customerId: Id<'customers'
       recipient: person.email, 'envelope.to': person.email, 'envelope.subject': said(person), 'envelope.html': said(person), 'envelope.text': said(person), issue: person.words,
     });
   }
-  await add('notificationJobs', { subjectId: bookingId, person: person.phone, tripLink: `https://villa.example/trip/${person.words}` });
+  const jobId = await add('notificationJobs', { subjectId: bookingId, person: person.phone, tripLink: `https://villa.example/trip/${person.words}` });
+  await add('whatsappSends', { jobId, to: person.digits, waId: person.digits, filled: { values: { name: person.name }, suffix: person.words } });
   await add('paperEvents', { documentId, customerId, 'event.kind': 'sent', 'event.channel': 'email', 'event.to': person.email });
   await add('paperRequests', { 'result.documentId': documentId, request: said(person) });
   await add('customerCompanies', { customerId, ...marks(['name', 'address', 'email', 'taxId'], person) });

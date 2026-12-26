@@ -5,7 +5,7 @@ import { maintenancePaused } from '../../lib/maintenance';
 import { getEffectiveSettings } from '../../settings/model';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
 import { awayHours, contactAt, HOUR, isQuiet, nextMove, outcome, type Move } from '../../shared/notifications/rules';
-import { configFrom, MESSAGE_KINDS, timingRules, type App, type NotificationConfig, type StayEvent } from '../../shared/notifications/types';
+import { configFrom, MESSAGE_KINDS, TELLS, timingRules, type App, type NotificationConfig, type StayEvent } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { DAY_MS } from '../../shared/time';
 import { counts, jobRefusal, jobStay, scheduleStep, settingsRow, TRY_LIMIT_MS } from '../model';
@@ -22,7 +22,7 @@ import type { Person } from './people';
 type Job = Doc<'notificationJobs'>;
 type Tries = Job['tries'];
 
-const tells = (app: App) => ADAPTERS[app]?.tells ?? false;
+const tells = (app: App) => ADAPTERS[app]?.tells ?? TELLS[app];
 /** How long a message no app delivered stays on the list for staff when it has no end of its own. */
 const LISTED_MS = 7 * DAY_MS;
 /** Messages to the same person looked at for the hours between two. */
@@ -35,12 +35,24 @@ export async function readConfig(ctx: QueryCtx, row: Doc<'notificationSettings'>
 
 /** Ends a job. Its My trip link goes with it: the guest's older one stops only when this one reached them. */
 export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'> & Partial<Pick<Job, 'reason' | 'tries' | 'contactAt'>>, now: number) {
+	const link = job.tripGrantId && (end.state === 'sent' || end.state === 'unsure') ? await linkCame(ctx, job._id, end.tries ?? job.tries) : 'no';
 	if (job.tripGrantId) {
-		if (end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
-		else if (end.state !== 'unsure') await withdrawTripLink(ctx, job.tripGrantId);
+		if (link === 'yes' && end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
+		else if (link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
 	}
 	const listed = end.state === 'failed' ? Math.max(job.last ?? now + LISTED_MS, end.contactAt ?? now) : now;
-	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, ...end, nextAt: listed, tripLink: undefined, ...(end.state === 'sent' || end.state === 'unsure' ? {} : { tripGrantId: undefined }) });
+	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, ...end, nextAt: listed, tripLink: undefined, ...(link === 'no' ? { tripGrantId: undefined } : {}) });
+}
+
+/** Whether the guest has this message's My trip link: not every app's text gives it. */
+async function linkCame(ctx: QueryCtx, jobId: Job['_id'], tries: Tries): Promise<'yes' | 'maybe' | 'no'> {
+	let came: 'maybe' | 'no' = 'no';
+	for (const [index, item] of tries.entries()) {
+		if (item.state === 'failed' || item.state === 'skipped' || !(await ADAPTERS[item.app]?.gaveLink?.(ctx, jobId, index) ?? true)) continue;
+		if (outcome([item], tells) === 'sent') return 'yes';
+		came = 'maybe';
+	}
+	return came;
 }
 
 /**
@@ -142,7 +154,8 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 			await about.sending(ctx, job, now);
 		}
 		tries.push({ app: move.app, at: now, state: 'sending' });
-		await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
+		const unable = await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
+		if (unable) { tries.pop(); skip(move.app, unable.code); }
 	}
 
 	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tells);

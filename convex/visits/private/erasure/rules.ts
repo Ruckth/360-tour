@@ -72,6 +72,8 @@ export const ERASURE_RULES = {
   // Copies of emails: before the trip links, which some of them hang on.
   tripRecoveryDeliveries: { ...byBooking, erase: ['recipient', 'envelope.to', 'envelope.subject', 'envelope.html', 'envelope.text', 'issue'] },
   guestEmailDeliveries: { parents: [['sourceId', 'bookings'], ['sourceId', 'appointments']], erase: ['recipient', 'envelope.to', 'envelope.subject', 'envelope.html', 'envelope.text', 'issue'] },
+  // Before the messages they hang on.
+  whatsappSends: { parents: [['jobId', 'notificationJobs']], drop: true },
   // Who it was for can be a phone or an email; what went out and when stays.
   notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments']], erase: ['person', 'tripLink'] },
   tripLinkGrants: { ...byBooking, drop: true },

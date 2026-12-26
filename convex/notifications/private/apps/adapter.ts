@@ -15,6 +15,11 @@ export type AppAdapter = {
 	ready(ctx: QueryCtx): Promise<Answer<object>>;
 	/** Whether this person can be reached here with this message, in the job's language. */
 	reach(ctx: QueryCtx, job: Doc<'notificationJobs'>, person: Person): Promise<Answer<{ to: string }>>;
-	/** Starts one try, the last of `job.tries`. The call to the provider runs in an action and reports back with `finishTry`. */
-	start(ctx: MutationCtx, job: Doc<'notificationJobs'>, to: string, content: Content): Promise<void>;
+	/**
+	 * Starts one try, the last of `job.tries`. The call to the provider runs in an action and reports back with
+	 * `finishTry`. A code: this app can't say what the message says, so nothing was started and the next app does.
+	 */
+	start(ctx: MutationCtx, job: Doc<'notificationJobs'>, to: string, content: Content): Promise<void | { code: string }>;
+	/** Whether this try gave the guest the message's My trip link. Without it: it always does. */
+	gaveLink?(ctx: QueryCtx, jobId: Doc<'notificationJobs'>['_id'], tryIndex: number): Promise<boolean>;
 };
