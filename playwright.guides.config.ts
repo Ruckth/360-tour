@@ -13,7 +13,9 @@ export default defineConfig({
   workers: process.env.CI ? 4 : 2,
   // A guide that needs a second try is a guide that sometimes fails for people.
   retries: 0,
-  timeout: 30_000,
+  // Only a hang should fail here. A step at a reader's pace takes 3 to 4 s, and longer when a crowded runner draws slowly.
+  timeout: process.env.CI ? 60_000 : 30_000,
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   use: { baseURL: `http://127.0.0.1:${port}`, trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
