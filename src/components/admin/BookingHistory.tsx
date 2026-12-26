@@ -1,6 +1,6 @@
 import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/guestProfileOptions";
 import { useForReach } from "@/components/admin/customers/use-for-today";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -80,7 +80,7 @@ function show(field: string, value: unknown, currency: string, villaName: (id: s
   if (field === "cancellationException" && typeof value === "object" && "reason" in value) {
     return (value as { reason: string }).reason;
   }
-  if (field === "whatsappUpdates") return "Yes";
+  if (field === "whatsappUpdates") return `Yes, ${staffDate((value as { at: number }).at)}`;
   if (field === "priceOverride" && typeof value === "object" && "total" in value) {
     return formatMoney(Number((value as { total: number }).total), currency);
   }

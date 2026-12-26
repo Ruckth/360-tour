@@ -13,7 +13,7 @@ import { createBookingRecord, guestStayRefusal, loadProperty, quoteBookableStay,
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
-import { guestDetailFields } from '../notifications/model';
+import { guestDetailFields, hasWhatsappYes } from '../notifications/model';
 import { invalidatedServiceListPatch } from '../shared/serviceChatContact';
 import { assertSameProposal } from '../shared/chatWriteGuard';
 import { demoCode, signProposal, verifyProposal } from '../shared/codes';
@@ -398,7 +398,7 @@ async function recordProposalPageDetails(ctx: MutationCtx, bookingId: Id<'bookin
 		// The chat's language stays; the browser knows the zone best.
 		...(booking.guestLocale || !sent.guestLocale ? {} : { guestLocale: sent.guestLocale }),
 		...(sent.guestTimeZone && sent.guestTimeZone !== booking.guestTimeZone ? { guestTimeZone: sent.guestTimeZone } : {}),
-		...(booking.whatsappUpdates || !sent.whatsappUpdates ? {} : { whatsappUpdates: sent.whatsappUpdates })
+		...(!sent.whatsappUpdates || await hasWhatsappYes(ctx, booking) ? {} : { whatsappUpdates: sent.whatsappUpdates })
 	};
 	if (Object.keys(patch).length) await writeBooking(ctx, booking, patch, { actor: 'guest:web', kind: 'edited' });
 }
