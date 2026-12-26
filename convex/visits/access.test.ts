@@ -13,7 +13,10 @@ import { resortDateTime } from '../shared/time';
 import { insertFixture } from '../testing/completeFixture.test-support';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 import { seedTestBranch } from '../testing/staff.test-support';
-import { hasVisitToday, recordCareRead, requireCareRead, requireCustomerSubject, findLinkTarget, requireVisitSubject } from './model';
+import { requireCustomerSubject } from './model';
+import { hasVisitToday, findLinkTarget } from './private/customerSubject';
+import { recordCareRead, requireCareRead } from './private/careReads';
+import { requireVisitSubject } from './private/visits';
 
 // Test-only registrations, as in auth/accessBuilders.test.ts.
 const probes = {

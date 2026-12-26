@@ -6,7 +6,7 @@ import type { Id } from '../_generated/dataModel';
 import { addDays } from '../shared/dates';
 import { HEALTH_CONSENT_VERSION } from '../shared/healthConsent';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
-import { startCheck, visitGate } from './model';
+import { startCheck, visitGate } from './private/gate';
 
 // Vite names this folder's own files './x.ts'; convex-test looks every one up from one root.
 const modules = Object.fromEntries(Object.entries(import.meta.glob('../**/*.ts')).map(([path, load]) => [path.replace(/^\.\//, '../visits/'), load]));

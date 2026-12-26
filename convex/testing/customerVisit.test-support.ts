@@ -4,7 +4,7 @@ import type { MutationCtx } from '../_generated/server';
 import schema from '../schema';
 import type { CustomerPermission } from '../shared/customerPermissions';
 import { resortDateTime } from '../shared/time';
-import { readVisit, readVisitSource } from '../visits/model';
+import { readVisit, readVisitSource } from '../visits/private/visits';
 import { bookingOf } from '../visits/private/visits';
 import { insertFixture } from './completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './staff.test-support';

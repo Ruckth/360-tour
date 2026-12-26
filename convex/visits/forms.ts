@@ -3,7 +3,7 @@ import { customerMutation, customerQuery } from '../auth/model';
 import { refuse } from '../shared/refuse';
 import { formConfig, formFields, formQuestion, type FormQuestion } from '../shared/visitActivities';
 import { builtInForm, checkForm, newSettingsKey, formRow } from './private/editSettings';
-import { freezeFormVersion, readForms } from './model';
+import { freezeFormVersion, readForms } from './private/settings';
 
 /** Settings › Forms. readForms (visits/model) gives the list the rest of the page works from. */
 

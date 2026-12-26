@@ -5,7 +5,7 @@ import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { HEALTH_CONSENT_VERSION } from '../shared/healthConsent';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
-import { visitGate } from './model';
+import { visitGate } from './private/gate';
 
 /** Where health records (visits/health, visits/warnings) and filled-in forms (visits/answers) meet. */
 

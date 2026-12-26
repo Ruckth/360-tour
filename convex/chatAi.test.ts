@@ -6,7 +6,8 @@ import { convexTest } from "convex-test";
 import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.test-support";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
-import { getResortRealityDisclosure, resortTodayLine } from "./concierge/model";
+import { getResortRealityDisclosure } from "./shared/conciergeCopy";
+import { resortTodayLine } from "./concierge/prompt";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
