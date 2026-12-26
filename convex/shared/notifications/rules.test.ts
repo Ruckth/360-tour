@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contactAt, groupByDay, nextMove, outcome, schedule, staffTime, type Happening, type MessageRule, type Plan, type RouteOptions, type TimingRules, type Try } from './rules';
+import { contactAt, goTime, groupByDay, isDay, isQuiet, nextMove, outcome, schedule, staffTime, type Happening, type MessageRule, type Plan, type RouteOptions, type TimingRules, type Try } from './rules';
 import { zoneOffset } from './zones';
 
 /** The timing and app-order rules, with every case of the plan's working sample. Times are on the resort's clock. */
@@ -60,6 +60,58 @@ describe('when a message goes', () => {
 			const x = one([{ ...m, times: [{ n: 3, unit: 'day', at: h }] }], villa, rules(), tz);
 			for (const t of [x.due!, x.due! + tz * HOUR]) expect(hour(t) >= 8 && hour(t) < 21, `${m.id} ${h} tz ${tz}: ${new Date(t).toISOString()}`).toBe(true);
 		}
+	});
+
+	const MIN = 60_000, leave: MessageRule = { ...before, id: 'leave', anchor: 'end', late: 'skip' };
+	const widths = [['21:00', '08:00'], ['22:00', '06:30'], ['20:00', '10:00'], ['18:00', '12:00'], ['20:35', '08:10'], ['13:00', '12:00'], ['09:00', '17:30']].map(([from, to]) => ({ on: true, from, to }));
+	/** Every message in every zone, for every set hour, booked early or late, with quiet hours of any width. */
+	function* sweep() {
+		for (const quiet of widths) for (const tz of [-17, -15, -12, -10, -7, -6, -3, -1, 0, 1, 2, 4, 6]) for (const clock of ['guest', 'resort'] as const) {
+			for (const h of ['00:00', '07:50', '09:00', '12:00', '17:20', '20:50', '23:30']) for (const booked of [villa.booked, at(2027, 1, 5, 22, 10), at(2027, 1, 7, 9, 40)]) {
+				for (const m of [before, after, leave, { ...before, times: [{ n: 30, unit: 'hour' as const }] }, { ...before, times: [{ n: 1, unit: 'day' as const }] }]) {
+					const r = rules({ quiet, clock }), ev = { ...villa, booked }, [time] = m.times!, message = { ...m, times: [time.unit === 'day' ? { ...time, at: h } : time] };
+					yield { r, ev, tz, x: one([message], ev, r, tz), name: `${m.id} ${time.n} ${time.unit} ${h}, quiet ${quiet.from} to ${quiet.to}, tz ${tz}, ${clock} clock, booked ${new Date(booked).toISOString()}` };
+				}
+			}
+		}
+	}
+	it('never plans the resort’s night, however wide the quiet hours, and goes when it was planned', () => {
+		let planned = 0;
+		for (const { r, ev, tz, x, name } of sweep()) if (x.due !== null) {
+			planned++;
+			for (const late of [0, 7, 14]) {
+				const now = x.due + late * MIN;
+				expect(isQuiet(now, r.quiet), name).toBe(false);
+				expect(goTime(now, { due: x.due, free: 0, last: x.last }, ev, r, tz), name).toBe(now);
+			}
+		}
+		expect(planned).toBeGreaterThan(10_000);
+	});
+	it('held up, it goes at the next time the plan would choose', () => {
+		for (const { r, ev, tz, x, name } of sweep()) if (x.due !== null) for (const wait of [2, 9, 15]) {
+			const free = x.due + wait * HOUR, good = goTime(x.due, { due: x.due, free, last: x.last }, ev, r, tz);
+			if (good === null) continue;
+			expect(good >= free && good <= x.last && !isQuiet(good, r.quiet), name).toBe(true);
+			// Asked again then, it goes; or, with no shared daytime until they are here, once more later: when they are.
+			const then = goTime(good, { due: x.due, free, last: x.last }, ev, r, tz)!;
+			expect(then === good || isDay(then, ev, r, tz), name).toBe(true);
+			expect(goTime(then, { due: x.due, free, last: x.last }, ev, r, tz), name).toBe(then);
+			// Daytime for them too, when any time in the next day is.
+			const shared = Array.from({ length: 48 }, (_, k) => Math.ceil(free / HOUR) * HOUR + k * HOUR / 2).some((t) => t <= x.last && isDay(t, ev, r, tz) && isDay(t + HOUR / 2, ev, r, tz));
+			if (shared) expect(isDay(good, ev, r, tz), name).toBe(true);
+		}
+	});
+	it('keeps to the resort’s day when no hour is day in both places', () => {
+		const wide = rules({ quiet: { on: true, from: '20:00', to: '10:00' } });
+		// 09:00 in New York is 21:00 here; at 18:00 here it is 06:00 there, and there is no better time.
+		expect(one([before], villa, wide, -12)).toMatchObject({ due: at(2027, 1, 5, 18), note: 'before_night' });
+		expect(one([after], villa, wide, -12)).toMatchObject({ due: at(2027, 1, 13, 10), note: 'after_night' });
+		// 02:00 there is 14:00 here: our day, so it stays.
+		expect(one([{ ...after, times: [{ n: 1, unit: 'day', at: '02:00' }] }], villa, wide, -12)).toMatchObject({ due: at(2027, 1, 12, 14) });
+	});
+	it('does not plan the last minutes of a day: the engine would only see it in the night', () => {
+		expect(one([{ ...before, times: [{ n: 3, unit: 'day', at: '20:50' }] }], villa, rules())).toMatchObject({ due: at(2027, 1, 5, 19), note: 'before_night' });
+		expect(one([{ ...before, times: [{ n: 3, unit: 'day', at: '20:40' }] }], villa, rules()).due).toBe(at(2027, 1, 5, 20, 40));
 	});
 
 	it('follows a zone through its summer-time change', () => {

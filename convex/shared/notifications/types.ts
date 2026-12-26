@@ -1,6 +1,7 @@
 import { v, type Infer } from 'convex/values';
+import { messageLanguage } from '../guestProfileOptions';
 import { BOOKING_RULE_DEFAULTS } from '../siteSettings';
-import type { MessageRule, MessageTime, Plan, TimingRules } from './rules';
+import type { MessageRule, Plan, TimingRules } from './rules';
 
 // ---------------------------------------------------------------------------------------------
 // What a booking or appointment keeps about the guest, so later messages reach them.
@@ -12,10 +13,15 @@ export const WHATSAPP_WORDING_VERSION = 'whatsapp-updates-v1';
 export const whatsappUpdates = v.object({ at: v.number(), wording: v.string(), by: v.string() });
 export type WhatsappUpdates = Infer<typeof whatsappUpdates>;
 
-/** Optional fields on `bookings` and `appointments`. `guestTimeZone` is an IANA name that `zones.ts` knows. */
+/**
+ * Optional fields on `bookings` and `appointments`. `guestTimeZone` is an IANA name that `zones.ts` knows.
+ * `noticedLocale` is a language we noticed (chat, proposal page) and nobody chose: only the new messages
+ * read it (`messageLocale`), never today's emails or pay pages, which read `guestLocale`.
+ */
 export const notificationBookingFields = {
 	guestTimeZone: v.optional(v.string()),
 	whatsappUpdates: v.optional(whatsappUpdates),
+	noticedLocale: v.optional(messageLanguage),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -44,41 +50,56 @@ export const messageId = v.union(
 
 const use = v.union(v.literal('every'), v.literal('turn'), v.literal('never'));
 const plan = v.object({ order: v.array(appId), use: v.object({ whatsapp: use, email: use, line: use }) });
-const messageTime = v.object({ n: v.number(), unit: v.union(v.literal('day'), v.literal('hour')), at: v.optional(v.string()) });
-const messageSetting = v.object({
+const timeFields = { n: v.number(), unit: v.union(v.literal('day'), v.literal('hour')), at: v.optional(v.string()) };
+/**
+ * `id` is this time's own for good, also when it is edited or moves in the list: what already went out at it is
+ * known by it. The server gives it (`withTimeIds`) and never uses it for another time.
+ */
+const savedTime = v.object({ id: v.string(), ...timeFields });
+/** From a screen: a new time has no id yet. */
+const sentTime = v.object({ id: v.optional(v.string()), ...timeFields });
+
+const settingOf = <Time extends typeof savedTime | typeof sentTime>(time: Time) => v.object({
 	on: v.boolean(),
 	/** Days or hours before or after; only for messages that have a time. */
-	times: v.optional(v.array(messageTime)),
+	times: v.optional(v.array(time)),
 	/** This message's own apps, instead of the usual ones. */
 	plan: v.optional(plan),
 	/** Staff messages: who gets it. */
 	people: v.optional(v.array(v.string())),
 });
 
-/** What the owner can set. */
-export const notificationConfig = v.object({
-	/** Whose clock a set time is on while the guest isn't at the resort. */
-	clock: v.union(v.literal('guest'), v.literal('resort')),
-	language: v.union(v.literal('guest'), v.literal('en')),
-	/** Hours between two messages to one person. */
-	gapHours: v.number(),
-	/** Minutes an app gets to show a message arrived before the next one repeats it; 0: it never does. */
-	waitMinutes: v.number(),
-	quiet: v.object({ on: v.boolean(), from: v.string(), to: v.string() }),
-	/** Start with the app the guest booked from. */
-	ownFirst: v.boolean(),
-	allowed: v.object({ whatsapp: v.boolean(), email: v.boolean(), line: v.boolean() }),
-	usual: v.object({ guest: plan, staff: plan }),
-	messages: v.object({
-		confirmed: v.optional(messageSetting), pay: v.optional(messageSetting), trip: v.optional(messageSetting), before: v.optional(messageSetting), arrive: v.optional(messageSetting),
-		leave: v.optional(messageSetting), after: v.optional(messageSetting), changed: v.optional(messageSetting), cancelled: v.optional(messageSetting),
-		booked: v.optional(messageSetting), remind: v.optional(messageSetting), thanks: v.optional(messageSetting), moved: v.optional(messageSetting), dropped: v.optional(messageSetting),
-		newb: v.optional(messageSetting), help: v.optional(messageSetting), smoved: v.optional(messageSetting), tomorrow: v.optional(messageSetting),
-	}),
-});
+function configOf<Time extends typeof savedTime | typeof sentTime>(time: Time) {
+	const setting = v.optional(settingOf(time));
+	return v.object({
+		/** Whose clock a set time is on while the guest isn't at the resort. */
+		clock: v.union(v.literal('guest'), v.literal('resort')),
+		language: v.union(v.literal('guest'), v.literal('en')),
+		/** Hours between two messages to one person. */
+		gapHours: v.number(),
+		/** Minutes an app gets to show a message arrived before the next one repeats it; 0: it never does. */
+		waitMinutes: v.number(),
+		quiet: v.object({ on: v.boolean(), from: v.string(), to: v.string() }),
+		/** Start with the app the guest booked from. */
+		ownFirst: v.boolean(),
+		allowed: v.object({ whatsapp: v.boolean(), email: v.boolean(), line: v.boolean() }),
+		usual: v.object({ guest: plan, staff: plan }),
+		messages: v.object({
+			confirmed: setting, pay: setting, trip: setting, before: setting, arrive: setting, leave: setting, after: setting, changed: setting, cancelled: setting,
+			booked: setting, remind: setting, thanks: setting, moved: setting, dropped: setting, newb: setting, help: setting, smoved: setting, tomorrow: setting,
+		}),
+	});
+}
+
+/** What the owner can set, as stored. */
+export const notificationConfig = configOf(savedTime);
+/** The same, as a screen sends it. */
+export const sentNotificationConfig = configOf(sentTime);
 /** As stored: a message added in a later version is missing until the owner saves again. */
 type SavedConfig = Infer<typeof notificationConfig>;
-export type MessageSetting = Infer<typeof messageSetting>;
+type SentConfig = Infer<typeof sentNotificationConfig>;
+export type MessageSetting = NonNullable<SavedConfig['messages'][MessageId]>;
+export type SentMessageSetting = NonNullable<SentConfig['messages'][MessageId]>;
 export type NotificationConfig = SavedConfig & { messages: Record<MessageId, MessageSetting> };
 
 /** What a message is, which the owner can't change. `call`: staff contact the guest when no app works. */
@@ -104,7 +125,7 @@ export const MESSAGE_KINDS: Record<MessageId, MessageKind> = {
 	tomorrow: { kind: 'now', night: 'move', audience: 'staff', call: false },
 };
 
-const days = (n: number, at: string): MessageTime => ({ n, unit: 'day', at });
+const days = (n: number, at: string) => ({ id: 'first', n, unit: 'day' as const, at });
 /** Email goes every time, for what a guest must have in writing or may read on a plane; the other apps as usual. */
 const withEmail = (): Plan<App> => ({ order: ['email', 'whatsapp', 'line'], use: { email: 'every', whatsapp: 'turn', line: 'turn' } });
 
@@ -128,7 +149,7 @@ function defaultConfig(today: { preArrivalDaysBefore: number; reviewDaysAfter: n
 			changed: { on: true },
 			cancelled: { on: true, plan: withEmail() },
 			booked: { on: true },
-			remind: { on: true, times: [days(1, '10:00'), { n: 2, unit: 'hour' }] },
+			remind: { on: true, times: [days(1, '10:00'), { id: 'second', n: 2, unit: 'hour' }] },
 			thanks: { on: false, times: [days(1, '10:00')] },
 			moved: { on: true },
 			dropped: { on: true },
@@ -143,13 +164,35 @@ export function configFrom(saved: SavedConfig | undefined, today: { preArrivalDa
 	return saved ? { ...saved, messages: { ...defaults.messages, ...saved.messages } } : defaults;
 }
 
+/** Each time's id: its own when these settings already have it on this message; from a screen that sends none, the id of the same time, else of one that is gone from the list. */
+function idsOf(times: NonNullable<SentMessageSetting['times']>, saved: MessageSetting['times'] = [], fresh: () => string) {
+	const left = [...saved], ids: (string | undefined)[] = times.map(() => undefined);
+	const give = (match: (old: (typeof left)[number], time: (typeof times)[number]) => boolean) => times.forEach((time, i) => {
+		const found = ids[i] === undefined ? left.findIndex((old) => match(old, time)) : -1;
+		if (found >= 0) ids[i] = left.splice(found, 1)[0].id;
+	});
+	give((old, { id }) => old.id === id);
+	give((old, { id, n, unit, at }) => id === undefined && old.n === n && old.unit === unit && old.at === at);
+	give((_old, { id }) => id === undefined);
+	return times.map((time, i) => ({ ...time, id: ids[i] ?? fresh() }));
+}
+
+/** Settings someone saves, with the ids of their times: a new one from `fresh`. A message left out stays as it is. */
+export function withTimeIds(sent: SentConfig, saved: NotificationConfig, fresh: () => string): NotificationConfig {
+	const messages = Object.fromEntries(MESSAGES.map((id) => {
+		const { times, ...setting } = sent.messages[id] ?? saved.messages[id];
+		return [id, times ? { ...setting, times: idsOf(times, saved.messages[id].times, fresh) } : setting];
+	})) as NotificationConfig['messages'];
+	return { ...sent, messages };
+}
+
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const whole = (n: number, from: number, to: number) => Number.isInteger(n) && n >= from && n <= to;
 /** The furthest ahead or behind a time may be set: how far the engine looks for bookings. */
 export const MAX_DAYS = 30;
 
 /** What is wrong with settings someone wants to save, in words for them; null when nothing is. */
-export function configProblem(config: SavedConfig): string | null {
+export function configProblem(config: SentConfig): string | null {
 	if (!whole(config.gapHours, 0, 12)) return 'Choose 0 to 12 hours between two messages.';
 	if (!whole(config.waitMinutes, 0, 24 * 60)) return 'Choose a wait of up to 24 hours before the next app.';
 	if (!CLOCK.test(config.quiet.from) || !CLOCK.test(config.quiet.to) || config.quiet.from === config.quiet.to) return 'Set when the quiet hours start and end.';
@@ -162,6 +205,8 @@ export function configProblem(config: SavedConfig): string | null {
 			if (unit === 'day' ? !whole(n, kind === 'after' ? 1 : 0, MAX_DAYS) : !whole(n, 1, 72)) return `Choose ${kind === 'after' ? 1 : 0} to ${MAX_DAYS} days, or 1 to 72 hours.`;
 			if (unit === 'day' ? at === undefined || !CLOCK.test(at) : at !== undefined) return 'Set a time of day for each day.';
 		}
+		const times = (message.times ?? []).map(({ n, unit, at }) => `${n} ${unit} ${at}`);
+		if (new Set(times).size < times.length) return 'Two times of a message are the same. Change or remove one.';
 		if ((message.people?.length ?? 0) > 100) return 'Choose at most 100 people.';
 	}
 	for (const { order } of [config.usual.guest, config.usual.staff, ...MESSAGES.flatMap((id) => config.messages[id]?.plan ?? [])]) {

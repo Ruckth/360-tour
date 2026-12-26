@@ -420,6 +420,7 @@ import type * as notifications_private_copy_types from "../notifications/private
 import type * as notifications_private_copy_zhCN from "../notifications/private/copy/zhCN.js";
 import type * as notifications_private_engine from "../notifications/private/engine.js";
 import type * as notifications_private_people from "../notifications/private/people.js";
+import type * as notifications_private_safely from "../notifications/private/safely.js";
 import type * as notifications_private_sample from "../notifications/private/sample.js";
 import type * as notifications_private_subjects from "../notifications/private/subjects.js";
 import type * as notifications_private_tick from "../notifications/private/tick.js";
@@ -1355,6 +1356,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/copy/zhCN": typeof notifications_private_copy_zhCN;
   "notifications/private/engine": typeof notifications_private_engine;
   "notifications/private/people": typeof notifications_private_people;
+  "notifications/private/safely": typeof notifications_private_safely;
   "notifications/private/sample": typeof notifications_private_sample;
   "notifications/private/subjects": typeof notifications_private_subjects;
   "notifications/private/tick": typeof notifications_private_tick;

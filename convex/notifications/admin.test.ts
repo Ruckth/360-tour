@@ -32,7 +32,7 @@ describe('upcoming', () => {
 			] },
 		]);
 		const leaving = await admin.query(desk.upcoming, { about: 'departure', paginationOpts: firstPage, seenOn });
-		expect(leaving.page.map(({ guestName, messages }) => [guestName, messages.map(({ message, at: time }) => [message, time])])).toEqual([['Late Guest', [['leave', at(2, '18:00')], ['after', at(5, '10:00')]]]]);
+		expect(leaving.page.map(({ guestName, messages }) => [guestName, messages!.map(({ message, at: time }) => [message, time])])).toEqual([['Late Guest', [['leave', at(2, '18:00')], ['after', at(5, '10:00')]]]]);
 	});
 
 	it('comes in pages, and shows nothing to someone without the bookings desk', async () => {
@@ -51,7 +51,7 @@ describe('upcoming', () => {
 		await until(at(1, '12:00'));
 		await start();
 		const { page } = await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn: day(1) });
-		expect(page[0].messages.map(({ message, note }) => [message, note])).toEqual([['arrive', null]]);
+		expect(page[0].messages!.map(({ message, note }) => [message, note])).toEqual([['arrive', null]]);
 	});
 });
 
@@ -65,7 +65,7 @@ describe('one booking', () => {
 		const view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(7) }))!;
 		expect(view).toMatchObject({ on: true, paused: false, messagesOff: false, emails: [{ kind: 'stay_confirmed', state: 'sent', at: at(0, '12:00') }] });
 		expect(view.messages.map(({ message, state, tries }) => [message, state, tries.map((item) => [item.app, item.state])])).toEqual([['trip', 'sent', [['email', 'sent']]], ['before', 'sent', [['email', 'sent']]]]);
-		expect(view.coming.map(({ message, at: time }) => [message, time])).toEqual([['arrive', at(10, '09:00')], ['leave', at(12, '18:00')], ['after', at(15, '10:00')]]);
+		expect(view.coming!.map(({ message, at: time }) => [message, time])).toEqual([['arrive', at(10, '09:00')], ['leave', at(12, '18:00')], ['after', at(15, '10:00')]]);
 		expect(JSON.stringify(view)).not.toMatch(/example\.com|\+66|trip\//);
 	});
 
@@ -140,6 +140,20 @@ describe('guests no app reached', () => {
 		await cancel(stay);
 		await expect(admin.mutation(outbox.resend, { id: row.id })).rejects.toThrow('no longer needs this email');
 	});
+});
+
+it('says when more messages are held than it lists, and shows those once the first are decided on', async () => {
+	const { t, admin, book, jobs } = await resort({});
+	const stay = await book({ status: 'confirmed' });
+	await t.run(async (ctx) => {
+		for (let i = 0; i < 105; i++) await ctx.db.insert('notificationJobs', {
+			key: `trip:stay:${stay}:${i}:x`, message: 'trip', audience: 'guest', subjectType: 'stay', subjectId: stay, version: day(10), person: 'x', locale: 'en', due: at(0, '12:00'), state: 'held', reason: 'paused', tries: [], nextAt: at(9, '12:00') + i, createdAt: at(0, '12:00'),
+		});
+	});
+	const list = async () => { const { held, more } = await admin.query(desk.problems, { seenOn }); return [held.length, more]; };
+	expect(await list()).toEqual([100, { failed: false, stuck: false, held: true }]);
+	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(0, 50).map((job) => job._id), send: false });
+	expect(await list()).toEqual([55, { failed: false, stuck: false, held: false }]);
 });
 
 describe('a test message', () => {

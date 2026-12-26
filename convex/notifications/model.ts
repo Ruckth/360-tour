@@ -7,7 +7,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { maintenancePaused } from '../lib/maintenance';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
-import { chatLanguage } from '../shared/notifications/details';
+import { chatLanguage, messageLocale } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import { appointmentRefusal, GATHER_MS, hasContact, isBooked, sameGuest } from '../shared/notifications/appointment';
 import type { TryState } from '../shared/notifications/rules';
@@ -25,6 +25,8 @@ type Read = Pick<QueryCtx, 'db'>;
 
 /** A try with no answer by then is not coming back: longer than the email outbox takes for its four attempts and its sweep. */
 export const TRY_LIMIT_MS = 2 * 60 * 60_000;
+/** Started again this often without one step that finished, a job is stuck: staff see it while the engine keeps trying. Ten minutes apart, so within the hour. */
+export const STUCK = 3;
 
 export const settingsRow = (ctx: Read) => ctx.db.query('notificationSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
 
@@ -39,13 +41,14 @@ export function personOf(guest: Guest, otherwise: string): string {
 	return phone ? `phone:${phone}` : email ? `email:${email}` : otherwise;
 }
 
-/** The language this record has for its guest, if it has one. */
-const ownLanguage = (record: { guestLocale?: MessageLanguage }) => record.guestLocale;
-/** The guest's own language, English when we do not know it. The one place new messages read it from. */
-export const guestLanguage = (record: { guestLocale?: MessageLanguage }): MessageLanguage => ownLanguage(record) ?? 'en';
-export const languageOf = (language: 'guest' | 'en', record: { guestLocale?: MessageLanguage }): MessageLanguage => language === 'guest' ? guestLanguage(record) : 'en';
+/** The language this record has for its guest, chosen or else noticed; undefined when nothing says. */
+const ownLanguage = (record: { guestLocale?: MessageLanguage; noticedLocale?: MessageLanguage }) => record.guestLocale ?? record.noticedLocale;
+/** The guest's own language: chosen, else noticed, else English. The one place new messages read it from; today's emails read only what was chosen. */
+export const guestLanguage = messageLocale;
+export const languageOf = (language: 'guest' | 'en', record: Parameters<typeof messageLocale>[0]): MessageLanguage => language === 'guest' ? guestLanguage(record) : 'en';
 
-export const jobKey = (message: string, subjectType: SubjectType, subjectId: string, index: number, version: string) => `${message}:${subjectType}:${subjectId}:${index}:${version}`;
+/** `time`: the id of the message's time, never its place in the list, which the owner can change; 0 for a message that goes when something happens. */
+export const jobKey = (message: string, subjectType: SubjectType, subjectId: string, time: string | 0, version: string) => `${message}:${subjectType}:${subjectId}:${time}:${version}`;
 
 export const jobByKey = (ctx: Read, key: string) => ctx.db.query('notificationJobs').withIndex('by_key', (q) => q.eq('key', key)).first();
 
@@ -115,11 +118,12 @@ export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<stri
 	const stay = await jobStay(ctx, job);
 	if (!stay || !isStayMessage(job.message)) return 'gone';
 	if (await isErased(ctx, stay)) return 'erased';
-	if (job.last !== undefined && now > job.last) return 'too_late';
 	const refusal = stayRefusal(job.message, job.version, stay);
-	if (refusal || job.message !== 'changed') return refusal;
+	if (refusal) return refusal;
 	// Two changes in a row: the later message has the details of both.
-	return (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime) ? 'replaced' : null;
+	if (job.message === 'changed' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime)) return 'replaced';
+	// Last: being late is a reason to call them only when they should have heard of it.
+	return job.last !== undefined && now > job.last ? 'too_late' : null;
 }
 
 /**
@@ -139,9 +143,14 @@ export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, r
 	return row?.on && row.paused ? 'paused' : null;
 }
 
-/** Codes of a try that says nothing about the app: it went nowhere, so the same app may be tried again. */
-const AGAIN = new Set(['recipient_changed', 'paused', 'rewrite']);
-export const counts = (item: Job['tries'][number]) => item.state !== 'failed' || !AGAIN.has(item.code ?? '');
+/** Codes of a try that says nothing about the app: it went nowhere, so the same app may be tried again. `reopened`: left out before the message was opened again. */
+const AGAIN = new Set(['recipient_changed', 'paused', 'reopened', 'rewrite']);
+export const counts = (item: Job['tries'][number]) => (item.state !== 'failed' && item.state !== 'skipped') || !AGAIN.has(item.code ?? '');
+
+/** Why a message was skipped that can change back: how the stay was then, or the message being off. */
+const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'messages_off', 'off']);
+/** Whether a skipped message goes after all when it is due again: nobody decided against it, and no app ever tried it. */
+export const opensAgain = (job: Job) => job.state === 'skipped' && PASSING.has(job.reason ?? '') && !job.tries.some((item) => counts(item) && item.state !== 'skipped');
 
 const REACHED: Partial<Record<TryState, number>> = { unsure: 1, sent: 2, delivered: 3, read: 4 };
 
@@ -170,18 +179,18 @@ export async function finishTry(
 	await ctx.db.patch(jobId, { tries, ...(arrived && job.state !== 'sent' && job.state !== 'held' ? { state: 'sent', reason: undefined, contactAt: undefined, nextAt: now } : {}) });
 }
 
-
 /** A yes recorded now, by `guest` or a staff email. */
 export const whatsappYes = (by: string): WhatsappUpdates => ({ at: Date.now(), wording: WHATSAPP_WORDING_VERSION, by });
 
 /**
- * The fields a new or confirmed booking takes from what the guest's client sent. Only what is usable comes
- * back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ * The fields a new or confirmed booking takes from what the guest's client or chat told. Only what is usable
+ * comes back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ * `guestLocale`, the chosen language, is each caller's own business.
  */
-export async function guestDetailFields(ctx: QueryCtx, input: { locale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
-	const guestLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.locale);
+export async function guestDetailFields(ctx: QueryCtx, input: { noticedLocale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
+	const noticedLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.noticedLocale);
 	return {
-		...(guestLocale ? { guestLocale } : {}),
+		...(noticedLocale ? { noticedLocale } : {}),
 		...(input.timeZone && isKnownZone(input.timeZone) ? { guestTimeZone: input.timeZone } : {}),
 		...(input.whatsappUpdates && await whatsappReady(ctx) ? { whatsappUpdates: whatsappYes('guest') } : {}),
 	};
@@ -242,6 +251,26 @@ export async function appointmentBlocker(ctx: Read, message: AppointmentMessage,
 	return appointmentRefusal(message, at, appointment, now);
 }
 
+/** Messages that tell a guest an appointment is on. */
+const CONFIRMING = new Set<Job['message']>(['booked', 'moved', 'remind']);
+/** Messages to one person looked at for those that listed an appointment. */
+const CARRIERS = 50;
+
+/**
+ * What a guest may have heard of this appointment before its cancellation. `pending`: a message that lists it is
+ * still on its way. `never`: its confirmation was on its way and can't tell of it any more, so there is nothing to
+ * take back. `other`: they heard of it, or know of it without us (booked before sending was on, no app to reach).
+ */
+export async function confirmation(ctx: Read, person: string, appointmentId: Id<'appointments'>, now: number): Promise<'pending' | 'never' | 'other'> {
+	const own = await subjectJobs(ctx, 'appointment', appointmentId);
+	const recent = await ctx.db.query('notificationJobs').withIndex('by_person_and_due', (q) => q.eq('person', person)).order('desc').take(CARRIERS);
+	const carriers = [...own, ...recent].filter((job) => CONFIRMING.has(job.message) && (job.covers ? job.covers.some((item) => item.id === appointmentId) : job.subjectId === appointmentId));
+	if (carriers.some((job) => job.tries.some((item) => item.state === 'sending' ? now - item.at >= TRY_LIMIT_MS : item.state !== 'failed' && item.state !== 'skipped'))) return 'other';
+	if (carriers.some((job) => job.state === 'due' || job.state === 'trying')) return 'pending';
+	const booked = [...own].reverse().find((job) => job.message === 'booked');
+	return booked && booked.reason !== 'off' && booked.reason !== 'stopped' && !carriers.some((job) => job.state === 'failed') ? 'never' : 'other';
+}
+
 type Covered = NonNullable<Job['covers']>[number] & { appointment: Appointment };
 /** The appointments a job's message is about, or would be, that it may still tell of. */
 export async function coveredNow(ctx: Read, job: Job, now: number): Promise<Covered[]> {
@@ -251,7 +280,8 @@ export async function coveredNow(ctx: Read, job: Job, now: number): Promise<Cove
 	const own = listed.length ? [] : [await jobAppointment(ctx, job)].filter((row) => row !== null).map((row) => ({ id: row._id, at: Number(job.version) }));
 	const rows = await Promise.all([...listed, ...own].map(async ({ id, at }) => {
 		const appointment = await ctx.db.get(id);
-		return appointment && !await appointmentBlocker(ctx, message, at, appointment, now) ? { id, at, appointment } : null;
+		if (!appointment || await appointmentBlocker(ctx, message, at, appointment, now)) return null;
+		return message === 'dropped' && await confirmation(ctx, job.person, id, now) === 'never' ? null : { id, at, appointment };
 	}));
 	return rows.filter((row) => row !== null);
 }
@@ -259,12 +289,15 @@ export async function coveredNow(ctx: Read, job: Job, now: number): Promise<Cove
 async function appointmentJobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {
 	const { message } = job;
 	if (!isAppointmentMessage(message)) return 'gone';
-	if (job.last !== undefined && now > job.last) return 'too_late';
 	// Two moves in a row: the later message has the new time.
 	if (message === 'moved' && (await subjectJobs(ctx, 'appointment', job.subjectId)).some((other) => other.message === 'moved' && other._creationTime > job._creationTime)) return 'replaced';
-	if ((await coveredNow(ctx, job, now)).length) return null;
-	const appointment = await jobAppointment(ctx, job);
-	return appointment ? await appointmentBlocker(ctx, message, job.covers?.[0]?.at ?? Number(job.version), appointment, now) ?? 'moved' : 'gone';
+	if (!(await coveredNow(ctx, job, now)).length) {
+		const appointment = await jobAppointment(ctx, job);
+		if (!appointment) return 'gone';
+		return await appointmentBlocker(ctx, message, job.covers?.[0]?.at ?? Number(job.version), appointment, now) ?? (message === 'dropped' ? 'never_told' : 'moved');
+	}
+	// Last, as for stays: being late is a reason to call them only when they should have heard of it.
+	return job.last !== undefined && now > job.last ? 'too_late' : null;
 }
 
 /** Not sent, and not being sent: it can still be rewritten or dropped without the guest hearing of it. */
@@ -302,7 +335,8 @@ export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'app
 	let version = event === 'moved' ? revision : start, key = jobKey(event, 'appointment', appointmentId, 0, version);
 	// Booked again at a time we already spoke of, after they heard it was off (or never heard of it at all).
 	const before = event === 'booked' ? await jobByKey(ctx, key) : null;
-	if (before && (before.reason === 'never_told' || before.reason === 'cancelled' || jobs.some((job) => job.message === 'dropped' && job.version === start))) {
+	const takenBack = jobs.some((job) => job.message === 'dropped' && job.version === start && (job.state === 'failed' || job.reason === 'together' || job.tries.some((item) => item.state !== 'skipped')));
+	if (before && (takenBack || before.reason === 'never_told' || before.reason === 'cancelled' || before.covers && !before.covers.some((item) => item.id === appointmentId))) {
 		version = `again-${revision}`;
 		key = jobKey(event, 'appointment', appointmentId, 0, version);
 	}

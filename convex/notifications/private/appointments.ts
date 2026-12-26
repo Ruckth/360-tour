@@ -10,8 +10,9 @@ import { schedule, type Happening, type Row } from '../../shared/notifications/r
 import { messageRules, timingRules, type NotificationConfig } from '../../shared/notifications/types';
 import { phoneZone } from '../../shared/notifications/zones';
 import { DAY_MS, resortDateTime, resortMidnight, resortTodayIso } from '../../shared/time';
-import { appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, coveredNow, isAppointmentMessage, isUntouched, jobByKey, jobKey, personOf, scheduleStep, subjectJobs } from '../model';
+import { appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, confirmation, coveredNow, isAppointmentMessage, isUntouched, jobByKey, jobKey, opensAgain, personOf, scheduleStep, subjectJobs } from '../model';
 import type { Person } from './people';
+import { safely } from './safely';
 import { stayTimes } from './subjects';
 
 /**
@@ -33,6 +34,8 @@ const OVERDUE_MS = DAY_MS;
 const THANKS_MS = 7 * DAY_MS;
 const PAGE = 100;
 const APART_MS = 250;
+/** How often a cancellation looks whether the confirmation before it is settled. */
+const RECHECK_MS = 2 * 60_000;
 
 /** This guest's appointments on the resort day of `appointment`, earliest first. */
 async function daysAppointments(ctx: QueryCtx, appointment: Appointment): Promise<Appointment[]> {
@@ -62,9 +65,8 @@ export async function appointmentHappening(ctx: QueryCtx, appointment: Appointme
 }
 
 const isTimed = (message: Job['message']): message is Timed => message === 'remind' || message === 'thanks';
-type Time = Row<Timed>['i'];
-/** Which of the message's times a job is for, as its key has it. */
-const timeOf = (job: Pick<Job, 'key'>): Time => Number(job.key.split(':')[3]);
+/** The id of the message's time a job is for, as its key has it. */
+const timeOf = (job: Pick<Job, 'key'>) => job.key.split(':')[3];
 
 /** The jobs of the same message that others of this day have waiting, unsent. */
 async function waitingSiblings(ctx: QueryCtx, job: Job, appointment: Appointment) {
@@ -85,7 +87,13 @@ export async function gatherUntil(ctx: QueryCtx, job: Job, appointment: Appointm
 	const newest = Math.max(job.createdAt, ...siblings.map((item) => item.job.createdAt));
 	const starts = [appointment, ...siblings.map((item) => item.appointment)].map((row) => row.start).filter((start) => start > now);
 	const until = Math.min(newest + GATHER_MS, job.createdAt + GATHER_MAX_MS, ...starts.map((start) => start - 60_000));
-	return until > now ? until : null;
+	if (until > now) return until;
+	if (job.message !== 'dropped') return null;
+	// A confirmation still on its way could arrive after the cancellation: wait until it has gone or can't.
+	for (const row of [appointment, ...siblings.map((item) => item.appointment)]) {
+		if (row.start - 60_000 > now && await confirmation(ctx, job.person, row._id, now) === 'pending') return Math.min(now + RECHECK_MS, row.start - 60_000);
+	}
+	return null;
 }
 
 /**
@@ -106,6 +114,8 @@ export async function gather(ctx: MutationCtx, job: Job, appointment: Appointmen
 		} else {
 			for (const { appointment: row, job: theirs } of await waitingSiblings(ctx, job, appointment)) {
 				if (await appointmentBlocker(ctx, message, Number(theirs.version), row, now)) continue;
+				// Never told of it: its own job says so when its turn comes.
+				if (message === 'dropped' && await confirmation(ctx, job.person, row._id, now) === 'never') continue;
 				covers.push({ id: row._id, at: Number(theirs.version) });
 				await ctx.db.patch(theirs._id, { state: 'skipped', reason: 'together', nextAt: now });
 			}
@@ -123,7 +133,7 @@ async function takeAlong(ctx: MutationCtx, job: Job, row: Appointment, now: numb
 	const message = job.message, key = jobKey(message, 'appointment', row._id, timeOf(job), String(row.start));
 	const own = await jobByKey(ctx, key);
 	if (own) {
-		if (isUntouched(own)) await ctx.db.patch(own._id, { state: 'skipped', reason: 'together', nextAt: now });
+		if (isUntouched(own) || opensAgain(own)) await ctx.db.patch(own._id, { state: 'skipped', reason: 'together', nextAt: now });
 		return;
 	}
 	await ctx.db.insert('notificationJobs', {
@@ -168,50 +178,60 @@ export async function dayRows(ctx: QueryCtx, message: Timed, { lead, list }: Day
 	return schedule(messageRules(given.config, [message]), happening, timingRules(given.config), zone);
 }
 
-/** Whether the day already had this message at this time, under this appointment or another of the list. */
-export async function dayTold(ctx: QueryCtx, message: Timed, time: Time, { list }: Day): Promise<boolean> {
-	for (const row of list) {
-		const own = await jobByKey(ctx, jobKey(message, 'appointment', row._id, time, String(row.start)));
-		if (own && (own.state !== 'skipped' || own.reason === 'together')) return true;
-	}
-	return false;
+/** The jobs of this message that the day's appointments have for that day. */
+export async function dayJobs(ctx: QueryCtx, message: Timed, { lead, list }: Day): Promise<Job[]> {
+	const date = resortDayOf(lead.start);
+	const found = await Promise.all(list.map((row) => subjectJobs(ctx, 'appointment', row._id)));
+	return found.flat().filter((job) => job.message === message && resortDayOf(Number(job.version)) === date);
 }
 
-type Planned = Pick<Job, 'key' | 'message' | 'subjectId' | 'version' | 'person' | 'locale' | 'due' | 'last'>;
+/**
+ * Whether this time of the day's message had its turn: one of the day has a job for it, or one came due as late or
+ * later, before the times changed. One that can be opened again has not.
+ */
+export const dayHadTurn = (made: readonly Job[], time: string, due: number | null) =>
+	made.some((job) => !opensAgain(job) && (timeOf(job) === time || due !== null && job.due >= due));
+
+type Planned = Pick<Job, 'key' | 'message' | 'subjectId' | 'version' | 'person' | 'locale' | 'due' | 'last' | 'tries'> & { again?: Job['_id'] };
 
 /** The job one of a day's times needs now; null when it has had it. Only reads. */
 async function planJob(ctx: QueryCtx, message: Timed, day: Day, row: Row<Timed>, config: NotificationConfig, now: number): Promise<Planned | null> {
-	const { lead } = day, version = String(lead.start), key = jobKey(message, 'appointment', lead._id, row.i, version);
+	const { lead } = day, version = String(lead.start), key = jobKey(message, 'appointment', lead._id, row.time, version);
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
 	if (now > last) return null;
-	if (await jobByKey(ctx, key) || await dayTold(ctx, message, row.i, day)) return null;
-	const stay = await appointmentStay(ctx, lead);
+	const made = await dayJobs(ctx, message, day);
+	if (dayHadTurn(made, row.time, due)) return null;
+	const skipped = made.find((job) => job.key === key), stay = await appointmentStay(ctx, lead);
 	return {
-		key, message, subjectId: lead._id, version, due, last,
+		key, message, subjectId: lead._id, version, due, last, again: skipped?._id,
 		person: personOf({ ...lead, customerId: appointmentCustomer(lead, stay) }, `appointment:${lead._id}`),
 		locale: config.language === 'guest' ? await appointmentLanguage(ctx, lead, stay) : 'en',
+		// Each try keeps its place: the email outbox knows it by that.
+		tries: skipped?.tries.map((item) => item.state === 'skipped' ? { ...item, code: 'reopened' } : item) ?? [],
 	};
 }
 
-async function makeJob(ctx: MutationCtx, planned: Planned, now: number, made: number) {
-	const jobId = await ctx.db.insert('notificationJobs', { ...planned, audience: 'guest', subjectType: 'appointment', state: 'due', tries: [], nextAt: now, createdAt: now });
+async function makeJob(ctx: MutationCtx, { again, ...planned }: Planned, now: number, made: number) {
+	const fields = { ...planned, state: 'due' as const, nextAt: now, createdAt: now };
+	if (again) await ctx.db.patch(again, { ...fields, reason: undefined, covers: undefined, contactAt: undefined, restarts: undefined });
+	const jobId = again ?? await ctx.db.insert('notificationJobs', { ...fields, audience: 'guest', subjectType: 'appointment' });
 	await scheduleStep(ctx, jobId, now + made * APART_MS, now);
 }
 
-/** The starts a timed message in these settings can be due for today; null when none can. */
-export function appointmentDates(config: NotificationConfig, today: string, ahead = 0): { from: number; to: number } | null {
+/** The resort days whose appointments a timed message in these settings can be due for today; null when none can. */
+export function appointmentDates(config: NotificationConfig, today: string, ahead = 0): { from: string; to: string } | null {
 	const days = (message: Timed) => {
 		const { on, times = [] } = config.messages[message];
 		return on ? Math.max(...times.map(({ n, unit }) => unit === 'day' ? n : Math.ceil(n / 24))) : null;
 	};
 	const remind = days('remind'), thanks = days('thanks');
 	if (remind === null && thanks === null) return null;
-	// A day more on each side, for home clocks and nights.
-	return { from: resortMidnight(addDaysIso(today, thanks === null ? 0 : -thanks - 2)), to: resortMidnight(addDaysIso(today, (remind ?? 0) + ahead + 2)) };
+	// Some days more, for home clocks and nights.
+	return { from: addDaysIso(today, thanks === null ? 0 : -thanks - 2), to: addDaysIso(today, (remind ?? 0) + ahead + 2) };
 }
 
-export const appointmentsBetween = (ctx: QueryCtx, { from, to }: { from: number; to: number }) =>
-	ctx.db.query('appointments').withIndex('by_start', (q) => q.gte('start', from).lt('start', to));
+export const appointmentsBetween = (ctx: QueryCtx, { from, to }: { from: string; to: string }) =>
+	ctx.db.query('appointments').withIndex('by_start', (q) => q.gte('start', resortMidnight(from)).lt('start', resortMidnight(to) + DAY_MS));
 
 const isNow = (at: number | null, now: number) => at !== null && fromResortClock(at) <= now && fromResortClock(at) > now - OVERDUE_MS;
 
@@ -231,22 +251,13 @@ async function planAppointment(ctx: QueryCtx, appointment: Appointment, given: G
 }
 
 /** One page of the tick: the reminders and thank-yous that are due. The cursor for the next page, or null. */
-export async function appointmentPage(ctx: MutationCtx, given: Given, cursor: string | null, now: number): Promise<string | null> {
-	const dates = appointmentDates(given.config, resortTodayIso(now));
-	if (maintenancePaused() || !dates) return null;
+export async function appointmentPage(ctx: MutationCtx, given: Given, dates: { from: string; to: string }, cursor: string | null, now: number): Promise<string | null> {
 	const page = await appointmentsBetween(ctx, dates).paginate({ numItems: PAGE, cursor });
 	let made = 0;
 	for (const appointment of page.page) {
-		let planned: Planned[];
 		// All is read before anything is written, so one that fails leaves nothing half done and stops no other.
-		try {
-			planned = await planAppointment(ctx, appointment, given, now);
-		} catch {
-			console.error('notification tick skipped appointment', appointment._id);
-			continue;
-		}
-		for (const job of planned) await makeJob(ctx, job, now, made++);
+		const planned = await safely('notification_appointment_failed', appointment._id, () => planAppointment(ctx, appointment, given, now));
+		for (const job of planned ?? []) await makeJob(ctx, job, now, made++);
 	}
 	return page.isDone ? null : page.continueCursor;
 }
-

@@ -223,7 +223,7 @@ export const bookingsTables = {
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
 		policySnapshot: v.optional(policySnapshotValidator),
-		/** The language the guest is written to: their site or chat language, or the one staff chose. Absent on older stays (English). */
+		/** W1a: the language the guest booked in online, or the one staff chose; absent reads as English. */
 		guestLocale: v.optional(messageLanguage),
 		...notificationBookingFields,
 		/**

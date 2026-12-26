@@ -1,3 +1,4 @@
+import type { WithoutSystemFields } from 'convex/server';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { maintenancePaused } from '../../lib/maintenance';
@@ -9,9 +10,10 @@ import type { Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
 import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
-import { guestLanguage, isErased, jobByKey, jobKey, languageOf, personOf, scheduleStep, settingsRow } from '../model';
-import { endJob, readConfig, stopJob } from './engine';
-import { appointmentPage } from './appointments';
+import { guestLanguage, isErased, jobKey, languageOf, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
+import { endJob, readConfig, stopJob, withAnswers } from './engine';
+import { appointmentDates, appointmentPage } from './appointments';
+import { safely } from './safely';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
 
 /**
@@ -20,10 +22,12 @@ import { flightQuestion, stayRows, stayTimes } from './subjects';
  * job when it is due; the job's key keeps a second tick, or two at once, from making it again.
  */
 type Stay = Doc<'bookings'>;
+type Job = Doc<'notificationJobs'>;
 const PHASES = { arrival: ['pay', 'trip', 'before', 'arrive'], departure: ['leave', 'after'] } as const satisfies Record<string, readonly StayMessage[]>;
 export type Phase = keyof typeof PHASES;
 /** The tick's own pages: stays by the date they arrive or leave, then appointments. */
-export type TickPage = { phase: Phase | 'appointment'; cursor: string | null };
+/** `dates`: those the first page of a phase looked at. A cursor counts for them only, also when the owner saves other times or the day ends before the next page. */
+export type TickPage = { phase: Phase | 'appointment'; cursor: string | null; dates?: { from: string; to: string } };
 type TimedMessage = (typeof PHASES)[Phase][number];
 
 const PAGE = 100;
@@ -35,7 +39,7 @@ const CHANGES = 500;
 /** `after` has no end of its own: later than this, a thank-you is odd. */
 const THANKS_MS = 7 * DAY_MS;
 
-/** The check-in or check-out dates a message in these settings can be due for today; null when none can. A day more on each side, for home clocks and nights. */
+/** The check-in or check-out dates a message in these settings can be due for today; null when none can. Some days more, for home clocks and nights. */
 export function phaseDates(phase: Phase, config: NotificationConfig, today: string, ahead = 0): { from: string; to: string } | null {
 	const days = (message: TimedMessage) => {
 		const { on, times = [] } = config.messages[message];
@@ -43,11 +47,11 @@ export function phaseDates(phase: Phase, config: NotificationConfig, today: stri
 	};
 	if (phase === 'arrival') {
 		const lead = Math.max(...PHASES.arrival.map((message) => days(message) ?? -1));
-		return lead < 0 ? null : { from: today, to: addDaysIso(today, lead + ahead + 1) };
+		return lead < 0 ? null : { from: today, to: addDaysIso(today, lead + ahead + 2) };
 	}
 	const leave = days('leave'), after = days('after');
 	if (leave === null && after === null) return null;
-	return { from: after === null ? today : addDaysIso(today, -after - 2), to: leave === null ? addDaysIso(today, ahead) : addDaysIso(today, leave + ahead + 1) };
+	return { from: after === null ? today : addDaysIso(today, -after - 2), to: leave === null ? addDaysIso(today, ahead) : addDaysIso(today, leave + ahead + 2) };
 }
 
 /** The confirmed stays with these dates, by the date the phase is about. */
@@ -87,13 +91,27 @@ export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: 
 	return phase === 'arrival' && guestLanguage(stay) === 'th' ? stayRows<TimedMessage>(PHASES[phase], stay, { ...input, flight: await flightQuestion(ctx, stay) }) : rows;
 }
 
+const keyOf = (stay: Stay, row: Row<TimedMessage>) => jobKey(row.m.id, 'stay', stay._id, row.time, stayDateOf(row.m.id, stay));
+
+/** This message's jobs for the date the stay has now. */
+export async function madeFor(ctx: QueryCtx, stay: Stay, message: StayMessage): Promise<Job[]> {
+	const version = stayDateOf(message, stay);
+	return (await subjectJobs(ctx, 'stay', stay._id)).filter((job) => job.message === message && job.version === version);
+}
+
+/**
+ * Whether this time of a message had its turn: it has a job, or one for the same date came due as late or later,
+ * before the owner changed the times. One that can be opened again has not.
+ */
+export const hadTurn = (made: readonly Job[], stay: Stay, row: Row<TimedMessage>) =>
+	made.some((job) => !opensAgain(job) && (job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(row.due))));
+
 /** Whether the app's own daily email already said this for the date the stay has now. */
-export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessage): Promise<boolean> {
+export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessage, made: readonly Job[]): Promise<boolean> {
 	const at = message === 'before' ? stay.preArrivalEmailQueuedAt : message === 'after' ? stay.reviewEmailQueuedAt : undefined;
 	if (at === undefined) return false;
-	const version = stayDateOf(message, stay);
-	// The mark is this engine's own when it has a job for this date: then each of its times goes.
-	for (const index of [0, 1, 2]) if (await jobByKey(ctx, jobKey(message, 'stay', stay._id, index, version))) return false;
+	// The mark is this engine's own when it tried to send one for this date: then each of its times goes.
+	if (made.some((job) => job.tries.some((item) => item.state !== 'skipped'))) return false;
 	const since = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', stay._id).gt('recordedAt', at)).take(100);
 	return !since.some((row) => changed(row, message === 'before' ? 'checkIn' : 'checkOut'));
 }
@@ -101,40 +119,54 @@ export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessag
 /** Many messages are due at nine: the email provider takes ten a second from all of the app, so they start one by one. */
 const APART_MS = 250;
 
-/** True when this made a job: the `made`th of its page. */
-async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number, made: number): Promise<boolean> {
-	const message = row.m.id, version = stayDateOf(message, stay), key = jobKey(message, 'stay', stay._id, row.i, version);
+/** The job for a message of this stay that is due now, with the skipped one it opens again if any; null when it must not go, or had its turn. */
+async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number): Promise<{ job: WithoutSystemFields<Job>; again?: Job['_id'] } | null> {
+	const message = row.m.id, version = stayDateOf(message, stay);
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
-	if (now > last || stayRefusal(message, version, stay) || await jobByKey(ctx, key) || await saidByToday(ctx, stay, message)) return false;
-	const jobId = await ctx.db.insert('notificationJobs', {
-		key, message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
-		locale: languageOf(config.language, stay), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
-	});
-	await scheduleStep(ctx, jobId, now + made * APART_MS, now);
-	return true;
+	if (now > last || stayRefusal(message, version, stay)) return null;
+	const mine = await madeFor(ctx, stay, message);
+	if (hadTurn(mine, stay, row) || await saidByToday(ctx, stay, message, mine)) return null;
+	const key = keyOf(stay, row), skipped = mine.find((job) => job.key === key);
+	return {
+		again: skipped?._id,
+		job: {
+			key, message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
+			locale: languageOf(config.language, stay), due, last, state: 'due', reason: undefined, nextAt: now, createdAt: now,
+			// Each try keeps its place: the email outbox knows it by that.
+			tries: skipped?.tries.map((item) => item.state === 'skipped' ? { ...item, code: 'reopened' } : item) ?? [],
+		},
+	};
 }
 
 /** One page of one phase; what to look at next, or null when this tick is done. */
-export async function tickPage(ctx: MutationCtx, { phase, cursor }: TickPage, now = Date.now()): Promise<TickPage | null> {
+export async function tickPage(ctx: MutationCtx, page: TickPage, now = Date.now()): Promise<TickPage | null> {
+	const { phase, cursor } = page;
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return null;
-	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site);
-	if (phase === 'appointment') {
-		const more = await appointmentPage(ctx, { config, policy: guestPolicyFrom(site), since: row.since }, cursor, now);
-		return more === null ? null : { phase, cursor: more };
-	}
-	const next: TickPage = { phase: phase === 'arrival' ? 'departure' : 'appointment', cursor: null };
-	const dates = phaseDates(phase, config, resortTodayIso(now));
+	const next: TickPage | null = phase === 'appointment' ? null : { phase: phase === 'arrival' ? 'departure' : 'appointment', cursor: null };
+	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), today = resortTodayIso(now);
+	const dates = page.dates ?? (phase === 'appointment' ? appointmentDates(config, today) : phaseDates(phase, config, today));
 	if (!dates) return next;
-	const page = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
-	if (page.page.length) {
+	if (phase === 'appointment') {
+		const more = await appointmentPage(ctx, { config, policy: guestPolicyFrom(site), since: row.since }, dates, cursor, now);
+		return more === null ? null : { phase, cursor: more, dates };
+	}
+	const stays = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
+	if (stays.page.length) {
 		const given = { config, policy: guestPolicyFrom(site), since: row.since, booked: await recentlyBooked(ctx, phase, now) };
 		let made = 0;
-		for (const stay of page.page) {
-			for (const due of await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))) if (due.m.on && isNow(due.due, now) && await makeJob(ctx, stay, due, config, now, made)) made++;
+		for (const stay of stays.page) {
+			const jobs = await safely('notification_stay_failed', stay._id, async () => {
+				const rows = (await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))).filter((row) => row.m.on && isNow(row.due, now));
+				return await Promise.all(rows.map((row) => newJob(ctx, stay, row, config, now)));
+			});
+			for (const found of jobs ?? []) if (found) {
+				if (found.again) await ctx.db.patch(found.again, found.job);
+				await scheduleStep(ctx, found.again ?? await ctx.db.insert('notificationJobs', found.job), now + made++ * APART_MS, now);
+			}
 		}
 	}
-	return page.isDone ? next : { phase, cursor: page.continueCursor };
+	return stays.isDone ? next : { phase, cursor: stays.continueCursor, dates };
 }
 
 const BATCH = 50;
@@ -148,7 +180,7 @@ export async function recoverJobs(ctx: MutationCtx, now = Date.now()): Promise<b
 		const rows = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state).lte('nextAt', state === 'held' ? now : now - LATE_MS)).take(BATCH);
 		for (const job of rows) {
 			if (state === 'held') { await endJob(ctx, job, { state: 'skipped', reason: 'too_late' }, now); continue; }
-			await ctx.db.patch(job._id, { nextAt: now });
+			await ctx.db.patch(job._id, { nextAt: now, restarts: (job.restarts ?? 0) + 1 });
 			await scheduleStep(ctx, job._id, now, now);
 		}
 		full ||= rows.length === BATCH;
@@ -159,6 +191,6 @@ export async function recoverJobs(ctx: MutationCtx, now = Date.now()): Promise<b
 /** Everything still open when the owner stopped, a page at a time. */
 export async function stopJobs(ctx: MutationCtx, { state, before, cursor }: { state: 'due' | 'trying' | 'held'; before: number; cursor: string | null }, now = Date.now()) {
 	const page = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state)).paginate({ numItems: BATCH, cursor });
-	for (const job of page.page) if (job.createdAt <= before) await stopJob(ctx, job, 'stopped', now);
+	for (const job of page.page) if (job.createdAt <= before) await stopJob(ctx, withAnswers(job, now), 'stopped', now);
 	return page.isDone ? null : page.continueCursor;
 }

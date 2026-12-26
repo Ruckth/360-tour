@@ -46,7 +46,7 @@ export function appointmentRefusal(message: AppointmentMessage, at: number, appo
 		} else if (appointment.status !== 'booked') return appointment.status === 'completed' ? 'over' : 'already_here';
 	}
 	if (appointment.start !== at) return 'moved';
-	return message !== 'thanks' && now >= appointment.start ? 'too_late' : null;
+	return message !== 'thanks' && now > appointment.start ? 'too_late' : null;
 }
 
 type Guest = Pick<Appointment, 'attendeeId' | 'guestPhone' | 'guestEmail'>;

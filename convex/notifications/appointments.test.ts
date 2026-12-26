@@ -364,7 +364,7 @@ describe('what staff see', () => {
 		const first = await desk(3, '10:00'), second = await desk(3, '13:00');
 		await gathered();
 		const { page } = await admin.query(api.notifications.admin.upcoming, { about: 'appointment', paginationOpts: { numItems: 20, cursor: null }, seenOn });
-		expect(page.map((row) => ['appointmentId' in row ? row.appointmentId : null, row.messages.map(({ message, at: time, note }) => [message, time, note])])).toEqual([
+		expect(page.map((row) => ['appointmentId' in row ? row.appointmentId : null, row.messages!.map(({ message, at: time, note }) => [message, time, note])])).toEqual([
 			[first, [['remind', at(2, '10:00'), null], ['remind', at(3, '08:00'), null]]],
 			[second, [['remind', null, 'together'], ['remind', null, 'together']]],
 		]);

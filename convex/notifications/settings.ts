@@ -2,9 +2,9 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { appendRecordHistory } from '../audit/model';
 import { adminQuery, staffMutation, type MutationCtx } from '../auth/model';
-import { APPS, configProblem, notificationConfig } from '../shared/notifications/types';
+import { APPS, configProblem, sentNotificationConfig, withTimeIds } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
-import { settingsRow } from './model';
+import { settingsRow, TRY_LIMIT_MS } from './model';
 import { ADAPTERS } from './private/apps';
 import { readConfig } from './private/engine';
 
@@ -47,12 +47,13 @@ const revision = { expectedRevision: v.number() };
 /** Saves how messages go. It counts from the next tick on; it never starts sending. */
 export const save = staffMutation({
 	capability: 'manageTeam',
-	args: { ...revision, config: notificationConfig },
+	args: { ...revision, config: sentNotificationConfig },
 	returns: v.null(),
 	handler: async (ctx, { expectedRevision, config }) => {
 		const problem = configProblem(config);
 		if (problem) refuse('invalid_input', problem);
-		return await write(ctx, expectedRevision, 'saved', () => ({ config }));
+		const saved = await readConfig(ctx, await settingsRow(ctx));
+		return await write(ctx, expectedRevision, 'saved', () => ({ config: withTimeIds(config, saved, () => crypto.randomUUID().slice(0, 8)) }));
 	},
 });
 
@@ -73,7 +74,10 @@ export const stop = staffMutation({
 			if (!row?.on) refuse('refused', 'Sending is already off.');
 			return { on: false, paused: undefined };
 		});
-		await ctx.scheduler.runAfter(0, internal.notifications.run.closeOpen, { before: Date.now() });
+		const before = Date.now();
+		await ctx.scheduler.runAfter(0, internal.notifications.run.closeOpen, { before });
+		// Once more when the time for every answer is over, for one that never came.
+		await ctx.scheduler.runAfter(TRY_LIMIT_MS, internal.notifications.run.closeOpen, { before });
 		return null;
 	},
 });

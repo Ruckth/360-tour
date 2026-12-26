@@ -4,10 +4,10 @@ import { appointmentIntake } from '../../services/model';
 import { getGuestPolicy } from '../../settings/model';
 import type { GuestPolicy } from '../../shared/guestPolicy';
 import { resortClock, zoneAhead } from '../../shared/notifications/clock';
-import { schedule, type Happening, type Row } from '../../shared/notifications/rules';
+import { HOUR, schedule, type Happening, type Row } from '../../shared/notifications/rules';
 import { hasFreePickup, stayOwes } from '../../shared/notifications/stay';
 import { messageRules, timingRules, type NotificationConfig, type StayMessage } from '../../shared/notifications/types';
-import { resortDateTime, resortTodayIso } from '../../shared/time';
+import { DAY_MS, resortDateTime, resortMidnight } from '../../shared/time';
 import { stayRideRows } from '../../visits/model';
 import { stayPerson, type Person } from './people';
 
@@ -24,9 +24,14 @@ const happeningOf = (stay: Stay, times: Times, booked: number): Happening => ({
 	booked: resortClock(booked), start: resortClock(resortDateTime(stay.checkIn, times.checkInLocal)), end: resortClock(resortDateTime(stay.checkOut, times.checkOutLocal)),
 });
 
-/** Asked only for a ride from the airport that is booked without a flight, or a free pick-up not booked yet. */
+/**
+ * Asked only for a ride from the airport that is booked without a flight, or a free pick-up not booked yet. A late
+ * flight's ride is after midnight, so rides count until noon the next day; not on the day they leave again, when
+ * it takes them back.
+ */
 export async function flightQuestion(ctx: QueryCtx, stay: Stay): Promise<FlightQuestion> {
-	const rides = (await stayRideRows(ctx, stay._id)).filter((ride) => resortTodayIso(ride.start) === stay.checkIn);
+	const from = resortMidnight(stay.checkIn), until = from + DAY_MS + (stay.nights > 1 ? 12 * HOUR : 0);
+	const rides = (await stayRideRows(ctx, stay._id)).filter((ride) => ride.start >= from && ride.start < until);
 	if (!rides.length) return hasFreePickup(stay) ? 'pickup' : null;
 	for (const ride of rides) {
 		const intake = await appointmentIntake(ctx, ride), answers = { ...intake?.bookingAnswers, ...intake?.beforeServiceAnswers };
@@ -34,6 +39,9 @@ export async function flightQuestion(ctx: QueryCtx, stay: Stay): Promise<FlightQ
 	}
 	return null;
 }
+
+/** When this guest is here. */
+export const stayHappening = async (ctx: QueryCtx, stay: Stay) => happeningOf(stay, stayTimes(stay, await getGuestPolicy(ctx)), stay.createdAt);
 
 export async function staySubject(ctx: QueryCtx, stay: Stay): Promise<StaySubject> {
 	const times = stayTimes(stay, await getGuestPolicy(ctx));
