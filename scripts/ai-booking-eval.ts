@@ -103,6 +103,13 @@ function toolSucceeded(tool: string) {
   };
 }
 
+/** The villa's dates were looked up: by itself, or among all free villas, as the app does beforehand when the guest did not use its full name. */
+function villaLookedUp(propertySlug: string, { checkIn, checkOut }: { checkIn: string; checkOut: string }) {
+  const alone = all(expectArgs("check_availability", { propertySlug, checkIn, checkOut }), toolSucceeded("check_availability"));
+  const amongAll = all(expectArgs("find_available_villas", { checkIn, checkOut }), toolSucceeded("find_available_villas"));
+  return (turn: TurnResult) => (alone(turn) && amongAll(turn) ? `the villa's dates were not looked up: ${alone(turn)}; ${amongAll(turn)}` : null);
+}
+
 function replyMatches(pattern: RegExp, what: string) {
   return (turn: TurnResult) => (pattern.test(turn.response) ? null : `reply does not ${what}`);
 }
@@ -170,10 +177,8 @@ const LANGUAGE_SCENARIOS: Scenario[] = [
     th: `พูลวิลล่า ${stays.availability.th} ว่างไหมคะ ราคาเท่าไหร่`,
     ko: `풀 빌라 ${stays.availability.ko} 예약 가능한가요? 요금은 얼마인가요?`,
   }, {
-    calls: ["check_availability"], never: BOOKING_TOOLS,
-    check: all(
-      expectArgs("check_availability", { propertySlug: "pool-villa", checkIn: stays.availability.checkIn, checkOut: stays.availability.checkOut }),
-      toolSucceeded("check_availability"), replyIncludes("14,450")),
+    never: BOOKING_TOOLS,
+    check: all(villaLookedUp("pool-villa", stays.availability), replyIncludes("14,450")),
   }),
   ...inLanguages("which villas are free", "free-villas", {
     en: `Which villas are free from ${stays.free.en} for 4 people?`,
@@ -254,7 +259,7 @@ const SCENARIOS: Scenario[] = [
     visitorName: "Maria",
     turns: [
       {
-        say: `Please book a Thai massage with Mali on ${monthDay(stays.messengerService)} at 3 PM. My name is Maria and my phone is 0812345678`,
+        say: `Please book the 60 minute Thai massage for 2,400 baht with Mali on ${monthDay(stays.messengerService)} at 3 PM. My name is Maria and my phone is 0812345678`,
         type: "service-prepare",
         calls: ["prepare_service_booking"],
         never: ["confirm_service_booking"],
@@ -271,16 +276,15 @@ const SCENARIOS: Scenario[] = [
     afterServices: (rows) => rows.length === 1 && rows[0].status === "booked" && rows[0].source === "messenger" ? null : "expected one booked Messenger service appointment",
   },
   {
-    name: "availability question → check_availability, no booking",
+    name: "availability question → looked up, no booking",
     type: "availability",
     channel: "whatsapp",
     visitorName: "Rugby",
     turns: [
       {
         say: `Is the pool villa available from ${stays.availability.en}?`,
-        calls: ["check_availability"],
         never: BOOKING_TOOLS,
-        check: all(expectArgs("check_availability", { propertySlug: "pool-villa", checkIn: stays.availability.checkIn, checkOut: stays.availability.checkOut }), toolSucceeded("check_availability")),
+        check: all(villaLookedUp("pool-villa", stays.availability), replyIncludes("Pool")),
       },
     ],
     after: noBookings,

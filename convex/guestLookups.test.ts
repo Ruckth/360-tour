@@ -215,6 +215,12 @@ describe('smaller tool fixes', () => {
     expect((await call('prepare_service_booking', { action: 'delete' })).error).toBe('Invalid action: expected one of add, change, remove, review');
     expect((await call('check_service_availability', { serviceSlug: 'chef', date: checkIn, time: '7pm' })).error).toBe('Invalid time: expected HH:mm');
   });
+
+  it('says that a service date is in the past instead of "no times that day"', async () => {
+    const { call } = await setup();
+    const past = await call('check_service_availability', { serviceSlug: 'chef', date: '2020-02-20' });
+    expect(past).toMatchObject({ code: 'TOOL_FAILED', error: expect.stringMatching(/^2020-02-20 is in the past\. Today is \d{4}-\d\d-\d\d\./) });
+  });
 });
 
 describe('AI eval helpers', () => {

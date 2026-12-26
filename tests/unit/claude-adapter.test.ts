@@ -239,12 +239,16 @@ describe('how an answer ends', () => {
     ['two calls with one id', [use('tu_1', 'list_services'), use('tu_1', 'list_services')]],
     ['a call without a name', [use('tu_1', '')]],
     ['no call at all', [text('I will look.')]],
-    ['an empty block beside a call', [null, use('tu_1', 'list_services')]],
   ])('tool_use with %s: runs nothing', async (_label, content) => {
     replies = [{ content, stop: 'tool_use' }];
     const { result, execute } = await guestTurn(opening());
     expect(result.failed).toBe(true);
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('an empty block beside a call is a malformed answer, and the turn hears which call it lost', async () => {
+    replies = [{ content: [null, use('tu_1', 'prepare_booking')], stop: 'tool_use' }];
+    expect(await askClaude(question())).toMatchObject({ invalid: ['prepare_booking'], trace: { finishReason: 'tool_use' } });
   });
 
   it.each([{}, '<html>', null])('a body that is no answer (%j) is thrown away', async raw => {

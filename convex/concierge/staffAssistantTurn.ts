@@ -307,7 +307,7 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
       card: changeId !== undefined, latencyMs: Date.now() - startedAt,
     }));
     // Refused after a card was prepared: the card is still good, so say it is ready, not "I can't help".
-    const text = changeId && calls.at(-1)?.finishReason?.startsWith('refusal') ? null : result.text;
+    const text = changeId && calls[calls.length - 1]?.finishReason?.startsWith('refusal') ? null : result.text;
     await reply(text
       ? { text, ...(result.choices ? { choices: result.choices } : {}), ...(result.howTo ? { howTo: result.howTo } : {}), ...(result.topic ? { topic: result.topic } : {}), ...(changeId ? { changeId } : {}) }
       : changeId ? { notice: 'cardReady', changeId } : { notice: 'unavailable' });
