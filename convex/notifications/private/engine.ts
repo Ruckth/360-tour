@@ -97,7 +97,9 @@ function moreToCome(subject: StaySubject, config: NotificationConfig, now: numbe
 async function goodTime(ctx: QueryCtx, job: Job, subject: StaySubject, config: NotificationConfig, now: number): Promise<number | null> {
 	const gap = config.gapHours * HOUR, zone = zoneAhead(subject.person.zone), rules = timingRules(config);
 	const talks = await ctx.db.query('notificationJobs').withIndex('by_person_and_due', (q) => q.eq('person', job.person).gt('due', now - gap - 3 * DAY_MS)).order('desc').take(TALKS);
-	const talked = Math.max(0, ...talks.filter((other) => other._id !== job._id).flatMap((other) => other.tries).filter((item) => item.state !== 'failed' && item.state !== 'skipped').map((item) => item.at));
+	// The same message about another booking for the same date is one talk: each of someone's five villas has its own.
+	const together = (other: Job) => other.message === job.message && other.version === job.version && other.subjectId !== job.subjectId;
+	const talked = Math.max(0, ...talks.filter((other) => other._id !== job._id && !together(other)).flatMap((other) => other.tries).filter((item) => item.state !== 'failed' && item.state !== 'skipped').map((item) => item.at));
 	const from = resortClock(Math.max(now, talked + gap));
 	const at = contactAt(from, config.quiet, awayHours(from, subject.happening, rules, zone) ? zone : 0, job.last === undefined ? undefined : resortClock(job.last));
 	return isQuiet(at, config.quiet) || (job.last !== undefined && fromResortClock(at) > job.last) ? null : fromResortClock(at);
