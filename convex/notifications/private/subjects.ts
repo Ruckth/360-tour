@@ -1,0 +1,56 @@
+import type { Doc } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
+import { appointmentIntake } from '../../services/model';
+import { getGuestPolicy } from '../../settings/model';
+import type { GuestPolicy } from '../../shared/guestPolicy';
+import { resortClock, zoneAhead } from '../../shared/notifications/clock';
+import { schedule, type Happening, type Row } from '../../shared/notifications/rules';
+import { hasFreePickup, stayOwes } from '../../shared/notifications/stay';
+import { messageRules, timingRules, type NotificationConfig, type StayMessage } from '../../shared/notifications/types';
+import { resortDateTime, resortTodayIso } from '../../shared/time';
+import { stayRideRows } from '../../visits/model';
+import { stayPerson, type Person } from './people';
+
+type Stay = Doc<'bookings'>;
+type Times = Pick<GuestPolicy, 'checkInLocal' | 'checkOutLocal'>;
+/** What to ask about the flight: for the ride they booked, or to use their free pick-up; null when there is nothing to ask. */
+export type FlightQuestion = 'ride' | 'pickup' | null;
+export type StaySubject = { stay: Stay; person: Person; times: Times; happening: Happening; flight: FlightQuestion };
+
+/** Check-in and check-out times the stay was booked with, else the resort's. */
+export const stayTimes = (stay: Pick<Stay, 'policySnapshot'>, policy: GuestPolicy): Times => stay.policySnapshot ?? policy;
+
+const happeningOf = (stay: Stay, times: Times, booked: number): Happening => ({
+	booked: resortClock(booked), start: resortClock(resortDateTime(stay.checkIn, times.checkInLocal)), end: resortClock(resortDateTime(stay.checkOut, times.checkOutLocal)),
+});
+
+/** Asked only for a ride from the airport that is booked without a flight, or a free pick-up not booked yet. */
+export async function flightQuestion(ctx: QueryCtx, stay: Stay): Promise<FlightQuestion> {
+	const rides = (await stayRideRows(ctx, stay._id)).filter((ride) => resortTodayIso(ride.start) === stay.checkIn);
+	if (!rides.length) return hasFreePickup(stay) ? 'pickup' : null;
+	for (const ride of rides) {
+		const intake = await appointmentIntake(ctx, ride), answers = { ...intake?.bookingAnswers, ...intake?.beforeServiceAnswers };
+		if (answers.airport !== false && !answers.flight) return 'ride';
+	}
+	return null;
+}
+
+export async function staySubject(ctx: QueryCtx, stay: Stay): Promise<StaySubject> {
+	const times = stayTimes(stay, await getGuestPolicy(ctx));
+	return { stay, person: stayPerson(stay), times, happening: happeningOf(stay, times, stay.createdAt), flight: await flightQuestion(ctx, stay) };
+}
+
+/** A message with nothing to say to this guest doesn't go. `flight` undefined: not looked up yet, so it may. */
+function need(message: StayMessage, stay: Stay, person: Person, flight: FlightQuestion | undefined): string | null {
+	if (message === 'pay') return stayOwes(stay) > 0 ? null : 'nothing_to_say';
+	return message === 'trip' && person.locale === 'th' && flight === null ? 'nothing_to_say' : null;
+}
+
+/** When these messages go for this stay. Times are on the resort's clock. */
+export function stayRows<Id extends StayMessage>(
+	ids: readonly Id[], stay: Stay, given: { config: NotificationConfig; times: Times; booked: number; since?: number; flight?: FlightQuestion },
+): Row<Id>[] {
+	const { config, times, booked, since, flight } = given, person = stayPerson(stay);
+	const rules = messageRules(config, ids).map((rule) => ({ ...rule, need: () => need(rule.id, stay, person, flight) }));
+	return schedule(rules, { ...happeningOf(stay, times, booked), since: since === undefined ? undefined : resortClock(since) }, timingRules(config), zoneAhead(person.zone));
+}

@@ -9,11 +9,17 @@ export { blockBookingDates, releaseBookingDates, writeDateBlockRows, releaseDate
 export { createDateBlock, deleteDateBlock } from './private/dateBlockWrites';
 export { activeGuestCoupon, assertGuestSuppliedCoupon, quoteChatStay, couponSnapshotIdentity } from './private/chatCoupon';
 export { isDocumentedLiveRefund, type StayPaymentInput, recordStayPayment, markBookingPaid, queueBookingEmails, queueCancellationEmail, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, type GuestSuggestion, priceOverrideInput, refundInput, loadBooking, confirmStay, archivedVillaPolicy, cleanPriceOverride, assertBookingEditable, planBookingEditPricing, assertReviewedPrice, deleteBlocker, recordsBlocker, deleteBookingRecord, DAY_MS, CLEANUP_SCAN_LIMIT, MAX_BATCH_DELETE, dateBlockArgs, MAX_BLOCKED_NIGHTS_PER_CALL, dateBlockSnapshot, assertDateBlockUnchanged, blockReason, validateDateBlock, stayAttachProblem } from './private/stays';
+// The notifications engine's messages: the look and facts of guest emails, one My trip link per message, and the outbox.
+export { renderEmail, stayDate, stayEmailParts, bookingEmailParts, type EmailBlock, type EmailParts, type StayFacts } from './private/guestEmailLayout';
+export { stayEmailFacts, stayPayUrl } from './private/stayEmailFacts';
+export { queueNotificationEmail } from './private/deliveryJobs';
+export { emailStayEvent, markLifecycleEmail } from './private/confirmationDelivery';
+export { guestSiteBase, tripLinkUrl } from './private/tripDelivery';
 export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/money';
 export { recordStayStatusChange } from './private/stayStatus';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
-export { TRIP_RECEIPT_DAYS } from './private/tripAccess';
+export { TRIP_RECEIPT_DAYS, confirmTripLink, issueTripLink, withdrawTripLink } from './private/tripAccess';
 export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,

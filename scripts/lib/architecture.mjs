@@ -24,7 +24,7 @@ const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'
 // Invocation accounting and backend configuration, not homes for business ctx implementations.
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
-const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits'];
+const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits', 'notifications'];
 const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget', 'streams'].map(p => `convex/lib/${p}`));
 /** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions, branch identity and the history log.
  * They import no business domain; auth, branches and audit may use each other. */

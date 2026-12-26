@@ -10,6 +10,7 @@ export { heldRecords } from './private/held';
 export { afterRelink, relinkState, toldRule, type LinkedRule } from './private/relink';
 export { handleCustomerFileGet, handleCustomerFileUpload } from './private/fileHttp';
 export { keepBookingChoices } from './private/care';
+export { stayRideRows } from './private/stayRide';
 export { calendarGate, consentStanding, healthConsent, lastAnswer, openWarnings, recordStart, gentleRuns, ruleRuns, startCheck, visitGate, WARNINGS_SHOWN, type StartCheck } from './private/gate';
 export { freezeFormVersion, readActivities, readForms, readFormVersion, SETTINGS_LIMIT } from './private/settings';
 export {

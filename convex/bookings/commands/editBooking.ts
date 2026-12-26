@@ -12,6 +12,7 @@ import { stayDates } from '../../shared/dates';
 import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
+import { notifyStay } from '../../notifications/model';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -111,7 +112,7 @@ export const editBooking = adminMutation({
 			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email, { exact: onlyToday(ctx.operationsAccess) });
 		}
 
-		if (guest.guestEmail && notify && guestFacingChange) {
+		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed') && guest.guestEmail) {
 			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
 		}
 	}

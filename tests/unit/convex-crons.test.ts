@@ -11,6 +11,7 @@ describe("convex/crons.ts (WIRE-1a and WIRE-2a safety nets)", () => {
     ["sweep online bill payments", "pos/onlinePayments:sweep", { type: "interval", minutes: 10 }],
     ["purge expired pay links", "pos/guestPay:purgeExpiredPayGrants", { type: "cron", cron: "45 3 * * *" }],
     ["purge expired receipt links", "pos/receiptLinks:purgeExpired", { type: "cron", cron: "55 3 * * *" }],
+    ["send due notifications", "notifications/run:tick", { type: "interval", minutes: 10 }],
     ["sweep guest email deliveries", "bookings/guestEmailDelivery:sweep", { type: "interval", minutes: 30 }],
   ])("runs %s", (label, name, schedule) => {
     expect(jobs[label]).toEqual({ name, args: [{}], schedule });

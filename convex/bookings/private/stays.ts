@@ -24,6 +24,7 @@ import { assertBookableProperty, assertStayDates, assertStayFree, PROPERTY_UNAVA
 import { appendBookingHistory, bookingSnapshot, writeBooking } from './money';
 import { assertNoBookingOverlap } from './stayOverlap';
 import { appendRecordHistory } from '../../audit/model';
+import { notifyStay, removeNotifications } from '../../notifications/model';
 import { withoutGuestContact } from '../../shared/customerPermissions';
 
 function assertNotCancelled(booking: Doc<'bookings'>): void {
@@ -170,10 +171,13 @@ export async function markBookingPaid(ctx: MutationCtx, bookingId: Id<'bookings'
 	return booking;
 }
 
+/** Tells the guest their stay is cancelled: `booking` is the stay as it was before. */
 export async function queueCancellationEmail(ctx: MutationCtx, booking: Doc<'bookings'>) {
-	if (booking.status === 'cancelled' || booking.cancellationEmailQueuedAt || !booking.guestEmail?.trim()) return;
+	if (booking.status === 'cancelled' || booking.cancellationEmailQueuedAt) return;
+	const told = await notifyStay(ctx, booking._id, 'cancelled');
+	if (!told && !booking.guestEmail?.trim()) return;
 	await ctx.db.patch(booking._id, { cancellationEmailQueuedAt: Date.now() });
-	await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
+	if (!told) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
 }
 
 export const SEARCH_SCAN_LIMIT = 1000;
@@ -418,6 +422,7 @@ export async function recordsBlocker(ctx: MutationCtx, booking: Doc<'bookings'>)
  */
 export async function deleteBookingRecord(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string) {
 	await removeGuestEmails(ctx, booking._id);
+	await removeNotifications(ctx, 'stay', booking._id);
 	if (booking.promotion) await writeBooking(ctx, booking, { status: 'cancelled' }, { actor, kind: 'cancelled', reason: 'Booking deleted' });
 	await releaseBookingDates(ctx, booking);
 	const session = booking.chatSessionId ? await ctx.db.get(booking.chatSessionId) : null;

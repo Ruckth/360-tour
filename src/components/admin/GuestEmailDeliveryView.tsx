@@ -1,5 +1,6 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
@@ -19,7 +20,9 @@ const KIND: Record<Failed["kind"], string> = {
   stay_cancelled: "Cancellation",
   pre_arrival: "Before arrival",
   post_stay: "After the stay",
+  notification: "Message to the guest",
 };
+const kindOf = (row: Failed) => row.message ? MESSAGE_NAMES[row.message] : KIND[row.kind];
 
 /**
  * W5a-1 guest emails that did not go out, for the bookings desk. Staff can send one again, only to the
@@ -65,7 +68,7 @@ function FailedRow({ row }: { row: Failed }) {
   return (
     <li className="space-y-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{KIND[row.kind]}</Badge>
+        <Badge variant="outline">{kindOf(row)}</Badge>
         <span className="min-w-0 break-words font-medium">{row.guestName ?? "Deleted booking"}</span>
         {row.checkIn && <span className="text-muted-foreground">Arrives {staffDate(Date.parse(`${row.checkIn}T00:00:00+07:00`))}</span>}
       </div>

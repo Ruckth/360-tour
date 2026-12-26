@@ -3,10 +3,12 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
+import { attemptRefusal, finishTry } from '../../notifications/model';
+import type { MessageId } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
-import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { normalizeEmail } from '../../shared/validation';
-import { bookingEmail, ownerEmail, type StayFacts } from './guestEmailLayout';
+import { bookingEmail, ownerEmail } from './guestEmailLayout';
+import { stayEmailFacts } from './stayEmailFacts';
 import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
 import { guestSiteBase, tripLinkUrl } from './tripDelivery';
 import { fromHeader, ownerNotificationEmail } from '../../lib/email';
@@ -21,6 +23,9 @@ import { readEnv } from '../../lib/env';
  *
  * Transactional only. No job carries offers; a later offers block must check marketing permission when
  * the message is built and leave the offers out (never the email) when it no longer holds.
+ *
+ * A `notification` row is one try of the notifications engine: the engine wrote its message and decides, before
+ * every attempt, whether it may still go; how the row ends is how the try ends.
  */
 
 type Delivery = Doc<'guestEmailDeliveries'>;
@@ -54,6 +59,7 @@ const ISSUE_TEXT: Record<string, string> = {
 	recipient_changed: 'The address on the booking changed after this email was queued.',
 	stay_ineligible: 'The booking no longer needs this email.',
 	stay_gone: 'The booking was deleted.',
+	paused: 'Sending to guests was paused.',
 	link_replaced: 'Sent, but a newer My trip link replaced the one in this email.',
 };
 
@@ -75,8 +81,9 @@ export async function removeGuestEmails(ctx: MutationCtx, sourceId: string) {
 	for (const row of rows) await ctx.db.delete(row._id);
 }
 
+type BookingKind = Exclude<GuestEmailKind, 'notification'>;
 /** Why this booking should not get this email now, as a stored code; null when it should. */
-function blocker(kind: GuestEmailKind, recipient: string, booking: Doc<'bookings'>, settings: EffectiveSettings): string | null {
+function blocker(kind: BookingKind, recipient: string, booking: Doc<'bookings'>, settings: EffectiveSettings): string | null {
 	const current = kind === 'owner_confirmed' ? ownerNotificationEmail(settings) : booking.guestEmail;
 	if (normalizeEmail(current ?? '') !== normalizeEmail(recipient)) return 'recipient_changed';
 	const live = booking.status === 'confirmed' || booking.status === 'completed';
@@ -87,10 +94,23 @@ function blocker(kind: GuestEmailKind, recipient: string, booking: Doc<'bookings
 	return booking.status === 'confirmed' && !booking.guestEmailsOff ? null : 'stay_ineligible';
 }
 
+const askedByStaff = (row: Delivery) => row.audit.some((entry) => entry.action === 'resend');
+
+/** The same for a queued row, whichever part of the app wrote it. */
+async function rowBlocker(ctx: QueryCtx, row: Delivery, byStaff: boolean, now: number): Promise<string | null> {
+	if (row.kind === 'notification') {
+		const refusal = row.jobId ? await attemptRefusal(ctx, row.jobId, row.recipient, byStaff, now) : 'gone';
+		return refusal === 'gone' ? 'stay_gone' : refusal === null || refusal === 'paused' || refusal === 'recipient_changed' ? refusal : 'stay_ineligible';
+	}
+	const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
+	const booking = bookingId ? await ctx.db.get(bookingId) : null;
+	return booking ? blocker(row.kind, row.recipient, booking, await getEffectiveSettings(ctx)) : 'stay_gone';
+}
+
 /** Queues one email event once. False when that event was already queued or the booking should not get it. */
 export async function queueGuestEmail(
 	ctx: MutationCtx,
-	job: { key: string; kind: GuestEmailKind; booking: Doc<'bookings'>; recipient: string; locale: MessageLanguage },
+	job: { key: string; kind: BookingKind; booking: Doc<'bookings'>; recipient: string; locale: MessageLanguage },
 	actor = 'system',
 	now = Date.now(),
 ): Promise<boolean> {
@@ -104,6 +124,23 @@ export async function queueGuestEmail(
 	await ctx.scheduler.runAfter(0, internal.bookings.guestEmailDelivery.send, { deliveryId, attempt: 0 });
 	return true;
 }
+
+/** Queues one try of the notifications engine, with the message it wrote. */
+export async function queueNotificationEmail(ctx: MutationCtx, email: {
+	jobId: Id<'notificationJobs'>; tryIndex: number; message: MessageId; sourceId: string; locale: MessageLanguage; envelope: NonNullable<Delivery['envelope']>;
+}, now = Date.now()) {
+	const { envelope, ...job } = email, key = notificationEmailKey(job.jobId, job.tryIndex);
+	const deliveryId = await ctx.db.insert('guestEmailDeliveries', {
+		...job, key, kind: 'notification', recipient: envelope.to, envelope, state: 'queued', attempts: 0, nextAt: now, createdAt: now,
+		sendKey: `guest-email/${key}`, audit: [{ at: now, by: 'system', action: 'queued' }],
+	});
+	await ctx.scheduler.runAfter(0, internal.bookings.guestEmailDelivery.send, { deliveryId, attempt: 0 });
+}
+
+const notificationEmailKey = (jobId: Id<'notificationJobs'>, tryIndex: number) => `notification:${jobId}:${tryIndex}`;
+/** The outbox row of one of an engine message's tries. */
+export const notificationEmail = (ctx: QueryCtx, jobId: Id<'notificationJobs'>, tryIndex: number) =>
+	ctx.db.query('guestEmailDeliveries').withIndex('by_key', (q) => q.eq('key', notificationEmailKey(jobId, tryIndex))).first();
 
 const LIFECYCLE = {
 	cancellation: { kind: 'stay_cancelled', marker: (b: Doc<'bookings'>) => b.cancellationEmailQueuedAt },
@@ -124,39 +161,33 @@ export async function queueLifecycleGuestEmail(ctx: MutationCtx, bookingId: Id<'
 }
 
 /** The message for a job's first attempt (with its new My trip link, if any); null when email is not set up. */
-async function buildEnvelope(ctx: MutationCtx, row: Delivery, booking: Doc<'bookings'>, settings: EffectiveSettings, now: number) {
-	const from = readEnv('EMAIL_FROM');
-	if (!from || !readEnv('RESEND_API_KEY')) return null;
-	const property = await ctx.db.get(booking.propertyId);
-	const stay: StayFacts = {
-		guestName: booking.guestName, villa: property?.name ?? settings.businessName, checkIn: booking.checkIn, checkOut: booking.checkOut,
-		nights: booking.nights, guests: booking.guests, total: booking.total, currency: booking.currency, tripLink: null,
-	};
-	const sender = { from: fromHeader(from, settings), to: row.recipient };
+async function buildEnvelope(ctx: MutationCtx, row: Delivery, now: number) {
+	const from = readEnv('EMAIL_FROM'), bookingId = ctx.db.normalizeId('bookings', row.sourceId);
+	const booking = bookingId ? await ctx.db.get(bookingId) : null;
+	// The engine's messages come with theirs.
+	if (!from || !readEnv('RESEND_API_KEY') || !booking || row.kind === 'notification') return null;
+	const settings = await getEffectiveSettings(ctx), sender = { from: fromHeader(from, settings), to: row.recipient };
 	if (row.kind === 'owner_confirmed') {
+		const stay = await stayEmailFacts(ctx, booking, settings, { kind: row.kind, locale: row.locale, tripLink: null });
 		return { envelope: { ...sender, ...ownerEmail({ ...stay, guestEmail: booking.guestEmail ?? '', guestPhone: booking.guestPhone }, settings) }, grantId: undefined };
 	}
 	const base = guestSiteBase();
 	// Null when My trip links are off or the stay's receipts have closed: the email then has no button.
 	const issued = base ? await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: `system:email:${row.kind}`, replace: false }, now) : null;
-	stay.tripLink = base && issued ? tripLinkUrl(base, row.locale, issued.token) : null;
-	if (row.kind === 'booking_update' && booking.rangeOffer) {
-		const pay = base && booking.accessToken ? new URL(`${base}${row.locale === 'en' ? '' : `/${row.locale}`}/booking/pay`) : null;
-		pay?.searchParams.set('bookingId', booking._id);
-		if (pay && booking.accessToken) pay.searchParams.set('token', booking.accessToken);
-		stay.rangeUpdate = {
-			minimumTotal: booking.rangeOffer.minimumTotal, maximumTotal: booking.rangeOffer.maximumTotal, condition: booking.rangeFinal?.condition,
-			credit: stayMoney(booking).net, amountDue: checkoutBalance(booking), payLink: pay?.toString() ?? null,
-		};
-	}
-	if (row.kind === 'stay_cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe')
-		&& booking.rangeOffer && booking.paymentStatus === 'refunded') stay.unavailableRefund = stayMoney(booking).refunded;
+	const stay = await stayEmailFacts(ctx, booking, settings, { kind: row.kind, locale: row.locale, tripLink: base && issued ? tripLinkUrl(base, row.locale, issued.token) : null });
 	return { envelope: { ...sender, ...bookingEmail(row.kind, row.locale, stay, settings) }, grantId: issued?.grantId };
 }
 
 /** Ends a job. The stored message (and any secret in it) goes; an unsent link is withdrawn. */
 async function end(ctx: MutationCtx, row: Delivery, now: number,
 	outcome: { state: 'sent'; providerId: string; issue?: string } | { state: 'failed'; issue: string; keepGrant?: boolean }) {
+	const unsure = outcome.state === 'failed' && (row.uncertain === true || outcome.keepGrant === true);
+	if (row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue }, now);
+	// Nothing went out: the engine holds the message, and staff find it there.
+	if (outcome.state === 'failed' && outcome.issue === 'paused' && !unsure) {
+		await ctx.db.delete(row._id);
+		return null;
+	}
 	if (outcome.state === 'failed' && row.grantId && !outcome.keepGrant) await withdrawTripLink(ctx, row.grantId);
 	await ctx.db.patch(row._id, outcome.state === 'sent'
 		? { state: 'sent', providerId: outcome.providerId, sentAt: now, issue: outcome.issue, envelope: undefined, nextAt: now }
@@ -179,17 +210,13 @@ async function failAttempt(ctx: MutationCtx, row: Delivery, issue: string, now: 
 export async function prepareGuestEmail(ctx: MutationCtx, args: GuestEmailAttempt, now = Date.now()): Promise<PreparedGuestEmail | null> {
 	const row = await ctx.db.get(args.deliveryId);
 	if (!row || row.attempts !== args.attempt || (row.state !== 'queued' && row.state !== 'retry')) return null;
-	const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
-	const booking = bookingId ? await ctx.db.get(bookingId) : null;
-	if (!booking) return await end(ctx, row, now, { state: 'failed', issue: 'stay_gone' });
-	const settings = await getEffectiveSettings(ctx);
-	const problem = blocker(row.kind, row.recipient, booking, settings);
+	const problem = await rowBlocker(ctx, row, askedByStaff(row), now);
 	if (problem) return await end(ctx, row, now, { state: 'failed', issue: problem });
 	if (row.firstSendAt !== undefined && now - row.firstSendAt >= SAFE_REPLAY_MS) {
 		// The first send may have gone out: keep its link, and send nothing more without a staff check.
 		return await end(ctx, row, now, { state: 'failed', issue: 'outcome_unknown', keepGrant: true });
 	}
-	const built = row.envelope ? { envelope: row.envelope, grantId: row.grantId } : await buildEnvelope(ctx, row, booking, settings, now);
+	const built = row.envelope ? { envelope: row.envelope, grantId: row.grantId } : await buildEnvelope(ctx, row, now);
 	if (!built) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
 	const { envelope } = built;
 	if (!row.envelope) await ctx.db.patch(row._id, { envelope, grantId: built.grantId });
@@ -237,9 +264,9 @@ export async function sweepGuestEmails(ctx: MutationCtx, now = Date.now()): Prom
 }
 
 /** Why staff cannot send this job again for its booking as it is now; null when they can. */
-export function resendBlocker(row: Delivery, booking: Doc<'bookings'> | null, settings: EffectiveSettings): string | null {
-	if (!booking) return 'The booking was deleted.';
-	const problem = blocker(row.kind, row.recipient, booking, settings);
+export async function resendBlocker(ctx: QueryCtx, row: Delivery, now = Date.now()): Promise<string | null> {
+	const problem = await rowBlocker(ctx, row, true, now);
+	if (problem === 'stay_gone') return 'The booking was deleted.';
 	if (problem === 'recipient_changed') return 'The address on the booking changed. This email can only go to the address it was meant for.';
 	return problem ? 'The booking no longer needs this email.' : null;
 }
@@ -251,13 +278,15 @@ export function resendBlocker(row: Delivery, booking: Doc<'bookings'> | null, se
 export async function resendGuestEmail(ctx: MutationCtx, row: Delivery, actor: string, providerChecked: boolean, now = Date.now()): Promise<string | null> {
 	if (IN_FLIGHT.has(row.state)) return 'This email is already on its way.';
 	if (needsProviderCheck(row) && !providerChecked) return 'Check the email provider’s history first: this email may already have arrived.';
-	const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
-	const booking = bookingId ? await ctx.db.get(bookingId) : null;
-	const refused = resendBlocker(row, booking, await getEffectiveSettings(ctx));
+	const refused = await resendBlocker(ctx, row, now);
 	if (refused) return refused;
+	// The engine writes its message anew, as the booking is now and with a link that works.
+	const written: { envelope: NonNullable<Delivery['envelope']>; grantId?: Id<'tripLinkGrants'> } | null = row.jobId && row.tryIndex !== undefined
+		? await ctx.runMutation(internal.notifications.run.rewriteEmail, { jobId: row.jobId, tryIndex: row.tryIndex, recipient: row.recipient }) : null;
+	if (row.kind === 'notification' && !written) return 'Email sending is not set up.';
 	await ctx.db.patch(row._id, {
 		state: 'queued', attempts: 0, nextAt: now, sendKey: `guest-email/${row.key}/resend-${now}-${crypto.randomUUID().slice(0, 8)}`,
-		firstSendAt: undefined, issue: undefined, uncertain: undefined, envelope: undefined, grantId: undefined,
+		firstSendAt: undefined, issue: undefined, uncertain: undefined, envelope: written?.envelope, grantId: written?.grantId,
 		audit: [...row.audit, { at: now, by: actor, action: 'resend' as const, ...(providerChecked ? { providerChecked } : {}) }].slice(-AUDIT_LIMIT),
 	});
 	await ctx.scheduler.runAfter(0, internal.bookings.guestEmailDelivery.send, { deliveryId: row._id, attempt: 0 });
