@@ -129,7 +129,7 @@ export const MENU_PAGES: Readonly<Record<string, string>> = {
   links: '/admin/marketing/links', coupons: '/admin/marketing/coupons', affiliates: '/admin/marketing/affiliates',
   business: '/admin/settings', 'booking-rules': '/admin/settings?tab=bookingRules', 'checkout-rules': '/admin/settings?tab=checkoutRules',
   'guest-payments': '/admin/settings?tab=guestPayments', website: '/admin/settings?tab=website', ai: '/admin/settings?tab=ai',
-  email: '/admin/settings?tab=email', channels: '/admin/settings?tab=channels', team: '/admin/settings?tab=team', branches: '/admin/settings?tab=branches',
+  notifications: '/admin/settings?tab=notifications', channels: '/admin/settings?tab=channels', team: '/admin/settings?tab=team', branches: '/admin/settings?tab=branches',
 };
 
 export type PageAccess = Pick<StaffActor, 'capabilities' | 'companyScope'>;
