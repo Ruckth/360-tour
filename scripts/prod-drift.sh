@@ -42,7 +42,7 @@ age=0 days=''
 [ -z "$since" ] || { age=$(( now - $(date -d "$since" +%s) )); days=$(( age / 86400 )); }
 echo "Problem: ${problem:-none}; days: ${days:-n/a}"
 issue=$(gh issue list -R "$REPO" --state open --author "$BOT" --search "in:title \"$TITLE\"" --json number,title \
-  --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+  | jq -r --arg title "$TITLE" 'map(select(.title == $title))[0].number // empty')
 if [ -z "$problem" ] || { [ -n "$since" ] && [ "$age" -le $(( MAX_DAYS * 86400 )) ]; }; then
   [ -z "$issue" ] || gh issue close -R "$REPO" "$issue" -c "Production is no longer behind main."
   exit 0

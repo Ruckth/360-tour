@@ -14,7 +14,7 @@
 // Usage: node scripts/layout-suppressions-limit.mjs [base]
 //   CI passes the PR base SHA or the push's previous SHA. Locally the default is the merge base with origin/main.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ESLint } from "eslint";
@@ -109,6 +109,53 @@ export function compareSuppressions({ base, head, tracked, renames = new Map(), 
 export const inlineBlindESLint = (options = {}) =>
   new ESLint({ ...options, allowInlineConfig: false, errorOnUnmatchedPattern: false, ruleFilter: ({ ruleId }) => ruleId.startsWith(PREFIX) });
 
+const WALK_SKIP = new Set([".git", "node_modules"]);
+
+/** @param {unknown} setting */
+function isRuleEnabled(setting) {
+  const level = Array.isArray(setting) ? setting[0] : setting;
+  return level !== 0 && level !== "off" && level !== undefined;
+}
+
+/**
+ * Discovers every non-ignored file in `cwd` whose resolved ESLint config enables at least one `layout/*` rule.
+ * Avoids parsing thousands of backend/test files that have no `layout/*` rules configured while keeping
+ * config-driven discovery (expanding `layout/*` globs in eslint.config.mjs includes those files automatically).
+ * @param {ESLint} eslint @param {string} [cwd] @returns {Promise<string[]>}
+ */
+export async function layoutTargetFiles(eslint, cwd = process.cwd()) {
+  /** @type {string[]} */ const candidates = [];
+  /** @param {string} dir @param {string} prefix */
+  const walk = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!WALK_SKIP.has(entry.name)) walk(path.join(dir, entry.name), prefix ? `${prefix}/${entry.name}` : entry.name);
+      } else if (entry.isFile()) {
+        candidates.push(prefix ? `${prefix}/${entry.name}` : entry.name);
+      }
+    }
+  };
+  walk(cwd, "");
+  /** @type {string[]} */ const targets = [];
+  for (const rel of candidates) {
+    const abs = path.join(cwd, rel);
+    if (await eslint.isPathIgnored(abs)) continue;
+    const config = await eslint.calculateConfigForFile(abs);
+    if (config?.rules && Object.entries(config.rules).some(([rule, setting]) => rule.startsWith(PREFIX) && isRuleEnabled(setting))) {
+      targets.push(abs);
+    }
+  }
+  return targets;
+}
+
+/** Lints only files with active `layout/*` rules using the provided inline-blind ESLint instance.
+ * @param {ESLint} eslint @param {string} [cwd]
+ */
+export async function scanLayoutTree(eslint, cwd = process.cwd()) {
+  const targets = await layoutTargetFiles(eslint, cwd);
+  return targets.length ? eslint.lintFiles(targets) : [];
+}
+
 /**
  * @param {import("eslint").ESLint.LintResult[]} results
  * @param {Suppressions} suppressions @param {string} [cwd]
@@ -174,8 +221,8 @@ async function main() {
   const changes = base ? parseChanges(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : [];
   const renames = new Map(changes.flatMap((change) => change.from ? [[change.path, change.from]] : []));
   const { errors, entries } = compareSuppressions({ base: baseCounts, head, tracked, renames, bootstrap });
-  // No paths passed: ESLint itself finds everything it lints.
-  const results = await inlineBlindESLint().lintFiles(["."]);
+  // Only files with active layout/* rules in the resolved ESLint config are parsed and linted.
+  const results = await scanLayoutTree(inlineBlindESLint());
   errors.push(...scanErrors(results, head));
 
   const against = base ? base.slice(0, 12) : "an empty baseline";

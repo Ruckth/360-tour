@@ -45,7 +45,7 @@
     "knip": "knip --include files,dependencies,unlisted,unresolved,exports,types,duplicates --treat-config-hints-as-errors",
     "audit:deps": "bash scripts/audit-deps.sh",
     "lint:types": "oxlint --type-aware -A all -D typescript/no-floating-promises",
-    "lint:fast": "eslint . --max-warnings 0 --cache --cache-strategy content --cache-location node_modules/.cache/eslint",
+    "lint:fast": "eslint . --max-warnings 0 --concurrency 4 --cache --cache-strategy content --cache-location node_modules/.cache/eslint",
     "check:fast": "bun run typecheck && bun run lint:types && bun run lint:fast",
     "check:cycles": "madge --circular --extensions ts,tsx --ts-config tsconfig.json --exclude '(_generated|routeTree\\.gen)' src convex",
     "test:guards": "vitest run --project guards",
