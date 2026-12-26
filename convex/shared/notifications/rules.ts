@@ -55,6 +55,8 @@ const ROOM = 2 * HOUR;
 /** A reminder later than this before the start is no use any more. */
 const USEFUL = HOUR;
 const STEP = 30 * MIN;
+/** How long after its time a message can really go: the engine looks every ten minutes, and many can be due at once. */
+const LAG = 15 * MIN;
 
 const mins = (clock: string) => {
 	const [hours, minutes] = clock.split(':').map(Number);
@@ -75,9 +77,10 @@ function morningAfter(t: number, quiet: Quiet) {
 	return end > t ? end : end + DAY;
 }
 
+/** Shortly before the quiet hours `t` falls in, but not before that day begins. */
 function eveningBefore(t: number, quiet: Quiet) {
-	const from = dayStart(t) + mins(quiet.from) * MIN;
-	return (from <= t ? from : from - DAY) - ROOM;
+	const from = dayStart(t) + mins(quiet.from) * MIN, evening = (from <= t ? from : from - DAY) - ROOM;
+	return isQuiet(evening, quiet) ? morningAfter(evening, quiet) : evening;
 }
 
 /**
@@ -93,7 +96,7 @@ export const isDay = (t: number, ev: Happening, rules: TimingRules, tz: Zone) =>
 
 /** The nearest time to `t` that is daytime in both places, best with half an hour left for the next app. Null if there is none within a day. */
 function nearestDay(t: number, ev: Happening, rules: TimingRules, tz: Zone, first: number, last: number, backOnly: boolean) {
-	for (const room of [STEP, 0]) for (let k = 0; k <= 48; k++) {
+	for (const room of [STEP, LAG]) for (let k = 0; k <= 48; k++) {
 		const back = Math.floor(t / STEP) * STEP - k * STEP, on = Math.ceil(t / STEP) * STEP + k * STEP;
 		for (const x of backOnly ? [back] : [back, on]) if (x >= first && x <= last && isDay(x, ev, rules, tz) && isDay(x + room, ev, rules, tz)) return x;
 	}
@@ -130,16 +133,31 @@ function sendTime(m: MessageRule, t: MessageTime, ev: Happening, rules: TimingRu
 		off = awayHours(due, ev, rules, tz) * HOUR;
 		note = 'booked_late';
 	}
-	if (m.night === 'move' && !isDay(due, ev, rules, tz)) {
-		const evening = eveningBefore(due + off, rules.quiet) - off;
+	if (m.night === 'move' && !(isDay(due, ev, rules, tz) && isDay(due + LAG, ev, rules, tz))) {
+		const evening = eveningBefore(due + LAG, rules.quiet);
 		// Away from here: the nearest hour that is daytime in both places. A "2 hours before" never moves later.
 		const both = off || !isDay(evening, ev, rules, tz) ? nearestDay(due, ev, rules, tz, before ? first : due, last, before && t.unit === 'hour' && due > first) : null;
 		if (both !== null) { due = both; note = 'day_in_both'; }
-		else if (before && evening >= first) { due = evening; note = 'before_night'; }
-		else { due = morningAfter(due + off, rules.quiet) - off; note = 'after_night'; }
+		// No such hour: then by the resort's day alone, never in its night.
+		else if (isQuiet(due, rules.quiet) || isQuiet(due + LAG, rules.quiet)) {
+			if (before && evening >= first) { due = evening; note = 'before_night'; }
+			else { due = morningAfter(due, rules.quiet); note = 'after_night'; }
+		}
 	}
 	if (due > last) return none('too_late');
 	return { due, note, last, off: off / HOUR };
+}
+
+/**
+ * When a message that is due goes now that its turn has come: at its planned time, unless something held it up.
+ * That is a tick that came late, or another message to the same person until `free`. Then at the next time the
+ * plan would choose; null when that is too late.
+ */
+export function goTime(now: number, { due, free, last }: { due: number; free: number; last: number }, ev: Happening, rules: TimingRules, tz: Zone = 0): number | null {
+	if (free <= now && now - due <= LAG && !isQuiet(now, rules.quiet)) return now;
+	const t = Math.max(now, free);
+	const good = isDay(t, ev, rules, tz) ? t : nearestDay(t, ev, rules, tz, t, last, false) ?? (isQuiet(t, rules.quiet) ? morningAfter(t, rules.quiet) : t);
+	return good > last ? null : good;
 }
 
 /**

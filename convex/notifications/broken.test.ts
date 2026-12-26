@@ -75,7 +75,8 @@ it('a stuck message leaves the list when staff told the guest, and does not go a
 it('one that was due and never went in time ends on the list, with when to contact them; one nobody has to call says why', async () => {
 	quietly();
 	const world = await resort({}), { book, until, states, jobs, admin } = world;
-	const stay = await book({ status: 'confirmed', checkIn: day(5), checkOut: day(7), nights: 2 });
+	// Asleep in London at two, but by then they are here.
+	const stay = await book({ status: 'confirmed', checkIn: day(5), checkOut: day(7), nights: 2, guestTimeZone: 'Europe/London' });
 	await until(at(2, '08:00'));
 	breakIt(stay);
 	await until(at(7, '12:00'), [8, 9, 11, 14, 18]);

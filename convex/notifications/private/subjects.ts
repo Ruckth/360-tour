@@ -40,6 +40,9 @@ export async function flightQuestion(ctx: QueryCtx, stay: Stay): Promise<FlightQ
 	return null;
 }
 
+/** When this guest is here. */
+export const stayHappening = async (ctx: QueryCtx, stay: Stay) => happeningOf(stay, stayTimes(stay, await getGuestPolicy(ctx)), stay.createdAt);
+
 export async function staySubject(ctx: QueryCtx, stay: Stay): Promise<StaySubject> {
 	const times = stayTimes(stay, await getGuestPolicy(ctx));
 	return { stay, person: stayPerson(stay), times, happening: happeningOf(stay, times, stay.createdAt), flight: await flightQuestion(ctx, stay) };

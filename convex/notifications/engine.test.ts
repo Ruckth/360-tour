@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { tickPage } from './private/tick';
-import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
+import { at, closeResort, config, day, HOUR, openResort, resort } from '../testing/notifications.test-support';
 
 beforeEach(openResort);
 afterEach(closeResort);
@@ -79,6 +79,27 @@ describe('the guest’s own clock', () => {
 			'12 18:00 Your check-out from Villa Sample',
 		]);
 	});
+
+	it.each([['America/New_York', '20:00', '10:00'], ['America/Los_Angeles', '20:00', '10:00'], ['America/New_York', '17:00', '14:00'], ['Pacific/Auckland', '16:00', '12:00'], ['Europe/London', '20:30', '11:30']])(
+		'quiet hours of any width: it goes when staff were told it would (%s, %s to %s)', async (guestTimeZone, from, to) => {
+			const world = await resort({ config: config({}, { quiet: { on: true, from, to } }) }), { admin, book, until, tick, mails } = world;
+			await until(at(1, '12:00'), []);
+			const stay = await book({ status: 'confirmed', guestTimeZone });
+			const { coming } = (await admin.query(api.notifications.admin.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(1) }))!;
+			const planned = coming!.map((row) => row.at!).sort((a, b) => a - b);
+			expect(planned).toHaveLength(5);
+			for (const time of planned) {
+				// The tick is a few minutes late.
+				await until(time + 7 * 60_000, []);
+				await tick();
+			}
+			expect(mails().map((mail) => mail.at - 7 * 60_000)).toEqual(planned);
+			for (const time of planned) {
+				const clock = new Date(time + 7 * HOUR).toISOString().slice(11, 16);
+				expect(clock >= to && clock < from, clock).toBe(true);
+			}
+		},
+	);
 
 	it('two hours pass between two messages to the same person, also about another stay', async () => {
 		const { book, confirm, until, sent } = await resort({});
@@ -320,7 +341,7 @@ it('a tick reads the stays a message can be due for, and nothing else; off, one 
 	const measured = { arrival: await reads('arrival'), departure: await reads('departure'), off: 0 };
 	await t.run(async (ctx) => { const row = await ctx.db.query('notificationSettings').first(); await ctx.db.patch(row!._id, { on: false }); });
 	measured.off = await reads('arrival');
-	expect(measured).toEqual({ arrival: 114, departure: 48, off: 1 });
+	expect(measured).toEqual({ arrival: 114, departure: 70, off: 1 });
 });
 
 it('goes through 120 stays page by page, a few emails a second', async () => {

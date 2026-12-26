@@ -4,7 +4,7 @@ import { confirmTripLink, emailStayEvent, guestSiteBase, issueTripLink, markLife
 import { maintenancePaused } from '../../lib/maintenance';
 import { getEffectiveSettings } from '../../settings/model';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
-import { awayHours, contactAt, HOUR, isQuiet, nextMove, outcome, type Move } from '../../shared/notifications/rules';
+import { awayHours, contactAt, goTime, HOUR, nextMove, outcome, type Happening, type Move, type Zone } from '../../shared/notifications/rules';
 import { configFrom, MESSAGE_KINDS, timingRules, type App, type NotificationConfig, type StayEvent, type StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { DAY_MS } from '../../shared/time';
@@ -14,7 +14,7 @@ import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { stayContent, type Content } from './content';
 import { stayPerson, type Person } from './people';
-import { stayRows, staySubject, type StaySubject } from './subjects';
+import { stayHappening, stayRows, staySubject, type StaySubject } from './subjects';
 
 /**
  * One message, step by step: whether it may still go, when, and on which app. A step runs when a job is made,
@@ -59,12 +59,17 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	const contact = reason === 'too_late' && MESSAGE_KINDS[job.message].call ? await contactTime(ctx, job, now) : null;
 	await endJob(ctx, job, { ...(contact === null ? { state: 'skipped' } : { state: 'failed', contactAt: contact }), reason, tries: job.tries }, now);
 }
+/** The guest's own clock while they are not here with us: for the next app, and for staff who call. */
+function awayZone(clock: number, happening: Happening, person: Person): Zone {
+	const zone = zoneAhead(person.zone);
+	return awayHours(clock, happening, { clock: 'guest' }, zone) ? zone : 0;
+}
 /** When staff should contact the guest of a message that is over its time: the next daytime for both; null when nothing says how. */
 async function contactTime(ctx: QueryCtx, job: Job, now: number): Promise<number | null> {
 	const stay = await jobStay(ctx, job), person = stay && stayPerson(stay);
 	if (!person?.phone && !person?.email) return null;
-	const { quiet } = await readConfig(ctx, await settingsRow(ctx));
-	return fromResortClock(contactAt(resortClock(now), quiet, zoneAhead(person.zone)));
+	const { quiet } = await readConfig(ctx, await settingsRow(ctx)), clock = resortClock(now);
+	return fromResortClock(contactAt(clock, quiet, awayZone(clock, await stayHappening(ctx, stay!), person)));
 }
 const isEvent = (message: Job['message']): message is StayEvent => message === 'confirmed' || message === 'changed' || message === 'cancelled';
 
@@ -95,14 +100,13 @@ function moreToCome(subject: StaySubject, config: NotificationConfig, now: numbe
 
 /** Messages with a set time go in daytime, and not right after another message to the same person. */
 async function goodTime(ctx: QueryCtx, job: Job, subject: StaySubject, config: NotificationConfig, now: number): Promise<number | null> {
-	const gap = config.gapHours * HOUR, zone = zoneAhead(subject.person.zone), rules = timingRules(config);
+	const gap = config.gapHours * HOUR;
 	const talks = await ctx.db.query('notificationJobs').withIndex('by_person_and_due', (q) => q.eq('person', job.person).gt('due', now - gap - 3 * DAY_MS)).order('desc').take(TALKS);
 	// The same message about another booking for the same date is one talk: each of someone's five villas has its own.
 	const together = (other: Job) => other.message === job.message && other.version === job.version && other.subjectId !== job.subjectId;
 	const talked = Math.max(0, ...talks.filter((other) => other._id !== job._id && !together(other)).flatMap((other) => other.tries).filter((item) => item.state !== 'failed' && item.state !== 'skipped').map((item) => item.at));
-	const from = resortClock(Math.max(now, talked + gap));
-	const at = contactAt(from, config.quiet, awayHours(from, subject.happening, rules, zone) ? zone : 0, job.last === undefined ? undefined : resortClock(job.last));
-	return isQuiet(at, config.quiet) || (job.last !== undefined && fromResortClock(at) > job.last) ? null : fromResortClock(at);
+	const at = goTime(resortClock(now), { due: resortClock(job.due), free: resortClock(talked + gap), last: job.last === undefined ? Infinity : resortClock(job.last) }, subject.happening, timingRules(config), zoneAhead(subject.person.zone));
+	return at === null ? null : fromResortClock(at);
 }
 
 /** One step of one job. */
@@ -120,7 +124,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	if (!setting.on) return await stopJob(ctx, job, 'off', now);
 
 	const subject = await staySubject(ctx, stay), { person } = subject, locale = languageOf(config.language, stay);
-	const zone = zoneAhead(person.zone), last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now);
+	const last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now), zone = awayZone(clock, subject.happening, person);
 	const tries: Tries = [...job.tries], plan = setting.plan ?? config.usual[job.audience];
 	let link: Pick<Job, 'tripGrantId' | 'tripLink'> = { tripGrantId: job.tripGrantId, tripLink: job.tripLink }, content: Content | null = null;
 	const wait = async (nextAt: number) => await ctx.db.patch(jobId, { ...link, locale, tries, state: tries.some(counts) ? 'trying' : 'due', nextAt, restarts: undefined });

@@ -35,7 +35,7 @@ const CHANGES = 500;
 /** `after` has no end of its own: later than this, a thank-you is odd. */
 const THANKS_MS = 7 * DAY_MS;
 
-/** The check-in or check-out dates a message in these settings can be due for today; null when none can. A day more on each side, for home clocks and nights. */
+/** The check-in or check-out dates a message in these settings can be due for today; null when none can. Some days more, for home clocks and nights. */
 export function phaseDates(phase: Phase, config: NotificationConfig, today: string, ahead = 0): { from: string; to: string } | null {
 	const days = (message: TimedMessage) => {
 		const { on, times = [] } = config.messages[message];
@@ -43,11 +43,11 @@ export function phaseDates(phase: Phase, config: NotificationConfig, today: stri
 	};
 	if (phase === 'arrival') {
 		const lead = Math.max(...PHASES.arrival.map((message) => days(message) ?? -1));
-		return lead < 0 ? null : { from: today, to: addDaysIso(today, lead + ahead + 1) };
+		return lead < 0 ? null : { from: today, to: addDaysIso(today, lead + ahead + 2) };
 	}
 	const leave = days('leave'), after = days('after');
 	if (leave === null && after === null) return null;
-	return { from: after === null ? today : addDaysIso(today, -after - 2), to: leave === null ? addDaysIso(today, ahead) : addDaysIso(today, leave + ahead + 1) };
+	return { from: after === null ? today : addDaysIso(today, -after - 2), to: leave === null ? addDaysIso(today, ahead) : addDaysIso(today, leave + ahead + 2) };
 }
 
 /** The confirmed stays with these dates, by the date the phase is about. */
