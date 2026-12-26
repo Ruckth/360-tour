@@ -13,7 +13,7 @@ const phase = v.union(v.literal('arrival'), v.literal('departure'));
 
 /** Every ten minutes (crons.ts): messages that are due, page by page. The first page also picks up what the scheduler lost. */
 export const tick = internalMutation({
-	args: { page: v.optional(v.object({ phase, cursor: v.union(v.string(), v.null()) })) },
+	args: { page: v.optional(v.object({ phase, cursor: v.union(v.string(), v.null()), dates: v.optional(v.object({ from: v.string(), to: v.string() })) })) },
 	returns: v.null(),
 	handler: async (ctx, { page }) => {
 		if (!await engineOn(ctx)) return null;

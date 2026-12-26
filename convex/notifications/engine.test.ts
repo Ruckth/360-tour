@@ -344,6 +344,16 @@ it('a tick reads the stays a message can be due for, and nothing else; off, one 
 	expect(measured).toEqual({ arrival: 114, departure: 70, off: 1 });
 });
 
+it('a tick keeps to its dates from page to page, also when the owner saves other times in between', async () => {
+	const { t, book } = await resort({}), night = { nights: 2, status: 'confirmed', guestPhone: '', guestEmail: undefined } as const;
+	for (let i = 0; i < 101; i++) await book({ ...night, checkIn: day(5), checkOut: day(7) });
+	const dates = { from: day(0), to: day(9) };
+	const next = await t.run((ctx) => tickPage(ctx, { phase: 'arrival', cursor: null }));
+	expect(next).toEqual({ phase: 'arrival', cursor: expect.any(String), dates });
+	await t.run(async (ctx) => { const row = await ctx.db.query('notificationSettings').first(); await ctx.db.patch(row!._id, { config: config({ trip: { on: true, times: [{ n: 30, unit: 'day', at: '09:00' }] } }) }); });
+	expect(await t.run((ctx) => tickPage(ctx, next!))).toEqual({ phase: 'departure', cursor: null });
+});
+
 it('goes through 120 stays page by page, a few emails a second', async () => {
 	const { t, book, until, tick, mails } = await resort({});
 	for (let i = 0; i < 120; i++) await book({ status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: `+6681${String(1_000_000 + i)}`, checkIn: day(3 + (i % 5)), checkOut: day(9), nights: 3 });

@@ -11,7 +11,7 @@ import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
 import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
 import { guestLanguage, isErased, jobKey, languageOf, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
-import { endJob, readConfig, stopJob } from './engine';
+import { endJob, readConfig, stopJob, withAnswers } from './engine';
 import { safely } from './safely';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
 
@@ -134,18 +134,22 @@ async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config:
 	};
 }
 
+/** `dates`: those the first page of a phase looked at. A cursor counts for them only, also when the owner saves other times or the day ends before the next page. */
+export type TickPage = { phase: Phase; cursor: string | null; dates?: { from: string; to: string } };
+
 /** One page of one phase; what to look at next, or null when this tick is done. */
-export async function tickPage(ctx: MutationCtx, { phase, cursor }: { phase: Phase; cursor: string | null }, now = Date.now()): Promise<{ phase: Phase; cursor: string | null } | null> {
+export async function tickPage(ctx: MutationCtx, page: TickPage, now = Date.now()): Promise<TickPage | null> {
+	const { phase, cursor } = page;
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return null;
 	const next = phase === 'arrival' ? { phase: 'departure' as const, cursor: null } : null;
-	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), dates = phaseDates(phase, config, resortTodayIso(now));
+	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), dates = page.dates ?? phaseDates(phase, config, resortTodayIso(now));
 	if (!dates) return next;
-	const page = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
-	if (page.page.length) {
+	const stays = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
+	if (stays.page.length) {
 		const given = { config, policy: guestPolicyFrom(site), since: row.since, booked: await recentlyBooked(ctx, phase, now) };
 		let made = 0;
-		for (const stay of page.page) {
+		for (const stay of stays.page) {
 			const jobs = await safely('notification_stay_failed', stay._id, async () => {
 				const rows = (await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))).filter((row) => row.m.on && isNow(row.due, now));
 				return await Promise.all(rows.map((row) => newJob(ctx, stay, row, config, now)));
@@ -156,7 +160,7 @@ export async function tickPage(ctx: MutationCtx, { phase, cursor }: { phase: Pha
 			}
 		}
 	}
-	return page.isDone ? next : { phase, cursor: page.continueCursor };
+	return stays.isDone ? next : { phase, cursor: stays.continueCursor, dates };
 }
 
 const BATCH = 50;
@@ -181,6 +185,6 @@ export async function recoverJobs(ctx: MutationCtx, now = Date.now()): Promise<b
 /** Everything still open when the owner stopped, a page at a time. */
 export async function stopJobs(ctx: MutationCtx, { state, before, cursor }: { state: 'due' | 'trying' | 'held'; before: number; cursor: string | null }, now = Date.now()) {
 	const page = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state)).paginate({ numItems: BATCH, cursor });
-	for (const job of page.page) if (job.createdAt <= before) await stopJob(ctx, job, 'stopped', now);
+	for (const job of page.page) if (job.createdAt <= before) await stopJob(ctx, withAnswers(job, now), 'stopped', now);
 	return page.isDone ? null : page.continueCursor;
 }

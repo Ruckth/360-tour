@@ -98,6 +98,21 @@ describe('Stop', () => {
 		expect([sent(), await states()]).toEqual([[`0 12:01 ${CONFIRMED}`], ['confirmed sent email:sent']]);
 	});
 
+	it('ends with many emails on their way: each ends when its answer comes, or when the time for one is over', async () => {
+		const { t, book, until, jobs, stop } = await resort({});
+		const stay = await book({ status: 'confirmed' }), nextAt = at(0, '14:00');
+		await t.run(async (ctx) => {
+			for (let i = 0; i < 60; i++) await ctx.db.insert('notificationJobs', {
+				key: `trip:stay:${stay}:${i}:x`, message: 'trip', audience: 'guest', subjectType: 'stay', subjectId: stay, version: day(10), person: 'x', locale: 'en', due: at(0, '12:00'), state: 'trying',
+				tries: [{ app: 'email', at: at(0, '12:00'), state: 'sending' }], nextAt, createdAt: at(0, '12:00'),
+			});
+		});
+		await stop();
+		expect(new Set((await jobs()).map((job) => `${job.state} ${job.nextAt === nextAt}`))).toEqual(new Set(['trying true']));
+		await until(at(0, '14:01'), []);
+		expect(new Set((await jobs()).map((job) => `${job.state} ${job.tries[0].code}`))).toEqual(new Set(['unsure no_answer']));
+	});
+
 	it('a timed message that was waiting is left to today’s email', async () => {
 		const { book, confirm, villa, until, sent, states, stop } = await resort({});
 		await book({ status: 'confirmed' });

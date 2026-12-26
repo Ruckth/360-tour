@@ -34,6 +34,10 @@ export async function readConfig(ctx: QueryCtx, row: Doc<'notificationSettings'>
 	return configFrom(row?.config, (site ?? await getEffectiveSettings(ctx)).bookingRules);
 }
 
+/** The job, with an end for each try that waited too long: no answer is coming, and it may have gone out, so not on this app again. */
+export const withAnswers = (job: Job, now: number): Job =>
+	({ ...job, tries: job.tries.map((item) => item.state === 'sending' && now - item.at >= TRY_LIMIT_MS ? { ...item, state: 'unsure' as const, code: 'no_answer' } : item) });
+
 /** Ends a job. Its My trip link goes with it: the guest's older one stops only when this one reached them. */
 export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'> & Partial<Pick<Job, 'reason' | 'tries' | 'contactAt'>>, now: number) {
 	if (job.tripGrantId) {
@@ -50,8 +54,8 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
  * stopped sending, the guest still hears what happened to their booking, by today's email.
  */
 export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: number) {
-	// The answer of a try on its way still comes, or the time for it runs out.
-	if (job.tries.some((item) => item.state === 'sending')) return await ctx.db.patch(job._id, { tries: job.tries, nextAt: now + TRY_LIMIT_MS });
+	// The answer of a try on its way still comes, or the time for it runs out: it ends then.
+	if (job.tries.some((item) => item.state === 'sending')) return;
 	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	if (came !== 'failed') return await endJob(ctx, job, { state: came, tries: job.tries }, now);
@@ -114,8 +118,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	const found = await ctx.db.get(jobId);
 	// During maintenance nothing moves; the tick picks it up afterwards.
 	if (!found || (found.state !== 'due' && found.state !== 'trying') || maintenancePaused()) return;
-	// No answer by now means none is coming: it may have gone out, so not on this app again.
-	const job: Job = { ...found, tries: found.tries.map((item) => item.state === 'sending' && now - item.at >= TRY_LIMIT_MS ? { ...item, state: 'unsure' as const, code: 'no_answer' } : item) };
+	const job = withAnswers(found, now);
 	const row = await settingsRow(ctx);
 	if (!row?.on || job.createdAt < row.since) return await stopJob(ctx, job, 'stopped', now);
 	const refusal = await jobRefusal(ctx, job, now), stay = refusal ? null : await jobStay(ctx, job);

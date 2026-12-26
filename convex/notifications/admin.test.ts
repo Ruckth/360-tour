@@ -142,6 +142,20 @@ describe('guests no app reached', () => {
 	});
 });
 
+it('says when more messages are held than it lists, and shows those once the first are decided on', async () => {
+	const { t, admin, book, jobs } = await resort({});
+	const stay = await book({ status: 'confirmed' });
+	await t.run(async (ctx) => {
+		for (let i = 0; i < 105; i++) await ctx.db.insert('notificationJobs', {
+			key: `trip:stay:${stay}:${i}:x`, message: 'trip', audience: 'guest', subjectType: 'stay', subjectId: stay, version: day(10), person: 'x', locale: 'en', due: at(0, '12:00'), state: 'held', reason: 'paused', tries: [], nextAt: at(9, '12:00') + i, createdAt: at(0, '12:00'),
+		});
+	});
+	const list = async () => { const { held, more } = await admin.query(desk.problems, { seenOn }); return [held.length, more]; };
+	expect(await list()).toEqual([100, { failed: false, stuck: false, held: true }]);
+	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(0, 50).map((job) => job._id), send: false });
+	expect(await list()).toEqual([55, { failed: false, stuck: false, held: false }]);
+});
+
 describe('a test message', () => {
 	it('goes to the person’s own email with sample data and no guest’s link, a few times a minute', async () => {
 		const { admin, book, mails } = await resort();
