@@ -5,7 +5,8 @@ import { staffCapabilities } from '../../convex/shared/staffTypes';
 import { TASKS } from '../../convex/concierge/staffTasks/registry';
 import { assistantToolsFor, buildToolset, toolTask, writeToolName } from '../../convex/concierge/staffTasks/tools';
 import type { ChatMessage, LlmResponse } from '../../convex/concierge/llm';
-import { ASSISTANT_LIMITS, assistantOutputTokens, runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
+import { assistantOutputTokens } from '../../convex/concierge/ai';
+import { ASSISTANT_LIMITS, runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
 import { staffAssistantSystemPrompt } from '../../convex/concierge/staffAssistantPrompt';
 
 /**
@@ -153,6 +154,12 @@ describe('Ask AI chat tools', () => {
       expect(imports.filter(spec => /_generated\/(api|server)|convex\/server|\bmodel\b.*\b(internal|api)\b/.test(spec)), path).toEqual([]);
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/ctx\.|runMutation|runQuery|runAction|makeFunctionReference|anyApi/);
     }
+    // Asking the AI may start only the action that asks Claude, and that one reaches nothing in the app.
+    const ai = backendReferences('convex/concierge/ai.ts');
+    expect([ai.roots, ai.calls, ai.loose]).toEqual([['internal'], [], ['internal.concierge.claude.request']]);
+    expect(readFileSync('convex/concierge/ai.ts', 'utf8')).not.toMatch(/runMutation|runQuery|scheduler|makeFunctionReference|anyApi/);
+    expect(backendReferences('convex/concierge/claude.ts').roots).toEqual([]);
+    expect(readFileSync('convex/concierge/claude.ts', 'utf8')).not.toMatch(/ctx\.|makeFunctionReference|anyApi/);
   });
 
   it('sends each tool type to its own backend function, and counts AI cards against their own limit', () => {
@@ -210,7 +217,7 @@ describe('Ask AI loop', () => {
     const first: LlmResponse = {
       content: null, finishReason: 'tool_calls',
       tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_recent_changes', arguments: bad } }],
-      responsesOutput: [
+      providerItems: [
         { type: 'reasoning', summary: [] },
         { type: 'function_call', call_id: 'c1', name: 'list_recent_changes', arguments: bad, status: 'completed' },
       ],
@@ -225,7 +232,7 @@ describe('Ask AI loop', () => {
     expect(result.text).toBe('Done looking.');
     const replayed = seen[1].find(message => message.role === 'assistant')!;
     expect(replayed.role === 'assistant' && replayed.tool_calls?.[0].function.arguments).toBe('{}');
-    expect(replayed.role === 'assistant' && replayed.responsesOutput).toEqual([
+    expect(replayed.role === 'assistant' && replayed.providerItems).toEqual([
       { type: 'reasoning', summary: [] },
       { type: 'function_call', call_id: 'c1', name: 'list_recent_changes', arguments: '{}', status: 'completed' },
     ]);
