@@ -8,7 +8,7 @@ export function WhatsappUpdatesChoice({ label, checked, onChange, disabled }: {
   onChange: (checked: boolean) => void;
   disabled?: boolean;
 }) {
-  if (!useQuery(api.notifications.booking.whatsappUpdatesReady, {})) return null;
+  if (useQuery(api.notifications.booking.whatsappUpdatesReady, {}) !== true) return null;
   return (
     <label className="flex min-h-11 items-center gap-3 text-sm leading-snug">
       <input

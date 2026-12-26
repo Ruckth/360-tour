@@ -292,7 +292,7 @@ const NOT_ASKED: Record<string, string> = {
     pos/guestBookingActions:cancelBooking pos/guestBookingActions:requestBookingChange pos/guestContacts:confirm pos/guestContacts:start pos/guestEnrollment:enroll
     pos/guestPrivacy:requestDeletion pos/guestProfileOptions:save`,
   'a guest by the secret of their own chat, booking, summary or payment link': `messaging/chat:closeSession messaging/chat:createBrowserHandoff messaging/chat:getMessages messaging/chat:getSession
-    messaging/chat:identifyVisitor messaging/chat:requestCallback messaging/chat:sendMessage messaging/chat:touchSession
+    messaging/chat:identifyVisitor messaging/chat:requestCallback messaging/chat:sendMessage messaging/chat:setServiceWhatsapp messaging/chat:touchSession
     messaging/chatSuggestions:markClicked messaging/chatSuggestions:markShown messaging/chatSuggestions:nextForSession
     bookings/bookings:confirmProposal bookings/bookings:create bookings/bookings:resumeGuestBooking pos/guestPay:cancelOpenAttempt pos/guestPay:markTransferSent pos/guestPay:startTransfer`,
   'a guest paying online, which is not set up here': 'bookings/payments/stripe:createCheckout services/payments/stripe:createCheckout pos/guestPay:startGateway',
