@@ -28,6 +28,8 @@ export type MessageRule<Id extends string = string> = {
 	anchor?: 'end';
 	/** When its time is already over: `soon` goes shortly after the booking, `skip` doesn't go. */
 	late?: 'soon' | 'skip';
+	/** Its place among the messages about the arrival. Of those that come together only the last goes, and none after a later one went. */
+	order?: number;
 	night: 'move' | 'send';
 	on: boolean;
 	times?: MessageTime[];
@@ -57,7 +59,7 @@ const ROOM = 2 * HOUR;
 const USEFUL = HOUR;
 const STEP = 30 * MIN;
 /** How long after its time a message can really go: the engine looks every ten minutes, and many can be due at once. */
-const LAG = 15 * MIN;
+export const LAG = 15 * MIN;
 
 const mins = (clock: string) => {
 	const [hours, minutes] = clock.split(':').map(Number);
@@ -180,10 +182,14 @@ export function goTime(now: number, { due, free, last }: { due: number; free: nu
 export const turnTime = (row: { due: number; last: number; ev: Happening }, now: number, rules: TimingRules, tz: Zone = 0): number | null =>
 	now - row.due <= LAG ? row.due : goTime(now, { due: row.due, free: 0, last: row.last }, row.ev, rules, tz);
 
+/** Whether a message at `then` takes the place of one at `due`: it goes before it, or too shortly after. */
+export const takesPlace = (then: number, due: number, gap: number) => then <= due || then - due < gap * HOUR;
+
 /**
  * Every message for one booking. A moved booking has two parts: what went out for the old dates, then the new
- * dates from the moment it moved. Of two reminders too close together, or two times of one message, only the
- * later goes. `maybe`: a message that goes only if something happens.
+ * dates from the moment it moved. Of the messages about the arrival (`order`) that come together only the last
+ * goes; of two times of one message too close together, the later. `maybe`: a message that goes only if
+ * something happens.
  */
 export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev: Happening, rules: TimingRules, tz: Zone = 0): Row<Id>[] {
 	const parts: Row['ev'][] = ev.moved ? [{ ...ev, until: ev.moved.at }, { ...ev, ...ev.moved, booked: ev.moved.at, again: true }] : [ev];
@@ -203,13 +209,11 @@ export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev
 			add(i, s);
 		});
 	}));
-	// Work back from the start, so each dropped reminder names the one that really goes.
 	type Going = Row<Id> & { due: number };
-	const own = (r: Row) => setTime(r.m, r.m.times![r.i], r.ev), reminds = (r: Row) => r.m.kind === 'before' && r.m.anchor !== 'end', kept: Going[] = [];
-	// Two that go from the moment the owner set them are not too close: either may have gone at its old time.
-	const either = (a: Row, b: Row) => a.m === b.m || (reminds(a) && reminds(b) && (a.planned === undefined || b.planned === undefined));
-	for (const r of rows.filter((row): row is Going => row.m.on && row.m.times !== undefined && row.due !== null).sort((a, b) => b.due - a.due || own(b) - own(a))) {
-		const later = kept.find((k) => k.ev === r.ev && either(k, r) && (k.due - r.due < rules.gap * HOUR || (k.m === r.m && k.due === r.due)));
+	const own = (r: Row) => setTime(r.m, r.m.times![r.i], r.ev), order = (r: Row) => r.m.order ?? 0, kept: Going[] = [];
+	// The last first, so each one left out names one that really goes.
+	for (const r of rows.filter((row): row is Going => row.m.on && row.m.times !== undefined && row.due !== null).sort((a, b) => order(b) - order(a) || b.due - a.due || own(b) - own(a))) {
+		const later = kept.find((k) => k.ev === r.ev && (k.m === r.m || (order(k) && order(r))) && takesPlace(k.due, r.due, rules.gap));
 		if (later) Object.assign(r, { planned: r.planned ?? r.due, due: null, note: 'other_goes', by: later.m.id });
 		else kept.unshift(r);
 	}

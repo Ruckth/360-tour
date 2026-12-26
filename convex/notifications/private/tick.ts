@@ -6,11 +6,11 @@ import { getEffectiveSettings } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import { guestPolicyFrom, type GuestPolicy } from '../../shared/guestPolicy';
 import { fromResortClock } from '../../shared/notifications/clock';
-import type { Row } from '../../shared/notifications/rules';
+import { takesPlace, type Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
-import { MAX_DAYS, type NotificationConfig, type StayMessage } from '../../shared/notifications/types';
+import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
-import { guestLanguage, isErased, jobKey, languageOf, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
+import { guestLanguage, isErased, jobKey, languageOf, laterArrivals, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob, withAnswers } from './engine';
 import { safely } from './safely';
 import { flightQuestion, goesAt, stayRows, stayTimes } from './subjects';
@@ -31,8 +31,6 @@ const PAGE = 100;
 const OVERDUE_MS = DAY_MS;
 /** How far back a change of a stay can still move a message that is due now, and how many changes of all stays are read for it. */
 const CHANGES_MS = 3 * DAY_MS;
-/** The same for one stay, whose message is later than that: no message is due longer before the stay. */
-const STAY_CHANGES_MS = (MAX_DAYS + 2) * DAY_MS;
 const CHANGES = 500;
 /** `after` has no end of its own: later than this, a thank-you is odd. */
 const THANKS_MS = 7 * DAY_MS;
@@ -64,7 +62,7 @@ const DATE_FIELD = { arrival: 'checkIn', departure: 'checkOut' } as const;
 
 /** When each recently changed stay, or just this one, was confirmed or moved to the dates it has now; any other counts from when it was made. */
 export async function recentlyBooked(ctx: QueryCtx, phase: Phase, now: number, stayId?: Stay['_id']): Promise<Map<string, number>> {
-	const changes = ctx.db.query('recordChanges'), since = now - (stayId ? STAY_CHANGES_MS : CHANGES_MS);
+	const changes = ctx.db.query('recordChanges'), since = now - CHANGES_MS;
 	const rows = await (stayId
 		? changes.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', stayId).gte('recordedAt', since))
 		: changes.withIndex('by_entityType_and_recordedAt', (q) => q.eq('entityType', 'booking').gte('recordedAt', since))).order('desc').take(CHANGES);
@@ -96,7 +94,10 @@ export const madeFor = (jobs: readonly Job[], stay: Stay, message: StayMessage) 
  * before the owner changed the times. One that can be opened again has not.
  */
 const hadTurn = (jobs: readonly Job[], stay: Stay, row: TimedRow) =>
-	madeFor(jobs, stay, row.m.id).some((job) => !opensAgain(job) && (job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(ownTime(row)))));
+	madeFor(jobs, stay, row.m.id).some((job) => !opensAgain(job) && (job.key === keyOf(stay, row) || job.due >= fromResortClock(ownTime(row))));
+
+/** Whether another message about the arrival went or goes in place of this one, whose time is over: staff see which, for as long as it could have gone. */
+export const isLeftOut = (row: TimedRow, now: number) => row.note === 'other_goes' && row.by !== row.m.id && fromResortClock(ownTime(row)) <= now && fromResortClock(row.last) >= now;
 
 /** A stay's rows in this phase that `wanted` picks and that have not had their turn, and the jobs it has. Anything else is looked up only when such a row could depend on it. */
 export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: Given, wanted: (row: TimedRow) => boolean, now: number): Promise<{ rows: TimedRow[]; jobs: Job[] }> {
@@ -104,22 +105,29 @@ export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: 
 	// Written down after they left, so there is nobody to write to.
 	if (stay.guestEmailsOff || stay.createdAt > resortDateTime(stay.checkOut, times.checkOutLocal)) return none;
 	const input: Parameters<typeof stayRows>[2] = { config: given.config, times, since: given.since, booked: given.booked.get(stay._id) ?? stay.createdAt };
-	let jobs: Job[] = [];
+	let jobs: Job[] = [], told = false;
 	const open = () => {
-		const rows = stayRows<TimedMessage>(PHASES[phase], stay, input).filter(wanted);
+		const rows = stayRows<TimedMessage>(PHASES[phase], stay, input).filter((row) => row.m.on && !hadTurn(jobs, stay, row)), order = (row: TimedRow) => row.m.order ?? 0;
+		// Of the messages about the arrival that are due, or come within the hours between two, only the last goes; and none after a later one had its turn.
+		const going = rows.filter((row) => row.due !== null && order(row)).sort((a, b) => order(b) - order(a));
+		for (const row of going) {
+			const id = row.m.id, at = isNow(row, now) ? goesAt(row, stay, given.config, now) ?? now : fromResortClock(row.due!);
+			const later = going.find((other) => order(other) > order(row) && other.due !== null && (isNow(other, now) || fromResortClock(other.due) > now) && takesPlace(fromResortClock(other.due), at, given.config.gapHours));
+			const by = laterArrivals(jobs, id, stayDateOf(id, stay))[0]?.message ?? (told && id === 'trip' ? 'before' : later?.m.id);
+			if (by) Object.assign(row, { planned: ownTime(row), due: null, note: 'other_goes', by });
+			// Its time was set again, but a later one was already over at the start of sending: then this one was too.
+			else if (row.planned !== undefined && rows.some((other) => order(other) > order(row) && other.note === 'before_start')) Object.assign(row, { due: null, note: 'before_start' });
+		}
 		// Of two times of a message that are both due, only the later goes.
 		const due = rows.filter((row) => isNow(row, now)).sort((a, b) => ownTime(b) - ownTime(a));
-		return rows.filter((row) => (!due.includes(row) || due.find((other) => other.m === row.m) === row) && !hadTurn(jobs, stay, row));
+		return rows.filter((row) => wanted(row) && (!due.includes(row) || due.find((other) => other.m === row.m) === row));
 	};
-	if (!open().length) return none;
+	if (!stayRows<TimedMessage>(PHASES[phase], stay, input).some((row) => isNow(row, now) || wanted(row))) return none;
 	jobs = await subjectJobs(ctx, 'stay', stay._id);
+	// Today's own email counts as "coming up".
+	told = phase === 'arrival' && await saidByToday(ctx, stay, 'before', madeFor(jobs, stay, 'before'));
 	let rows = open();
 	if (!rows.length || await isErased(ctx, stay)) return none;
-	// It is later than the changes read for all stays: this one may have been booked or moved after its time.
-	if (!given.booked.has(stay._id) && rows.some((row) => isNow(row, now) && fromResortClock(row.due!) < now - CHANGES_MS + DAY_MS)) {
-		input.booked = (await recentlyBooked(ctx, phase, now, stay._id)).get(stay._id) ?? stay.createdAt;
-		rows = open();
-	}
 	if (rows.length && phase === 'arrival' && guestLanguage(stay) === 'th') {
 		input.flight = await flightQuestion(ctx, stay);
 		rows = open();

@@ -4,12 +4,12 @@ import { confirmTripLink, emailStayEvent, guestSiteBase, issueTripLink, markLife
 import { maintenancePaused } from '../../lib/maintenance';
 import { getEffectiveSettings } from '../../settings/model';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
-import { awayHours, contactAt, goTime, HOUR, nextMove, outcome, type Happening, type Move, type Zone } from '../../shared/notifications/rules';
+import { awayHours, contactAt, goTime, HOUR, LAG, nextMove, outcome, type Happening, type Move, type Zone } from '../../shared/notifications/rules';
 import { configFrom, MESSAGE_KINDS, timingRules, type App, type NotificationConfig, type StayEvent, type StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { DAY_MS } from '../../shared/time';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { counts, jobRefusal, jobStay, languageOf, scheduleStep, settingsRow, TRY_LIMIT_MS } from '../model';
+import { counts, jobRefusal, jobStay, languageOf, scheduleStep, settingsRow, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { stayContent, type Content } from './content';
@@ -64,8 +64,13 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	if (came !== 'failed') return await endJob(ctx, job, { state: came, tries: job.tries }, now);
 	// It was due, and the guest never heard of it: someone has to tell them.
-	const contact = reason === 'too_late' && MESSAGE_KINDS[job.message].call ? await contactTime(ctx, job, now) : null;
+	const contact = reason === 'too_late' && await asksStaff(ctx, job) ? await contactTime(ctx, job, now) : null;
 	await endJob(ctx, job, { ...(contact === null ? { state: 'skipped' } : { state: 'failed', contactAt: contact }), reason, tries: job.tries }, now);
+}
+/** Whether staff contact the guest when no app works: for the arrival message only when it went in place of "coming up", which asks for that. */
+async function asksStaff(ctx: QueryCtx, job: Job): Promise<boolean> {
+	if (job.message !== 'arrive') return MESSAGE_KINDS[job.message].call;
+	return !(await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'before' && other.version === job.version && (other.state === 'failed' || wasTried(other)));
 }
 /** The guest's own clock while they are not here with us: for the next app, and for staff who call. */
 function awayZone(clock: number, happening: Happening, person: Person): Zone {
@@ -113,7 +118,10 @@ async function goodTime(ctx: QueryCtx, job: Job, subject: StaySubject, config: N
 	// The same message about another booking for the same date is one talk: each of someone's five villas has its own.
 	const together = (other: Job) => other.message === job.message && other.version === job.version && other.subjectId !== job.subjectId;
 	const talked = Math.max(0, ...talks.filter((other) => other._id !== job._id && !together(other)).flatMap((other) => other.tries).filter((item) => item.state !== 'failed' && item.state !== 'skipped').map((item) => item.at));
-	const at = goTime(resortClock(now), { due: resortClock(job.due), free: resortClock(talked + gap), last: job.last === undefined ? Infinity : resortClock(job.last) }, subject.happening, timingRules(config), zoneAhead(subject.person.zone));
+	// The arrival message says where to go: one that asks for money waits until it went, and the hours between two never make it too late.
+	const arrival = job.message === 'pay' ? (await subjectJobs(ctx, 'stay', job.subjectId)).find((other) => other.message === 'arrive' && other.version === job.version && (other.state === 'due' || other.state === 'trying')) : undefined;
+	const after = Math.max(talked, arrival?.nextAt ?? 0) + gap, free = job.message === 'arrive' && job.last !== undefined ? Math.min(after, job.last - LAG) : after;
+	const at = goTime(resortClock(now), { due: resortClock(job.due), free: resortClock(free), last: job.last === undefined ? Infinity : resortClock(job.last) }, subject.happening, timingRules(config), zoneAhead(subject.person.zone));
 	return at === null ? null : fromResortClock(at);
 }
 
@@ -182,7 +190,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	if (came !== 'failed') return await endJob(ctx, ended, { state: came, tries }, now);
 	// Nothing on record to reach them by: nobody can call them either.
 	if (!person.phone && !person.email) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
-	await endJob(ctx, ended, { state: 'failed', tries, ...(kind.call ? { contactAt: fromResortClock(contactAt(clock, config.quiet, zone, last)) } : {}) }, now);
+	await endJob(ctx, ended, { state: 'failed', tries, ...(await asksStaff(ctx, job) ? { contactAt: fromResortClock(contactAt(clock, config.quiet, zone, last)) } : {}) }, now);
 }
 
 /** An ended email that staff send once more: written anew, as the stay is now and with a link that works. Only that one: no other app follows. */

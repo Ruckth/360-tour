@@ -6,8 +6,8 @@ import { zoneOffset } from './zones';
 const HOUR = 3_600_000;
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi);
 const rules = (x: Partial<TimingRules> = {}): TimingRules => ({ clock: 'guest', gap: 2, quiet: { on: true, from: '21:00', to: '08:00' }, ...x });
-const before: MessageRule = { id: 'before', kind: 'before', late: 'soon', night: 'move', on: true, times: [{ n: 3, unit: 'day', at: '09:00' }] };
-const arrive: MessageRule = { ...before, id: 'arrive', times: [{ n: 0, unit: 'day', at: '09:00' }] };
+const before: MessageRule = { id: 'before', kind: 'before', late: 'soon', order: 2, night: 'move', on: true, times: [{ n: 3, unit: 'day', at: '09:00' }] };
+const arrive: MessageRule = { ...before, id: 'arrive', order: 3, times: [{ n: 0, unit: 'day', at: '09:00' }] };
 const after: MessageRule = { id: 'after', kind: 'after', night: 'move', on: true, times: [{ n: 1, unit: 'day', at: '09:00' }] };
 const remind: MessageRule = { id: 'remind', kind: 'before', late: 'skip', night: 'move', on: true, times: [{ n: 1, unit: 'day', at: '10:00' }, { n: 2, unit: 'hour' }] };
 const now: MessageRule = { id: 'now', kind: 'now', on: true, night: 'send' };
@@ -62,7 +62,7 @@ describe('when a message goes', () => {
 		}
 	});
 
-	const MIN = 60_000, leave: MessageRule = { ...before, id: 'leave', anchor: 'end', late: 'skip' };
+	const MIN = 60_000, leave: MessageRule = { ...before, id: 'leave', order: undefined, anchor: 'end', late: 'skip' };
 	const widths = [['21:00', '08:00'], ['22:00', '06:30'], ['20:00', '10:00'], ['18:00', '12:00'], ['20:35', '08:10'], ['13:00', '12:00'], ['09:00', '17:30']].map(([from, to]) => ({ on: true, from, to }));
 	/** Messages in every zone, for every set hour, booked early or late, with quiet hours of any width: one in eleven of them all, which no list's length divides, so each value still meets the others. */
 	function* sweep() {
@@ -133,10 +133,10 @@ describe('when a message goes', () => {
 		// One that is no use late stays where it is.
 		expect(row(noon, { late: 'skip' })).toMatchObject({ due: null, planned: own, note: 'before_start' });
 		// What went at its old time does not take its place; what comes right after it does.
-		const trip = { ...before, id: 'trip', times: [{ n: 7, unit: 'day' as const, at: '09:00' }] };
+		const trip = { ...before, id: 'trip', order: 1, times: [{ n: 7, unit: 'day' as const, at: '09:00' }] };
 		expect(go([trip, set(noon)], villa)).toEqual([own, noon]);
 		expect(go([set(at(2027, 1, 8, 8, 10)), arrive], villa)).toEqual([null, at(2027, 1, 8, 9)]);
-		expect(go([{ ...trip, times: [{ n: 8, unit: 'day', at: '09:00', setAt: noon }] }, set(noon)], villa)).toEqual([noon, noon]);
+		expect(go([{ ...trip, times: [{ n: 8, unit: 'day', at: '09:00', setAt: noon }] }, set(noon)], villa)).toEqual([null, noon]);
 	});
 
 	it('found long after its time, it goes at the next time the plan would choose, and not before that', () => {
@@ -146,6 +146,17 @@ describe('when a message goes', () => {
 		expect(goTime(found, { due: next, free: 0, last: late.last }, villa, rules(), -12)).toBe(next);
 		expect(turnTime(late, late.due + 10 * MIN, rules(), -12)).toBe(late.due);
 		expect(turnTime(late, at(2027, 1, 8, 13, 30), rules(), -12)).toBeNull();
+	});
+
+	it('of the messages about the arrival that come together only the last goes, whichever comes first', () => {
+		const time = (n: number, clock: string): MessageTime[] => [{ n, unit: 'day', at: clock }], trip = (n: number, clock: string): MessageRule => ({ ...before, id: 'trip', order: 1, times: time(n, clock) });
+		const rows = (list: MessageRule[], r = rules()) => schedule(list, villa, r).map((x) => [x.due && x.due - at(2027, 1, 5, 9), x.by]);
+		expect(rows([trip(7, '09:00'), before, arrive])).toEqual([[-4 * 24 * HOUR, undefined], [0, undefined], [3 * 24 * HOUR, undefined]]);
+		for (const gap of [0, 2]) expect(rows([trip(3, '09:00'), before], rules({ gap }))).toEqual([[null, 'before'], [0, undefined]]);
+		expect(rows([trip(3, '10:00'), before])).toEqual([[null, 'before'], [0, undefined]]);
+		expect(rows([trip(1, '10:00'), before])).toEqual([[null, 'before'], [0, undefined]]);
+		// One about something else does not count: both go, some hours apart.
+		expect(rows([{ ...before, id: 'pay', order: undefined, late: 'skip', times: time(3, '10:00') }, before])).toEqual([[HOUR, undefined], [0, undefined]]);
 	});
 
 	it('sends one message for two of its times that come to the same moment, or next to each other', () => {

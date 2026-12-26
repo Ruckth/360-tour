@@ -10,7 +10,7 @@ import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileO
 import { chatLanguage, messageLocale } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import type { TryState } from '../shared/notifications/rules';
-import { STAY_MESSAGES, WHATSAPP_WORDING_VERSION, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
+import { MESSAGE_KINDS, STAY_MESSAGES, WHATSAPP_WORDING_VERSION, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
 import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
@@ -109,6 +109,12 @@ export async function isErased(ctx: Read, { customerId }: Pick<Doc<'bookings'>, 
 	return customer?.erasingAt !== undefined || customer?.erasedAt !== undefined;
 }
 
+/** The messages about the arrival on this date that come after this one and had their turn, or are having it, the last first: this one must not follow them. */
+export function laterArrivals(jobs: readonly Job[], message: Job['message'], version: string): Job[] {
+	const order = (id: Job['message']) => MESSAGE_KINDS[id].order ?? 0;
+	return order(message) ? jobs.filter((job) => order(job.message) > order(message) && job.version === version && !opensAgain(job)).sort((a, b) => order(b.message) - order(a.message)) : [];
+}
+
 /** Why this message must not go (any more), read from what it is about as that is now; null when it may. Asked before every try. */
 export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {
 	const stay = await jobStay(ctx, job);
@@ -118,6 +124,9 @@ export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<stri
 	if (refusal) return refusal;
 	// Two changes in a row: the later message has the details of both.
 	if (job.message === 'changed' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime)) return 'replaced';
+	// One still to come is left out for a later one about the arrival; one that ended without reaching them stays on the staff's list.
+	const open = job.state === 'due' || job.state === 'trying' || job.state === 'held';
+	if (open && MESSAGE_KINDS[job.message].order && laterArrivals(await subjectJobs(ctx, 'stay', job.subjectId), job.message, job.version).length) return 'other_goes';
 	// Last: being late is a reason to call them only when they should have heard of it.
 	return job.last !== undefined && now > job.last ? 'too_late' : null;
 }
@@ -140,10 +149,13 @@ export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, r
 const AGAIN = new Set(['recipient_changed', 'paused', 'reopened']);
 export const counts = (item: Job['tries'][number]) => (item.state !== 'failed' && item.state !== 'skipped') || !AGAIN.has(item.code ?? '');
 
-/** Why a message was skipped that can change back: how the stay was then, or the message being off. */
-const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'messages_off', 'off']);
+/** Whether an app really took it, or was asked to. */
+export const wasTried = (job: Job) => job.tries.some((item) => counts(item) && item.state !== 'skipped');
+
+/** Why a message was skipped that can change back: how the stay was then, another going in its place, or the message being off. */
+const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'other_goes', 'messages_off', 'off']);
 /** Whether a skipped message goes after all when it is due again: nobody decided against it, and no app ever tried it. */
-export const opensAgain = (job: Job) => job.state === 'skipped' && PASSING.has(job.reason ?? '') && !job.tries.some((item) => counts(item) && item.state !== 'skipped');
+export const opensAgain = (job: Job) => job.state === 'skipped' && PASSING.has(job.reason ?? '') && !wasTried(job);
 
 const REACHED: Partial<Record<TryState, number>> = { unsure: 1, sent: 2, delivered: 3, read: 4 };
 
