@@ -3,11 +3,12 @@ import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { internalAction, staffCapabilities } from '../auth/model';
 import {
-  ASSISTANT_LIMITS, aiTasksFor, assistantOutputTokens, buildToolset, callAI, historyMessages, refusedResult,
+  ASSISTANT_LIMITS, aiTasksFor, assistantOutputTokens, buildToolset, callAI, historyMessages, howToFor, refusedResult,
   runAssistantLoop, staffAssistantModel, staffAssistantSystemPrompt, toolTask,
   type ChatMessage, type HistoryChange, type HistoryMessage,
 } from '../concierge/model';
 import { readEnv } from '../lib/env';
+import { howToShown } from '../shared/staffAssistant';
 import { cardRow, staffTaskOp, staffTaskStatus, undoRole } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import { requireLocalBackend } from './localOnly';
@@ -50,7 +51,7 @@ const historyCard = v.object({
 });
 
 const historyItem = v.union(
-  v.object({ role: v.union(v.literal('staff'), v.literal('assistant')), text: v.string() }),
+  v.object({ role: v.union(v.literal('staff'), v.literal('assistant')), text: v.string(), /** A guide it showed with this answer. */ howTo: v.optional(howToShown) }),
   v.object({ card: historyCard }),
 );
 
@@ -71,7 +72,7 @@ function storedHistory(history: EvalHistory, now: number): { messages: HistoryMe
   history.forEach((item, index) => {
     const at = now - (history.length - index) * MINUTE;
     if (!('card' in item)) {
-      messages.push({ role: item.role, text: item.text, createdAt: at });
+      messages.push({ role: item.role, text: item.text, createdAt: at, howTo: item.howTo });
       return;
     }
     const { card } = item;
@@ -117,12 +118,13 @@ export const evalCase = internalAction({
     const apiKey = readEnv('AI_API_KEY');
     if (!apiKey) throw new Error('Set AI_API_KEY on this local deployment to run the Ask AI eval.');
     const { apiBase, model } = staffAssistantModel();
-    const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner') };
-    const tools = buildToolset([...aiTasksFor(owner).map(toolTask), ...args.tasks]);
+    const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner'), companyScope: true };
+    const howTo = howToFor(owner);
+    const tools = buildToolset([...aiTasksFor(owner).map(toolTask), ...args.tasks], howTo);
     const startedAt = Date.now();
     const history = storedHistory(args.history ?? [], startedAt);
     const messages: ChatMessage[] = [
-      { role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt) },
+      { role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt, howTo !== undefined) },
       ...historyMessages(history.messages, history.changes, startedAt),
       { role: 'user', content: args.say },
     ];

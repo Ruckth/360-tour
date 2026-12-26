@@ -3251,6 +3251,7 @@
           "body": "Pídelo con tus palabras o elige un trabajo en Tareas. La IA solo prepara una tarjeta: nada se ejecuta hasta que la confirmes."
         },
         "starters": {
+          "howTo": "¿Cómo cuento el inventario?",
           "clear_duplicate_sku": "Quitar un SKU duplicado",
           "label": "Ideas para empezar",
           "resume_waiting_email": "Reanuda los correos en espera tras el mantenimiento",

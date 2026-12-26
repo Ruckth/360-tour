@@ -25,6 +25,9 @@ export const settingsTables = {
  /** How often each how-to guide was opened, finished and helped, per day. No names: nobody is measured by it. */
  howToUse: defineTable({ guide: v.string(), slot: v.number(), day: v.string(), counts: howToCounts }).index('by_guide_and_slot', ['guide', 'slot']),
 
+ /** What people asked Ask AI how to do that has no guide yet: one row per topic, in the AI's words. Never who asked, or the question. */
+ howToMissing: defineTable({ topic: v.string(), times: v.number(), lastAt: v.number() }).index('by_topic', ['topic']).index('by_lastAt', ['lastAt']),
+
  intakeProfileRevisions: defineTable({
   target: v.string(),
   preferences: intakePreferencesValidator,

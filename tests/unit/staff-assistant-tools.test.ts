@@ -14,7 +14,7 @@ import { staffAssistantSystemPrompt } from '../../convex/concierge/staffAssistan
  * A future task or tool that breaks this fails here before the AI can call it.
  */
 
-const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner') };
+const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner'), companyScope: true };
 const TURN = 'convex/concierge/staffAssistantTurn.ts';
 const CHAT_FILES = [TURN, 'convex/concierge/staffAssistantLoop.ts', 'convex/concierge/staffTasks/tools.ts', 'convex/concierge/staffAssistantPrompt.ts'];
 const turnSource = readFileSync(TURN, 'utf8');
@@ -87,7 +87,7 @@ describe('Ask AI chat tools', () => {
         expect(read?.read, name).toBeTypeOf('function');
         expect(read?.annotations.readOnlyHint, name).toBe(true);
       } else {
-        expect(['recent', 'undo', 'ask'], name).toContain(tool.type);
+        expect(['recent', 'undo', 'ask', 'howTo'], name).toContain(tool.type);
       }
     }
     expect(tools.defs.filter(def => tools.byName.get(def.function.name)?.type === 'write')).toHaveLength(tools.tasks.length);
@@ -164,7 +164,7 @@ describe('Ask AI chat tools', () => {
       'write runMutation concierge.staffTasks.changes.prepareForThread',
       'undo runMutation concierge.staffAssistantTurn.prepareUndoForThread',
     ]);
-    for (const tool of assistantToolsFor(owner).byName.values()) expect(['read', 'recent', 'write', 'undo', 'ask']).toContain(tool.type);
+    for (const tool of assistantToolsFor(owner).byName.values()) expect(['read', 'recent', 'write', 'undo', 'ask', 'howTo']).toContain(tool.type);
     expect(changesSource).toMatch(/prepareChange\(ctx, actor, \{ \.\.\.request, threadId, source: 'assistant' \}\)/);
     expect(limitsSource).toMatch(/source === 'assistant'\s*\?\s*spend\(ctx, 'askAiAssistantPrepare'/);
   });

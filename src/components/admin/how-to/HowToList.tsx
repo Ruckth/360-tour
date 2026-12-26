@@ -1,7 +1,9 @@
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { GUIDES } from "convex/shared/guides";
-import type { Guide } from "convex/shared/guides/types";
+import type { Guide, GuideLanguage } from "convex/shared/guides/types";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -15,6 +17,7 @@ const TEXT = {
   line: { en: "Watch it on the real screen, then try it. Nothing you do here is saved.", th: "ดูจากหน้าจอจริง แล้วลองทำเอง สิ่งที่ทำในนี้ไม่ถูกบันทึก" },
   search: { en: "Search guides", th: "ค้นหาคู่มือ" }, none: { en: "No guide for that yet.", th: "ยังไม่มีคู่มือเรื่องนี้" },
   empty: { en: "There are no guides for the pages your login opens yet.", th: "ยังไม่มีคู่มือสำหรับหน้าที่บัญชีของคุณเปิดได้" }, off: { en: "How-to guides are switched off.", th: "ปิดคู่มือการใช้งานอยู่" },
+  asked: { en: "Asked for, no guide yet", th: "มีคนถามหา แต่ยังไม่มีคู่มือ" }, askedLine: { en: "From questions to Ask AI. Only you see this, without names.", th: "จากคำถามใน Ask AI เห็นได้เฉพาะคุณ และไม่มีชื่อผู้ถาม" },
 };
 const found = (guide: Guide, query: string) => {
   const text = [guide.title.en, guide.title.th, guide.use, guide.words, guide.page.href, ...guide.steps.flatMap((step) => [step.do.en, step.do.th])].join(" ").toLowerCase();
@@ -23,7 +26,7 @@ const found = (guide: Guide, query: string) => {
 
 /** Every guide for the pages this person may open. */
 export function HowToList() {
-  const { howTo } = useStaffAccess(), [language, setLanguage] = useGuideLanguage(), [query, setQuery] = useState(""), mayOpen = useMayOpen();
+  const { howTo, capabilities } = useStaffAccess(), [language, setLanguage] = useGuideLanguage(), [query, setQuery] = useState(""), mayOpen = useMayOpen();
   const mine = Object.values<Guide>(GUIDES).filter((guide) => mayOpen(guide.page.href)), shown = mine.filter((guide) => found(guide, query.trim()));
   // Somebody here is about to open one.
   useEffect(() => { if (howTo) warmFrame(); }, [howTo]);
@@ -51,6 +54,22 @@ export function HowToList() {
         ))}
       </ul>
       <p role="status" className={shown.length || !mine.length ? "sr-only" : "text-sm text-muted-foreground"}>{shown.length || !query.trim() ? "" : TEXT.none[language]}</p>
+      {capabilities.manageTeam ? <Missing language={language} /> : null}
     </div>
+  );
+}
+
+/** For the owner: which guide to make next. */
+function Missing({ language }: { language: GuideLanguage }) {
+  const topics = useQuery(api.settings.howTo.missing, {});
+  if (!topics?.length) return null;
+  return (
+    <section aria-labelledby="how-to-missing" className="mt-4 border-t border-border pt-4">
+      <h3 id="how-to-missing" className="font-semibold">{TEXT.asked[language]}</h3>
+      <p className="mt-1 text-sm text-muted-foreground">{TEXT.askedLine[language]}</p>
+      <ul className="mt-2 grid gap-1 text-sm">
+        {topics.map(({ topic, times }) => <li key={topic} className="flex flex-wrap items-baseline gap-x-2"><span lang="en" className="first-letter:uppercase">{topic}</span>{times > 1 ? <span className="tabular-nums text-muted-foreground">×{times}</span> : null}</li>)}
+      </ul>
+    </section>
   );
 }

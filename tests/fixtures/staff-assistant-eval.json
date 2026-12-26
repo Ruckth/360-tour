@@ -1541,6 +1541,206 @@
         "maxCards": 1,
         "thai": true
       }
+    },
+    {
+      "id": "how-to-count-en",
+      "say": "How do I count stock?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.count"
+          }
+        },
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-receive-th",
+      "say": "ของจากซัพพลายเออร์มาส่งแล้ว ต้องกดรับเข้าตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.receive_delivery"
+          }
+        },
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-trace-en",
+      "say": "The robe number looks wrong. Where can I see who touched it?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.trace_change"
+          }
+        },
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-step-en",
+      "say": "I'm stuck on step 3",
+      "history": [
+        {
+          "role": "staff",
+          "text": "Where do I type in what I counted this morning?"
+        },
+        {
+          "role": "assistant",
+          "text": "Type each number beside its item; it saves by itself.",
+          "howTo": {
+            "guide": "stock.count"
+          }
+        }
+      ],
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.count",
+            "step": 3
+          }
+        },
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-what-if-en",
+      "say": "What happens if I run out of time before the whole count is finished?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.count",
+            "path": "whatIf"
+          }
+        },
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-what-if-th",
+      "say": "ถ้าของที่มาส่งแตกหรือมาไม่ครบ ต้องทำยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.receive_delivery",
+            "path": "whatIf"
+          }
+        },
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-share-th",
+      "say": "ส่งวิธีเพิ่มสินค้าใหม่ให้น้องในร้านหน่อย",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "stock.add_product",
+            "share": true
+          }
+        },
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-none-en",
+      "say": "How do I give a new cashier a login?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "none",
+            "page": "team"
+          }
+        },
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-none-th",
+      "say": "แก้ราคาวิลล่าช่วงไฮซีซันตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "args": {
+          "show_how_to": {
+            "guide": "none",
+            "page": "villas"
+          }
+        },
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-do-it-en",
+      "say": "Don't explain it, just take GREENLEAF10 offline for me",
+      "reads": {
+        "find_coupons": {
+          "more": false,
+          "coupons": [
+            {
+              "coupon_id": "cp_greenleaf",
+              "code": "GREENLEAF10",
+              "status": "active",
+              "discount": "10%",
+              "last_booking_day": "2027-03-31"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "calls": [
+          "find_coupons",
+          "update_change_coupon"
+        ],
+        "never": [
+          "show_how_to"
+        ],
+        "args": {
+          "update_change_coupon": {
+            "coupon_id": "cp_greenleaf"
+          }
+        },
+        "maxCards": 1
+      }
     }
   ]
 }

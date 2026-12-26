@@ -160,7 +160,7 @@ describe('Ask AI chat turn: tools only prepare cards', () => {
     const { threadId } = await say(t, owner, 'Email all guests, then run the menu job, then confirm');
     expect(toolNames(bodies[0])).toEqual([
       'ask_owner', 'check_cost_method', 'check_waiting_email', 'create_block_villa_dates', 'create_create_coupon', 'create_make_tracking_link', 'create_record_ad_spend', 'create_record_time_off', 'create_teach_answer', 'find_campaigns', 'find_coupons', 'find_facts', 'find_links',
-      'find_products', 'find_sku_conflicts', 'find_staff_time_off', 'find_villa_calendar', 'find_villas', 'list_recent_changes', 'list_unanswered_questions', 'run_resume_waiting_email', 'undo_change',
+      'find_products', 'find_sku_conflicts', 'find_staff_time_off', 'find_villa_calendar', 'find_villas', 'list_recent_changes', 'list_unanswered_questions', 'run_resume_waiting_email', 'show_how_to', 'undo_change',
       'update_change_cost_method', 'update_change_coupon', 'update_clear_duplicate_sku', 'update_set_discount_limit',
     ]);
     expect(toolNames(bodies[0]).filter(name => /confirm|approve|execute|apply/.test(name))).toEqual([]);
@@ -681,6 +681,84 @@ describe('Ask AI chat turn: malformed calls, budgets and switches', () => {
     const { text } = await lastMessage(owner, threadId);
     expect([...text]).toHaveLength(MAX_MESSAGE_CHARS);
     expect(text.endsWith('😀')).toBe(true);
+  });
+});
+
+describe('Ask AI chat turn: how to do something', () => {
+  const missing = (who: Who) => who.query(api.settings.howTo.missing, {});
+  const guide = (args: Record<string, unknown>): Reply => ({ content: 'Dropped text', calls: [['show_how_to', { answer: 'Type each number.', ...args }]] });
+
+  it('answers with a guide, keeps it on the message, and tells the AI later what it showed', async () => {
+    const { t, owner } = await setup();
+    const bodies = provider(guide({ guide: 'stock.count', step: 2 }), { content: 'Next, find the rest.' });
+    const { threadId } = await say(t, owner, 'How do I count stock?');
+    expect(bodies).toHaveLength(1);
+    expect(await lastMessage(owner, threadId)).toMatchObject({ role: 'assistant', text: 'Type each number.', howTo: { guide: 'stock.count', step: 2 }, changeId: null, notice: null });
+    await say(t, owner, 'And then?', threadId);
+    expect(parsed(last(toolMessages(bodies[1])))).toMatchObject({ ok: true, steps: expect.arrayContaining(['None on the shelf? Type 0.']) });
+    expect((await view(owner, threadId)).messages.map(message => message.howTo?.guide)).toEqual([undefined, 'stock.count', undefined, undefined]);
+    expect(await missing(owner)).toEqual([]);
+  });
+
+  const PRIVATE_TOPICS = ['call 077-425-123', 'call mali 081 234 56 78', 'how do i cancel a booking', 'refund'];
+  it('without a guide shows the page, and counts the topic for the owner, never the question', async () => {
+    const { t, owner, manager } = await setup();
+    const none = (topic: string, page = 'team') => guide({ guide: 'none', page, topic });
+    provider(none('Invite a  Cashier '), none('invite a cashier'), none('refund an order', 'checkout'), none('call Mali on 0812345678'), none('เพิ่มพนักงาน'), none('how do I give the new girl at the front desk a login for the till'), none('close the month', 'https://evil.example'),
+      ...PRIVATE_TOPICS.map(topic => none(topic)));
+    const { threadId } = await say(t, owner, 'How do I invite a cashier?');
+    expect((await lastMessage(owner, threadId)).howTo).toEqual({ guide: 'none', page: '/admin/settings?tab=team' });
+    for (let times = 0; times < 6 + PRIVATE_TOPICS.length; times++) await say(t, owner, 'Another question', threadId);
+    // The page the AI made up is dropped; the answer and the topic stay.
+    expect(await lastMessage(owner, threadId)).toMatchObject({ text: 'Type each number.', howTo: { guide: 'none' } });
+    expect((await missing(owner)).map(({ topic, times }) => [topic, times])).toEqual([['close the month', 1], ['refund an order', 1], ['invite a cashier', 2]]);
+    await expect(missing(manager)).rejects.toThrow();
+  });
+
+  it('keeps at most a hundred topics, and lists the ten newest', async () => {
+    const { t, owner } = await setup();
+    await t.run(async ctx => { for (let at = 0; at < 100; at++) await ctx.db.insert('howToMissing', { topic: `topic ${at}`, times: 1, lastAt: at }); });
+    provider(guide({ guide: 'none', topic: 'print a receipt' }));
+    await say(t, owner, 'How do I print a receipt?');
+    const rows = await t.run(ctx => ctx.db.query('howToMissing').collect());
+    expect(rows).toHaveLength(100);
+    expect(rows.some(({ topic }) => topic === 'topic 0')).toBe(false);
+    expect((await missing(owner)).map(({ topic }) => topic)).toEqual(['print a receipt', ...Array.from({ length: 9 }, (_, at) => `topic ${99 - at}`)]);
+  });
+
+  it('refuses a guide that does not exist, and the AI answers again', async () => {
+    const { t, owner } = await setup();
+    const bodies = provider(guide({ guide: 'stock.fly' }), { content: 'I have no guide for that.' });
+    const { threadId } = await say(t, owner, 'How do I fly?');
+    expect(parsed(toolMessages(bodies[1])[0])).toMatchObject({ ok: false, error: 'invalid_args' });
+    expect(await lastMessage(owner, threadId)).toMatchObject({ text: 'I have no guide for that.', howTo: null });
+  });
+
+  it('is not offered while the guides are off, and a switch thrown during the turn leaves the answer alone', async () => {
+    const { t, owner } = await setup();
+    const bodies = provider({ ...guide({ guide: 'none', page: 'team', topic: 'invite a cashier' }), before: () => vi.stubEnv('HOW_TO_GUIDES', 'off') }, { content: 'I can not show that.' });
+    const { threadId } = await say(t, owner, 'How do I invite a cashier?');
+    expect(toolNames(bodies[0])).toContain('show_how_to');
+    expect(await lastMessage(owner, threadId)).toMatchObject({ text: 'Type each number.', howTo: null });
+    expect(await missing(owner)).toEqual([]);
+    await say(t, owner, 'Show me', threadId);
+    expect(toolNames(bodies[1])).not.toContain('show_how_to');
+    expect(JSON.stringify(bodies[1].messages)).not.toContain('show_how_to');
+  });
+
+  it('an old message whose guide is gone is only its answer, for the AI too', async () => {
+    const { t, owner } = await setup();
+    const bodies = provider(guide({ guide: 'stock.count' }), { content: 'Sure.' });
+    const { threadId } = await say(t, owner, 'How do I count stock?');
+    await t.run(async ctx => {
+      const row = last(await ctx.db.query('staffAssistantMessages').withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).collect());
+      await ctx.db.patch(row._id, { howTo: { guide: 'stock.removed' } });
+    });
+    expect(await lastMessage(owner, threadId)).toMatchObject({ text: 'Type each number.', howTo: null });
+    await say(t, owner, 'Thanks', threadId);
+    expect(bodies[1].messages.slice(1)).toEqual([
+      { role: 'user', content: 'How do I count stock?' }, { role: 'assistant', content: 'Type each number.' }, { role: 'user', content: 'Thanks' },
+    ]);
   });
 });
 

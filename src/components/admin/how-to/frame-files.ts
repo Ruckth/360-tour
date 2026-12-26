@@ -5,7 +5,7 @@ const asked = new Set<string>();
 /** Whether most of a guide's files are in the browser's store already: fetched ahead, or by a guide that has opened. */
 export const store = { full: false };
 /**
- * Fetches a guide's files before they are needed: on the guide list, or while the pointer is on the button. Without a
+ * Fetches a guide's files before they are needed: while Ask AI is thinking, or the pointer is on the button. Without a
  * guide it fetches what most of them share, and the way to the page they start with. Not on a finger's press: there it would hold up the words. A locked,
  * hidden frame does it, so the browser keeps them where the real one looks. Nothing runs in it. The admin is in
  * English; another language's texts come when the guide opens.

@@ -55,3 +55,11 @@ export const recent = staffQuery({
     }), { opened: 0, finished: 0, helped: 0, notYet: 0, stuckAt: [] as number[] });
   },
 });
+
+/** For the owner: what people asked Ask AI how to do that has no guide yet, newest first. */
+export const missing = staffQuery({
+  capability: "manageTeam",
+  args: {},
+  returns: v.array(v.object({ topic: v.string(), times: v.number(), lastAt: v.number() })),
+  handler: async (ctx) => (await ctx.db.query("howToMissing").withIndex("by_lastAt").order("desc").take(10)).map(({ topic, times, lastAt }) => ({ topic, times, lastAt })),
+});

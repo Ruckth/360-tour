@@ -1,5 +1,5 @@
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import type { AssistantNotice } from "convex/shared/staffAssistant";
+import type { AssistantNotice, HowToShown } from "convex/shared/staffAssistant";
 import { useCallback, useMemo } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { api } from "convex/_generated/api";
@@ -31,6 +31,8 @@ export type ChatMessage = {
   choices: readonly string[] | null;
   /** The card this reply is about. */
   changeId: string | null;
+  /** The guide or page to show with this answer. */
+  howTo: HowToShown | null;
   createdAt: number;
 };
 
@@ -86,7 +88,7 @@ export function useAskAiThread(threadId: string | null, now: number): ChatThread
       pendingSince: view.pendingSince,
       messages: view.messages.map((message) => ({
         id: message._id, role: message.role, text: message.text, notice: message.notice,
-        choices: message.choices, changeId: message.changeId, createdAt: message.createdAt,
+        choices: message.choices, changeId: message.changeId, howTo: message.howTo, createdAt: message.createdAt,
       })),
       changes: view.changes.map((change) => toAskAiChange(change, { isOwner }, now)),
     };

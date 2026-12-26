@@ -1,6 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { assistantNotice, pendingTurn } from '../shared/staffAssistant';
+import { assistantNotice, howToShown, pendingTurn } from '../shared/staffAssistant';
 import { staffTaskChangeFields } from './staffTasks/validators';
 
 // Owned by concierge; assembled only by convex/schema.ts.
@@ -70,6 +70,8 @@ export const conciergeTables = {
 		notice: v.optional(assistantNotice),
 		// Quick replies the AI offered with a question (which record, …); picking one sends it as the next message.
 		choices: v.optional(v.array(v.string())),
+		// The guide or page show_how_to showed with this answer; an old chat still shows it.
+		howTo: v.optional(howToShown),
 		// A staff message that is exactly one of the quick replies the AI offered just before: the AI wrote those words,
 		// so they never count as the owner writing a value themselves (an approval reference, staffTasks/engine.ts).
 		fromChoice: v.optional(v.boolean()),

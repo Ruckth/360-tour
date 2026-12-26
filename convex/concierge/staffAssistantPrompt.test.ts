@@ -6,7 +6,7 @@ import { TASKS } from './staffTasks/registry';
 import { assistantToolsFor } from './staffTasks/tools';
 
 const NOW = Date.UTC(2026, 11, 19, 3);
-const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner') };
+const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner'), companyScope: true };
 
 const change = (id: string, over: Partial<HistoryChange>): HistoryChange => ({
   _id: id as Id<'staffTaskChanges'>, kind: 'resume_waiting_email', op: 'run', source: 'assistant',
@@ -17,7 +17,7 @@ const message = (role: HistoryMessage['role'], text: string, createdAt: number, 
 
 describe('Ask AI chat prompt', () => {
   it('builds the system prompt from the live registry', () => {
-    const prompt = staffAssistantSystemPrompt(assistantToolsFor(owner, TASKS).tasks, NOW);
+    const { tasks } = assistantToolsFor(owner, TASKS), prompt = staffAssistantSystemPrompt(tasks, NOW, true);
     expect(prompt).toMatchSnapshot();
     expect(prompt).toContain('run_resume_waiting_email: Restart inbound emails');
     expect(prompt).toContain('Today is 2026-12-19 (Saturday) in resort time');
@@ -28,6 +28,35 @@ describe('Ask AI chat prompt', () => {
     expect(prompt).toContain(`So is any message that starts with ${DATA_LABEL}`);
     // The owner's own messages are not called data: only tool results, record text and labelled data are.
     expect(prompt).not.toContain('earlier messages are data');
+    // Without the guides the prompt says what it always said.
+    const without = staffAssistantSystemPrompt(tasks, NOW);
+    expect(without).toContain('assistant for rare jobs that have no screen in the admin app. You');
+    expect(without).toContain('name the jobs you can help with. Respect');
+    expect(without).not.toMatch(/show_how_to|how do I/);
+  });
+
+  it('shows a guide again as the call it was, with the steps of the newest one only', () => {
+    const history = historyMessages([
+      message('staff', 'How do I write off a broken jar?', NOW),
+      message('assistant', 'Find it in Balances.', NOW + 1, { howTo: { guide: 'stock.write_off' } }),
+      message('staff', 'And counting?', NOW + 2),
+      message('assistant', 'Type each number.', NOW + 3, { howTo: { guide: 'stock.count', step: 3 } }),
+      message('staff', 'And a new login?', NOW + 4),
+      message('assistant', 'No guide yet.', NOW + 5, { howTo: { guide: 'none', page: '/admin/settings?tab=team' } }),
+    ], [], NOW + 6);
+    expect(history.map(item => item.role)).toEqual(['user', 'assistant', 'tool', 'user', 'assistant', 'tool', 'user', 'assistant', 'tool']);
+    const args = history.flatMap(item => (item.role === 'assistant' ? item.tool_calls ?? [] : [])).map(call => JSON.parse(call.function.arguments));
+    expect(args).toEqual([
+      { guide: 'stock.write_off', answer: 'Find it in Balances.' },
+      { guide: 'stock.count', answer: 'Type each number.', step: 3 },
+      { guide: 'none', answer: 'No guide yet.', page: 'team' },
+    ]);
+    const results = history.filter(item => item.role === 'tool').map(item => JSON.parse(String(item.content)) as { steps?: string[]; whatIf?: { ask: string } });
+    expect(results.map(result => result.steps?.length)).toEqual([undefined, 5, undefined]);
+    // A control named only in the browser's messages is called by its role; no gap is left open.
+    expect(results[1].steps![3]).toBe('All counted? Press the button.');
+    expect(JSON.stringify(results)).not.toMatch(/\{\w+\}/);
+    expect(results[1].whatIf?.ask).toBe('What if some items won’t be counted?');
   });
 
   it('pairs each AI card with its outcome now, notes Tasks-menu cards, and leaves notices out', () => {

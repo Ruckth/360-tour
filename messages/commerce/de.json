@@ -3251,6 +3251,7 @@
           "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
         },
         "starters": {
+          "howTo": "Wie zähle ich den Bestand?",
           "clear_duplicate_sku": "Doppelte SKU entfernen",
           "label": "Ideen zum Start",
           "resume_waiting_email": "Setze die wartenden E-Mails nach der Wartung fort",

@@ -5,9 +5,10 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { staffMutation, staffQuery, type MutationCtx } from '../auth/model';
 import { flags } from '../lib/env';
 import { refuse } from '../shared/refuse';
-import { MAX_MESSAGE_CHARS, TURN_STALE_MS, assistantNotice, threadTitle, turnPending } from '../shared/staffAssistant';
+import { MAX_MESSAGE_CHARS, TURN_STALE_MS, assistantNotice, howToShown, threadTitle, turnPending } from '../shared/staffAssistant';
 import { changeView, viewLookups } from './staffTasks/changes';
 import { limitMessage } from './staffTasks/limits';
+import { stillShown } from './staffTasks/tools';
 import { changeViewValidator } from './staffTasks/validators';
 
 /**
@@ -40,6 +41,8 @@ const messageViewValidator = v.object({
   notice: v.union(assistantNotice, v.null()),
   choices: v.union(v.array(v.string()), v.null()),
   changeId: v.union(v.id('staffTaskChanges'), v.null()),
+  /** The guide or page to show with it. The browser leaves out one that is gone, or closed to this person. */
+  howTo: v.union(howToShown, v.null()),
 });
 
 const threadViewValidator = v.object({
@@ -94,7 +97,7 @@ export const thread = staffQuery({
       pendingSince: row.pendingTurn?.startedAt ?? null,
       messages: messages.reverse().map(message => ({
         _id: message._id, role: message.role, text: message.text, createdAt: message.createdAt,
-        notice: message.notice ?? null, choices: message.choices ?? null, changeId: message.changeId ?? null,
+        notice: message.notice ?? null, choices: message.choices ?? null, changeId: message.changeId ?? null, howTo: message.howTo ? stillShown(ctx.staff, message.howTo) : null,
       })),
       changes: await Promise.all(changes.reverse().map(change => changeView(change, ctx.staff, lookups))),
     };

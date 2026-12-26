@@ -8,9 +8,9 @@ import {
   type ActionCtx, type QueryCtx,
 } from '../auth/model';
 import { flags, readEnv } from '../lib/env';
-import { getEffectiveSettings } from '../settings/model';
+import { getEffectiveSettings, noteMissingGuide } from '../settings/model';
 import { refuse } from '../shared/refuse';
-import { assistantNotice, cleanChoices, MAX_MESSAGE_CHARS, ownsThread, SUPERSEDED_TURN } from '../shared/staffAssistant';
+import { assistantNotice, cleanChoices, howToShown, MAX_MESSAGE_CHARS, ownsThread, SUPERSEDED_TURN, type HowToShown } from '../shared/staffAssistant';
 import { effectiveStatus, shownStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import { callAI, type ChatMessage } from './llm';
@@ -21,7 +21,7 @@ import { nameLookup, openUndosPastWindow } from './staffTasks/changes';
 import { outcomeNote, prepareUndo } from './staffTasks/engine';
 import { taskByKind } from './staffTasks/registry';
 import { readOnlyCtx } from './staffTasks/task';
-import { aiTasksFor, assistantToolsFor, type AssistantTool } from './staffTasks/tools';
+import { aiTasksFor, assistantToolsFor, HOW_TO_TOOL, stillShown, type RunnableTool } from './staffTasks/tools';
 import type { ChangeCard } from './staffTasks/validators';
 
 /**
@@ -71,10 +71,10 @@ export const load = internalQuery({
     const cards = await Promise.all(changes.reverse().map(async change => (change.undoneBy ? { ...change, undoChain: await chainOf(change) } : change)));
     return {
       state: 'ready' as const,
-      access: { role: actor.role, capabilities: actor.capabilities },
+      access: { role: actor.role, capabilities: actor.capabilities, companyScope: actor.companyScope },
       // The account's Fast replies switch (Settings › AI), off unless the owner turned it on.
       fastReplies: (await getEffectiveSettings(ctx)).ai.fastReplies,
-      history: historyMessages(messages.reverse(), cards, Date.now()),
+      history: historyMessages(messages.reverse().map(row => ({ ...row, howTo: row.howTo && stillShown(actor, row.howTo) || undefined })), cards, Date.now()),
     };
   },
 });
@@ -85,18 +85,24 @@ export const finish = internalMutation({
     threadId: v.id('staffAssistantThreads'), messageId: v.id('staffAssistantMessages'),
     text: v.optional(v.string()), notice: v.optional(assistantNotice),
     changeId: v.optional(v.id('staffTaskChanges')), choices: v.optional(v.array(v.string())),
+    howTo: v.optional(howToShown), /** What was asked for, when there is no guide. */ topic: v.optional(v.string()),
   },
   returns: v.null(),
-  handler: async (ctx, { threadId, messageId, text, notice, changeId, choices }) => {
+  handler: async (ctx, { threadId, messageId, text, notice, changeId, choices, howTo, topic }) => {
     const thread = await ctx.db.get(threadId);
     if (!thread || !ownsThread(thread, messageId)) return null;
     const now = Date.now();
     const offered = cleanChoices(choices);
     // Cut by code points, so a Thai or emoji character is never split in half.
     const reply = [...(text ?? '').trim()].slice(0, MAX_MESSAGE_CHARS).join('');
+    // Checked again: access or the switch may have changed while the AI wrote.
+    const actor = howTo ? await staffActorForToken(ctx, thread.tokenIdentifier) : null;
+    const shown = howTo && actor && stillShown(actor, howTo);
+    if (shown && topic) await noteMissingGuide(ctx, topic);
     await ctx.db.insert('staffAssistantMessages', {
       threadId, role: 'assistant', text: reply, createdAt: now,
       ...(notice ? { notice } : {}), ...(changeId ? { changeId } : {}), ...(offered.length ? { choices: offered } : {}),
+      ...(shown ? { howTo: shown } : {}),
     });
     await ctx.db.patch(threadId, { pendingTurn: undefined, updatedAt: now });
     return null;
@@ -216,7 +222,7 @@ function cardResult({ changeId, expiresAt, card }: Prepared) {
 
 type Turn = { threadId: Id<'staffAssistantThreads'>; messageId: Id<'staffAssistantMessages'> };
 
-async function executeTool(ctx: ActionCtx, { threadId, messageId }: Turn, tool: Exclude<AssistantTool, { type: 'ask' }>, args: Record<string, unknown>): Promise<ToolOutcome> {
+async function executeTool(ctx: ActionCtx, { threadId, messageId }: Turn, tool: RunnableTool, args: Record<string, unknown>): Promise<ToolOutcome> {
   try {
     switch (tool.type) {
       case 'read':
@@ -244,7 +250,7 @@ async function executeTool(ctx: ActionCtx, { threadId, messageId }: Turn, tool: 
   }
 }
 
-type Reply = { text?: string; notice?: 'unavailable' | 'off' | 'noAccess' | 'cardReady'; changeId?: Id<'staffTaskChanges'>; choices?: string[] };
+type Reply = { text?: string; notice?: 'unavailable' | 'off' | 'noAccess' | 'cardReady'; changeId?: Id<'staffTaskChanges'>; choices?: string[]; howTo?: HowToShown; topic?: string };
 
 async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'staffAssistantThreads'>; messageId: Id<'staffAssistantMessages'> }) {
   const reply = async (fields: Reply) => {
@@ -267,7 +273,7 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
     if (!apiKey) return await reply({ notice: 'unavailable' });
     const { apiBase, model } = staffAssistantModel();
     const tools = assistantToolsFor(loaded.access);
-    const messages: ChatMessage[] = [{ role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt) }, ...loaded.history];
+    const messages: ChatMessage[] = [{ role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt, tools.byName.has(HOW_TO_TOOL)) }, ...loaded.history];
     // Milliseconds per model call, for the turn log.
     const modelMs: number[] = [];
     const result = await runAssistantLoop({
@@ -300,7 +306,7 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
       card: changeId !== undefined, latencyMs: Date.now() - startedAt,
     }));
     await reply(result.text
-      ? { text: result.text, ...(result.choices ? { choices: result.choices } : {}), ...(changeId ? { changeId } : {}) }
+      ? { text: result.text, ...(result.choices ? { choices: result.choices } : {}), ...(result.howTo ? { howTo: result.howTo } : {}), ...(result.topic ? { topic: result.topic } : {}), ...(changeId ? { changeId } : {}) }
       : changeId ? { notice: 'cardReady', changeId } : { notice: 'unavailable' });
   } catch (error) {
     console.error(JSON.stringify({ event: 'ask_ai_turn_failed', error: error instanceof Error ? error.name : 'unknown', latencyMs: Date.now() - startedAt }));

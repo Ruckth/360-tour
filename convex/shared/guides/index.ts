@@ -19,5 +19,5 @@ export const GUIDES = {
 } as const satisfies Record<string, Guide>;
 export type GuideId = keyof typeof GUIDES;
 
-/** A guide by the ID in a link, which may be one that has been removed. */
+/** A guide by the ID in a link or a saved message, which may be one that has been removed. */
 export const guideById = (id: string): Guide | undefined => Object.values<Guide>(GUIDES).find((guide) => guide.id === id);

@@ -3251,6 +3251,7 @@
           "body": "평소 말로 요청하거나 작업에서 고르세요. AI는 카드만 준비하며, 확인하기 전에는 아무것도 실행되지 않습니다."
         },
         "starters": {
+          "howTo": "재고는 어떻게 세나요?",
           "clear_duplicate_sku": "중복 SKU 정리",
           "label": "시작 예시",
           "resume_waiting_email": "점검 후 대기 중인 이메일 다시 시작해 줘",

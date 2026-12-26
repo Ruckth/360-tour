@@ -121,6 +121,7 @@ export const ERASURE_RULES = {
   providerMessages: { ...byChat, erase: ['errorTitle'] },
   staffChannelRefs: { ...byChat, drop: true },
   staffChannelInbound: { ...byChat, erase: ['error'] },
+  howToMissing: { text: ['topic'] },
   chatUnknownQuestions: { text: ['detectedTopic'], ...byChat, erase: ['userQuestion', 'normalizedQuestion', 'userId', 'pageUrl'] },
   conversations: {
     ...byCustomer, second: ['lastDeliveryStatus.serviceAttendee.customerId'], channel: true, handled: ['visitorId'],

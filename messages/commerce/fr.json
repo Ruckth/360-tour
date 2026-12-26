@@ -3251,6 +3251,7 @@
           "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches. L’IA prépare seulement une carte : rien ne s’exécute avant votre confirmation."
         },
         "starters": {
+          "howTo": "Comment compter le stock ?",
           "clear_duplicate_sku": "Retirer un SKU en double",
           "label": "Idées pour commencer",
           "resume_waiting_email": "Reprends les e-mails en attente après la maintenance",

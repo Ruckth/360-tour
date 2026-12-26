@@ -3251,6 +3251,7 @@
           "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
         },
         "starters": {
+          "howTo": "How do I count stock?",
           "clear_duplicate_sku": "Clear a duplicate SKU",
           "label": "Ideas to start with",
           "resume_waiting_email": "Resume the emails waiting after maintenance",

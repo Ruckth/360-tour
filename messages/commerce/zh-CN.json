@@ -3251,6 +3251,7 @@
           "body": "用自己的话说，或从任务中选择一项工作。AI 只会准备卡片：在你确认之前不会执行任何操作。"
         },
         "starters": {
+          "howTo": "怎么盘点库存？",
           "clear_duplicate_sku": "清除重复的 SKU",
           "label": "试试这样说",
           "resume_waiting_email": "维护结束后恢复等待中的邮件",
