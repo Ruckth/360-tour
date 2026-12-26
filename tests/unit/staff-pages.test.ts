@@ -77,6 +77,15 @@ describe("who opens which staff page", () => {
   it("lists every page of the menu, and no other but Marketing's Access", () => {
     const menu = ADMIN_NAV.flatMap((item) => (item.children ?? [item]).map(({ href }) => href as string));
     expect(STAFF_PAGES.map(({ href }) => href).filter((href) => href !== "/admin/marketing/access")).toEqual(menu);
+    // The answers above ask about every page on the list, so a new page's right shows up there.
+    const asked = new Set([...MENU, ...OTHER]);
+    expect(STAFF_PAGES.map(({ href }) => href).filter((href) => !asked.has(href))).toEqual([]);
+  });
+
+  it("leaves addresses outside the staff app alone", () => {
+    for (const path of ["/account/settings", "/partners/customers", "/partners/settings", "/admin", "/"]) {
+      expect(adminPageAllowed(path, null, { ...staffCapabilities("cashier"), marketing: false }), path).toBe(true);
+    }
   });
 
   // Ask AI offers a guide only when its page is on the list.
