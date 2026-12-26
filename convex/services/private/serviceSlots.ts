@@ -7,7 +7,7 @@ import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
-import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
+import { notifyAppointment, chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { WhatsappUpdates } from '../../shared/notifications/types';
 import { requireAdmin } from '../../auth/model';
@@ -474,5 +474,6 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 
 	// Its order from the start (the stay's order for an appointment that is part of a stay), empty until opened at checkout.
 	await ensureLinkedOrder(ctx, input.bookingId ? { bookingId: input.bookingId } : { appointmentId }, actor);
+	await notifyAppointment(ctx, appointmentId, 'booked');
 	return { appointmentId, staffId: chosen._id, confirmationCode, accessToken, ...(rangeOffer ? { rangeOffer } : {}), ...(holdExpiresAt !== undefined ? { holdExpiresAt } : {}) };
 }

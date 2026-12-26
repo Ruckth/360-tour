@@ -11,6 +11,7 @@ import type { NotificationConfig, StayMessage } from '../../shared/notifications
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
 import { guestLanguage, isErased, jobByKey, jobKey, languageOf, personOf, scheduleStep, settingsRow } from '../model';
 import { endJob, readConfig, stopJob } from './engine';
+import { appointmentPage } from './appointments';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
 
 /**
@@ -21,6 +22,8 @@ import { flightQuestion, stayRows, stayTimes } from './subjects';
 type Stay = Doc<'bookings'>;
 const PHASES = { arrival: ['pay', 'trip', 'before', 'arrive'], departure: ['leave', 'after'] } as const satisfies Record<string, readonly StayMessage[]>;
 export type Phase = keyof typeof PHASES;
+/** The tick's own pages: stays by the date they arrive or leave, then appointments. */
+export type TickPage = { phase: Phase | 'appointment'; cursor: string | null };
 type TimedMessage = (typeof PHASES)[Phase][number];
 
 const PAGE = 100;
@@ -112,11 +115,16 @@ async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, con
 }
 
 /** One page of one phase; what to look at next, or null when this tick is done. */
-export async function tickPage(ctx: MutationCtx, { phase, cursor }: { phase: Phase; cursor: string | null }, now = Date.now()): Promise<{ phase: Phase; cursor: string | null } | null> {
+export async function tickPage(ctx: MutationCtx, { phase, cursor }: TickPage, now = Date.now()): Promise<TickPage | null> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return null;
-	const next = phase === 'arrival' ? { phase: 'departure' as const, cursor: null } : null;
-	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), dates = phaseDates(phase, config, resortTodayIso(now));
+	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site);
+	if (phase === 'appointment') {
+		const more = await appointmentPage(ctx, { config, policy: guestPolicyFrom(site), since: row.since }, cursor, now);
+		return more === null ? null : { phase, cursor: more };
+	}
+	const next: TickPage = { phase: phase === 'arrival' ? 'departure' : 'appointment', cursor: null };
+	const dates = phaseDates(phase, config, resortTodayIso(now));
 	if (!dates) return next;
 	const page = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
 	if (page.page.length) {

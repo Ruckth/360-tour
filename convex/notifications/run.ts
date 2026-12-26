@@ -9,7 +9,7 @@ import { engineOn } from './model';
  * The engine's clock. Off, a tick reads the settings row and stops. No argument, result or log here ever
  * holds a contact or a message: ids and dates only.
  */
-const phase = v.union(v.literal('arrival'), v.literal('departure'));
+const phase = v.union(v.literal('arrival'), v.literal('departure'), v.literal('appointment'));
 
 /** Every ten minutes (crons.ts): messages that are due, page by page. The first page also picks up what the scheduler lost. */
 export const tick = internalMutation({

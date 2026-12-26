@@ -51,6 +51,8 @@ export const notificationsTables = {
 		/** One My trip link for every app this message goes through. The link itself is a secret, kept only while the job runs. */
 		tripGrantId: v.optional(v.id('tripLinkGrants')),
 		tripLink: v.optional(v.string()),
+		/** The appointments one message lists, each with the start it was written for; the job's own may be one of them. */
+		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number() }))),
 		createdAt: v.number(),
 	})
 		.index('by_key', ['key'])

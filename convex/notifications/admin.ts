@@ -16,7 +16,8 @@ import { fromResortClock } from '../shared/notifications/clock';
 import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs } from './model';
+import { coveredNow, jobAppointment, jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs } from './model';
+import { appointmentComing, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
 import { sampleEmail } from './private/sample';
 import { phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
@@ -44,14 +45,16 @@ async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, gi
 
 /** Who gets what in the next 7 days, a page of stays at a time: those that arrive, or those that leave. Works before Start too, as a preview. */
 export const upcoming = adminQuery({
-	args: { about: phase, paginationOpts: paginationOptsValidator, ...seenOnArg },
+	args: { about: v.union(...phase.members, v.literal('appointment')), paginationOpts: paginationOptsValidator, ...seenOnArg },
 	handler: async (ctx, { about, paginationOpts }) => {
 		const none = { page: [], isDone: true, continueCursor: '' };
 		if (!await canAccessResortDesk(ctx, 'bookings')) return none;
 		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site);
+		const paging = { ...paginationOpts, numItems: Math.min(paginationOpts.numItems, MAX_PAGE) };
+		if (about === 'appointment') return await upcomingAppointments(ctx, { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : undefined }, paging, now, now + AHEAD_DAYS * DAY_MS);
 		const dates = phaseDates(about, config, resortTodayIso(now), AHEAD_DAYS);
 		if (!dates) return none;
-		const page = await phaseStays(ctx, about, dates).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, MAX_PAGE) });
+		const page = await phaseStays(ctx, about, dates).paginate(paging);
 		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : undefined, booked: await recentlyBooked(ctx, about, now) };
 		const stays = await Promise.all(page.page.map(async (stay) => ({
 			bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut, messages: await comingRows(ctx, about, stay, given, now + AHEAD_DAYS * DAY_MS),
@@ -65,10 +68,22 @@ const jobView = (job: Doc<'notificationJobs'>) => ({
 	tries: job.tries.map(({ app, at, state, code }) => ({ app, at, state, code: code ?? null })),
 });
 
-/** Everything about one stay: what went out or didn't, today's own emails, and what is still to come. */
+/** Everything about one stay or appointment: what went out or didn't, a stay's emails of today's kind, and what is still to come. */
 export const forSubject = adminQuery({
-	args: { subjectType: v.literal('stay'), subjectId: v.string(), ...seenOnArg },
+	args: { subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), ...seenOnArg },
 	handler: async (ctx, { subjectType, subjectId }) => {
+		if (subjectType === 'appointment') {
+			const appointmentId = ctx.db.normalizeId('appointments', subjectId);
+			const appointment = appointmentId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(appointmentId) : null;
+			if (!appointment) return null;
+			const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site);
+			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
+			return {
+				on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay?.guestEmailsOff === true,
+				messages: (await subjectJobs(ctx, subjectType, appointment._id)).map(jobView), emails: [],
+				coming: row?.on ? await appointmentComing(ctx, appointment, { config, policy: guestPolicyFrom(site), since: row.since }, now, Infinity) : [],
+			};
+		}
 		const bookingId = ctx.db.normalizeId('bookings', subjectId);
 		const stay = bookingId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(bookingId) : null;
 		if (!stay) return null;
@@ -86,9 +101,21 @@ export const forSubject = adminQuery({
 });
 
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
-	const stay = await jobStay(ctx, job);
 	// Cancelled, moved or over since: nobody has to be told this any more.
-	if (!stay || await jobRefusal(ctx, job, job.state === 'failed' ? Math.min(Date.now(), job.last ?? Infinity) : Date.now())) return null;
+	const at = job.state === 'failed' ? Math.min(Date.now(), job.last ?? Infinity) : Date.now();
+	if (await jobRefusal(ctx, job, at)) return null;
+	if (job.subjectType === 'appointment') {
+		const listed = await coveredNow(ctx, job, at), appointment = await jobAppointment(ctx, job) ?? listed[0]?.appointment;
+		if (!appointment || !listed.length) return null;
+		const open = await reach.guestContact(appointment);
+		return {
+			...jobView(job), last: job.last ?? null, appointmentId: appointment._id, bookingId: appointment.bookingId ?? null, guestName: appointment.guestName,
+			appointments: listed.map((item) => ({ appointmentId: item.id, service: item.appointment.serviceNameSnapshot, start: item.at })),
+			phone: open ? appointment.guestPhone || null : null, email: open ? appointment.guestEmail ?? null : null,
+		};
+	}
+	const stay = await jobStay(ctx, job);
+	if (!stay) return null;
 	const open = await reach.guestContact(stay);
 	return {
 		...jobView(job), last: job.last ?? null, bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,

@@ -10,7 +10,8 @@ export { createDateBlock, deleteDateBlock } from './private/dateBlockWrites';
 export { activeGuestCoupon, assertGuestSuppliedCoupon, quoteChatStay, couponSnapshotIdentity } from './private/chatCoupon';
 export { isDocumentedLiveRefund, type StayPaymentInput, recordStayPayment, markBookingPaid, queueBookingEmails, queueCancellationEmail, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, type GuestSuggestion, priceOverrideInput, refundInput, loadBooking, confirmStay, archivedVillaPolicy, cleanPriceOverride, assertBookingEditable, planBookingEditPricing, assertReviewedPrice, deleteBlocker, recordsBlocker, deleteBookingRecord, DAY_MS, CLEANUP_SCAN_LIMIT, MAX_BATCH_DELETE, dateBlockArgs, MAX_BLOCKED_NIGHTS_PER_CALL, dateBlockSnapshot, assertDateBlockUnchanged, blockReason, validateDateBlock, stayAttachProblem } from './private/stays';
 // The notifications engine's messages: the look and facts of guest emails, one My trip link per message, and the outbox.
-export { renderEmail, stayDate, stayEmailParts, bookingEmailParts, type EmailBlock, type EmailParts, type StayFacts } from './private/guestEmailLayout';
+export { renderEmail, stayDate, stayEmailParts, bookingEmailParts, formatMoney, fill, type EmailBlock, type EmailParts, type StayFacts } from './private/guestEmailLayout';
+export { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 export { stayEmailFacts, stayPayUrl } from './private/stayEmailFacts';
 export { queueNotificationEmail } from './private/deliveryJobs';
 export { emailStayEvent, markLifecycleEmail } from './private/confirmationDelivery';
