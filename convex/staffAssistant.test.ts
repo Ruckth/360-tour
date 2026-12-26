@@ -858,6 +858,10 @@ describe('Ask AI chat endpoints', () => {
         { name: 'list_recent_changes', args: {} }, { name: 'find_items', args: { query: 'oil' } },
         { name: 'undo_change', args: { change_id: 'chg_9' } }, { name: 'update_rename_item', args: { item_id: 'i_oil', name: 'Oil' } },
       ],
+      ms: 0,
+      // This provider sent no token counts, so the cost is not known (the eval then stops instead of counting it as free).
+      aiCalls: ['tool_calls', 'tool_calls', 'stop'].map(stop => ({ ms: 0, stop, tokensIn: 0, cached: 0, tokensOut: 0, cost: null })),
+      failed: null,
     });
     // The registry's AI tasks sit beside the eval's, and the second write in the turn was refused.
     expect(toolNames(bodies[0])).toEqual(expect.arrayContaining(['update_set_discount_limit', 'update_rename_item', 'find_items', 'ask_owner']));
@@ -869,8 +873,14 @@ describe('Ask AI chat endpoints', () => {
       business: await ctx.db.query('staffTaskChanges').collect(), threads: await ctx.db.query('staffAssistantThreads').collect(),
     }))).toEqual(before);
 
+    // A turn that breaks off is a failed case with its reason and time, not a crash of the eval.
+    provider({ status: 503 });
+    expect(await t.action(internal.maintenance.staffAssistantEval.evalCase, { say: 'hi', tasks: [], reads: {}, recent: [] })).toMatchObject({
+      reply: null, failed: 'AI API error (503)', aiCalls: [{ stop: 'failed:503', cost: 0 }],
+    });
+
     vi.stubEnv('AI_API_KEY', '');
-    await expect(t.action(internal.maintenance.staffAssistantEval.evalCase, { say: 'hi', tasks: [], reads: {}, recent: [] })).rejects.toThrow(/AI_API_KEY/);
+    await expect(t.action(internal.maintenance.staffAssistantEval.evalCase, { say: 'hi', tasks: [], reads: {}, recent: [] })).rejects.toThrow(/Set the key of the chosen model/);
   });
 
   it('the eval refuses on any deployment that is not a local backend, before it calls the model', async () => {

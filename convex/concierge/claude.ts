@@ -1,0 +1,186 @@
+// invariant-only: plain Errors here are AI turn plumbing, read by the turn. User-facing refusals use shared/refuse.
+import { BaseAnthropic } from '@anthropic-ai/sdk/client';
+import { APIConnectionError, APIError } from '@anthropic-ai/sdk/core/error';
+import {
+  Messages, type ContentBlock, type ContentBlockParam, type Message, type MessageCreateParamsNonStreaming, type MessageParam, type ToolUseBlock,
+} from '@anthropic-ai/sdk/resources/messages';
+import { v } from 'convex/values';
+import { internalAction } from '../_generated/server';
+import { readEnv } from '../lib/env';
+import { InvalidAiResponseError, validateToolCalls, type ChatMessage, type ClaudeAnswer, type ClaudeRequest, type LlmCallTrace, type ToolCall } from './llm';
+
+/**
+ * Claude, through its own SDK. This is the only file that imports the SDK (about 0.3 MB), and only `request` below runs
+ * it, so no other function loads it: every file a Convex function's code can reach is loaded on each of its calls.
+ * Don't export it through ./model; ask through ./ai. tests/unit/claude-sdk-scope.test.ts fails when more code reaches it.
+ *
+ * The conversation only grows within a turn: tools, system text and earlier messages stay byte for byte the same, because
+ * Claude refuses its own reasoning back after any of them changed, and its cache reads up to the first difference.
+ */
+
+/** One second try after a busy or broken answer, and only when this much time would be left for it. */
+const RETRY_WAIT_MS = 500;
+const RETRY_NEEDS_MS = 3_000;
+
+/** Names the sender, which Claude needs to follow a system message that comes after tool results. */
+const APP_NOTE = 'This app sent the following while you were working.\n';
+
+/** The conversation must open with the guest or owner; a cut history can open with an answer. */
+const EARLIER = '[Earlier messages are not shown.]';
+
+function assistantBlocks(message: Extract<ChatMessage, { role: 'assistant' }>): ContentBlockParam[] {
+  // Claude's own answer goes back as it came, its reasoning included.
+  if (message.providerItems) return message.providerItems as unknown as ContentBlockParam[];
+  return [
+    ...(message.content?.trim() ? [{ type: 'text' as const, text: message.content }] : []),
+    ...(message.tool_calls ?? []).map(call => ({ type: 'tool_use' as const, id: call.id, name: call.function.name, input: JSON.parse(call.function.arguments) as unknown })),
+  ];
+}
+
+/** The turn's messages after its first system text, as Claude takes them. */
+function conversation(messages: ChatMessage[]): MessageParam[] {
+  const out: MessageParam[] = [];
+  /** The open message of tool results: all results of one answer go back together. */
+  let results: ContentBlockParam[] | null = null;
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      if (!results) out.push({ role: 'user', content: results = [] });
+      results.push({ type: 'tool_result', tool_use_id: message.tool_call_id, content: message.content });
+      continue;
+    }
+    results = null;
+    if (message.role === 'system') out.push({ role: 'system', content: APP_NOTE + message.content });
+    else if (message.role === 'user') { if (message.content.trim()) out.push({ role: 'user', content: message.content }); }
+    else {
+      const blocks = assistantBlocks(message);
+      if (blocks.length) out.push({ role: 'assistant', content: blocks });
+    }
+  }
+  if (out[0]?.role !== 'user') out.unshift({ role: 'user', content: EARLIER });
+  return out;
+}
+
+function claudeParams({ model, messages, tools, noTools, changesAfter, effort, maxTokens }: ClaudeRequest): MessageCreateParamsNonStreaming {
+  const [first, ...rest] = messages;
+  if (first?.role !== 'system') throw new Error('A Claude turn starts with its system text');
+  const cut = first.content.indexOf(changesAfter);
+  const fixed = cut > 0 ? first.content.slice(0, cut) : first.content;
+  const changing = first.content.slice(fixed.length);
+  return {
+    model, max_tokens: maxTokens,
+    output_config: { effort },
+    // Two cache marks: the tools and fixed text every conversation shares, then this turn's growing end.
+    cache_control: { type: 'ephemeral' },
+    system: [{ type: 'text', text: fixed, cache_control: { type: 'ephemeral' } }, ...(changing ? [{ type: 'text' as const, text: changing }] : [])],
+    messages: conversation(rest),
+    ...(tools.length ? {
+      tools: tools.map(({ function: { name, description, parameters } }) => ({ name, description, input_schema: parameters })),
+      // The last call of a turn still names the tools, so nothing before it changes.
+      ...(noTools ? { tool_choice: { type: 'none' as const } } : {}),
+    } : {}),
+  };
+}
+
+/** How long to wait before the one second try, or null when trying again cannot help. */
+function retryWait(error: unknown): number | null {
+  if (error instanceof APIConnectionError) return RETRY_WAIT_MS;
+  if (!(error instanceof APIError) || typeof error.status !== 'number') return null;
+  const headers = error.headers as Headers | undefined;
+  if (headers?.get('x-should-retry') === 'false' || !([408, 409, 429].includes(error.status) || error.status >= 500)) return null;
+  const seconds = Number(headers?.get('retry-after') ?? NaN);
+  return seconds > 0 ? seconds * 1000 : RETRY_WAIT_MS;
+}
+
+/** The SDK never tries again by itself: its own wait can outlast the turn, so a long "try later" fails here at once. */
+async function send(params: MessageCreateParamsNonStreaming, timeoutMs: number, signal: AbortSignal): Promise<Message> {
+  const deadlineAt = Date.now() + timeoutMs;
+  const client = new Messages(new BaseAnthropic({
+    apiKey: readEnv('ANTHROPIC_API_KEY')?.trim(), baseURL: readEnv('ANTHROPIC_BASE_URL'), maxRetries: 0,
+    // `signal` keeps the time limit. The SDK's own must never fire first: in Convex's runtime it breaks the whole action
+    // ("The stream is not in a state that permits close") instead of failing this one call.
+    timeout: Math.ceil(timeoutMs) + 30_000,
+    // The SDK's own logs and traces could carry a prompt.
+    logLevel: 'off', openTelemetry: false,
+  }));
+  for (let tries = 1; ; tries++) {
+    try {
+      return await client.create(params, { signal });
+    } catch (error) {
+      const wait = tries === 1 ? retryWait(error) : null;
+      if (wait === null || Date.now() + wait + RETRY_NEEDS_MS > deadlineAt) throw error;
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
+
+function traceOf({ model, usage, stop_reason, stop_details }: Message, latencyMs: number): LlmCallTrace {
+  const cached = usage.cache_read_input_tokens ?? 0, written = usage.cache_creation_input_tokens ?? 0;
+  const prompt = usage.input_tokens + cached + written;
+  return {
+    model, latencyMs, finishReason: stop_reason === 'refusal' ? `refusal:${stop_details?.category ?? 'other'}` : stop_reason ?? 'invalid',
+    usage: {
+      prompt_tokens: prompt, completion_tokens: usage.output_tokens, total_tokens: prompt + usage.output_tokens,
+      prompt_tokens_details: { cached_tokens: cached, cache_write_tokens: written },
+      completion_tokens_details: { reasoning_tokens: usage.output_tokens_details?.thinking_tokens ?? 0 },
+    },
+  };
+}
+
+/** Reads a whole answer. Only `tool_use` lets tools run; anything cut off, refused or malformed is thrown away with its calls. */
+function readAnswer(message: Message, trace: LlmCallTrace): ClaudeAnswer {
+  const content: ContentBlock[] = Array.isArray(message.content) ? message.content : [];
+  const uses = content.filter((block): block is ToolUseBlock => block?.type === 'tool_use');
+  const invalid = () => new InvalidAiResponseError(uses.map(use => use.name));
+  try {
+    // A refused answer that had begun to call a tool is a broken one: the turn must drop what that call was replacing.
+    if (message.stop_reason === 'refusal' && !uses.length) return { refused: true, trace };
+    if (message.stop_reason !== 'tool_use' && (uses.length || !['end_turn', 'stop_sequence'].includes(String(message.stop_reason)))) throw invalid();
+    const calls: ToolCall[] = uses.map(({ id, name, input }) => ({ id: String(id ?? ''), type: 'function', function: { name: String(name ?? ''), arguments: JSON.stringify(input) ?? '' } }));
+    validateToolCalls(calls, invalid);
+    if (message.stop_reason === 'tool_use' && !calls.length) throw invalid();
+    const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+    return {
+      response: {
+        content: text.trim() ? text : null, ...(calls.length ? { tool_calls: calls } : {}), finishReason: String(message.stop_reason),
+        providerItems: content as unknown as Record<string, unknown>[],
+      },
+      trace,
+    };
+  } catch (error) {
+    if (!(error instanceof InvalidAiResponseError)) throw error;
+    return { invalid: error.toolNames, trace };
+  }
+}
+
+/** A status or a class name, never the message: that one can quote the request. */
+function failureCode(error: unknown): string {
+  if (error instanceof APIConnectionError) return 'connection';
+  if (error instanceof APIError && typeof error.status === 'number') return String(error.status);
+  return error instanceof Error ? error.name : 'unknown';
+}
+
+/** One question to Claude. Never throws for what Claude or the network did, and never passes on the provider's own words. */
+export async function askClaude(request: ClaudeRequest): Promise<ClaudeAnswer> {
+  const params = claudeParams(request);
+  const startedAt = Date.now();
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), request.timeoutMs);
+  let message: Message;
+  try {
+    message = await send(params, request.timeoutMs, late.signal);
+  } catch (error) {
+    const failed = late.signal.aborted ? 'timeout' : failureCode(error);
+    return { failed, trace: { model: request.model, latencyMs: Date.now() - startedAt, finishReason: `failed:${failed}` } };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!message?.usage) return { invalid: [] };
+  return readAnswer(message, traceOf(message, Date.now() - startedAt));
+}
+
+/** Both sides as JSON text: Claude's blocks must come back exactly as they were, and tool arguments may use any key. */
+export const request = internalAction({
+  args: { json: v.string() },
+  returns: v.string(),
+  handler: async (_ctx, { json }) => JSON.stringify(await askClaude(JSON.parse(json) as ClaudeRequest)),
+});
