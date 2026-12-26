@@ -1,6 +1,7 @@
 import { asTestOwner } from './testing/staff.test-support';
 import { generateTestReply } from './testing/turn.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
+import { sendingOn } from './testing/appointments.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
@@ -75,6 +76,26 @@ function mockAi(calls: Array<{ name: string; args?: Record<string, unknown> }>, 
 			: { content: 'Done' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 	}));
 }
+
+describe('notifications for chat bookings', () => {
+	it('asks to confirm a chat booking once, and says nothing when it is cancelled before that went', async () => {
+		const s = await setup();
+		const told = await sendingOn(s.t);
+		await prepare(s);
+		expect(await told()).toEqual([]);
+		const confirm = () => s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId });
+		await confirm();
+		await confirm();
+		expect(await told()).toEqual([`booked due ${at('14:00')}`]);
+		const [row] = await appointments(s.t);
+		const cancel = () => s.t.mutation(internal.services.serviceBookings.cancelChatServiceBooking, { sessionId: s.sessionId, reference: row.confirmationCode, turnStartedAt: Date.now() + 1 });
+		await cancel();
+		vi.advanceTimersByTime(2);
+		await cancel();
+		expect((await appointments(s.t))[0].status).toBe('cancelled');
+		expect(await told()).toEqual([`booked skipped ${at('14:00')}`]);
+	});
+});
 
 describe('service intake', () => {
 	const route = { party: 2, pickup: 'Villa reception', drop: 'Samui airport', airport: false };
