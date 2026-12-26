@@ -37,10 +37,16 @@ describe("which requests may share an answer", () => {
 
   it.each([
     "/en", "/en/services", "/xx/services", "/booking", "/booking/pay?bookingId=b1&token=t", "/trip/s3cret", "/th/trip/s3cret",
-    "/pay/s3cret", "/receipt/s3cret", "/account", "/admin", "/admin/today", "/chat", "/faq", "/sign-in", "/rooms/a/b",
+    "/pay/s3cret", "/receipt/s3cret", "/account", "/administrator", "/admin?tab=team", "/admin/stock/balances?branch=b1", "/chat", "/faq", "/sign-in", "/rooms/a/b",
     "/?tour=1", "/rooms/pool-villa?tour=1", "/services?q=spa", "/?fbclid=1", "/api/health",
   ])("never shares %s", (path) => {
     expect(isSharedPageRequest(new Request(site + path))).toBe(false);
+  });
+
+  it("lists every staff shell, which holds no one's data", () => {
+    for (const path of ["/admin", "/admin/today", "/admin/stock/balances", "/admin/customers/j57abc", "/admin/customers/visit/phone:1234"]) {
+      expect(isSharedPageRequest(new Request(site + path)), path).toBe(true);
+    }
   });
 
   it("never shares a form post", () => {
@@ -88,6 +94,18 @@ describe("caching headers on the final answer", () => {
     for (const path of ["/?mk=a", "/booking", "/account", "/th/trip/s3cret"]) isPrivate(await answer(path, "static"));
   });
 
+  it("stores a staff shell without the trace tags an error reporter adds per request", async () => {
+    const tags = '<meta name="sentry-trace" content="a-b-0"/><meta name="baggage" content="sentry-trace_id=a"/>';
+    for (const [path, html] of [["/admin/today", "<head></head>"], ["/services", `<head>${tags}</head>`]] as const) {
+      const entry = sharedResponses({
+        fetch: () => new Response(`<head>${tags}</head>`, { headers: { [SHARED_ANSWER_HEADER]: "static", "content-length": "999" } }),
+      }, { clearable: () => true });
+      const response = await entry.fetch(new Request(site + path));
+      expect(await response.text(), path).toBe(html);
+      expect(response.headers.get("vercel-cache-tag"), path).toBe("static");
+    }
+  });
+
   it("shares the browser's own data call without the caller's sign-in notes, and no other caller's", async () => {
     const path = "/_serverFn/abc?payload=1";
     const shared = await answer(path, "villas", { request: { headers: { "x-tsr-serverfn": "true" } }, headers: { "x-clerk-auth-status": "signed-in" } });
@@ -109,7 +127,7 @@ describe("request boundary (real Start pipeline)", () => {
       getParentRoute: () => root, path: route, component: () => createElement("main", null, route),
       loader: () => { setResponseHeader(SHARED_ANSWER_HEADER, "villas"); },
     });
-    const routeTree = root.addChildren([page("/{-$locale}/"), page("/{-$locale}/rooms/$id"), page("/{-$locale}/booking")]);
+    const routeTree = root.addChildren([page("/{-$locale}/"), page("/{-$locale}/rooms/$id"), page("/{-$locale}/booking"), page("/admin/today")]);
     app.getRouter = () => createRouter({ routeTree });
     setStartEntries({ getRouter: app.getRouter, startInstance });
     const entry = privateResponses(sharedResponses(
@@ -127,6 +145,18 @@ describe("request boundary (real Start pipeline)", () => {
       expect(response.headers.has("set-cookie")).toBe(false);
       expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
     }
+  });
+
+  it("serves a staff shell without Clerk or a cookie, so two signed-in people get the same bytes", async () => {
+    const bytes: string[] = [];
+    for (const cookie of ["__session=first; __client_uat=1; NEXT_LOCALE=en", "__session=second; __client_uat=2; NEXT_LOCALE=th"]) {
+      const { response, clerk: calls, tag } = await serve("/admin/today", { cookie, "accept-language": "th" });
+      expect([response.status, calls, tag]).toEqual([200, [], "villas"]);
+      expect(response.headers.has("set-cookie")).toBe(false);
+      // The router's load times are the only difference between two renders.
+      bytes.push((await response.text()).replace(/\bu:\d{13}/g, "u:0"));
+    }
+    expect(bytes[0]).toBe(bytes[1]);
   });
 
   it("keeps Clerk, the language cookie and private headers on every other request", async () => {

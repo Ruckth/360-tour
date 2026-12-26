@@ -23,13 +23,33 @@ test("public pages are the same for every visitor and may be stored; nothing els
     expect(html, path).not.toContain('<template id="B:0">');
     expect(page(await (await returning.get(path, { maxRedirects: 0 })).text()) === page(html), `${path} for a returning visitor`).toBe(true);
   }
-  for (const path of ["/?tour=1", "/rooms/no-such-villa", "/booking", "/chat", "/account", "/admin/today", "/trip/no-such-token", "/sign-in"]) {
+  for (const path of ["/?tour=1", "/rooms/no-such-villa", "/booking", "/chat", "/account", "/admin/nowhere", "/admin", "/admin/today?tab=x", "/trip/no-such-token", "/sign-in"]) {
     const headers = (await visitor.get(path, { maxRedirects: 0 })).headers();
     expect(headers["vercel-cdn-cache-control"], path).toBeUndefined();
     expect(headers["cache-control"], path).toContain("no-store");
   }
   await visitor.dispose();
   await returning.dispose();
+});
+
+test("the staff shell is one stored page for everybody", async ({ playwright, baseURL }) => {
+  const visitor = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { accept: "text/html" } });
+  const staff = await playwright.request.newContext({
+    baseURL, extraHTTPHeaders: { accept: "text/html", "accept-language": "th", cookie: "NEXT_LOCALE=th; __session=someone; __client_uat=1" },
+  });
+  const page = (html: string) => html.replace(/\bu:\d{13}/g, "u:0");
+  for (const path of ["/admin/today", "/admin/checkout", "/admin/stock/balances", "/admin/customers"]) {
+    const first = await visitor.get(path, { maxRedirects: 0 });
+    const headers = first.headers();
+    expect(first.status(), path).toBe(200);
+    expect(headers["vercel-cdn-cache-control"], path).toBe("max-age=60, stale-while-revalidate=604800");
+    expect(headers["set-cookie"], path).toBeUndefined();
+    const second = await staff.get(path, { maxRedirects: 0 });
+    expect(second.headers()["set-cookie"], path).toBeUndefined();
+    expect(page(await second.text()) === page(await first.text()), `${path} for a signed-in person`).toBe(true);
+  }
+  await visitor.dispose();
+  await staff.dispose();
 });
 
 test("a page opened by its Thai address remembers Thai", async ({ page, context }) => {

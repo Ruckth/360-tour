@@ -1,4 +1,7 @@
 import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js/min";
+import { looksLikePhone } from "./phoneText";
+
+export { looksLikePhone, maskContact, type MaskedContact } from "./phoneText";
 
 /** E.164 for recognizable contacts; undefined for ambiguous stored text the host must check. */
 export function normalizeGuestPhone(value: string): string | undefined {
@@ -84,12 +87,6 @@ export function phoneHint(value: string | undefined): string | null {
   return parsed.nationalNumber.length <= 4 ? `…${e164.slice(-4)}` : `+${parsed.countryCallingCode} …${e164.slice(-4)}`;
 }
 
-/** Search text made only of phone characters ("081.234.5678", "+66 (0)81 234 5678"), with at least one digit. */
-export function looksLikePhone(raw: string): boolean {
-  const text = raw.trim();
-  return /^[+\d\s().-]+$/.test(text) && /\d/.test(text);
-}
-
 /** The last 4 digits a profile is found by in "phone ends 4821" search (customers.phoneLast4); none below 4. */
 export function phoneLast4(digits: string | undefined): string | undefined {
   return digits && digits.length >= 4 ? digits.slice(-4) : undefined;
@@ -145,15 +142,4 @@ export function phoneMatchDigits(raw: string): string[] {
     forms.add(`00${parsed.countryCallingCode}0${parsed.nationalNumber}`);
   }
   return [...forms];
-}
-
-/** What a list or header may show of a contact: the last four phone digits or a masked email. Copy lives in the app. */
-export type MaskedContact = { kind: "phone"; last4: string } | { kind: "email"; masked: string } | { kind: "phoneOnFile" } | { kind: "none" };
-
-export function maskContact(phone: string | undefined, email: string | undefined): MaskedContact {
-  const digits = phone?.replace(/\D/g, "") ?? "";
-  if (digits.length >= 4) return { kind: "phone", last4: digits.slice(-4) };
-  const at = email?.lastIndexOf("@") ?? -1;
-  if (email && at >= 0) return { kind: "email", masked: `${email.slice(0, Math.min(at, 1))}***${email.slice(at)}` };
-  return phone?.trim() ? { kind: "phoneOnFile" } : { kind: "none" };
 }

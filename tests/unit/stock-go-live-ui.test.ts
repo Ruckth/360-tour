@@ -5,7 +5,10 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
-import { GO_LIVE_FIX_HREF, StockGoLiveEntry, StockGoLiveSheet } from "@/components/stock/StockGoLive";
+import { GO_LIVE_FIX_HREF, StockGoLiveSheet } from "@/components/stock/StockGoLive";
+import { StockGoLiveEntry } from "@/components/stock/StockGoLiveEntry";
+import { IntlProvider } from "use-intl";
+import commerce from "../../messages/commerce/en.json";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
 const state = vi.hoisted(() => ({
@@ -57,7 +60,7 @@ function serve({ checks, access = { stockGoLive: null } }: { checks?: unknown; a
   state.queries = { "commerce/stock:goLiveChecks": checks, "commerce/stock:access": access };
 }
 const render = async (node: ReturnType<typeof createElement>, role: ShellRole = "owner") =>
-  act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor(role) }, node)));
+  act(async () => root.render(createElement(IntlProvider, { locale: "en", messages: commerce } as never, createElement(StaffAccessProvider, { access: staffAccessFor(role) }, node))));
 const sheet = () => createElement(StockGoLiveSheet, { onClose: () => {} });
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.trim() === label);
@@ -250,7 +253,8 @@ describe("go-live entry in the Stock header", () => {
     serve({ checks: report(ok) });
     await render(createElement(StockGoLiveEntry));
     await click(button("Set up stock selling"));
-    expect(document.querySelector("[data-testid=go-live-sheet]")).toBeTruthy();
+    // The sheet's code comes when it is opened.
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=go-live-sheet]")).toBeTruthy());
   });
 
   it("keeps the button while access loads, without loading the checks", async () => {
@@ -273,7 +277,7 @@ describe("go-live entry in the Stock header", () => {
     expect(button("Set up stock selling")).toBeUndefined();
     expect(state.subscribed.has("commerce/stock:goLiveChecks")).toBe(false);
     await click(button("Setup tips"));
-    expect(state.subscribed.has("commerce/stock:goLiveChecks")).toBe(true);
+    await vi.waitFor(() => expect(state.subscribed.has("commerce/stock:goLiveChecks")).toBe(true));
   });
 
   it("shows nothing to other staff", async () => {

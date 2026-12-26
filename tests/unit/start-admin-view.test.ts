@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   routeContext: { tab: "services" } as Record<string, unknown>,
   push: vi.fn(),
   sessionId: null as string | null,
-  fetchCommerce: vi.fn(async () => ({ Commerce: { ok: "OK" } })),
+  loadTexts: vi.fn(async () => ({ Commerce: { ok: "OK" } })),
 }));
 
 // Boundary components read the path to name the section; route wiring tests below replace this.
@@ -104,7 +104,7 @@ describe("Start admin route components wiring", () => {
     state.push.mockReset();
     state.sessionId = null;
     state.search = {};
-    state.fetchCommerce.mockClear();
+    state.loadTexts.mockClear();
     vi.doMock("@clerk/tanstack-react-start", () => ({
       useAuth: () => ({ isLoaded: true, isSignedIn: Boolean(state.sessionId), sessionId: state.sessionId }),
     }));
@@ -127,12 +127,13 @@ describe("Start admin route components wiring", () => {
     }));
 
     vi.doMock("@tanstack/react-start", () => ({
-      useServerFn: () => state.fetchCommerce,
       createServerFn: () => ({
         validator: () => ({ handler: () => async () => state.loaderData }),
         handler: () => async () => ({ enabled: true }),
       }),
     }));
+
+    vi.doMock("@/components/admin/admin-texts", () => ({ loadAdminTexts: state.loadTexts }));
 
     vi.doMock("@/components/admin/AdminShell", () => ({
       AdminShell: ({ children }: { children: React.ReactNode }) =>
@@ -206,6 +207,7 @@ describe("Start admin route components wiring", () => {
   afterEach(() => {
     vi.doUnmock("@tanstack/react-router");
     vi.doUnmock("@tanstack/react-start");
+    vi.doUnmock("@/components/admin/admin-texts");
     vi.doUnmock("@/components/admin/AdminShell");
     vi.doUnmock("@/components/checkout/commerce-messages");
     vi.doUnmock("@/components/admin/AdminPropertyEditor");
@@ -234,24 +236,42 @@ describe("Start admin route components wiring", () => {
     expect(anonymous).toContain('data-testid="real-admin-shell"');
     expect(anonymous).toContain('data-testid="admin-outlet"');
     expect(anonymous).not.toContain("commerce-messages");
-    expect(state.fetchCommerce).not.toHaveBeenCalled();
 
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
     try {
       state.sessionId = "owner-session";
       await act(async () => root.render(React.createElement(Layout)));
-      expect(state.fetchCommerce).toHaveBeenCalledTimes(1);
+      expect(state.loadTexts).toHaveBeenCalled();
       expect(host.querySelector('[data-testid="commerce-messages"]')?.getAttribute("data-has-commerce")).toBe("true");
       expect(host.querySelector('[data-testid="admin-outlet"]')).not.toBeNull();
 
       state.sessionId = null;
       await act(async () => root.render(React.createElement(Layout)));
       expect(host.querySelector('[data-testid="commerce-messages"]')).toBeNull();
-      expect(state.fetchCommerce).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => root.unmount());
       host.remove();
+    }
+  });
+
+  it("says so when the admin words can't be fetched, and offers to try again", async () => {
+    const adminMod = await import("@/start-app/routes/admin");
+    const Layout = (adminMod.Route as unknown as { options: { component: React.ComponentType } }).options.component;
+    state.loaderData = { clerkConfigured: true, locale: "en" };
+    state.sessionId = "owner-session";
+    state.loadTexts.mockRejectedValue(new Error("offline"));
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(React.createElement(Layout)));
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe("Admin messages could not load");
+      expect(host.querySelector("button")?.textContent).toBe("Try again");
+      expect(host.querySelector('[data-testid="real-admin-shell"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      state.loadTexts.mockResolvedValue({ Commerce: { ok: "OK" } });
     }
   });
 

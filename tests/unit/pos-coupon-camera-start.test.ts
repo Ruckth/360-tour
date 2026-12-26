@@ -3,7 +3,7 @@ import { IntlProvider } from "use-intl";
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import messages from "../../messages/en.json";
+import messages from "../../messages/commerce/en.json";
 import CouponScanDialog from "@/components/checkout/CouponScanDialog";
 
 const decoder = vi.hoisted(() => {

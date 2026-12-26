@@ -6,7 +6,7 @@ import { useNow } from "@/lib/staff-bookings";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import type { AdminProperty } from "../../admin-bookings-shared";
 import { adminMarketingPath } from "../../admin-routes";
-import { BookingSheet } from "../../BookingSheet";
+import { LazyBookingSheet } from "../../lazy-booking-sheet";
 import { AudiencesCard } from "../AudiencesCard";
 import { SalesOnly, useMarketingAccess } from "../MarketingAccess";
 import { resortTodayIso } from "convex/shared/time";
@@ -44,6 +44,8 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
   const [nonce, setNonce] = useState(0);
   const [state, setState] = useState<ReportState>({ status: "loading" });
   const [stay, setStay] = useState<Id<"bookings"> | null>(null);
+  // Kept once opened, so the sheet can close with its own motion.
+  const [stayOpened, setStayOpened] = useState(false);
   const saveSpend = useMutation(api.marketing.report.saveSpend);
   const properties = useQuery(api.catalog.properties.adminList, access.role === "admin" && stay ? {} : "skip");
 
@@ -130,7 +132,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
         campaignsHref={adminMarketingPath("campaigns")}
         linksHref={adminMarketingPath("links")}
         orderHref={receiptPath}
-        onOpenStay={(id) => { if (access.role === "admin") setStay(id as Id<"bookings">); }}
+        onOpenStay={(id) => { if (access.role !== "admin") return; setStay(id as Id<"bookings">); setStayOpened(true); }}
         onSaveSpend={async ({ id, campaignId, amount, from: spendFrom, to: spendTo, note }) => {
           if (!access.capabilities.spend) throw new Error("Your Marketing role cannot manage spend.");
           await saveSpend({ id, campaignId, amount, from: spendFrom, to: spendTo, note });
@@ -140,7 +142,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
       {/* Customers Phase 4b: count-only outreach audiences, below the report. */}
       <div className="mx-auto w-full min-w-0 max-w-7xl px-4 pb-4 sm:px-6"><AudiencesCard /></div>
       {/* Hotel bookings has no deep link, so a stay opens the same booking sheet here. */}
-      {access.role === "admin" ? <BookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
+      {stayOpened && access.role === "admin" ? <LazyBookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
     </>
   );
 }

@@ -129,7 +129,7 @@ describe("request boundary (real Start pipeline)", () => {
     expect(await staffLookalike.response.text()).toBe("404");
     expect(clerk.calls).toEqual([]);
 
-    for (const path of ["/admin/booking", "/rooms/pool-villa?checkin=2027-01-02", "/th/chat?returnTo=%2Frooms%2Fpool-villa"]) await serve(path);
+    for (const path of ["/admin/booking?from=nav", "/rooms/pool-villa?checkin=2027-01-02", "/th/chat?returnTo=%2Frooms%2Fpool-villa"]) await serve(path);
     expect(clerk.calls).toEqual(["/admin/booking", "/rooms/pool-villa", "/th/chat"]);
     // The same villa page without a query is one shared copy (shared-pages.test.ts), so it needs no session.
     const { response, privacy } = await serve("/rooms/pool-villa");

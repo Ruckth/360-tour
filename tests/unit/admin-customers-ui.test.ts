@@ -762,12 +762,15 @@ describe("Customer quick view", () => {
     expect(state.push).not.toHaveBeenCalledWith(expect.stringContaining("qv="));
   });
 
+  /** The panel's code comes when it is first opened. */
+  const panelShown = () => vi.waitFor(async () => { await act(async () => {}); expect(panel()).not.toBeNull(); });
+
   it("shows the same header, numbers and tabs in a modal panel, closes on Esc and puts focus back on the row", async () => {
     await render();
     const row1 = link("Nicha Sutham")!;
     row1.focus();
     await render("cust_1");
-    expect(panel()).not.toBeNull();
+    await panelShown();
     expect(panel()!.getAttribute("role")).toBe("dialog");
     expect(panel()!.textContent).toContain("Nicha Sutham");
     expect(stat("Lifetime spend")).toBe("฿86,400");
@@ -789,6 +792,7 @@ describe("Customer quick view", () => {
     expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
     state.push.mockClear();
     await render("cust_1");
+    await panelShown();
     await pressEscape();
     expect(back).toHaveBeenCalledTimes(1);
     expect(state.push).not.toHaveBeenCalled();
