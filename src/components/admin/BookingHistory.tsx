@@ -1,3 +1,4 @@
+import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/guestProfileOptions";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -43,6 +44,7 @@ const FIELD_LABELS: Record<string, string> = {
   providerRefundWaived: "Provider refund waived", amount: "Amount", method: "Method", origin: "Source", context: "Refund of", notifiedGuest: "Guest emailed",
   keptPaid: "Payment kept", archivedVillaReason: "Archived villa reason", legacy: "Recorded before itemised payments",
   effectiveAt: "Received on", note: "Note", heardFrom: "Heard from", termsAcceptance: "Terms agreed", cancellationException: "Cancellation policy exception", paymentKept: "Payment kept", receiptNumber: "Receipt",
+  guestLocale: "Language", whatsappUpdates: "WhatsApp updates",
 };
 
 const MONEY_FIELDS = new Set(["subtotal", "discountAmount", "total", "amountPaid", "amountRefunded", "amount", "keptPaid", "providerRefundWaived"]);
@@ -68,6 +70,7 @@ function show(field: string, value: unknown, currency: string, villaName: (id: s
     if (field === "origin") return PAYMENT_ORIGIN_LABELS[value] ?? value;
     if (field === "context") return value === "credit" ? "Credit on a live stay" : "Cancelled stay";
     if (field === "heardFrom") return heardFromLabel(value);
+    if (field === "guestLocale") return MESSAGE_LANGUAGE_NAMES[value as MessageLanguage] ?? value;
     return value;
   }
   if (field === "termsAcceptance" && typeof value === "object" && "version" in value) {
@@ -77,6 +80,7 @@ function show(field: string, value: unknown, currency: string, villaName: (id: s
   if (field === "cancellationException" && typeof value === "object" && "reason" in value) {
     return (value as { reason: string }).reason;
   }
+  if (field === "whatsappUpdates") return "Yes";
   if (field === "priceOverride" && typeof value === "object" && "total" in value) {
     return formatMoney(Number((value as { total: number }).total), currency);
   }

@@ -6,6 +6,8 @@ import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { appointmentRevision, bookingWindow, serviceMinutes, turnaroundMinutes } from "convex/shared/appointmentWindow";
 import { addOnLink, appointmentAddOnsMinutes, appointmentAddOnsTotal } from "convex/shared/serviceAddOns";
 import { useForReach } from "@/components/admin/customers/use-for-today";
+import { GuestLanguageField } from "@/components/admin/GuestLanguageField";
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { serviceSummary } from "@/components/admin/ServicePhoto";
 import { DurationChoice } from "@/components/services/DurationChoice";
@@ -80,8 +82,11 @@ export function AppointmentEditForm({
   const originalDuration = serviceMinutes(original);
   const [durationMin, setDurationMin] = useState(originalDuration);
   const [detailsDirty, setDetailsDirty] = useState(false);
+  // What the guest is written to today; only a change is saved.
+  const [language, setLanguage] = useState<MessageLanguage>(original.guestLocale ?? "en");
+  const languageChanged = language !== (original.guestLocale ?? "en");
   const serviceChanged = serviceId !== original.serviceId || durationMin !== originalDuration;
-  const dirty = detailsDirty || serviceChanged;
+  const dirty = detailsDirty || serviceChanged || languageChanged;
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
   const [saving, setSaving] = useState(false);
   useEffect(() => { onBusyChange(saving); return () => onBusyChange(false); }, [saving, onBusyChange]);
@@ -127,6 +132,7 @@ export function AppointmentEditForm({
         guestPhone: text("guestPhone"),
         guestEmail: text("guestEmail"),
         notes: text("notes"),
+        ...(languageChanged ? { guestLocale: language } : {}),
         ...(serviceChanged && selected && option ? {
           serviceId,
           durationMin: option.durationMin,
@@ -227,6 +233,7 @@ export function AppointmentEditForm({
           />
         </div>
         </>}
+        <GuestLanguageField id="ap-language" value={language} onChange={setLanguage} />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onCancel}>

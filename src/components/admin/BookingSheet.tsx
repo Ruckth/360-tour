@@ -44,6 +44,9 @@ import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
+import { GuestLanguageField } from "./GuestLanguageField";
+import { WhatsappYesRow } from "./WhatsappYesRow";
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSource";
 import { hasTrackedLink } from "convex/shared/heardFrom";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
@@ -473,7 +476,7 @@ function BookingDetails({
           </Detail>
         ) : null}
         <Detail label="Booking terms"><BookingTermsAccepted booking={booking} /></Detail>
-      </dl></Card>
+      </dl><WhatsappYesRow record={{ bookingId: booking._id }} yes={booking.whatsappUpdates} /></Card>
 
       {staffAccess.capabilities.guestRegistration ? (
         <InlineErrorBoundary resetKey={booking._id} message="Couldn’t load staying guests.">
@@ -574,10 +577,13 @@ export function EditBookingDialog({
   const [customReason, setCustomReason] = useState(booking.priceOverride?.reason ?? "");
   const [villaReason, setVillaReason] = useState("");
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
+  // What the guest is written to today; only a change is saved.
+  const [language, setLanguage] = useState<MessageLanguage>(booking.guestLocale ?? "en");
+  const languageChanged = language !== (original.guestLocale ?? "en");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const dirty = propertyId !== original.propertyId || dates.checkIn !== original.checkIn || dates.checkOut !== original.checkOut || guests !== String(original.guests) || guestName !== original.guestName || guestPhone !== original.guestPhone || guestEmail !== (original.guestEmail ?? "") || custom !== Boolean(original.priceOverride) || customTotal !== String(satangToBaht(original.priceOverride?.total ?? original.total)) || customReason !== (original.priceOverride?.reason ?? "") || Boolean(villaReason) || notifyChoice !== null;
+  const dirty = languageChanged || propertyId !== original.propertyId || dates.checkIn !== original.checkIn || dates.checkOut !== original.checkOut || guests !== String(original.guests) || guestName !== original.guestName || guestPhone !== original.guestPhone || guestEmail !== (original.guestEmail ?? "") || custom !== Boolean(original.priceOverride) || customTotal !== String(satangToBaht(original.priceOverride?.total ?? original.total)) || customReason !== (original.priceOverride?.reason ?? "") || Boolean(villaReason) || notifyChoice !== null;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -645,6 +651,7 @@ export function EditBookingDialog({
         guestEmail: guestEmail.trim() || undefined,
         notifyGuest: notify,
         expectedPrice,
+        ...(languageChanged ? { guestLocale: language } : {}),
         ...(quote.status === "ready" && quote.quote.rangeOffer ? { expectedRangeVersion: quote.quote.rangeOffer.version } : {}),
         ...(priceChanged ? { priceOverride: custom ? { total: customAmount!, reason: customReason } : null } : {}),
         ...(archivedVilla ? { archivedVillaReason: villaReason } : {}),
@@ -713,6 +720,7 @@ export function EditBookingDialog({
             <Input id="eb-email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} />
           </div>
           </>}
+          <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} disabled={saving} />
 
           {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
