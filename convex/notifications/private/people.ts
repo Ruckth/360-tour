@@ -17,7 +17,7 @@ export type Person = {
 export function stayPerson(stay: Doc<'bookings'>): Person {
 	return {
 		name: stay.guestName, phone: stay.guestPhone.trim() || undefined, email: stay.guestEmail?.trim() || undefined, customerId: stay.customerId,
-		locale: stay.guestLocale ?? 'en', zone: phoneZone(stay.guestPhone),
+		locale: stay.guestLocale ?? 'en', zone: stay.guestTimeZone ?? phoneZone(stay.guestPhone),
 		own: stay.source === 'whatsapp' || stay.source === 'line' ? stay.source : undefined,
 	};
 }

@@ -42,6 +42,7 @@ import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso,
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { formatMoney } from "@/shared/format";
 import type { HeardFrom } from "convex/shared/heardFrom";
+import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import { HeardFromChips } from "./HeardFromChips";
 
 export type NewBookingPrefill = { propertyId?: string; checkIn?: string; checkOut?: string };
@@ -83,6 +84,7 @@ export function NewBookingDialog({
   const [dates, setDates] = useState({ checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" });
   const [guest, setGuest] = useState({ name: "", phone: "", email: "" });
   const [guests, setGuests] = useState("2");
+  const [language, setLanguage] = useNewGuestLanguage(guest);
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [phoneToCheck, setPhoneToCheck] = useState("");
@@ -195,6 +197,7 @@ export function NewBookingDialog({
         ...(archivedVilla ? { archivedVillaReason: villaReason.trim() } : {}),
         ...(couponToSend ? { couponCode: couponToSend } : {}),
         ...(heardFrom ? { heardFrom } : {}),
+        guestLocale: language,
       });
       onCreated(id);
     } catch (err) {
@@ -340,6 +343,7 @@ export function NewBookingDialog({
                 <Input id="nb-email" type="email" autoComplete="off" {...field("email")} />
               </div>
               </div>
+              <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} disabled={saving} />
               {suggestions.length ? (
                 <div className="grid gap-1 rounded-lg border border-border bg-muted/40 p-1" aria-label="Previous guests">
                   <p className="admin-eyebrow px-2 pt-1">Returning guest?</p>

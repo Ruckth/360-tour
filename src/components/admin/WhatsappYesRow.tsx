@@ -1,0 +1,41 @@
+import { useMutation, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { useState } from "react";
+import type { WhatsappUpdates } from "convex/shared/notifications/types";
+import { Button } from "@/components/ui/button";
+import { staffDate } from "@/shared/format/dates";
+import { errorText } from "@/shared/format/errors";
+
+/** The guest's yes to booking updates on WhatsApp, recorded or removed by staff. Renders nothing until WhatsApp updates are ready. */
+export function WhatsappYesRow({ record, yes }: { record: { bookingId: Id<"bookings"> } | { appointmentId: Id<"appointments"> }; yes?: WhatsappUpdates }) {
+  const ready = useQuery(api.notifications.booking.whatsappUpdatesReady, {});
+  const setStay = useMutation(api.bookings.commands.setWhatsappUpdates.setWhatsappUpdates);
+  const setVisit = useMutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  if (!ready) return null;
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      if ("bookingId" in record) await setStay({ ...record, on: !yes });
+      else await setVisit({ ...record, on: !yes });
+    } catch (err) {
+      setError(errorText(err, "Could not save."));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="grid gap-1 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>WhatsApp updates: {yes ? `Yes, ${yes.by === "guest" ? "from the guest" : "recorded by staff"} ${staffDate(yes.at)}` : "No yes yet"}</p>
+        <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={saving} onClick={() => void save()}>
+          {yes ? "Remove yes" : "Record yes"}
+        </Button>
+      </div>
+      {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { serviceRangeOfferValidator } from '../shared/serviceRange';
 import { messagesFields, channelEventsFields, messageDocument, channelEventDocument, deliverySummaryDocument } from './validators';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 import { defineTable } from 'convex/server';
+import { whatsappUpdates } from '../shared/notifications/types';
 import { inboxReasonValidator } from '../shared/inboxTypes';
 import { v } from 'convex/values';
 import { marketingCaptureValidator } from '../shared/marketingAttribution';
@@ -183,6 +184,8 @@ export const messagingTables = {
 		confirmedServiceContact: v.optional(v.object({ guestName: v.string(), guestPhone: v.string(), createdAt: v.number() })),
 		/** Legacy single service quote: still read (as a one-item list) until it expires; no longer written. */
 		pendingServiceQuote: v.optional(serviceQuoteValidator),
+		/** The guest ticked "booking updates on WhatsApp" under the waiting services; goes onto the appointments they confirm. */
+		serviceWhatsapp: v.optional(whatsappUpdates),
 		/** Services waiting for one guest yes. `reviewRequired`: the list must be shown again before it can be confirmed. */
 		pendingServiceQuotes: v.optional(v.object({ items: v.array(serviceQuoteValidator), reviewRequired: v.optional(v.boolean()) })),
 		pendingServiceCancellation: v.optional(v.object({

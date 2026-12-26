@@ -319,6 +319,8 @@ test('a manager keeps running the branch; a list closes only what its switches s
     'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // What a guest answered: `care` or `treat`.
     'services/intake:saveBeforeServiceAnswers',
+    // Booking details: a guest's WhatsApp yes and saved message language.
+    'bookings/commands/setWhatsappUpdates:setWhatsappUpdates', 'services/commands/setAppointmentWhatsapp:setAppointmentWhatsapp', 'pos/guestProfileOptions:savedMessageLanguage',
   ].sort());
   expect(added.filter(name => !newPage(name))).toEqual([]);
 });

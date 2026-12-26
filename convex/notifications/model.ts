@@ -6,13 +6,18 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { maintenancePaused } from '../lib/maintenance';
-import type { MessageLanguage } from '../shared/guestProfileOptions';
+import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
+import { chatLanguage } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import type { TryState } from '../shared/notifications/rules';
-import { STAY_MESSAGES, type StayEvent, type StayMessage, type SubjectType } from '../shared/notifications/types';
+import { STAY_MESSAGES, WHATSAPP_WORDING_VERSION, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
+import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
+import { whatsappReady } from './private/whatsappReady';
+
+export { whatsappReady };
 
 type Job = Doc<'notificationJobs'>;
 type Read = Pick<QueryCtx, 'db'>;
@@ -154,4 +159,32 @@ export async function finishTry(
 	}
 	const arrived = result.state === 'sent' || result.state === 'delivered' || result.state === 'read';
 	await ctx.db.patch(jobId, { tries, ...(arrived && job.state !== 'sent' && job.state !== 'held' ? { state: 'sent', reason: undefined, contactAt: undefined, nextAt: now } : {}) });
+}
+
+
+/** A yes recorded now, by `guest` or a staff email. */
+export const whatsappYes = (by: string): WhatsappUpdates => ({ at: Date.now(), wording: WHATSAPP_WORDING_VERSION, by });
+
+/**
+ * The fields a new or confirmed booking takes from what the guest's client sent. Only what is usable comes
+ * back (a known language and zone, a yes while WhatsApp is ready), so patching with it never clears one.
+ */
+export async function guestDetailFields(ctx: QueryCtx, input: { locale?: string; timeZone?: string; whatsappUpdates?: boolean }) {
+	const guestLocale: MessageLanguage | undefined = MESSAGE_LANGUAGES.find((locale) => locale === input.locale);
+	return {
+		...(guestLocale ? { guestLocale } : {}),
+		...(input.timeZone && isKnownZone(input.timeZone) ? { guestTimeZone: input.timeZone } : {}),
+		...(input.whatsappUpdates && await whatsappReady(ctx) ? { whatsappUpdates: whatsappYes('guest') } : {}),
+	};
+}
+
+/** The guest's language and zone as a chat tells them. */
+export async function chatGuestDetails(ctx: QueryCtx, sessionId: Id<'conversations'>): Promise<{ locale?: MessageLanguage; timeZone?: string }> {
+	const session = await ctx.db.get(sessionId);
+	if (!session) return {};
+	const lines = await ctx.db.query('messages')
+		.withIndex('by_sessionId_and_role_and_timestamp', (q) => q.eq('sessionId', sessionId).eq('role', 'user'))
+		.order('desc').take(10);
+	const locale = chatLanguage({ words: lines.map((line) => line.content).join('\n'), path: session.currentPath, browserLanguage: session.browserLanguage });
+	return { ...(locale ? { locale } : {}), ...(session.timeZone ? { timeZone: session.timeZone } : {}) };
 }

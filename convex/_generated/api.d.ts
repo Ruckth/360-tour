@@ -50,6 +50,7 @@ import type * as bookings_commands_recordRefund from "../bookings/commands/recor
 import type * as bookings_commands_reopenBooking from "../bookings/commands/reopenBooking.js";
 import type * as bookings_commands_resendBookingEmails from "../bookings/commands/resendBookingEmails.js";
 import type * as bookings_commands_setHeardFrom from "../bookings/commands/setHeardFrom.js";
+import type * as bookings_commands_setWhatsappUpdates from "../bookings/commands/setWhatsappUpdates.js";
 import type * as bookings_commands_updateBooking from "../bookings/commands/updateBooking.js";
 import type * as bookings_commands_updateNotes from "../bookings/commands/updateNotes.js";
 import type * as bookings_emails from "../bookings/emails.js";
@@ -394,6 +395,7 @@ import type * as messaging_validators from "../messaging/validators.js";
 import type * as messaging_worker from "../messaging/worker.js";
 import type * as messaging_writeGuard from "../messaging/writeGuard.js";
 import type * as notifications_admin from "../notifications/admin.js";
+import type * as notifications_booking from "../notifications/booking.js";
 import type * as notifications_model from "../notifications/model.js";
 import type * as notifications_private_apps_adapter from "../notifications/private/apps/adapter.js";
 import type * as notifications_private_apps_email from "../notifications/private/apps/email.js";
@@ -417,6 +419,7 @@ import type * as notifications_private_people from "../notifications/private/peo
 import type * as notifications_private_sample from "../notifications/private/sample.js";
 import type * as notifications_private_subjects from "../notifications/private/subjects.js";
 import type * as notifications_private_tick from "../notifications/private/tick.js";
+import type * as notifications_private_whatsappReady from "../notifications/private/whatsappReady.js";
 import type * as notifications_run from "../notifications/run.js";
 import type * as notifications_settings from "../notifications/settings.js";
 import type * as notifications_tables from "../notifications/tables.js";
@@ -614,6 +617,7 @@ import type * as services_commands_registerStaffAvatarUpload from "../services/c
 import type * as services_commands_removeTimeOff from "../services/commands/removeTimeOff.js";
 import type * as services_commands_rescheduleAppointment from "../services/commands/rescheduleAppointment.js";
 import type * as services_commands_setAppointmentAttendee from "../services/commands/setAppointmentAttendee.js";
+import type * as services_commands_setAppointmentWhatsapp from "../services/commands/setAppointmentWhatsapp.js";
 import type * as services_commands_setServiceStaffMatrix from "../services/commands/setServiceStaffMatrix.js";
 import type * as services_commands_updateAppointmentDetails from "../services/commands/updateAppointmentDetails.js";
 import type * as services_commands_updateAppointmentStatus from "../services/commands/updateAppointmentStatus.js";
@@ -792,6 +796,8 @@ import type * as shared_messagingImages from "../shared/messagingImages.js";
 import type * as shared_metaErrors from "../shared/metaErrors.js";
 import type * as shared_money from "../shared/money.js";
 import type * as shared_notifications_clock from "../shared/notifications/clock.js";
+import type * as shared_notifications_details from "../shared/notifications/details.js";
+import type * as shared_notifications_names from "../shared/notifications/names.js";
 import type * as shared_notifications_rules from "../shared/notifications/rules.js";
 import type * as shared_notifications_stay from "../shared/notifications/stay.js";
 import type * as shared_notifications_types from "../shared/notifications/types.js";
@@ -974,6 +980,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/commands/reopenBooking": typeof bookings_commands_reopenBooking;
   "bookings/commands/resendBookingEmails": typeof bookings_commands_resendBookingEmails;
   "bookings/commands/setHeardFrom": typeof bookings_commands_setHeardFrom;
+  "bookings/commands/setWhatsappUpdates": typeof bookings_commands_setWhatsappUpdates;
   "bookings/commands/updateBooking": typeof bookings_commands_updateBooking;
   "bookings/commands/updateNotes": typeof bookings_commands_updateNotes;
   "bookings/emails": typeof bookings_emails;
@@ -1318,6 +1325,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/worker": typeof messaging_worker;
   "messaging/writeGuard": typeof messaging_writeGuard;
   "notifications/admin": typeof notifications_admin;
+  "notifications/booking": typeof notifications_booking;
   "notifications/model": typeof notifications_model;
   "notifications/private/apps/adapter": typeof notifications_private_apps_adapter;
   "notifications/private/apps/email": typeof notifications_private_apps_email;
@@ -1341,6 +1349,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/sample": typeof notifications_private_sample;
   "notifications/private/subjects": typeof notifications_private_subjects;
   "notifications/private/tick": typeof notifications_private_tick;
+  "notifications/private/whatsappReady": typeof notifications_private_whatsappReady;
   "notifications/run": typeof notifications_run;
   "notifications/settings": typeof notifications_settings;
   "notifications/tables": typeof notifications_tables;
@@ -1538,6 +1547,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/removeTimeOff": typeof services_commands_removeTimeOff;
   "services/commands/rescheduleAppointment": typeof services_commands_rescheduleAppointment;
   "services/commands/setAppointmentAttendee": typeof services_commands_setAppointmentAttendee;
+  "services/commands/setAppointmentWhatsapp": typeof services_commands_setAppointmentWhatsapp;
   "services/commands/setServiceStaffMatrix": typeof services_commands_setServiceStaffMatrix;
   "services/commands/updateAppointmentDetails": typeof services_commands_updateAppointmentDetails;
   "services/commands/updateAppointmentStatus": typeof services_commands_updateAppointmentStatus;
@@ -1716,6 +1726,8 @@ declare const fullApi: ApiFromModules<{
   "shared/metaErrors": typeof shared_metaErrors;
   "shared/money": typeof shared_money;
   "shared/notifications/clock": typeof shared_notifications_clock;
+  "shared/notifications/details": typeof shared_notifications_details;
+  "shared/notifications/names": typeof shared_notifications_names;
   "shared/notifications/rules": typeof shared_notifications_rules;
   "shared/notifications/stay": typeof shared_notifications_stay;
   "shared/notifications/types": typeof shared_notifications_types;

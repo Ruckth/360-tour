@@ -21,6 +21,7 @@ import { refuse } from '../shared/refuse';
 import { openServiceItems } from '../shared/serviceChatContact';
 
 const BROWSER_HANDOFF_TTL_MS = 5 * 60 * 1000;
+import { whatsappReady, whatsappYes } from '../notifications/model';
 
 const chatActionValidator = v.union(v.literal('booking'), v.literal('tour'), v.literal('none'));
 
@@ -57,10 +58,22 @@ function publicSession(session: Doc<'conversations'>, staffReplyHours: number, p
 		aiPaused: Boolean(session.aiPaused),
 		pendingReplyMessageId,
 		pendingServiceConfirmation: openServiceItems(session).length > 0,
+		whatsappUpdates: Boolean(session.serviceWhatsapp),
 		handoffAccepted: handoffAccepted(session),
 		staffReplyHours,
 	};
 }
+
+/** The tick box shown while services wait for the guest's yes. */
+export const setServiceWhatsapp = guestMutation({
+	args: { sessionId: v.id('conversations'), guestToken: v.optional(v.string()), on: v.boolean() },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		const on = args.on && ctx.guestSession.channel === 'web' && await whatsappReady(ctx);
+		await ctx.db.patch(args.sessionId, { serviceWhatsapp: on ? whatsappYes('guest') : undefined });
+		return null;
+	}
+});
 
 export const createSession = publicMutation({
   returns: chatCreateSessionResult,

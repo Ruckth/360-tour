@@ -8,6 +8,7 @@ import { refuse } from '../../shared/refuse';
 import { blocksTime } from '../../shared/schedule';
 import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { resortLocalParts } from '../../shared/time';
+import { phoneChanged } from '../../shared/notifications/details';
 import { loadAppointment } from './administration';
 import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked } from './appointmentChanges';
 import { setAnswersAside } from './intake';
@@ -46,6 +47,9 @@ export async function createDeskAppointment(ctx: MutationCtx, args: DeskAppointm
 		expectedPrice: args.expectedPrice, expectedRange: args.expectedRange, intakeRevision: args.intakeRevision, intakeAnswers: args.intakeAnswers,
 		start: args.start, staffId: args.staffId, guestName: args.guestName, guestPhone: args.guestPhone, guestEmail: args.guestEmail,
 		bookingId: args.bookingId, chatSessionId: args.chatSessionId, rebookedFromId: args.rebookedFromId,
+		// Booked again: what the guest said before stays, unless staff chose another language. A yes only goes with the same number.
+		guestLocale: args.guestLocale ?? original?.guestLocale, guestTimeZone: original?.guestTimeZone,
+		whatsappUpdates: original && !phoneChanged(original.guestPhone, args.guestPhone) ? original.whatsappUpdates : undefined,
 	}, { kind: 'admin_historical', reason: args.historicalReason, checkedActor: actor, ended: past });
 	if (original) await recordRebooked(ctx, original, created.confirmationCode, actor);
 	return created;

@@ -126,7 +126,7 @@ export const ERASURE_RULES = {
   howToMissing: { text: ['topic'] },
   chatUnknownQuestions: { text: ['detectedTopic'], ...byChat, erase: ['userQuestion', 'normalizedQuestion', 'userId', 'pageUrl'] },
   conversations: {
-    ...byCustomer, second: ['lastDeliveryStatus.serviceAttendee.customerId'], channel: true, handled: ['visitorId'],
+    ...byCustomer, second: ['lastDeliveryStatus.serviceAttendee.customerId'], channel: true, handled: ['visitorId'], by: ['serviceWhatsapp.by'],
     contacts: [{ name: 'visitorName', phone: ['visitorPhone', 'smsConsent.phoneE164'], email: ['visitorEmail', 'emailFollowUpConsent.email'] }],
     name: ['pendingBookingQuote.guestName', 'pendingServiceQuote.guestName', 'pendingServiceQuotes.items[].guestName', 'confirmedServiceContact.guestName'],
     erase: [
@@ -222,12 +222,12 @@ export const ERASURE_RULES = {
   },
 
   appointments: {
-    by: ['createdBy', 'cancelledBy'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
-    erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition'],
+    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
+    erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition', 'guestTimeZone'],
   },
-  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor'],
+  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by'],
     ...byCustomer, contacts: [guest],
-    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey'],
+    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone'],
     handled: invites,
   },
   orders: { by: ['createdBy'],

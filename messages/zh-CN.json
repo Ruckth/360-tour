@@ -142,6 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "确认并付款",
+    "whatsappUpdates": "通过 WhatsApp 向我发送预订动态。",
     "summaryExpired": "此摘要已过期。请在聊天中索取新的摘要。",
     "summaryPriceChanged": "价格或优惠码已变更。请核对上方更新的摘要，再次确认后继续。",
     "cancellationPolicy": "取消政策",
@@ -349,6 +350,7 @@
     "initialPrompt": "想问什么都可以",
     "thinking": "正在思考...",
     "serviceForMe": "如果此消息确认了服务预订，则由我本人使用。请将预订添加到我的账户。",
+    "whatsappUpdates": "通过 WhatsApp 向我发送预订动态。",
     "shareContact": "留下联系方式",
     "name": "姓名",
     "email": "电子邮箱",
@@ -758,7 +760,7 @@
     "privacy": {
       "title": "隐私政策",
       "collectTitle": "我们收集的信息",
-      "collectBody": "当您使用本网站时，我们可能会收到您的姓名、电子邮件地址、电话号码、入住日期、入住人数、预订详情，以及您通过聊天或已连接的消息服务发送的消息。聊天消息可能附带浏览器详情和页面上下文等技术信息。",
+      "collectBody": "当您使用本网站时，我们可能会收到您的姓名、电子邮件地址、电话号码、设备时区、入住日期、入住人数、预订详情，以及您通过聊天或已连接的消息服务发送的消息。聊天消息可能附带浏览器详情和页面上下文等技术信息。",
       "useTitle": "我们如何使用",
       "useBody": "我们使用这些信息来回复咨询、管理预订和空房情况、发送预订消息、防止滥用以及支持服务运行。AI 服务可能会处理聊天消息以生成回复。支付卡信息在 Stripe Checkout 上输入，本网站不会存储。",
       "measurementTitle": "访问统计",

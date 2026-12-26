@@ -13,6 +13,8 @@ import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookin
 import { refuse } from '../../shared/refuse';
 import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 import { notifyStay } from '../../notifications/model';
+import { messageLanguage } from '../../shared/guestProfileOptions';
+import { phoneChanged } from '../../shared/notifications/details';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -38,7 +40,9 @@ export const editBooking = adminMutation({
 		expectedRangeVersion: v.optional(v.string()),
 		expectedPrice: v.optional(v.object({ total: v.number(), currency: v.string() })),
 		notifyGuest: v.optional(v.boolean()),
-		archivedVillaReason: v.optional(v.string())
+		archivedVillaReason: v.optional(v.string()),
+		/** The language to write to the guest in; left out, the stored one stays. */
+		guestLocale: v.optional(messageLanguage)
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
@@ -96,6 +100,9 @@ export const editBooking = adminMutation({
 			nights,
 			...guest,
 			...guestLookupFields(guest),
+			...(args.guestLocale ? { guestLocale: args.guestLocale } : {}),
+			// A WhatsApp yes is for one number.
+			...(booking.whatsappUpdates && phoneChanged(booking.guestPhone, guest.guestPhone) ? { whatsappUpdates: undefined } : {}),
 			...pricing,
 			...(booking.paymentStatus === 'paid' ? { amountPaid: booking.amountPaid ?? booking.total } : {}),
 			// All prior checkout requests describe the pre-edit stay. Settled money remains in the payment ledger.
